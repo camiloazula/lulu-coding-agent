@@ -3,7 +3,7 @@ use model::ProviderName;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
-mod key_route;
+pub(crate) mod key_route;
 mod merge;
 mod project_telemetry;
 mod writer;

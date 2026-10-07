@@ -18,6 +18,9 @@ use crate::config_writer::ConfigWriter;
 use crate::format::Unset;
 use crate::panels::sheet::{Row, Scope, Sheet, SheetEvent};
 use crate::panels::{apply_config_change, PanelAction, SettingsTab};
+use connection_test::Test;
+
+mod connection_test;
 
 /// The form's row ids.
 pub(crate) const NAME: &str = "name";
@@ -27,6 +30,7 @@ pub(crate) const API_KEY: &str = "api-key";
 pub(crate) const API_KEY_ENV: &str = "api-key-env";
 pub(crate) const STRICT_TOOLS: &str = "strict-tools";
 pub(crate) const ENGINE: &str = "engine";
+pub(crate) const TEST_CONNECTION: &str = "test-connection";
 const CREATE: &str = "create";
 pub(crate) const DELETE: &str = "delete";
 /// A protocol picker row's id starts with this, then the protocol.
@@ -116,6 +120,8 @@ pub(crate) struct ProviderForm {
     /// A key is being written to the OS keyring off the event loop: the key
     /// row says so and the form changes nothing until it answers.
     saving: bool,
+    /// `Test connection`: the server asked for its models, and its answer.
+    test: Test,
 }
 
 /// What the form shows, from a draft or from the config.
@@ -148,6 +154,7 @@ impl ProviderForm {
             sub: None,
             trail_tab: None,
             saving: false,
+            test: Test::default(),
         }
     }
 
@@ -161,6 +168,7 @@ impl ProviderForm {
             sub: None,
             trail_tab: None,
             saving: false,
+            test: Test::default(),
         }
     }
 
@@ -204,7 +212,9 @@ impl ProviderForm {
     /// Read the rows again as `cfg` stands now.
     pub(crate) fn refresh(&mut self, cfg: &Config) {
         self.form.set_title(&title(&self.mode));
-        self.form.set_rows(rows(&self.mode, cfg, self.saving));
+        let mut form_rows = rows(&self.mode, cfg, self.saving);
+        self.test.show(&mut form_rows);
+        self.form.set_rows(form_rows);
         match (&mut self.sub, &self.mode) {
             (Some(Sub::Protocol(sheet)), mode) => {
                 let chosen = view(mode, cfg).protocol;
@@ -231,6 +241,8 @@ impl ProviderForm {
             return Outcome::Stay;
         }
         self.saving = false;
+        // The key it asked with may be another one now.
+        self.test.forget();
         if settled.created {
             Outcome::Created(settled.provider.clone())
         } else {
@@ -277,6 +289,13 @@ impl ProviderForm {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> Answer {
+        // What the test asked about is changing: its answer no longer holds.
+        if matches!(
+            &event,
+            SheetEvent::Save { .. } | SheetEvent::Choose(_) | SheetEvent::Toggle(_)
+        ) {
+            self.test.forget();
+        }
         let answer = match (&self.sub, event) {
             (_, SheetEvent::Close) => Answer::stay(PanelAction::Close),
             (Some(_), SheetEvent::Back) => {
@@ -320,6 +339,9 @@ impl ProviderForm {
             }
             (None, SheetEvent::Save { row, value }) => {
                 Answer::stay(self.save_field(&row, &value, cfg, global_cfg, writer))
+            }
+            (None, SheetEvent::Run(row)) if row == TEST_CONNECTION => {
+                Answer::stay(self.run_test(cfg))
             }
             (None, SheetEvent::Run(row)) if row == CREATE => self.create(cfg, global_cfg, writer),
             (None, SheetEvent::Run(row)) if row == DELETE => self.delete(cfg, global_cfg, writer),
@@ -1005,6 +1027,10 @@ fn rows(mode: &Mode, cfg: &Config, saving: bool) -> Vec<Row> {
         Row::link(ENGINE, "Engine", &engine_words(view.engine)).detail(
             "The server behind the base URL: auto detects it from its answers; naming one skips detection.",
         ),
+    );
+    rows.push(
+        Row::action(TEST_CONNECTION, "Test connection", false)
+            .detail("Asks the server for its models with this key and address; nothing is saved."),
     );
     match mode {
         Mode::New(_) => rows.push(

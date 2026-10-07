@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
 mod access;
+mod key_for_route;
 mod logger;
 mod model_access;
 mod model_ref_compat;

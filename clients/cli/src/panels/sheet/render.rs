@@ -615,9 +615,18 @@ impl Sheet {
             .map(|row| row.detail.as_str())
             .filter(|detail| !detail.is_empty())
             .unwrap_or(&self.note);
+        // An action that failed says why in `err` (`Test connection`).
+        let colour = if self
+            .focused()
+            .is_some_and(|row| row.failed && matches!(row.kind, RowKind::Action { .. }))
+        {
+            t.err
+        } else {
+            t.hint
+        };
         Line::from(Span::styled(
             detail.to_string(),
-            Style::default().fg(t.hint),
+            Style::default().fg(colour),
         ))
     }
 }
@@ -767,7 +776,9 @@ fn value_spans(row: &Row) -> Vec<Span<'static>> {
     match &row.kind {
         RowKind::Choice { .. } if row.aside.is_empty() => Vec::new(),
         RowKind::Choice { .. } => vec![Span::styled(row.aside.clone(), hint)],
-        RowKind::Action { .. } => Vec::new(),
+        // An action that is running says so in the value column (`testing…`).
+        RowKind::Action { .. } if row.aside.is_empty() => Vec::new(),
+        RowKind::Action { .. } => vec![Span::styled(row.aside.clone(), hint)],
         RowKind::Toggle { on: true } => vec![Span::styled("on", Style::default().fg(t.ok))],
         RowKind::Toggle { on: false } => vec![Span::styled("off", hint)],
         RowKind::Value {

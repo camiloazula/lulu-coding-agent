@@ -269,6 +269,7 @@ One formatter each (`format.rs`):
   `60 seconds  default`), `not set`, or `••••••••  set` (a secret); a
   provider that needs no key says `no key needed`; a key that cannot be kept
   says `keyring unavailable`; a key being written says `saving…` (§9.12).
+- **Counts of models**: `1 model`, `12 models` (the connection test's answer).
 - **Labels**: sentence case, no trailing colons, no snake_case.
 - **Problems**: glyph and title, one line of cause, then the keys.
 - **Scope** on every sheet's title row: `applies to this session`, `saved
@@ -598,8 +599,9 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   (toggle, OpenAI protocol only) and Engine
   (link: a picker of `auto`, `generic` and the engines that serve the
   protocol, each with its usual address; one chosen with an empty base URL
-  fills it). A new provider holds its fields until `Create provider` (a blank
-  row above it) validates and writes them: a name that is valid and not taken,
+  fills it), then the action `Test connection` (below). A new provider holds
+  its fields until `Create provider` (a blank row above it) validates and
+  writes them: a name that is valid and not taken,
   a protocol, a base URL unless the name is `anthropic` or `openai` on its own protocol
   (the two with a cloud of their own) or the engine supplies one; a key typed before it is held in memory only. An
   existing provider saves each field on `enter`, and ends in `Delete this
@@ -632,6 +634,43 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   while a write runs changes none of that: it ends, or is undone, whole (quitting
   mid-write or mid-undo can leave the key in the keyring with no mark on the
   provider; entering it again, or `lulu keys forget`, cleans that up).
+- `Test connection` (an action row after `Engine`, before `Create provider`
+  or the end of an existing provider's form; `panels/providers/form/connection_test.rs`)
+  asks the server for its models, the request `/model` makes, and says what
+  came back on its detail line. It runs as a task of its own (the screen goes
+  on drawing and answering keys) and takes no pending slot: it changes
+  nothing, so nothing waits for it and it waits for nothing. While it runs the
+  row's value column says `testing…` (in `hint`, as `saving…` is) and a second
+  `enter` is ignored. The answer is one line, in `hint`: `reachable · 12
+  models` (`1 model`), or, in `err`, `401: the key was refused` (`403` the
+  same; with no key sent, `401: the server wants an API key, and none was
+  sent`), `could not connect: …`, `timed out after 10 s`, `the server
+  answered, but not with a model list`, `the server redirected the request to
+  another host or port, down to http or in a loop; not followed`, a cleartext `http://` address outside the local
+  network refused with the transport check's words, `no API key: this address
+  needs one` for the protocol's own cloud with none, or `HTTP 404: …` in the
+  server's own words. What a server says is untrusted: it is stripped of what a
+  terminal would obey (`sanitize`), put on one line, cut to 100 columns, and
+  never holds the key (a server that echoes it back gets `…`); headers are never
+  shown. The key goes to the address the form has and to no other. A new
+  provider sends the key typed for it; with none typed, the key an existing
+  provider of that name holds (a key from the environment, for `anthropic` and
+  `openai`) goes only when the draft's address is the one that key was saved
+  for, spelled as the project-config check compares addresses (`Config::key_for_route`).
+  An existing provider has no unsaved fields (each is saved on `enter`), so it
+  asks with what it has saved, and a key a project config withheld is not sent.
+  A redirect is followed only to the same host and port, and never down to
+  plain `http` (the one move to another port is the upgrade from `http` on 80
+  to `https` on 443 of that same host; a local server that redirects
+  `localhost:8080` to `localhost:9090` is not followed either): the request is
+  the provider crate's, whose client refuses the rest for every request, a
+  turn and a model list included, with the same words. Nothing is saved, written to the keyring or logged. The wait is
+  10 s. Leaving the form, changing any field, key or choice it asked about, or
+  starting another test drops the test and its answer (the request is
+  cancelled); the answer comes back to no one else. A new provider with nowhere
+  to ask yet (no base URL, and not `anthropic` or `openai` on their own
+  protocol) says `Set a base URL first: there is no server to ask yet.` and
+  starts nothing.
 - A provider's API key row (Settings › Model › `ctrl+e`) on a machine with no
   OS keyring says `keyring unavailable` in `err` instead of `not set`, and its
   detail line says `No OS keyring on this machine. Set OPENAI_API_KEY in the
@@ -887,6 +926,9 @@ when the redesign landed (they, the spec they illustrated and its
 | `provider-new` | A new provider's form, the API key being typed (masked, the caret shown) |
 | `provider-edit` | An existing provider's form, with `Delete this provider` |
 | `provider-saving` | The same form while its API key is written to the OS keyring: the key row says `saving…` |
+| `provider-testing` | The same form while `Test connection` waits: the row says `testing…` |
+| `provider-reachable` | The same form after a test the server answered: `reachable · 12 models` on the detail line |
+| `provider-unreachable` | The same form after a test that failed: the answer in `err` on the detail line |
 | `provider-engine` | The engine picker over a provider, each engine with its usual address |
 | `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, web search one toggle, a scrolled list with its cues |
 | `form` | An MCP server's form, a field being edited, a scrolled list with its cue |

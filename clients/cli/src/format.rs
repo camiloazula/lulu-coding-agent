@@ -28,6 +28,15 @@ pub(crate) fn whole_seconds(secs: u64) -> String {
     duration(secs.saturating_mul(1_000))
 }
 
+/// A count of models, as the connection test says what a server offers:
+/// `1 model`, `12 models`.
+pub(crate) fn models(count: usize) -> String {
+    match count {
+        1 => "1 model".to_string(),
+        n => format!("{n} models"),
+    }
+}
+
 /// A path as a row shows it: relative to `workspace` when inside it, then
 /// shortened from the left to `max_width` cells, keeping whole trailing
 /// components behind `…/` (`…/slash/status.rs`). A last component too long

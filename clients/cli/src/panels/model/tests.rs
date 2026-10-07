@@ -2,7 +2,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
 use crate::panels::providers::form::{
-    API_KEY, API_KEY_ENV, BASE_URL, ENGINE, NAME, PROTOCOL, STRICT_TOOLS,
+    API_KEY, API_KEY_ENV, BASE_URL, ENGINE, NAME, PROTOCOL, STRICT_TOOLS, TEST_CONNECTION,
 };
 use crate::panels::sheet::RowKind;
 use agent::credentials::ExposeSecret;
@@ -255,6 +255,7 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
             API_KEY,
             API_KEY_ENV,
             ENGINE,
+            TEST_CONNECTION,
             "delete"
         ],
         "no strict tools for Anthropic"
@@ -365,6 +366,7 @@ fn enter_switches_strict_tool_calls_for_openai() {
             API_KEY_ENV,
             STRICT_TOOLS,
             ENGINE,
+            TEST_CONNECTION,
             "delete"
         ]
     );

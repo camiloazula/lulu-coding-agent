@@ -20,6 +20,7 @@ pub mod engine;
 pub(crate) mod http;
 pub mod instrumented;
 pub mod openai;
+pub mod probe;
 #[cfg(test)]
 mod reasoning_wire_tests;
 pub mod resolver;
@@ -35,6 +36,7 @@ pub use engine::{detected_engine, ensure_detected};
 pub use http::{set_raw_stream_sink, RawStreamSink};
 pub use instrumented::{set_trace_payloads, trace_payloads_enabled, InstrumentedModel};
 pub use openai::OpenAIProvider;
+pub use probe::{probe_models, ProbeError, ProbeTarget};
 pub use resolver::{
     check_model_engine, detect_model_engine, model_limits, preload_model_metadata,
     read_model_engine_limits, resolve_model, strict_tools_default, UNSET_MAX_TOKENS,

@@ -231,6 +231,7 @@ fn enter_opens_the_providers_details_and_esc_goes_back_then_closes() {
             "api-key-env",
             "strict-tools",
             "engine",
+            "test-connection",
             "delete"
         ]
     );

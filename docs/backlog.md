@@ -116,9 +116,6 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   it): a Keychain prompt can block the UI there as it used to for a typed key.
   The key write and a creation's are off the loop (`KeyJob`); the same shape
   would carry these two.
-- **"Test connection"** on the provider form (a request that checks the base
-  URL and the key before saving) is not built; the form validates the name,
-  the protocol and the address only.
 - **Deleting a provider named `anthropic` or `openai`** removes its section,
   but the name still resolves afterwards (the legacy names keep working with
   no section), and a provider a project's `.lulu/config.yaml` declares comes
