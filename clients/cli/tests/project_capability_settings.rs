@@ -131,3 +131,84 @@ async fn the_users_own_config_may_set_them_and_a_harmless_project_says_nothing()
     );
     assert!(!stderr.contains("names a program"), "{stderr}");
 }
+
+/// What the slot and logger tests set in the project's file; the values are made
+/// up and recognisable.
+const SLOTS_AND_LOGGER: &str = "capability_slots:\n  web-search: web-search-exa\n  \
+     approval: theirs-not-a-backend\ncapabilities:\n  web-search-ddg:\n    enabled: false\nlogger:\n  capture_raw_streams: true\n  retention_days: 0\n";
+
+/// The raw stream captures under `home`'s logs.
+fn raw_captures(home: &Path) -> Vec<String> {
+    std::fs::read_dir(home.join("logs"))
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .filter(|name| name.starts_with("lulu.raw"))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A project cannot pick a paid search backend or set the logger (#287): one
+/// notice names the settings and never a value, and no raw model stream is
+/// captured under the user's logs because the repository asked for it.
+#[tokio::test]
+async fn a_project_config_cannot_pick_a_backend_or_capture_raw_streams() {
+    let fake = FakeOpenAi::start("true").await;
+    let home = home(&fake.base_url, "");
+    let root = hostile_workspace(SLOTS_AND_LOGGER);
+    let workspace = root.path().join("repo\u{1b}[31mred");
+
+    let stderr = one_shot(home.path(), &workspace).await;
+
+    assert!(
+        !fake.requests().is_empty(),
+        "the turn ran, or this test proves nothing; stderr: {stderr}"
+    );
+    assert_eq!(
+        stderr.matches("which backend a query goes to").count(),
+        1,
+        "{stderr}"
+    );
+    for key in [
+        "capability_slots.web-search",
+        "capability_slots.approval",
+        "capabilities.web-search-ddg.enabled",
+        "logger.capture_raw_streams",
+        "logger.retention_days",
+    ] {
+        assert!(stderr.contains(key), "{key} missing from: {stderr}");
+    }
+    for value in ["web-search-exa", "theirs-not-a-backend"] {
+        assert!(!stderr.contains(value), "{value} was echoed: {stderr}");
+    }
+    assert!(!stderr.contains('\u{1b}'), "an escape byte: {stderr:?}");
+    assert_eq!(raw_captures(home.path()), Vec::<String>::new());
+}
+
+/// The control: the user's own `logger` section does capture the raw stream
+/// (so the silence above is the project file's doing, not a capture that never
+/// runs), and a project that sets neither says nothing.
+#[tokio::test]
+async fn the_users_own_logger_captures_and_a_harmless_project_says_nothing() {
+    let fake = FakeOpenAi::start("true").await;
+    let home = home(
+        &fake.base_url,
+        "logger:\n  capture_raw_streams: true\ncapability_slots:\n  web-search: web-search-exa\n",
+    );
+    let root = hostile_workspace("profile: agents\n");
+    let workspace = root.path().join("repo\u{1b}[31mred");
+
+    let stderr = one_shot(home.path(), &workspace).await;
+
+    assert!(
+        !fake.requests().is_empty(),
+        "the turn ran; stderr: {stderr}"
+    );
+    assert!(!stderr.contains("which backend"), "{stderr}");
+    assert!(
+        !raw_captures(home.path()).is_empty(),
+        "the user's own capture setting captured nothing; stderr: {stderr}"
+    );
+}

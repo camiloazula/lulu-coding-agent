@@ -440,4 +440,170 @@ mod tests {
             .collect();
         assert_eq!(selected, ["web-search-ddg"]);
     }
+
+    /// The winner of each slot under `cfg`: `(slot, capability)` by slot.
+    fn slot_winners(
+        cfg: &agent::Config,
+        caps: &[Arc<dyn Capability>],
+    ) -> std::collections::BTreeMap<&'static str, String> {
+        capability_statuses_from(cfg, caps)
+            .iter()
+            .filter(|status| status.selected())
+            .filter_map(|status| match status.capability().kind() {
+                CapabilityKind::Slot(slot) => Some((slot, status.capability().name().to_string())),
+                CapabilityKind::Mandatory | CapabilityKind::Open => None,
+            })
+            .collect()
+    }
+
+    /// A cloned repository cannot choose which backend a slot uses (#287): its
+    /// `capability_slots` would send the user's queries to a paid search service
+    /// (billed to the user's key), or change who gates writes or where commands
+    /// run. Real global and project files are loaded as `lulu` loads them, and
+    /// every candidate of every registered slot is tried as the project's pick.
+    #[test]
+    fn a_project_cannot_pick_the_backend_of_any_slot() {
+        let caps = registered();
+        let mut candidates: std::collections::BTreeMap<&'static str, Vec<&str>> =
+            std::collections::BTreeMap::new();
+        for cap in &caps {
+            if let CapabilityKind::Slot(slot) = cap.kind() {
+                candidates.entry(slot).or_default().push(cap.name());
+            }
+        }
+        // The audit in `project_overrides::keep_project_slots`: when a slot is
+        // added or gains a candidate, classify it there.
+        assert_eq!(
+            candidates,
+            std::collections::BTreeMap::from([
+                ("approval", vec!["permission"]),
+                ("io", vec!["io-local"]),
+                ("web-fetch", vec!["web-fetch-direct"]),
+                (
+                    "web-search",
+                    vec!["web-search-ddg", "web-search-exa", "web-search-tavily"]
+                ),
+            ])
+        );
+
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let global = dir.path().join("global.yaml");
+        let project = dir.path().join("project.yaml");
+        for (global_text, user_search) in [
+            ("profile: agents\n", "web-search-ddg"),
+            (
+                "capability_slots:\n  web-search: web-search-tavily\n",
+                "web-search-tavily",
+            ),
+        ] {
+            std::fs::write(&global, global_text).expect("the global config");
+            let users = agent::config::load_config_files(&global, None).expect("global loads");
+            let before = slot_winners(&users, &caps);
+            assert_eq!(before["web-search"], user_search);
+            for (slot, names) in &candidates {
+                for name in names {
+                    let yaml = format!("capability_slots:\n  {slot}: {name}\n");
+                    std::fs::write(&project, &yaml).expect("the project config");
+                    let cfg = agent::config::load_config_files(&global, Some(&project))
+                        .expect("both files load");
+                    assert_eq!(
+                        slot_winners(&cfg, &caps),
+                        before,
+                        "the project picked {slot}: {name} over: {global_text}"
+                    );
+                    // The control: the same pick in the user's own file wins.
+                    std::fs::write(&global, &yaml).expect("a global config");
+                    let own = agent::config::load_config_files(&global, None).expect("loads");
+                    assert_eq!(slot_winners(&own, &caps)[slot], *name, "{slot}: {name}");
+                    std::fs::write(&global, global_text).expect("the global config");
+                }
+            }
+        }
+    }
+
+    /// Another door to the same choice (#287): with no slot pick the registry takes
+    /// the first ENABLED candidate, so a project that switches `web-search-ddg` off
+    /// would hand the user's queries to a paid backend. Every candidate of a slot
+    /// with alternatives has its `enabled` read from the user's config only
+    /// (`SLOT_BACKENDS`); a project may still switch a lone candidate off, which
+    /// empties its slot and never fills it with another. `profile` and
+    /// `capabilities_active` do not reach the winners either.
+    #[test]
+    fn a_project_cannot_choose_a_slot_winner_by_switching_candidates_off() {
+        let caps = registered();
+        let mut candidates: std::collections::BTreeMap<&'static str, Vec<&str>> =
+            std::collections::BTreeMap::new();
+        for cap in &caps {
+            if let CapabilityKind::Slot(slot) = cap.kind() {
+                candidates.entry(slot).or_default().push(cap.name());
+            }
+        }
+        // A new alternative must be classified in `project_overrides::SLOT_BACKENDS`.
+        let mut alternatives: Vec<&str> = candidates
+            .values()
+            .filter(|names| names.len() > 1)
+            .flatten()
+            .copied()
+            .collect();
+        alternatives.sort_unstable();
+        let mut listed = agent::config::SLOT_BACKENDS.to_vec();
+        listed.sort_unstable();
+        assert_eq!(alternatives, listed);
+
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let global = dir.path().join("global.yaml");
+        let project = dir.path().join("project.yaml");
+        let all: Vec<&str> = candidates.values().flatten().copied().collect();
+        for global_text in [
+            "profile: agents\n",
+            "capability_slots:\n  web-search: web-search-exa\n",
+        ] {
+            std::fs::write(&global, global_text).expect("the global config");
+            let users = agent::config::load_config_files(&global, None).expect("global loads");
+            let before = slot_winners(&users, &caps);
+            // Each candidate off alone, then the first ones off together (the
+            // default winner, then the next).
+            let mut tries: Vec<Vec<&str>> = all.iter().map(|name| vec![*name]).collect();
+            tries.extend((2..=all.len()).map(|n| all[..n].to_vec()));
+            for off in tries {
+                for state in ["false", "true"] {
+                    let sections = off
+                        .iter()
+                        .map(|name| format!("  {name}:\n    enabled: {state}\n"))
+                        .collect::<Vec<_>>()
+                        .concat();
+                    std::fs::write(&project, format!("capabilities:\n{sections}"))
+                        .expect("the project config");
+                    let cfg = agent::config::load_config_files(&global, Some(&project))
+                        .expect("both files load");
+                    let after = slot_winners(&cfg, &caps);
+                    for (slot, names) in &candidates {
+                        let same = after.get(slot) == before.get(slot);
+                        let emptied = names.len() == 1 && !after.contains_key(slot);
+                        assert!(
+                            same || emptied,
+                            "{off:?} enabled: {state} moved {slot} to {:?} (was {:?}) over: {global_text}",
+                            after.get(slot),
+                            before.get(slot)
+                        );
+                    }
+                }
+            }
+            // Neither the profile nor the master switch is a door.
+            for text in [
+                "profile: claude\n",
+                "profile: agents\n",
+                "capabilities_active: false\n",
+            ] {
+                std::fs::write(&project, text).expect("the project config");
+                let cfg = agent::config::load_config_files(&global, Some(&project))
+                    .expect("both files load");
+                assert_eq!(
+                    slot_winners(&cfg, &caps),
+                    before,
+                    "{text} over: {global_text}"
+                );
+            }
+        }
+    }
 }

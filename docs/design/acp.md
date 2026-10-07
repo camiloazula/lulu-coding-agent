@@ -123,7 +123,7 @@ program, an address, a credential or a permission: `browser.chrome`, `permission
 naming the file and the settings: `… sets capabilities.browser.chrome, which lulu
 ignores: a project may set only harmless settings; one that names a program,
 an address, a credential or a permission, or that changes what a request says or costs,
-is read from your own config file only.` (Never a
+which backend a query goes to or what lulu logs, is read from your own config file only.` (Never a
 value; at most eight settings are named, then `and N more`.)
 
 A project file that changes a global provider's `base_url` or `protocol`, or
@@ -145,6 +145,11 @@ A project file that sets `system_prompt` (a full replacement of lulu's built-in 
 user's global config may) is named in the same notice (`… sets system_prompt, which lulu ignores: …`),
 never its text; its `instructions` are not ignored, but added after the built-in text, framed as
 untrusted workspace content like `AGENTS.md`.
+A project file that sets a `capability_slots` pick (which backend a slot uses), the `enabled` of a
+web search backend (either value) or a `logger` key is named in
+that notice too (`… sets capability_slots.web-search, capabilities.web-search-ddg.enabled, logger.capture_raw_streams, which lulu ignores: …`),
+never a value; the user's own config chooses all of these. A model a project lists in `providers.<name>.models` stays
+in the model picker even with no setting of its own.
 
 ## §9.10 Problem states
 

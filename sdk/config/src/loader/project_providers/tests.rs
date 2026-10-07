@@ -70,8 +70,9 @@ fn a_project_cannot_change_what_a_providers_request_says_or_costs() {
     // The sampling knobs are the project's to choose.
     assert_eq!(m.temperature, Some(0.9));
     assert_eq!(m.top_p, Some(0.5));
-    // A model the project adds with nothing but caps is not added at all.
-    assert!(!wire.models.contains_key("other"));
+    // A model the project lists with nothing but caps keeps its (empty) entry: the
+    // model pickers list a provider's model keys.
+    assert!(wire.models["other"].is_empty());
 }
 
 #[test]
@@ -208,4 +209,25 @@ fn the_notice_keeps_the_setting_when_a_name_is_long() {
     assert!(keys[0].ends_with(".extra_body"), "{keys:?}");
     assert!(keys[1].ends_with(".models.reasoning_budget"), "{keys:?}");
     assert!(keys[1].contains('…'), "{keys:?}");
+}
+
+/// A model a project lists with no setting at all keeps its entry: the model
+/// pickers (ACP's `configured_models`) list a provider's model keys, and the
+/// filter is on a model's fields, never on the entry (#287).
+#[test]
+fn a_model_listed_with_no_settings_keeps_its_entry() {
+    let project =
+        "providers:\n  wire:\n    models:\n      qwen3: {}\n      capped: {max_tokens: 9}\n";
+    let cfg = merged(GLOBAL, project);
+    let wire = provider(&cfg, "wire");
+    assert!(wire.models["qwen3"].is_empty());
+    assert!(wire.models["capped"].is_empty(), "its cap is dropped");
+    // The user's own model keeps its settings.
+    assert_eq!(wire.models["m"].max_tokens, Some(64));
+    // A listed model with nothing to ignore says nothing in the notice.
+    assert!(ignored(
+        GLOBAL,
+        "providers:\n  wire:\n    models:\n      qwen3: {}\n"
+    )
+    .is_empty());
 }

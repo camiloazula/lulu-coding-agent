@@ -1,4 +1,6 @@
-use super::project_overrides::{keep_project_prompt, keep_project_settings};
+use super::project_overrides::{
+    keep_project_logger, keep_project_prompt, keep_project_settings, keep_project_slots,
+};
 use super::project_providers::keep_project_providers;
 use crate::schema::{
     CapabilityEntry, Config, LoggerSettings, ProjectKeyVariable, ProviderConfig, TelemetrySettings,
@@ -38,13 +40,18 @@ pub(super) fn append_instructions(dst: &mut Option<String>, text: &str) {
 /// Of what it says to the model it keeps `instructions` only as
 /// `project_instructions` (an addition, framed by `workspace-context`, never a
 /// replacement of the built-in text) and ignores `system_prompt`
-/// (`project_overrides::keep_project_prompt`).
+/// (`project_overrides::keep_project_prompt`). Nor does it choose which backend a
+/// slot uses (`capability_slots`: where a query goes, who gates writes) or what
+/// lulu logs about the user's work (`logger.*`): both are the user's alone. The
+/// top-level `model` is the one pick it keeps.
 pub(super) fn merge(base: Config, overlay: Config) -> Config {
     let mut overlay = Config {
         telemetry: TelemetrySettings::default(),
         ..overlay
     };
     keep_project_settings(&mut overlay);
+    keep_project_slots(&mut overlay);
+    keep_project_logger(&mut overlay);
     keep_project_providers(&mut overlay);
     keep_project_prompt(&mut overlay);
     merge_with(base, overlay, false)

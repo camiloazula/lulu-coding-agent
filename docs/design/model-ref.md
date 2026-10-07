@@ -52,6 +52,11 @@ A name with no entry at all is only an error when something tries to use it
 (`providers::resolver::protocol_for`: "no provider named …", listing the
 configured ones).
 
+The top-level `model:` is the one pick a project config keeps (a cost lever by design, inside the
+user's own caps): a provider it names that neither config file defines fails at the first request with
+the configured names, except `anthropic` and `openai`, which reach their official endpoints with
+your environment key; nothing else changes (#287).
+
 `Config::provider_names()` lists the configured names plus `anthropic` and
 `openai` when absent, until the Providers tab owns the list.
 

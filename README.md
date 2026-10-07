@@ -230,6 +230,9 @@ which variable becomes a key is your config's choice alone.
 A project also cannot change what a request says or costs: its `extra_body`, `engine`,
 `constrain_tools` and a model's output cap, thinking budget, stop sequences and context
 window are ignored with one notice, and are read from your own config file only.
+A project also cannot pick which backend a slot uses, nor switch a search backend on or
+off (a paid search service would be billed to your key), nor set the logger (raw stream
+capture, retention): your own config file decides all of these.
 On a machine with no OS keyring (a headless Linux box with no Secret Service,
 a CI runner, a container, a locked Keychain with nobody to unlock it) lulu
 never falls back to a file. Once it has found out (a failed read or write, or a

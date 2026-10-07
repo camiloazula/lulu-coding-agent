@@ -13,8 +13,8 @@ mod writer;
 pub(crate) use key_route::address_spelling;
 use merge::{merge, merge_global};
 pub use project_overrides::{
-    is_global_only, project_may_set, project_settings, IgnoredProjectSettings, GLOBAL_ENABLED,
-    GLOBAL_ONLY, PROJECT_MAY_SET,
+    enabled_is_global, is_global_only, project_may_set, project_settings, IgnoredProjectSettings,
+    GLOBAL_ENABLED, GLOBAL_ONLY, PROJECT_MAY_SET, SLOT_BACKENDS,
 };
 pub use project_telemetry::{project_telemetry, IgnoredProjectTelemetry};
 pub use writer::{

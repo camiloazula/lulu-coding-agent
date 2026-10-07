@@ -50,7 +50,9 @@ pub(crate) const MODEL_GLOBAL_ONLY: &[&str] = &[
 ];
 
 /// Reduce a project's `overlay` to what a project may set on a provider, before
-/// it is merged (see the module docs). A model left with no setting is dropped.
+/// it is merged (see the module docs). A model the project lists keeps its entry,
+/// even with no setting left (the model pickers list a provider's model keys): only
+/// its fields are filtered.
 pub(super) fn keep_project_providers(overlay: &mut Config) {
     for section in overlay.providers.values_mut() {
         let ProviderConfig {
@@ -79,7 +81,6 @@ pub(super) fn keep_project_providers(overlay: &mut Config) {
             models: models
                 .into_iter()
                 .map(|(name, settings)| (name, keep_model_settings(settings)))
-                .filter(|(_, settings)| !settings.is_empty())
                 .collect(),
             key_withheld,
         };
