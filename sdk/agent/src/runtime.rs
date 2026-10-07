@@ -189,6 +189,7 @@ pub struct RunnerBuilder<D, O> {
     capabilities: Vec<Arc<dyn Capability>>,
     capability_adapter: Option<CapabilityAdapter<D>>,
     effort: Option<LiveSetting>,
+    thinking: Option<LiveSetting>,
     max_iterations: u32,
     max_repair_attempts: u32,
     finish_tool_name: &'static str,
@@ -457,6 +458,11 @@ pub struct Runner<D, O> {
     /// [`crate::effort`]): each request carries the level its session holds,
     /// read when the request is built. `None` sends no effort.
     effort: Option<LiveSetting>,
+    /// The thinking on/off setting for this runner's model (see
+    /// [`crate::effort`]), beside the effort: while a session holds `off` and
+    /// the model's engine has an off switch, its requests say so. `None`: no
+    /// switch.
+    thinking: Option<LiveSetting>,
     max_iterations: u32,
     /// Structured-output repair budget. `0` (the default) preserves the
     /// legacy abort-on-first-invalid-output behavior; `> 0` lets a weak model

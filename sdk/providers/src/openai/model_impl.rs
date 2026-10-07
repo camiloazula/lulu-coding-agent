@@ -142,7 +142,7 @@ impl model::Model for OpenAIModel {
             // `Capped` and no instruction omit it. The value is OpenAI's own
             // (none/low/medium/high/xhigh), sent verbatim; a local
             // OpenAI-compatible server that doesn't support it ignores the
-            // unknown field (set effort to `off` for that provider if yours 400s).
+            // unknown field (turn thinking off for that provider if its engine records an off switch).
             if let Some(effort) = effort {
                 body["reasoning_effort"] = json!(effort);
             }

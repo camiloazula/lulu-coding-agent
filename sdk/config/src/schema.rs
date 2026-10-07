@@ -14,7 +14,7 @@ mod telemetry;
 mod telemetry_compat;
 mod ui;
 
-pub use access::DEFAULT_EFFORT;
+pub use access::{DEFAULT_EFFORT, DEFAULT_THINKING};
 pub use logger::LoggerSettings;
 pub use model_access::{api_key_env_var, SECRET_ENV_VARS};
 pub use profile::{Profile, DEFAULT_PROFILE};
@@ -261,6 +261,7 @@ impl Config {
             model.provider = new.clone();
         }
         self.move_effort(old, new);
+        self.move_thinking(old, new);
         true
     }
 

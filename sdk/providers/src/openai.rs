@@ -5,9 +5,9 @@ use serde_json::{json, Value};
 
 /// The reasoning-effort values `OpenAI`'s `reasoning_effort` accepts, in display
 /// order (per the reasoning guide) — the single source for both
-/// [`OpenAIModel::effort_levels`] and the `/thinking` picker. "off" (omit the
-/// param entirely) is the universal lulu state and is distinct from `OpenAI`'s
-/// own `none` value (which IS sent). Sent verbatim.
+/// [`OpenAIModel::effort_levels`] and the effort picker. Thinking off is a
+/// separate setting, not a level; `OpenAI`'s own `none` is a level and IS sent.
+/// Sent verbatim.
 pub(crate) const OPENAI_EFFORTS: &[&str] = &["none", "low", "medium", "high", "xhigh"];
 
 pub(crate) mod request;

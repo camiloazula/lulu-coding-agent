@@ -98,6 +98,7 @@ pub(super) fn delete_provider(
         config.providers.remove(provider);
         config.set_resolved_key(provider, None);
         config.clear_effort(provider);
+        config.clear_thinking(provider);
         if config
             .model
             .as_ref()

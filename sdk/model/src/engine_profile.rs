@@ -134,6 +134,14 @@ impl ThinkingControl {
         effort: Fact::Unknown,
         toggle: Fact::Unknown,
     };
+
+    /// Whether a request can turn thinking off on its own, apart from the
+    /// effort: the engine has an independent toggle and an off switch, both
+    /// recorded (measured or documented). Unknown is not an off switch.
+    #[must_use]
+    pub const fn has_off_switch(&self) -> bool {
+        matches!(self.toggle.value(), Some(true)) && matches!(self.off.value(), Some(true))
+    }
 }
 
 /// What a token costs on an engine.
@@ -243,6 +251,23 @@ mod tests {
         assert_eq!(documented.source(), FactSource::Documented);
         assert_eq!(unknown.source(), FactSource::Unknown);
         assert_eq!(FactSource::Documented.to_string(), "documented");
+    }
+
+    /// An off switch is both recorded facts: an independent toggle and an off
+    /// switch, each measured or documented as true; unknown or false is none.
+    #[test]
+    fn an_off_switch_needs_the_toggle_and_the_off_both_recorded() {
+        let thinking = |off, toggle| ThinkingControl {
+            off,
+            toggle,
+            ..ThinkingControl::UNKNOWN
+        };
+        assert!(thinking(Fact::Measured(true), Fact::Documented(true)).has_off_switch());
+        assert!(!thinking(Fact::Measured(true), Fact::Unknown).has_off_switch());
+        assert!(!thinking(Fact::Unknown, Fact::Measured(true)).has_off_switch());
+        assert!(!thinking(Fact::Measured(false), Fact::Measured(true)).has_off_switch());
+        assert!(!thinking(Fact::Measured(true), Fact::Measured(false)).has_off_switch());
+        assert!(!ThinkingControl::UNKNOWN.has_off_switch());
     }
 
     #[test]

@@ -599,7 +599,7 @@ async fn run_reasoning(
 async fn run_reasoning_on(model: ScriptedModel) -> (AgentResult<String>, Vec<CompletionRequest>) {
     let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
     let requests = model.requests.clone();
-    let effort = LiveSetting::new("effort", vec!["off", "high"], "high");
+    let effort = LiveSetting::new("effort", vec!["low", "high"], "high");
     let result = runner_with_effort(model, &dir, Vec::new(), Some(effort))
         .run(ctx, "explain notes.md", &[])
         .await

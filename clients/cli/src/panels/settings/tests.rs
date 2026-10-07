@@ -91,18 +91,19 @@ fn a_bare_letter_filters_the_permissions_sheet() {
     ));
 }
 
-/// The sheet shows "off" first, then each provider's OWN effort values:
+/// The sheet shows each provider's OWN effort values (no `off`: thinking off
+/// is its own setting):
 /// `OpenAI`'s `none`/`xhigh` and Anthropic's `max` are not interchangeable.
 #[test]
 fn the_effort_sheet_shows_each_providers_own_levels() {
     let openai = agent::providers::effort_level_names(agent::BackendProtocol::OpenAi);
-    assert_eq!(openai[0], "off");
+    assert!(!openai.contains(&"off"), "`off` is not a level");
     assert!(openai.contains(&"none"), "openai exposes its own `none`");
     assert!(openai.contains(&"xhigh"), "openai exposes `xhigh`");
     assert!(!openai.contains(&"max"), "`max` is Anthropic-only");
 
     let anthropic = agent::providers::effort_level_names(agent::BackendProtocol::Anthropic);
-    assert_eq!(anthropic[0], "off");
+    assert!(!anthropic.contains(&"off"), "`off` is not a level");
     assert!(anthropic.contains(&"max"), "anthropic exposes `max`");
     assert!(!anthropic.contains(&"none"), "`none` is OpenAI-only");
 

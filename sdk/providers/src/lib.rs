@@ -42,8 +42,8 @@ pub use unconfigured::unconfigured_model;
 use model::{BackendProtocol, Part, StopReason};
 
 /// The reasoning-effort levels a provider accepts. Dispatches to each
-/// provider's own list, the same one `Model::effort_levels` returns. "off"
-/// (omit the effort param) is universal and not included here.
+/// provider's own list, the same one `Model::effort_levels` returns. Thinking
+/// off is not a level (a separate setting); a provider's own `none` is.
 #[must_use]
 pub fn effort_levels(provider: BackendProtocol) -> &'static [&'static str] {
     match provider {
@@ -52,14 +52,11 @@ pub fn effort_levels(provider: BackendProtocol) -> &'static [&'static str] {
     }
 }
 
-/// The reasoning-effort level names the `/thinking` picker shows for a provider,
-/// in display order: the universal `"off"` (omit the effort param entirely)
-/// followed by the provider's own supported efforts.
+/// The reasoning-effort level names the effort picker shows for a provider, in
+/// display order: the provider's own supported efforts, nothing else.
 #[must_use]
 pub fn effort_level_names(provider: BackendProtocol) -> Vec<&'static str> {
-    std::iter::once("off")
-        .chain(effort_levels(provider).iter().copied())
-        .collect()
+    effort_levels(provider).to_vec()
 }
 
 /// The error for an official-cloud provider with no key. When the OS keyring

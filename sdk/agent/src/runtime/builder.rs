@@ -23,6 +23,7 @@ impl<
             capabilities: Vec::new(),
             capability_adapter: None,
             effort: None,
+            thinking: None,
             max_iterations: DEFAULT_MAX_ITERATIONS,
             max_repair_attempts: 0,
             finish_tool_name: "_return_output",
@@ -57,6 +58,13 @@ impl<
         self
     }
 
+    /// Let a session turn thinking `on` or `off` with `setting` (see
+    /// [`crate::thinking_setting`]), apart from its effort.
+    pub fn thinking(mut self, setting: LiveSetting) -> Self {
+        self.thinking = Some(setting);
+        self
+    }
+
     /// Override the run-loop iteration ceiling (default
     /// [`DEFAULT_MAX_ITERATIONS`]).
     pub fn max_iterations(mut self, n: u32) -> Self {
@@ -84,6 +92,7 @@ impl<
             capabilities: CapabilitySet::from(self.capabilities),
             capability_adapter: self.capability_adapter,
             effort: self.effort,
+            thinking: self.thinking,
             max_iterations: self.max_iterations,
             max_repair_attempts: self.max_repair_attempts,
             finish_tool_name: self.finish_tool_name,
