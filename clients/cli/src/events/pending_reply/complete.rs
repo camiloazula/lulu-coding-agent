@@ -68,6 +68,7 @@ pub(crate) async fn handle_pending_reply(
         PendingReplyPayload::ConfigReload {
             success_message,
             commit,
+            renames,
             result,
         } => {
             handle_command_result(app, resolution, "Config reload", result, |app, resolved| {
@@ -75,6 +76,10 @@ pub(crate) async fn handle_pending_reply(
                     app.settings.config = Arc::new(commit.runtime);
                     app.settings.global_config = Arc::new(commit.global);
                 }
+                // The agent moved the sessions' efforts with the names when it
+                // rebuilt; the TUI's copy follows (a failed reload never gets
+                // here).
+                app.rename_session_efforts(&renames);
                 if resolved.is_some() && resolved != app.settings.model {
                     app.settings.model = resolved;
                 } else if resolved.is_none() && app.settings.config.model.is_none() {
@@ -269,6 +274,7 @@ async fn handle_mcp_discovery(
     if op_tx
         .send(AgentOp::ReloadConfig {
             cfg,
+            renames: Vec::new(),
             session_id: app.conversation_id(),
             reply: tx,
         })

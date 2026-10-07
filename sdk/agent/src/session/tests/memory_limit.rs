@@ -166,6 +166,7 @@ async fn a_rebuild_keeps_the_limit_unless_the_model_settings_change() {
             op_tx
                 .send(AgentOp::ReloadConfig {
                     cfg,
+                    renames: Vec::new(),
                     session_id: String::new(),
                     reply,
                 })

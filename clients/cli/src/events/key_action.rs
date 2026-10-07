@@ -309,8 +309,16 @@ async fn dispatch_panel_action(
             // the stale provider client (and 401s on the next
             // turn when the user only just set the key).
             let cfg = (*app.settings.config).clone();
-            let _ =
-                pending_reply::start_config_reload(app, op_tx, pending_tx, cfg, None, None).await;
+            let _ = pending_reply::start_config_reload(
+                app,
+                op_tx,
+                pending_tx,
+                cfg,
+                None,
+                None,
+                Vec::new(),
+            )
+            .await;
         }
         PanelAction::ReloadConfigWithMessage(message) => {
             let cfg = (*app.settings.config).clone();
@@ -321,6 +329,20 @@ async fn dispatch_panel_action(
                 cfg,
                 Some(message),
                 None,
+                Vec::new(),
+            )
+            .await;
+        }
+        PanelAction::ProviderRenamed { from, to, message } => {
+            let cfg = (*app.settings.config).clone();
+            let _ = pending_reply::start_config_reload(
+                app,
+                op_tx,
+                pending_tx,
+                cfg,
+                Some(message),
+                None,
+                vec![(from, to)],
             )
             .await;
         }
@@ -333,6 +355,7 @@ async fn dispatch_panel_action(
                 cfg,
                 Some("Skills refreshed.".to_string()),
                 None,
+                Vec::new(),
             )
             .await;
         }
@@ -392,6 +415,7 @@ mod tests {
 
     use super::*;
     use crate::panels::{ActivePanel, EffortSheet, PermissionsSheet};
+    use crate::tui::status::status_thinking_level_label;
     use capability_permission::PermissionConfigExt;
 
     /// An allow is only the answer; `Deny, and tell Lulu why` also stops the
@@ -643,6 +667,157 @@ mod tests {
         assert!(matches!(
             app.conversation.pending_blocks.as_slice(),
             [TurnBlock::Error { text }] if text.starts_with("Unknown effort 'max' for openai")
+        ));
+    }
+
+    /// An app on the provider `Work` (model `Work:m`), whose session `s-1`
+    /// chose effort `high`, and the config the providers form leaves behind
+    /// when it renames `Work` to `Home`.
+    fn app_that_chose_high_on_work() -> (App, agent::Config) {
+        let work = agent::ProviderName::new("Work").unwrap();
+        let mut cfg = agent::Config {
+            model: Some("Work:m".parse().unwrap()),
+            ..agent::Config::default()
+        };
+        cfg.providers.insert(
+            work.clone(),
+            agent::ProviderConfig {
+                protocol: Some(agent::BackendProtocol::OpenAi),
+                base_url: Some("http://127.0.0.1:9/v1".to_string()),
+                ..Default::default()
+            },
+        );
+        let mut app = App::new(
+            cfg.model.clone(),
+            Arc::new(cfg.clone()),
+            Arc::new(cfg.clone()),
+            None,
+            vec![],
+        );
+        app.session_id = Some("s-1".to_string());
+        app.session_setting_changed("s-1", "effort", "high");
+        assert_eq!(status_thinking_level_label(&app), "high");
+        let mut renamed = cfg;
+        assert!(renamed.rename_provider(&work, &agent::ProviderName::new("Home").unwrap()));
+        (app, renamed)
+    }
+
+    fn renamed_action() -> PanelAction {
+        PanelAction::ProviderRenamed {
+            from: agent::ProviderName::new("Work").unwrap(),
+            to: agent::ProviderName::new("Home").unwrap(),
+            message: "Renamed provider Work to Home.".to_string(),
+        }
+    }
+
+    /// The providers form renamed the provider the session chose an effort
+    /// for: the reload names the rename, and once the agent answers, the
+    /// status bar still shows the level under the new name.
+    #[tokio::test]
+    async fn a_renamed_provider_keeps_the_sessions_effort_on_the_status_bar() {
+        let (mut app, renamed) = app_that_chose_high_on_work();
+        app.settings.config = Arc::new(renamed);
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, mut pending_rx) = mpsc::unbounded_channel();
+
+        dispatch_panel_action(&mut app, &op_tx, &local_tx, &pending_tx, renamed_action()).await;
+
+        let Ok(AgentOp::ReloadConfig {
+            cfg,
+            renames,
+            reply,
+            ..
+        }) = op_rx.try_recv()
+        else {
+            panic!("the rename reloads the agent");
+        };
+        assert_eq!(
+            renames,
+            [(
+                agent::ProviderName::new("Work").unwrap(),
+                agent::ProviderName::new("Home").unwrap()
+            )],
+            "the op names the rename"
+        );
+        assert!(cfg
+            .providers
+            .contains_key(&agent::ProviderName::new("Home").unwrap()));
+        reply.send(Ok(Some("Home:m".parse().unwrap()))).unwrap();
+        let event = pending_rx.recv().await.unwrap();
+        pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+
+        assert_eq!(app.model_label(), "Home:m");
+        assert_eq!(status_thinking_level_label(&app), "high");
+        assert!(
+            !app.settings
+                .session_effort
+                .contains_key(&agent::ProviderName::new("Work").unwrap()),
+            "it moved, it was not copied"
+        );
+        assert!(matches!(
+            app.conversation.pending_blocks.as_slice(),
+            [TurnBlock::System { text }] if text == "Renamed provider Work to Home."
+        ));
+    }
+
+    /// A reload that fails moves nothing: the agent kept its bundle (and the
+    /// level under the old name), so the TUI keeps its copy there too.
+    #[tokio::test]
+    async fn a_rename_whose_reload_fails_moves_nothing() {
+        let (mut app, renamed) = app_that_chose_high_on_work();
+        app.settings.config = Arc::new(renamed);
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, mut pending_rx) = mpsc::unbounded_channel();
+
+        dispatch_panel_action(&mut app, &op_tx, &local_tx, &pending_tx, renamed_action()).await;
+        let Ok(AgentOp::ReloadConfig { reply, .. }) = op_rx.try_recv() else {
+            panic!("the rename reloads the agent");
+        };
+        reply.send(Err("boom".to_string())).unwrap();
+        let event = pending_rx.recv().await.unwrap();
+        pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+
+        assert_eq!(
+            app.settings.model,
+            Some("Work:m".parse().unwrap()),
+            "the agent kept its model"
+        );
+        assert_eq!(status_thinking_level_label(&app), "high");
+        assert!(app
+            .settings
+            .session_effort
+            .contains_key(&agent::ProviderName::new("Work").unwrap()));
+    }
+
+    /// A rename whose reload `begin` refuses (another reply is pending) sends
+    /// nothing and moves nothing: the agent and the TUI both stay as they were,
+    /// so they agree. The config the form already saved holds the new name;
+    /// the next reload carries no rename, so both sides then reset the level
+    /// together (the hand-edited YAML case).
+    #[tokio::test]
+    async fn a_rename_skipped_for_a_pending_reply_leaves_both_sides_unchanged() {
+        let (mut app, renamed) = app_that_chose_high_on_work();
+        app.settings.config = Arc::new(renamed);
+        assert!(app
+            .begin_agent_reply(PendingAgentReplyKind::ModelChange)
+            .is_some());
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        dispatch_panel_action(&mut app, &op_tx, &local_tx, &pending_tx, renamed_action()).await;
+
+        assert!(op_rx.try_recv().is_err(), "nothing sent to the agent");
+        assert_eq!(status_thinking_level_label(&app), "high");
+        assert!(app
+            .settings
+            .session_effort
+            .contains_key(&agent::ProviderName::new("Work").unwrap()));
+        assert!(matches!(
+            app.conversation.pending_blocks.as_slice(),
+            [TurnBlock::System { text }] if text.starts_with("Still waiting for")
         ));
     }
 

@@ -1,7 +1,8 @@
 //! The limits read again after a turn, against a
 //! loopback Ollama that loads its model on the first chat: `/api/ps` lists
 //! nothing at load and the model with its `num_ctx` after. One test starts
-//! it down, as a server started after lulu is.
+//! it down, as a server started after lulu is. It records the
+//! `reasoning_effort` of every chat request too (`rename_effort.rs` reuses it).
 
 use model::ProviderName;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -26,8 +27,8 @@ const QUIET: Duration = Duration::from_secs(2);
 /// the model), and a streamed chat answer reporting `prompt_tokens`. While
 /// not `up` it closes every connection unanswered, as a server not started
 /// yet gives nothing to read.
-struct FakeOllama {
-    base_url: String,
+pub(super) struct FakeOllama {
+    pub(super) base_url: String,
     up: Arc<AtomicBool>,
     requests: Arc<AtomicU32>,
     ps_reads: Arc<AtomicU32>,
@@ -36,10 +37,13 @@ struct FakeOllama {
     chat_fails: Arc<AtomicBool>,
     /// Chat requests never load the model: `/api/ps` stays empty.
     never_loads: Arc<AtomicBool>,
+    /// The `reasoning_effort` of each `POST /v1/chat/completions` the server
+    /// saw, in order (`None` when the request carried none).
+    chats: Arc<Mutex<Vec<Option<String>>>>,
 }
 
 impl FakeOllama {
-    async fn start() -> Self {
+    pub(super) async fn start() -> Self {
         Self::start_up(true).await
     }
 
@@ -59,25 +63,28 @@ impl FakeOllama {
         let fails = chat_fails.clone();
         let never_loads = Arc::new(AtomicBool::new(false));
         let stays_empty = never_loads.clone();
+        let chats = Arc::new(Mutex::new(Vec::new()));
+        let record = chats.clone();
         tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
                 let (reads, tokens, loaded) = (reads.clone(), tokens.clone(), loaded.clone());
                 let (is_up, count) = (is_up.clone(), count.clone());
                 let fails = fails.clone();
                 let stays_empty = stays_empty.clone();
+                let record = record.clone();
                 tokio::spawn(async move {
-                    let mut buf = vec![0_u8; 256 * 1024];
-                    let n = socket.read(&mut buf).await.unwrap_or(0);
-                    let request = String::from_utf8_lossy(&buf[..n]).to_string();
-                    let path = request.split_whitespace().nth(1).unwrap_or("/");
+                    let (head, body) = read_request(&mut socket).await;
+                    let mut line = head.split_whitespace();
+                    let method = line.next().unwrap_or("");
+                    let path = line.next().unwrap_or("/");
                     let path = path.split('?').next().unwrap_or("/");
                     count.fetch_add(1, Ordering::SeqCst);
                     if !is_up.load(Ordering::SeqCst) {
                         return;
                     }
-                    let (status, kind, body) = match path {
-                        "/v1/models" => (200, "application/json", fixture("models.json")),
-                        "/api/ps" => {
+                    let (status, kind, body) = match (method, path) {
+                        ("GET", "/v1/models") => (200, "application/json", fixture("models.json")),
+                        ("GET", "/api/ps") => {
                             reads.fetch_add(1, Ordering::SeqCst);
                             let ps = if loaded.load(Ordering::SeqCst) {
                                 fixture("api-ps.json")
@@ -86,7 +93,13 @@ impl FakeOllama {
                             };
                             (200, "application/json", ps)
                         }
-                        "/v1/chat/completions" => {
+                        ("POST", "/v1/chat/completions") => {
+                            let request: serde_json::Value =
+                                serde_json::from_str(&body).unwrap_or_default();
+                            record
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .push(request["reasoning_effort"].as_str().map(str::to_string));
                             loaded.store(!stays_empty.load(Ordering::SeqCst), Ordering::SeqCst);
                             if fails.load(Ordering::SeqCst) {
                                 return answer(&mut socket, 500, "application/json", "{}").await;
@@ -124,7 +137,16 @@ impl FakeOllama {
             prompt_tokens,
             chat_fails,
             never_loads,
+            chats,
         }
+    }
+
+    /// The `reasoning_effort` of each chat request the server saw, in order.
+    pub(super) fn efforts(&self) -> Vec<Option<String>> {
+        self.chats
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Wait until no request has come for a while, after at least one: the
@@ -157,6 +179,38 @@ impl FakeOllama {
         .await
         .unwrap_or_else(|_| panic!("/api/ps read {count} times, not {}", self.ps_reads()));
     }
+}
+
+/// Read one HTTP request: its head (request line and headers) and its whole
+/// body, as far as `content-length` says (a short read ends with what came).
+async fn read_request(socket: &mut tokio::net::TcpStream) -> (String, String) {
+    let mut raw = Vec::new();
+    let mut buf = vec![0_u8; 64 * 1024];
+    loop {
+        let n = socket.read(&mut buf).await.unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(&buf[..n]);
+        let Some(end) = raw.windows(4).position(|window| window == b"\r\n\r\n") else {
+            continue;
+        };
+        let head = String::from_utf8_lossy(&raw[..end]).to_string();
+        let length = head
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().ok())
+                    .flatten()
+            })
+            .unwrap_or(0);
+        if raw.len() >= end + 4 + length {
+            let body = String::from_utf8_lossy(&raw[end + 4..end + 4 + length]).to_string();
+            return (head, body);
+        }
+    }
+    (String::from_utf8_lossy(&raw).to_string(), String::new())
 }
 
 /// Write one HTTP response and close.

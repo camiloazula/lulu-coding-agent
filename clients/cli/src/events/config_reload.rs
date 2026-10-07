@@ -125,6 +125,9 @@ pub(super) async fn maybe_reload_config(
         fresh,
         Some("Config reloaded from disk.".to_string()),
         Some(commit),
+        // A rename done by editing the file carries no signal: the session's
+        // effort for it resets, on both sides.
+        Vec::new(),
     )
     .await;
 }

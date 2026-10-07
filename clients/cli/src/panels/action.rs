@@ -45,6 +45,16 @@ pub(crate) enum PanelAction {
     /// [`Self::ReloadConfig`], and say `message` when the agent has the new
     /// config (a provider deleted).
     ReloadConfigWithMessage(String),
+    /// [`Self::ReloadConfigWithMessage`] for a provider renamed from `from` to
+    /// `to` (the config already holds it under `to`). The reload names the
+    /// rename (`AgentOp::ReloadConfig { renames }`), so the agent and the TUI
+    /// both move the session's effort with the name once the agent has the new
+    /// config; a reload that does not happen moves neither.
+    ProviderRenamed {
+        from: agent::ProviderName,
+        to: agent::ProviderName,
+        message: String,
+    },
     /// Skills panel changed durable trust or reloaded the skill roots. Refresh the
     /// running agent bundle and keep the panel open.
     SkillsRefresh,

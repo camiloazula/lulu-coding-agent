@@ -552,8 +552,12 @@ impl ProviderForm {
         if moved && !same_entry && store.delete(&old_account).is_err() {
             message.push_str(" Its old keyring entry could not be removed.");
         }
-        self.mode = Mode::Edit(new);
-        PanelAction::ReloadConfigWithMessage(message)
+        self.mode = Mode::Edit(new.clone());
+        PanelAction::ProviderRenamed {
+            from: old.clone(),
+            to: new,
+            message,
+        }
     }
 
     fn save_base_url(

@@ -46,6 +46,19 @@ impl SessionStates {
             .remove(session_id);
     }
 
+    /// In every session's state, move the live setting kept under `old` to
+    /// `new` (see [`SessionState::move_live_setting`]).
+    pub(crate) fn move_live_setting(&self, old: &str, new: &str) {
+        for state in self
+            .inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+        {
+            state.move_live_setting(old, new);
+        }
+    }
+
     /// Whether state is registered under `session_id`, without creating it.
     #[cfg(test)]
     pub(crate) fn contains(&self, session_id: &str) -> bool {

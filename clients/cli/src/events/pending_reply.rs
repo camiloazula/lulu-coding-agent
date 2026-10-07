@@ -28,6 +28,8 @@ pub(super) enum PendingReplyPayload {
     ConfigReload {
         success_message: Option<String>,
         commit: Option<Box<ConfigCommit>>,
+        /// The providers the reload renamed, `(from, to)`.
+        renames: Vec<(agent::ProviderName, agent::ProviderName)>,
         result: ReplyResult<Result<Option<agent::ModelRef>, String>>,
     },
     McpDiscovery {
@@ -750,6 +752,7 @@ mod tests {
                 PendingReplyPayload::ConfigReload {
                     success_message: None,
                     commit: Some(Box::new(ConfigCommit::new(runtime, global))),
+                    renames: Vec::new(),
                     result: Ok(Err("bad provider".to_string())),
                 },
             ),
@@ -774,6 +777,7 @@ mod tests {
                 PendingReplyPayload::ConfigReload {
                     success_message: None,
                     commit: Some(Box::new(ConfigCommit::new(runtime, global))),
+                    renames: Vec::new(),
                     result: Ok(Ok(Some("openai:old".parse().unwrap()))),
                 },
             ),
@@ -809,6 +813,7 @@ mod tests {
                     PendingReplyPayload::ConfigReload {
                         success_message: Some("Deleted provider Groq.".to_string()),
                         commit: None,
+                        renames: Vec::new(),
                         result: Ok(Ok(None)),
                     },
                 ),

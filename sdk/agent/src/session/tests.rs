@@ -1076,6 +1076,7 @@ async fn shutdown_joins_and_retires_an_in_progress_candidate_build() {
         .send(AgentOp::ReloadConfig {
             session_id: String::new(),
             cfg: enabled_cfg,
+            renames: Vec::new(),
             reply,
         })
         .await
@@ -1129,6 +1130,7 @@ async fn a_reload_without_the_models_provider_leaves_no_model() {
                 .send(AgentOp::ReloadConfig {
                     session_id: String::new(),
                     cfg,
+                    renames: Vec::new(),
                     reply,
                 })
                 .await
@@ -1245,4 +1247,5 @@ mod limits_reread;
 mod live_settings;
 mod memory_limit;
 mod registries;
+mod rename_effort;
 mod turns;
