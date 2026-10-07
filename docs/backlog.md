@@ -113,6 +113,13 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   elsewhere: quitting between a re-pointing's keyring write and its config save,
   or a re-pointing save that times out, leave the entry and the file at
   different addresses, and the next start refuses the key and says so.
+  A reload no longer carries a held key to a provider whose address another
+  process changed or that it deleted and re-created (#275). The TUI's own
+  save no longer takes another process's write for its own: the watcher's
+  baseline stays when the file had changed since it was last seen, and a key
+  that wrote nothing leaves it alone. What is left: the watcher still does
+  not run while a turn streams (the edit is seen after it), and the save
+  that found the edit already wrote its settings over it.
 - **The external-edit reload reads the keyring on the event loop's await:**
   `events/config_reload.rs` hydrates keys (`hydrate_pair`) in `spawn_blocking`
   and awaits it, the freeze and the quit-hang the off-loop key write avoids.

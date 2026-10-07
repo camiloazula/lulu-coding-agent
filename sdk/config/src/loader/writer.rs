@@ -124,7 +124,9 @@ fn lock_for_save(path: &Path, wait: Duration) -> Option<File> {
 /// - Every other setting is `cfg`'s, so the later save wins it (a model or a
 ///   mode another process changed meanwhile is overwritten), as does a
 ///   provider's address or section this process changed over a later change by
-///   another process, until a reload.
+///   another process, until a reload. [`Settlement::merged_over`] is the file's
+///   time when the save read it: a client that last saw another time knows an
+///   edit went by, and reloads (the TUI keeps its watcher's baseline then).
 /// - A provider another process deleted or renamed away comes back, with its
 ///   `base_url` (and no mark), if this document still holds it (most likely in a
 ///   long-running `lulu acp`): additions are not recorded, so a deletion
@@ -194,6 +196,7 @@ pub(super) fn save_waiting_for_the_lock(
     // Held until the function returns: from the read of the file to its
     // replacement.
     let _lock = lock_for_save(path, lock_wait);
+    let merged_over = modified(path);
     let disk_exists = path.exists();
     let disk = if disk_exists {
         match parse_file(path) {
@@ -261,7 +264,12 @@ pub(super) fn save_waiting_for_the_lock(
     let yaml = serde_yaml::to_string(&out).map_err(|e| ConfigError::yaml(path, e))?;
     secure_storage::write_private_atomic(path, yaml.as_bytes())
         .map_err(|error| ConfigError::io(path, error))?;
-    Ok(Settlement::of(&out))
+    Ok(Settlement::of(&out, merged_over, modified(path)))
+}
+
+/// The modification time of the file at `path`, `None` when it cannot be read.
+fn modified(path: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).ok()?.modified().ok()
 }
 
 /// Take from `disk` what another process wrote that `out` (a copy of the
