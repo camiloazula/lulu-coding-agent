@@ -102,6 +102,14 @@ restatement keeps the key and any real change loses it. The request itself, and
 its prompt, still go to the project's address: read a repository's config
 before you trust it near a private prompt.
 
+A project's `.lulu/config.yaml` cannot change what a provider request says or costs
+either: its `extra_body` (which could override `model`, `messages`, `n`, `max_tokens`
+or `store`), `constrain_tools`, `engine` and a model's `max_tokens`, `reasoning_budget`,
+`stop_sequences` and `context_window` are read from your own config file only, for a
+provider the project adds as much as for yours. A project may still set a model's
+sampling (`temperature`, `top_p`, `top_k`, `seed`, the two penalties). lulu ignores the
+rest with one notice naming the file, the provider and the settings (never a value).
+
 ## Supported versions
 
 Nothing is released yet. Fixes go to `main` only; build from source with

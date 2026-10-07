@@ -51,6 +51,7 @@ where
                             Some((name.trim().to_ascii_lowercase(), value.trim().to_string()))
                         })
                         .collect(),
+                    body: String::new(),
                 };
                 let answer = reply(&recorded);
                 let _ = tx.send(recorded);

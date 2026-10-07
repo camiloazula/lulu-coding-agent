@@ -227,6 +227,9 @@ that changes a provider's `base_url` or `protocol`, turns
 (the keyring's or the environment's): the provider runs without a key and lulu says so once at
 start. A project can never define an `api_key_env` of its own (lulu ignores it, with a notice):
 which variable becomes a key is your config's choice alone.
+A project also cannot change what a request says or costs: its `extra_body`, `engine`,
+`constrain_tools` and a model's output cap, thinking budget, stop sequences and context
+window are ignored with one notice, and are read from your own config file only.
 On a machine with no OS keyring (a headless Linux box with no Secret Service,
 a CI runner, a container, a locked Keychain with nobody to unlock it) lulu
 never falls back to a file. Once it has found out (a failed read or write, or a

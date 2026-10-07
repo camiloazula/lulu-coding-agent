@@ -1,4 +1,5 @@
 use super::project_overrides::keep_project_settings;
+use super::project_providers::keep_project_providers;
 use crate::schema::{
     CapabilityEntry, Config, LoggerSettings, ProjectKeyVariable, ProviderConfig, TelemetrySettings,
 };
@@ -30,12 +31,17 @@ pub(super) fn append_instructions(dst: &mut Option<String>, text: &str) {
 /// set, for the notice). Of a capability's settings it keeps only the harmless ones
 /// (`project_overrides::PROJECT_MAY_SET`; any other key is dropped, so what nobody
 /// classified fails closed), and it may switch a capability off but never back on.
+/// Of a provider's settings it keeps the route (`protocol`, `base_url`,
+/// `allow_insecure_http`: `key_route` withholds the key when they move) and the
+/// sampling knobs, and nothing that changes what a request says or costs
+/// (`project_providers`: `extra_body`, `engine`, `constrain_tools`, a model's caps).
 pub(super) fn merge(base: Config, overlay: Config) -> Config {
     let mut overlay = Config {
         telemetry: TelemetrySettings::default(),
         ..overlay
     };
     keep_project_settings(&mut overlay);
+    keep_project_providers(&mut overlay);
     merge_with(base, overlay, false)
 }
 
