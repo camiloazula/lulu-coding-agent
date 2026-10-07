@@ -426,10 +426,14 @@ impl Agent {
             self.bundle.config.providers.contains_key(&model.provider)
                 && !cfg.providers.contains_key(&model.provider)
         };
+        // A selection that is not the config's (`-m provider:model`, or one made
+        // in the session) follows its provider through a rename: the config's own
+        // model moved with the name already (`Config::rename_provider`).
         let model = self
             .bundle
             .model
             .clone()
+            .map(|model| support::follow_renames(model, renames))
             .filter(|model| !removed(model))
             .or_else(|| cfg.model.clone());
         let opts = build_main_agent_options(model, cfg, Some(&self.bundle));

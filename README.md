@@ -308,6 +308,11 @@ configured value wins over anything the engine reports (an implausible one,
   local server that is not a gateway, over a window the server enforces
   itself.
 
+With `--base-url URL` it checks that server instead of the provider's own. The
+provider's key goes only to the address it was saved for (as a project config
+cannot send it elsewhere): the same address in another spelling keeps it, any other
+gets none and a notice on stderr says so.
+
 With `--record DIR` it saves every answer in the layout the adapters' tests
 read:
 

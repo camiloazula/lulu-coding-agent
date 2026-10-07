@@ -123,3 +123,19 @@ pub(super) enum CompactOutcome {
     /// `reason` is surfaced verbatim.
     Failed { reason: String },
 }
+
+/// `model`, naming the provider's new name when `renames` (`(old, new)`) renames
+/// it: a selection that is not the config's own moves with its provider, as the
+/// config's model does (`Config::rename_provider`).
+pub(super) fn follow_renames(
+    model: ModelRef,
+    renames: &[(model::ProviderName, model::ProviderName)],
+) -> ModelRef {
+    match renames.iter().find(|(old, _)| *old == model.provider) {
+        Some((_, new)) => ModelRef {
+            provider: new.clone(),
+            id: model.id,
+        },
+        None => model,
+    }
+}

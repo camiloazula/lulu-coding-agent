@@ -111,6 +111,12 @@ pub struct Config {
     /// Public for the same reason as `resolved_keys`.
     #[serde(skip)]
     pub changed_this_session: SessionChanges,
+    /// A PROJECT config file sets `model` (even to the user's own value again).
+    /// Lets a panel see that renaming the model's provider in the user's file
+    /// alone would leave the project's `model` naming one that no longer exists.
+    /// Never read from or written to a file.
+    #[serde(skip)]
+    pub model_in_project_config: bool,
     #[serde(default)]
     pub logger: LoggerSettings,
     // `deserialize_with` handles the legacy `telemetry: <bool>` form; the

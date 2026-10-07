@@ -1172,33 +1172,319 @@ fn a_provider_the_project_also_sets_is_not_renamed_from_here() {
     assert!(text.contains("also set in this project's config"), "{text}");
 }
 
+/// Whatever the project sets about the provider, not only its address and
+/// protocol, keeps the rename from here: its section under the old name would
+/// have no protocol left and the project config would fail to load.
+#[test]
+fn any_field_a_project_sets_keeps_the_rename_from_here() {
+    type Project = fn(&mut agent::config::schema::ProviderConfig);
+    let projects: [(&str, Project); 7] = [
+        // The project only restates the user's own values: it still has a
+        // section under the old name, which the rename would leave without a
+        // protocol.
+        ("a restated section", |section| {
+            section.in_project_config = true;
+        }),
+        ("allow_insecure_http", |section| {
+            section.allow_insecure_http = Some(true);
+        }),
+        ("engine", |section| {
+            section.engine = Some(agent::model::EngineChoice::Auto);
+        }),
+        ("api_key_env", |section| {
+            section.project_api_key_env = Some(agent::config::schema::ProjectKeyVariable {
+                name: "SOME_VARIABLE".to_string(),
+                file: None,
+            });
+        }),
+        ("constrain_tools", |section| {
+            section.constrain_tools = Some(false);
+        }),
+        ("extra_body", |section| {
+            section.extra_body = serde_json::json!({"top_k": 5}).as_object().cloned();
+        }),
+        ("models", |section| {
+            section.models.entry("llama".to_string()).or_default();
+        }),
+    ];
+    for (field, set) in projects {
+        let mut setup = Setup::new(config(None));
+        set(Arc::make_mut(&mut setup.cfg)
+            .providers
+            .get_mut(&name("Groq"))
+            .unwrap());
+        setup.sheet.refresh(&setup.cfg, &setup.global);
+        setup.focus("provider:Groq");
+        setup.press(KeyCode::Enter);
+        let PanelAction::Message(text) = setup.edit("name", "Fast Groq") else {
+            panic!("{field}: a message");
+        };
+        assert!(
+            text.contains("also set in this project's config"),
+            "{field}: {text}"
+        );
+        assert!(
+            setup.on_disk().providers.contains_key(&name("Groq")),
+            "{field}: the file is untouched"
+        );
+    }
+    // The control: a project that sets nothing about it does not stop a rename.
+    let mut setup = Setup::new(config(None));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    assert!(matches!(
+        setup.edit("name", "Fast Groq"),
+        PanelAction::ProviderRenamed { .. }
+    ));
+}
+
+/// A project that picks another model on the provider the user's own config
+/// already uses for its model keeps the rename from here too: on the next start
+/// its model would name a provider that no longer exists.
+#[test]
+fn a_project_model_on_the_same_provider_keeps_the_rename_from_here() {
+    let mut setup = Setup::new(config(Some("Groq:llama")));
+    Arc::make_mut(&mut setup.cfg).model = Some("Groq:projects-own".parse().unwrap());
+    setup.sheet.refresh(&setup.cfg, &setup.global);
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "Fast Groq") else {
+        panic!("a message");
+    };
+    assert!(text.contains("also set in this project's config"), "{text}");
+    // The control: the user's own model on it does not.
+    let mut setup = Setup::new(config(Some("Groq:llama")));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    assert!(matches!(
+        setup.edit("name", "Fast Groq"),
+        PanelAction::ProviderRenamed { .. }
+    ));
+}
+
+/// A keyring that treats account names without regard to case (the Windows
+/// Credential Manager): `Groq` and `groq` are one entry. A [`MemoryStore`] is
+/// the case-sensitive one (the Secret Service): two entries.
+struct Folding(MemoryStore);
+
+impl CredentialStore for Folding {
+    fn get(
+        &self,
+        account: &str,
+    ) -> Result<Option<agent::credentials::SecretString>, CredentialError> {
+        self.0.get(&account.to_lowercase())
+    }
+    fn set(
+        &self,
+        account: &str,
+        secret: &agent::credentials::SecretString,
+    ) -> Result<(), CredentialError> {
+        self.0.set(&account.to_lowercase(), secret)
+    }
+    fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        self.0.delete(&account.to_lowercase())
+    }
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+/// The rename `Groq` -> `groq` on a case-sensitive keyring (a plain
+/// [`MemoryStore`], which the first assertion proves): the entry ends up under
+/// the new spelling and the old one is gone, not left behind holding the key.
+#[test]
+fn a_case_only_rename_moves_the_key_in_a_case_sensitive_keyring() {
+    let mut setup = Setup::new(config(None));
+    let store = Arc::clone(setup.writer.credentials());
+    store
+        .set("provider:groq", &"another".to_string().into())
+        .unwrap();
+    assert_eq!(
+        agent::credentials::ExposeSecret::expose_secret(
+            &store.get("provider:Groq").unwrap().unwrap()
+        ),
+        "sk-groq",
+        "the store tells the two spellings apart"
+    );
+    store.delete("provider:groq").unwrap();
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let action = setup.edit("name", "groq");
+    assert!(
+        matches!(action, PanelAction::ProviderRenamed { ref message, .. }
+            if message == "Renamed provider Groq to groq."),
+        "{action:?}"
+    );
+    assert!(
+        store.get("provider:Groq").unwrap().is_none(),
+        "the old spelling's entry is gone"
+    );
+    assert_eq!(
+        agent::credentials::ExposeSecret::expose_secret(
+            &store.get("provider:groq").unwrap().expect("the new entry")
+        ),
+        "sk-groq"
+    );
+}
+
+/// A case-only rename whose file cannot be saved leaves the keyring as it was:
+/// on a case-sensitive one the new spelling's entry goes again, on a folding one
+/// (one entry for both) the key stays under the old name.
+#[test]
+fn a_case_only_rename_that_cannot_be_saved_leaves_the_keyring_as_it_was() {
+    let mut setup = Setup::new(config(None));
+    std::fs::write(&setup.path, "providers: [not: valid").unwrap();
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "groq") else {
+        panic!("a message");
+    };
+    assert!(text.contains("It was not renamed"), "{text}");
+    let store = setup.writer.credentials();
+    assert!(store.get("provider:groq").unwrap().is_none(), "rolled back");
+    assert!(store.get("provider:Groq").unwrap().is_some());
+
+    let mut setup = Setup::with_store(config(None), Folding(MemoryStore::new()));
+    std::fs::write(&setup.path, "providers: [not: valid").unwrap();
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "groq") else {
+        panic!("a message");
+    };
+    assert!(text.contains("It was not renamed"), "{text}");
+    assert!(
+        !text.contains("lost its key"),
+        "the key was put back: {text}"
+    );
+    assert!(setup
+        .writer
+        .credentials()
+        .get("provider:Groq")
+        .unwrap()
+        .is_some());
+}
+
+/// A keyring that holds one entry for two spellings and refuses a write at a
+/// chosen moment: from the `refuse_from`th `set` on (the fixture's own is the
+/// first), or any `set` after a `delete`.
+struct Flaky {
+    inner: Folding,
+    sets: std::sync::atomic::AtomicUsize,
+    refuse_from: usize,
+    deleted: std::sync::atomic::AtomicBool,
+    refuse_after_delete: bool,
+}
+
+impl Flaky {
+    fn new(refuse_from: usize, refuse_after_delete: bool) -> Self {
+        Self {
+            inner: Folding(MemoryStore::new()),
+            sets: std::sync::atomic::AtomicUsize::new(0),
+            refuse_from,
+            deleted: std::sync::atomic::AtomicBool::new(false),
+            refuse_after_delete,
+        }
+    }
+}
+
+impl CredentialStore for Flaky {
+    fn get(
+        &self,
+        account: &str,
+    ) -> Result<Option<agent::credentials::SecretString>, CredentialError> {
+        self.inner.get(account)
+    }
+    fn set(
+        &self,
+        account: &str,
+        secret: &agent::credentials::SecretString,
+    ) -> Result<(), CredentialError> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let nth = self.sets.fetch_add(1, SeqCst);
+        if nth >= self.refuse_from || (self.refuse_after_delete && self.deleted.load(SeqCst)) {
+            return Err(CredentialError::Backend("full".into()));
+        }
+        self.inner.set(account, secret)
+    }
+    fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        self.deleted
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.inner.delete(account)
+    }
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+/// The key `Groq` holds in `setup`'s keyring, whichever spelling asks.
+fn keyring_key(setup: &Setup, account: &str) -> Option<String> {
+    setup
+        .writer
+        .credentials()
+        .get(account)
+        .unwrap()
+        .map(|key| agent::credentials::ExposeSecret::expose_secret(&key).to_string())
+}
+
+/// On a keyring that holds one entry for both spellings, a copy that fails wrote
+/// nothing: the rename deletes nothing (the new entry IS the old one) and the
+/// key stays.
+#[test]
+fn a_copy_that_fails_on_a_folding_keyring_deletes_nothing() {
+    let mut setup = Setup::with_store(config(None), Flaky::new(1, false));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "groq") else {
+        panic!("a message");
+    };
+    assert!(text.contains("was not renamed"), "{text}");
+    assert!(!text.contains("lost its key"), "{text}");
+    assert_eq!(
+        keyring_key(&setup, "provider:Groq").as_deref(),
+        Some("sk-groq")
+    );
+    assert!(setup.cfg.providers.contains_key(&name("Groq")));
+}
+
+/// A folding keyring that deletes the key with the old entry and then refuses to
+/// write it back: the person is told to enter it again.
+#[test]
+fn a_rename_that_loses_the_key_says_so() {
+    let mut setup = Setup::with_store(config(None), Flaky::new(usize::MAX, true));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let action = setup.edit("name", "groq");
+    assert!(
+        matches!(action, PanelAction::ProviderRenamed { ref message, .. }
+            if message.contains("lost its key: enter it again in /provider")),
+        "{action:?}"
+    );
+}
+
+/// A keyring that cannot write again is not asked to delete: the entry is
+/// written before the old one goes, so a refusal there loses nothing.
+#[test]
+fn a_keyring_that_cannot_write_again_loses_nothing_in_a_rename() {
+    let mut setup = Setup::with_store(config(None), Flaky::new(2, false));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let action = setup.edit("name", "groq");
+    assert!(
+        matches!(action, PanelAction::ProviderRenamed { ref message, .. }
+            if message.contains("could not be removed") && !message.contains("lost")),
+        "{action:?}"
+    );
+    assert_eq!(
+        keyring_key(&setup, "provider:groq").as_deref(),
+        Some("sk-groq")
+    );
+}
+
 /// A keyring that treats account names without regard to case holds one entry
 /// for `Groq` and `groq`: a case-only rename must not delete the key it just
 /// wrote.
 #[test]
 fn a_case_only_rename_keeps_the_key_in_a_case_insensitive_keyring() {
-    struct Folding(MemoryStore);
-    impl CredentialStore for Folding {
-        fn get(
-            &self,
-            account: &str,
-        ) -> Result<Option<agent::credentials::SecretString>, CredentialError> {
-            self.0.get(&account.to_lowercase())
-        }
-        fn set(
-            &self,
-            account: &str,
-            secret: &agent::credentials::SecretString,
-        ) -> Result<(), CredentialError> {
-            self.0.set(&account.to_lowercase(), secret)
-        }
-        fn delete(&self, account: &str) -> Result<(), CredentialError> {
-            self.0.delete(&account.to_lowercase())
-        }
-        fn is_available(&self) -> bool {
-            true
-        }
-    }
     let mut setup = Setup::with_store(config(None), Folding(MemoryStore::new()));
     setup.focus("provider:Groq");
     setup.press(KeyCode::Enter);
@@ -1809,4 +2095,229 @@ fn confirming_the_address_unchanged_does_not_take_the_key_another_process_entere
         Some("https://api.groq.com/openai/v1")
     );
     assert!(!saved.providers[&name("Groq")].has_keyring_secret);
+}
+
+// --- Round-2 review of the rename (#260) ----------------------------------------
+
+/// A keyring that garbles every write after the fixture's and refuses every
+/// delete: what it holds under the new name never reads back.
+struct Garbling {
+    folding: bool,
+    inner: MemoryStore,
+    sets: std::sync::atomic::AtomicUsize,
+}
+
+impl Garbling {
+    fn new(folding: bool) -> Self {
+        Self {
+            folding,
+            inner: MemoryStore::new(),
+            sets: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+
+    fn account(&self, account: &str) -> String {
+        if self.folding {
+            account.to_lowercase()
+        } else {
+            account.to_string()
+        }
+    }
+}
+
+impl CredentialStore for Garbling {
+    fn get(
+        &self,
+        account: &str,
+    ) -> Result<Option<agent::credentials::SecretString>, CredentialError> {
+        self.inner.get(&self.account(account))
+    }
+    fn set(
+        &self,
+        account: &str,
+        secret: &agent::credentials::SecretString,
+    ) -> Result<(), CredentialError> {
+        let nth = self.sets.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let text = agent::credentials::ExposeSecret::expose_secret(secret);
+        let stored = if nth == 0 {
+            text.to_string()
+        } else {
+            format!("{text}-garbled")
+        };
+        self.inner.set(&self.account(account), &stored.into())
+    }
+    fn delete(&self, _account: &str) -> Result<(), CredentialError> {
+        Err(CredentialError::Backend("refused".into()))
+    }
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+/// A copy that does not read back, in a keyring that holds one entry for both
+/// spellings and refuses the delete: the old entry is corrupt too, and the person
+/// is told, not left with "not renamed" and a bad key on the next start.
+#[test]
+fn a_copy_that_corrupts_the_only_entry_is_said() {
+    let mut setup = Setup::with_store(config(None), Garbling::new(true));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "groq") else {
+        panic!("a message");
+    };
+    assert!(text.contains("was not renamed"), "{text}");
+    assert!(text.contains("lost its key"), "{text}");
+}
+
+/// The same failure on a keyring that tells the spellings apart: the old entry is
+/// intact, so it is not written again and the leftover copy is no news.
+#[test]
+fn a_bad_copy_leaves_an_intact_old_entry_alone() {
+    let mut setup = Setup::with_store(config(None), Garbling::new(false));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "groq") else {
+        panic!("a message");
+    };
+    assert!(text.contains("was not renamed"), "{text}");
+    assert!(!text.contains("lost its key"), "{text}");
+    assert_eq!(
+        keyring_key(&setup, "provider:Groq").as_deref(),
+        Some("sk-groq")
+    );
+}
+
+/// The key that is copied is the keyring's, not the session's older copy: another
+/// process may have changed it since this one started.
+#[test]
+fn a_rename_copies_the_keyrings_key_not_the_sessions() {
+    let mut setup = Setup::new(config(None));
+    setup
+        .writer
+        .credentials()
+        .set("provider:Groq", &"sk-newer".to_string().into())
+        .unwrap();
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    assert!(matches!(
+        setup.edit("name", "Fast Groq"),
+        PanelAction::ProviderRenamed { .. }
+    ));
+    assert_eq!(
+        keyring_key(&setup, "provider:Fast Groq").as_deref(),
+        Some("sk-newer")
+    );
+}
+
+/// A save that does not finish in time may still land: the rename says the
+/// outcome is unknown and takes no key back, so whichever name the file ends up
+/// with finds its key.
+#[test]
+fn a_save_that_times_out_leaves_both_keyring_entries() {
+    let mut setup = Setup::new(config(None));
+    let store = Arc::clone(setup.writer.credentials());
+    setup.writer = ConfigWriter::stalled();
+    setup.writer.set_credentials(Arc::clone(&store));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "Fast Groq") else {
+        panic!("a message");
+    };
+    assert!(text.contains("did not finish"), "{text}");
+    assert!(text.contains("may or may not have been renamed"), "{text}");
+    assert!(!text.contains("It was not renamed"), "{text}");
+    for account in ["provider:Groq", "provider:Fast Groq"] {
+        assert_eq!(
+            keyring_key(&setup, account).as_deref(),
+            Some("sk-groq"),
+            "{account}"
+        );
+    }
+}
+
+/// A project that only restates the model on the provider (the user's own value)
+/// still names it: the rename is refused.
+#[test]
+fn a_project_that_restates_the_model_keeps_the_rename_from_here() {
+    let mut setup = Setup::new(config(Some("Groq:llama")));
+    Arc::make_mut(&mut setup.cfg).model_in_project_config = true;
+    setup.sheet.refresh(&setup.cfg, &setup.global);
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "Fast Groq") else {
+        panic!("a message");
+    };
+    assert!(text.contains("also set in this project's config"), "{text}");
+}
+
+/// A keyring that holds one entry for both spellings, whose `nth` read (counted
+/// from the rename's first) fails once, and whose delete can remove the entry and
+/// still report a failure.
+struct Wobbly {
+    inner: Folding,
+    gets: std::sync::atomic::AtomicUsize,
+    failing_get: usize,
+    delete_removes_then_fails: bool,
+}
+
+impl Wobbly {
+    fn new(failing_get: usize, delete_removes_then_fails: bool) -> Self {
+        Self {
+            inner: Folding(MemoryStore::new()),
+            gets: std::sync::atomic::AtomicUsize::new(0),
+            failing_get,
+            delete_removes_then_fails,
+        }
+    }
+}
+
+impl CredentialStore for Wobbly {
+    fn get(
+        &self,
+        account: &str,
+    ) -> Result<Option<agent::credentials::SecretString>, CredentialError> {
+        let nth = self.gets.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if nth == self.failing_get {
+            return Err(CredentialError::Backend("flaky".into()));
+        }
+        self.inner.get(account)
+    }
+    fn set(
+        &self,
+        account: &str,
+        secret: &agent::credentials::SecretString,
+    ) -> Result<(), CredentialError> {
+        self.inner.set(account, secret)
+    }
+    fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        self.inner.delete(account)?;
+        if self.delete_removes_then_fails {
+            return Err(CredentialError::Backend("removed, then failed".into()));
+        }
+        Ok(())
+    }
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+/// After a copy whose read-back failed once on a keyring with one entry for both
+/// spellings, the original is still there or the person is told it is not: the
+/// delete of "the copy" took the only entry with it, and nothing may be silent.
+#[test]
+fn a_read_back_that_fails_once_never_leaves_the_keyring_empty_and_silent() {
+    for removes_then_fails in [false, true] {
+        let mut setup = Setup::with_store(config(None), Wobbly::new(1, removes_then_fails));
+        setup.focus("provider:Groq");
+        setup.press(KeyCode::Enter);
+        let PanelAction::Message(text) = setup.edit("name", "groq") else {
+            panic!("a message");
+        };
+        assert!(text.contains("was not renamed"), "{text}");
+        let kept = keyring_key(&setup, "provider:Groq");
+        assert!(
+            kept.as_deref() == Some("sk-groq") || text.contains("lost its key"),
+            "removes_then_fails={removes_then_fails}: entry {kept:?}, message {text}"
+        );
+    }
 }

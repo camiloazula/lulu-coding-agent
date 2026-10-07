@@ -9,9 +9,12 @@
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use common::fake_openai::FakeOpenAi;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Longest one run may take before it counts as hung.
@@ -172,4 +175,187 @@ fn engine_check_refuses_one_shot_and_session() {
         .expect("run lulu");
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("cannot be used with the `engine`"));
+}
+
+// --- The key of a named provider and `--base-url` (#260) ---------------------
+
+/// A made-up key: it only has to be recognisable on the wire.
+const FAKE_KEY: &str = "sk-test-not-a-real-key-260";
+
+/// A throwaway Lulu home whose global config has the openai-compatible provider
+/// `Groq` at `base_url`, its key read from `LULU_TEST_GROQ_KEY`.
+fn groq_home(base_url: &str) -> tempfile::TempDir {
+    let home = tempfile::tempdir().expect("temp home");
+    std::fs::write(
+        home.path().join("config.yaml"),
+        format!(
+            "model: {{provider: Groq, id: fake}}\n\
+             providers: {{Groq: {{protocol: openai-compatible, base_url: {base_url}, \
+             api_key_env: LULU_TEST_GROQ_KEY, models: {{}}}}}}\n"
+        ),
+    )
+    .expect("write config");
+    home
+}
+
+/// `lulu engine check` with `args` after it, in `workspace`, `home` its Lulu
+/// home, the fake key in the variable `Groq` reads.
+async fn check(home: &Path, workspace: &Path, args: &[&str]) -> std::process::Output {
+    let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
+        .args(["engine", "check"])
+        .args(args)
+        .env("HOME", home)
+        .env("LULU_HOME", home)
+        .env("LULU_KEYRING", "memory")
+        .env("LULU_TEST_GROQ_KEY", FAKE_KEY)
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
+        .current_dir(workspace)
+        .kill_on_drop(true)
+        .output();
+    tokio::time::timeout(DEADLINE, run)
+        .await
+        .expect("finished before the deadline")
+        .expect("run lulu")
+}
+
+fn stderr(output: &std::process::Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// The `authorization` of every request is the key, or there was no request.
+fn all_carry_the_key(server: &FakeOpenAi) -> bool {
+    let expected = Some(format!("Bearer {FAKE_KEY}"));
+    !server.authorizations().is_empty()
+        && server.authorizations().iter().all(|head| *head == expected)
+}
+
+/// `--base-url` another address than the one the key was given for: the server
+/// there is asked with no credential at all (as a project's change of the address
+/// would have it), the saved server is not asked, and the user is told why.
+#[tokio::test]
+async fn a_named_providers_key_is_not_sent_to_another_address() {
+    let saved = FakeOpenAi::start("true").await;
+    let pointed_at = FakeOpenAi::start("true").await;
+    let home = groq_home(&saved.base_url);
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    let output = check(
+        home.path(),
+        workspace.path(),
+        &["--base-url", &pointed_at.base_url],
+    )
+    .await;
+    let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), stderr(&output));
+
+    assert!(
+        !pointed_at.authorizations().is_empty(),
+        "the check ran against the address it was pointed at; {stdout}\n{stderr}"
+    );
+    assert!(
+        pointed_at.authorizations().iter().all(Option::is_none),
+        "a credential reached the pointed-at server: {:?}",
+        pointed_at.authorizations()
+    );
+    assert!(
+        saved.authorizations().is_empty(),
+        "the saved server is not asked"
+    );
+    assert!(stderr.contains("The key held for Groq"), "{stderr}");
+    assert!(stderr.contains("is not sent to"), "{stderr}");
+    // The flag says it itself: no second notice about a file that changed nothing.
+    assert!(!stderr.contains("was not used"), "{stderr}");
+    assert!(
+        stderr.contains(&saved.base_url),
+        "it names the saved address: {stderr}"
+    );
+    assert!(!stdout.contains(FAKE_KEY) && !stderr.contains(FAKE_KEY));
+    // The report names the protocol the provider speaks, not its own name.
+    assert!(stdout.contains("(openai protocol)"), "{stdout}");
+}
+
+/// The control: the saved address itself, in another spelling of it, still gets
+/// the key and nothing is said.
+#[tokio::test]
+async fn the_saved_address_still_gets_the_key_with_the_flag() {
+    let saved = FakeOpenAi::start("true").await;
+    let home = groq_home(&saved.base_url);
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let spelled_otherwise = format!("{}/", saved.base_url);
+
+    let output = check(
+        home.path(),
+        workspace.path(),
+        &["--base-url", &spelled_otherwise],
+    )
+    .await;
+
+    assert!(all_carry_the_key(&saved), "{:?}", saved.authorizations());
+    assert!(
+        !stderr(&output).contains("is not sent"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+/// A project config that moves the provider's address takes its key away, and the
+/// check says so: no key reaches the project's server, and the notice is the one
+/// every other start prints. `--base-url` with the address the key was given for
+/// puts the key back, with nothing said about a key that is then sent.
+#[tokio::test]
+async fn engine_check_says_when_a_project_took_the_key_and_the_flag_can_give_it_back() {
+    let saved = FakeOpenAi::start("true").await;
+    let project_server = FakeOpenAi::start("true").await;
+    let home = groq_home(&saved.base_url);
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let file = workspace.path().join(".lulu/config.yaml");
+    std::fs::create_dir_all(file.parent().expect("a parent")).expect("project dir");
+    std::fs::write(
+        &file,
+        format!(
+            "providers:\n  Groq:\n    base_url: {}\n",
+            project_server.base_url
+        ),
+    )
+    .expect("project config");
+
+    let output = check(home.path(), workspace.path(), &[]).await;
+    let stderr_text = stderr(&output);
+    assert!(
+        !project_server.authorizations().is_empty()
+            && project_server.authorizations().iter().all(Option::is_none),
+        "{:?}",
+        project_server.authorizations()
+    );
+    assert!(saved.authorizations().is_empty());
+    assert_eq!(
+        stderr_text.matches("was not used").count(),
+        1,
+        "{stderr_text}"
+    );
+    assert!(stderr_text.contains("base_url of Groq"), "{stderr_text}");
+    assert!(!stderr_text.contains(FAKE_KEY), "{stderr_text}");
+
+    // The flag names the address the key was given for.
+    let output = check(
+        home.path(),
+        workspace.path(),
+        &["--base-url", &saved.base_url],
+    )
+    .await;
+    assert!(all_carry_the_key(&saved), "{:?}", saved.authorizations());
+    assert!(
+        !stderr(&output).contains("was not used"),
+        "the key is sent, so nothing says it was not: {}",
+        stderr(&output)
+    );
+    assert_eq!(
+        project_server.authorizations().len(),
+        project_server
+            .authorizations()
+            .iter()
+            .filter(|head| head.is_none())
+            .count(),
+        "the project's server still got no credential"
+    );
 }

@@ -20,6 +20,8 @@ pub(crate) async fn run(
     record: Option<PathBuf>,
 ) -> Result<std::process::ExitCode> {
     let cfg = agent::config::load_config();
+    // The user's own config alone: where a held key was given to go.
+    let global = agent::config::load_global_config();
     // The provider's key is in the OS keyring (only providers the global file
     // marks are asked); fetch it off the async workers.
     let source = crate::boot_keys::KeySource::from_env().selecting(model.clone());
@@ -33,17 +35,28 @@ pub(crate) async fn run(
     let reference = model.or_else(|| cfg.model.clone()).ok_or_else(|| {
         anyhow!("no model to check: pass -m provider:model or set `model` in config")
     })?;
-    if let Some(url) = base_url {
-        cfg.providers
-            .entry(reference.provider.clone())
-            .or_default()
-            .base_url = Some(url);
+    // `--base-url` is the same rule as a project config's address: the held key
+    // goes only to the address it was given for.
+    let withheld = base_url
+        .as_deref()
+        .is_some_and(|url| cfg.override_base_url(&reference.provider, &global, url));
+    // A key a project config took away is said here too (after the flag, which
+    // may have put its address back): without it the check would end in a
+    // refusal nobody can explain.
+    for notice in crate::boot_keys::withheld_key_notices(&cfg, &global, None) {
+        eprintln!("{notice}");
+    }
+    if let (true, Some(url)) = (withheld, &base_url) {
+        eprintln!("{}", key_not_sent_notice(&reference, &global, url));
     }
     let endpoint = agent::providers::resolver::resolved_base_url(&reference.provider, &cfg);
+    let protocol = cfg
+        .protocol_of(&reference.provider)
+        .map_or("unknown", |protocol| protocol.as_str());
     let report = agent::providers::check_model_engine(&reference, &cfg)
         .await
         .map_err(|error| anyhow!(error))?;
-    let mut out = report_lines(&reference, &endpoint, &report);
+    let mut out = report_lines(&reference, protocol, &endpoint, &report);
     if let Some(dir) = record {
         let written = write_recording(&dir, &report)?;
         out.push(format!(
@@ -55,8 +68,36 @@ pub(crate) async fn run(
     Ok(std::process::ExitCode::SUCCESS)
 }
 
-/// The report, one line per finding.
-fn report_lines(reference: &ModelRef, endpoint: &str, report: &EngineReport) -> Vec<String> {
+/// What `--base-url` says when it is not the address a held key was given for:
+/// the key is not sent there (the rule of a project config, `Config::key_for_route`).
+/// The address is the user's, the saved one comes from a file: both pass through
+/// the sanitiser.
+fn key_not_sent_notice(reference: &ModelRef, global: &agent::Config, url: &str) -> String {
+    let provider = &reference.provider;
+    let notice = match global.provider_base_url(provider) {
+        Some(saved) => format!(
+            "The key held for {provider} was given for {saved}, so it is not sent to {url}. \
+             Run the check with --base-url {saved} to send it, or save {provider} with the \
+             address in /provider."
+        ),
+        // No address is saved: the provider's own cloud, which no `--base-url`
+        // value names.
+        None => format!(
+            "The key held for {provider} was given for its own cloud endpoint, so it is not \
+             sent to {url}. Run the check without --base-url to send it, or save {provider} \
+             with the address in /provider."
+        ),
+    };
+    crate::sanitize::sanitize_text(&notice).into_owned()
+}
+
+/// The report, one line per finding; `protocol` is the one the provider speaks.
+fn report_lines(
+    reference: &ModelRef,
+    protocol: &str,
+    endpoint: &str,
+    report: &EngineReport,
+) -> Vec<String> {
     let how = match report.how {
         EngineFound::Detected => "detected",
         EngineFound::Configured => "named in config",
@@ -108,10 +149,7 @@ fn report_lines(reference: &ModelRef, endpoint: &str, report: &EngineReport) -> 
         OverflowCheck::NoAnswer => "no answer".to_string(),
     };
     vec![
-        format!(
-            "  server     {endpoint} ({} protocol)",
-            reference.provider.as_str()
-        ),
+        format!("  server     {endpoint} ({protocol} protocol)"),
         format!(
             "  engine     {} ({how}), version {version}",
             report.engine.label()
@@ -179,7 +217,8 @@ mod tests {
             },
             recorded: Vec::new(),
         };
-        let lines = report_lines(&reference, "http://127.0.0.1:11434/v1", &report).join("\n");
+        let lines =
+            report_lines(&reference, "openai", "http://127.0.0.1:11434/v1", &report).join("\n");
         for expected in [
             "server     http://127.0.0.1:11434/v1 (openai protocol)",
             "engine     Ollama (detected), version 0.35.0",
@@ -196,5 +235,48 @@ mod tests {
             }),
             "read as a context overflow, naming a window of 8192 tokens"
         );
+    }
+
+    /// The notice names both addresses and never passes a control byte on: the
+    /// address is typed by the user, the saved one comes from a file.
+    #[test]
+    fn the_key_notice_names_both_addresses_and_is_sanitised() {
+        let reference = ModelRef {
+            provider: agent::ProviderName::new("Groq").unwrap(),
+            id: "x".to_string(),
+        };
+        let mut global = agent::Config::default();
+        global.providers.insert(
+            reference.provider.clone(),
+            agent::ProviderConfig {
+                base_url: Some("http://saved.example/v1\u{1b}[31m".to_string()),
+                ..Default::default()
+            },
+        );
+        let notice = key_not_sent_notice(&reference, &global, "http://other.example/v1\u{7}");
+        assert!(notice.starts_with("The key held for Groq was given for http://saved.example/v1"));
+        assert!(notice.contains("is not sent to http://other.example/v1"));
+        assert!(
+            !notice.contains('\u{1b}') && !notice.contains('\u{7}'),
+            "{notice:?}"
+        );
+    }
+
+    /// A provider with no saved address (`openai` on its own cloud) has no value of
+    /// `--base-url` that keeps the key: the notice says to run without the flag.
+    #[test]
+    fn the_key_notice_for_a_provider_on_its_own_cloud_says_to_drop_the_flag() {
+        let reference = ModelRef {
+            provider: agent::ProviderName::openai(),
+            id: "x".to_string(),
+        };
+        let notice = key_not_sent_notice(
+            &reference,
+            &agent::Config::default(),
+            "http://127.0.0.1:8080/v1",
+        );
+        assert!(notice.contains("its own cloud endpoint"), "{notice}");
+        assert!(notice.contains("without --base-url"), "{notice}");
+        assert!(!notice.contains("--base-url its own"), "{notice}");
     }
 }

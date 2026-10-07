@@ -630,8 +630,13 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   list's). A plain `http://` base URL to a host outside the local network is
   refused with the transport check's words. Renaming one moves everything
   that names it, or none: the keyring entry (copied, read back, the old one
-  removed), the model in use, its saved effort and thinking default; a failure puts it
-  all back. The effort and thinking switch this session chose for it follow
+  removed; for a name that differs only in case too, where the keyring tells the two
+  spellings apart, and where it does not the key is kept under the one entry), the
+  model in use (also one chosen with `-m`), its saved effort and thinking default; a
+  failure puts it all back, but a save that times out puts nothing back (the write
+  may still land): it says the rename may or may not have happened and leaves
+  both keyring entries. A rename is refused while this project's config sets
+  anything about the provider. The effort and thinking switch this session chose for it follow
   the name too: the rename
   rides on the config reload (`AgentOp::ReloadConfig { renames }`), the agent
   moves every session's level once the rebuild succeeds, and the TUI moves its

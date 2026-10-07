@@ -18,6 +18,22 @@ use agent::Config;
 
 const WRITER_RESPONSE_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// Why a flush did not succeed.
+#[derive(Debug)]
+pub(crate) enum FlushError {
+    /// The write failed (or the worker is gone): nothing was saved.
+    Failed(String),
+    /// The worker did not answer in time: the write may still land.
+    TimedOut(String),
+}
+
+impl std::fmt::Display for FlushError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::Failed(why) | Self::TimedOut(why)) = self;
+        f.write_str(why)
+    }
+}
+
 enum Cmd {
     Save(Box<Config>, Removal),
     Flush(mpsc::Sender<Result<(), String>>),
@@ -160,19 +176,44 @@ impl ConfigWriter {
     }
 
     pub(crate) fn flush(&self) -> Result<(), String> {
+        self.flush_checked().map_err(|error| error.to_string())
+    }
+
+    /// [`Self::flush`] telling a flush that FAILED from one that did not
+    /// finish in time: the write of the latter may still land.
+    pub(crate) fn flush_checked(&self) -> Result<(), FlushError> {
         let (tx, rx) = mpsc::channel();
         self.tx
             .send(Cmd::Flush(tx))
-            .map_err(|_| "config writer stopped".to_string())?;
+            .map_err(|_| FlushError::Failed("config writer stopped".to_string()))?;
         match rx.recv_timeout(WRITER_RESPONSE_TIMEOUT) {
-            Ok(result) => result,
-            Err(mpsc::RecvTimeoutError::Timeout) => Err(format!(
+            Ok(result) => result.map_err(FlushError::Failed),
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(FlushError::TimedOut(format!(
                 "config writer flush timed out after {}s",
                 WRITER_RESPONSE_TIMEOUT.as_secs()
+            ))),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(FlushError::Failed(
+                "config writer stopped before flushing".to_string(),
             )),
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                Err("config writer stopped before flushing".to_string())
+        }
+    }
+
+    /// A writer whose worker takes every command and answers none, so a flush
+    /// times out (for the tests of what a caller does then).
+    #[cfg(test)]
+    pub(crate) fn stalled() -> Self {
+        let (tx, rx) = mpsc::channel::<Cmd>();
+        let handle = thread::spawn(move || {
+            let mut held = Vec::new();
+            while let Ok(cmd) = rx.recv() {
+                held.push(cmd);
             }
+        });
+        Self {
+            tx,
+            handle: Some(handle),
+            credentials: Self::placeholder_credentials(),
+            settled: Arc::new(Mutex::new(None)),
         }
     }
 }

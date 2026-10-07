@@ -83,11 +83,16 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         keyring_service: _,
         // What this process changed in the global document: never read from a file.
         changed_this_session: _,
+        // Set below, from the overlay's own `model`.
+        model_in_project_config: _,
     } = overlay;
 
     // Scalars: overlay wins if set.
     if model.is_some() {
         base.model = model;
+        if !honour_keyring_flags {
+            base.model_in_project_config = true;
+        }
     }
     if ui.theme.is_some() {
         base.ui.theme = ui.theme;
@@ -138,6 +143,9 @@ fn merge_providers(
     // so tweaking one model does not drop the base's other configured models.
     for (name, ov) in overlay {
         let entry = base.providers.entry(name.clone()).or_default();
+        if !honour_keyring_flags {
+            entry.in_project_config = true;
+        }
         if ov.protocol.is_some() {
             entry.protocol = ov.protocol;
         }

@@ -21,6 +21,11 @@ use crate::panels::{apply_config_change, PanelAction, SettingsTab};
 use connection_test::Test;
 
 mod connection_test;
+mod rename;
+
+/// Said when a keyring that holds one entry for two spellings of a name lost
+/// the key in a rename and would not take it back.
+const LOST_KEY: &str = " The OS keyring lost its key: enter it again in /provider.";
 
 /// The form's row ids.
 pub(crate) const NAME: &str = "name";
@@ -546,35 +551,36 @@ impl ProviderForm {
         };
         // A project that also sets this provider (or the model on it) keeps the
         // old name there: renaming here would leave it pointing at nothing.
-        let project_sets_it = cfg.provider_base_url(old) != global_cfg.provider_base_url(old)
-            || cfg.protocol_of(old) != global_cfg.protocol_of(old)
-            || (cfg
-                .model
-                .as_ref()
-                .is_some_and(|model| model.provider == *old)
-                && global_cfg
-                    .model
-                    .as_ref()
-                    .is_none_or(|model| model.provider != *old));
-        if project_sets_it {
+        if rename::project_sets_provider(cfg, global_cfg, old) {
             return PanelAction::Message(format!(
                 "{old} is also set in this project's config: rename it there first."
             ));
         }
-        let store = writer.credentials();
+        let store = writer.credentials().as_ref();
         let old_account = provider_account(old.as_str());
         let new_account = provider_account(new.as_str());
-        // A case-insensitive keyring (the Windows Credential Manager) holds one
-        // entry for both spellings: it is overwritten, never deleted.
-        let same_entry = old_account.eq_ignore_ascii_case(&new_account);
         let marked = section.has_keyring_secret;
-        let mut moved = false;
+        // The key as it was copied under the new account, to put it back where a
+        // store that holds one entry for two spellings loses it
+        // ([`rename::drop_entry`]).
+        let mut moved: Option<SecretString> = None;
         if marked {
-            let key = match cfg.resolved_keys.get(old) {
-                Some(held) => Some(SecretString::from(held.expose_secret().to_string())),
-                None => match store.get(&old_account) {
-                    Ok(found) => found,
-                    Err(error) => {
+            // The keyring's entry is the truth: another process may have changed
+            // the key since this one read it. The session's copy is the fallback.
+            // Two narrow residuals are known and left: if this one read fails once
+            // after another process stored a newer key, the older session copy is
+            // what gets copied (and may overwrite the newer one); and a store that
+            // answers wrong bytes once on this first read gets those bytes copied.
+            let held = cfg
+                .resolved_keys
+                .get(old)
+                .map(|held| SecretString::from(held.expose_secret().to_string()));
+            let key = match store.get(&old_account) {
+                Ok(Some(found)) => Some(found),
+                Ok(None) => held,
+                Err(error) => match held {
+                    Some(held) => Some(held),
+                    None => {
                         return PanelAction::Message(format!(
                             "Could not read the key of {old} from the OS keyring: {error}. \
                              It was not renamed."
@@ -583,22 +589,30 @@ impl ProviderForm {
                 },
             };
             if let Some(key) = key {
-                let verified = store.set(&new_account, &key).is_ok()
-                    && store
-                        .get(&new_account)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|back| back.expose_secret() == key.expose_secret());
-                if !verified {
-                    if !same_entry {
-                        let _ = store.delete(&new_account);
-                    }
+                // A write that failed wrote nothing: there is nothing to take
+                // back, and on a keyring that holds one entry for two spellings
+                // deleting "the new entry" would delete the key's only copy.
+                if store.set(&new_account, &key).is_err() {
                     return PanelAction::Message(format!(
                         "Could not copy its key to the OS keyring under the new name. {old} was not \
                          renamed."
                     ));
                 }
-                moved = true;
+                let verified = store
+                    .get(&new_account)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|back| back.expose_secret() == key.expose_secret());
+                if !verified {
+                    let lost = rename::discard_bad_copy(store, &new_account, &old_account, &key)
+                        == rename::Dropped::KeyLost;
+                    return PanelAction::Message(format!(
+                        "Could not copy its key to the OS keyring under the new name. {old} was not \
+                         renamed.{}",
+                        if lost { LOST_KEY } else { "" }
+                    ));
+                }
+                moved = Some(key);
             }
         }
         let mut new_cfg = (**cfg).clone();
@@ -606,21 +620,37 @@ impl ProviderForm {
         let mut new_global = (**global_cfg).clone();
         new_global.rename_provider(old, &new);
         writer.save_removing(new_global.clone(), agent::config::Removal::NONE);
-        if let Err(error) = writer.flush() {
-            if moved && !same_entry {
-                // The file still has the old provider: the new entry goes.
-                let _ = store.delete(&new_account);
+        if let Err(error) = writer.flush_checked() {
+            // The write may still land: neither keyring entry is touched, and the
+            // file may name either provider.
+            if matches!(error, crate::config_writer::FlushError::TimedOut(_)) {
+                return PanelAction::Message(format!(
+                    "The save of the rename of {old} did not finish ({error}). It may or may \
+                     not have been renamed; if its key is missing, enter it again in /provider."
+                ));
             }
+            // The file still has the old provider: the new entry goes.
+            let lost = moved.as_ref().is_some_and(|key| {
+                rename::drop_entry(store, &new_account, &old_account, key)
+                    == rename::Dropped::KeyLost
+            });
             return PanelAction::Message(format!(
-                "Could not save the rename of {old}: {error}. It was not renamed."
+                "Could not save the rename of {old}: {error}. It was not renamed.{}",
+                if lost { LOST_KEY } else { "" }
             ));
         }
         *global_cfg = Arc::new(new_global);
         *cfg = Arc::new(new_cfg);
         writer.settle_documents(global_cfg, cfg);
         let mut message = format!("Renamed provider {old} to {new}.");
-        if moved && !same_entry && store.delete(&old_account).is_err() {
-            message.push_str(" Its old keyring entry could not be removed.");
+        if let Some(key) = &moved {
+            match rename::drop_entry(store, &old_account, &new_account, key) {
+                rename::Dropped::Done => {}
+                rename::Dropped::NotDeleted => {
+                    message.push_str(" Its old keyring entry could not be removed.");
+                }
+                rename::Dropped::KeyLost => message.push_str(LOST_KEY),
+            }
         }
         self.mode = Mode::Edit(new.clone());
         PanelAction::ProviderRenamed {

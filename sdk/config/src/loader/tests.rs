@@ -1342,3 +1342,65 @@ fn a_project_files_telemetry_keys_are_found_and_named() {
     assert_eq!(excluding(&elsewhere), None);
     std::fs::remove_dir_all(root).ok();
 }
+
+/// The merged view remembers which providers a project file has a section for,
+/// whatever the section says (even the user's own values again), and the user's
+/// own doc never does.
+#[test]
+fn a_project_file_marks_the_providers_it_has_a_section_for() {
+    let global = unique_tmp_path();
+    std::fs::write(&global, FIVE_PROVIDERS).unwrap();
+    let base = read_global(&global).unwrap();
+    assert!(base
+        .providers
+        .values()
+        .all(|section| !section.in_project_config));
+
+    let project = unique_tmp_path();
+    let restated = base
+        .provider_base_url(&named("Groq"))
+        .expect("Groq has an address");
+    std::fs::write(
+        &project,
+        format!("providers:\n  Groq:\n    base_url: {restated}\n"),
+    )
+    .unwrap();
+    let merged = overlay_project(&base, &project).expect("the project file");
+    assert!(merged.providers[&named("Groq")].in_project_config);
+    let others = merged
+        .providers
+        .iter()
+        .filter(|(name, _)| **name != named("Groq"));
+    assert!(others
+        .into_iter()
+        .all(|(_, section)| !section.in_project_config));
+    std::fs::remove_file(&global).ok();
+    std::fs::remove_file(&project).ok();
+}
+
+/// The merged view remembers that a project file sets `model`, whatever it says
+/// (even the user's own value again); a project without one, and the user's own
+/// doc, never do.
+#[test]
+fn a_project_file_marks_that_it_sets_the_model() {
+    let global = unique_tmp_path();
+    std::fs::write(
+        &global,
+        format!("model: {{provider: Groq, id: llama}}\n{FIVE_PROVIDERS}"),
+    )
+    .unwrap();
+    let base = read_global(&global).unwrap();
+    assert!(!base.model_in_project_config);
+
+    let project = unique_tmp_path();
+    std::fs::write(&project, "model: {provider: Groq, id: llama}\n").unwrap();
+    let merged = overlay_project(&base, &project).expect("the project file");
+    assert!(merged.model_in_project_config);
+    assert_eq!(merged.model, base.model, "it restates the user's own");
+
+    std::fs::write(&project, "capabilities_active: true\n").unwrap();
+    let merged = overlay_project(&base, &project).expect("the project file");
+    assert!(!merged.model_in_project_config);
+    std::fs::remove_file(&global).ok();
+    std::fs::remove_file(&project).ok();
+}
