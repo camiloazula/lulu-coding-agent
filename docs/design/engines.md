@@ -285,6 +285,30 @@ those reads are not gated on a local host. A count request drops the
 fields that shape only the reply (`stream`, `max_tokens`, sampling), which
 a count endpoint does not take.
 
+### Engine profiles (#199)
+
+`providers::engine::engine_profile(engine)` is the table of what lulu knows
+about each engine (`model::EngineProfile`, in `sdk/providers/src/engine/profile.rs`).
+Every field is a `Fact`: **measured** (a `live` fixture or a dated measurement
+in this file), **documented** (the engine's file in `docs/design/engines/`),
+or **unknown**, which has no value. **Unknown means today's behaviour**:
+nothing reads an unknown fact to change a request, and `Generic` is all
+unknown. The fields:
+
+| Field | Meaning |
+|---|---|
+| `enforcement` | what it does with a prompt that does not fit: rejects the prompt, rejects prompt + `max_tokens`, cuts the prompt, or has no window |
+| `stops_at_window` | a reply ends at the window (llama.cpp, Anthropic) rather than running past it |
+| `silent_cut` | drops part of a long prompt silently: never, only when configured (LM Studio's policy, SGLang's flag, OpenRouter's compression), or always (Ollama) |
+| `counts_requests` | a count endpoint of its own for a whole request (the adapter's `count_endpoint`; a test pins both together) |
+| `cost` | the reply reports `cached_tokens`; the reported prompt count includes the cached prefix |
+| `thinking` | a request can turn thinking `off`, `cap` it, an `effort` hint is honoured, and `toggle`: thinking on/off is its own switch, not an effort level (`/thinking` reads it; unknown means it reports that, never a guess) |
+
+Only oMLX has measured facts: its prompt refusal and count endpoint (`live`
+fixtures), `cached_tokens` (2026-10-03) and its thinking row (2026-10-05).
+Thinking and cost are unknown on every other engine until the adapters of
+#208 and the live checks of epic #230 fill them.
+
 ### Detection (PR 6)
 
 `auto` detects once per endpoint, in the background with a short timeout,
