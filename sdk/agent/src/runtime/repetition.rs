@@ -42,6 +42,11 @@ pub(super) struct RepeatWatch {
     seen_bytes: usize,
     /// Inside a fenced code block, where lines repeat for good reasons.
     in_fence: bool,
+    /// A tool call written as text has opened (`<function=…>`, `<tool_call>`):
+    /// its body is the call's argument, a file's lines say what they say, and
+    /// the call is the point of the reply, as a native one is. The watch is
+    /// off for the rest of the stream.
+    in_call: bool,
     /// Every finished line of the reply.
     lines: Vec<Line>,
     /// For each line of prose long enough to count, where it has been said
@@ -72,6 +77,13 @@ impl RepeatWatch {
         let at = std::mem::replace(&mut self.line_at, self.seen_bytes);
         let line = line.trim();
         let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !self.in_call {
+            let lower = line.to_ascii_lowercase();
+            self.in_call = lower.contains("<function=") || lower.contains("<tool_call");
+        }
+        if self.in_call {
+            return None;
+        }
         let at_fence = line.starts_with("```") || line.starts_with("~~~");
         let counts = !at_fence
             && !self.in_fence
@@ -225,6 +237,19 @@ mod tests {
             "- one item\n- one item\n- one item\n- one item\n{table_row}\n{table_row}\n{table_row}\n{fenced}"
         );
         assert_eq!(loops_at(&reply, 4), None);
+    }
+
+    /// A tool call written as text carries a file's lines, which may repeat: the
+    /// watch stands down for the rest of the stream once one opens.
+    #[test]
+    fn a_tool_call_written_as_text_is_not_watched() {
+        let body = format!("{PARAGRAPH}\n").repeat(4);
+        let reply = format!(
+            "Writing it.\n<function=write_file>\n<parameter=content>\n{body}</parameter>\n</function>\n"
+        );
+        assert_eq!(loops_at(&reply, 7), None);
+        let call = reply.replace("<function=write_file>", "<tool_call>");
+        assert_eq!(loops_at(&call, 7), None);
     }
 
     /// A line that is not ended yet is not counted: a loop shows once it has

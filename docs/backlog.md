@@ -395,8 +395,9 @@ Decided against; listed so they are not proposed again.
   and then a rejection: ACP sends the first text as the answer, the TUI may
   take it back with the draft. *From:* #206 review. *Where:*
   `clients/acp/src/turn.rs` (`Held`), `clients/cli/src/app/state/stream.rs`
-  (`reject_draft`). *Done when:* a test in each frontend scripts text, thought,
-  text, rejection and shows no message from the draft.
+  (`reject_draft`). *Done when:* a test in each frontend scripts text, thought
+  (or a repeat-cut notice), text, rejection and shows no message from the
+  draft.
 - **A rejection after a length-limit continuation hides text the run keeps.**
   The run joins the earlier reply to the retry's text (`continued_text`), but a
   rejection (a thinking cut, or the broken-stream re-send that came first)
