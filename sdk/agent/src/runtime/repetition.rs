@@ -54,6 +54,18 @@ pub(super) struct RepeatWatch {
     said: HashMap<String, Vec<usize>>,
 }
 
+/// Whether `line` opens a tool call written as text. An opener inside inline
+/// code (an odd number of backticks before it) is a mention, not a call; so is
+/// one inside a fenced block, which the caller rules out.
+fn opens_call(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    ["<function=", "<tool_call"].iter().any(|opener| {
+        lower
+            .match_indices(opener)
+            .any(|(at, _)| lower[..at].matches('`').count().is_multiple_of(2))
+    })
+}
+
 impl RepeatWatch {
     /// Take the next piece of the reply. `Some(keep)` once the reply is a
     /// loop: the first `keep` bytes of it are the reply without the loop (they
@@ -77,9 +89,8 @@ impl RepeatWatch {
         let at = std::mem::replace(&mut self.line_at, self.seen_bytes);
         let line = line.trim();
         let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
-        if !self.in_call {
-            let lower = line.to_ascii_lowercase();
-            self.in_call = lower.contains("<function=") || lower.contains("<tool_call");
+        if !self.in_call && !self.in_fence {
+            self.in_call = opens_call(line);
         }
         if self.in_call {
             return None;
@@ -250,6 +261,19 @@ mod tests {
         assert_eq!(loops_at(&reply, 7), None);
         let call = reply.replace("<function=write_file>", "<tool_call>");
         assert_eq!(loops_at(&call, 7), None);
+    }
+
+    /// Mentioning a call's opener (in inline code, or in a fenced example) is
+    /// not opening one: the watch stays on, and a loop after it is cut.
+    #[test]
+    fn a_mention_of_a_tool_call_opener_does_not_stand_the_watch_down() {
+        let mention = "Models sometimes write `<function=write_file>` or `<tool_call>` as text.\n";
+        let fenced = "```\n<function=write_file>\n```\n";
+        let looping = format!("{PARAGRAPH}\n").repeat(4);
+        for before in [mention.to_string(), fenced.to_string()] {
+            let reply = format!("{before}{looping}");
+            assert!(loops_at(&reply, 7).is_some(), "{before:?}");
+        }
     }
 
     /// A line that is not ended yet is not counted: a loop shows once it has

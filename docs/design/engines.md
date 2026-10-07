@@ -586,10 +586,12 @@ since a frontend cannot take back what it showed. ACP queues the notice behind
 the held text so that a gate rejecting the text afterwards still finds it to
 reject (the notice follows the draft); the TUI's rejected-draft row sees past
 a trailing notice for the same reason. The watch stops once a tool call has
-begun in the stream, whether a native call or one written as text
-(`<function=…>`, `<tool_call>`): the call is the point of that reply, and
-its arguments (a file's lines) may repeat. What the cut stream spent is
-counted as for the thinking cut-off, text and thinking together.
+begun in the stream, whether a native call or one written as text (a line
+opening `<function=…>` or `<tool_call>`, outside inline code and fences,
+where it is a mention): the call is the point of that reply, and its arguments
+(a file's lines) may repeat. A call opened after a loop in the same reply does
+not undo the cut of that loop. What the cut stream spent is counted as for the
+thinking cut-off, text and thinking together.
 
 ### Counting (PR 3, PR 10)
 

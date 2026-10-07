@@ -371,7 +371,10 @@ Decided against; listed so they are not proposed again.
   lines under 60 characters, or inside a fenced block, or whose copies straddle
   a length-limit continuation (the watch is per stream), is not caught (the
   length limit still ends it), and the watch is off once a tool call has begun
-  in the stream. *From:* #207. *Where:*
+  in the stream. A call written as text inside a fence or inline code is read
+  as a mention, so the watch stays on in its body (the tool recovery reads such
+  a call all the same): three back-to-back copies of a long line in it would
+  cut it. *From:* #207. *Where:*
   `sdk/agent/src/runtime/repetition.rs`. *Done when:* a recorded reply that
   loops that way exists and a test stops it without a false positive on the
   repository's prose. The 2026-10-04 reply that motivated the ticket was not
