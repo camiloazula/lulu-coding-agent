@@ -1027,61 +1027,6 @@ fn renaming_a_legacy_provider_keeps_it_loadable() {
     assert_eq!(saved.unresolved_protocol(), None);
 }
 
-/// A key still in config.yaml (the migration has not moved it) is copied to
-/// the keyring under the new name before the old section goes: a rename never
-/// drops the only stored copy. When the keyring cannot take it, nothing moves.
-#[test]
-fn renaming_a_provider_with_a_plaintext_key_moves_it_into_the_keyring() {
-    let yaml = "providers:\n  Groq:\n    protocol: openai-compatible\n    base_url: https://api.groq.com/openai/v1\n    api_key: sk-plain\n";
-    let mut setup = empty_setup();
-    std::fs::write(&setup.path, yaml).unwrap();
-    let loaded = agent::config::read_config_file(&setup.path).unwrap();
-    setup.cfg = Arc::new(loaded.clone());
-    setup.global = Arc::new(loaded);
-    setup.sheet = ProvidersSheet::new(&setup.cfg);
-    setup.writer.credentials().delete("provider:Groq").unwrap();
-    setup.focus("provider:Groq");
-    setup.press(KeyCode::Enter);
-    assert!(matches!(
-        setup.edit("name", "Fast Groq"),
-        PanelAction::ReloadConfigWithMessage(_)
-    ));
-    let text = std::fs::read_to_string(&setup.path).unwrap();
-    assert!(!text.contains("sk-plain"), "the plaintext is gone: {text}");
-    assert!(text.contains("has_keyring_secret: true"), "{text}");
-    assert_eq!(
-        agent::credentials::ExposeSecret::expose_secret(
-            &setup
-                .writer
-                .credentials()
-                .get("provider:Fast Groq")
-                .unwrap()
-                .expect("the key is in the keyring under the new name")
-        ),
-        "sk-plain"
-    );
-
-    // A keyring that cannot take it: nothing moves, the file keeps its key.
-    let mut setup = empty_setup();
-    std::fs::write(&setup.path, yaml).unwrap();
-    let loaded = agent::config::read_config_file(&setup.path).unwrap();
-    setup.cfg = Arc::new(loaded.clone());
-    setup.global = Arc::new(loaded);
-    setup.sheet = ProvidersSheet::new(&setup.cfg);
-    setup
-        .writer
-        .set_credentials(Arc::new(MemoryStore::unavailable()));
-    setup.focus("provider:Groq");
-    setup.press(KeyCode::Enter);
-    let PanelAction::Message(text) = setup.edit("name", "Fast Groq") else {
-        panic!("a message");
-    };
-    assert!(text.contains("still in config.yaml"), "{text}");
-    assert!(std::fs::read_to_string(&setup.path)
-        .unwrap()
-        .contains("sk-plain"));
-}
-
 /// Without a base URL a provider talks to its protocol's own cloud: switching
 /// the protocol or clearing the URL of one with no cloud of its own there is
 /// refused, so its key never goes to another vendor's server.

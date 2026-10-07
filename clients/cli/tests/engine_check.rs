@@ -96,7 +96,7 @@ async fn engine_check_reports_and_records_an_omlx_server() {
         home.path().join(".lulu/config.yaml"),
         format!(
             "model: {{provider: anthropic, id: {MODEL}}}\n\
-             providers: {{anthropic: {{api_key: x, base_url: http://127.0.0.1:9, models: {{}}}}}}\n"
+             providers: {{anthropic: {{base_url: http://127.0.0.1:9, models: {{}}}}}}\n"
         ),
     )
     .expect("write config");

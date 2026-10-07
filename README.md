@@ -196,16 +196,14 @@ key, its model and its saved effort with it; `ctrl+d` deletes one). Then
 `/model` and choose a model. `ctrl+e` on a model in `/model` opens its
 provider's form too. For a local server, enter whatever key value it expects.
 The key goes to the OS keyring; the config file only records that the
-provider has one (`has_keyring_secret`). An older config file's plaintext
-`api_key:` is moved into the keyring on the first start (each key is read
-back from the keyring before it is removed from the file, and lulu tells you
-what moved); if the keyring cannot take it, it stays in the file, keeps
-working, and the move is tried again on the next start. A key in a
-project's `.lulu/config.yaml` is never moved or rewritten: lulu warns at every
-start while that key stays there. `LULU_KEYRING=memory` keeps keys in memory
-only: nothing is moved, a key in the file stays there, and a key typed in
-`/provider` (or `/model` › `ctrl+e`) is refused (for tests and machines where the keyring must not be
-touched). Each folder given with `--home` or `LULU_HOME` keeps its keys in a
+provider has one (`has_keyring_secret`). A config file cannot hold a key: an
+`api_key:` line under a provider, in the global file or in a project's
+`.lulu/config.yaml`, is ignored, and lulu says so with one notice at every
+start. It never reads, moves or copies the line (enter the key in `/provider`
+and remove the line; like any line it does not know, it goes the next time lulu
+saves that file). `LULU_KEYRING=memory` keeps keys in memory only: a key typed
+in `/provider` (or `/model` › `ctrl+e`) is refused (for tests and machines
+where the keyring must not be touched). Each folder given with `--home` or `LULU_HOME` keeps its keys in a
 keyring service of its own (see the sandbox section).
 `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` work for scripts and CI, for the
 providers named `anthropic` and `openai` only (a key from the environment

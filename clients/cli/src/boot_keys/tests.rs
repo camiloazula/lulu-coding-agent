@@ -1,9 +1,11 @@
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
 
+use agent::config::IgnoredApiKeys;
 use agent::credentials::{
     CredentialError, CredentialStore, ExposeSecret, MemoryStore, SecretString,
 };
+use agent::ProviderName;
 
 use super::*;
 
@@ -11,50 +13,36 @@ fn secret(value: &str) -> SecretString {
     SecretString::from(value.to_string())
 }
 
-/// A store that counts every call, and can answer `set` with a read-back that
-/// disagrees or fail as unavailable.
+/// A store that counts every read and write.
 struct Probe {
     inner: MemoryStore,
-    calls: AtomicUsize,
-    mode: Mutex<Mode>,
-}
-
-#[derive(Clone, Copy)]
-enum Mode {
-    Works,
-    Unavailable,
-    ReadsBackDifferently,
+    gets: AtomicUsize,
+    writes: AtomicUsize,
 }
 
 impl Probe {
-    fn new(mode: Mode) -> Self {
+    fn new() -> Self {
         Self {
             inner: MemoryStore::new(),
-            calls: AtomicUsize::new(0),
-            mode: Mutex::new(mode),
+            gets: AtomicUsize::new(0),
+            writes: AtomicUsize::new(0),
         }
     }
 }
 
 impl CredentialStore for Probe {
     fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        match *self.mode.lock().unwrap() {
-            Mode::Works => self.inner.get(account),
-            Mode::Unavailable => Err(CredentialError::Unavailable("no service".into())),
-            Mode::ReadsBackDifferently => Ok(Some(secret("different"))),
-        }
+        self.gets.fetch_add(1, Ordering::SeqCst);
+        self.inner.get(account)
     }
 
     fn set(&self, account: &str, value: &SecretString) -> Result<(), CredentialError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        match *self.mode.lock().unwrap() {
-            Mode::Unavailable => Err(CredentialError::Unavailable("no service".into())),
-            _ => self.inner.set(account, value),
-        }
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        self.inner.set(account, value)
     }
 
     fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
         self.inner.delete(account)
     }
 
@@ -63,10 +51,9 @@ impl CredentialStore for Probe {
     }
 }
 
-fn source(store: Arc<dyn CredentialStore>, migrate: bool) -> KeySource {
+fn source(store: Arc<dyn CredentialStore>) -> KeySource {
     KeySource {
         store,
-        migrate,
         writable: true,
         warning: None,
         selected: None,
@@ -77,253 +64,92 @@ fn name(value: &str) -> ProviderName {
     ProviderName::new(value).unwrap()
 }
 
-/// The configs an older install boots with: the merged runtime config and the
-/// global one, both holding the plaintext keys.
-fn legacy_pair(keys: &[(&str, &str)]) -> (Config, Config) {
+/// A global config that marks each of `providers` as having a keyring entry,
+/// and the merged runtime config beside it.
+fn marked_pair(providers: &[&str]) -> (Config, Config) {
     let mut global = Config::default();
-    for (provider, value) in keys {
+    for provider in providers {
         global.providers.insert(
             name(provider),
             agent::config::schema::ProviderConfig {
                 protocol: Some(agent::BackendProtocol::OpenAi),
-                legacy_api_key: Some(secret(value)),
+                has_keyring_secret: true,
                 ..Default::default()
             },
         );
-        global.set_resolved_key(&name(provider), Some(secret(value)));
     }
     (global.clone(), global)
 }
 
-/// A global file saved the way the boot saves it, to a temp path.
-fn temp_path() -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "lulu-boot-keys-{}-{}.yaml",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    ))
-}
-
-fn save_to(path: PathBuf) -> impl FnOnce(&Config) -> Result<(), String> {
-    move |cfg| agent::config::save_config_to_path(&path, cfg).map_err(|e| e.to_string())
-}
-
-#[test]
-fn two_legacy_keys_move_the_file_is_clean_and_the_notice_is_shown_once() {
-    let path = temp_path();
-    std::fs::write(
-        &path,
-        "providers:\n  Groq:\n    protocol: openai-compatible\n    api_key: sk-groq\n  \
-         Work OpenAI:\n    protocol: openai-compatible\n    api_key: sk-work\n",
-    )
-    .unwrap();
-    let mut global = agent::config::read_config_file(&path).unwrap();
-    let mut cfg = global.clone();
-    let store = Arc::new(Probe::new(Mode::Works));
-
-    let boot = prepare(
-        &mut cfg,
-        &mut global,
-        &source(store.clone(), true),
-        save_to(path.clone()),
-        None,
-    );
-    assert_eq!(
-        boot.notices,
-        ["Moved 2 API keys from config.yaml to the OS keyring (Groq, Work OpenAI)."]
-    );
-    // The store holds both, the file holds none, the marks are set.
-    for (provider, value) in [("Groq", "sk-groq"), ("Work OpenAI", "sk-work")] {
-        assert_eq!(
-            store
-                .inner
-                .get(&format!("provider:{provider}"))
-                .unwrap()
-                .unwrap()
-                .expose_secret(),
-            value
-        );
+fn ignored(path: &str, providers: &[&str]) -> IgnoredApiKeys {
+    IgnoredApiKeys {
+        path: PathBuf::from(path),
+        providers: providers.iter().map(ToString::to_string).collect(),
     }
-    let text = std::fs::read_to_string(&path).unwrap();
-    assert!(!text.contains("sk-"), "{text}");
+}
+
+/// The boot fetches the keys of the marked providers into both configs and
+/// writes nothing: no keyring entry, no config file.
+#[test]
+fn the_boot_fetches_marked_keys_and_writes_nothing() {
+    let store = Arc::new(Probe::new());
+    store
+        .inner
+        .set("provider:Groq", &secret("sk-groq"))
+        .unwrap();
+    let (mut cfg, mut global) = marked_pair(&["Groq", "Work OpenAI"]);
+    prepare(&mut cfg, &mut global, &source(store.clone()));
+    for config in [&cfg, &global] {
+        assert_eq!(
+            config.api_key(&name("Groq")).unwrap().expose_secret(),
+            "sk-groq"
+        );
+        assert!(config.api_key(&name("Work OpenAI")).is_none());
+    }
     assert_eq!(
-        text.matches("has_keyring_secret: true").count(),
+        store.gets.load(Ordering::SeqCst),
         2,
-        "{text}"
+        "one read per marked provider, no other"
     );
-    // The running session still has the keys (the model list fetch works).
-    assert_eq!(
-        cfg.api_key(&name("Groq")).unwrap().expose_secret(),
-        "sk-groq"
-    );
-    assert_eq!(
-        global
-            .api_key(&name("Work OpenAI"))
-            .unwrap()
-            .expose_secret(),
-        "sk-work"
-    );
-    assert!(cfg.providers[&name("Groq")].has_keyring_secret);
-
-    // The second boot: no store writes, no file write, no notice.
-    let before = std::fs::metadata(&path).unwrap().modified().unwrap();
-    let writes = store.calls.load(Ordering::SeqCst);
-    let mut reloaded = agent::config::read_config_file(&path).unwrap();
-    let mut merged = reloaded.clone();
-    let saved = AtomicUsize::new(0);
-    let second = prepare(
-        &mut merged,
-        &mut reloaded,
-        &source(store.clone(), true),
-        |_| {
-            saved.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        },
-        None,
-    );
-    assert!(second.notices.is_empty());
-    assert_eq!(saved.load(Ordering::SeqCst), 0, "no file write");
-    assert_eq!(
-        std::fs::metadata(&path).unwrap().modified().unwrap(),
-        before
-    );
-    // Only the two reads that fetch the marked keys: no set.
-    assert_eq!(store.calls.load(Ordering::SeqCst), writes + 2);
-    assert_eq!(
-        merged.api_key(&name("Groq")).unwrap().expose_secret(),
-        "sk-groq",
-        "hydrated from the keyring"
-    );
-    std::fs::remove_file(&path).ok();
+    assert_eq!(store.writes.load(Ordering::SeqCst), 0, "nothing is written");
 }
 
+/// A provider with no mark never touches the keyring.
 #[test]
-fn a_read_back_that_differs_leaves_the_file_untouched() {
-    let (mut cfg, mut global) = legacy_pair(&[("Groq", "sk-groq")]);
-    let store = Arc::new(Probe::new(Mode::ReadsBackDifferently));
-    let saved = AtomicUsize::new(0);
-    let boot = prepare(
-        &mut cfg,
-        &mut global,
-        &source(store, true),
-        |_| {
-            saved.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        },
-        None,
-    );
-    assert_eq!(saved.load(Ordering::SeqCst), 0, "the file is not rewritten");
-    assert!(global.providers[&name("Groq")].has_legacy_api_key());
-    assert!(!global.providers[&name("Groq")].has_keyring_secret);
-    assert_eq!(boot.notices.len(), 1, "{:?}", boot.notices);
-    assert!(boot.notices[0].contains("still in config.yaml"));
-    assert_eq!(
-        cfg.api_key(&name("Groq")).unwrap().expose_secret(),
-        "sk-groq"
-    );
-}
-
-#[test]
-fn an_unavailable_keyring_keeps_the_file_and_the_run_goes_on_with_the_legacy_key() {
-    let (mut cfg, mut global) = legacy_pair(&[("Groq", "sk-groq")]);
-    let store = Arc::new(Probe::new(Mode::Unavailable));
-    let saved = AtomicUsize::new(0);
-    let boot = prepare(
-        &mut cfg,
-        &mut global,
-        &source(store, true),
-        |_| {
-            saved.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        },
-        None,
-    );
-    assert_eq!(saved.load(Ordering::SeqCst), 0);
-    // The store answered "available"; the failed write is what showed it was not.
-    assert!(cfg.keyring_unavailable() && global.keyring_unavailable());
-    assert_eq!(
-        boot.notices,
-        ["Could not reach the OS keyring; your API key for Groq is still in config.yaml."]
-    );
-    assert_eq!(
-        cfg.api_key(&name("Groq")).unwrap().expose_secret(),
-        "sk-groq"
-    );
-}
-
-/// When the keys moved but the file cannot be rewritten, the notice says they
-/// are still in the file (the next start finishes the job).
-#[test]
-fn a_failed_rewrite_is_reported_honestly() {
-    let (mut cfg, mut global) = legacy_pair(&[("Groq", "sk-groq")]);
-    let store = Arc::new(Probe::new(Mode::Works));
-    let boot = prepare(
-        &mut cfg,
-        &mut global,
-        &source(store, true),
-        |_| Err("disk full".to_string()),
-        None,
-    );
-    assert_eq!(boot.notices.len(), 1);
-    assert!(
-        boot.notices[0].contains("could not be rewritten"),
-        "{:?}",
-        boot.notices
-    );
-    assert!(boot.notices[0].contains("for Groq was copied"));
-    assert!(boot.notices[0].contains("the file still holds it"));
-}
-
-/// A project file's plaintext key is warned about, naming the file, and never
-/// migrated: no store access, no write.
-#[test]
-fn a_project_config_key_is_warned_about_and_never_migrated() {
+fn an_unmarked_provider_never_touches_the_keyring() {
+    let store = Arc::new(Probe::new());
     let (mut cfg, mut global) = (Config::default(), Config::default());
-    let store = Arc::new(Probe::new(Mode::Works));
-    let saved = AtomicUsize::new(0);
-    let boot = prepare(
-        &mut cfg,
-        &mut global,
-        &source(store.clone(), true),
-        |_| {
-            saved.fetch_add(1, Ordering::SeqCst);
-            Ok(())
+    global.providers.insert(
+        name("Local"),
+        agent::config::schema::ProviderConfig {
+            protocol: Some(agent::BackendProtocol::OpenAi),
+            ..Default::default()
         },
-        Some((
-            PathBuf::from("/work/repo/.lulu/config.yaml"),
-            vec![name("openai")],
-        )),
     );
-    assert_eq!(boot.notices.len(), 1);
-    assert!(boot.notices[0].contains("/work/repo/.lulu/config.yaml"));
-    assert!(boot.notices[0].contains("openai"));
-    assert_eq!(store.calls.load(Ordering::SeqCst), 0);
-    assert_eq!(saved.load(Ordering::SeqCst), 0);
+    cfg.providers.clone_from(&global.providers);
+    prepare(&mut cfg, &mut global, &source(store.clone()));
+    assert_eq!(store.gets.load(Ordering::SeqCst), 0);
+    assert_eq!(store.writes.load(Ordering::SeqCst), 0);
 }
 
-/// `LULU_KEYRING=memory` keeps the keys in memory and moves nothing: a key in
-/// the file stays in the file.
+/// One notice per file that holds an `api_key:` line: the file, the providers
+/// and what to do. Nothing in the list, nothing said.
 #[test]
-fn the_memory_mode_moves_nothing() {
-    let (mut cfg, mut global) = legacy_pair(&[("Groq", "sk-groq")]);
-    let store = Arc::new(Probe::new(Mode::Works));
-    let saved = AtomicUsize::new(0);
-    let boot = prepare(
-        &mut cfg,
-        &mut global,
-        &source(store.clone(), false),
-        |_| {
-            saved.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        },
-        None,
+fn an_ignored_api_key_is_announced_once_per_file() {
+    assert!(ignored_key_notices(&[]).is_empty());
+    let notices = ignored_key_notices(&[
+        ignored("/home/me/.lulu/config.yaml", &["Groq", "Work OpenAI"]),
+        ignored("/work/repo/.lulu/config.yaml", &["openai"]),
+    ]);
+    assert_eq!(
+        notices,
+        [
+            "`api_key` in /home/me/.lulu/config.yaml (Groq, Work OpenAI) is ignored; enter the \
+             key in /provider and remove the line.",
+            "`api_key` in /work/repo/.lulu/config.yaml (openai) is ignored; enter the key in \
+             /provider and remove the line.",
+        ]
     );
-    assert!(boot.notices.is_empty());
-    assert_eq!(store.calls.load(Ordering::SeqCst), 0);
-    assert_eq!(saved.load(Ordering::SeqCst), 0);
-    assert!(global.providers[&name("Groq")].has_legacy_api_key());
 }
 
 /// Only `memory` is a recognised setting; a typo is reported and the OS
@@ -333,14 +159,9 @@ fn an_unrecognised_keyring_setting_is_reported() {
     assert!(KeySource::from_setting(Some("memory")).warning.is_none());
     assert!(KeySource::from_setting(None).warning.is_none());
     assert!(KeySource::from_setting(Some("")).warning.is_none());
-    let mut typo = KeySource::from_setting(Some("Memory"));
-    assert!(typo.migrate, "an unknown value falls back to the keyring");
-    // Never let this test reach the developer's real keyring.
-    typo.store = Arc::new(MemoryStore::new());
-    let (mut cfg, mut global) = (Config::default(), Config::default());
-    let boot = prepare(&mut cfg, &mut global, &typo, |_| Ok(()), None);
-    assert_eq!(boot.notices.len(), 1);
-    assert!(boot.notices[0].contains("LULU_KEYRING=Memory"), "{boot:?}");
+    let typo = KeySource::from_setting(Some("Memory"));
+    assert!(typo.writable, "an unknown value falls back to the keyring");
+    assert!(typo.warning().unwrap().contains("LULU_KEYRING=Memory"));
 }
 
 /// In memory mode a key typed in the Model tab is refused (the file would mark
@@ -348,7 +169,6 @@ fn an_unrecognised_keyring_setting_is_reported() {
 #[test]
 fn the_memory_mode_refuses_a_key_typed_at_run_time() {
     let memory = KeySource::from_setting(Some("memory"));
-    assert!(!memory.migrate);
     let error = memory
         .run_store()
         .set("provider:Groq", &secret("sk-typed"))
@@ -356,29 +176,21 @@ fn the_memory_mode_refuses_a_key_typed_at_run_time() {
     assert!(matches!(error, CredentialError::Unavailable(_)), "{error}");
 }
 
-/// `unavailable` behaves as a machine with no keyring: nothing is stored, the
-/// old keys stay where they are, and the flag the frontends read is set.
+/// `unavailable` behaves as a machine with no keyring: nothing is stored, a
+/// marked key cannot be fetched, and the flag the frontends read is set.
 #[test]
 fn the_unavailable_setting_is_a_machine_with_no_keyring() {
     let source = KeySource::from_setting(Some("unavailable"));
     assert!(source.warning.is_none());
     assert!(!source.store.is_available());
-    assert!(
-        source.migrate,
-        "the real flow runs: it keeps the keys in the file"
-    );
     assert!(matches!(
         source.run_store().set("provider:Groq", &secret("sk")),
         Err(CredentialError::Unavailable(_))
     ));
-    let (mut cfg, mut global) = legacy_pair(&[("Groq", "sk-groq")]);
-    let boot = prepare(&mut cfg, &mut global, &source, |_| Ok(()), None);
+    let (mut cfg, mut global) = marked_pair(&["Groq"]);
+    prepare(&mut cfg, &mut global, &source);
     assert!(cfg.keyring_unavailable() && global.keyring_unavailable());
-    assert!(global.providers[&name("Groq")].has_legacy_api_key());
-    assert_eq!(
-        boot.notices,
-        ["Could not reach the OS keyring; your API key for Groq is still in config.yaml."]
-    );
+    assert!(cfg.api_key(&name("Groq")).is_none());
 }
 
 /// A store that takes `delay` to answer anything, as a Keychain waiting on a
@@ -386,9 +198,6 @@ fn the_unavailable_setting_is_a_machine_with_no_keyring() {
 struct Slow {
     delay: std::time::Duration,
     inner: MemoryStore,
-    /// How many reads were answered (the migration's read-back is the last
-    /// thing the boot thread does before it would rewrite the file).
-    reads: AtomicUsize,
 }
 
 impl Slow {
@@ -396,7 +205,6 @@ impl Slow {
         Self {
             delay,
             inner: MemoryStore::new(),
-            reads: AtomicUsize::new(0),
         }
     }
 }
@@ -404,9 +212,7 @@ impl Slow {
 impl CredentialStore for Slow {
     fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
         std::thread::sleep(self.delay);
-        let answer = self.inner.get(account);
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        answer
+        self.inner.get(account)
     }
 
     fn set(&self, account: &str, secret: &SecretString) -> Result<(), CredentialError> {
@@ -429,28 +235,23 @@ impl CredentialStore for Slow {
 }
 
 fn source_with(store: Arc<dyn CredentialStore>) -> KeySource {
-    source(store, true)
+    source(store)
 }
 
 /// A headless run stops waiting for a keyring that does not answer: it goes on
-/// with the configs as loaded, says so, and the late thread never rewrites the
-/// file.
+/// with the configs as loaded and says so, still announcing an ignored
+/// `api_key:` line and how the key source was chosen.
 #[tokio::test]
 async fn a_headless_boot_stops_waiting_for_a_keyring_that_never_answers() {
-    let (cfg, global) = legacy_pair(&[("Groq", "sk-groq")]);
-    let saved = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&saved);
+    let (cfg, global) = marked_pair(&["Groq"]);
     let started = std::time::Instant::now();
-    let slow = Arc::new(Slow::new(std::time::Duration::from_millis(250)));
+    let mut slow = source_with(Arc::new(Slow::new(std::time::Duration::from_millis(250))));
+    slow.warning = Some("a warning".to_string());
     let (cfg, global, notices) = prepare_off_thread(
         cfg,
         global,
-        source_with(slow.clone()),
-        None,
-        move |_| {
-            counted.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        },
+        slow,
+        &[ignored("/work/.lulu/config.yaml", &["Groq"])],
         Some(std::time::Duration::from_millis(50)),
     )
     .await
@@ -460,45 +261,40 @@ async fn a_headless_boot_stops_waiting_for_a_keyring_that_never_answers() {
     // The fallback configs still say which service the keys belong to.
     assert_eq!(cfg.keyring_service.as_deref(), Some("slow-service"));
     assert_eq!(global.keyring_service.as_deref(), Some("slow-service"));
-    assert_eq!(notices.len(), 1, "{notices:?}");
-    assert!(notices[0].contains("did not answer"), "{notices:?}");
-    // The keys still serve the run, from the file.
-    assert_eq!(
-        cfg.api_key(&name("Groq")).unwrap().expose_secret(),
-        "sk-groq"
+    assert_eq!(notices.len(), 3, "{notices:?}");
+    assert_eq!(notices[0], "a warning");
+    assert!(
+        notices[1].contains("/work/.lulu/config.yaml"),
+        "{notices:?}"
     );
-    // Let the late thread get to the point where it would rewrite the file (its
-    // read-back answered): it must not have.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while slow.reads.load(Ordering::SeqCst) == 0 {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the late thread never ran"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    std::thread::sleep(std::time::Duration::from_millis(200));
-    assert_eq!(saved.load(Ordering::SeqCst), 0);
+    assert!(notices[2].contains("did not answer"), "{notices:?}");
 }
 
 /// Without a limit (the TUI) the boot waits and returns the real result.
 #[tokio::test]
 async fn an_interactive_boot_waits_for_the_keyring() {
-    let (cfg, global) = legacy_pair(&[("Groq", "sk-groq")]);
+    let store = Arc::new(Slow::new(std::time::Duration::from_millis(100)));
+    store
+        .inner
+        .set("provider:Groq", &secret("sk-groq"))
+        .unwrap();
+    let (cfg, global) = marked_pair(&["Groq"]);
     let (cfg, global, notices) = prepare_off_thread(
         cfg,
         global,
-        source_with(Arc::new(Slow::new(std::time::Duration::from_millis(100)))),
-        None,
-        |_| Ok(()),
+        source_with(store),
+        &[ignored("/home/me/.lulu/config.yaml", &["Groq"])],
         None,
     )
     .await
     .unwrap();
     assert!(!cfg.keyring_unavailable() && !global.keyring_unavailable());
-    assert!(global.providers[&name("Groq")].has_keyring_secret);
+    assert_eq!(
+        cfg.api_key(&name("Groq")).unwrap().expose_secret(),
+        "sk-groq"
+    );
     assert_eq!(notices.len(), 1, "{notices:?}");
-    assert!(notices[0].starts_with("Moved 1 API key"), "{notices:?}");
+    assert!(notices[0].starts_with("`api_key` in "), "{notices:?}");
 }
 
 /// `lulu engine check` is bounded too: a keyring that never answers costs the

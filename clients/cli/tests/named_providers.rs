@@ -65,13 +65,12 @@ fn text(output: &std::process::Output) -> String {
 }
 
 /// The config of [`two_providers`]. Both runs of a test share one home: lulu
-/// rewrites the file at boot (defaults are filled in) and a plaintext `api_key`
-/// the keyring did not take is carried forward, so the second run still has it.
+/// rewrites the file at boot (defaults are filled in).
 fn two_providers_config(one: &str, two: &str) -> String {
     format!(
         "providers:\n\
-         \x20 Fast One:\n    protocol: openai-compatible\n    api_key: key-one\n    base_url: {one}\n\
-         \x20 Fast Two:\n    protocol: openai-compatible\n    api_key: key-two\n    base_url: {two}\n\
+         \x20 Fast One:\n    protocol: openai-compatible\n    base_url: {one}\n\
+         \x20 Fast Two:\n    protocol: openai-compatible\n    base_url: {two}\n\
          capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n"
     )
 }
@@ -80,10 +79,11 @@ fn two_providers(one: &str, two: &str) -> tempfile::TempDir {
     home_with(&two_providers_config(one, two))
 }
 
-/// `--model "Fast Two:m"` reaches server two with server two's key and never
-/// touches server one; the other way round likewise.
+/// `--model "Fast Two:m"` reaches server two and never touches server one; the
+/// other way round likewise. A spawned `lulu` has no key source for a custom
+/// provider (the keyring is off in tests), so no turn carries a key.
 #[tokio::test]
-async fn a_model_reaches_its_own_providers_server_with_its_own_key() {
+async fn a_model_reaches_its_own_providers_server() {
     let one = FakeOpenAi::start("true").await;
     let two = FakeOpenAi::start("true").await;
     let home = two_providers(&one.base_url, &two.base_url);
@@ -102,9 +102,7 @@ async fn a_model_reaches_its_own_providers_server_with_its_own_key() {
         text(&output)
     );
     assert!(
-        two.authorizations()
-            .iter()
-            .all(|auth| auth.as_deref() == Some("Bearer key-two")),
+        two.authorizations().iter().all(Option::is_none),
         "{:?}",
         two.authorizations()
     );
@@ -128,9 +126,7 @@ async fn a_model_reaches_its_own_providers_server_with_its_own_key() {
         text(&output)
     );
     assert!(
-        one.authorizations()
-            .iter()
-            .all(|auth| auth.as_deref() == Some("Bearer key-one")),
+        one.authorizations().iter().all(Option::is_none),
         "{:?}",
         one.authorizations()
     );
@@ -138,13 +134,6 @@ async fn a_model_reaches_its_own_providers_server_with_its_own_key() {
         two.requests().len(),
         turns_before,
         "server two ran a turn meant for server one"
-    );
-    assert!(
-        two.authorizations()
-            .iter()
-            .all(|auth| auth.as_deref() != Some("Bearer key-one")),
-        "server one's key reached server two: {:?}",
-        two.authorizations()
     );
 }
 
@@ -259,25 +248,39 @@ async fn status_names_the_provider_and_its_protocol() {
         all.contains(&format!("| endpoint | {} |", two.base_url)),
         "{all}"
     );
-    assert!(all.contains("| api key | set |"), "{all}");
+    assert!(all.contains("| api key | not set |"), "{all}");
     assert!(
         two.requests().is_empty() && one.requests().is_empty(),
         "no turn ran"
     );
 }
 
-/// With `LULU_KEYRING=memory` (how every spawned test runs, so none can reach
-/// the real OS keyring) the boot moves nothing: a plaintext `api_key:` in the
-/// config serves the session and stays in the file, and no notice is shown.
-/// The migration itself is tested in-process (`boot_keys`), where a store can be
-/// injected; a spawned binary cannot be given one, and must never be pointed at
-/// the real keyring.
+/// An `api_key:` line in the global config is ignored with one notice naming the
+/// file and the provider; lulu never reads it (no turn carries it), never
+/// writes it anywhere and leaves the file byte for byte as it was.
 #[tokio::test]
-async fn in_memory_mode_serves_a_legacy_key_and_moves_nothing() {
+async fn an_api_key_line_in_the_global_config_is_ignored_and_the_file_untouched() {
     let one = FakeOpenAi::start("true").await;
     let two = FakeOpenAi::start("true").await;
     let home = two_providers(&one.base_url, &two.base_url);
     let workspace = tempfile::tempdir().expect("a workspace");
+    let config_path = home.path().join(".lulu/config.yaml");
+
+    // A first start fills in the defaults it rewrites the file for; then an
+    // older file's `api_key:` line is added by hand.
+    one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Fast One:m"],
+        &[],
+    )
+    .await;
+    let mut doc: serde_yaml::Value =
+        serde_yaml::from_str(&std::fs::read_to_string(&config_path).unwrap()).unwrap();
+    doc["providers"]["Fast One"]["api_key"] = "sk-old-line".into();
+    std::fs::write(&config_path, serde_yaml::to_string(&doc).unwrap()).unwrap();
+    let before = std::fs::read(&config_path).unwrap();
+    let turns_before = one.requests().len();
 
     let output = one_shot(
         home.path(),
@@ -286,29 +289,39 @@ async fn in_memory_mode_serves_a_legacy_key_and_moves_nothing() {
         &[],
     )
     .await;
+    assert!(one.requests().len() > turns_before, "{}", text(&output));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(stderr.matches("is ignored").count(), 1, "{stderr}");
     assert!(
-        one.authorizations()
-            .iter()
-            .all(|auth| auth.as_deref() == Some("Bearer key-one")),
-        "the legacy key served the session: {:?}\n{}",
-        one.authorizations(),
+        stderr.contains("`api_key` in")
+            && stderr.contains(".lulu/config.yaml")
+            && stderr.contains("Fast One")
+            && stderr.contains("remove the line"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("sk-old-line"), "{stderr}");
+    assert!(
+        !String::from_utf8_lossy(&output.stdout).contains("is ignored"),
+        "stdout carries only the answer: {}",
         text(&output)
     );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!stderr.contains("OS keyring"), "no key notice: {stderr}");
-    let config = std::fs::read_to_string(home.path().join(".lulu/config.yaml")).unwrap();
     assert!(
-        config.contains("key-one") && config.contains("key-two"),
-        "{config}"
+        one.authorizations().iter().all(Option::is_none),
+        "the line was read as a key: {:?}",
+        one.authorizations()
     );
-    assert!(!config.contains("has_keyring_secret"), "{config}");
+    assert_eq!(
+        std::fs::read(&config_path).unwrap(),
+        before,
+        "the file is byte for byte as it was"
+    );
 }
 
-/// A plaintext key in a PROJECT config is warned about at every start, on
-/// stderr (stdout carries only the answer), naming the file; lulu never moves
-/// or rewrites that file.
+/// An `api_key:` line in a PROJECT config is ignored the same way, on stderr
+/// only (stdout carries only the answer), naming the file; lulu never rewrites
+/// that file and never sends the key anywhere.
 #[tokio::test]
-async fn a_key_in_a_project_config_is_warned_about_on_stderr_only() {
+async fn an_api_key_line_in_a_project_config_is_ignored_on_stderr_only() {
     let one = FakeOpenAi::start("true").await;
     let two = FakeOpenAi::start("true").await;
     let home = two_providers(&one.base_url, &two.base_url);
@@ -330,11 +343,17 @@ async fn a_key_in_a_project_config_is_warned_about_on_stderr_only() {
     assert!(
         stderr.contains(".lulu/config.yaml")
             && stderr.contains("Fast One")
-            && stderr.contains("plaintext"),
+            && stderr.contains("is ignored"),
         "{}",
         text(&output)
     );
-    assert!(!stdout.contains("plaintext"), "{}", text(&output));
+    assert!(!stdout.contains("is ignored"), "{}", text(&output));
+    assert!(!one.requests().is_empty(), "{}", text(&output));
+    assert!(
+        one.authorizations().iter().all(Option::is_none),
+        "the project's key was sent: {:?}",
+        one.authorizations()
+    );
     assert_eq!(
         std::fs::read_to_string(&project).unwrap(),
         project_text,
@@ -409,43 +428,6 @@ async fn without_a_keyring_a_missing_key_says_so() {
         all.contains("no API key configured for openai (OS keyring unavailable)"),
         "{all}"
     );
-}
-
-/// An older file's plaintext keys stay put when no keyring can take them, keep
-/// serving the session, and the start says it could not move them.
-#[tokio::test]
-async fn without_a_keyring_legacy_keys_stay_in_the_file_and_are_reported() {
-    let one = FakeOpenAi::start("true").await;
-    let two = FakeOpenAi::start("true").await;
-    let home = two_providers(&one.base_url, &two.base_url);
-    let workspace = tempfile::tempdir().expect("a workspace");
-
-    let output = one_shot(
-        home.path(),
-        workspace.path(),
-        &["--model", "Fast One:m"],
-        &[("LULU_KEYRING", "unavailable")],
-    )
-    .await;
-    assert!(
-        one.authorizations()
-            .iter()
-            .all(|auth| auth.as_deref() == Some("Bearer key-one")),
-        "{:?}\n{}",
-        one.authorizations(),
-        text(&output)
-    );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("Could not reach the OS keyring"),
-        "{stderr}"
-    );
-    let config = std::fs::read_to_string(home.path().join(".lulu/config.yaml")).unwrap();
-    assert!(
-        config.contains("key-one") && config.contains("key-two"),
-        "{config}"
-    );
-    assert!(!config.contains("has_keyring_secret"), "{config}");
 }
 
 /// The first start (no config file) offers `anthropic` and `openai`, each with

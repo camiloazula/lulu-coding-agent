@@ -328,24 +328,22 @@ async fn main() -> Result<std::process::ExitCode> {
     // Provider keys live in the OS keyring, never in the config file. On a
     // blocking thread (a Keychain prompt may wait on the user), before anything
     // lists models: fetch the keys of the providers the global file marks (and
-    // no others: a provider that never had a key never touches the keyring), and
-    // move an older file's plaintext keys into the keyring, each verified by
-    // reading it back before the file is rewritten without it.
+    // no others: a provider that never had a key never touches the keyring). An
+    // `api_key:` line a config file still holds is ignored, with one notice.
     let key_source = boot_keys::KeySource::from_env().selecting(cli.model.clone());
     let credentials = key_source.run_store();
     // A run with nobody to answer a prompt (`-1`, `acp`) gives the keyring a
     // bounded time; the TUI waits for the user.
     let headless = cli.one_shot.is_some() || matches!(cli.command, Some(Command::Acp));
-    let project_keys = tokio::task::spawn_blocking(agent::config::project_plaintext_keys)
+    let ignored_keys = tokio::task::spawn_blocking(agent::config::ignored_api_keys)
         .await
-        .map_err(|error| anyhow!("reading the project config failed unexpectedly: {error}"))?;
+        .map_err(|error| anyhow!("reading the config files failed unexpectedly: {error}"))?;
     let booted = match run_headless_until_termination(
         boot_keys::prepare_off_thread(
             cfg,
             global_cfg,
             key_source,
-            project_keys,
-            |cfg| agent::config::save_user_config(cfg).map_err(|error| error.to_string()),
+            &ignored_keys,
             headless.then_some(boot_keys::HEADLESS_WAIT),
         ),
         termination.recv(),

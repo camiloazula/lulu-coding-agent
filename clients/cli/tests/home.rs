@@ -45,7 +45,7 @@ fn lulu_home_for(fake: &FakeOpenAi) -> tempfile::TempDir {
         home.path().join("config.yaml"),
         format!(
             "model: {{provider: openai, id: fake}}\n\
-             providers: {{openai: {{api_key: x, base_url: {}, models: {{}}}}}}\n\
+             providers: {{openai: {{base_url: {}, models: {{}}}}}}\n\
              capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n",
             fake.base_url
         ),
@@ -120,7 +120,7 @@ async fn the_flag_works_without_a_usable_home_and_relative_paths_are_absolutised
         sandbox.join("config.yaml"),
         format!(
             "model: {{provider: openai, id: fake}}\n\
-             providers: {{openai: {{api_key: x, base_url: {}, models: {{}}}}}}\n\
+             providers: {{openai: {{base_url: {}, models: {{}}}}}}\n\
              capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n",
             fake.base_url
         ),
@@ -179,7 +179,7 @@ async fn a_sandbox_does_not_read_the_real_global_config_as_a_project() {
         "the real config leaked into the sandbox"
     );
     assert!(
-        !String::from_utf8_lossy(&output.stderr).contains("plaintext"),
+        !String::from_utf8_lossy(&output.stderr).contains("is ignored"),
         "the real file was taken for a project's: {}",
         text(&output)
     );

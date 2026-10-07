@@ -1,12 +1,13 @@
-use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// A provider's config: endpoint, the strict-tools toggle, whether a key is kept
 /// in the OS keyring, and the models it knows (each model carries its own [`model::ModelSettings`]).
 /// Replaces the old loose `HashMap<String, Value>` provider blob. A key is never
-/// a field of this file's schema: see `has_keyring_secret`.
-#[derive(Clone, Default, Serialize, Deserialize)]
+/// a field of this file's schema: see `has_keyring_secret`. An `api_key:` line an
+/// older file may still hold is not a field either: it is ignored (see
+/// [`crate::ignored_api_keys`]).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ProviderConfig {
     /// The wire protocol this provider speaks: `openai-compatible` or
     /// `anthropic-compatible`. Optional only for the two legacy names
@@ -22,16 +23,6 @@ pub struct ProviderConfig {
     /// which keyring entry is read, so the merge ignores it there.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_keyring_secret: bool,
-    /// An `api_key` an older config file held in plaintext. Read so the file
-    /// still loads (the key serves the session and the boot migration moves it
-    /// to the keyring). Not serialized: the writer puts back only a key the
-    /// target file already held and the keyring has not verified. Take it with
-    /// [`ProviderConfig::take_legacy_api_key`]. Only a file fills it: setting it in code does nothing at runtime (the loader is what
-    /// turns it into a key the session holds; use `Config::set_resolved_key`).
-    /// Public only because a struct with a private field cannot be built with
-    /// `..Default::default()` by another crate.
-    #[serde(default, rename = "api_key", skip_serializing)]
-    pub legacy_api_key: Option<SecretString>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
     /// Allow a plain-`http` `base_url` to a host that is not loopback or on a
@@ -63,49 +54,4 @@ pub struct ProviderConfig {
     /// Per-model settings, keyed by bare model name (no `provider:` prefix).
     #[serde(default)]
     pub models: HashMap<String, model::ModelSettings>,
-}
-
-impl ProviderConfig {
-    /// Take the plaintext `api_key` an older config file held, leaving none
-    /// behind: the migration moves it to the keyring and nothing else keeps it.
-    pub fn take_legacy_api_key(&mut self) -> Option<SecretString> {
-        self.legacy_api_key.take()
-    }
-
-    /// A copy of the plaintext `api_key` an older config file held, left in
-    /// place (the session uses it until the migration moves it).
-    pub(crate) fn legacy_key(&self) -> Option<SecretString> {
-        use secrecy::ExposeSecret;
-        self.legacy_api_key
-            .as_ref()
-            .filter(|key| !key.expose_secret().is_empty())
-            .map(|key| SecretString::from(key.expose_secret().to_string()))
-    }
-
-    /// Whether an older config file still holds a plaintext `api_key` here.
-    #[must_use]
-    pub fn has_legacy_api_key(&self) -> bool {
-        self.legacy_key().is_some()
-    }
-}
-
-/// Hand-written so a provider's `api_key` is never printed verbatim (Config's
-/// Debug lands in tracing events / panic messages).
-impl std::fmt::Debug for ProviderConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ProviderConfig")
-            .field("protocol", &self.protocol)
-            .field("has_keyring_secret", &self.has_keyring_secret)
-            .field(
-                "legacy_api_key",
-                &self.legacy_api_key.as_ref().map(|_| "***"),
-            )
-            .field("base_url", &self.base_url)
-            .field("allow_insecure_http", &self.allow_insecure_http)
-            .field("engine", &self.engine)
-            .field("constrain_tools", &self.constrain_tools)
-            .field("extra_body", &self.extra_body)
-            .field("models", &self.models)
-            .finish()
-    }
 }

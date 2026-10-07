@@ -1,5 +1,5 @@
-//! Provider keys at boot: fetch them from the OS keyring, and move an older
-//! config file's plaintext keys into it.
+//! Provider keys at boot: fetch them from the OS keyring, and say once when a
+//! config file still holds an `api_key:` line that is ignored.
 //!
 //! Runs once per start, on a blocking thread, before the agent is built and
 //! before anything lists models (a Keychain prompt or an unlock dialog may
@@ -7,31 +7,28 @@
 //! shows in its own way: the TUI as system messages, one-shot on stderr, ACP
 //! as a message at the start of the first reply.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
+use agent::config::IgnoredApiKeys;
 use agent::credentials::{
-    hydrate_pair_for, migrate_legacy_keys, CredentialError, CredentialStore, KeyringStore,
-    MemoryStore, SecretString,
+    hydrate_pair_for, CredentialError, CredentialStore, KeyringStore, MemoryStore, SecretString,
 };
-use agent::{Config, ProviderName};
+use agent::Config;
 
 /// The environment variable that keeps provider keys in memory only: nothing is
-/// written to the OS keyring and an older file's plaintext keys are NOT moved.
+/// read from or written to the OS keyring.
 /// For a spawned `lulu` in a test, or a machine where the keyring must not be
 /// touched. A key typed in a settings sheet is refused in this mode (there is
 /// nowhere to keep it that outlives the process, and the file must not claim it
 /// is in the keyring). `unavailable` behaves as a machine with no OS keyring
-/// (for tests of that path, and CI that must never reach one): nothing is moved
-/// or stored and the keys come from the environment. Any other value is
+/// (for tests of that path, and CI that must never reach one): nothing is
+/// stored and the keys come from the environment. Any other value is
 /// reported and the keyring is used.
 pub(crate) const KEYRING_ENV: &str = "LULU_KEYRING";
 
 /// Where this process keeps provider keys.
 pub(crate) struct KeySource {
     pub(crate) store: Arc<dyn CredentialStore>,
-    /// Whether an older file's plaintext keys are moved into `store`.
-    pub(crate) migrate: bool,
     /// Whether keys typed at run time can be kept: `false` in memory mode.
     writable: bool,
     /// A one-time notice about how this source was chosen.
@@ -64,7 +61,6 @@ impl KeySource {
             Some("memory") => {
                 return Self {
                     store: Arc::new(MemoryStore::new()),
-                    migrate: false,
                     writable: false,
                     warning,
                     selected: None,
@@ -73,7 +69,6 @@ impl KeySource {
             Some("unavailable") => {
                 return Self {
                     store: Arc::new(MemoryStore::unavailable()),
-                    migrate: true,
                     writable: true,
                     warning,
                     selected: None,
@@ -89,7 +84,6 @@ impl KeySource {
         }
         Self {
             store: Arc::new(KeyringStore::new(service)),
-            migrate: true,
             writable: true,
             warning,
             selected: None,
@@ -168,80 +162,31 @@ fn keyring_service_for(home: &std::path::Path, default_home: &std::path::Path) -
     agent::credentials::service_for_home(home, is_default)
 }
 
-/// What the boot did that the user should hear about, once.
-#[derive(Debug, Default)]
-pub(crate) struct BootKeys {
-    pub(crate) notices: Vec<String>,
+/// The one-time notice for each config file that still holds an `api_key:`
+/// under a provider. The line does nothing (a key is read from the OS keyring
+/// only) and lulu never reads, moves or deletes it; the person enters the key
+/// in `/provider` and removes the line.
+pub(crate) fn ignored_key_notices(ignored: &[IgnoredApiKeys]) -> Vec<String> {
+    ignored
+        .iter()
+        .map(|file| {
+            format!(
+                "`api_key` in {} ({}) is ignored; enter the key in /provider and remove the line.",
+                file.path.display(),
+                file.providers.join(", ")
+            )
+        })
+        .collect()
 }
 
 /// Fetch the keys of the providers the global file marks into `cfg` (the merged
-/// runtime config) and `global`, then move the global file's plaintext keys
-/// into the keyring, verified by reading each back; `save_global` rewrites the
-/// global file, and runs only when something moved. A key that does not verify
-/// is left in the file and keeps serving the session; the next start tries
-/// again. `project_keys` is a project config file holding a plaintext key: it
-/// is warned about, never moved and never rewritten.
-pub(crate) fn prepare(
-    cfg: &mut Config,
-    global: &mut Config,
-    source: &KeySource,
-    save_global: impl FnOnce(&Config) -> Result<(), String>,
-    project_keys: Option<(PathBuf, Vec<ProviderName>)>,
-) -> BootKeys {
-    let mut boot = BootKeys::default();
-    boot.notices.extend(source.warning.clone());
+/// runtime config) and `global`, and no others. It writes nothing: no config
+/// file, no keyring entry.
+pub(crate) fn prepare(cfg: &mut Config, global: &mut Config, source: &KeySource) {
     let outcome = hydrate_pair_for(cfg, global, source.store.as_ref(), source.selected.as_ref());
     if !outcome.is_complete() {
         tracing::warn!(?outcome, "some provider keys could not be fetched");
     }
-    if source.migrate {
-        let report = migrate_legacy_keys(global, source.store.as_ref());
-        report.apply_to(cfg);
-        if report.keyring_unavailable() {
-            cfg.set_keyring_unavailable(true);
-            global.set_keyring_unavailable(true);
-        }
-        if report.migrated.is_empty() {
-            boot.notices.extend(report.notices());
-        } else {
-            match save_global(global) {
-                Ok(()) => {
-                    tracing::info!(
-                        moved = report.migrated.len(),
-                        "moved API keys to the OS keyring"
-                    );
-                    boot.notices.extend(report.notices());
-                }
-                Err(error) => {
-                    // The keys are in the keyring, but the file still holds them
-                    // (the next start finds them verified and removes them).
-                    tracing::warn!(%error, "could not rewrite config.yaml after moving keys");
-                    let names: Vec<&str> =
-                        report.migrated.iter().map(ProviderName::as_str).collect();
-                    let plural = names.len() != 1;
-                    boot.notices.push(format!(
-                        "Your API key{} for {} {} copied to the OS keyring, but config.yaml could \
-                         not be rewritten ({error}); the file still holds {}.",
-                        if plural { "s" } else { "" },
-                        names.join(", "),
-                        if plural { "were" } else { "was" },
-                        if plural { "them" } else { "it" },
-                    ));
-                    boot.notices.extend(report.kept_notice());
-                }
-            }
-        }
-    }
-    if let Some((path, providers)) = project_keys {
-        let names: Vec<&str> = providers.iter().map(ProviderName::as_str).collect();
-        boot.notices.push(format!(
-            "{} holds an API key for {} in plaintext, and lulu keeps using it while it stays \
-             there: put the key in the OS keyring and remove it from that file.",
-            path.display(),
-            names.join(", ")
-        ));
-    }
-    boot
 }
 
 /// How long a non-interactive run (`-1`, `acp`) waits for the OS keyring at
@@ -256,66 +201,51 @@ pub(crate) const HEADLESS_WAIT: std::time::Duration = std::time::Duration::from_
 /// [`prepare`] on its own OS thread (not the runtime's blocking pool, whose
 /// shutdown waits for it: a keyring call that never returns must not keep the
 /// process alive), for `wait` at most when given. Past the limit the configs
-/// come back as loaded, the keyring marked unavailable, and the thread's own
-/// rewrite of the global file is called off.
+/// come back as loaded and the keyring marked unavailable. The notices come
+/// back with them: how the key source was chosen, one for each config file
+/// holding an ignored `api_key:` (`ignored`), and the timeout.
 pub(crate) async fn prepare_off_thread(
     cfg: Config,
     global: Config,
     source: KeySource,
-    project_keys: Option<(PathBuf, Vec<ProviderName>)>,
-    save_global: impl FnOnce(&Config) -> Result<(), String> + Send + 'static,
+    ignored: &[IgnoredApiKeys],
     wait: Option<std::time::Duration>,
 ) -> Result<(Config, Config, Vec<String>), String> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-
+    let mut notices: Vec<String> = source.warning.clone().into_iter().collect();
+    notices.extend(ignored_key_notices(ignored));
     let fallback = wait.map(|_| (cfg.clone(), global.clone()));
     // The thread takes the source: remember the service its store keeps keys
     // in, for the configs the timeout returns.
     let service = source.store.keyring_service().map(str::to_string);
-    let abandoned = Arc::new(AtomicBool::new(false));
     let (reply, result) = tokio::sync::oneshot::channel();
-    let called_off = Arc::clone(&abandoned);
     std::thread::Builder::new()
         .name("lulu-boot-keys".to_string())
         .spawn(move || {
             let (mut cfg, mut global) = (cfg, global);
-            let boot = prepare(
-                &mut cfg,
-                &mut global,
-                &source,
-                |global| {
-                    if called_off.load(Ordering::SeqCst) {
-                        return Err("the boot stopped waiting for the keyring".to_string());
-                    }
-                    save_global(global)
-                },
-                project_keys,
-            );
-            let _ = reply.send((cfg, global, boot.notices));
+            prepare(&mut cfg, &mut global, &source);
+            let _ = reply.send((cfg, global));
         })
         .map_err(|error| format!("could not start the key boot thread: {error}"))?;
     let stopped = || "fetching provider keys failed unexpectedly".to_string();
     let Some(limit) = wait else {
-        return result.await.map_err(|_| stopped());
+        let (cfg, global) = result.await.map_err(|_| stopped())?;
+        return Ok((cfg, global, notices));
     };
     if let Ok(outcome) = tokio::time::timeout(limit, result).await {
-        return outcome.map_err(|_| stopped());
+        let (cfg, global) = outcome.map_err(|_| stopped())?;
+        return Ok((cfg, global, notices));
     }
-    abandoned.store(true, Ordering::SeqCst);
     let (mut cfg, mut global) = fallback.ok_or_else(stopped)?;
     cfg.set_keyring_unavailable(true);
     global.set_keyring_unavailable(true);
     cfg.keyring_service.clone_from(&service);
     global.keyring_service = service;
-    Ok((
-        cfg,
-        global,
-        vec![format!(
-            "The OS keyring did not answer within {} s; keys come from the environment \
-             this time.",
-            limit.as_secs()
-        )],
-    ))
+    notices.push(format!(
+        "The OS keyring did not answer within {} s; keys come from the environment \
+         this time.",
+        limit.as_secs()
+    ));
+    Ok((cfg, global, notices))
 }
 
 /// Fetch the keys of `cfg`'s marked providers on an OS thread, for at most

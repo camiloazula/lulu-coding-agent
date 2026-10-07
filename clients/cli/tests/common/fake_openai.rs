@@ -187,7 +187,7 @@ pub(crate) fn home_for(base_url: &str, mode: &str) -> tempfile::TempDir {
     std::fs::create_dir_all(home.path().join(".lulu")).expect("config dir");
     let config = format!(
         "model: {{provider: openai, id: fake}}\n\
-         providers: {{openai: {{api_key: x, base_url: {base_url}, models: {{}}}}}}\n\
+         providers: {{openai: {{base_url: {base_url}, models: {{}}}}}}\n\
          capabilities: {{permission: {{enabled: true, configurations: {{mode: {mode}}}}}}}\n"
     );
     std::fs::write(home.path().join(".lulu/config.yaml"), config).expect("write config");
@@ -197,11 +197,10 @@ pub(crate) fn home_for(base_url: &str, mode: &str) -> tempfile::TempDir {
 /// A throwaway `HOME` with `config` as its whole `~/.lulu/config.yaml`.
 ///
 /// A spawned `lulu` must run with `LULU_KEYRING=memory`: on macOS the Keychain
-/// is not scoped by `HOME`, so without it the binary would read, and the boot
-/// migration would write, the user's real login keychain
-/// (`tests/spawned_binaries.rs` fails a test file that forgets). In that mode
-/// a plaintext `api_key:` in the config (the old format) is the way to hand a
-/// key to the binary: it serves the session and stays in the file.
+/// is not scoped by `HOME`, so without it the binary would read the user's real
+/// login keychain (`tests/spawned_binaries.rs` fails a test file that forgets).
+/// In that mode a custom provider has no key source at all, and a local
+/// `base_url` needs none; the `openai` provider alone takes `OPENAI_API_KEY`.
 pub(crate) fn home_with(config: &str) -> tempfile::TempDir {
     let home = tempfile::TempDir::new().expect("temp home");
     std::fs::create_dir_all(home.path().join(".lulu")).expect("config dir");
