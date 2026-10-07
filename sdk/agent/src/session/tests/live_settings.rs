@@ -705,9 +705,29 @@ async fn status_shows_the_sessions_own_effort() {
         Ok("high".to_string())
     );
 
-    assert_eq!(status_reasoning(&op_tx, "session-a").await, "high");
-    assert_eq!(status_reasoning(&op_tx, "session-b").await, "low");
-    assert_eq!(status_reasoning(&op_tx, "").await, "low");
+    // This engine has an off switch, so the row says thinking and effort in the
+    // words every frontend uses.
+    assert_eq!(
+        status_reasoning(&op_tx, "session-a").await,
+        "thinking: on · effort: high"
+    );
+    assert_eq!(
+        status_reasoning(&op_tx, "session-b").await,
+        "thinking: on · effort: low"
+    );
+    assert_eq!(
+        status_reasoning(&op_tx, "").await,
+        "thinking: on · effort: low"
+    );
+    assert_eq!(
+        set_setting(&op_tx, "session-a", "thinking", "off").await,
+        Ok("off".to_string())
+    );
+    assert_eq!(
+        status_reasoning(&op_tx, "session-a").await,
+        "thinking: off",
+        "the effort is kept but has none to show"
+    );
 
     let slash_status = |session_id: &str| {
         let (reply, answer) = tokio::sync::oneshot::channel();
@@ -728,10 +748,10 @@ async fn status_shows_the_sessions_own_effort() {
     };
     assert!(slash_status("session-a")
         .await
-        .contains("| reasoning | high |"));
+        .contains("| reasoning | thinking: off |"));
     assert!(slash_status("session-b")
         .await
-        .contains("| reasoning | low |"));
+        .contains("| reasoning | thinking: on · effort: low |"));
     stop(task).await;
 }
 

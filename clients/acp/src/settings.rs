@@ -9,6 +9,7 @@ use super::{
 /// a hung session start.
 const LIVE_MODELS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
 use agent::config::Profile;
+use agent::present;
 use agent::ModelRef;
 use capability_permission::PermissionConfigExt;
 
@@ -106,11 +107,34 @@ impl AcpState {
                 .into_iter()
                 .map(|level| SessionConfigSelectOption::new(level, level))
                 .collect::<Vec<_>>();
+            // Thinking comes first, where the engine has an independent
+            // switch. Effort stays listed while thinking is off: the options
+            // are static, and the stored level applies again when it is on.
+            if let Some(state) = self.session_thinking(conversation, provider) {
+                options.push(
+                    SessionConfigOption::select(
+                        "thinking",
+                        "Thinking",
+                        state,
+                        vec![
+                            SessionConfigSelectOption::new("on", "on"),
+                            SessionConfigSelectOption::new("off", "off"),
+                        ],
+                    )
+                    .description(
+                        "Whether the model thinks at all; the effort is kept while it is off"
+                            .to_string(),
+                    ),
+                );
+            }
             if !choices.is_empty() {
                 options.push(
                     SessionConfigOption::select("effort", "Reasoning effort", current, choices)
                         .category(SessionConfigOptionCategory::ThoughtLevel)
-                        .description("How hard the model reasons before answering".to_string()),
+                        .description(
+                            "How hard the model reasons before answering; used while thinking is on"
+                                .to_string(),
+                        ),
                 );
             }
         }
@@ -263,6 +287,22 @@ impl AcpState {
                     self.refresh_live_models().await;
                 }
             }
+            "thinking" => match self.apply_thinking(conversation, &value).await {
+                Ok(_) => {}
+                Err(ThinkingRefusal::NoModel) => {
+                    return Err(Error::invalid_params()
+                        .data("assign a model before turning thinking on or off"));
+                }
+                Err(ThinkingRefusal::Unsupported) => {
+                    return Err(Error::invalid_params().data(present::THINKING_UNSUPPORTED));
+                }
+                Err(ThinkingRefusal::Unknown) => {
+                    return Err(Error::invalid_params().data(format!(
+                        "unknown thinking state `{value}`; use one of: on, off"
+                    )));
+                }
+                Err(ThinkingRefusal::Agent(error)) => return Err(util::internal_error(error)),
+            },
             "effort" => match self.apply_effort(conversation, &value).await {
                 Ok(_) => {}
                 Err(EffortRefusal::NoModel) => {
@@ -511,6 +551,88 @@ impl AcpState {
         Ok((provider, level))
     }
 
+    /// Whether the active model's engine has an independent thinking switch
+    /// its profile records: only then is there a thinking state to show.
+    pub(super) fn has_thinking_switch(&self) -> bool {
+        self.current_model().is_some_and(|model| {
+            agent::model_facts::ModelFacts::has_thinking_switch(&model, &self.current_config())
+        })
+    }
+
+    /// The thinking state (`on` or `off`) `conversation` runs at for
+    /// `provider`: the one it chose this session, else the configured
+    /// default. `None` where the engine has no independent switch.
+    pub(super) fn session_thinking(
+        &self,
+        conversation: &str,
+        provider: &ProviderName,
+    ) -> Option<String> {
+        if !self.has_thinking_switch() {
+            return None;
+        }
+        self.session_settings
+            .thinking(conversation, provider)
+            .or_else(|| {
+                agent::thinking_setting(&self.current_config(), provider)
+                    .map(|setting| setting.default.to_string())
+            })
+    }
+
+    /// The reasoning `conversation` runs at, in the words every frontend
+    /// shows (`present::reasoning`); `None` with no model.
+    pub(super) fn reasoning_words(&self, conversation: &str) -> Option<String> {
+        let model = self.current_model()?;
+        let effort = self.session_effort(conversation, &model.provider);
+        let thinking = self.session_thinking(conversation, &model.provider);
+        Some(present::reasoning(thinking.as_deref(), Some(&effort)))
+    }
+
+    /// Turn `conversation`'s thinking `on` or `off` for the active model's
+    /// provider. The agent applies it at once, mid-turn included, to that
+    /// session only; nothing is written to the config. Returns the provider
+    /// it was filed under and the state's canonical spelling, or why it was
+    /// refused. Holds `settings` throughout, as [`Self::apply_effort`] does.
+    pub(super) async fn apply_thinking(
+        &self,
+        conversation: &str,
+        state: &str,
+    ) -> std::result::Result<(ProviderName, String), ThinkingRefusal> {
+        let _settings = self.settings.lock().await;
+        let provider = self
+            .current_model()
+            .ok_or(ThinkingRefusal::NoModel)?
+            .provider;
+        let state = ["on", "off"]
+            .into_iter()
+            .find(|valid| valid.eq_ignore_ascii_case(state))
+            .ok_or(ThinkingRefusal::Unknown)?;
+        // There is a switch only where the engine's profile records an off
+        // switch; the agent refuses `off` elsewhere too, but this says why in
+        // the words every frontend uses.
+        if !self.has_thinking_switch() {
+            return Err(ThinkingRefusal::Unsupported);
+        }
+        let order = self.session_settings.order(conversation);
+        let _order = order.lock().await;
+        let (reply, answer) = oneshot::channel();
+        self.op_tx
+            .send(AgentOp::SetSessionSetting {
+                session_id: conversation.to_string(),
+                name: agent::THINKING_SETTING.to_string(),
+                value: state.to_string(),
+                reply,
+            })
+            .await
+            .map_err(|_| ThinkingRefusal::Agent("agent channel closed".to_string()))?;
+        let state = answer
+            .await
+            .map_err(|_| ThinkingRefusal::Agent("agent dropped the reply".to_string()))?
+            .map_err(ThinkingRefusal::Agent)?;
+        self.session_settings
+            .thinking_answered(conversation, &provider, &state);
+        Ok((provider, state))
+    }
+
     fn persist_global_config(&self, f: impl FnOnce(&mut Config)) {
         let mut saved = None;
         if let Ok(mut cfg) = self.global_config.lock() {
@@ -545,6 +667,19 @@ impl AcpState {
             })
             .await;
     }
+}
+
+/// Why [`AcpState::apply_thinking`] left the thinking state unchanged.
+#[derive(Debug)]
+pub(super) enum ThinkingRefusal {
+    /// No model is assigned, so there is no engine to turn thinking off on.
+    NoModel,
+    /// The state is neither `on` nor `off`.
+    Unknown,
+    /// The engine has no independent thinking switch recorded.
+    Unsupported,
+    /// The agent is gone or rejected the state.
+    Agent(String),
 }
 
 /// Why [`AcpState::apply_effort`] left the effort unchanged.

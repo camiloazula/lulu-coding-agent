@@ -41,7 +41,8 @@ impl App {
                 .as_ref()
                 .map(|model| agent::effort_level_names(&self.settings.config, &model.provider))
                 .unwrap_or_default(),
-            effort: self.thinking_level(),
+            effort: self.effort_level(),
+            thinking: self.thinking_state(),
         }
     }
 

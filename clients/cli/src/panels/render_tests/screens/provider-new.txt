@@ -26,7 +26,7 @@
 │                                                                                                                      │
 │ enter save the field  ·  esc cancel the edit  ·  ctrl+u clear the field  ·  ctrl+r show                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  ● default  ·  nemotron-3.5-lightning  ·  effort low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
+  ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  47%
 
 
 

@@ -1,9 +1,10 @@
 //! Each conversation's live settings, as the agent confirmed them: its
-//! permission mode, its reasoning effort and its convention profile.
+//! permission mode, its reasoning effort and thinking switch, and its
+//! convention profile.
 //!
 //! All are live settings the agent keeps per session. ACP mirrors them per
 //! conversation id so the mode picker, the effort and profile selectors,
-//! `/permissions`, `/thinking` and `/profile` report what the agent applies.
+//! `/permissions`, `/effort`, `/thinking` and `/profile` report what the agent applies.
 //! A conversation missing here runs at the configured defaults. A session
 //! boundary for one conversation (a load, a reset, a `/clear`) drops that
 //! conversation's settings only: every other open thread keeps its own, as
@@ -19,7 +20,8 @@
 //! and skips one that a later change or a boundary already superseded. An
 //! effort change is recorded from the reply alone, under the provider it was
 //! made for: the agent keeps one level per provider, and its event does not
-//! name the provider. A profile change is recorded from the reply alone too.
+//! name the provider, and a thinking change the same. A profile change is
+//! recorded from the reply alone too.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -37,6 +39,9 @@ struct Entry {
     /// The effort it chose, per provider; a provider missing here runs at
     /// the configured default.
     efforts: HashMap<ProviderName, String>,
+    /// The thinking state (`on` or `off`) it chose, per provider; a provider
+    /// missing here runs at the configured default.
+    thinkings: HashMap<ProviderName, String>,
     /// The profile it chose, or `None` for the configured default.
     profile: Option<Profile>,
     /// Changes sent to the agent and not rejected: each one emits one
@@ -112,6 +117,29 @@ impl SessionSettings {
         });
     }
 
+    /// The thinking state `conversation` chose for `provider`, or `None` when
+    /// it runs at the default.
+    pub(crate) fn thinking(&self, conversation: &str, provider: &ProviderName) -> Option<String> {
+        self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(conversation)
+            .and_then(|entry| entry.thinkings.get(provider).cloned())
+    }
+
+    /// The agent accepted `state` as `conversation`'s thinking for
+    /// `provider`. Call with its order lock held.
+    pub(crate) fn thinking_answered(
+        &self,
+        conversation: &str,
+        provider: &ProviderName,
+        state: &str,
+    ) {
+        self.with(conversation, |entry| {
+            entry.thinkings.insert(provider.clone(), state.to_string());
+        });
+    }
+
     /// The profile `conversation` chose, or `None` when it runs at the
     /// default.
     pub(crate) fn profile(&self, conversation: &str) -> Option<Profile> {
@@ -135,6 +163,7 @@ impl SessionSettings {
         self.with(conversation, |entry| {
             entry.mode = None;
             entry.efforts.clear();
+            entry.thinkings.clear();
             entry.profile = None;
             entry.boundary = entry.issued;
         });

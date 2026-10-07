@@ -909,18 +909,16 @@ fn status_fg(buffer: &Buffer, symbol: &str) -> Option<Color> {
 #[test]
 fn the_status_line_draws_each_width_tier() {
     let mut app = status_app();
-    let effort = app.thinking_level();
+    let effort = app.reasoning_words();
     let meter = "▰▰▰▰▰▰▰▰▰▰  42%";
     for (width, facts) in [
         (
             120,
-            format!(
-                "  ● default  ·  nemotron-3.5-lightning  ·  effort {effort}  ·  profile agents"
-            ),
+            format!("  ● default  ·  nemotron-3.5-lightning  ·  {effort}  ·  profile agents"),
         ),
         (
             80,
-            format!("  ● default  ·  nemotron-3.5-lightning  ·  effort {effort}"),
+            format!("  ● default  ·  nemotron-3.5-lightning  ·  {effort}"),
         ),
         (50, "  ● default  ·  nemotron".to_string()),
     ] {

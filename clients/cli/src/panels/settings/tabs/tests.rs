@@ -157,7 +157,7 @@ fn every_page_answers_its_own_keys() {
     let action = press(&mut settings, &mut cfg, key(KeyCode::Enter));
     assert!(matches!(
         action,
-        PanelAction::SetThinking { level, save: false } if level == "medium"
+        PanelAction::SetEffort { level, save: false } if level == "medium"
     ));
 }
 

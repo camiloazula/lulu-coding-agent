@@ -84,6 +84,8 @@ impl App {
             self.settings.session_permission_mode = Mode::parse(value);
         } else if name == agent::EFFORT_SETTING {
             self.effort_changed(value);
+        } else if name == agent::THINKING_SETTING {
+            self.thinking_changed(value);
         } else if name == agent::PROFILE_SETTING {
             self.settings.session_profile = agent::config::Profile::parse(value);
         }
@@ -95,6 +97,7 @@ impl App {
     pub(crate) fn reset_session_settings(&mut self) {
         self.settings.session_permission_mode = None;
         self.settings.session_effort.clear();
+        self.settings.session_thinking.clear();
         self.settings.session_profile = None;
         // Another session's problem is not this one's to redo.
         self.turn.redo = None;

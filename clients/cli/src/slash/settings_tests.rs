@@ -46,7 +46,6 @@ fn focused(app: &App) -> Option<String> {
 fn every_alias_names_its_canonical_command() {
     for (alias, name) in [
         ("permissions", "mode"),
-        ("thinking", "effort"),
         ("session", "resume"),
         ("sessions", "resume"),
         ("help", "keys"),
@@ -59,8 +58,13 @@ fn every_alias_names_its_canonical_command() {
         assert_eq!(by_name.name, name);
     }
     assert!(is_builtin_verb("/settings"));
+    // `/thinking` is its own command now: thinking on or off, apart from the
+    // effort level `/effort` sets.
+    let thinking = builtin_for_verb("thinking").expect("/thinking");
+    assert_eq!(thinking.name, "thinking");
+    assert!(COMMANDS.iter().any(|command| command.name == "thinking"));
     // The old names are aliases, not commands of their own.
-    for old in ["permissions", "thinking", "session", "sessions", "help"] {
+    for old in ["permissions", "session", "sessions", "help"] {
         assert!(
             !COMMANDS.iter().any(|command| command.name == old),
             "/{old}"
@@ -115,7 +119,7 @@ async fn every_name_and_alias_opens_its_tab_with_its_row_focused() {
     // `/effort` opens on the session's level.
     let mut app = app();
     run(&mut app, "/thinking").await;
-    assert_eq!(focused(&app), Some(app.thinking_level()));
+    assert_eq!(focused(&app), Some(app.effort_level()));
     run(&mut app, "/help").await;
     assert!(matches!(app.panel, ActivePanel::Keys(_)));
     run(&mut app, "/sessions").await;

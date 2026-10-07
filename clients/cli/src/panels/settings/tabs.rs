@@ -81,6 +81,9 @@ pub(crate) struct SettingsContext {
     /// and the session's.
     pub(crate) effort_levels: Vec<&'static str>,
     pub(crate) effort: String,
+    /// The session's thinking state (`on` or `off`) where the engine has an
+    /// independent switch, `None` where it has none.
+    pub(crate) thinking: Option<String>,
 }
 
 #[cfg(test)]
@@ -96,6 +99,7 @@ impl SettingsContext {
             profile: Profile::default(),
             effort_levels: agent::providers::effort_level_names(agent::BackendProtocol::OpenAi),
             effort: "medium".to_string(),
+            thinking: None,
         }
     }
 }
@@ -148,9 +152,10 @@ impl Page {
             SettingsTab::Model => Page::Model(Box::new(ModelSheet::new(cfg))),
             SettingsTab::Providers => Page::Providers(Box::new(ProvidersSheet::new(cfg))),
             SettingsTab::Permissions => Page::Permissions(PermissionsSheet::new(context.mode)),
-            SettingsTab::Effort => {
-                Page::Effort(EffortSheet::new(&context.effort_levels, &context.effort))
-            }
+            SettingsTab::Effort => Page::Effort(
+                EffortSheet::new(&context.effort_levels, &context.effort)
+                    .with_thinking(context.thinking.as_deref()),
+            ),
             SettingsTab::Profile => Page::Profile(ProfileSheet::new(context.profile)),
             SettingsTab::Capabilities => {
                 Page::Capabilities(CapabilitiesSheet::new(cfg, Arc::clone(&context.registry)))
@@ -299,7 +304,9 @@ impl SettingsSheet {
         let stale = match self.page {
             Page::Permissions(_) => old.mode != context.mode,
             Page::Effort(_) => {
-                old.effort_levels != context.effort_levels || old.effort != context.effort
+                old.effort_levels != context.effort_levels
+                    || old.effort != context.effort
+                    || old.thinking != context.thinking
             }
             Page::Profile(_) => old.profile != context.profile,
             _ => false,

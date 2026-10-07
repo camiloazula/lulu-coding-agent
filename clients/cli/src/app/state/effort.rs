@@ -1,4 +1,4 @@
-//! The current session's reasoning effort.
+//! The current session's reasoning: its effort and its thinking switch.
 //!
 //! Effort is a live setting the agent itself declares (`agent::EFFORT_SETTING`),
 //! with one value per provider. The TUI asks for a change with
@@ -18,7 +18,7 @@ impl App {
     /// The effort the current session runs at for the selected model's
     /// provider: its own choice, else the configured default. `not set` with
     /// no model selected, since there is no provider whose level applies.
-    pub(crate) fn thinking_level(&self) -> String {
+    pub(crate) fn effort_level(&self) -> String {
         let Some(provider) = self.settings.model.as_ref().map(|model| &model.provider) else {
             return crate::format::Unset::NotSet.render();
         };
@@ -105,6 +105,101 @@ impl App {
             if let Some(level) = self.settings.session_effort.remove(from) {
                 self.settings.session_effort.insert(to.clone(), level);
             }
+            if let Some(state) = self.settings.session_thinking.remove(from) {
+                self.settings.session_thinking.insert(to.clone(), state);
+            }
+        }
+    }
+}
+
+impl App {
+    /// Whether the selected model's engine has an independent thinking
+    /// switch (`agent::model_facts::ModelFacts::has_thinking_switch`): only
+    /// then is there a `thinking` to show or set. False with no model.
+    pub(crate) fn has_thinking_switch(&self) -> bool {
+        self.settings.model.as_ref().is_some_and(|model| {
+            agent::model_facts::ModelFacts::has_thinking_switch(model, &self.settings.config)
+        })
+    }
+
+    /// Whether the current session runs with thinking `on` or `off` for the
+    /// selected model's provider: its own choice, else the configured
+    /// default. `None` where the engine has no independent switch, or with
+    /// no model: there is no thinking to report there.
+    pub(crate) fn thinking_state(&self) -> Option<String> {
+        let provider = &self.settings.model.as_ref()?.provider;
+        if !self.has_thinking_switch() {
+            return None;
+        }
+        self.session_value(
+            agent::THINKING_SETTING,
+            |value| Some(value.to_string()),
+            || self.settings.session_thinking.get(provider).cloned(),
+        )
+        .or_else(|| {
+            agent::thinking_setting(&self.settings.config, provider)
+                .map(|setting| setting.default.to_string())
+        })
+    }
+
+    /// The reasoning the session runs at, in the words every frontend shows
+    /// (`agent::present::reasoning`): `thinking: on · effort: low`,
+    /// `thinking: off`, or `effort: low` where the engine has no switch.
+    pub(crate) fn reasoning_words(&self) -> String {
+        agent::present::reasoning(self.thinking_state().as_deref(), Some(&self.effort_level()))
+    }
+
+    /// Ask the agent to turn the current session's thinking `on` or `off`.
+    /// Like [`Self::request_effort`]: the status bar follows when the agent
+    /// confirms, and the reply is not awaited (callers send only while no
+    /// rebuild is pending). Returns whether the agent was reached.
+    pub(crate) async fn request_thinking(
+        &mut self,
+        op_tx: &mpsc::Sender<AgentOp>,
+        state: &str,
+    ) -> bool {
+        let session_id = self.session_for_turn(op_tx).await;
+        let (reply, _answer) = tokio::sync::oneshot::channel();
+        op_tx
+            .send(AgentOp::SetSessionSetting {
+                session_id,
+                name: agent::THINKING_SETTING.to_string(),
+                value: state.to_string(),
+                reply,
+            })
+            .await
+            .is_ok()
+    }
+
+    /// Make `state` (`on` or `off`) the configured default for `provider`:
+    /// write it to the global config and hand the agent the new config.
+    pub(crate) async fn save_thinking(
+        &mut self,
+        op_tx: &mpsc::Sender<AgentOp>,
+        provider: &ProviderName,
+        state: &str,
+    ) {
+        self.persist_config("thinking", |cfg| cfg.set_thinking(provider, state));
+        let _ = op_tx
+            .send(AgentOp::RefreshConfig {
+                cfg: (*self.settings.config).clone(),
+                session_id: self.conversation_id(),
+            })
+            .await;
+    }
+
+    /// Record the thinking state the agent confirmed for the current
+    /// session, under the selected model's provider.
+    pub(super) fn thinking_changed(&mut self, state: &str) {
+        if let Some(provider) = self
+            .settings
+            .model
+            .as_ref()
+            .map(|model| model.provider.clone())
+        {
+            self.settings
+                .session_thinking
+                .insert(provider, state.to_string());
         }
     }
 }

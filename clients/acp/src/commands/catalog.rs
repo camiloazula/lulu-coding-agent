@@ -350,6 +350,7 @@ impl CommandHelpSection {
             ) => Self::Common,
             Some(
                 Builtin::Effort
+                | Builtin::Thinking
                 | Builtin::Logger
                 | Builtin::Mode
                 | Builtin::Model

@@ -39,7 +39,7 @@ fn the_block_names_lulu_the_workspace_and_the_settings_beside_the_logo() {
             String::new(),
             format!("{at}Model   openai · nemotron-3.5-lightning"),
             format!("{at}Mode    ● default  Confirm every file write/edit and shell comman…"),
-            format!("{at}Effort  low"),
+            format!("{at}Reason  effort: low"),
             format!("{at}Guide   CLAUDE.md → GUIDELINES.md"),
             String::new(),
         ]
@@ -61,7 +61,7 @@ fn a_compact_terminal_has_the_small_logo_and_no_guide() {
             format!("{at}…/lulu-coding-agent  ·  main  ·  Rust"),
             format!("{at}Model   openai · nemotron-3.5-lightning"),
             format!("{at}Mode    ● default  Confirm every file write/…"),
-            format!("{at}Effort  low"),
+            format!("{at}Reason  effort: low"),
             String::new(),
         ]
     );
@@ -233,7 +233,7 @@ fn the_block_is_gathered_from_the_app() {
     assert_eq!(welcome.version, env!("CARGO_PKG_VERSION"));
     assert_eq!(welcome.model.as_deref(), Some("openai · nemotron"));
     assert_eq!(welcome.mode, Mode::Default);
-    assert_eq!(welcome.effort, app.thinking_level());
+    assert_eq!(welcome.reasoning, app.reasoning_words());
     assert_eq!(welcome.guide, ["AGENTS.md", "GUIDES.md"]);
     assert_eq!(welcome.languages, ["Rust", "Markdown"]);
     assert_eq!(welcome.branch, None);

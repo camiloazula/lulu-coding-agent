@@ -42,7 +42,7 @@ pub enum Builtin {
     Context,
     /// `/copy`: the last answer to the clipboard.
     Copy,
-    /// `/effort`: Settings › Effort; alias `/thinking`.
+    /// `/effort`: Settings › Effort, the reasoning effort level.
     Effort,
     /// `/exit`: leave; alias `/quit`.
     Exit,
@@ -74,6 +74,8 @@ pub enum Builtin {
     Status,
     /// `/telemetry`: Settings › Logs, span export.
     Telemetry,
+    /// `/thinking`: Settings › Effort, thinking on or off.
+    Thinking,
     /// `/websearch`: Settings › Integrations, the web search section.
     Websearch,
 }
@@ -138,7 +140,7 @@ impl Entry {
 
 impl Builtin {
     /// Every builtin once, in the order a list shows them (alphabetical).
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Aside,
         Self::Browser,
         Self::Capabilities,
@@ -162,6 +164,7 @@ impl Builtin {
         Self::Skills,
         Self::Status,
         Self::Telemetry,
+        Self::Thinking,
         Self::Websearch,
     ];
 
@@ -185,9 +188,11 @@ impl Builtin {
             Self::Compact => Entry::new("compact", "Compact the conversation to free up context"),
             Self::Context => Entry::new("context", "Show context-window usage"),
             Self::Copy => Entry::new("copy", "Copy last response to clipboard"),
-            Self::Effort => Entry::new("effort", "This session's reasoning effort (Effort tab)")
-                .usage("level [--save]")
-                .aliases(&["thinking"]),
+            Self::Effort => Entry::new(
+                "effort",
+                "This session's reasoning effort level (Effort tab)",
+            )
+            .usage("level [--save]"),
             Self::Exit => Entry::new("exit", "Exit").aliases(&["quit"]),
             // The detail view `ctrl+o` opens (§9.15). It acts on what the
             // terminal draws, so no editor lists it.
@@ -234,6 +239,11 @@ impl Builtin {
             Self::Skills => Entry::new("skills", "Agent Skills: trust a project skill, reload"),
             Self::Status => Entry::new("status", "Show workspace, model, and configuration status"),
             Self::Telemetry => Entry::new("telemetry", "OpenTelemetry span export (Logs tab)"),
+            Self::Thinking => Entry::new(
+                "thinking",
+                "Turn thinking on or off for this session; the effort is kept (Effort tab)",
+            )
+            .usage("on | off [--save]"),
             Self::Websearch => Entry::new(
                 "websearch",
                 "Web search: the provider it uses and each one's key (Integrations tab)",

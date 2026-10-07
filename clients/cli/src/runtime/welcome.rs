@@ -8,7 +8,7 @@
 //! ##........  ##......##  ##........  ##......##
 //! ..........  ..........  ..........  ..........    Model   openai · nemotron-3.5-lightning
 //! ##........  ##......##  ##........  ##......##    Mode    ● default  Confirm every file write/edit …
-//! ##........  ##......##  ##........  ##......##    Effort  low
+//! ##........  ##......##  ##........  ##......##    Reason  effort: low
 //! ##########  ##########  ##########  ##########    Guide   CLAUDE.md → GUIDELINES.md
 //! ```
 //!
@@ -191,7 +191,7 @@ pub(crate) struct Welcome {
     /// The permission mode: its glyph and word in its own token, then what
     /// it does in `hint`.
     pub(crate) mode: Mode,
-    pub(crate) effort: String,
+    pub(crate) reasoning: String,
     /// The profile's guide, then the file it points at: `CLAUDE.md →
     /// GUIDELINES.md`. Empty when the workspace has none.
     pub(crate) guide: Vec<String>,
@@ -224,7 +224,7 @@ impl Welcome {
                 .as_ref()
                 .map(|model| format!("{}{FACT_SEPARATOR}{}", model.provider.as_str(), model.id)),
             mode: app.permission_mode(),
-            effort: app.thinking_level(),
+            reasoning: app.reasoning_words(),
             guide,
         }
     }
@@ -239,7 +239,7 @@ impl Welcome {
             languages: vec!["Rust".to_string()],
             model: Some("openai · nemotron-3.5-lightning".to_string()),
             mode: Mode::Default,
-            effort: "low".to_string(),
+            reasoning: "effort: low".to_string(),
             guide: vec!["CLAUDE.md".to_string(), "GUIDELINES.md".to_string()],
         }
     }
@@ -257,7 +257,7 @@ impl Welcome {
                     Vec::new(),
                     self.model(),
                     self.mode(),
-                    self.effort(),
+                    self.reasoning(),
                     self.guide(),
                 ];
                 beside(LARGE.rows(), details)
@@ -269,7 +269,7 @@ impl Welcome {
                     self.place(room, true),
                     self.model(),
                     self.mode(),
-                    self.effort(),
+                    self.reasoning(),
                 ];
                 beside(SMALL.rows(), details)
             }
@@ -358,8 +358,8 @@ impl Welcome {
         spans
     }
 
-    fn effort(&self) -> Vec<Span<'static>> {
-        setting("Effort", Some(self.effort.clone()))
+    fn reasoning(&self) -> Vec<Span<'static>> {
+        setting("Reason", Some(self.reasoning.clone()))
     }
 
     fn guide(&self) -> Vec<Span<'static>> {

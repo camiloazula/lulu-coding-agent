@@ -72,8 +72,11 @@ fn context_percentage(app: &App) -> String {
     format!("{}%", (context_usage_fraction(app) * 100.0).floor() as u32)
 }
 
-pub(crate) fn status_thinking_level_label(app: &App) -> String {
-    app.thinking_level()
+/// The reasoning the status line shows, in the words every frontend uses:
+/// `thinking: on · effort: low`, `thinking: off`, or `effort: low` where the
+/// engine has no independent switch.
+pub(crate) fn status_reasoning_label(app: &App) -> String {
+    app.reasoning_words()
 }
 
 /// What the model slot shows: the model's id, as the mockups show it (the
@@ -176,7 +179,7 @@ fn facts_line(app: &App, tier: WidthTier, budget: usize) -> Line<'static> {
 
     let mut tail = Vec::new();
     if tier != WidthTier::Minimal {
-        tail.push(format!("effort {}", status_thinking_level_label(app)));
+        tail.push(status_reasoning_label(app));
     }
     if tier == WidthTier::Full {
         tail.push(format!("profile {}", app.profile().as_str()));
@@ -235,7 +238,7 @@ mod tests {
     fn status_model_label_names_the_unset_state() {
         let app = test_app(None);
         assert_eq!(status_model_label(&app), "not set");
-        assert_eq!(status_thinking_level_label(&app), "not set");
+        assert_eq!(status_reasoning_label(&app), "effort: not set");
         let app = test_app(Some("openai:gpt".parse().unwrap()));
         assert_eq!(status_model_label(&app), "gpt");
     }
@@ -394,21 +397,25 @@ mod tests {
             None,
             Vec::new(),
         );
-        assert_eq!(status_thinking_level_label(&app), "medium", "the default");
+        assert_eq!(
+            status_reasoning_label(&app),
+            "effort: medium",
+            "the default"
+        );
         app.session_id = Some("s-1".to_string());
         app.session_setting_changed("s-1", "effort", "high");
-        assert_eq!(status_thinking_level_label(&app), "high");
+        assert_eq!(status_reasoning_label(&app), "effort: high");
         app.session_setting_changed("s-2", "effort", "none");
-        assert_eq!(status_thinking_level_label(&app), "high", "not ours");
+        assert_eq!(status_reasoning_label(&app), "effort: high", "not ours");
         app.settings.model = Some("anthropic:claude-test".parse().unwrap());
         assert_eq!(
-            status_thinking_level_label(&app),
-            agent::config::DEFAULT_EFFORT,
+            status_reasoning_label(&app),
+            format!("effort: {}", agent::config::DEFAULT_EFFORT),
             "another provider keeps its own level"
         );
         app.reset_session_settings();
         app.settings.model = Some("openai:gpt-test".parse().unwrap());
-        assert_eq!(status_thinking_level_label(&app), "medium");
+        assert_eq!(status_reasoning_label(&app), "effort: medium");
     }
 
     /// Labels without colons, facts apart with `  ·  `; each tier keeps
@@ -417,20 +424,19 @@ mod tests {
     #[test]
     fn each_width_tier_keeps_its_facts() {
         let app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
-        let effort = status_thinking_level_label(&app);
+        let effort = status_reasoning_label(&app);
         let left = |width| text(&status_content(&app, width, None).0);
         assert_eq!(
             left(100),
-            format!("  ● default  ·  gpt-5-codex  ·  effort {effort}  ·  profile agents")
+            format!("  ● default  ·  gpt-5-codex  ·  {effort}  ·  profile agents")
         );
         assert_eq!(
             left(99),
-            format!("  ● default  ·  gpt-5-codex  ·  effort {effort}")
+            format!("  ● default  ·  gpt-5-codex  ·  {effort}")
         );
-        assert_eq!(
-            left(60),
-            format!("  ● default  ·  gpt-5-codex  ·  effort {effort}")
-        );
+        // The words are longer than `effort low` was: at 60 columns the model's
+        // name gives way first.
+        assert_eq!(left(60), format!("  ● default  ·  gpt-5-cod…  ·  {effort}"));
         assert_eq!(left(59), "  ● default  ·  gpt");
         for width in [120, 80, 50] {
             assert_eq!(

@@ -1,4 +1,5 @@
-//! `/mode` (alias `/permissions`) and `/effort` (alias `/thinking`).
+//! `/mode` (alias `/permissions`), `/effort` and `/thinking`: the permission
+//! mode, the reasoning effort level, and whether the model thinks at all.
 
 use agent::AgentOp;
 use capability_permission::Mode;
@@ -43,7 +44,7 @@ pub(crate) async fn effort(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &s
     if effort_change_blocked(app) {
         return;
     }
-    let current = app.thinking_level();
+    let current = app.effort_level();
     let requested = match words.as_slice() {
         [] => Some(current.as_str()),
         [word] => Some(*word),
@@ -65,13 +66,13 @@ pub(crate) async fn effort(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &s
         );
         return;
     };
-    set_thinking(app, op_tx, level, save).await;
+    set_effort(app, op_tx, level, save).await;
 }
 
 /// Switch the current session's effort to `level` and, with `save`, make it
 /// the configured default for the selected provider. Shared by `/effort`
 /// and its tab, so both read the same in the transcript.
-pub(crate) async fn set_thinking(
+pub(crate) async fn set_effort(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     level: &str,
@@ -107,6 +108,94 @@ pub(crate) async fn set_thinking(
         saved_effort_notice(level, &provider)
     } else {
         present::for_this_session(Setting::Effort, level)
+    };
+    sys_msg(app, message);
+}
+
+/// `/thinking`: open Settings › Effort. `/thinking on` and `/thinking off`
+/// turn the current session's thinking on or off for the selected provider,
+/// applied by the agent at once and never written to the config; the effort
+/// level is kept and applies again when thinking is on. `--save` also makes
+/// it the configured default. Where the engine has no independent thinking
+/// switch it says so, rather than map `on` or `off` onto an effort level.
+pub(crate) async fn thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
+    let (words, save) = split_save_flag(arg);
+    if words.is_empty() && !save {
+        super::info::open(app, SettingsTab::Effort, None);
+        return;
+    }
+    if app.settings.model.is_none() {
+        sys_msg(
+            app,
+            "Choose a model first with /model: thinking is its engine's.",
+        );
+        return;
+    }
+    if effort_change_blocked(app) {
+        return;
+    }
+    let current = app.thinking_state();
+    let requested = match words.as_slice() {
+        [] => current.as_deref(),
+        [word] => Some(*word),
+        _ => None,
+    };
+    let state = requested.and_then(|requested| {
+        ["on", "off"]
+            .into_iter()
+            .find(|state| state.eq_ignore_ascii_case(requested))
+    });
+    let Some(state) = state else {
+        // No state given and no switch to read, or a word that is neither.
+        if requested.is_none() && !app.has_thinking_switch() {
+            error_msg(app, present::THINKING_UNSUPPORTED);
+        } else {
+            error_msg(
+                app,
+                present::unknown_setting(Setting::Thinking, &words.join(" "), None, &["on", "off"]),
+            );
+        }
+        return;
+    };
+    set_thinking(app, op_tx, state, save).await;
+}
+
+/// Turn the current session's thinking `on` or `off` and, with `save`, make
+/// it the configured default for the selected provider. Shared by
+/// `/thinking` and its tab, so both read the same in the transcript.
+pub(crate) async fn set_thinking(
+    app: &mut App,
+    op_tx: &mpsc::Sender<AgentOp>,
+    state: &str,
+    save: bool,
+) {
+    let Some(provider) = app
+        .settings
+        .model
+        .as_ref()
+        .map(|model| model.provider.clone())
+    else {
+        return;
+    };
+    if effort_change_blocked(app) {
+        return;
+    }
+    // There is a thinking switch only where the engine's profile records an
+    // off switch; anywhere else this says so instead of picking an effort
+    // level for `on` or `off`.
+    if !app.has_thinking_switch() {
+        error_msg(app, present::THINKING_UNSUPPORTED);
+        return;
+    }
+    if !app.request_thinking(op_tx, state).await {
+        error_msg(app, "The agent is not running; thinking is unchanged.");
+        return;
+    }
+    let message = if save {
+        app.save_thinking(op_tx, &provider, state).await;
+        present::saved_as_default(Setting::Thinking, state, Some(provider.as_str()))
+    } else {
+        present::for_this_session(Setting::Thinking, state)
     };
     sys_msg(app, message);
 }
