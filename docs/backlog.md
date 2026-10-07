@@ -124,7 +124,7 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   no section), and a provider a project's `.lulu/config.yaml` declares comes
   back after it is deleted from the global file. Both follow from the
   "configured providers" rule; the delete question could say so.
-- **A session's effort for a deleted provider** is not cleared: a provider
+- **A session's effort and thinking switch for a deleted provider** are not cleared: a provider
   added or renamed later under that name inherits the level the session chose for the
   old one (on the agent's side and the status bar's alike). A rename done in
   the providers form moves it (`ReloadConfig { renames }`); one done by editing
@@ -360,3 +360,14 @@ Decided against; listed so they are not proposed again.
 - `capabilities/memory/src/recall.rs` still scales its spill count by the
   window (`SPILL_TOKENS_PER_ENTRY`, one entry per 8,192 tokens): a per-item
   count, not a share of the window, left outside the plan.
+
+## Left by the thinking setting (#203)
+
+- **No way to omit the effort hint on an engine with no recorded off switch.**
+  Before, the pseudo level `off` sent no `reasoning_effort` /
+  `output_config.effort` on any engine; D5 removed it and `thinking off` is
+  refused where the profile records no off switch, so an endpoint that rejects
+  the hint (a non-reasoning model, an older Claude, a strict local server) has
+  no in-app remedy but the person's own `extra_body` cannot remove it either.
+  Revisit when the engine checks of epic #230 fill the profiles (an engine
+  with a measured toggle gets the switch) or if a report shows it hurting.

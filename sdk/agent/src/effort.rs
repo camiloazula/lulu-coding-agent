@@ -118,10 +118,11 @@ pub(crate) fn request_reasoning(
     effort.map(|setting| Reasoning::Effort(setting.current(state).to_string()))
 }
 
-/// Move every session's effort and thinking switch for each renamed provider `(old, new)` to its
-/// new name, the way `Config::move_effort` moves the saved default: the level
-/// leaves the old key, so a provider later named `old` starts at the default.
-pub(crate) fn move_session_efforts(
+/// Move every session's effort and thinking switch for each renamed provider
+/// `(old, new)` to its new name, the way `Config::move_effort` and
+/// `Config::move_thinking` move the saved defaults: the value leaves the old
+/// key, so a provider later named `old` starts at the default.
+pub(crate) fn move_session_reasoning(
     states: &crate::SessionStates,
     renames: &[(ProviderName, ProviderName)],
 ) {
@@ -354,7 +355,7 @@ mod tests {
         let cfg = Config::default();
         thinking(&cfg, &ProviderName::openai()).set(&state, "off");
         let new = ProviderName::new("Local").unwrap();
-        move_session_efforts(&states, &[(ProviderName::openai(), new.clone())]);
+        move_session_reasoning(&states, &[(ProviderName::openai(), new.clone())]);
         assert_eq!(
             state.live_setting(&thinking_key(&new)).as_deref(),
             Some("off")

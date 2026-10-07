@@ -176,9 +176,9 @@ impl AgentBundle {
         self.session_states.clone()
     }
 
-    /// Every live setting: the SDK's own first (the reasoning `effort` and
-    /// the `thinking` switch, when
-    /// the model has a provider, see [`crate::effort`]; then the convention
+    /// Every live setting: the SDK's own first (the reasoning `effort` and the
+    /// `thinking` switch, when the model has a provider, see
+    /// [`crate::effort`]; then the convention
     /// `profile`, see [`capabilities_core::profile_setting`]), then what the
     /// loaded capabilities declare (see [`CapabilitySet::live_settings`]). The
     /// first declaration of a name owns it, so no capability can take the
@@ -241,8 +241,8 @@ impl AgentBundle {
                 .has_off_switch()
         {
             return Err(
-                "thinking cannot be turned off on this engine: lulu has no recorded off switch \
-                 for it; pick an effort level instead"
+                "thinking cannot be turned off here: lulu has not detected this engine yet or \
+                 has no recorded off switch for it; pick an effort level instead"
                     .to_string(),
             );
         }

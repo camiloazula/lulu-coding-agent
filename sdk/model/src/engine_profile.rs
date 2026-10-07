@@ -253,6 +253,23 @@ mod tests {
         assert_eq!(FactSource::Documented.to_string(), "documented");
     }
 
+    /// An off switch is both recorded facts: an independent toggle and an off
+    /// switch, each measured or documented as true; unknown or false is none.
+    #[test]
+    fn an_off_switch_needs_the_toggle_and_the_off_both_recorded() {
+        let thinking = |off, toggle| ThinkingControl {
+            off,
+            toggle,
+            ..ThinkingControl::UNKNOWN
+        };
+        assert!(thinking(Fact::Measured(true), Fact::Documented(true)).has_off_switch());
+        assert!(!thinking(Fact::Measured(true), Fact::Unknown).has_off_switch());
+        assert!(!thinking(Fact::Unknown, Fact::Measured(true)).has_off_switch());
+        assert!(!thinking(Fact::Measured(false), Fact::Measured(true)).has_off_switch());
+        assert!(!thinking(Fact::Measured(true), Fact::Measured(false)).has_off_switch());
+        assert!(!ThinkingControl::UNKNOWN.has_off_switch());
+    }
+
     #[test]
     fn the_unknown_profile_knows_nothing() {
         assert!(EngineProfile::UNKNOWN

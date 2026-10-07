@@ -410,8 +410,8 @@ impl Agent {
     /// started without one). Shared by `ReloadConfig` (reply-bearing) and
     /// `RefreshConfig` (fire-and-forget). `renames` are the providers the new
     /// config renames, `(old, new)`: after a successful rebuild each session's
-    /// effort moves with the name, as the saved default does
-    /// (`Config::move_effort`). A rebuild that fails moves nothing.
+    /// effort and thinking switch move with the name, as the saved defaults do
+    /// (`Config::move_effort`, `Config::move_thinking`). A rebuild that fails moves nothing.
     async fn reload_from_config(
         &mut self,
         cfg: config::Config,
@@ -437,7 +437,7 @@ impl Agent {
             .rebuild_and_adopt(opts, "failed to apply config change", session_id)
             .await;
         if result.is_ok() {
-            crate::effort::move_session_efforts(&self.bundle.session_states(), renames);
+            crate::effort::move_session_reasoning(&self.bundle.session_states(), renames);
         }
         result
     }

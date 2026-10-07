@@ -263,6 +263,7 @@ fn ctrl_d_asks_and_esc_keeps_the_provider() {
 fn deleting_a_provider_removes_its_entry_and_its_keyring_key() {
     let mut fixture = config(Some("Local Ollama:qwen"));
     fixture.set_effort(&name("Groq"), "high");
+    fixture.set_thinking(&name("Groq"), "off");
     let mut setup = Setup::new(fixture);
     setup.focus("provider:Groq");
     setup.press_with(KeyCode::Char('d'), KeyModifiers::CONTROL);
@@ -290,6 +291,11 @@ fn deleting_a_provider_removes_its_entry_and_its_keyring_key() {
         saved.effort(&name("Groq")),
         agent::config::DEFAULT_EFFORT,
         "its saved effort went with it"
+    );
+    assert_eq!(
+        saved.thinking(&name("Groq")),
+        agent::config::DEFAULT_THINKING,
+        "its saved thinking switch went with it"
     );
     assert_eq!(
         saved.model.map(|model| model.to_string()).as_deref(),
