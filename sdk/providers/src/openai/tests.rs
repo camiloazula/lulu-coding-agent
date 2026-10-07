@@ -535,8 +535,9 @@ mod strict_tools_tests {
             presence_penalty: Some(0.1),
             frequency_penalty: Some(0.2),
             stop_sequences: Some(vec!["X".into()]),
-            top_k: Some(40),           // Anthropic-only
-            context_window: Some(123), // config-only, never on the wire
+            top_k: Some(40),             // Anthropic-only
+            context_window: Some(123),   // config-only, never on the wire
+            reasoning_budget: Some(456), // config-only, never on the wire
         };
         let mut body = serde_json::json!({});
         apply_openai_settings(&mut body, &s, None, false);

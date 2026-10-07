@@ -33,10 +33,18 @@ where
         state: &capabilities_core::SessionState,
         answer_without_reasoning: bool,
     ) -> Option<model::Reasoning> {
+        let profile = self.model.engine_profile();
+        // The thinking allowance goes through the engine's cap where the
+        // profile records one, and is nothing to send where the plan leaves
+        // none; elsewhere the run cuts the thinking off itself.
+        let plan = capabilities_core::budget::effective_plan(self.model.as_ref());
+        let cap = (profile.thinking.cap.value() == Some(true) && plan.reasoning_allowance > 0)
+            .then_some(plan.reasoning_allowance);
         crate::effort::request_reasoning(
             self.effort.as_ref(),
             self.thinking.as_ref(),
-            self.model.engine_profile().thinking.has_off_switch(),
+            profile.thinking.has_off_switch(),
+            cap,
             state,
             answer_without_reasoning,
         )

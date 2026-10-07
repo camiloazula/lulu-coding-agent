@@ -207,6 +207,12 @@ pub(crate) fn resolve_limits(
             .filter(|tokens| *tokens > 0)
             .and_then(|tokens| usize::try_from(tokens).ok())
             .map(|tokens| Limit::new(tokens, LimitSource::Configured)),
+        // A `reasoning_budget` of 0 allows no thinking at all: unset, so the
+        // plan's default holds (turning thinking off is `thinking off`).
+        reasoning_budget: settings
+            .reasoning_budget
+            .filter(|tokens| *tokens > 0)
+            .map(|tokens| Limit::new(tokens, LimitSource::Configured)),
     };
     let discovered = cached_limits(provider, endpoint, model_id).unwrap_or(ModelLimits::UNKNOWN);
     with_memory_limit(

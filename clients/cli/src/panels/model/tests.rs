@@ -398,9 +398,17 @@ fn the_settings_link_edits_the_model_in_use() {
     assert_eq!(cfg.model_settings(&model).max_tokens, Some(2048));
     assert_eq!(focused(&sheet), "Top p", "enter saves and moves on");
     assert!(matches!(
-        &sheet.sheet().rows()[2].kind,
+        &sheet.sheet().rows()[3].kind,
         RowKind::Value { value: Some(value), .. } if value == "2048"
     ));
+    // The thinking allowance is a setting beside the context window.
+    sheet.sheet_mut().set_focus("Reasoning budget");
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    type_text(&mut sheet, "4096", &mut cfg, &mut global, &writer);
+    let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert!(matches!(action, PanelAction::ReloadConfig));
+    assert_eq!(cfg.model_settings(&model).reasoning_budget, Some(4096));
+    assert_eq!(cfg.model_settings(&model).max_tokens, Some(2048));
 }
 
 /// The picker names only the ten engines with an adapter, and `generic`:

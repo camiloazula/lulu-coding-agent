@@ -100,13 +100,16 @@ pub fn thinking_setting(cfg: &Config, provider: &ProviderName) -> Option<LiveSet
 /// (`answer_without_reasoning`, the retry after a reply that was only
 /// reasoning), whether or not there is an effort setting; `Off` while the
 /// session holds thinking `off` and the engine has an off switch
-/// (`off_switch`); else the effort level, verbatim, or no instruction when
-/// there is no effort setting. The stored effort is never read to decide
-/// `Off`, so the toggle never touches it.
+/// (`off_switch`); else, with an effort setting, `Capped(allowance)` where
+/// the engine takes a cap on its thinking (`cap`, the plan's allowance) and
+/// the effort level, verbatim, where it does not; no instruction without an
+/// effort setting. The stored effort is never read to decide `Off`, so the
+/// toggle never touches it.
 pub(crate) fn request_reasoning(
     effort: Option<&LiveSetting>,
     thinking: Option<&LiveSetting>,
     off_switch: bool,
+    cap: Option<usize>,
     state: &SessionState,
     answer_without_reasoning: bool,
 ) -> Option<Reasoning> {
@@ -115,7 +118,11 @@ pub(crate) fn request_reasoning(
     if answer_without_reasoning || thinking_off {
         return Some(Reasoning::Off);
     }
-    effort.map(|setting| Reasoning::Effort(setting.current(state).to_string()))
+    let setting = effort?;
+    Some(match cap {
+        Some(allowance) => Reasoning::Capped(allowance),
+        None => Reasoning::Effort(setting.current(state).to_string()),
+    })
 }
 
 /// Move every session's effort and thinking switch for each renamed provider
@@ -275,6 +282,7 @@ mod tests {
                 Some(&effort),
                 Some(&thinking),
                 off_switch,
+                None,
                 &state,
                 answer_without_reasoning,
             )
@@ -323,7 +331,7 @@ mod tests {
         let thinking = thinking(&cfg, &ProviderName::openai());
         let state = SessionState::new();
         let reasoning = |thinking, off_switch, retry| {
-            request_reasoning(None, thinking, off_switch, &state, retry)
+            request_reasoning(None, thinking, off_switch, None, &state, retry)
         };
         assert_eq!(reasoning(None, false, false), None);
         assert_eq!(reasoning(None, false, true), Some(Reasoning::Off));
@@ -332,6 +340,40 @@ mod tests {
         assert_eq!(
             reasoning(Some(&thinking), true, false),
             Some(Reasoning::Off)
+        );
+    }
+
+    /// Where the engine takes a cap on its thinking, thinking on is the plan's
+    /// allowance, `Capped`; `Off` and the retry are still `Off`, and with no
+    /// effort setting there is no instruction.
+    #[test]
+    fn thinking_on_is_capped_where_the_engine_takes_a_cap() {
+        let cfg = Config::default();
+        let provider = ProviderName::openai();
+        let (effort, thinking) = (setting(&cfg, &provider), thinking(&cfg, &provider));
+        let state = SessionState::new();
+        let with_cap = |effort, off_switch, retry| {
+            request_reasoning(
+                effort,
+                Some(&thinking),
+                off_switch,
+                Some(512),
+                &state,
+                retry,
+            )
+        };
+        assert_eq!(
+            with_cap(Some(&effort), true, false),
+            Some(Reasoning::Capped(512))
+        );
+        assert_eq!(with_cap(Some(&effort), true, true), Some(Reasoning::Off));
+        assert_eq!(with_cap(None, true, false), None);
+        thinking.set(&state, "off");
+        assert_eq!(with_cap(Some(&effort), true, false), Some(Reasoning::Off));
+        // No off switch: the thinking setting is ignored, the cap still holds.
+        assert_eq!(
+            with_cap(Some(&effort), false, false),
+            Some(Reasoning::Capped(512))
         );
     }
 

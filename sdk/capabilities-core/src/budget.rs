@@ -56,6 +56,10 @@ const DEFAULT_REPLY_TOKENS: usize = 8_192;
 /// does not need a 200k-token answer, and most models cap output well below.
 const MAX_DEFAULT_REPLY_TOKENS: usize = 32_768;
 
+/// The default thinking allowance is this fraction of the whole output cap
+/// (a quarter), unless the person configured `reasoning_budget`.
+const REASONING_ALLOWANCE_DIVISOR: usize = 4;
+
 /// The least a request may ask the model to write. A prompt that leaves less
 /// room than this does not fit: the turn ends "context full" instead of a
 /// request the engine would reject or answer with a word.
@@ -138,11 +142,17 @@ pub struct WindowPlan {
     /// configured `max_tokens`, else a share of the window, clamped to the
     /// model's output cap. The input budget is what the window has left.
     pub reply: usize,
-    /// The reply when the model reasons first: its whole output cap (at most
-    /// half the window), since reasoning counts against `max_tokens` and a
-    /// default-sized reply could end before the answer starts. The plain
-    /// reply when the cap is unknown or `max_tokens` was configured.
+    /// The reply when the model reasons first: the room held for the answer
+    /// ([`Self::reply`]) plus the thinking allowance, since reasoning counts
+    /// against `max_tokens`. Never past the model's output cap, nor half the
+    /// window.
     pub reasoning_reply: usize,
+    /// The tokens a reply may spend thinking: `reasoning_budget` as the person
+    /// configured it, else a quarter of the whole output cap (at most half
+    /// the window, the plain reply where there is no cap), and in any case
+    /// what [`Self::reasoning_reply`] has beyond [`Self::reply`]. `0` when
+    /// the caps leave none.
+    pub reasoning_allowance: usize,
     pub soft_input: usize,
     pub proactive: usize,
     pub compact_trigger: usize,
@@ -172,7 +182,7 @@ impl WindowPlan {
     /// output cap, no engine. What a capability uses when it knows only a
     /// size (a result's budget, the guide budget).
     pub fn new(window: usize) -> Self {
-        Self::build(window, None, None)
+        Self::build(window, None, None, None)
     }
 
     /// The plan for a model's limits ([`model::ModelLimits`]) on its engine
@@ -187,12 +197,20 @@ impl WindowPlan {
             limits.window_tokens(),
             limits.input.map(|input| input.tokens),
             limits.output_cap,
+            limits.reasoning_budget,
         )
     }
 
-    fn build(window: usize, input: Option<usize>, output_cap: Option<Limit>) -> Self {
+    fn build(
+        window: usize,
+        input: Option<usize>,
+        output_cap: Option<Limit>,
+        reasoning_budget: Option<Limit>,
+    ) -> Self {
         let reply = reply_tokens(window, output_cap);
-        let reasoning_reply = output_cap
+        // The whole output cap, at most half the window: what a reasoning
+        // request used to ask for, and the base of the default allowance.
+        let ceiling = output_cap
             .filter(|cap| cap.source != LimitSource::Configured)
             .map_or(reply, |cap| {
                 let cap = if window == 0 {
@@ -202,6 +220,21 @@ impl WindowPlan {
                 };
                 cap.max(reply)
             });
+        // The answer's room plus the allowance, never past the engine's own
+        // cap on a reply nor half the window.
+        let wanted = reply.saturating_add(
+            reasoning_budget.map_or(ceiling / REASONING_ALLOWANCE_DIVISOR, |budget| {
+                budget.tokens
+            }),
+        );
+        let wanted = output_cap.map_or(wanted, |cap| wanted.min(cap.tokens));
+        let wanted = if window == 0 {
+            wanted
+        } else {
+            wanted.min(window / 2)
+        };
+        let reasoning_reply = wanted.max(reply);
+        let reasoning_allowance = reasoning_reply - reply;
         let guide_bytes = guide_bytes(window);
         let offload_bytes = offload_bytes(window);
         let deliverable_offload_bytes = offload_bytes.saturating_mul(DELIVERABLE_OFFLOAD_FACTOR);
@@ -210,6 +243,7 @@ impl WindowPlan {
                 window,
                 reply,
                 reasoning_reply,
+                reasoning_allowance,
                 soft_input: usize::MAX,
                 proactive: usize::MAX,
                 compact_trigger: usize::MAX,
@@ -251,6 +285,7 @@ impl WindowPlan {
             window,
             reply,
             reasoning_reply,
+            reasoning_allowance,
             soft_input,
             proactive,
             compact_trigger,
