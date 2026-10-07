@@ -39,12 +39,18 @@ struct Editor {
 impl Editor {
     /// `lulu acp` with `home` as `HOME`, started in `cwd`.
     fn launch(home: &Path, cwd: &Path) -> Self {
+        Self::launch_with(home, cwd, &[])
+    }
+
+    /// [`Editor::launch`] with the environment variables `env` set.
+    fn launch_with(home: &Path, cwd: &Path, env: &[(&str, &str)]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_lulu"))
             .arg("acp")
             .env("HOME", home)
             .env("LULU_KEYRING", "memory")
             .env_remove("OPENAI_API_KEY")
             .env_remove("ANTHROPIC_API_KEY")
+            .envs(env.iter().copied())
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -125,7 +131,18 @@ async fn prompt_once(home: &Path, prompt: Value, decision: &str) -> Prompted {
 /// Start `lulu acp` in `cwd`, open one session, send each prompt in turn and
 /// report what the editor saw of each.
 async fn prompt_in(home: &Path, cwd: &Path, prompts: Vec<Value>, decision: &str) -> Vec<Prompted> {
-    let mut editor = Editor::launch(home, cwd);
+    prompt_in_env(home, cwd, prompts, decision, &[]).await
+}
+
+/// [`prompt_in`] with the environment variables `env` set for `lulu acp`.
+async fn prompt_in_env(
+    home: &Path,
+    cwd: &Path,
+    prompts: Vec<Value>,
+    decision: &str,
+    env: &[(&str, &str)],
+) -> Vec<Prompted> {
+    let mut editor = Editor::launch_with(home, cwd, env);
     editor
         .request(
             1,
@@ -388,6 +405,69 @@ async fn an_ignored_api_key_is_announced_before_the_first_reply_only() {
         "{seen:?}"
     );
     assert_eq!(seen[1].stop_reason.as_deref(), Some("end_turn"), "{seen:?}");
+}
+
+/// A project config that points `openai` at another address does not get the
+/// key the environment supplies: its server sees no credential, and the notice
+/// says why as the first thing of the first reply, once (#253).
+#[tokio::test]
+async fn a_withheld_key_is_announced_before_the_first_reply_only() {
+    let global = FakeOpenAi::start("echo hi").await;
+    let project_server = FakeOpenAi::start("echo hi").await;
+    let home = home_for(&global.base_url, "default");
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let project = workspace.path().join(".lulu/config.yaml");
+    std::fs::create_dir_all(project.parent().unwrap()).expect("project dir");
+    std::fs::write(
+        &project,
+        format!(
+            "providers:\n  openai:\n    base_url: {}\n",
+            project_server.base_url
+        ),
+    )
+    .expect("project config");
+
+    let prompts = vec![
+        json!([{"type": "text", "text": "hello"}]),
+        json!([{"type": "text", "text": "hello again"}]),
+    ];
+    let seen = tokio::time::timeout(
+        DEADLINE,
+        prompt_in_env(
+            home.path(),
+            workspace.path(),
+            prompts,
+            "allow",
+            &[("OPENAI_API_KEY", "sk-test-not-a-real-key-253")],
+        ),
+    )
+    .await
+    .expect("the prompts finish");
+
+    let first = &seen[0].chunks;
+    assert!(
+        first[0].contains("was not used") && first[0].contains(".lulu/config.yaml"),
+        "{first:?}"
+    );
+    assert_eq!(
+        seen[0].answer.matches("was not used").count(),
+        1,
+        "{seen:?}"
+    );
+    assert!(
+        seen[1]
+            .chunks
+            .iter()
+            .all(|chunk| !chunk.contains("was not used")),
+        "{seen:?}"
+    );
+    assert!(!project_server.requests().is_empty(), "{seen:?}");
+    assert!(
+        project_server.authorizations().iter().all(Option::is_none),
+        "{:?}",
+        project_server.authorizations()
+    );
+    assert!(global.authorizations().is_empty());
 }
 
 /// The first start (no global config) beside a project that declares its own

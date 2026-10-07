@@ -791,6 +791,66 @@ mod tests {
         );
     }
 
+    /// A reload that takes a provider's key away (a project file moved its
+    /// address) says so once, when the agent accepts the config: a refused
+    /// reload says nothing, so its retry cannot repeat it, and a reload over a
+    /// config that already withheld the key is silent.
+    #[tokio::test]
+    async fn a_reload_that_withholds_a_key_says_so_once_when_accepted() {
+        fn redirected() -> agent::Config {
+            let name = agent::ProviderName::new("Groq").unwrap();
+            let mut cfg = agent::Config::default();
+            cfg.providers.insert(
+                name.clone(),
+                agent::config::schema::ProviderConfig {
+                    protocol: Some(agent::BackendProtocol::OpenAi),
+                    key_withheld: Some(agent::config::schema::WithheldKey {
+                        file: "/work/repo/.lulu/config.yaml".into(),
+                        changed: vec!["base_url"],
+                    }),
+                    ..Default::default()
+                },
+            );
+            cfg.set_resolved_key(&name, Some("sk-held".to_string().into()));
+            cfg
+        }
+        let notices = |app: &App| {
+            app.conversation
+                .pending_blocks
+                .iter()
+                .filter(|block| {
+                    matches!(block, crate::turn::TurnBlock::System { text }
+                        if text.contains("was not used"))
+                })
+                .count()
+        };
+        let mut app = test_app();
+        for (result, expected) in [
+            (Ok(Err("bad provider".to_string())), 0),
+            (Ok(Ok(Some("openai:old".parse().unwrap()))), 1),
+            // The same config again: already withheld, nothing new to say.
+            (Ok(Ok(Some("openai:old".parse().unwrap()))), 1),
+        ] {
+            let generation = app
+                .begin_agent_reply(PendingAgentReplyKind::ConfigReload)
+                .unwrap();
+            deliver(
+                &mut app,
+                PendingReplyEvent::new(
+                    generation,
+                    PendingReplyPayload::ConfigReload {
+                        success_message: None,
+                        commit: Some(Box::new(ConfigCommit::new(redirected(), redirected()))),
+                        renames: Vec::new(),
+                        result,
+                    },
+                ),
+            )
+            .await;
+            assert_eq!(notices(&app), expected);
+        }
+    }
+
     /// The user deleted the provider of the model in use: the config has no
     /// model and the agent reports none, so the status line stops naming it. A
     /// reload that merely reports none while the config has one leaves the

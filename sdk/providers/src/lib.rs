@@ -26,6 +26,8 @@ pub mod resolver;
 #[cfg(test)]
 mod test_log;
 mod unconfigured;
+#[cfg(test)]
+mod withheld_key_wire_tests;
 
 pub use anthropic::AnthropicProvider;
 pub use context_window::ModelInfo;

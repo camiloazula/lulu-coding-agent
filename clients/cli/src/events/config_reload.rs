@@ -144,7 +144,13 @@ fn rehydrate(
     held_global: &agent::Config,
 ) {
     agent::credentials::hydrate_pair(&mut loaded.merged, &mut loaded.global, store);
-    loaded.merged.carry_keys_from(held_runtime);
+    // Only for providers the user's own config still has: one deleted from it
+    // mid-session that a project file now defines (with an address of its own)
+    // must not inherit the session's key for the old one.
+    let global = &loaded.global;
+    loaded
+        .merged
+        .carry_keys_where(held_runtime, |name| global.has_key_source(name));
     loaded.global.carry_keys_from(held_global);
 }
 
@@ -229,6 +235,48 @@ mod tests {
         assert_eq!(
             loaded.merged.api_key(&provider).unwrap().expose_secret(),
             "sk-held"
+        );
+    }
+
+    /// The user deleted `Groq` from their own config mid-session, and a project
+    /// file now defines a `Groq` of its own: the session's key for the old one
+    /// is not carried into the merged config (the project's address would
+    /// receive it). A provider the user's config still has keeps its key.
+    #[test]
+    fn a_reload_does_not_carry_a_key_to_a_project_defined_provider() {
+        let store = MemoryStore::new();
+        let mut disk = agent::Config::default();
+        for name in ["Groq", "Kept"] {
+            let (provider, section) = marked(name);
+            disk.providers.insert(provider, section);
+        }
+        let global = agent::Config {
+            providers: [marked("Kept")].into_iter().collect(),
+            ..agent::Config::default()
+        };
+        let mut loaded = agent::config::LoadedConfig {
+            merged: disk,
+            global,
+        };
+        let mut held = agent::Config::default();
+        held.set_resolved_key(
+            &ProviderName::new("Groq").unwrap(),
+            Some(key("sk-old-groq")),
+        );
+        held.set_resolved_key(&ProviderName::new("Kept").unwrap(), Some(key("sk-kept")));
+
+        rehydrate(&mut loaded, &store, &held, &held);
+        assert!(loaded
+            .merged
+            .api_key(&ProviderName::new("Groq").unwrap())
+            .is_none());
+        assert_eq!(
+            loaded
+                .merged
+                .api_key(&ProviderName::new("Kept").unwrap())
+                .unwrap()
+                .expose_secret(),
+            "sk-kept"
         );
     }
 }

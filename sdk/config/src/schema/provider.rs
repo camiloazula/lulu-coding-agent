@@ -54,4 +54,9 @@ pub struct ProviderConfig {
     /// Per-model settings, keyed by bare model name (no `provider:` prefix).
     #[serde(default)]
     pub models: HashMap<String, model::ModelSettings>,
+    /// Set by the loader when a project config took this provider's key away
+    /// (it changed where the provider sends it): [`Config::api_key`] answers
+    /// `None` for it. Never read from or written to a file.
+    #[serde(skip)]
+    pub key_withheld: Option<super::WithheldKey>,
 }

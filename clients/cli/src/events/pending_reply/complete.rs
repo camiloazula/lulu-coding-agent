@@ -73,6 +73,18 @@ pub(crate) async fn handle_pending_reply(
         } => {
             handle_command_result(app, resolution, "Config reload", result, |app, resolved| {
                 if let Some(commit) = commit {
+                    // A provider this reload newly leaves without its key (a
+                    // project file moved its address) is said once, when the
+                    // agent has accepted the config: a refused reload says
+                    // nothing, so a retry cannot repeat it. The ones already
+                    // withheld at start were announced then.
+                    for notice in crate::boot_keys::withheld_key_notices(
+                        &commit.runtime,
+                        &commit.global,
+                        Some(&app.settings.config),
+                    ) {
+                        sys_msg(app, notice);
+                    }
                     app.settings.config = Arc::new(commit.runtime);
                     app.settings.global_config = Arc::new(commit.global);
                 }

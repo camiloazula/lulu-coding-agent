@@ -13,6 +13,7 @@ mod redacted_debug;
 mod telemetry;
 mod telemetry_compat;
 mod ui;
+mod withheld_key;
 
 pub use access::{DEFAULT_EFFORT, DEFAULT_THINKING};
 pub use logger::LoggerSettings;
@@ -22,6 +23,7 @@ pub use provider::ProviderConfig;
 pub use redacted_debug::is_secret_key;
 pub use telemetry::TelemetrySettings;
 pub use ui::{DiffPalette, ThemeChoice, UiSettings};
+pub use withheld_key::WithheldKey;
 
 use model_ref_compat::de_model_ref;
 use telemetry_compat::de_telemetry_compat;
@@ -159,12 +161,22 @@ impl Config {
     /// key the process already had (set this session, handed over by a host, or
     /// one the keyring cannot give right now).
     pub fn carry_keys_from(&mut self, old: &Config) {
+        self.carry_keys_where(old, |_| true);
+    }
+
+    /// [`Config::carry_keys_from`] for the keys of the providers `keep` accepts.
+    /// The merged config keeps only the names the NEW user-global config still
+    /// has a key source for (`new_global.has_key_source`): a provider the user
+    /// deleted from their own file mid-session, which a project file now defines
+    /// with an address of its own, must not inherit the session's key for the
+    /// old one.
+    pub fn carry_keys_where(&mut self, old: &Config, keep: impl Fn(&ProviderName) -> bool) {
         self.keyring_unavailable |= old.keyring_unavailable;
         if self.keyring_service.is_none() {
             self.keyring_service.clone_from(&old.keyring_service);
         }
         for (name, key) in &old.resolved_keys {
-            if !self.resolved_keys.contains_key(name) {
+            if keep(name) && !self.resolved_keys.contains_key(name) {
                 self.resolved_keys.insert(
                     name.clone(),
                     SecretString::from(secrecy::ExposeSecret::expose_secret(key).to_string()),

@@ -215,6 +215,40 @@ pub(crate) fn ignored_key_notices(ignored: &[IgnoredApiKeys]) -> Vec<String> {
         .collect()
 }
 
+/// The one-time notice for each provider whose key a project config took away
+/// (it changed where the provider sends its key: `Config::keys_withheld`) and
+/// that had a key to take, except those `known` (the config in force before a
+/// reload) already withheld. The text holds a path from a project file, so it
+/// passes through the sanitiser; provider names are validated `ProviderName`s.
+pub(crate) fn withheld_key_notices(
+    cfg: &Config,
+    global: &Config,
+    known: Option<&Config>,
+) -> Vec<String> {
+    cfg.withheld_keys_in_use(global)
+        .into_iter()
+        .filter(|(name, _)| known.is_none_or(|known| known.key_withheld(name).is_none()))
+        .map(|(name, withheld)| {
+            let (last, rest) = withheld
+                .changed
+                .split_last()
+                .map_or(("", &[][..]), |(l, r)| (*l, r));
+            let settings = if rest.is_empty() {
+                last.to_string()
+            } else {
+                format!("{} and {last}", rest.join(", "))
+            };
+            let notice = format!(
+                "{} changes the {} of {name}, so the key held for {name} was not used. Set them \
+                 in your own config file, or give this project a provider of its own.",
+                withheld.file.display(),
+                settings
+            );
+            crate::sanitize::sanitize_text(&notice).into_owned()
+        })
+        .collect()
+}
+
 /// Fetch the keys of the providers the global file marks into `cfg` (the merged
 /// runtime config) and `global`, and no others. It writes nothing: no config
 /// file, no keyring entry.
@@ -239,7 +273,8 @@ pub(crate) const HEADLESS_WAIT: std::time::Duration = std::time::Duration::from_
 /// process alive), for `wait` at most when given. Past the limit the configs
 /// come back as loaded and the keyring marked unavailable. The notices come
 /// back with them: how the key source was chosen, one for each config file
-/// holding an ignored `api_key:` (`ignored`), and the timeout.
+/// holding an ignored `api_key:` (`ignored`), one for each provider a project config
+/// took its key from ([`withheld_key_notices`]), and the timeout.
 pub(crate) async fn prepare_off_thread(
     cfg: Config,
     global: Config,
@@ -265,10 +300,12 @@ pub(crate) async fn prepare_off_thread(
     let stopped = || "fetching provider keys failed unexpectedly".to_string();
     let Some(limit) = wait else {
         let (cfg, global) = result.await.map_err(|_| stopped())?;
+        notices.extend(withheld_key_notices(&cfg, &global, None));
         return Ok((cfg, global, notices));
     };
     if let Ok(outcome) = tokio::time::timeout(limit, result).await {
         let (cfg, global) = outcome.map_err(|_| stopped())?;
+        notices.extend(withheld_key_notices(&cfg, &global, None));
         return Ok((cfg, global, notices));
     }
     let (mut cfg, mut global) = fallback.ok_or_else(stopped)?;
@@ -281,6 +318,7 @@ pub(crate) async fn prepare_off_thread(
          this time.",
         limit.as_secs()
     ));
+    notices.extend(withheld_key_notices(&cfg, &global, None));
     Ok((cfg, global, notices))
 }
 

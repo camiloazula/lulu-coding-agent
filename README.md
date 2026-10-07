@@ -208,7 +208,11 @@ where the keyring must not be touched). Each Lulu home (the default one included
 keyring service of its own (see the sandbox section).
 `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` work for scripts and CI, for the
 providers named `anthropic` and `openai` only (a key from the environment
-is never sent to another provider's endpoint).
+is never sent to another provider's endpoint). A project's `.lulu/config.yaml`
+that changes a provider's `base_url` or `protocol`, or turns
+`allow_insecure_http` on, gets none of that provider's keys (the keyring's or
+the environment's): the provider runs without a key and lulu says so once at
+start.
 On a machine with no OS keyring (a headless Linux box with no Secret Service,
 a CI runner, a container, a locked Keychain with nobody to unlock it) lulu
 never falls back to a file. Once it has found out (a failed read or write, or a
