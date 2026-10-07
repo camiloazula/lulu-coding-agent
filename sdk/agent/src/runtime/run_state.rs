@@ -23,6 +23,9 @@ pub(super) struct RunState {
     /// The tool choice the last request was sent with, so a request re-sent
     /// after a broken stream asks for the same thing.
     pub(super) last_tool_choice: ToolChoice,
+    /// Whether the request just sent asked for an answer without reasoning:
+    /// a re-send of it (after an overflow or a broken stream) asks the same.
+    pub(super) last_answer_without_reasoning: bool,
     /// The next request asks without reasoning. Set when a reply was cut off
     /// at the length limit with nothing but reasoning in it: asking again at
     /// the same effort spends the same budget on the same reasoning. Taken by
@@ -71,6 +74,7 @@ impl RunState {
             result_seen: HashMap::new(),
             next_tool_choice: ToolChoice::Auto,
             last_tool_choice: ToolChoice::Auto,
+            last_answer_without_reasoning: false,
             answer_without_reasoning: false,
             continued_text: String::new(),
             compacted_in_turn: false,

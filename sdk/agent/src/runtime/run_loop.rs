@@ -240,6 +240,7 @@ where
                 // The refused request took its tool choice: the retry asks the
                 // same (a recovering turn's `Required`, say).
                 state.next_tool_choice = state.last_tool_choice;
+                state.answer_without_reasoning = state.last_answer_without_reasoning;
                 if history.shed_tail_tool_results(0) {
                     tracing::warn!(
                         "subagent context overflow; shed stale tool results and retrying iteration"
@@ -272,6 +273,7 @@ where
                 if state.budgets.truncated_resends < TRUNCATED_RESEND_LIMIT {
                     state.budgets.truncated_resends += 1;
                     state.next_tool_choice = state.last_tool_choice;
+                    state.answer_without_reasoning = state.last_answer_without_reasoning;
                     tracing::warn!(
                         run_id = %state.run_id,
                         step = iteration_n,

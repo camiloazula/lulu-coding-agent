@@ -497,6 +497,7 @@ mod auxiliary_model;
 mod bad_model;
 mod deferred_approvals;
 mod dispatch_order;
+mod engine_off_switch;
 mod finish_and_abort;
 mod gate_phases;
 mod hook_panics;
