@@ -91,6 +91,14 @@ pub enum AgentEvent {
         expected: usize,
         reported: usize,
     },
+    /// The model thought past its limit and the run stopped the stream:
+    /// nothing of the half-reply is kept, and the run asks again without
+    /// reasoning. Every frontend shows [`crate::present::thinking_cut`] as a
+    /// notice.
+    ThinkingCut {
+        thought: usize,
+        limit: usize,
+    },
     /// Estimated size of the next turn's request (carried history +
     /// system prompt + tool schemas) vs. the model's input context
     /// window. Emitted after `Compacted`, after each completed turn, after a

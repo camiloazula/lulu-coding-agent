@@ -221,7 +221,9 @@ impl App {
 
     /// Collapse the draft a capability's `before_finish` just rejected into
     /// one [`TurnBlock::RejectedDraft`]. The draft is every `Text` block since
-    /// the last other block, and it may sit in three places, oldest first:
+    /// the last block that is neither text nor a thought (a thought before its
+    /// first text is not part of it, and one after is put back behind the
+    /// row), and it may sit in three places, oldest first:
     /// paragraphs already peeled into `transcript_cells` (and printed), blocks
     /// finalized into `pending_blocks`, and the active block's tail. When
     /// printed cells are replaced, a reflow reprints scrollback without them.
@@ -229,14 +231,33 @@ impl App {
     /// `/copy` starts over so it holds only the final answer.
     pub(crate) fn reject_draft(&mut self, capability: String, reason: String) {
         self.flush_active();
-        // Pieces of the draft, newest first.
-        let mut pieces = Vec::new();
+        // The run of text and thoughts at the end, oldest first. A thought
+        // before the draft's first text stays before the row; one between or
+        // after its pieces is not part of it and is put back behind the row.
         let pending = &mut self.conversation.pending_blocks;
-        while matches!(pending.last(), Some(TurnBlock::Text { .. })) {
-            if let Some(TurnBlock::Text { text }) = pending.pop() {
-                pieces.push(text);
+        let run_start = pending
+            .iter()
+            .rposition(|block| {
+                !matches!(block, TurnBlock::Text { .. } | TurnBlock::Thinking { .. })
+            })
+            .map_or(0, |at| at + 1);
+        let mut run = pending.split_off(run_start);
+        let draft_start = run
+            .iter()
+            .position(|block| matches!(block, TurnBlock::Text { .. }))
+            .unwrap_or(0);
+        let drafted = run.split_off(draft_start);
+        pending.extend(run);
+        let mut pieces = Vec::new();
+        let mut thoughts = Vec::new();
+        for block in drafted {
+            match block {
+                TurnBlock::Text { text } => pieces.push(text),
+                thought => thoughts.push(thought),
             }
         }
+        // Newest first, as the printed cells below are collected.
+        pieces.reverse();
         // Printed cells are part of the draft only when nothing else is
         // waiting between them and the tail.
         let mut reprint = false;
@@ -266,6 +287,7 @@ impl App {
         } else {
             self.conversation.pending_blocks.push(block);
         }
+        self.conversation.pending_blocks.extend(thoughts);
         self.conversation.last_response.clear();
     }
 

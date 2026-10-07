@@ -335,6 +335,16 @@ fn a_sentence_starts_upper_case_and_ends_with_a_stop() {
     assert_eq!(super::sentence(" "), "");
 }
 
+/// A thinking cut-off's notice names what was thought and the limit applied, in
+/// the shared token style.
+#[test]
+fn a_thinking_cut_off_reads_in_tokens() {
+    assert_eq!(
+        super::thinking_cut(2_500, 2_000),
+        "The model thought for 2.5k tokens, past its 2k limit; asked again without thinking"
+    );
+}
+
 /// The notice words a compaction and a notice read as (§9.9).
 #[test]
 fn a_compaction_reads_as_its_notice() {

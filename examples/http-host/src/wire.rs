@@ -93,6 +93,14 @@ pub enum Frame {
         reported: usize,
         notice: String,
     },
+    /// The model thought past its limit: the stream was stopped, nothing
+    /// of the half-reply is kept, and the run asks again without reasoning.
+    /// `notice` is the line to show the user.
+    ThinkingCut {
+        thought: usize,
+        limit: usize,
+        notice: String,
+    },
     /// The run started compacting the saved conversation inside the turn, to
     /// make room for a request (`compacted`, or the error, follows).
     /// `notice` is the line to show the user.
@@ -171,6 +179,11 @@ impl Frame {
                 expected,
                 reported,
                 notice: agent::present::prompt_cut(expected, reported),
+            }),
+            RunEvent::ThinkingCut { thought, limit } => Some(Self::ThinkingCut {
+                thought,
+                limit,
+                notice: agent::present::thinking_cut(thought, limit),
             }),
             RunEvent::Compacting => Some(Self::Compacting {
                 notice: agent::present::COMPACTING.to_string(),

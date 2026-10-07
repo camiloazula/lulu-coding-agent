@@ -246,6 +246,12 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             app.flush_active();
             crate::slash::sys_msg(app, agent::present::prompt_cut(expected, reported));
         }
+        // The model thought past its limit and was asked again without
+        // thinking: a notice (§9.9).
+        AgentEvent::ThinkingCut { thought, limit } => {
+            app.flush_active();
+            crate::slash::sys_msg(app, agent::present::thinking_cut(thought, limit));
+        }
         AgentEvent::ContextUsage {
             used_tokens,
             window_tokens,
@@ -586,6 +592,30 @@ mod tests {
                 app.conversation.pending_blocks.as_slice(),
                 [TurnBlock::System { text }] if text
                     == "The server read 4k of 9.1k tokens and dropped the rest; old tool output was shed to fit"
+            ),
+            "{:?}",
+            app.conversation.pending_blocks
+        );
+    }
+
+    /// A thinking cut-off is a notice (§9.9) in the turn, like a silent cut.
+    #[tokio::test]
+    async fn a_thinking_cut_off_is_a_notice() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ThinkingCut {
+                thought: 2_500,
+                limit: 2_000,
+            },
+        )
+        .await;
+        assert!(
+            matches!(
+                app.conversation.pending_blocks.as_slice(),
+                [TurnBlock::System { text }] if text
+                    == "The model thought for 2.5k tokens, past its 2k limit; asked again without thinking"
             ),
             "{:?}",
             app.conversation.pending_blocks
@@ -944,6 +974,109 @@ mod tests {
             capability: "grounding".to_string(),
             reason: "unsupported claim\nquote the search".to_string(),
         }
+    }
+
+    /// Text, then a thought, then the rejection: the thought streamed after
+    /// the draft must not hide it, so the draft is still never an answer.
+    #[tokio::test]
+    async fn a_draft_followed_by_a_thought_is_still_rejected_whole() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("Let me think.")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ThinkingDelta {
+                data: "hmm".to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, draft_rejected()).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ThinkingCut {
+                thought: 2_500,
+                limit: 2_000,
+            },
+        )
+        .await;
+
+        let blocks = &app.conversation.pending_blocks;
+        assert!(
+            matches!(
+                blocks.as_slice(),
+                [
+                    TurnBlock::RejectedDraft { text, .. },
+                    TurnBlock::Thinking { text: thought, .. },
+                    TurnBlock::System { .. },
+                ] if text == "Let me think." && thought == "hmm"
+            ),
+            "{blocks:?}"
+        );
+        assert!(
+            !blocks
+                .iter()
+                .any(|block| matches!(block, TurnBlock::Text { .. })),
+            "the draft is not left standing as the answer: {blocks:?}"
+        );
+    }
+
+    /// The real shape of the same turn: a frame draws between the text and
+    /// the thought, so the draft is already printed when it is rejected. It is
+    /// reclaimed from the printed cells, and the thought stays behind its row.
+    #[tokio::test]
+    async fn a_printed_draft_followed_by_a_thought_is_still_rejected_whole() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("Let me think.")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ThinkingDelta {
+                data: "hmm".to_string(),
+            },
+        )
+        .await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+        assert!(
+            app.conversation
+                .transcript_cells
+                .iter()
+                .any(|cell| matches!(cell.block, TurnBlock::Text { .. })),
+            "the draft is on screen"
+        );
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let cells: Vec<&TurnBlock> = app
+            .conversation
+            .transcript_cells
+            .iter()
+            .map(|cell| &cell.block)
+            .collect();
+        assert!(
+            matches!(
+                cells.last(),
+                Some(TurnBlock::RejectedDraft { text, .. }) if text == "Let me think."
+            ),
+            "{cells:?}"
+        );
+        assert!(
+            !cells
+                .iter()
+                .any(|block| matches!(block, TurnBlock::Text { .. })),
+            "no draft is left standing as the answer: {cells:?}"
+        );
+        assert!(
+            matches!(
+                app.conversation.pending_blocks.as_slice(),
+                [TurnBlock::Thinking { text, .. }] if text == "hmm"
+            ),
+            "{:?}",
+            app.conversation.pending_blocks
+        );
+        assert!(
+            app.conversation.reflow.pending_until().is_some(),
+            "printed rows are replaced by a reflow"
+        );
     }
 
     #[tokio::test]

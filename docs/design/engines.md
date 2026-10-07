@@ -393,7 +393,8 @@ As built (`capabilities_core::budget::WindowPlan`):
   thinking (oMLX, measured on Messages), the allowance goes through it:
   `Reasoning::Capped(allowance)` is `thinking: {type: enabled, budget_tokens}`
   and replaces the effort hint (oMLX ignores it); on Chat Completions oMLX
-  `max_tokens` alone bounds the thinking until #206's client-side cut-off.
+  `max_tokens` alone bounds the request's thinking and the client-side
+  cut-off (#206, below) bounds the stream.
   Anywhere else the request is today's, with the new `max_tokens`. On a
   cloud that is effort-based this asks for less than the whole cap (OpenAI's
   gpt-5 class 128,000 becomes 64,768, an Anthropic model with a 64,000 cap
@@ -491,6 +492,58 @@ with that reason rather than mapped onto some effort level, and a stored
 `off` is ignored. A leftover `effort = "off"` in a saved config is an
 invalid level and falls back to the default, with no migration. The TUI and
 ACP surfaces of these two settings are #214: `/thinking` and `/effort` are two commands, the Effort tab has a Thinking group above the levels (a locked row where there is no switch), ACP lists a `thinking` option before `effort` only where the engine has one, and the status line, welcome, `/status` and ACP's `/settings` show `thinking: on · effort: low`, `thinking: off` or `effort: low` (D10; `/thinking` itself opens the sheet or prints the state).
+
+### The client-side thinking cut-off (#206)
+
+D8: no engine is trusted to stop thinking. While a reply streams, the run loop
+counts the bytes of `ThinkingDelta` at the prose rate
+(`model::estimate::PROSE_BYTES_PER_TOKEN`) and stops reading when they pass
+the request's limit (`runtime::iteration::thinking_limit`): the allowance of
+the window plan for a request that asks to think, one and a half times the cap
+for a `Capped` request (the engine holds to its cap, so only a stream that
+ignores it is cut; where the adapter does not write the cap, as on oMLX Chat
+Completions, this count is the only bound and it waits half as long again), and
+none for a request with reasoning `Off` or none, so the follow-up cannot be cut
+again and the loop cannot go round forever.
+
+The cut-off is armed only where the engine's profile records an off switch
+(`has_off_switch`, today oMLX). The re-ask is the same request with reasoning
+`Off`, and where no adapter writes `Off` that is the request that was cut with
+less room for the reply: another stream of the same thinking, ending in the
+length limit, at twice the cost. D1 (unknown means today's behaviour) leaves
+such an engine alone; each adapter that gains a documented off switch (#208)
+gains the cut-off with it.
+
+The partial reply is thrown away before anything is recorded (no half tool call,
+no text in the transcript, no thinking block); the next request of the same
+step carries `Reasoning::Off` (the one-shot `answer_without_reasoning` flag,
+which the length-limit retry also uses, so it survives a rebuild or re-send of
+the request) and the same tool choice. A model that ignores Off is not cut
+again; the length limit still bounds it. What the cut stream spent is counted
+in the turn's usage at the prose rate when the engine reported less (it never
+reached its `Done`). Text streamed before the cut is marked a draft
+(`FinishRejected`, "the reply was stopped while the model was still thinking")
+like any rejected reply, and the run names the cut itself (`ThinkingCut`,
+`present::thinking_cut`: *The model thought for 2.5k tokens, past its 2k
+limit; asked again without thinking*, with the limit that was applied): a
+notice in the TUI, an agent message in ACP, a line on stderr in one-shot and a
+`thinking_cut` frame in the HTTP host. A cut is per step, not per turn: the
+next step asks to think again, and a model that overthinks every step is named
+at each one, since each is a request that was spent.
+
+A thought that streams after answer text is not allowed to show that text as
+the answer (a cut always fires during thinking, so this is the cut's own
+shape). The TUI's rejected-draft row collects the draft back past the thought
+that follows it (the thought stays, behind the row; the draft may already be
+printed), and ACP holds a thought that arrives behind non-blank held text until
+the text is settled (a message, or a draft that goes to the thoughts), so a
+draft is never sent as a message because a thought came after it. The case of
+text, a thought, then more text in one rejected reply is not covered (see the
+backlog).
+
+The cut stream's output is counted in the turn's usage at the prose rate. Its
+input is counted only when the stream reported it before the cut (a Messages
+`message_start` does; a Chat Completions stream reports usage at the end).
 
 ### Counting (PR 3, PR 10)
 

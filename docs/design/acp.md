@@ -13,9 +13,12 @@ spec's §9 that ACP shows, what goes over the wire. Words an editor reads
 that the TUI also shows come from `agent::present` (`sdk/agent`); a word
 only ACP says is named here.
 
-ACP holds answer text until its segment ends (a tool call, a thought, the
-end of the run): grounding, a draft gate, is loaded by default, and ACP
-cannot take back a chunk it sent. Thoughts stream live.
+ACP holds answer text until its segment ends (a tool call, the end of the
+run, or text that follows a thought): grounding, a draft gate, is loaded by
+default, and ACP cannot take back a chunk it sent. Thoughts stream live,
+except one that arrives behind non-blank held answer text, which waits behind
+that text so a rejected draft (a gate's, or a thinking cut-off) is never sent as a
+message because a thought followed it.
 
 ## §9.4 Your message
 
@@ -98,7 +101,9 @@ that one, `Compacting` relays `→ Compacting the conversation to make room`
 as a thought, since the result follows it. A silent cut
 (`PromptCut`) is relayed the same way, as `→ The server read 4k of 9.1k
 tokens and dropped the rest; old tool output was shed to fit`, after the
-answer text held back so far. ACP has no context meter, so `ContextUsage`
+answer text held back so far. A thinking cut-off (`ThinkingCut`) is relayed
+the same way: `→ The model thought for 2.5k tokens, past its 2k limit;
+asked again without thinking`. ACP has no context meter, so `ContextUsage`
 is not sent. A `/compact` between
 turns says the same words in its own reply (`present::compacted`), so its
 event, which reaches the next prompt before that turn's `Done` and is not

@@ -1,0 +1,298 @@
+//! The client-side thinking cut-off (#206, D8): a stream that thinks past the
+//! plan's allowance is stopped, the half-reply is dropped (nothing of it is
+//! recorded, no tool call it had begun is left in the history) and the run
+//! asks again with reasoning off, on an engine whose thinking can be turned off.
+
+use model::{Message, Part, Reasoning, ToolChoice};
+
+use super::*;
+
+/// A window small enough that the plan's thinking allowance is 512 tokens
+/// (a 2,048-token reply and a quarter of it), which the run counts at the
+/// prose rate: 2,048 bytes of thinking.
+const WINDOW: usize = 8_192;
+const ALLOWANCE_TOKENS: usize = 512;
+
+/// `bytes` bytes of thinking, in chunks, as a model streams it.
+fn thinking(bytes: usize) -> Vec<StreamEvent> {
+    (0..bytes / 256)
+        .map(|_| StreamEvent::ThinkingDelta("x".repeat(256)))
+        .collect()
+}
+
+/// A turn that thinks `bytes`, then answers.
+fn thinks_then_answers(bytes: usize, answer: &str) -> Vec<StreamEvent> {
+    let mut turn = thinking(bytes);
+    turn.extend(text_turn(answer));
+    turn
+}
+
+struct Run {
+    result: AgentResult<String>,
+    requests: Vec<CompletionRequest>,
+    events: Vec<RunEvent<String>>,
+}
+
+/// Run `turns` on an engine with an off switch.
+async fn run(turns: Vec<Vec<StreamEvent>>) -> Run {
+    run_on(off_switch_profile(), turns).await
+}
+
+/// Run `turns` on a small window at effort `high` with a `read_big` tool, on
+/// an engine with `profile`.
+async fn run_on(profile: model::EngineProfile, turns: Vec<Vec<StreamEvent>>) -> Run {
+    let model = ScriptedModel::new(turns)
+        .with_context_window(WINDOW)
+        .with_engine_profile(profile);
+    let requests = model.requests.clone();
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .effort(LiveSetting::new("effort", vec!["low", "high"], "high"))
+            .tool(
+                Tool::from_def(
+                    ToolDef::new(
+                        "read_big",
+                        "reads a file",
+                        serde_json::json!({"type":"object","properties":{}}),
+                    ),
+                    |_ctx: CapabilityContext, _args: serde_json::Value| async {
+                        Ok::<String, String>("file contents".to_string())
+                    },
+                )
+                .read_only(),
+            )
+            .build()
+            .expect("test agent has a model"),
+    );
+    let (tx, mut rx) = mpsc::channel(256);
+    let result = agent
+        .run_with_events(CapabilityContext::detached(), "go", &[], Some(tx))
+        .await
+        .expect("the run ends");
+    let mut events = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        events.push(event);
+    }
+    let requests = requests.lock().unwrap().clone();
+    Run {
+        result,
+        requests,
+        events,
+    }
+}
+
+fn cuts(run: &Run) -> Vec<(usize, usize)> {
+    run.events
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::ThinkingCut { thought, limit } => Some((*thought, *limit)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A model that thinks past its allowance is stopped: the run asks again
+/// without reasoning, the half-reply is not in the answer or the history, and
+/// the cut is named once.
+#[tokio::test]
+async fn a_stream_past_the_allowance_is_stopped_and_asked_again_with_reasoning_off() {
+    let run = run(vec![
+        // Four times the allowance, then an answer that is never read.
+        thinks_then_answers(8_192, "never read"),
+        text_turn("alpha-marker"),
+    ])
+    .await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(run.requests.len(), 2);
+    assert_eq!(
+        run.requests[0].reasoning,
+        Some(Reasoning::Effort("high".into()))
+    );
+    assert_eq!(run.requests[1].reasoning, Some(Reasoning::Off));
+    // The same conversation both times: nothing of the half-reply was kept.
+    assert_eq!(
+        run.requests[0].messages.len(),
+        run.requests[1].messages.len()
+    );
+    let all_text: String = run
+        .result
+        .new_messages
+        .iter()
+        .map(Message::text_content)
+        .collect();
+    assert!(!all_text.contains("never read"), "{all_text}");
+    assert!(
+        run.result
+            .new_messages
+            .iter()
+            .flat_map(|message| message.parts.iter())
+            .all(|part| !matches!(part, Part::Thinking { .. })),
+        "the cut thinking is not recorded"
+    );
+    let cuts = cuts(&run);
+    assert_eq!(cuts.len(), 1, "{cuts:?}");
+    let (thought, allowance) = cuts[0];
+    assert_eq!(allowance, ALLOWANCE_TOKENS);
+    assert!(thought > allowance && thought < 2 * allowance, "{cuts:?}");
+    // No text came first, so there is no draft to reject.
+    assert!(
+        run.events
+            .iter()
+            .all(|event| !matches!(event, RunEvent::FinishRejected { .. })),
+        "nothing was drafted"
+    );
+    // What the cut stream spent on thinking is counted, though it never
+    // reached its `Done`.
+    assert!(
+        run.result.usage.output_tokens as usize >= thought,
+        "{:?} for {thought} thought",
+        run.result.usage
+    );
+}
+
+/// An engine with no recorded off switch is left alone (D1): a re-ask would
+/// be the same request with less room, so the stream is not cut.
+#[tokio::test]
+async fn an_engine_without_an_off_switch_is_not_cut() {
+    let run = run_on(
+        model::EngineProfile::UNKNOWN,
+        vec![thinks_then_answers(8_192, "alpha-marker")],
+    )
+    .await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(run.requests.len(), 1);
+    assert!(cuts(&run).is_empty());
+}
+
+/// The re-ask asks for the same kind of reply: a request that had to call a
+/// tool still has to.
+#[tokio::test]
+async fn the_re_ask_keeps_the_tool_choice() {
+    let run = run(vec![
+        // A stall: the model announces a read and stops, so it is nudged.
+        text_turn("Let me read the remaining notes:\n\n\n"),
+        thinking(8_192),
+        text_turn("alpha-marker"),
+    ])
+    .await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    let choices: Vec<_> = run.requests.iter().map(|r| r.tool_choice).collect();
+    assert_eq!(
+        choices,
+        [ToolChoice::Auto, ToolChoice::Required, ToolChoice::Required],
+        "the cut request and its re-ask both require a call"
+    );
+    assert_eq!(cuts(&run).len(), 1);
+}
+
+/// Thinking within the allowance is left alone: one request, no cut.
+#[tokio::test]
+async fn thinking_within_the_allowance_is_untouched() {
+    let run = run(vec![thinks_then_answers(1_024, "alpha-marker")]).await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(run.requests.len(), 1);
+    assert!(cuts(&run).is_empty());
+}
+
+/// A call the stream had begun when the thinking passed the allowance never
+/// runs and never reaches the history: no assistant message holds a call
+/// without its result, and the re-ask carries the same conversation.
+#[tokio::test]
+async fn a_tool_call_begun_before_the_cut_is_dropped_whole() {
+    let mut half_call = vec![
+        StreamEvent::ToolCallStart {
+            id: "c1".into(),
+            name: "read_big".into(),
+        },
+        StreamEvent::ToolCallArgsDelta {
+            id: "c1".into(),
+            fragment: "{".into(),
+        },
+    ];
+    half_call.extend(thinking(8_192));
+    let run = run(vec![half_call, text_turn("alpha-marker")]).await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(run.requests.len(), 2);
+    assert_eq!(
+        run.requests[0].messages.len(),
+        run.requests[1].messages.len(),
+        "the re-ask has the history the first request had"
+    );
+    assert!(
+        run.requests[1].messages.iter().all(|message| message
+            .parts
+            .iter()
+            .all(|part| !matches!(part, Part::ToolCall { .. }))),
+        "no half-made call in the history"
+    );
+    assert!(
+        run.events
+            .iter()
+            .all(|event| !matches!(event, RunEvent::ToolStart { .. })),
+        "the call never started"
+    );
+}
+
+/// Text the stream showed before it was cut is marked a draft, as a broken
+/// stream's is, so a frontend does not leave it standing as the answer.
+#[tokio::test]
+async fn text_shown_before_the_cut_is_marked_a_draft() {
+    let mut turn = vec![StreamEvent::TextDelta("let me think ".into())];
+    turn.extend(thinking(8_192));
+    let run = run(vec![turn, text_turn("alpha-marker")]).await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    let rejections: Vec<&String> = run
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::FinishRejected { reason, .. } => Some(reason),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rejections.len(), 1, "{rejections:?}");
+    assert!(rejections[0].contains("still thinking"), "{rejections:?}");
+}
+
+/// The re-ask is `Off`, which has no limit: an engine that thinks anyway is
+/// let finish, so the cut-off cannot loop.
+#[tokio::test]
+async fn an_engine_that_ignores_off_is_not_cut_again() {
+    let run = run(vec![
+        thinks_then_answers(8_192, "never read"),
+        thinks_then_answers(8_192, "alpha-marker"),
+    ])
+    .await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(run.requests.len(), 2);
+    assert_eq!(cuts(&run).len(), 1);
+}
+
+/// An engine that caps the thinking itself is given half as long again, and
+/// the cut names the limit that was applied, not the plan's allowance.
+#[tokio::test]
+async fn a_capped_request_is_cut_at_half_as_long_again_and_names_that_limit() {
+    let mut profile = off_switch_profile();
+    profile.thinking.cap = model::Fact::Measured(true);
+    // 640 tokens: past the 512 cap, within the 768 the run waits for.
+    let within = run_on(profile, vec![thinks_then_answers(2_560, "alpha-marker")]).await;
+    assert_eq!(within.requests.len(), 1);
+    assert_eq!(
+        within.requests[0].reasoning,
+        Some(Reasoning::Capped(ALLOWANCE_TOKENS))
+    );
+    assert!(cuts(&within).is_empty());
+
+    let past = run_on(
+        profile,
+        vec![
+            thinks_then_answers(8_192, "never read"),
+            text_turn("alpha-marker"),
+        ],
+    )
+    .await;
+    let cuts = cuts(&past);
+    assert_eq!(cuts.len(), 1, "{cuts:?}");
+    assert_eq!(cuts[0].1, ALLOWANCE_TOKENS + ALLOWANCE_TOKENS / 2);
+}

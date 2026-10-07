@@ -416,7 +416,10 @@ compacted once and the turn goes on; `→ Compacting the conversation to make
 room` comes first, before the summary's model call), `→ Saved as default:
 effort high for openai`. A server that read far less of a request than was sent
 (`PromptCut`, `present::prompt_cut`): `→ The server read 4k of 9.1k tokens
-and dropped the rest; old tool output was shed to fit`. Errors from a command take the problem shape without keys.
+and dropped the rest; old tool output was shed to fit`. A model that thinks
+past its limit is stopped (`ThinkingCut`, `present::thinking_cut`): `→ The
+model thought for 2.5k tokens, past its 2k limit; asked again without
+thinking`. Errors from a command take the problem shape without keys.
 
 The boot's key notices (`boot_keys`) are the first notices of the session,
 above the first prompt, in the same muted `→ ` shape (nothing broke, so no

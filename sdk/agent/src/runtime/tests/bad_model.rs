@@ -608,6 +608,40 @@ async fn run_reasoning_on(model: ScriptedModel) -> (AgentResult<String>, Vec<Com
     (result, requests)
 }
 
+/// A model that thinks without end (#206) is stopped at its allowance and
+/// asked again without reasoning; the real call it then makes runs on the
+/// real tools, and its answer is the turn's.
+#[tokio::test]
+async fn a_model_that_thinks_without_end_is_stopped_and_its_next_try_runs_the_real_call() {
+    let endless: Vec<StreamEvent> = (0..400)
+        .map(|_| StreamEvent::ThinkingDelta("hmm ".repeat(64)))
+        .collect();
+    let model = ScriptedModel::new(vec![
+        endless,
+        call_turn("r1", "read", &read_args("notes.md")),
+        text_turn("notes.md says alpha-marker."),
+    ])
+    .with_context_window(8_192)
+    .with_engine_profile(off_switch_profile());
+    let (result, requests) = run_reasoning_on(model).await;
+    assert_eq!(
+        result.end,
+        RunEnd::Output("notes.md says alpha-marker.".into())
+    );
+    assert_eq!(requests.len(), 3);
+    assert!(requests[0]
+        .reasoning
+        .as_ref()
+        .is_some_and(model::Reasoning::is_on));
+    assert_eq!(requests[1].reasoning, Some(model::Reasoning::Off));
+    assert!(
+        tool_results(&result.new_messages)
+            .iter()
+            .any(|body| body.contains("alpha-marker")),
+        "the call it made after the cut ran"
+    );
+}
+
 /// A reply that was only reasoning when the length limit cut it off has no
 /// answer to continue: asking again at the same effort would spend the same
 /// budget the same way. The retry asks without reasoning, and says to answer.

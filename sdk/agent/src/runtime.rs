@@ -163,6 +163,13 @@ pub enum RunEvent<O> {
         expected: usize,
         reported: usize,
     },
+    /// The model thought past its limit (`thought` tokens against
+    /// `limit`): the stream was stopped, nothing of the half-reply is
+    /// kept, and the run asks again without reasoning. Sent once per stop.
+    ThinkingCut {
+        thought: usize,
+        limit: usize,
+    },
     /// The run starts compacting the conversation saved before this turn,
     /// rather than refuse a request "context full": the summary is a model
     /// call, so the person learns what the turn waits on. `Compacted`, or the

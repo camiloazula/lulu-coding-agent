@@ -65,11 +65,16 @@ The response is `text/event-stream`, one JSON object per `data:` line.
   `tool_end`, `usage`, and `finish_rejected` (`capability`, `reason`): the
   text streamed since the last tool call was a rejected draft, and the model
   is trying again. It also comes with `capability` = `lulu` when the stream
-  broke during a tool call and the request is being sent again. `context`
+  broke during a tool call or was stopped while thinking (`thinking_cut`
+  follows) and the request is being sent again. `context`
   (`tokens`, `window`) follows every model response: the request it answered,
   counted, for a context gauge (`window` 0 = unknown). `prompt_cut`
   (`expected`, `reported`, `notice`): the server read far less than was sent
-  and dropped the rest; `notice` is the line to show the user. `compacting`
+  and dropped the rest; `notice` is the line to show the user. `thinking_cut`
+  (`thought`, `limit`, `notice`): the model thought `thought` tokens, past
+  the limit `limit`; the stream was stopped and the request is asked again
+  without reasoning. Text before it was already marked by `finish_rejected`;
+  `notice` is the line to show the user. `compacting`
   (`notice`): the run started compacting the saved conversation inside the
   turn, a model call; `compacted` or the error follows. `compacted`
   (`before`, `after`, `notice`): the saved conversation was compacted inside

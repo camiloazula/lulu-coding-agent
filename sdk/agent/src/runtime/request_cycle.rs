@@ -38,8 +38,9 @@ where
         let profile = self.model.engine_profile();
         // The thinking allowance goes through the engine's cap where the
         // profile records one, and is nothing to send where the plan leaves
-        // none; elsewhere only `max_tokens` bounds it (the client-side
-        // cut-off is #206). With `max_tokens` known (near the window's end
+        // none; elsewhere `max_tokens` bounds it, and so does the
+        // client-side cut-off (`thinking_limit`) where the engine can turn
+        // thinking off. With `max_tokens` known (near the window's end
         // it shrinks) the cap stays under it, and gives way to the effort
         // where no room is left.
         let allowance = match max_tokens {

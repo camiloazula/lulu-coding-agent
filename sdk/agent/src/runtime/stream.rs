@@ -35,6 +35,12 @@ pub(super) struct StreamOutcome {
     /// This iteration's token usage, to be added to the run total by the
     /// caller. Folded from `Done` (or the `UsageUpdate` fallback).
     pub(super) usage_delta: Usage,
+    /// The thinking tokens streamed and the limit they passed, when the
+    /// stream was stopped for passing its thinking limit (see
+    /// [`Runner::consume_stream`]). The reply is unfinished and is not to be
+    /// recorded: the run asks again without reasoning. `None` for a stream
+    /// that ended on its own.
+    pub(super) thinking_cut: Option<(usize, usize)>,
 }
 
 impl<D, O> Runner<D, O>
@@ -50,9 +56,17 @@ where
     /// returned `result` carries any stream error for the loop's
     /// reactive-overflow retry; usage and the final/only thinking block are
     /// already folded in here.
+    ///
+    /// With a `think_limit` (tokens), the thinking that streams is counted
+    /// (at the prose rate, as it arrives); past the limit the stream is
+    /// dropped on the spot and the outcome says so
+    /// ([`StreamOutcome::thinking_cut`]). Whatever the half-reply held (its
+    /// text, a tool call it had begun) is the caller's to discard; nothing
+    /// here records anything.
     pub(super) async fn consume_stream(
         &self,
         req: CompletionRequest,
+        think_limit: Option<usize>,
         iter_span: &tracing::Span,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) -> StreamOutcome {
@@ -87,6 +101,8 @@ where
         // natural stop.
         let mut last_stop: Option<StopReason> = None;
         let mut usage_delta = Usage::default();
+        let mut thought_bytes = 0_usize;
+        let mut thinking_cut: Option<(usize, usize)> = None;
 
         let result: Result<(), AgentError> = async {
             let mut stream = self.model.stream(req);
@@ -108,6 +124,12 @@ where
                         }
                         let _ = tx.send(RunEvent::ThinkingDelta(d.clone())).await;
                         cur_think.push_str(&d);
+                        thought_bytes += d.len();
+                        let thought = thought_bytes / model::estimate::PROSE_BYTES_PER_TOKEN;
+                        if let Some(limit) = think_limit.filter(|limit| thought > *limit) {
+                            thinking_cut = Some((thought, limit));
+                            break;
+                        }
                     }
                     StreamEvent::SignatureDelta(d) => {
                         cur_sig.push_str(&d);
@@ -156,6 +178,16 @@ where
             }
         }
 
+        // A stream stopped here never reached its `Done`, and what it spent
+        // on thinking is real output: count it at the prose rate when the
+        // engine reported less. (Its input is counted only when the stream
+        // reported it before the cut, as a Messages `message_start` does; a
+        // Chat Completions stream reports usage at the end.)
+        if let (Some((thought, _)), false) = (thinking_cut, saw_done) {
+            let spent = u32::try_from(thought).unwrap_or(u32::MAX);
+            usage_delta.output_tokens = usage_delta.output_tokens.max(spent);
+        }
+
         // Close out the final (or only) thinking block.
         if !cur_think.is_empty() || !cur_sig.is_empty() {
             think_blocks.push((cur_think, cur_sig));
@@ -172,6 +204,7 @@ where
             last_stream_usage,
             last_stop,
             usage_delta,
+            thinking_cut,
         }
     }
 }
