@@ -124,8 +124,9 @@ pub enum RunEvent<O> {
     /// run is going back for another pass: a capability's `before_finish`
     /// rejected it (`capability` names it, and `reason` is the feedback the
     /// model receives, which may run to several lines), or the stream broke
-    /// during a tool call and the run is sending the request again
-    /// (`capability` is [`RUN_LOOP_NAME`]).
+    /// during a tool call, or was stopped for thinking too long, and the run
+    /// is sending the request again (`capability` is [`RUN_LOOP_NAME`]). A
+    /// thought after the text does not end the draft.
     FinishRejected {
         capability: String,
         reason: String,
@@ -162,6 +163,13 @@ pub enum RunEvent<O> {
     PromptCut {
         expected: usize,
         reported: usize,
+    },
+    /// The model thought past its limit (`thought` tokens against
+    /// `limit`): the stream was stopped, nothing of the half-reply is
+    /// kept, and the run asks again without reasoning. Sent once per stop.
+    ThinkingCut {
+        thought: usize,
+        limit: usize,
     },
     /// The run starts compacting the conversation saved before this turn,
     /// rather than refuse a request "context full": the summary is a model

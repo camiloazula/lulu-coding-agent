@@ -532,6 +532,19 @@ pub fn compacted(before: usize, after: usize) -> String {
     format!("Compacted {before} messages → {after}")
 }
 
+/// A thinking cut-off's notice words (§9.9): `The model thought for 2.5k
+/// tokens, past its 2k limit; asked again without thinking`. The run
+/// stopped the stream and dropped the half-reply, so the person learns why
+/// the reasoning ended where it did and that the answer is a fresh one.
+#[must_use]
+pub fn thinking_cut(thought: usize, limit: usize) -> String {
+    format!(
+        "The model thought for {} tokens, past its {} limit; asked again without thinking",
+        tokens(thought as u64),
+        tokens(limit as u64)
+    )
+}
+
 /// A silent cut's notice words (§9.9): `The server read 4k of 9.1k tokens
 /// and dropped the rest; old tool output was shed to fit`. The server cut the
 /// conversation without an error (some engines do), so the person

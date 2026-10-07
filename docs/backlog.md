@@ -365,6 +365,39 @@ Decided against; listed so they are not proposed again.
   window (`SPILL_TOKENS_PER_ENTRY`, one entry per 8,192 tokens): a per-item
   count, not a share of the window, left outside the plan.
 
+## Left by the thinking cut-off (#206)
+
+- **A draft split by a thought still shows its first piece as the answer.**
+  Text, a thought, more text, then a rejection (a gate's, or a cut): ACP sends
+  the first piece as a message once the second arrives, and the TUI reclaims
+  printed text only up to the printed thought cell; one-shot drops both. Hold an
+  ordered list of segments in ACP and let the TUI step over printed thought
+  cells (put back behind the row). *From:* #206 review. *Where:*
+  `clients/acp/src/turn.rs` (`Held`), `clients/cli/src/app/state/stream.rs`
+  (`reject_draft`). *Done when:* a test in each frontend scripts text, thought,
+  text, rejection and shows no message from the draft.
+- **A rejection after a length-limit continuation hides text the run keeps.**
+  The run joins the earlier reply to the retry's text (`continued_text`), but a
+  rejection (a thinking cut, or the broken-stream re-send that came first)
+  collapses everything the frontend holds since the last block, the earlier
+  reply too, so the screen shows only the retry while the recorded answer has
+  both. `FinishRejected`/`DraftRejected` carry no text, so the fix is a choice:
+  scope the rejection to the stream's own text (say how much, or send it), or
+  keep the earlier reply out of what a frontend may collapse. *From:* #206
+  review. *Where:* `sdk/agent/src/runtime/finish.rs`, `iteration.rs`
+  (`cut_thinking`) and the three frontends (`reject_draft` in the TUI, `Held`
+  in `clients/acp/src/turn.rs`, `pending.clear()` in one-shot). *Done when:* a
+  scripted continuation followed by a cut leaves the earlier reply standing in
+  each frontend and in the recorded answer.
+- **A cut on a Chat Completions stream leaves the request's input out of the
+  turn's usage.** Only its thinking is counted (at the prose rate); that
+  transport reports usage at the end, which a cut never reaches, while a
+  Messages stream reports the input at `message_start` and is counted. Fold the
+  corrected estimate of what was sent when no `UsageUpdate` reported the input.
+  *From:* #206 review. *Where:* `sdk/agent/src/runtime/stream.rs`. *Done when:*
+  a cut on a Chat Completions stream adds the estimated input to the turn's
+  usage, and a Messages stream's reported input is not counted twice.
+
 ## Left by the thinking setting (#203)
 
 - **No way to omit the effort hint on an engine with no recorded off switch.**

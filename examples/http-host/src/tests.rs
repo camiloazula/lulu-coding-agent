@@ -589,6 +589,20 @@ fn a_counted_request_and_a_cut_are_progress_frames() {
             "notice": "The server read 4k of 9.1k tokens and dropped the rest; old tool output was shed to fit"
         })
     );
+    let frame = Frame::progress(agent::RunEvent::ThinkingCut {
+        thought: 2_500,
+        limit: 2_000,
+    })
+    .expect("a client learns the thinking was cut off");
+    assert_eq!(
+        serde_json::to_value(frame).expect("frames serialize"),
+        json!({
+            "type": "thinking_cut",
+            "thought": 2500,
+            "limit": 2000,
+            "notice": "The model thought for 2.5k tokens, past its 2k limit; asked again without thinking"
+        })
+    );
     let frame = Frame::progress(agent::RunEvent::Compacting)
         .expect("a client learns the turn is compacting the conversation");
     assert_eq!(

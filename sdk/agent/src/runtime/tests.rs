@@ -102,6 +102,8 @@ struct ScriptedModel {
     out_of_memory_above: Option<usize>,
     /// The input limit the run taught the model ([`Model::memory_limit`]).
     memory_limit: Arc<Mutex<Option<usize>>>,
+    /// The profile it reports; `scripted_profile` unless a test gives one.
+    profile: Option<model::EngineProfile>,
 }
 
 impl ScriptedModel {
@@ -121,7 +123,14 @@ impl ScriptedModel {
             counts: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             out_of_memory_above: None,
             memory_limit: Arc::new(Mutex::new(None)),
+            profile: None,
         }
+    }
+
+    /// Report `profile` as the engine's.
+    fn with_engine_profile(mut self, profile: model::EngineProfile) -> Self {
+        self.profile = Some(profile);
+        self
     }
 
     /// Fail each request estimated above `tokens` as a server out of memory.
@@ -190,6 +199,18 @@ fn scripted_profile() -> model::EngineProfile {
     }
 }
 
+/// An engine whose thinking has an off switch of its own (oMLX, measured).
+fn off_switch_profile() -> model::EngineProfile {
+    model::EngineProfile {
+        thinking: model::ThinkingControl {
+            toggle: model::Fact::Measured(true),
+            off: model::Fact::Measured(true),
+            ..model::ThinkingControl::UNKNOWN
+        },
+        ..model::EngineProfile::UNKNOWN
+    }
+}
+
 #[async_trait::async_trait]
 impl Model for ScriptedModel {
     #[allow(clippy::unnecessary_literal_bound)]
@@ -197,7 +218,7 @@ impl Model for ScriptedModel {
         "scripted-mock"
     }
     fn engine_profile(&self) -> model::EngineProfile {
-        scripted_profile()
+        self.profile.unwrap_or_else(scripted_profile)
     }
     fn limits(&self) -> model::ModelLimits {
         let mut limits =
@@ -514,4 +535,5 @@ mod run_limits;
 mod sanitizer;
 mod strict_server;
 mod structured_output;
+mod thinking_cutoff;
 mod tool_progress;

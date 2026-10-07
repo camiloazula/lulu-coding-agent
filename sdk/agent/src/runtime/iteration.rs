@@ -12,7 +12,7 @@ use super::request::post_hook_request_tokens;
 use super::run_state::RunState;
 use super::stream::StreamOutcome;
 use super::turn_history::TurnHistory;
-use super::{RunEvent, Runner};
+use super::{RunEvent, Runner, RUN_LOOP_NAME};
 
 pub(super) enum IterationOutcome {
     Aborted(Option<(history::HistoryKind, String)>),
@@ -88,7 +88,23 @@ where
         // reported size can correct the estimate.
         let sent = post_hook_request_tokens(&request.messages, &request.tools);
 
-        let stream = self.consume_stream(request, &span, tx).await;
+        // Only an engine whose thinking can be turned off has a re-ask that
+        // differs from the request that was cut (D1: elsewhere the run is
+        // today's).
+        let think_limit = self
+            .model
+            .engine_profile()
+            .thinking
+            .has_off_switch()
+            .then(|| {
+                thinking_limit(
+                    request.reasoning.as_ref(),
+                    capabilities_core::budget::effective_plan(self.model.as_ref())
+                        .reasoning_allowance,
+                )
+            })
+            .flatten();
+        let stream = self.consume_stream(request, think_limit, &span, tx).await;
         state.record_usage(&stream.usage_delta);
         if matches!(
             stream.result,
@@ -115,11 +131,61 @@ where
     }
 }
 
+/// The thinking, in tokens, a stream may spend before the run stops it and
+/// asks again without reasoning (D8 of epic #218): the plan's `allowance`. Only
+/// a request that asks the model to reason has one, so the re-ask, which is
+/// `Off`, runs unbounded and the cut-off cannot loop; no allowance means no
+/// limit. Where the engine itself caps the thinking (`Capped`), the client's
+/// count is a backstop for an engine that ignores the cap, and it counts
+/// bytes, not tokens: it waits half as long again, so a stream the engine kept
+/// to its cap is not cut by a count that ran high.
+fn thinking_limit(reasoning: Option<&model::Reasoning>, allowance: usize) -> Option<usize> {
+    match reasoning? {
+        model::Reasoning::Capped(cap) => Some(cap.saturating_add(cap / 2)),
+        reasoning if reasoning.is_on() => Some(allowance),
+        _ => None,
+    }
+    .filter(|limit| *limit > 0)
+}
+
 impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
+    /// A stream was stopped for thinking past its `limit` after `thought`
+    /// tokens: the next request of this step asks again without reasoning, for
+    /// the same kind of reply. The text it streamed first (`drafted`) is
+    /// marked a draft, as a broken stream's is; a call it had begun never ran.
+    /// The cut is named once, with the limit that was applied.
+    pub(super) async fn cut_thinking(
+        &self,
+        state: &mut RunState,
+        step: u32,
+        (thought, limit): (usize, usize),
+        drafted: &str,
+        tx: &mpsc::Sender<RunEvent<O>>,
+    ) {
+        state.answer_without_reasoning = true;
+        state.next_tool_choice = state.last_tool_choice;
+        tracing::warn!(
+            run_id = %state.run_id,
+            step,
+            thought,
+            limit,
+            "the model thought past its limit; asking again without reasoning"
+        );
+        if !drafted.trim().is_empty() {
+            let _ = tx
+                .send(RunEvent::FinishRejected {
+                    capability: RUN_LOOP_NAME.to_string(),
+                    reason: "the reply was stopped while the model was still thinking".to_string(),
+                })
+                .await;
+        }
+        let _ = tx.send(RunEvent::ThinkingCut { thought, limit }).await;
+    }
+
     /// Compact the saved conversation inside the turn, once a turn (see
     /// `in_turn_compaction`): the notice, the pass, and its result. `true`
     /// when the conversation was compacted. Spends the turn's one pass
@@ -239,3 +305,27 @@ where
 /// The learned limit sits this fraction (one in ten) under the refused size:
 /// the next request must fit, not just touch the edge again.
 const MEMORY_MARGIN_DIVISOR: usize = 10;
+
+#[cfg(test)]
+mod tests {
+    use model::Reasoning;
+
+    use super::thinking_limit;
+
+    /// Which requests have a thinking limit, and what it is.
+    #[test]
+    fn only_a_request_that_reasons_has_a_limit() {
+        let effort = Reasoning::Effort("high".into());
+        assert_eq!(thinking_limit(Some(&effort), 2_000), Some(2_000));
+        assert_eq!(thinking_limit(Some(&Reasoning::Off), 2_000), None);
+        assert_eq!(thinking_limit(None, 2_000), None);
+        // No allowance, no limit.
+        assert_eq!(thinking_limit(Some(&effort), 0), None);
+        // An engine that caps the thinking itself is given half as long again.
+        assert_eq!(
+            thinking_limit(Some(&Reasoning::Capped(2_000)), 2_000),
+            Some(3_000)
+        );
+        assert_eq!(thinking_limit(Some(&Reasoning::Capped(0)), 2_000), None);
+    }
+}

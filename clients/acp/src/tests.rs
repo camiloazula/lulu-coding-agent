@@ -1599,6 +1599,10 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
             expected: 9,
             reported: 4,
         },
+        AgentEvent::ThinkingCut {
+            thought: 2_500,
+            limit: 2_000,
+        },
         AgentEvent::ContextUsage {
             used_tokens: 1,
             window_tokens: 2,
@@ -1640,6 +1644,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 AgentEvent::Compacted { .. } => "Compacted",
                 AgentEvent::Compacting => "Compacting",
                 AgentEvent::PromptCut { .. } => "PromptCut",
+                AgentEvent::ThinkingCut { .. } => "ThinkingCut",
                 AgentEvent::ContextUsage { .. } => "ContextUsage",
                 AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
                 AgentEvent::SessionSaved { .. } => "SessionSaved",
@@ -1701,6 +1706,7 @@ async fn every_event_variant_has_its_place_in_the_router() {
             "Compacted",
             "Compacting",
             "PromptCut",
+            "ThinkingCut",
             "ApprovalRequest",
         ]
     );

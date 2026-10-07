@@ -391,6 +391,10 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
             expected: 9_100,
             reported: 4_000,
         },
+        RunEvent::ThinkingCut {
+            thought: 2_500,
+            limit: 2_000,
+        },
         RunEvent::RequestCounted {
             tokens: 9_100,
             window: 32_768,
@@ -409,12 +413,20 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
                 window_tokens,
             } => format!("gauge {used_tokens}/{window_tokens}"),
             AgentEvent::PromptCut { expected, reported } => format!("cut {reported}/{expected}"),
+            AgentEvent::ThinkingCut { thought, limit } => {
+                format!("thought {thought}/{limit}")
+            }
             other => panic!("unexpected event: {other:?}"),
         });
     }
     assert_eq!(
         seen,
-        ["gauge 1200/32768", "cut 4000/9100", "gauge 9100/32768"]
+        [
+            "gauge 1200/32768",
+            "cut 4000/9100",
+            "thought 2500/2000",
+            "gauge 9100/32768"
+        ]
     );
 }
 

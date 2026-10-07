@@ -225,7 +225,19 @@ where
                 last_stream_usage: _last_stream_usage,
                 last_stop,
                 usage_delta: _usage_delta,
+                thinking_cut,
             } = stream;
+
+            // The model thought past its limit and the stream was stopped:
+            // drop the half-reply (nothing of it is recorded, so the history
+            // stays as it was and no tool call is left half-made) and ask
+            // again without reasoning. The text it streamed first is marked a
+            // draft, as a broken stream's is; a call it had begun never ran.
+            if let Some(cut) = thinking_cut {
+                self.cut_thinking(&mut state, iteration_n, cut, &text_buf, &tx)
+                    .await;
+                continue;
+            }
 
             // Reactive overflow recovery: the server rejected the request for
             // length (our window estimate was too high, or proactive shedding

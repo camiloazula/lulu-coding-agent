@@ -33,8 +33,16 @@ pub(super) struct StreamOutcome {
     /// Why this generation stopped, threaded to `before_finish`.
     pub(super) last_stop: Option<StopReason>,
     /// This iteration's token usage, to be added to the run total by the
-    /// caller. Folded from `Done` (or the `UsageUpdate` fallback).
+    /// caller. Folded from `Done` (or the `UsageUpdate` fallback; a stream the
+    /// run stopped for thinking too long never reaches its `Done`, and its
+    /// thinking is counted at the prose rate).
     pub(super) usage_delta: Usage,
+    /// The thinking tokens streamed and the limit they passed, when the
+    /// stream was stopped for passing its thinking limit (see
+    /// [`Runner::consume_stream`]). The reply is unfinished and is not to be
+    /// recorded: the run asks again without reasoning. `None` for a stream
+    /// that ended on its own.
+    pub(super) thinking_cut: Option<(usize, usize)>,
 }
 
 impl<D, O> Runner<D, O>
@@ -50,9 +58,17 @@ where
     /// returned `result` carries any stream error for the loop's
     /// reactive-overflow retry; usage and the final/only thinking block are
     /// already folded in here.
+    ///
+    /// With a `think_limit` (tokens), the thinking that streams is counted
+    /// (at the prose rate, as it arrives); past the limit the stream is
+    /// dropped on the spot and the outcome says so
+    /// ([`StreamOutcome::thinking_cut`]). Whatever the half-reply held (its
+    /// text, a tool call it had begun) is the caller's to discard; nothing
+    /// here records anything.
     pub(super) async fn consume_stream(
         &self,
         req: CompletionRequest,
+        think_limit: Option<usize>,
         iter_span: &tracing::Span,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) -> StreamOutcome {
@@ -75,9 +91,10 @@ where
             std::collections::HashMap::new(); // id→args
         let mut tc_order: Vec<String> = Vec::new(); // insertion order
                                                     // Usage bookkeeping for this iteration. Built-in providers emit a
-                                                    // terminal `Done`; the fallback below remains a defensive guard for
-                                                    // custom/out-of-tree streams so the turn total doesn't silently lose
-                                                    // this iteration's tokens (M2).
+                                                    // terminal `Done`; the fallback below covers custom/out-of-tree
+                                                    // streams, and a stream the run stopped for thinking too long,
+                                                    // so the turn total doesn't silently lose this iteration's
+                                                    // tokens (M2).
         let mut saw_done = false;
         let mut last_stream_usage: Option<(u32, u32)> = None;
         // Why this iteration's generation stopped. The terminal text path
@@ -87,6 +104,8 @@ where
         // natural stop.
         let mut last_stop: Option<StopReason> = None;
         let mut usage_delta = Usage::default();
+        let mut thought_bytes = 0_usize;
+        let mut thinking_cut: Option<(usize, usize)> = None;
 
         let result: Result<(), AgentError> = async {
             let mut stream = self.model.stream(req);
@@ -108,6 +127,12 @@ where
                         }
                         let _ = tx.send(RunEvent::ThinkingDelta(d.clone())).await;
                         cur_think.push_str(&d);
+                        thought_bytes += d.len();
+                        let thought = thought_bytes / model::estimate::PROSE_BYTES_PER_TOKEN;
+                        if let Some(limit) = think_limit.filter(|limit| thought > *limit) {
+                            thinking_cut = Some((thought, limit));
+                            break;
+                        }
                     }
                     StreamEvent::SignatureDelta(d) => {
                         cur_sig.push_str(&d);
@@ -146,14 +171,25 @@ where
         .instrument(iter_span.clone())
         .await;
 
-        // Defensive fallback for custom streams that close cleanly without a
-        // terminal `Done`: fold the last cumulative `UsageUpdate` so this
-        // iteration's tokens still land in the turn total (M2).
+        // Fallback for a stream that ends without a terminal `Done` (a custom
+        // stream that closes cleanly, or one the run stopped for thinking too
+        // long): fold the last cumulative `UsageUpdate` so this iteration's
+        // tokens still land in the turn total (M2). The cut's input rests on it.
         if !saw_done {
             if let Some((input, output)) = last_stream_usage {
                 usage_delta.input_tokens += input;
                 usage_delta.output_tokens += output;
             }
+        }
+
+        // A stream stopped here never reached its `Done`, and what it spent
+        // on thinking is real output: count it at the prose rate when the
+        // engine reported less. (Its input is counted only when the stream
+        // reported it before the cut, as a Messages `message_start` does; a
+        // Chat Completions stream reports usage at the end.)
+        if let (Some((thought, _)), false) = (thinking_cut, saw_done) {
+            let spent = u32::try_from(thought).unwrap_or(u32::MAX);
+            usage_delta.output_tokens = usage_delta.output_tokens.max(spent);
         }
 
         // Close out the final (or only) thinking block.
@@ -172,6 +208,7 @@ where
             last_stream_usage,
             last_stop,
             usage_delta,
+            thinking_cut,
         }
     }
 }

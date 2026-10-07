@@ -110,10 +110,11 @@ impl AcpState {
         // Answer text held back until we know what it is. ACP cannot take a
         // message chunk back, and a capability's `before_finish` may still
         // reject the answer being streamed, so text is sent only at the end
-        // of its segment: as a message when a thought, a tool call or the end
-        // of the run follows it, or as a thought when it was a rejected draft.
-        // Editors see each segment whole instead of token by token.
-        let mut pending = String::new();
+        // of its segment: as a message when a tool call, more text after a
+        // thought, or the end of the run follows it, or as a thought when it
+        // was a rejected draft. A thought that follows held text waits behind
+        // it (`Held`). Editors see each segment whole instead of token by token.
+        let mut pending = Held::default();
         let mut stop_reason = StopReason::EndTurn;
         // Each call as it started, by call id: its permission request shows
         // the same words as the `tool_call` the editor already has, and its
@@ -138,9 +139,21 @@ impl AcpState {
                 event
             };
             match event {
-                AgentEvent::TextDelta { data } => pending.push_str(&data),
+                AgentEvent::TextDelta { data } => {
+                    // Text after a held thought: the two go out in the order
+                    // they came before this text is held.
+                    if !pending.thought.is_empty() {
+                        self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                    }
+                    pending.text.push_str(&data);
+                }
+                // A thought that follows held text waits behind it: the text
+                // may be a draft a capability, or a thinking cut-off, rejects,
+                // and ACP cannot take a message chunk back.
+                AgentEvent::ThinkingDelta { data } if !pending.text.trim().is_empty() => {
+                    pending.thought.push_str(&data);
+                }
                 AgentEvent::ThinkingDelta { data } => {
-                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     self.chunk_or_cancel_turn(
                         cx,
                         sid,
@@ -153,7 +166,7 @@ impl AcpState {
                 // goes to the thought stream, under the reason, so the only
                 // message the editor shows is the answer that was accepted.
                 AgentEvent::DraftRejected { capability, reason } => {
-                    let draft = std::mem::take(&mut pending);
+                    let draft = std::mem::take(&mut pending.text);
                     let notice = format!(
                         "\n{} {capability} rejected this draft: {}\n\n{draft}\n",
                         present::glyph::RETRIED,
@@ -166,13 +179,14 @@ impl AcpState {
                         &mut rx,
                     )
                     .await?;
+                    self.release_thought(cx, sid, &mut pending, &mut rx).await?;
                 }
                 // The model stopped before finishing: the held-back text is
                 // its narration, so it goes to the thought stream, and the
                 // one message the editor shows is the notice. A reply cut off
                 // at the length limit ends the turn `max_tokens`.
                 AgentEvent::TurnIncomplete { ending } => {
-                    let narration = std::mem::take(&mut pending);
+                    let narration = std::mem::take(&mut pending.text);
                     if !narration.is_empty() {
                         self.chunk_or_cancel_turn(
                             cx,
@@ -182,6 +196,7 @@ impl AcpState {
                         )
                         .await?;
                     }
+                    self.release_thought(cx, sid, &mut pending, &mut rx).await?;
                     // The TUI's problem block (§9.10): glyph and title, the
                     // cause, the way forward; no resume on a second strike.
                     let problem = present::Problem::incomplete(&ending);
@@ -440,6 +455,19 @@ impl AcpState {
                     )
                     .await?;
                 }
+                // The model thought past its limit: the TUI's notice,
+                // after the text held back so far.
+                AgentEvent::ThinkingCut { thought, limit } => {
+                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                    let notice = present::notice(&present::thinking_cut(thought, limit));
+                    self.chunk_or_cancel_turn(
+                        cx,
+                        sid,
+                        SessionUpdate::AgentMessageChunk(text_chunk(notice)),
+                        &mut rx,
+                    )
+                    .await?;
+                }
                 AgentEvent::TurnIdle => {
                     if !output_done {
                         tracing::warn!("agent reported TurnIdle before Done");
@@ -492,17 +520,38 @@ impl AcpState {
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
-        pending: &mut String,
+        pending: &mut Held,
         rx: &mut mpsc::Receiver<AgentEvent>,
     ) -> Result<()> {
-        if pending.is_empty() {
+        if !pending.text.is_empty() {
+            let text = std::mem::take(&mut pending.text);
+            self.chunk_or_cancel_turn(
+                cx,
+                sid,
+                SessionUpdate::AgentMessageChunk(text_chunk(text)),
+                rx,
+            )
+            .await?;
+        }
+        self.release_thought(cx, sid, pending, rx).await
+    }
+
+    /// Send the thought held behind the text, once the text is settled.
+    async fn release_thought(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        pending: &mut Held,
+        rx: &mut mpsc::Receiver<AgentEvent>,
+    ) -> Result<()> {
+        if pending.thought.is_empty() {
             return Ok(());
         }
-        let text = std::mem::take(pending);
+        let thought = std::mem::take(&mut pending.thought);
         self.chunk_or_cancel_turn(
             cx,
             sid,
-            SessionUpdate::AgentMessageChunk(text_chunk(text)),
+            SessionUpdate::AgentThoughtChunk(text_chunk(thought)),
             rx,
         )
         .await
@@ -513,13 +562,21 @@ impl AcpState {
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
-        pending: &mut String,
+        pending: &mut Held,
     ) -> Result<()> {
-        if pending.is_empty() {
-            return Ok(());
+        if !pending.text.is_empty() {
+            let text = std::mem::take(&mut pending.text);
+            self.chunk(cx, sid, SessionUpdate::AgentMessageChunk(text_chunk(text)))?;
         }
-        let text = std::mem::take(pending);
-        self.chunk(cx, sid, SessionUpdate::AgentMessageChunk(text_chunk(text)))
+        if !pending.thought.is_empty() {
+            let thought = std::mem::take(&mut pending.thought);
+            self.chunk(
+                cx,
+                sid,
+                SessionUpdate::AgentThoughtChunk(text_chunk(thought)),
+            )?;
+        }
+        Ok(())
     }
 
     /// Send a live, nonterminal turn update. Once the agent has accepted the
@@ -740,6 +797,15 @@ impl AcpState {
 /// the editor starts the agent, so it is where to restart it.
 const AGENT_GONE_CAUSE: &str = "Restart the agent from your editor.";
 
+/// What a turn holds back until it knows what it is: answer text, and a
+/// thought that arrived behind that text (the text may be a rejected draft, and
+/// a message chunk cannot be taken back).
+#[derive(Default)]
+struct Held {
+    text: String,
+    thought: String,
+}
+
 /// A call as it started: its tool, its label and when.
 struct Started {
     name: String,
@@ -888,8 +954,9 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         // A compaction inside the turn is relayed as its notice.
         | AgentEvent::Compacted { .. }
         | AgentEvent::Compacting
-        // So is a silent cut.
+        // So is a silent cut, and a thinking cut-off.
         | AgentEvent::PromptCut { .. }
+        | AgentEvent::ThinkingCut { .. }
         | AgentEvent::ApprovalRequest { .. }
         | AgentEvent::Done { .. }
         | AgentEvent::TurnIdle

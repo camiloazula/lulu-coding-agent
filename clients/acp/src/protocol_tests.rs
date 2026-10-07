@@ -114,6 +114,13 @@ const COMPACTING_IN_TURN_PROMPT: &str = "compact, then answer";
 const STOPPED_MID_CALL_PROMPT: &str = "stop while it runs";
 const CUT_PROMPT: &str = "the server cuts the prompt";
 
+/// A prompt the scripted agent answers with a thinking cut-off in the middle.
+const THINKING_CUT_PROMPT: &str = "the model thinks too long";
+
+/// A prompt the scripted agent answers with blank text, then a thought, then
+/// the answer.
+const BLANK_THEN_THOUGHT_PROMPT: &str = "the model starts with a blank line";
+
 /// A prompt at which the scripted agent stops: its channels close.
 const DYING_PROMPT: &str = "stop the agent";
 /// A prompt whose agent dies with a call running.
@@ -290,6 +297,8 @@ fn scripted_agent(
                     let compacts_in_turn = text == COMPACTING_IN_TURN_PROMPT;
                     let stops_mid_call = text == STOPPED_MID_CALL_PROMPT;
                     let cut = text == CUT_PROMPT;
+                    let thinking_cut = text == THINKING_CUT_PROMPT;
+                    let blank_then_thought = text == BLANK_THEN_THOUGHT_PROMPT;
                     let command = if text == COMPOUND_PROMPT {
                         "echo hi && echo there"
                     } else {
@@ -320,6 +329,57 @@ fn scripted_agent(
                             })
                             .await;
                         return;
+                    }
+                    if blank_then_thought {
+                        for event in [
+                            AgentEvent::TextDelta {
+                                data: "\n".to_string(),
+                            },
+                            AgentEvent::ThinkingDelta {
+                                data: "hmm".to_string(),
+                            },
+                            AgentEvent::TextDelta {
+                                data: "Answered.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
+                    if thinking_cut {
+                        for event in [
+                            AgentEvent::TextDelta {
+                                data: "Let me think.".to_string(),
+                            },
+                            AgentEvent::ThinkingDelta {
+                                data: "hmm".to_string(),
+                            },
+                            AgentEvent::DraftRejected {
+                                capability: "lulu".to_string(),
+                                reason: "the reply was stopped while the model was still thinking"
+                                    .to_string(),
+                            },
+                            AgentEvent::ThinkingCut {
+                                thought: 2_500,
+                                limit: 2_000,
+                            },
+                            AgentEvent::TextDelta {
+                                data: "Answered.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
                     }
                     if cut {
                         for event in [
@@ -463,10 +523,16 @@ fn scripted_agent(
                         continue;
                     }
                     if let Some((reason, recovery_spent)) = incomplete {
-                        // Narration, then the turn stops before finishing.
+                        // Narration, a thought behind it, then the turn stops
+                        // before finishing.
                         let _ = event_tx
                             .send(AgentEvent::TextDelta {
                                 data: "Let me read the rest:".to_string(),
+                            })
+                            .await;
+                        let _ = event_tx
+                            .send(AgentEvent::ThinkingDelta {
+                                data: "hmm".to_string(),
                             })
                             .await;
                         let _ = event_tx
@@ -1204,13 +1270,25 @@ async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
                 _ => None,
             })
             .collect();
-        assert_eq!(thoughts.len(), 2, "{text}: {thoughts:?}");
+        assert_eq!(thoughts.len(), 3, "{text}: {thoughts:?}");
         assert_eq!(thoughts[0], "Let me read the rest:", "{text}");
+        assert_eq!(thoughts[1], "hmm", "{text}: the thought held behind it");
         assert!(
-            thoughts[1].ends_with(" · 1 in · 1 out"),
+            thoughts[2].ends_with(" · 1 in · 1 out"),
             "{text}: the footer"
         );
         let kinds = update_kinds(&client.updates);
+        // The held thought follows its narration and comes before the
+        // problem, not after it.
+        let shown: Vec<_> = kinds
+            .iter()
+            .filter(|kind| matches!(**kind, "thought" | "agent"))
+            .collect();
+        assert_eq!(
+            shown[..3],
+            [&"thought", &"thought", &"agent"],
+            "{text}: {kinds:?}"
+        );
         let footer = kinds.iter().rposition(|kind| *kind == "thought");
         let problem = kinds.iter().rposition(|kind| *kind == "agent");
         assert!(
@@ -2533,6 +2611,79 @@ async fn a_silent_cut_reaches_the_editor_as_its_notice() {
             "Answered."
         ]
     );
+}
+
+/// Blank text ahead of a thought holds nothing back: the thought streams at
+/// once, as it did before thoughts could wait behind text.
+#[tokio::test]
+async fn a_thought_after_blank_text_is_not_held() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(
+                BLANK_THEN_THOUGHT_PROMPT,
+            ))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let kinds: Vec<_> = update_kinds(&client.updates)
+        .into_iter()
+        .filter(|kind| matches!(*kind, "thought" | "agent"))
+        .collect();
+    // The thought, the answer (blank line and all), then the footer.
+    assert_eq!(kinds, ["thought", "agent", "thought"]);
+}
+
+/// A thinking cut-off mid-turn reaches the editor as the TUI's notice (§9.9)
+/// before the rest of the answer. The text streamed before the thinking is a
+/// rejected draft: it goes to the thoughts, never out as a message, even
+/// though a thought followed it.
+#[tokio::test]
+async fn a_thinking_cut_off_reaches_the_editor_as_its_notice() {
+    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let response = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(THINKING_CUT_PROMPT))],
+            ))
+            .block_task()
+            .await?;
+        Ok(response.stop_reason)
+    })
+    .await;
+    assert_eq!(stop, StopReason::EndTurn);
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client),
+        [
+            "→ The model thought for 2.5k tokens, past its 2k limit; asked again without thinking",
+            "Answered."
+        ]
+    );
+    let thoughts: Vec<String> = client
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::AgentThoughtChunk(chunk) => match &chunk.content {
+                ContentBlock::Text(text) => Some(text.text.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    // The draft, the thought held behind it, and the turn's footer.
+    assert_eq!(thoughts.len(), 3, "{thoughts:?}");
+    assert!(
+        thoughts[0].contains("rejected this draft") && thoughts[0].contains("Let me think."),
+        "{thoughts:?}"
+    );
+    assert_eq!(thoughts[1], "hmm", "the held thought follows its draft");
 }
 
 /// A limit learned from a refusal for memory shows in `/settings` as the
