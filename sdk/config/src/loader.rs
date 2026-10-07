@@ -3,6 +3,7 @@ use model::ProviderName;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
+mod key_route;
 mod merge;
 mod project_telemetry;
 mod writer;
@@ -279,8 +280,10 @@ fn read_global(path: &Path) -> Result<Config, ConfigError> {
 /// merged view has a provider with no resolvable protocol.
 fn overlay_project(cfg: &Config, path: &Path) -> Result<Config, ConfigError> {
     let project = parse_file(path)?;
-    let merged = merge(cfg.clone(), project);
+    let mut merged = merge(cfg.clone(), project);
     check_protocols(path, &merged)?;
+    // A project that moves where a provider sends its key does not get the key.
+    key_route::withhold_keys(cfg, &mut merged, path);
     Ok(merged)
 }
 

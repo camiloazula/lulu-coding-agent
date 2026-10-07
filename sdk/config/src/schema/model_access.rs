@@ -39,9 +39,21 @@ pub fn api_key_env_var(provider: &ProviderName) -> Option<&'static str> {
 /// their provider, so a selection is a key pair, not a name to take apart.
 impl Config {
     /// The provider's key: the one this process holds (hydrated from the OS
-    /// keyring, handed over by a host, or an old file's key serving the
-    /// session), else the environment variable for the two legacy names.
+    /// keyring, or handed over by a host), else the environment variable for
+    /// the two legacy names; none when a project config moved where the
+    /// provider sends it (see [`WithheldKey`](super::WithheldKey)).
     pub fn api_key(&self, provider: &ProviderName) -> Option<SecretString> {
+        if self.key_withheld(provider).is_some() {
+            return None;
+        }
+        self.key_source(provider)
+    }
+
+    /// The key `provider` would use if no project config had withheld it: held,
+    /// else the environment variable its name and protocol read. The one place
+    /// that knows where a key can come from (with [`Config::has_key_source`]);
+    /// [`Config::api_key`] and the notice of a withheld key both ask it.
+    pub(crate) fn key_source(&self, provider: &ProviderName) -> Option<SecretString> {
         if let Some(key) = self
             .resolved_keys
             .get(provider)
@@ -53,6 +65,15 @@ impl Config {
             .and_then(|var| std::env::var(var).ok())
             .filter(|key| !key.is_empty())
             .map(SecretString::from)
+    }
+
+    /// Whether `provider` has any way to come by a key in this config: a
+    /// section of its own (a key may be kept for it in the OS keyring) or an
+    /// environment variable of its name. A name with neither has no key to
+    /// leak, whatever a project file does to it.
+    #[must_use]
+    pub fn has_key_source(&self, provider: &ProviderName) -> bool {
+        self.providers.contains_key(provider) || api_key_env_var(provider).is_some()
     }
 
     /// The environment variable `provider`'s key falls back to: the legacy

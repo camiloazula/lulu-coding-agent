@@ -118,6 +118,12 @@ A project file that sets `telemetry.*` (only the user's global config may) adds
 one such notice, naming the file and the keys: `/work/repo/.lulu/config.yaml
 sets telemetry.endpoint, telemetry.capture_payloads, which lulu ignores: …`.
 
+A project file that changes a global provider's `base_url` or `protocol`, or
+turns `allow_insecure_http` on, takes that provider's key away; for each
+provider that had a key, one such notice names the file, the provider and the
+settings: `/work/repo/.lulu/config.yaml changes the base_url of Groq, so the key
+held for Groq was not used. …`.
+
 ## §9.10 Problem states
 
 Each problem is one `agent_message_chunk` in the TUI's shape

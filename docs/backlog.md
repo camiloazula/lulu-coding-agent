@@ -97,10 +97,6 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
 
 *From:* the named-providers and keyring work (#172).
 
-- **A project `.lulu/config.yaml` can redirect a held key.** Overriding a
-  global provider's `base_url` there sends the key the keyring or
-  `OPENAI_API_KEY` supplied to that endpoint. Drop the held key when a
-  project file changes a global provider's `base_url` or `protocol`.
 - **A concurrent writer can orphan a key.** Another process that loaded the
   global file before a key was set saves it without the `has_keyring_secret`
   mark (the key stays in the keyring, nothing fetches it; entering it again

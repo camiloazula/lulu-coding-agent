@@ -105,6 +105,14 @@ impl AgentBuilder {
     /// keeps its keys itself (a secrets manager, an environment) passes them
     /// here, and they are never written anywhere. `provider` is the name given
     /// to [`Self::provider`] (or one of the legacy names).
+    ///
+    /// The key goes wherever the provider's config says. A host that also
+    /// loads a project's `.lulu/config.yaml` (the config loaders do) lets that
+    /// file define a provider the global config lacks: a name it adds with a
+    /// `base_url` of its own receives a key the host holds for that name. Only
+    /// a provider the global config already has (or a legacy name) is protected
+    /// from a project that moves it (its key is withheld). Hand over keys for
+    /// names you configured yourself, or load no project file.
     pub fn provider_key(mut self, provider: ProviderName, key: SecretString) -> Self {
         self.keys.push((provider, key));
         self

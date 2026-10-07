@@ -25,6 +25,10 @@ pub(crate) struct FakeOpenAi {
     /// The `authorization` header of EVERY request (model lists included), in
     /// arrival order; `None` when the request carried none.
     authorizations: Arc<Mutex<Vec<Option<String>>>>,
+    /// The request line and ALL headers of every request, lower-cased, for a
+    /// test that asks whether a secret appeared in any header (`x-api-key`
+    /// included).
+    raw_heads: Arc<Mutex<Vec<String>>>,
 }
 
 impl FakeOpenAi {
@@ -36,17 +40,26 @@ impl FakeOpenAi {
         let base_url = format!("http://{}/v1", listener.local_addr().expect("its address"));
         let requests = Arc::new(Mutex::new(Vec::new()));
         let authorizations = Arc::new(Mutex::new(Vec::new()));
+        let raw_heads = Arc::new(Mutex::new(Vec::new()));
         let record = requests.clone();
         let heads = authorizations.clone();
+        let raw = raw_heads.clone();
         tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
-                tokio::spawn(serve(socket, record.clone(), heads.clone(), command));
+                tokio::spawn(serve(
+                    socket,
+                    record.clone(),
+                    heads.clone(),
+                    raw.clone(),
+                    command,
+                ));
             }
         });
         Self {
             base_url,
             requests,
             authorizations,
+            raw_heads,
         }
     }
 
@@ -58,6 +71,11 @@ impl FakeOpenAi {
     pub(crate) fn authorizations(&self) -> Vec<Option<String>> {
         self.authorizations.lock().expect("header log").clone()
     }
+
+    /// The request line and all headers (lower-cased) of every request.
+    pub(crate) fn raw_heads(&self) -> Vec<String> {
+        self.raw_heads.lock().expect("head log").clone()
+    }
 }
 
 /// Answer one request on `socket`, then close it.
@@ -65,11 +83,16 @@ async fn serve(
     mut socket: TcpStream,
     requests: Arc<Mutex<Vec<Value>>>,
     authorizations: Arc<Mutex<Vec<Option<String>>>>,
+    raw_heads: Arc<Mutex<Vec<String>>>,
     command: &str,
 ) {
     let Some((head, body)) = read_request(&mut socket).await else {
         return;
     };
+    raw_heads
+        .lock()
+        .expect("head log")
+        .push(head.to_ascii_lowercase());
     authorizations
         .lock()
         .expect("header log")

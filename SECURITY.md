@@ -72,10 +72,15 @@ Telemetry is off until you configure an endpoint, and only your own config
 file can: a project's `telemetry.*` settings are ignored, with a notice naming
 the file and the keys.
 
-A project's `.lulu/config.yaml` can still change where a model request goes:
-it may set a provider's `base_url`. Read a repository's config before you
-trust it near a key or a private prompt (closing this is in
-`docs/backlog.md`).
+A project's `.lulu/config.yaml` may change where a model request goes (it may
+set a provider's `base_url` or `protocol`, or turn `allow_insecure_http` on),
+but never with a key: a provider the project moves runs without the key the
+keyring or the environment held for it, and lulu says so once at start.
+Addresses are compared after dropping spellings that do not change them (letter
+case of the scheme and host, a default port, a trailing slash), so a harmless
+restatement keeps the key and any real change loses it. The request itself, and
+its prompt, still go to the project's address: read a repository's config
+before you trust it near a private prompt.
 
 ## Supported versions
 

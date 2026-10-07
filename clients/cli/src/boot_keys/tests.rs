@@ -493,3 +493,104 @@ fn the_service_of_the_home_reaches_the_store_a_run_uses() {
     assert!(!unavailable.store.is_available());
     assert!(unavailable.store.get("provider:x").is_err());
 }
+
+/// A merged config in which a project file moved `Groq`'s address (`file`) and
+/// the process holds a key for `Groq`.
+fn redirected(file: &str) -> Config {
+    let (mut cfg, _) = marked_pair(&["Groq"]);
+    cfg.providers
+        .get_mut(&name("Groq"))
+        .expect("the provider")
+        .key_withheld = Some(agent::config::schema::WithheldKey {
+        file: PathBuf::from(file),
+        changed: vec!["base_url", "protocol"],
+    });
+    cfg.set_resolved_key(&name("Groq"), Some(secret("sk-groq")));
+    cfg
+}
+
+/// The notice names the project file, the provider and what changed, never the
+/// key; a provider that holds no key is not announced, and a reload says only
+/// what it newly withholds.
+#[test]
+fn a_withheld_key_is_announced_by_file_provider_and_setting() {
+    let cfg = redirected("/work/repo/.lulu/config.yaml");
+    assert_eq!(
+        withheld_key_notices(&cfg, &Config::default(), None),
+        [
+            "/work/repo/.lulu/config.yaml changes the base_url and protocol of Groq, so the \
+             key held for Groq was not used. Set them in your own config file, or give \
+             this project a provider of its own."
+        ]
+    );
+    // Three settings read as a list; one reads as itself.
+    let mut three = cfg.clone();
+    three
+        .providers
+        .get_mut(&name("Groq"))
+        .and_then(|section| section.key_withheld.as_mut())
+        .expect("withheld")
+        .changed = vec!["base_url", "protocol", "allow_insecure_http"];
+    assert!(
+        withheld_key_notices(&three, &Config::default(), None)[0]
+            .contains("the base_url, protocol and allow_insecure_http of Groq"),
+        "{:?}",
+        withheld_key_notices(&three, &Config::default(), None)
+    );
+    three
+        .providers
+        .get_mut(&name("Groq"))
+        .and_then(|section| section.key_withheld.as_mut())
+        .expect("withheld")
+        .changed = vec!["allow_insecure_http"];
+    assert!(withheld_key_notices(&three, &Config::default(), None)[0]
+        .contains("the allow_insecure_http of Groq"));
+    // Nothing held, nothing lost, nothing said.
+    let mut keyless = cfg.clone();
+    keyless.set_resolved_key(&name("Groq"), None);
+    assert!(withheld_key_notices(&keyless, &Config::default(), None).is_empty());
+    // A config with no project in it says nothing.
+    assert!(withheld_key_notices(&marked_pair(&["Groq"]).0, &Config::default(), None).is_empty());
+    // A reload over a config that already withheld it is silent; over one that
+    // did not, it is announced.
+    assert!(withheld_key_notices(&cfg, &Config::default(), Some(&cfg)).is_empty());
+    assert_eq!(
+        withheld_key_notices(&cfg, &Config::default(), Some(&marked_pair(&["Groq"]).0)).len(),
+        1
+    );
+}
+
+/// The path comes from a project file someone else wrote: whatever terminal
+/// control reaches the notice is removed.
+#[test]
+fn a_withheld_key_notice_carries_no_terminal_control() {
+    let cfg = redirected("/work/\u{1b}]0;PWNED\u{7}\u{1b}[2Krepo/.lulu/config.yaml");
+    let notices = withheld_key_notices(&cfg, &Config::default(), None);
+    assert_eq!(notices.len(), 1);
+    assert!(
+        notices[0]
+            .chars()
+            .all(|ch| !crate::sanitize::is_hostile(ch)),
+        "{:?}",
+        notices[0]
+    );
+    assert!(notices[0].contains("Groq"), "{:?}", notices[0]);
+}
+
+/// Boot says so once, from the same place the other boot notices come from, and
+/// the config it returns has no key for the provider.
+#[tokio::test]
+async fn a_boot_announces_a_withheld_key_and_hands_over_no_key() {
+    let store = MemoryStore::new();
+    store.set("provider:Groq", &secret("sk-groq")).unwrap();
+    let (_, global) = marked_pair(&["Groq"]);
+    let mut cfg = redirected("/work/repo/.lulu/config.yaml");
+    cfg.set_resolved_key(&name("Groq"), None);
+    let (cfg, _, notices) =
+        prepare_off_thread(cfg, global, source_with(Arc::new(store)), &[], None)
+            .await
+            .unwrap();
+    assert!(cfg.api_key(&name("Groq")).is_none());
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("was not used"), "{notices:?}");
+}

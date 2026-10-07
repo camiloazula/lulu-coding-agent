@@ -433,6 +433,14 @@ name is left out. One-shot prints the same lines on stderr, never stdout.
 A project file that sets `telemetry.*` (only the user's global config may) adds one
 notice in the same shape, naming the file and the keys: `→ /work/repo/.lulu/config.yaml
 sets telemetry.endpoint, telemetry.capture_payloads, which lulu ignores: …`.
+A project file that changes a global provider's `base_url` or `protocol`, or
+turns `allow_insecure_http` on, takes that provider's key away (the provider
+runs without one), and a provider that had a key adds one notice naming the
+file, the provider and the settings: `→ /work/repo/.lulu/config.yaml changes the
+base_url of Groq, so the key held for Groq was not used. Set them in your own
+config file, or give this project a provider of its own.` (A config reload that
+newly takes a key away says it once in a system message, after the agent accepts
+the reloaded config.)
 
 ### 9.10 Problem states
 
