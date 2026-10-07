@@ -8,6 +8,7 @@
 
 pub mod approval;
 pub mod engine;
+pub mod engine_profile;
 pub mod error;
 pub mod estimate;
 pub mod history;
@@ -23,6 +24,9 @@ pub mod tool_display;
 
 pub use approval::{ApprovalDecision, ApprovalProvider, CallDecision, Decision, DeferredCall};
 pub use engine::{Engine, EngineChoice, EngineParseError};
+pub use engine_profile::{
+    Enforcement, EngineProfile, Fact, FactSource, SilentCut, ThinkingControl, TokenCost,
+};
 pub use error::{ModelError, StreamErrorKind};
 pub use history::normalize_messages_default;
 pub use inference::{

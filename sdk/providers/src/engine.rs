@@ -19,6 +19,7 @@ pub(crate) mod cloud;
 pub(crate) mod detect;
 pub(crate) mod gateway;
 pub(crate) mod generic;
+pub mod profile;
 mod settings;
 #[cfg(test)]
 pub(crate) mod tier1_tests;
@@ -26,6 +27,7 @@ pub(crate) mod tier1_tests;
 pub(crate) mod tier2_tests;
 
 pub use adapter::Exchange;
+pub use profile::engine_profile;
 pub use settings::{preset_base_url, serves, window_knob};
 
 type EndpointKey = (BackendProtocol, String);
