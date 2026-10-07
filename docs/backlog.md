@@ -394,9 +394,9 @@ Decided against; listed so they are not proposed again.
   transport reports usage at the end, which a cut never reaches, while a
   Messages stream reports the input at `message_start` and is counted. Fold the
   corrected estimate of what was sent when no `UsageUpdate` reported the input.
-  *Where:* `sdk/agent/src/runtime/stream.rs`. *Done when:* a cut on a Chat
-  Completions stream adds the estimated input to the turn's usage, and a
-  Messages stream's reported input is not counted twice. *From:* #206 review.
+  *From:* #206 review. *Where:* `sdk/agent/src/runtime/stream.rs`. *Done when:*
+  a cut on a Chat Completions stream adds the estimated input to the turn's
+  usage, and a Messages stream's reported input is not counted twice.
 
 ## Left by the thinking setting (#203)
 
