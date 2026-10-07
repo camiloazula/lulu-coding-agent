@@ -57,7 +57,7 @@ const fn omlx() -> EngineProfile {
 const fn ollama() -> EngineProfile {
     EngineProfile {
         enforcement: Fact::Documented(Enforcement::CutsPrompt),
-        stops_at_window: Fact::Unknown,
+        stops_at_window: Fact::Documented(false),
         silent_cut: Fact::Documented(SilentCut::Always),
         counts_requests: Fact::Documented(false),
         cost: TokenCost::UNKNOWN,
@@ -225,7 +225,7 @@ mod tests {
 
     /// Thinking and cost start unknown everywhere but oMLX, whose thinking
     /// row was measured on 2026-10-05 and whose cached tokens were confirmed
-    /// live on 2026-10-03; the other engines' thinking rows are epic #208.
+    /// live on 2026-10-03; the other engines' thinking rows are ticket #208.
     #[test]
     fn thinking_and_cost_are_known_only_for_omlx() {
         for engine in Engine::ALL {
@@ -252,8 +252,7 @@ mod tests {
         assert_eq!(thinking.effort.value(), Some(false));
     }
 
-    /// Only oMLX has a measured fact, and each of its measured rows has a
-    /// `live` fixture or a dated measurement behind it (the design doc).
+    /// Only oMLX has a measured fact.
     #[test]
     fn only_omlx_has_measured_facts() {
         for engine in Engine::ALL {
@@ -287,6 +286,10 @@ mod tests {
         assert_eq!(kind(Engine::MlxLm), Some(Enforcement::NoLimit));
         assert_eq!(kind(Engine::Ollama), Some(Enforcement::CutsPrompt));
         assert_eq!(kind(Engine::LmStudio), None);
+        assert_eq!(
+            engine_profile(Engine::Ollama).stops_at_window,
+            Fact::Documented(false)
+        );
         for engine in [Engine::LlamaCpp, Engine::Anthropic] {
             assert_eq!(
                 engine_profile(engine).stops_at_window.value(),

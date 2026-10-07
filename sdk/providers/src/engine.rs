@@ -19,7 +19,7 @@ pub(crate) mod cloud;
 pub(crate) mod detect;
 pub(crate) mod gateway;
 pub(crate) mod generic;
-pub mod profile;
+mod profile;
 mod settings;
 #[cfg(test)]
 pub(crate) mod tier1_tests;

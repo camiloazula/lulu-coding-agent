@@ -5,7 +5,7 @@
 //! measured live, documented (read from the engine's docs or source), or
 //! unknown. **Unknown means today's behaviour**: nothing reads an unknown fact
 //! to change a request, and no code guesses one. The table itself lives in
-//! `providers::engine::profile`; these are its types.
+//! `providers::engine::engine_profile`; these are its types.
 
 use std::fmt;
 
@@ -106,7 +106,7 @@ pub enum SilentCut {
     /// Only when the server or the model is configured so, or the request
     /// does not opt out.
     Configurable,
-    /// By default, whatever the request says.
+    /// By default, and the request paths lulu uses cannot opt out (Ollama).
     Always,
 }
 
@@ -155,17 +155,20 @@ impl TokenCost {
 }
 
 /// Everything lulu records about one engine. Built by
-/// `providers::engine::profile`; every field says where it came from.
+/// `providers::engine::engine_profile`; every field says where it came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct EngineProfile {
     /// What the engine does with a request that does not fit.
     pub enforcement: Fact<Enforcement>,
     /// Whether generation stops at the window (rather than running past it).
+    /// Unknown where the engine's rule makes it moot: prompt plus `max_tokens`
+    /// must fit, so a reply ends at `max_tokens` (`vLLM`, `SGLang`, `OpenRouter`, `OpenAI`).
     pub stops_at_window: Fact<bool>,
     /// Whether the engine drops part of a long prompt silently.
     pub silent_cut: Fact<SilentCut>,
-    /// The engine counts a whole request (messages, tools, template) on an
-    /// endpoint of its own.
+    /// lulu can count a whole request (messages, tools, template) on the
+    /// engine's own endpoint, in a protocol it sends (the adapter's
+    /// `count_endpoint`).
     pub counts_requests: Fact<bool>,
     /// What a token costs.
     pub cost: TokenCost,
@@ -188,17 +191,35 @@ impl EngineProfile {
     /// them, and for tests that every field is tagged).
     #[must_use]
     pub fn sources(&self) -> [FactSource; 10] {
+        let Self {
+            enforcement,
+            stops_at_window,
+            silent_cut,
+            counts_requests,
+            cost:
+                TokenCost {
+                    reports_cached_tokens,
+                    prompt_count_includes_cache,
+                },
+            thinking:
+                ThinkingControl {
+                    off,
+                    cap,
+                    effort,
+                    toggle,
+                },
+        } = self;
         [
-            self.enforcement.source(),
-            self.stops_at_window.source(),
-            self.silent_cut.source(),
-            self.counts_requests.source(),
-            self.cost.reports_cached_tokens.source(),
-            self.cost.prompt_count_includes_cache.source(),
-            self.thinking.off.source(),
-            self.thinking.cap.source(),
-            self.thinking.effort.source(),
-            self.thinking.toggle.source(),
+            enforcement.source(),
+            stops_at_window.source(),
+            silent_cut.source(),
+            counts_requests.source(),
+            reports_cached_tokens.source(),
+            prompt_count_includes_cache.source(),
+            off.source(),
+            cap.source(),
+            effort.source(),
+            toggle.source(),
         ]
     }
 }
