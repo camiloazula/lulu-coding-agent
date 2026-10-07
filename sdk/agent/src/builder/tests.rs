@@ -398,13 +398,6 @@ fn credentials_are_fetched_at_build_and_again_on_a_rebuild() {
         inner: MemoryStore::new(),
         gets: AtomicUsize::new(0),
     });
-    store
-        .inner
-        .set(
-            "provider:Groq",
-            &SecretString::from("sk-keyring".to_string()),
-        )
-        .expect("seed the store");
     let (groq, local) = (
         model::ProviderName::new("Groq").expect("a name"),
         model::ProviderName::new("Local").expect("a name"),
@@ -421,6 +414,14 @@ fn credentials_are_fetched_at_build_and_again_on_a_rebuild() {
         );
     }
 
+    // Entered for the address the config gives the provider.
+    config::credentials::store_provider_key(
+        &store.inner,
+        &cfg,
+        &groq,
+        SecretString::from("sk-keyring".to_string()),
+    )
+    .expect("seed the store");
     let bundle = Agent::builder()
         .config(cfg.clone())
         .credentials(store.clone())
@@ -470,24 +471,25 @@ fn credentials_are_fetched_at_build_and_again_on_a_rebuild() {
 /// marks: held key, then keyring, then environment.
 #[test]
 fn an_explicit_key_beats_the_keyrings() {
-    use config::credentials::{CredentialStore, ExposeSecret, MemoryStore, SecretString};
+    use config::credentials::{ExposeSecret, MemoryStore, SecretString};
     let store = Arc::new(MemoryStore::new());
-    store
-        .set(
-            "provider:Groq",
-            &SecretString::from("sk-keyring".to_string()),
-        )
-        .expect("seed the store");
     let groq = model::ProviderName::new("Groq").expect("a name");
+    let section = crate::ProviderConfig {
+        protocol: Some(model::BackendProtocol::OpenAi),
+        has_keyring_secret: true,
+        ..crate::ProviderConfig::default()
+    };
+    let mut cfg = config::Config::default();
+    cfg.providers.insert(groq.clone(), section.clone());
+    config::credentials::store_provider_key(
+        store.as_ref(),
+        &cfg,
+        &groq,
+        SecretString::from("sk-keyring".to_string()),
+    )
+    .expect("seed the store");
     let bundle = Agent::builder()
-        .provider(
-            groq.clone(),
-            crate::ProviderConfig {
-                protocol: Some(model::BackendProtocol::OpenAi),
-                has_keyring_secret: true,
-                ..crate::ProviderConfig::default()
-            },
-        )
+        .provider(groq.clone(), section)
         .credentials(store)
         .provider_key(groq.clone(), SecretString::from("sk-explicit".to_string()))
         .build()
@@ -496,4 +498,44 @@ fn an_explicit_key_beats_the_keyrings() {
         bundle.config.api_key(&groq).expect("a key").expose_secret(),
         "sk-explicit"
     );
+}
+
+/// A key the keyring holds for another address, or in no format lulu writes, is
+/// not handed to the agent: the host builds with no key for that provider.
+#[test]
+fn a_key_entered_for_another_address_is_not_fetched_at_build() {
+    use config::credentials::{CredentialStore, MemoryStore, SecretString};
+    let groq = model::ProviderName::new("Groq").expect("a name");
+    let section = |base_url: &str| crate::ProviderConfig {
+        protocol: Some(model::BackendProtocol::OpenAi),
+        base_url: Some(base_url.to_string()),
+        has_keyring_secret: true,
+        ..crate::ProviderConfig::default()
+    };
+    let mut entered = config::Config::default();
+    entered
+        .providers
+        .insert(groq.clone(), section("https://a.example/v1"));
+    let build = |store: Arc<MemoryStore>| {
+        Agent::builder()
+            .provider(groq.clone(), section("https://b.example/v1"))
+            .credentials(store)
+            .build()
+            .expect("the agent builds")
+    };
+
+    let elsewhere = Arc::new(MemoryStore::new());
+    config::credentials::store_provider_key(
+        elsewhere.as_ref(),
+        &entered,
+        &groq,
+        SecretString::from("sk-a".to_string()),
+    )
+    .expect("seed the store");
+    assert!(build(elsewhere).config.api_key(&groq).is_none());
+
+    let bare = Arc::new(MemoryStore::new());
+    bare.set("provider:Groq", &SecretString::from("sk-bare".to_string()))
+        .expect("seed the store");
+    assert!(build(bare).config.api_key(&groq).is_none());
 }

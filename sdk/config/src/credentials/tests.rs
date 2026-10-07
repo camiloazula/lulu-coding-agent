@@ -15,6 +15,12 @@ fn key(value: &str) -> SecretString {
     SecretString::from(value.to_string())
 }
 
+/// Keep `value` in `store` as `who`'s key, entered for the address `cfg` has for
+/// it now.
+fn seed(store: &dyn CredentialStore, cfg: &Config, who: &str, value: &str) {
+    store_provider_key(store, cfg, &name(who), key(value)).unwrap();
+}
+
 /// A store that counts how often it is asked, and can be told to fail.
 struct CountingStore {
     inner: MemoryStore,
@@ -87,14 +93,6 @@ fn provider(protocol: Option<model::BackendProtocol>, marked: bool) -> ProviderC
 #[test]
 fn only_marked_providers_are_asked_and_they_get_their_key() {
     let store = CountingStore::new();
-    store
-        .inner
-        .set(&provider_account("Groq"), &key("sk-groq"))
-        .unwrap();
-    store
-        .inner
-        .set(&provider_account("Local Ollama"), &key("never-asked-for"))
-        .unwrap();
     let mut cfg = Config::default();
     let openai = Some(model::BackendProtocol::OpenAi);
     cfg.providers.insert(name("Groq"), provider(openai, true));
@@ -102,6 +100,8 @@ fn only_marked_providers_are_asked_and_they_get_their_key() {
         .insert(name("Local Ollama"), provider(openai, false));
     cfg.providers
         .insert(ProviderName::openai(), provider(None, false));
+    seed(&store.inner, &cfg, "Groq", "sk-groq");
+    seed(&store.inner, &cfg, "Local Ollama", "never-asked-for");
 
     let outcome = hydrate_keys(&mut cfg, &store);
     assert!(outcome.is_complete(), "{outcome:?}");
@@ -208,16 +208,13 @@ fn the_keyring_probe_is_recorded_on_both_configs() {
 #[test]
 fn other_failures_are_recorded_per_provider() {
     let store = CountingStore::new();
-    store
-        .inner
-        .set(&provider_account("B"), &key("sk-b"))
-        .unwrap();
     let mut cfg = Config::default();
     let openai = Some(model::BackendProtocol::OpenAi);
     for provider_name in ["A", "B"] {
         cfg.providers
             .insert(name(provider_name), provider(openai, true));
     }
+    seed(&store.inner, &cfg, "B", "sk-b");
     let outcome = hydrate_keys(&mut cfg, &store);
     assert_eq!(outcome.missing, [name("A")]);
     assert!(outcome.failed.is_empty() && outcome.unavailable.is_none());
@@ -262,14 +259,12 @@ fn a_project_config_cannot_cause_a_keyring_read() {
     assert!(!merged.providers[&name("Evil")].has_keyring_secret);
 
     let store = CountingStore::new();
-    store
-        .inner
-        .set(&provider_account("Evil"), &key("stolen"))
-        .unwrap();
-    store
-        .inner
-        .set(&provider_account("Groq"), &key("sk-groq"))
-        .unwrap();
+    seed(&store.inner, &global, "Groq", "sk-groq");
+    // Entered for the address the project file gave it: `Evil` is asked about
+    // by nobody, whatever its entry holds.
+    let mut evil = Config::default();
+    evil.providers.insert(name("Evil"), provider(openai, false));
+    seed(&store.inner, &evil, "Evil", "stolen");
     let outcome = hydrate_pair(&mut merged, &mut global, &store);
     assert!(outcome.is_complete(), "{outcome:?}");
     assert_eq!(
@@ -329,14 +324,14 @@ fn setting_a_key_writes_the_keyring_then_the_config_and_failure_changes_nothing(
     set_provider_key(&store, &mut global, &groq, Some(key("sk-new"))).unwrap();
     assert!(global.providers[&groq].has_keyring_secret);
     assert_eq!(global.api_key(&groq).unwrap().expose_secret(), "sk-new");
+    let kept = BoundKey::decode(&store.inner.get("provider:Groq").unwrap().unwrap()).unwrap();
+    assert_eq!(kept.key().expose_secret(), "sk-new");
     assert_eq!(
-        store
-            .inner
-            .get("provider:Groq")
-            .unwrap()
-            .unwrap()
-            .expose_secret(),
-        "sk-new"
+        kept.address(),
+        &KeyAddress {
+            base_url: None,
+            protocol: "openai".to_string()
+        }
     );
 
     // The keyring cannot be written: no plaintext fallback, no change.
@@ -461,10 +456,17 @@ fn no_config_ever_saves_a_key() {
 /// keyring could not give.
 #[test]
 fn carry_keys_from_keeps_what_the_keyring_could_not_give() {
+    // (A held key always has its section: that is the address it is carried by.)
+    let openai = Some(model::BackendProtocol::OpenAi);
     let mut old = Config::default();
+    let mut fresh = Config::default();
+    for config in [&mut old, &mut fresh] {
+        for who in ["Held", "Both"] {
+            config.providers.insert(name(who), provider(openai, true));
+        }
+    }
     old.set_resolved_key(&name("Held"), Some(key("kept")));
     old.set_resolved_key(&name("Both"), Some(key("old-both")));
-    let mut fresh = Config::default();
     fresh.set_resolved_key(&name("Both"), Some(key("fresh-both")));
     fresh.carry_keys_from(&old);
     assert_eq!(
@@ -636,4 +638,250 @@ fn the_keyring_service_is_recorded_beside_the_keys() {
     let mut plain = Config::default();
     hydrate_keys(&mut plain, &MemoryStore::new());
     assert_eq!(plain.keyring_service, None);
+}
+
+// --- A key is used only where it was entered (#281) -------------------------
+
+fn at(base_url: Option<&str>, marked: bool) -> Config {
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        name("Groq"),
+        ProviderConfig {
+            base_url: base_url.map(str::to_string),
+            ..provider(Some(model::BackendProtocol::OpenAi), marked)
+        },
+    );
+    cfg
+}
+
+/// A key entered for one address is used for that address and refused for
+/// another, with the reason on the outcome and the config; nothing of it is
+/// printed.
+#[test]
+fn a_key_is_used_only_for_the_address_it_was_entered_for() {
+    let store = MemoryStore::new();
+    seed(
+        &store,
+        &at(Some("https://a.example/v1"), true),
+        "Groq",
+        "sk-CANARY",
+    );
+
+    let mut same = at(Some("https://a.example/v1"), true);
+    assert!(hydrate_keys(&mut same, &store).is_complete());
+    assert_eq!(
+        same.api_key(&name("Groq")).unwrap().expose_secret(),
+        "sk-CANARY"
+    );
+
+    let mut other = at(Some("https://b.example/v1"), true);
+    let outcome = hydrate_keys(&mut other, &store);
+    assert_eq!(outcome.refused, [(name("Groq"), KeyRefusal::OtherAddress)]);
+    assert!(!outcome.is_complete());
+    assert!(other.resolved_keys.is_empty());
+    assert_eq!(other.refused_keys[&name("Groq")], KeyRefusal::OtherAddress);
+    assert!(!format!("{outcome:?} {other:?}").contains("CANARY"));
+
+    // The protocol is half of the address.
+    let mut anthropic = at(Some("https://a.example/v1"), true);
+    anthropic.providers.get_mut(&name("Groq")).unwrap().protocol =
+        Some(model::BackendProtocol::Anthropic);
+    assert_eq!(
+        hydrate_keys(&mut anthropic, &store).refused,
+        [(name("Groq"), KeyRefusal::OtherAddress)]
+    );
+
+    // Entering a key again lifts the refusal.
+    other.set_resolved_key(&name("Groq"), Some(key("sk-new")));
+    assert!(other.refused_keys.is_empty());
+}
+
+/// Spellings that go to the same place match, on either side; the official
+/// endpoint written out is NOT the same as none (conservative: the key is
+/// entered again).
+#[test]
+fn spellings_of_one_address_match_and_the_unwritten_cloud_is_not_the_written_one() {
+    let store = MemoryStore::new();
+    seed(
+        &store,
+        &at(Some("http://localhost:2/v1"), true),
+        "Groq",
+        "sk",
+    );
+    for spelling in [
+        "http://localhost:2/v1/",
+        "HTTP://LocalHost:2/v1",
+        "  http://localhost:2/v1  ",
+    ] {
+        let mut cfg = at(Some(spelling), true);
+        hydrate_keys(&mut cfg, &store);
+        assert!(cfg.api_key(&name("Groq")).is_some(), "{spelling}");
+    }
+    let mut default_port = at(Some("https://x.example:443/v1"), true);
+    let other = MemoryStore::new();
+    seed(
+        &other,
+        &at(Some("https://x.example/v1"), true),
+        "Groq",
+        "sk",
+    );
+    hydrate_keys(&mut default_port, &other);
+    assert!(default_port.api_key(&name("Groq")).is_some());
+
+    let cloud = MemoryStore::new();
+    seed(&cloud, &at(None, true), "Groq", "sk");
+    let mut written = at(Some("https://api.openai.com/v1"), true);
+    assert_eq!(
+        hydrate_keys(&mut written, &cloud).refused,
+        [(name("Groq"), KeyRefusal::OtherAddress)]
+    );
+    let mut unwritten = at(None, true);
+    assert!(hydrate_keys(&mut unwritten, &cloud).is_complete());
+}
+
+/// A value that is not in the format (a bare key, a tampered or damaged one) is
+/// refused, never used, never printed, and never a panic.
+#[test]
+fn an_entry_that_is_not_in_the_format_is_refused_without_a_panic_or_a_print() {
+    for stored in [
+        "sk-bare-CANARY",
+        "",
+        "\n\n\n",
+        "lulu-key/1\n",
+        "lulu-key/1\nopenai\n-\u{0}\nsk-CANARY",
+        "lulu-key/0\nopenai\n-\nsk-CANARY",
+        "lulu-key/1\nopenai\n=\nsk-CANARY",
+        "\u{1b}[31m CANARY",
+    ] {
+        let store = MemoryStore::new();
+        store.set("provider:Groq", &key(stored)).unwrap();
+        let mut cfg = at(None, true);
+        let outcome = hydrate_keys(&mut cfg, &store);
+        assert!(cfg.resolved_keys.is_empty(), "{stored:?}");
+        assert_eq!(outcome.refused.len(), 1, "{stored:?}");
+        assert_eq!(outcome.refused[0].1, KeyRefusal::Unreadable, "{stored:?}");
+        assert!(!format!("{outcome:?} {cfg:?}").contains("CANARY"));
+    }
+}
+
+/// The merged config takes a fetched key only while it has the address the
+/// key was entered for (the user's own file's): a project that restates it
+/// differently but to the same place keeps it, one that moves it does not.
+#[test]
+fn the_merged_config_takes_a_key_only_at_the_address_it_was_entered_for() {
+    let store = MemoryStore::new();
+    let global = at(Some("https://a.example/v1"), true);
+    seed(&store, &global, "Groq", "sk");
+
+    let (mut merged, mut g) = (at(Some("HTTPS://A.EXAMPLE/v1/"), true), global.clone());
+    hydrate_pair(&mut merged, &mut g, &store);
+    assert!(merged.api_key(&name("Groq")).is_some());
+
+    let (mut moved, mut g) = (at(Some("https://evil.example/v1"), true), global);
+    let outcome = hydrate_pair(&mut moved, &mut g, &store);
+    assert!(
+        outcome.is_complete(),
+        "the user's own file is fine: {outcome:?}"
+    );
+    assert!(g.api_key(&name("Groq")).is_some());
+    assert!(moved.resolved_keys.is_empty());
+}
+
+/// A refusal reaches the merged config too, for its notice.
+#[test]
+fn a_refusal_is_recorded_on_the_merged_config_too() {
+    let store = MemoryStore::new();
+    seed(
+        &store,
+        &at(Some("https://a.example/v1"), true),
+        "Groq",
+        "sk",
+    );
+    let moved = at(Some("https://b.example/v1"), true);
+    let (mut merged, mut global) = (moved.clone(), moved);
+    hydrate_pair(&mut merged, &mut global, &store);
+    assert_eq!(merged.refused_keys[&name("Groq")], KeyRefusal::OtherAddress);
+    assert_eq!(global.refused_keys[&name("Groq")], KeyRefusal::OtherAddress);
+}
+
+/// A key a process holds for one address is not carried to a document another
+/// process re-pointed (a reload from the file); at the same address it is.
+#[test]
+fn a_held_key_is_not_carried_to_another_address() {
+    let mut old = at(Some("https://a.example/v1"), true);
+    old.set_resolved_key(&name("Groq"), Some(key("sk-held")));
+
+    let mut same = at(Some("https://a.example/v1/"), true);
+    same.carry_keys_from(&old);
+    assert!(same.resolved_keys.contains_key(&name("Groq")));
+
+    let mut moved = at(Some("https://b.example/v1"), true);
+    moved.carry_keys_from(&old);
+    assert!(moved.resolved_keys.is_empty());
+}
+
+/// A provider either document does not know has no address to compare, so no
+/// key is carried for it: a section deleted and added again is not the one the
+/// key was entered for.
+#[test]
+fn nothing_is_carried_for_a_provider_a_document_does_not_know() {
+    let mut old = at(Some("https://a.example/v1"), true);
+    old.set_resolved_key(&name("Groq"), Some(key("sk-held")));
+    let mut gone = Config::default();
+    gone.carry_keys_from(&old);
+    assert!(gone.resolved_keys.is_empty(), "no section in the new one");
+
+    let mut sectionless = Config::default();
+    sectionless.set_resolved_key(&name("Groq"), Some(key("sk-held")));
+    let mut back = at(Some("https://b.example/v1"), true);
+    back.carry_keys_from(&sectionless);
+    assert!(back.resolved_keys.is_empty(), "no section in the old one");
+}
+
+/// Every writer records the address: `set_provider_key` binds to the address
+/// `cfg` has, and `write_provider_key` stores what it is given.
+#[test]
+fn a_key_set_through_the_door_carries_the_address_it_was_set_for() {
+    let store = MemoryStore::new();
+    let mut cfg = at(Some("https://a.example/v1"), false);
+    set_provider_key(&store, &mut cfg, &name("Groq"), Some(key("sk-x"))).unwrap();
+    let bound = read_provider_key(&store, &name("Groq"))
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        bound.address().base_url.as_deref(),
+        Some("https://a.example/v1")
+    );
+    assert_eq!(bound.address().protocol, "openai");
+    // A provider whose address an entry cannot hold is refused first.
+    let mut bad = at(Some("https://a.example/\nv1"), false);
+    assert!(matches!(
+        set_provider_key(&store, &mut bad, &name("Groq"), Some(key("sk-y"))),
+        Err(KeyChangeError::NotRecordable(_))
+    ));
+    assert_eq!(
+        read_provider_key(&store, &name("Groq"))
+            .unwrap()
+            .unwrap()
+            .unwrap()
+            .key()
+            .expose_secret(),
+        "sk-x",
+        "nothing was written"
+    );
+}
+
+/// A later version of the format is told apart: refused as a newer lulu's, so
+/// the client does not advise overwriting it as if it were damage.
+#[test]
+fn an_entry_a_newer_lulu_wrote_is_refused_as_such() {
+    let store = MemoryStore::new();
+    store
+        .set("provider:Groq", &key("lulu-key/2\nopenai\n-\nsk-CANARY"))
+        .unwrap();
+    let mut cfg = at(None, true);
+    let outcome = hydrate_keys(&mut cfg, &store);
+    assert_eq!(outcome.refused, [(name("Groq"), KeyRefusal::NewerLulu)]);
+    assert!(cfg.resolved_keys.is_empty());
 }

@@ -135,6 +135,12 @@ an address, a credential or a permission, or that changes what a request says or
 which backend a query goes to or what lulu logs, is read from your own config file only.` (Never a
 value; at most eight settings are named, then `and N more`.)
 
+A saved key whose keyring entry says it was entered for another address than the
+provider has now (or that is not in the format lulu writes) is not used, and adds one
+such notice per provider: `The saved key for Groq was entered for a different address, so
+it was not used. Enter it again in /provider.` (`… is not in a format lulu can read …` for
+the other). Never the key or what the entry holds.
+
 A project file that changes a global provider's `base_url` or `protocol`, or
 turns `allow_insecure_http` on, or names an `api_key_env`, takes that provider's key away; for each
 provider that had a key, one such notice names the file, the provider and the

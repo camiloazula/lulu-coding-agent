@@ -10,6 +10,8 @@ use secrecy::SecretString;
 use std::path::PathBuf;
 use std::time::Duration;
 
+mod binding;
+
 /// A directory of its own (the lock file lands beside the config file).
 struct Home(PathBuf);
 

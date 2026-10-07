@@ -10,10 +10,12 @@
 use std::sync::Arc;
 
 use agent::config::{BackendProtocol, Config, ProviderName};
-use agent::credentials::{provider_account, ExposeSecret, SecretString};
+use agent::credentials::{
+    bound_key, key_address, provider_account, same_key_address, ExposeSecret, SecretString,
+};
 use agent::model::{Engine, EngineChoice};
 
-use super::key_job::{commit_creation, KeyJob, Settled};
+use super::key_job::{commit_creation, Edit, KeyJob, Settled};
 use crate::config_writer::ConfigWriter;
 use crate::format::Unset;
 use crate::panels::sheet::{Row, Scope, Sheet, SheetEvent};
@@ -148,6 +150,8 @@ struct View {
     /// The withheld provider has a key to lose: only then is the key row a
     /// warning.
     key_lost: bool,
+    /// The keyring's key for this provider was found and not used: why.
+    refused: Option<agent::credentials::KeyRefusal>,
     strict: bool,
     engine: EngineChoice,
 }
@@ -397,23 +401,31 @@ impl ProviderForm {
                 {
                     return PanelAction::Message(message);
                 }
-                apply_config_change(cfg, global_cfg, writer, |config| {
-                    // Only a real change claims the mark: confirming what is
-                    // there says nothing about where the key goes.
-                    if config.protocol_of(provider) != Some(protocol) {
-                        config.claim_key_mark(provider);
-                    }
-                    let section = config.provider_mut(provider);
-                    section.protocol = Some(protocol);
-                    if section
-                        .engine
-                        .and_then(EngineChoice::named)
-                        .is_some_and(|engine| !agent::providers::engine::serves(engine, protocol))
-                    {
-                        section.engine = None;
-                    }
-                });
-                PanelAction::ReloadConfig
+                let provider = provider.clone();
+                self.repoint(
+                    &provider.clone(),
+                    Edit::new(move |config| {
+                        // Only a real change claims the mark: confirming what is
+                        // there says nothing about where the key goes.
+                        if config.protocol_of(&provider) != Some(protocol) {
+                            config.claim_key_mark(&provider);
+                        }
+                        let section = config.provider_mut(&provider);
+                        section.protocol = Some(protocol);
+                        if section
+                            .engine
+                            .and_then(EngineChoice::named)
+                            .is_some_and(|engine| {
+                                !agent::providers::engine::serves(engine, protocol)
+                            })
+                        {
+                            section.engine = None;
+                        }
+                    }),
+                    cfg,
+                    global_cfg,
+                    writer,
+                )
             }
         }
     }
@@ -451,20 +463,26 @@ impl ProviderForm {
                     .and_then(|(engine, protocol)| {
                         agent::providers::engine::preset_base_url(engine, protocol)
                     });
-                apply_config_change(cfg, global_cfg, writer, |config| {
-                    // Claimed before the address moves, and only if it does.
-                    if preset.is_some_and(|url| {
-                        config.provider_base_url(provider).as_deref() != Some(url)
-                    }) {
-                        config.claim_key_mark(provider);
-                    }
-                    let section = config.provider_mut(provider);
-                    section.engine = choice.named().map(EngineChoice::Named);
-                    if let Some(url) = preset {
-                        section.base_url = Some(url.to_string());
-                    }
-                });
-                PanelAction::ReloadConfig
+                let provider = provider.clone();
+                self.repoint(
+                    &provider.clone(),
+                    Edit::new(move |config| {
+                        // Claimed before the address moves, and only if it does.
+                        if preset.is_some_and(|url| {
+                            config.provider_base_url(&provider).as_deref() != Some(url)
+                        }) {
+                            config.claim_key_mark(&provider);
+                        }
+                        let section = config.provider_mut(&provider);
+                        section.engine = choice.named().map(EngineChoice::Named);
+                        if let Some(url) = preset {
+                            section.base_url = Some(url.to_string());
+                        }
+                    }),
+                    cfg,
+                    global_cfg,
+                    writer,
+                )
             }
         }
     }
@@ -506,7 +524,7 @@ impl ProviderForm {
         match row {
             NAME => self.save_name(value, cfg, global_cfg, writer),
             BASE_URL => self.save_base_url(value, cfg, global_cfg, writer),
-            API_KEY => self.save_key(value, cfg),
+            API_KEY => self.save_key(value, cfg, global_cfg),
             API_KEY_ENV => self.save_key_env(value, cfg, global_cfg, writer),
             _ => PanelAction::None,
         }
@@ -580,10 +598,16 @@ impl ProviderForm {
             // after another process stored a newer key, the older session copy is
             // what gets copied (and may overwrite the newer one); and a store that
             // answers wrong bytes once on this first read gets those bytes copied.
-            let held = cfg
-                .resolved_keys
-                .get(old)
-                .map(|held| SecretString::from(held.expose_secret().to_string()));
+            // The entry is copied AS IT IS, with the address it records: a key
+            // not entered for this provider's address stays refused under the new
+            // name, and is never made to match by the move. The session's copy is
+            // bound to the address the section has.
+            let held = global_cfg.resolved_keys.get(old).and_then(|held| {
+                let held = SecretString::from(held.expose_secret().to_string());
+                bound_key(global_cfg, old, held)
+                    .ok()
+                    .and_then(|bound| bound.encode().ok())
+            });
             let key = match store.get(&old_account) {
                 Ok(Some(found)) => Some(found),
                 Ok(None) => held,
@@ -669,6 +693,58 @@ impl ProviderForm {
         }
     }
 
+    /// Re-point `provider` (`edit` changes its address or protocol). A provider
+    /// with a saved key keeps it: the key's entry is rewritten for the new
+    /// address off the event loop, the edit is saved when that is done, and a
+    /// save that fails puts the old address back ([`KeyJob::repoint`]). The key
+    /// is only ever used where its entry says it was entered, so the order of the
+    /// two writes can leave a key unused but never sent to the wrong server.
+    ///
+    /// With no saved key, or a keyring known to be unreachable, the edit is made
+    /// at once, as for any setting: an unreachable keyring leaves the entry at the
+    /// old address, and the next start says the key is to be entered again.
+    fn repoint(
+        &mut self,
+        provider: &ProviderName,
+        edit: Edit,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let saved = global_cfg
+            .providers
+            .get(provider)
+            .is_some_and(|section| section.has_keyring_secret);
+        if saved && !cfg.keyring_unavailable() {
+            let from = key_address(global_cfg, provider);
+            let to = {
+                let mut after = (**global_cfg).clone();
+                edit.apply(&mut after);
+                after.inherit_protocols(cfg);
+                key_address(&after, provider)
+            };
+            if let (Some(from), Some(to)) = (from, to) {
+                if !same_key_address(&from, &to) {
+                    self.saving = true;
+                    return PanelAction::WriteKey(Box::new(KeyJob::repoint(
+                        provider.clone(),
+                        from,
+                        to,
+                        edit,
+                    )));
+                }
+            }
+        }
+        apply_config_change(cfg, global_cfg, writer, |config| edit.apply(config));
+        if saved && cfg.keyring_unavailable() {
+            return PanelAction::ReloadConfigWithMessage(format!(
+                "The OS keyring is unavailable, so the saved key of {provider} stays recorded for \
+                 its old address: enter it again in /provider once the keyring is back."
+            ));
+        }
+        PanelAction::ReloadConfig
+    }
+
     fn save_base_url(
         &mut self,
         value: &str,
@@ -710,15 +786,21 @@ impl ProviderForm {
                         }
                     }
                 }
-                apply_config_change(cfg, global_cfg, writer, |config| {
-                    // Only a real change claims the mark: the editor opens
-                    // filled, so confirming it unchanged is not a re-pointing.
-                    if config.provider_base_url(provider) != value {
-                        config.claim_key_mark(provider);
-                    }
-                    config.provider_mut(provider).base_url.clone_from(&value);
-                });
-                PanelAction::ReloadConfig
+                let provider = provider.clone();
+                self.repoint(
+                    &provider.clone(),
+                    Edit::new(move |config| {
+                        // Only a real change claims the mark: the editor opens
+                        // filled, so confirming it unchanged is not a re-pointing.
+                        if config.provider_base_url(&provider) != value {
+                            config.claim_key_mark(&provider);
+                        }
+                        config.provider_mut(&provider).base_url.clone_from(&value);
+                    }),
+                    cfg,
+                    global_cfg,
+                    writer,
+                )
             }
         }
     }
@@ -727,7 +809,7 @@ impl ProviderForm {
     /// to the OS keyring first, off the event loop (a [`KeyJob`]); when it
     /// cannot be written nothing changes and the sheet stays open with the
     /// reason.
-    fn save_key(&mut self, value: &str, cfg: &Config) -> PanelAction {
+    fn save_key(&mut self, value: &str, cfg: &Config, global_cfg: &Config) -> PanelAction {
         if value.is_empty() {
             return PanelAction::None;
         }
@@ -755,9 +837,45 @@ impl ProviderForm {
                         "Could not save the API key for {provider}: {error}."
                     ));
                 }
+                // Bound to the address the file will have for it: the global
+                // document, which holds the mark. A provider only a project file
+                // declares gets a section there that takes its protocol along (see
+                // `apply_config_change`), without the address.
+                let mut document = global_cfg.clone();
+                document.provider_mut(provider);
+                document.inherit_protocols(cfg);
+                // The form shows the address the project gave. A key is saved for
+                // the address in the user's own file, and outside this project
+                // that is where it would go: when the two differ the key is not
+                // stored (it would be bound to an address the person never saw).
+                let own = key_address(&document, provider);
+                if !own
+                    .zip(key_address(cfg, provider))
+                    .is_some_and(|(own, shown)| same_key_address(&own, &shown))
+                {
+                    let file = cfg.key_withheld(provider).map_or_else(
+                        || "a project config".to_string(),
+                        |withheld| crate::sanitize::path_text(&withheld.file),
+                    );
+                    let words = format!(
+                        "Set the Base URL here first: this provider's address comes from {file}; \
+                         a key is saved for the address in your own config."
+                    );
+                    return PanelAction::Message(
+                        crate::sanitize::sanitize_text(&words).into_owned(),
+                    );
+                }
+                let bound = match bound_key(&document, provider, key) {
+                    Ok(bound) => bound,
+                    Err(error) => {
+                        return PanelAction::Message(format!(
+                            "Could not save the API key for {provider}: {error}."
+                        ));
+                    }
+                };
                 let provider = provider.clone();
                 self.saving = true;
-                PanelAction::WriteKey(Box::new(KeyJob::record(provider, key)))
+                PanelAction::WriteKey(Box::new(KeyJob::record(provider, bound)))
             }
         }
     }
@@ -868,9 +986,18 @@ impl ProviderForm {
                 return Answer::stay(PanelAction::Message(cfg.keyring_unavailable_note(&name)));
             }
             let key = SecretString::from(key.expose_secret().to_string());
+            // Bound to the address the new section has.
+            let mut document = Config::default();
+            document.add_provider(name.clone(), section.clone());
+            let bound = match bound_key(&document, &name, key) {
+                Ok(bound) => bound,
+                Err(error) => {
+                    return refuse(&format!("Could not save the API key for {name}: {error}."));
+                }
+            };
             self.saving = true;
             return Answer::stay(PanelAction::WriteKey(Box::new(KeyJob::create(
-                name, section, key,
+                name, section, bound,
             ))));
         }
         if let Err(error) = commit_creation(&name, &section, None, cfg, global_cfg, writer) {
@@ -974,6 +1101,7 @@ fn view_in(mode: &Mode, cfg: &Config, env: EnvReader) -> View {
             key_env: draft.key_env.clone(),
             withheld: None,
             key_lost: false,
+            refused: None,
             strict: draft.strict.unwrap_or_else(|| {
                 agent::providers::strict_tools_default(draft.base_url.is_some())
             }),
@@ -999,6 +1127,7 @@ fn view_in(mode: &Mode, cfg: &Config, env: EnvReader) -> View {
                 crate::sanitize::sanitize_text(&words).into_owned()
             }),
             key_lost: cfg.key_withheld_in_use_in(provider, env).is_some(),
+            refused: cfg.refused_keys.get(provider).copied(),
             strict: strict_tools(provider, cfg),
             engine: cfg.provider_engine(provider),
         },
@@ -1066,6 +1195,26 @@ fn rows_in(mode: &Mode, cfg: &Config, saving: bool, env: EnvReader) -> Vec<Row> 
                  own config gives; set the address here, or give this project a provider of \
                  its own."
             ))
+            .failing(),
+        _ => key_row,
+    };
+    // A saved key the keyring's entry says is for another address (or that cannot
+    // be read) is not used either: say why, where the person is looking.
+    let key_row = match view.refused {
+        Some(refusal) if !view.key_set => key_row
+            .detail(match refusal {
+                agent::credentials::KeyRefusal::OtherAddress => {
+                    "The saved key was entered for another address, so it is not used; enter \
+                     it again."
+                }
+                agent::credentials::KeyRefusal::Unreadable => {
+                    "The saved key could not be read, so it is not used; enter it again."
+                }
+                agent::credentials::KeyRefusal::NewerLulu => {
+                    "The saved key was written by a newer lulu, so it is not used; update \
+                     lulu, or enter it again."
+                }
+            })
             .failing(),
         _ => key_row,
     };

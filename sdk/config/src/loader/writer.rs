@@ -87,8 +87,13 @@ fn lock_for_save(path: &Path, wait: Duration) -> Option<File> {
 /// A key belongs to the address it was entered for (`base_url` spelled as
 /// `key_route` compares it, and the protocol as it resolves), and a key sent to
 /// a server it was not entered for cannot be taken back, while a dropped mark
-/// costs entering the key again. So a mark is written only where the file
-/// confirms it, or this process entered the key itself:
+/// costs entering the key again. The keyring entry itself records that address
+/// ([`crate::credentials`], `BoundKey`): hydration uses a key only where the
+/// entry says it was entered, whatever this writer did to the mark, so the mark
+/// is no longer what keeps a key from the wrong server. The rule below is kept
+/// as the second line of defence: it keeps a mark from pointing at an entry for
+/// another address, which would cost entering the key again. A mark is written
+/// only where the file confirms it, or this process entered the key itself:
 ///
 /// | the provider is | the mark written |
 /// |---|---|
@@ -110,7 +115,9 @@ fn lock_for_save(path: &Path, wait: Duration) -> Option<File> {
 /// Guaranteed by this writer: apart from the residuals below, what a save writes
 /// never marks a provider at an address other than the one its key was entered
 /// for. The price is a dropped mark (the key stays in the keyring; entering it
-/// again fixes it) when two processes re-point or re-key one provider.
+/// again fixes it) when two processes re-point or re-key one provider. What the
+/// residuals below can cost is the same, a key that is not used until it is
+/// entered again, never a key sent to another address: the binding refuses it.
 ///
 /// Not guaranteed:
 ///
@@ -122,24 +129,29 @@ fn lock_for_save(path: &Path, wait: Duration) -> Option<File> {
 ///   `base_url` (and no mark), if this document still holds it (most likely in a
 ///   long-running `lulu acp`): additions are not recorded, so a deletion
 ///   elsewhere cannot be told from a provider this process simply has.
-/// - The keyring write and the config save are two steps: two processes
-///   entering a key for the same name within milliseconds can leave the file
-///   marked at one address while the keyring holds the other's key, until the
-///   next save; a process booting in that window fetches that key for that
-///   address. A config save that fails after the keyring write is not rolled
-///   back. A rename of a key this process does not hold (the keyring was
-///   locked at boot) copies whatever the keyring holds under the old name.
+/// - The keyring write and the config save are two steps, and a config save
+///   that fails after the keyring write is not rolled back by this writer (the
+///   form takes a creation's key out again, and puts a re-pointing's old address
+///   back). With the address in the entry these leave a mark and an entry that
+///   disagree at worst: the key is not used, and the start says to enter it
+///   again.
+/// - A re-pointing of a provider that has a saved key (the form's base URL,
+///   protocol or engine pick) moves the entry's recorded address before it
+///   saves the file. Quitting between the two, or a save that times out in the
+///   client, leaves the entry at the new address and the file at the old (or
+///   the other way round): the next start refuses the key, says so once, and
+///   nothing is sent; entering the key again fixes it.
 /// - A write that times out in the client (the flush waits 2 s) may still land
 ///   later, acting on the claims it was started with against a newer file, and
-///   its settlement can refill the client's slot: a stalled write can mark a
-///   provider at an address other than the one the keyring's key was entered
-///   for (it needs a write stalled for seconds plus another process acting on
-///   the same provider in that window; a generation counter on settlements would
-///   guard the slot, the in-flight snapshot only the structural fix #281 closes).
+///   its settlement can refill the client's slot (a generation counter on
+///   settlements would guard the slot). It can mark a provider at an address
+///   other than the one the keyring's key was entered for; the key is then
+///   refused, not sent.
 /// - The lock is advisory, taken only here, and a save that cannot get it within
 ///   [`LOCK_WAIT`] goes ahead without it, so two saves in the same instant can
 ///   lose one's mark or mark a provider at the wrong address (a stalled write
-///   computed against the old file overwrites the other's entry).
+///   computed against the old file overwrites the other's entry); the entry's
+///   recorded address decides whether the key is used.
 ///
 /// A provider the file has that cannot resolve its protocol (a hand-added
 /// section with no `protocol`) is carried into the output as it is, so the

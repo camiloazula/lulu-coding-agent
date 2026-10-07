@@ -9,17 +9,47 @@
 //! config, so it sees the config as it stands then, and it runs whether or not
 //! the form is still open. A creation whose file cannot be written hands out a
 //! second job that takes the key out of the keyring again.
+//!
+//! A key is written WITH the address it was entered for (a `BoundKey`): the
+//! entry itself says where its key may go, so no other process's write of the
+//! file can make it go elsewhere. A re-pointing of a provider that has a saved
+//! key is a job too ([`KeyJob::repoint`]): the entry is rewritten for the new
+//! address first, then the edit is saved, and a save that fails puts the old
+//! address back.
 
 use std::sync::Arc;
 
 use agent::config::schema::ProviderConfig;
 use agent::config::{Config, ProviderName};
 use agent::credentials::{
-    write_provider_key, CredentialError, CredentialStore, ExposeSecret, SecretString,
+    read_provider_key, same_key_address, write_provider_key, BoundKey, CredentialError,
+    CredentialStore, ExposeSecret, KeyAddress, SecretString,
 };
 
-use crate::config_writer::ConfigWriter;
+use crate::config_writer::{ConfigWriter, FlushError};
 use crate::panels::apply_config_change;
+
+/// A change to the config that a re-pointing makes: it runs on the runtime and
+/// the global documents once the keyring has moved the key.
+#[derive(Clone)]
+pub(crate) struct Edit(Arc<dyn Fn(&mut Config) + Send + Sync>);
+
+impl Edit {
+    pub(crate) fn new(change: impl Fn(&mut Config) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(change))
+    }
+
+    /// Make the change in `config`.
+    pub(crate) fn apply(&self, config: &mut Config) {
+        (self.0)(config);
+    }
+}
+
+impl std::fmt::Debug for Edit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Edit(..)")
+    }
+}
 
 /// What the loop does once the keyring has answered.
 #[derive(Debug)]
@@ -28,30 +58,70 @@ enum Then {
     Record,
     /// A new provider: its section goes in with the key's mark.
     Create(Box<ProviderConfig>),
-    /// A creation whose file could not be written: the key it put in the
-    /// keyring goes again, then this is said.
-    Undo(String),
+    /// A provider with a saved key is re-pointed: the keyring has moved the
+    /// key from `from` to `to`; the edit is saved now, and `from` goes back
+    /// when it cannot be.
+    Repoint {
+        edit: Edit,
+        from: KeyAddress,
+        to: KeyAddress,
+    },
+    /// A step that must be taken back: the keyring is put as it was, then the
+    /// first words are said, with the second when that fails too.
+    Undo(String, &'static str),
+}
+
+/// What the keyring half does.
+#[derive(Debug, Clone)]
+enum Op {
+    /// Write the key with its address, or (`None`) take the entry out.
+    Write(Option<BoundKey>),
+    /// Rewrite the entry for another address: the saved key moves with the
+    /// provider, but only while it was entered for `from`.
+    Rebind { from: KeyAddress, to: KeyAddress },
 }
 
 /// A keyring write and what follows it. The key never shows in `Debug`.
 #[derive(Debug)]
 pub(crate) struct KeyJob {
     provider: ProviderName,
-    /// `None` takes the entry out.
-    key: Option<SecretString>,
+    op: Op,
     then: Then,
 }
 
 /// The keyring half of a [`KeyJob`]: owned, so a thread can take it.
 pub(crate) struct KeyWrite {
     provider: ProviderName,
-    key: Option<SecretString>,
+    op: Op,
 }
 
 impl KeyWrite {
-    /// Write the key, or delete the entry. Blocking: never on the event loop.
+    /// Write the key, or delete the entry, or move it to its new address.
+    /// Blocking: never on the event loop.
     pub(crate) fn run(&self, store: &dyn CredentialStore) -> Result<(), CredentialError> {
-        write_provider_key(store, &self.provider, self.key.as_ref())
+        match &self.op {
+            Op::Write(key) => write_provider_key(store, &self.provider, key.as_ref()),
+            Op::Rebind { from, to } => rebind(store, &self.provider, from, to),
+        }
+    }
+}
+
+/// Rewrite the entry of `provider` for the address `to`, when it holds a key
+/// entered for `from`. An entry that is absent, entered for another address, or
+/// not in the format is left alone: it is not this change's to move, and it is
+/// refused where it does not belong.
+fn rebind(
+    store: &dyn CredentialStore,
+    provider: &ProviderName,
+    from: &KeyAddress,
+    to: &KeyAddress,
+) -> Result<(), CredentialError> {
+    match read_provider_key(store, provider)? {
+        Some(Ok(bound)) if same_key_address(bound.address(), from) => {
+            let moved = BoundKey::new(bound.into_key(), to.clone());
+            write_provider_key(store, provider, Some(&moved))
+        }
+        _ => Ok(()),
     }
 }
 
@@ -84,25 +154,40 @@ pub(crate) struct Finished {
 }
 
 impl KeyJob {
-    /// Save `key` as `provider`'s key; the provider is configured.
-    pub(crate) fn record(provider: ProviderName, key: SecretString) -> Self {
+    /// Save `key` (bound to the address it is entered for) as `provider`'s key;
+    /// the provider is configured.
+    pub(crate) fn record(provider: ProviderName, key: BoundKey) -> Self {
         Self {
             provider,
-            key: Some(key),
+            op: Op::Write(Some(key)),
             then: Then::Record,
         }
     }
 
     /// Create `provider` from `section`, with `key` as its key.
-    pub(crate) fn create(
+    pub(crate) fn create(provider: ProviderName, section: ProviderConfig, key: BoundKey) -> Self {
+        Self {
+            provider,
+            op: Op::Write(Some(key)),
+            then: Then::Create(Box::new(section)),
+        }
+    }
+
+    /// Re-point `provider`, which has a saved key: move the key's recorded
+    /// address from `from` to `to`, then make `edit` (the change of address).
+    pub(crate) fn repoint(
         provider: ProviderName,
-        section: ProviderConfig,
-        key: SecretString,
+        from: KeyAddress,
+        to: KeyAddress,
+        edit: Edit,
     ) -> Self {
         Self {
             provider,
-            key: Some(key),
-            then: Then::Create(Box::new(section)),
+            op: Op::Rebind {
+                from: from.clone(),
+                to: to.clone(),
+            },
+            then: Then::Repoint { edit, from, to },
         }
     }
 
@@ -110,11 +195,20 @@ impl KeyJob {
         &self.provider
     }
 
+    /// What is said when the job could not start because another operation
+    /// holds the loop's pending slot.
+    pub(crate) fn not_started(&self) -> &'static str {
+        match self.then {
+            Then::Repoint { .. } => "nothing was changed.",
+            _ => "the API key was not saved.",
+        }
+    }
+
     /// The keyring half, to run off the loop.
     pub(crate) fn write(&self) -> KeyWrite {
         KeyWrite {
             provider: self.provider.clone(),
-            key: self.key.as_ref().map(copy),
+            op: self.op.clone(),
         }
     }
 
@@ -126,11 +220,11 @@ impl KeyJob {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> Finished {
-        let Self {
-            provider,
-            key,
-            then,
-        } = self;
+        let Self { provider, op, then } = self;
+        let key = match &op {
+            Op::Write(Some(bound)) => Some(copy(bound.key())),
+            _ => None,
+        };
         let settled = |saved: bool, created: bool| Settled {
             provider: provider.clone(),
             saved,
@@ -141,10 +235,18 @@ impl KeyJob {
             next: Next::Refused(words),
         };
         match (then, result) {
-            (Then::Undo(reason), Ok(())) => refused(reason),
-            (Then::Undo(reason), Err(_)) => refused(format!(
-                "{reason} Its key could not be removed from the OS keyring."
-            )),
+            (Then::Undo(reason, _), Ok(())) => refused(reason),
+            (Then::Undo(reason, failed), Err(_)) => refused(format!("{reason}{failed}")),
+            (Then::Repoint { .. }, Err(error)) => {
+                if matches!(error, CredentialError::Unavailable(_)) {
+                    Arc::make_mut(cfg).set_keyring_unavailable(true);
+                    Arc::make_mut(global_cfg).set_keyring_unavailable(true);
+                }
+                refused(format!(
+                    "Could not move the saved key of {provider} to its new address: {error}. \
+                     Nothing was changed."
+                ))
+            }
             (then, Err(error)) => {
                 if matches!(error, CredentialError::Unavailable(_)) {
                     // Now known: the row says so and the next edit is refused
@@ -178,6 +280,37 @@ impl KeyJob {
                     next: Next::Reload(notice),
                 }
             }
+            (Then::Repoint { edit, from, to }, Ok(())) => {
+                match commit_repoint(&edit, cfg, global_cfg, writer) {
+                    Ok(()) => Finished {
+                        settled: settled(true, false),
+                        next: Next::Reload(None),
+                    },
+                    // The save may still land: the entry is left as it is, at
+                    // the new address, and the person is told either may be.
+                    Err(error @ FlushError::TimedOut(_)) => refused(format!(
+                        "The save of the change to {provider} did not finish ({error}). It may \
+                         or may not have been made; if its key is missing, enter it again in \
+                         /provider."
+                    )),
+                    // The file keeps the old address: the key's goes back to it.
+                    Err(error @ FlushError::Failed(_)) => Finished {
+                        settled: settled(false, false),
+                        next: Next::Undo(Self {
+                            op: Op::Rebind { from: to, to: from },
+                            then: Then::Undo(
+                                format!(
+                                    "Could not save the change to {provider}: {error}. It was \
+                                     not made."
+                                ),
+                                " Its saved key could not be moved back: enter it again in \
+                                 /provider.",
+                            ),
+                            provider,
+                        }),
+                    },
+                }
+            }
             (Then::Create(section), Ok(())) => {
                 match commit_creation(&provider, &section, key.as_ref(), cfg, global_cfg, writer) {
                     Ok(()) => Finished {
@@ -189,10 +322,11 @@ impl KeyJob {
                     Err(error) => Finished {
                         settled: settled(false, false),
                         next: Next::Undo(Self {
-                            key: None,
-                            then: Then::Undo(format!(
-                                "Could not save {provider}: {error}. Nothing was created."
-                            )),
+                            op: Op::Write(None),
+                            then: Then::Undo(
+                                format!("Could not save {provider}: {error}. Nothing was created."),
+                                " Its key could not be removed from the OS keyring.",
+                            ),
                             provider,
                         }),
                     },
@@ -230,6 +364,35 @@ pub(super) fn commit_creation(
     add(&mut new_global);
     writer.save(new_global.clone());
     writer.flush()?;
+    *global_cfg = Arc::new(new_global);
+    *cfg = Arc::new(new_cfg);
+    writer.settle_documents(global_cfg, cfg);
+    Ok(())
+}
+
+/// Make `edit` in the runtime and global configs and write the file. The one
+/// write a re-pointing waits for, as a creation does: the configs only change
+/// when the file did. The error is the writer's.
+fn commit_repoint(
+    edit: &Edit,
+    cfg: &mut Arc<Config>,
+    global_cfg: &mut Arc<Config>,
+    writer: &ConfigWriter,
+) -> Result<(), FlushError> {
+    let mut new_cfg = (**cfg).clone();
+    edit.apply(&mut new_cfg);
+    let mut new_global = (**global_cfg).clone();
+    edit.apply(&mut new_global);
+    new_global.inherit_protocols(&new_cfg);
+    // What the next start would compute for each provider's key: the route test
+    // between the user's file as it now is and the merged view, as
+    // `apply_config_change` does for any edit.
+    let providers: Vec<_> = new_cfg.providers.keys().cloned().collect();
+    for provider in &providers {
+        new_cfg.withhold_by_route(&new_global, provider);
+    }
+    writer.save(new_global.clone());
+    writer.flush_checked()?;
     *global_cfg = Arc::new(new_global);
     *cfg = Arc::new(new_cfg);
     writer.settle_documents(global_cfg, cfg);

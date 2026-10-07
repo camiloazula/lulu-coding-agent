@@ -78,6 +78,8 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         system_prompt,
         project_instructions,
         resolved_keys,
+        // What hydration refused in this process: never read from a file.
+        refused_keys: _,
         // A probe of this process, never read from a file.
         keyring_unavailable: _,
         keyring_service: _,

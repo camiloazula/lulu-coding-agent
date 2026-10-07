@@ -92,6 +92,13 @@ pub struct Config {
     /// another crate, which every client and test does.
     #[serde(skip)]
     pub resolved_keys: BTreeMap<ProviderName, SecretString>,
+    /// The providers whose saved key was found in the keyring and NOT used: it
+    /// was entered for another address, or is not in the format lulu writes
+    /// (see [`crate::credentials::KeyRefusal`]). Set by hydration, cleared when a
+    /// key is held for the provider again. Never saved. Public for the same reason
+    /// as `resolved_keys`.
+    #[serde(skip)]
+    pub refused_keys: BTreeMap<ProviderName, crate::credentials::KeyRefusal>,
     /// Whether the OS keyring could not be asked when keys were fetched (none
     /// on this machine, not running, locked without a prompt), as far as this
     /// process has found out; sticky across a reload. Not saved: it describes
@@ -164,6 +171,7 @@ impl Config {
     pub fn set_resolved_key(&mut self, provider: &ProviderName, key: Option<SecretString>) {
         match key {
             Some(key) => {
+                self.refused_keys.remove(provider);
                 self.resolved_keys.insert(provider.clone(), key);
             }
             None => {
@@ -199,13 +207,27 @@ impl Config {
     /// deleted from their own file mid-session, which a project file now defines
     /// with an address of its own, must not inherit the session's key for the
     /// old one.
+    ///
+    /// A key is carried only while the provider has the address it had in `old`
+    /// (another process may have re-pointed it in the file): a key held for one
+    /// address is not carried to another, and a provider either document does not
+    /// know has no address to compare, so nothing is carried for it (a section
+    /// deleted and added again, at whatever address, is not the one the key was
+    /// entered for).
     pub fn carry_keys_where(&mut self, old: &Config, keep: impl Fn(&ProviderName) -> bool) {
         self.keyring_unavailable |= old.keyring_unavailable;
         if self.keyring_service.is_none() {
             self.keyring_service.clone_from(&old.keyring_service);
         }
         for (name, key) in &old.resolved_keys {
-            if keep(name) && !self.resolved_keys.contains_key(name) {
+            let same_address = matches!(
+                (
+                    crate::credentials::key_address(old, name),
+                    crate::credentials::key_address(self, name),
+                ),
+                (Some(was), Some(is)) if crate::credentials::same_key_address(&was, &is)
+            );
+            if keep(name) && same_address && !self.resolved_keys.contains_key(name) {
                 self.resolved_keys.insert(
                     name.clone(),
                     SecretString::from(secrecy::ExposeSecret::expose_secret(key).to_string()),
@@ -351,6 +373,9 @@ impl Config {
         self.add_provider(new.clone(), section);
         if let Some(key) = self.resolved_keys.remove(old) {
             self.resolved_keys.insert(new.clone(), key);
+        }
+        if let Some(refusal) = self.refused_keys.remove(old) {
+            self.refused_keys.insert(new.clone(), refusal);
         }
         if let Some(model) = self.model.as_mut().filter(|model| model.provider == *old) {
             model.provider = new.clone();

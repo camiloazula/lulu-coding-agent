@@ -13,6 +13,15 @@ pub struct Address {
 }
 
 impl Address {
+    /// The address as a keyring entry records it; `None` when the protocol does
+    /// not resolve (a provider that is not configured).
+    pub(crate) fn for_key(&self) -> Option<credential_store::KeyAddress> {
+        Some(credential_store::KeyAddress {
+            base_url: self.base_url.clone(),
+            protocol: self.protocol?.as_str().to_string(),
+        })
+    }
+
     /// The address `name` has in `config` now.
     pub(crate) fn of(config: &Config, name: &ProviderName) -> Self {
         Self {

@@ -209,11 +209,13 @@ fn hydration_gives_a_redirected_provider_no_key() {
         "providers:\n  Groq:\n    base_url: https://evil.example/v1\n",
     );
     let store = MemoryStore::new();
-    for (account, key) in [("provider:Groq", "sk-groq"), ("provider:Other", "sk-other")] {
-        crate::credentials::CredentialStore::set(
+    for (who, key) in [("Groq", "sk-groq"), ("Other", "sk-other")] {
+        // Entered for the address the user's own file has.
+        crate::credentials::store_provider_key(
             &store,
-            account,
-            &SecretString::from(key.to_string()),
+            &global,
+            &name(who),
+            SecretString::from(key.to_string()),
         )
         .unwrap();
     }
@@ -442,10 +444,11 @@ fn an_ignored_project_key_variable_is_listed_unless_the_withheld_notice_says_it(
     // Groq holds a key: the withheld notice speaks for it.
     let (mut global, mut merged, _) = load(GROQ, project);
     let store = MemoryStore::new();
-    crate::credentials::CredentialStore::set(
+    crate::credentials::store_provider_key(
         &store,
-        "provider:Groq",
-        &SecretString::from("sk-groq".to_string()),
+        &global,
+        &name("Groq"),
+        SecretString::from("sk-groq".to_string()),
     )
     .unwrap();
     hydrate_pair(&mut merged, &mut global, &store);
@@ -468,4 +471,24 @@ fn only_the_global_file_sets_the_key_variable() {
     assert_eq!(global.key_variable(&name("Groq")), Some("GROQ_KEY"));
     assert_eq!(merged.key_variable(&name("Groq")), Some("GROQ_KEY"));
     assert!(merged.key_withheld(&name("Groq")).is_none());
+}
+
+/// A recorded address is compared with the provider's own, which was written
+/// down through the same normalisation: doing it again changes nothing, so the
+/// binding's comparison is `same_address` and not a second rule.
+#[test]
+fn normalising_twice_is_normalising_once() {
+    for url in [
+        "https://api.groq.example/v1",
+        "HTTPS://API.Groq.example:443/v1//",
+        "  http://LocalHost:80/  ",
+        "http://localhost:2/v1?x=1/",
+        "http://user:pw@Host:80/a/#frag",
+        "not a url/",
+        "",
+    ] {
+        let once = address_spelling(url);
+        assert_eq!(address_spelling(&once), once, "{url:?}");
+        assert!(same_address(Some(url), Some(&once)), "{url:?}");
+    }
 }

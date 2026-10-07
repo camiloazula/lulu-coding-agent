@@ -16,6 +16,9 @@
 //!   per OS); there is no mock fallback, and an unsupported platform is
 //!   `Unavailable`. [`KeyringStore::new`] takes the service, so every home
 //!   can use its own.
+//! - [`BoundKey`] is what a provider's entry holds: the key with the address it
+//!   was entered for, in one small versioned text (`encode`, `decode`), so a key
+//!   is used only where it was entered. The store itself keeps plain strings.
 //! - [`MemoryStore`] is an in-process store for tests and for a host that
 //!   embeds the SDK; [`MemoryStore::unavailable`] is one that has no keyring,
 //!   for the callers' no-keyring paths.
@@ -53,6 +56,8 @@
 //! cargo test -p credential-store -- --ignored
 //! ```
 
+mod bound;
+
 use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
@@ -62,6 +67,8 @@ use std::time::{Duration, Instant};
 use keyring_core::api::CredentialStore as PlatformStore;
 use secrecy::{ExposeSecret, SecretString};
 use zeroize::Zeroize;
+
+pub use bound::{BindError, BoundKey, KeyAddress};
 
 /// The prefix of every keyring service lulu keeps secrets under (see
 /// [`service_for_home`]); no home uses it bare.
@@ -137,7 +144,8 @@ fn unambiguous(path: &Path) -> String {
 /// How long a failed open is remembered before the store is tried again.
 pub const RETRY_AFTER: Duration = Duration::from_secs(10);
 
-/// The account a provider's API key is kept under: `provider:<name>`.
+/// The account a provider's API key is kept under: `provider:<name>`. What the
+/// entry holds is a [`BoundKey`]: the key with the address it was entered for.
 #[must_use]
 pub fn provider_account(name: &str) -> String {
     format!("provider:{name}")

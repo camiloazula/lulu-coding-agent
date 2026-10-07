@@ -291,7 +291,10 @@ impl Fixture {
             .get(account)
             .ok()
             .flatten()
-            .is_some_and(|key| key.expose_secret() == KEY)
+            .is_some_and(|stored| {
+                agent::credentials::BoundKey::decode(&stored)
+                    .is_ok_and(|bound| bound.key().expose_secret() == KEY)
+            })
     }
 
     /// The errors the transcript has, in order.

@@ -12,18 +12,90 @@
 //!   key. It writes the keyring first and changes nothing when that fails: there
 //!   is no plaintext fallback, ever.
 //!
-//! Both are blocking (see `credential_store`): call them from a thread meant to
-//! wait. The client picks the store (`KeyringStore`); an SDK host passes keys
-//! programmatically and uses `MemoryStore`.
+//! # A key is bound to the address it was entered for
+//!
+//! The entry in the keyring is not the bare key: it is a [`BoundKey`], the key
+//! with the `base_url` (normalised as `key_route` compares addresses) and the
+//! protocol it was entered for. Every writer records the address with the key
+//! ([`bound_key`]), and hydration uses a key only where the recorded address is
+//! the provider's own now ([`same_key_address`]): a mismatch, or an entry that
+//! is not in the format (a bare key, a damaged value), is not used and is
+//! recorded as a [`KeyRefusal`] for the client to say once. So no sequence of
+//! lulu processes, however they interleave their keyring and file writes, can
+//! send a key to a server it was not entered for: the keyring entry itself says
+//! where its key goes, and the file's `has_keyring_secret` only says there is
+//! one to ask for.
+//!
+//! The comparison is by the normalised address (`HTTPS://Host:443/v1/` is
+//! `https://host/v1`), and conservative where it cannot be sure: no `base_url`
+//! (the protocol's own cloud) is not the same as that cloud written out, so a
+//! key entered one way is refused the other way and entered again.
+//!
+//! Both doors are blocking (see `credential_store`): call them from a thread
+//! meant to wait. The client picks the store (`KeyringStore`); an SDK host
+//! passes keys programmatically ([`Config::set_resolved_key`]) or stores them
+//! with [`set_provider_key`], and uses `MemoryStore`.
 
 pub use credential_store::{
-    provider_account, service_for_home, CredentialError, CredentialStore, KeyringStore,
-    MemoryStore, DEFAULT_SERVICE, RETRY_AFTER,
+    provider_account, service_for_home, BindError, BoundKey, CredentialError, CredentialStore,
+    KeyAddress, KeyringStore, MemoryStore, DEFAULT_SERVICE, RETRY_AFTER,
 };
 use model::ProviderName;
 pub use secrecy::{ExposeSecret, SecretString};
 
 use crate::Config;
+
+/// Why a saved key was found in the keyring and not used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyRefusal {
+    /// It was entered for another address than the provider has now (another
+    /// lulu process re-pointed the provider, or the file was edited), or the
+    /// provider's own address cannot be told: the user enters the key again.
+    OtherAddress,
+    /// It is not in the format lulu writes: a bare key from before keys were
+    /// bound, a value something else wrote, a damaged one, or one a newer lulu
+    /// wrote. It is never used, and its text is never shown.
+    Unreadable,
+    /// A newer lulu wrote it (a later version of the format): it is not used,
+    /// and entering the key again would replace the newer lulu's entry.
+    NewerLulu,
+}
+
+/// The address `provider` has in `cfg`: where its key is sent, as a keyring
+/// entry records it (the `base_url` normalised, the protocol resolved). `None`
+/// when the provider has no protocol (it is not configured).
+#[must_use]
+pub fn key_address(cfg: &Config, provider: &ProviderName) -> Option<KeyAddress> {
+    crate::schema::Address::of(cfg, provider).for_key()
+}
+
+/// Whether `recorded` (read from a keyring entry) is the address `current`
+/// names. Both `base_url`s are normalised again here, so a spelling that does
+/// not change the destination (a trailing slash, the case of the host, a default
+/// port) matches; no `base_url` (the protocol's own cloud) matches only no
+/// `base_url`.
+#[must_use]
+pub fn same_key_address(recorded: &KeyAddress, current: &KeyAddress) -> bool {
+    recorded.protocol == current.protocol
+        && crate::loader::key_route::same_address(
+            recorded.base_url.as_deref(),
+            current.base_url.as_deref(),
+        )
+}
+
+/// `key` bound to the address `provider` has in `cfg`: what a writer stores.
+/// Refused when the provider has no protocol or an address an entry could not
+/// record (see [`ensure_recordable`]).
+pub fn bound_key(
+    cfg: &Config,
+    provider: &ProviderName,
+    key: SecretString,
+) -> Result<BoundKey, KeyChangeError> {
+    ensure_recordable(cfg, provider)?;
+    key_address(cfg, provider)
+        .map(|address| BoundKey::new(key, address))
+        .ok_or_else(|| not_recordable(provider))
+}
 
 /// What [`hydrate_keys`] could not do, for the notice a client shows (the
 /// "no keyring" experience). Everything else it did.
@@ -43,6 +115,10 @@ pub struct Hydration {
     /// (the one whose read failed and every one after it); their marks must
     /// stay, since nothing says their keys are gone.
     pub not_asked: Vec<ProviderName>,
+    /// Providers whose saved key was read and NOT used, with why: it was entered
+    /// for another address, or is not in the format lulu writes. A client says
+    /// so once ([`Config::refused_keys`] holds the same, for its notice).
+    pub refused: Vec<(ProviderName, KeyRefusal)>,
 }
 
 impl Hydration {
@@ -53,6 +129,7 @@ impl Hydration {
             && self.failed.is_empty()
             && self.missing.is_empty()
             && self.not_asked.is_empty()
+            && self.refused.is_empty()
     }
 }
 
@@ -85,9 +162,20 @@ pub fn hydrate_keys_for(
         })
         .map(|(name, _)| name.clone())
         .collect();
+    for name in &marked {
+        cfg.refused_keys.remove(name);
+    }
     for (index, name) in marked.iter().enumerate() {
         match store.get(&provider_account(name.as_str())) {
-            Ok(Some(key)) => cfg.set_resolved_key(name, Some(key)),
+            Ok(Some(stored)) => match unbind(cfg, name, &stored) {
+                Ok(key) => cfg.set_resolved_key(name, Some(key)),
+                Err(refusal) => {
+                    // The text of the entry is never logged or shown.
+                    tracing::warn!(provider = %name, ?refusal, "a saved provider key is not used");
+                    cfg.refused_keys.insert(name.clone(), refusal);
+                    outcome.refused.push((name.clone(), refusal));
+                }
+            },
             Ok(None) => outcome.missing.push(name.clone()),
             Err(error @ CredentialError::Unavailable(_)) => {
                 tracing::warn!(%error, "the OS keyring is unavailable; provider keys are unset");
@@ -113,6 +201,23 @@ pub fn hydrate_keys_for(
             || (selection_needs_key(cfg, selected) && !store.is_available()),
     );
     outcome
+}
+
+/// The key inside `stored`, when it was entered for the address `name` has in
+/// `cfg`.
+fn unbind(
+    cfg: &Config,
+    name: &ProviderName,
+    stored: &SecretString,
+) -> Result<SecretString, KeyRefusal> {
+    let bound = BoundKey::decode(stored).map_err(|error| match error {
+        BindError::NewerVersion => KeyRefusal::NewerLulu,
+        _ => KeyRefusal::Unreadable,
+    })?;
+    match key_address(cfg, name) {
+        Some(current) if same_key_address(bound.address(), &current) => Ok(bound.into_key()),
+        _ => Err(KeyRefusal::OtherAddress),
+    }
 }
 
 /// Whether the selected model's provider cannot run yet for want of a key: the
@@ -143,6 +248,7 @@ pub fn hydrate_pair_for(
     store: &dyn CredentialStore,
     selected: Option<&model::ModelRef>,
 ) -> Hydration {
+    let held_before: Vec<ProviderName> = global.resolved_keys.keys().cloned().collect();
     let outcome = hydrate_keys_for(global, store, selected);
     merged.keyring_service.clone_from(&global.keyring_service);
     let fetched: Vec<(ProviderName, SecretString)> = global
@@ -153,6 +259,16 @@ pub fn hydrate_pair_for(
                 .providers
                 .get(*name)
                 .is_some_and(|section| section.has_keyring_secret)
+        })
+        // A key the keyring gave was entered for the global document's address:
+        // the merged view holds it only while it has that address too, or while a
+        // project config that moved it has it withheld (`Config::api_key` then
+        // answers `None`, and the key is still there for what restores it: a
+        // failed delete, the form's warning, the flag at the saved address).
+        .filter(|(name, _)| {
+            held_before.contains(name)
+                || merged.key_withheld(name).is_some()
+                || same_route(global, merged, name)
         })
         .map(|(name, key)| {
             (
@@ -168,6 +284,11 @@ pub fn hydrate_pair_for(
             merged.set_resolved_key(&name, Some(key));
         }
     }
+    for (name, refusal) in &global.refused_keys {
+        if merged.providers.contains_key(name) && !merged.resolved_keys.contains_key(name) {
+            merged.refused_keys.insert(name.clone(), *refusal);
+        }
+    }
     // The merged selection may differ from the global one (a project's model).
     merged.set_keyring_unavailable(
         merged.keyring_unavailable()
@@ -177,16 +298,34 @@ pub fn hydrate_pair_for(
     outcome
 }
 
-/// Refuse a provider whose entry could not be saved with its mark: one with no
-/// resolvable protocol (it is not configured), whose key would then sit in the
-/// keyring with nothing in the file to fetch it.
-pub fn ensure_recordable(cfg: &Config, provider: &ProviderName) -> Result<(), KeyChangeError> {
-    if cfg.protocol_of(provider).is_none() {
-        return Err(KeyChangeError::NotRecordable(format!(
-            "provider \"{provider}\" has no protocol, so a key for it cannot be recorded"
-        )));
+/// Whether `name` has the same address in `a` and `b`.
+fn same_route(a: &Config, b: &Config, name: &ProviderName) -> bool {
+    match (key_address(a, name), key_address(b, name)) {
+        (Some(a), Some(b)) => same_key_address(&a, &b),
+        _ => false,
     }
-    Ok(())
+}
+
+fn not_recordable(provider: &ProviderName) -> KeyChangeError {
+    KeyChangeError::NotRecordable(format!(
+        "provider \"{provider}\" has no protocol, so a key for it cannot be recorded"
+    ))
+}
+
+/// Refuse a provider whose key could not be recorded: one with no resolvable
+/// protocol (it is not configured), whose key would then sit in the keyring with
+/// nothing in the file to fetch it, or whose address an entry cannot hold (a
+/// line break in its `base_url`).
+pub fn ensure_recordable(cfg: &Config, provider: &ProviderName) -> Result<(), KeyChangeError> {
+    let address = key_address(cfg, provider).ok_or_else(|| not_recordable(provider))?;
+    BoundKey::new(SecretString::from(String::new()), address)
+        .encode()
+        .map(|_| ())
+        .map_err(|error| {
+            KeyChangeError::NotRecordable(format!(
+                "provider \"{provider}\": {error}, so a key for it cannot be recorded"
+            ))
+        })
 }
 
 /// Why [`set_provider_key`] changed nothing.
@@ -216,26 +355,60 @@ impl From<CredentialError> for KeyChangeError {
     }
 }
 
-/// Write `provider`'s key into the keyring (`Some`) or delete it (`None`) and
-/// touch nothing else: the half of [`set_provider_key`] a caller that applies
-/// the change to several configs itself ([`Config::apply_key_change`]) runs
-/// once. The error comes back as is: there is no plaintext fallback.
+/// Write `provider`'s key into the keyring (`Some`, with the address it is
+/// entered for) or delete it (`None`) and touch nothing else: the half of
+/// [`set_provider_key`] a caller that applies the change to several configs
+/// itself ([`Config::apply_key_change`]) runs once. The error comes back as is:
+/// there is no plaintext fallback.
 pub fn write_provider_key(
     store: &dyn CredentialStore,
     provider: &ProviderName,
-    key: Option<&SecretString>,
+    key: Option<&BoundKey>,
 ) -> Result<(), CredentialError> {
     let account = provider_account(provider.as_str());
     match key {
-        Some(key) => store.set(&account, key),
+        Some(bound) => {
+            let stored = bound
+                .encode()
+                .map_err(|error| CredentialError::Backend(error.to_string()))?;
+            store.set(&account, &stored)
+        }
         None => store.delete(&account),
     }
+}
+
+/// Keep `key` in the keyring as `provider`'s key, bound to the address `cfg`
+/// has for it, and touch nothing else (no config changes): for a host that has
+/// its config already and only needs the entry written, and for a test that
+/// seeds a store.
+pub fn store_provider_key(
+    store: &dyn CredentialStore,
+    cfg: &Config,
+    provider: &ProviderName,
+    key: SecretString,
+) -> Result<(), KeyChangeError> {
+    let bound = bound_key(cfg, provider, key)?;
+    write_provider_key(store, provider, Some(&bound))?;
+    Ok(())
+}
+
+/// The key `provider` has saved in the keyring, with the address it was entered
+/// for: `Ok(None)` when there is no entry. An entry that is not in the format
+/// lulu writes is `Err(BindError)` inside, never the text.
+pub fn read_provider_key(
+    store: &dyn CredentialStore,
+    provider: &ProviderName,
+) -> Result<Option<Result<BoundKey, BindError>>, CredentialError> {
+    Ok(store
+        .get(&provider_account(provider.as_str()))?
+        .map(|stored| BoundKey::decode(&stored)))
 }
 
 /// Set (`Some`) or remove (`None`) `provider`'s key: the keyring first, then
 /// `cfg` (it holds the key and `has_keyring_secret` follows). `cfg` must be
 /// the user-global config: the caller saves it, and the file records only the
-/// mark, never the key.
+/// mark, never the key. The entry records the address `cfg` has for the provider
+/// ([`key_address`]): the key is used only where it was entered.
 ///
 /// When the keyring cannot be written the error comes back and NOTHING
 /// changes, not the keyring, not `cfg`: there is no plaintext fallback. A
@@ -249,8 +422,14 @@ pub fn set_provider_key(
     key: Option<SecretString>,
 ) -> Result<(), KeyChangeError> {
     ensure_recordable(cfg, provider)?;
-    write_provider_key(store, provider, key.as_ref())?;
-    cfg.apply_key_change(provider, key);
+    if let Some(key) = key {
+        let bound = bound_key(cfg, provider, key)?;
+        write_provider_key(store, provider, Some(&bound))?;
+        cfg.apply_key_change(provider, Some(bound.into_key()));
+    } else {
+        write_provider_key(store, provider, None)?;
+        cfg.apply_key_change(provider, None);
+    }
     Ok(())
 }
 

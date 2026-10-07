@@ -624,9 +624,12 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   API key row says `from $NAME`, or `overridden by $NAME` when a key is saved beside it,
   in place of `•••• set`, and never the value; a provider whose address only the project
   file sets gets no key from your own config for it, the same test the next start applies
-  (the route between your file and the merged view differs): a key or a variable typed here
-  is saved for the address your file gives and withheld in this session too, never sent to the
-  project's. The reload says why once (the withheld-key notice, even when the key was already
+  (the route between your file and the merged view differs): a variable typed here
+  is saved and withheld in this session too, never sent to the project's, and a KEY typed
+  here is refused (nothing is written: `Set the Base URL here first: this provider's address
+  comes from <file>; a key is saved for the address in your own config.`; setting the Base URL
+  through the form writes it to your file, and a key typed after that is saved for the
+  address shown). The reload says why once (the withheld-key notice, even when the key was already
   withheld). The API key row, when a key is to be lost, stays `not set`, in `err`, and its detail line
   says `Not used in this project: <file> changes the base_url` (a keyless provider gets no
   warning); the API key variable row keeps the saved name and
@@ -661,6 +664,24 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   session effort resets to the saved default, on both sides.
   Changing the protocol resets an engine that does not serve the new one to
   `auto`. Pickers state their trail (`Settings › Providers › Groq › Engine`).
+- A key is saved WITH the address it is entered for (the provider's `base_url` and
+  protocol as the file will have them), and is used only there. Changing the
+  Base URL, the protocol or an engine's usual address (the engine pick that fills an
+  empty base URL) of a provider with a saved key moves the key with it: the form
+  does it as a key write (the key row says `saving…`, `Still waiting for … nothing was
+  changed.` if another operation holds the loop), rewriting the entry's address first
+  and saving the change second; a failed save puts the old address back, a keyring that
+  refuses changes nothing and says why. With the keyring known to be unreachable the
+  change is made and the message says the saved key stays recorded for the old address.
+  A key whose entry records another address (an edit of the file, another lulu process)
+  is not used: one notice per start, `The saved key for Groq was entered for a different
+  address, so it was not used. Enter it again in /provider.` (or `… is not in a format
+  lulu can read …`; for one a newer lulu wrote, `… was written by a newer lulu … Update
+  lulu, or enter the key again in /provider.`), and the key row says `not set`, in `err`,
+  with the reason on its detail line (`The saved key was entered for another address, so
+  it is not used; enter it again.`). A re-pointing whose save does not finish in time
+  takes nothing back (the write may still land): it says the change may or may not have
+  been made. Renaming copies the entry as it is, address included.
 - Saving a key waits for the OS keyring (a Keychain prompt takes as long as
   the person does), so it never runs on the event loop: the write has a thread
   of its own, the API key row says `saving…` until the keyring answers, and the
