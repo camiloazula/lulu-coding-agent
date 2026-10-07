@@ -5,6 +5,7 @@
 use model::{BackendProtocol, Engine, EngineChoice};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::mpsc;
 
 use super::*;
 
@@ -24,14 +25,12 @@ const ANSWER: &str = concat!(
 
 /// A loopback server answering its requests in order from `replies`; every
 /// request body is sent on the channel.
-async fn serve(
-    replies: Vec<&'static str>,
-) -> (String, tokio::sync::mpsc::UnboundedReceiver<Value>) {
+async fn serve(replies: Vec<&'static str>) -> (String, mpsc::UnboundedReceiver<Value>) {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .expect("bind");
     let base_url = format!("http://{}", listener.local_addr().expect("address"));
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, rx) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         let mut served = 0_usize;
         while let Ok((mut socket, _)) = listener.accept().await {

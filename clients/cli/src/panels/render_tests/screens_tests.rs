@@ -91,7 +91,7 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 22] = [
+    const ALL: [Screen; 23] = [
         Screen::Welcome,
         Screen::Working,
         Screen::Done,
