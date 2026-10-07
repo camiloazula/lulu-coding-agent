@@ -26,10 +26,12 @@ pub enum AgentEvent {
         call_id: String,
         result: String,
     },
-    /// A capability's `before_finish` rejected the answer streamed since the
-    /// last tool call or thinking block, and the model is taking another
-    /// pass. That text was a draft: a frontend should set it apart from the
-    /// final answer. Every `TextDelta` of the draft arrives before this event.
+    /// The answer text streamed since the last tool call (a thought in
+    /// between does not end it) was a draft, and the model is taking another
+    /// pass: a capability's `before_finish` rejected it, or the run itself is
+    /// asking again after a broken stream or a thinking cut-off (`capability`
+    /// is then the run loop's). A frontend should set the draft apart from the
+    /// final answer, and not leave it standing because a thought followed it. Every `TextDelta` of the draft arrives before this event.
     /// `reason` is the feedback the model receives and may run to several
     /// lines; show its [`crate::first_line`].
     DraftRejected {

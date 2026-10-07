@@ -115,8 +115,10 @@ pub enum Frame {
         after: usize,
         notice: String,
     },
-    /// A capability rejected the answer streamed since the last tool call and
-    /// the model is taking another pass: that text was a draft.
+    /// The answer streamed since the last tool call (a thought in between
+    /// does not end it) was a draft and the model is taking another pass: a
+    /// capability rejected it, or the run is asking again after a broken
+    /// stream or a thinking cut-off.
     FinishRejected {
         capability: String,
         reason: String,

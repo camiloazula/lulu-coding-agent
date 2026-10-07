@@ -152,6 +152,22 @@ async fn a_stream_past_the_allowance_is_stopped_and_asked_again_with_reasoning_o
     );
 }
 
+/// A Messages stream reports its input at `message_start`, before the cut: it
+/// is counted once, with the thinking at the prose rate on top.
+#[tokio::test]
+async fn the_input_a_stream_reported_before_the_cut_is_counted_once() {
+    let mut turn = vec![StreamEvent::UsageUpdate {
+        input: 150,
+        output: 0,
+    }];
+    turn.extend(thinking(8_192));
+    let run = run(vec![turn, text_turn("alpha-marker")]).await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(run.result.usage.input_tokens, 150, "{:?}", run.result.usage);
+    let (thought, _) = cuts(&run)[0];
+    assert!(run.result.usage.output_tokens as usize >= thought);
+}
+
 /// An engine with no recorded off switch is left alone (D1): a re-ask would
 /// be the same request with less room, so the stream is not cut.
 #[tokio::test]

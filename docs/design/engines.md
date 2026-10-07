@@ -519,9 +519,7 @@ no text in the transcript, no thinking block); the next request of the same
 step carries `Reasoning::Off` (the one-shot `answer_without_reasoning` flag,
 which the length-limit retry also uses, so it survives a rebuild or re-send of
 the request) and the same tool choice. A model that ignores Off is not cut
-again; the length limit still bounds it. What the cut stream spent is counted
-in the turn's usage at the prose rate when the engine reported less (it never
-reached its `Done`). Text streamed before the cut is marked a draft
+again; the length limit still bounds it. Text streamed before the cut is marked a draft
 (`FinishRejected`, "the reply was stopped while the model was still thinking")
 like any rejected reply, and the run names the cut itself (`ThinkingCut`,
 `present::thinking_cut`: *The model thought for 2.5k tokens, past its 2k
@@ -541,9 +539,11 @@ draft is never sent as a message because a thought came after it. The case of
 text, a thought, then more text in one rejected reply is not covered (see the
 backlog).
 
-The cut stream's output is counted in the turn's usage at the prose rate. Its
-input is counted only when the stream reported it before the cut (a Messages
-`message_start` does; a Chat Completions stream reports usage at the end).
+The cut stream never reaches its `Done`. Its thinking is counted in the turn's
+usage as output at the prose rate when the engine reported less (text or call
+arguments streamed before the cut are not). Its input is counted only when the
+stream reported it before the cut: a Messages `message_start` does, a Chat
+Completions stream typically reports usage only at the end.
 
 ### Counting (PR 3, PR 10)
 

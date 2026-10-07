@@ -396,7 +396,7 @@ Decided against; listed so they are not proposed again.
   corrected estimate of what was sent when no `UsageUpdate` reported the input.
   *Where:* `sdk/agent/src/runtime/stream.rs`. *Done when:* a cut on a Chat
   Completions stream adds the estimated input to the turn's usage, and a
-  Messages stream's reported input is not counted twice.
+  Messages stream's reported input is not counted twice. *From:* #206 review.
 
 ## Left by the thinking setting (#203)
 

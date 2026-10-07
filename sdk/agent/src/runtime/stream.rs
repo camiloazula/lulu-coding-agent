@@ -33,7 +33,9 @@ pub(super) struct StreamOutcome {
     /// Why this generation stopped, threaded to `before_finish`.
     pub(super) last_stop: Option<StopReason>,
     /// This iteration's token usage, to be added to the run total by the
-    /// caller. Folded from `Done` (or the `UsageUpdate` fallback).
+    /// caller. Folded from `Done` (or the `UsageUpdate` fallback; a stream the
+    /// run stopped for thinking too long never reaches its `Done`, and its
+    /// thinking is counted at the prose rate).
     pub(super) usage_delta: Usage,
     /// The thinking tokens streamed and the limit they passed, when the
     /// stream was stopped for passing its thinking limit (see
@@ -89,9 +91,10 @@ where
             std::collections::HashMap::new(); // id→args
         let mut tc_order: Vec<String> = Vec::new(); // insertion order
                                                     // Usage bookkeeping for this iteration. Built-in providers emit a
-                                                    // terminal `Done`; the fallback below remains a defensive guard for
-                                                    // custom/out-of-tree streams so the turn total doesn't silently lose
-                                                    // this iteration's tokens (M2).
+                                                    // terminal `Done`; the fallback below covers custom/out-of-tree
+                                                    // streams, and a stream the run stopped for thinking too long,
+                                                    // so the turn total doesn't silently lose this iteration's
+                                                    // tokens (M2).
         let mut saw_done = false;
         let mut last_stream_usage: Option<(u32, u32)> = None;
         // Why this iteration's generation stopped. The terminal text path
@@ -168,9 +171,10 @@ where
         .instrument(iter_span.clone())
         .await;
 
-        // Defensive fallback for custom streams that close cleanly without a
-        // terminal `Done`: fold the last cumulative `UsageUpdate` so this
-        // iteration's tokens still land in the turn total (M2).
+        // Fallback for a stream that ends without a terminal `Done` (a custom
+        // stream that closes cleanly, or one the run stopped for thinking too
+        // long): fold the last cumulative `UsageUpdate` so this iteration's
+        // tokens still land in the turn total (M2). The cut's input rests on it.
         if !saw_done {
             if let Some((input, output)) = last_stream_usage {
                 usage_delta.input_tokens += input;

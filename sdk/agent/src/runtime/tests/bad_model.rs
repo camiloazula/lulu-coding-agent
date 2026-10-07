@@ -635,6 +635,13 @@ async fn a_model_that_thinks_without_end_is_stopped_and_its_next_try_runs_the_re
         .is_some_and(model::Reasoning::is_on));
     assert_eq!(requests[1].reasoning, Some(model::Reasoning::Off));
     assert!(
+        requests[2]
+            .reasoning
+            .as_ref()
+            .is_some_and(model::Reasoning::is_on),
+        "a cut is per step: the next step asks to think again"
+    );
+    assert!(
         tool_results(&result.new_messages)
             .iter()
             .any(|body| body.contains("alpha-marker")),
