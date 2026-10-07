@@ -96,7 +96,7 @@ pub struct Config {
     #[serde(skip)]
     pub keyring_unavailable: bool,
     /// The OS keyring service this process keeps provider keys in, when it
-    /// uses one (`/status` shows it: a sandboxed home has its own, and the
+    /// uses one (`/status` shows it: every home has its own, and the
     /// entries of a deleted sandbox can be found by it). Not saved.
     #[serde(skip)]
     pub keyring_service: Option<String>,

@@ -204,7 +204,7 @@ written by lulu (remove the line yourself); the global file is: the start that
 announces the line does not save it, and the line is dropped the next time lulu
 saves that file (a model pick, a setting), so enter the key in `/provider` first. `LULU_KEYRING=memory` keeps keys in memory only: a key typed
 in `/provider` (or `/model` › `ctrl+e`) is refused (for tests and machines
-where the keyring must not be touched). Each folder given with `--home` or `LULU_HOME` keeps its keys in a
+where the keyring must not be touched). Each Lulu home (the default one included) keeps its keys in a
 keyring service of its own (see the sandbox section).
 `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` work for scripts and CI, for the
 providers named `anthropic` and `openai` only (a key from the environment
@@ -335,15 +335,14 @@ shows the home (a `home` row) and the title of every sheet that saves names it (
 `.lulu/` (project config, spilled output), the global skill roots in your real
 home (`~/.claude`, `~/.agents`, `~/.codex`, still readable by the sandbox).
 **Provider keys** do not leak either way: the default home keeps its keys in the
-OS keyring service `lulu-coding-agent`, any other home in a service of its own,
-`lulu-coding-agent:<its canonical path>` (a symlink and its target are one
-home; `LULU_HOME` naming `~/.lulu` is the default home). A lulu started with
-`--home` or `LULU_HOME` therefore starts with no keys, never reads yours, and the
-keys it stores belong to it. This is a separation between lulu's homes, not a
+OS keyring service `lulu-coding-agent:<its canonical path>` (so does every other
+home; a symlink and its target are one home). A lulu started with `--home`,
+`LULU_HOME` or only another `HOME` therefore starts with no keys, never reads
+yours, and the keys it stores belong to it. This is a separation between lulu's homes, not a
 wall: the keyring belongs to your OS user, so other programs you run as that
-user can read any entry. A sandbox made only by pointing `HOME` elsewhere (no
-`--home`, no `LULU_HOME`) still has the default home's name for the keyring, so
-it shares your entries; use `--home` or `LULU_HOME`.
+user can read any entry. A service names the home's path, so moving or renaming a
+home (your own home folder included) changes its service: enter its keys again;
+the old entries stay behind (find them with `/status` and the table below).
 For a key without touching a keyring, export `ANTHROPIC_API_KEY` or
 `OPENAI_API_KEY` for the providers named `anthropic` and `openai`.
 Deleting a sandbox folder leaves its keyring entries behind: `/status` shows

@@ -3,7 +3,8 @@
 //! logs there, and never creates `~/.lulu` in the real home.
 //!
 //! Every run uses `LULU_KEYRING=memory` (the macOS Keychain is not scoped by
-//! `HOME`) and a loopback fake server.
+//! `HOME`) and a loopback fake server; the keyring-service test uses
+//! `LULU_KEYRING=unavailable` instead, which never reaches the OS keyring.
 
 #![allow(
     clippy::expect_used,
@@ -384,4 +385,85 @@ async fn status_shows_the_lulu_home() {
         text(&output)
     );
     assert!(!real.path().join(".lulu").exists());
+}
+
+/// How a run is told where its Lulu home is.
+enum Home<'a> {
+    /// Neither flag nor variable: `~/.lulu` of the `HOME` given.
+    Default,
+    /// `LULU_HOME=<path>`.
+    Variable(&'a Path),
+    /// `--home <path>`.
+    Flag(&'a Path),
+}
+
+/// The `keyring service` row of `/status` for a run with the throwaway
+/// `real_home` as `HOME` and its Lulu home chosen by `home`.
+/// `LULU_KEYRING=unavailable` stands in for the OS keyring: it never reaches
+/// the real one, and still names the service a real keyring would have been
+/// asked for.
+async fn keyring_service(real_home: &Path, workspace: &Path, home: Home<'_>) -> String {
+    let mut command = lulu(real_home);
+    command.env("LULU_KEYRING", "unavailable");
+    match home {
+        Home::Default => {}
+        Home::Variable(path) => {
+            command.env("LULU_HOME", path);
+        }
+        Home::Flag(path) => {
+            command.arg("--home").arg(path);
+        }
+    }
+    let run = command
+        .args(["-1", "/status"])
+        .current_dir(workspace)
+        .output();
+    let output = tokio::time::timeout(DEADLINE, run)
+        .await
+        .expect("lulu finished")
+        .expect("run lulu");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let row = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("| keyring service | "))
+        .and_then(|rest| rest.strip_suffix(" |"));
+    assert!(row.is_some(), "no keyring service row: {}", text(&output));
+    row.expect("checked above").to_string()
+}
+
+/// The service a home at `path` has: its canonical path after the prefix.
+fn service_of(path: &Path) -> String {
+    let canonical = path.canonicalize().expect("the home exists");
+    format!("lulu-coding-agent:{}", canonical.display())
+}
+
+/// Every way of choosing a home gives it a keyring service of its own (#251):
+/// a sandbox made by pointing only `HOME` elsewhere, `LULU_HOME` and `--home`
+/// each name their own folder, and none shares the default home's.
+#[tokio::test]
+async fn a_home_only_sandbox_has_a_keyring_service_of_its_own() {
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let real = tempfile::TempDir::new().expect("a real home");
+    let sandbox = tempfile::TempDir::new().expect("a sandbox home");
+    let by_variable = tempfile::TempDir::new().expect("a LULU_HOME folder");
+    let by_flag = tempfile::TempDir::new().expect("a --home folder");
+    let (ws, real_path) = (workspace.path(), real.path());
+
+    let of_real = keyring_service(real_path, ws, Home::Default).await;
+    let of_sandbox = keyring_service(sandbox.path(), ws, Home::Default).await;
+    let of_variable = keyring_service(real_path, ws, Home::Variable(by_variable.path())).await;
+    let of_flag = keyring_service(real_path, ws, Home::Flag(by_flag.path())).await;
+
+    // HOME only: each names its own `~/.lulu`.
+    assert_eq!(of_real, service_of(&real_path.join(".lulu")));
+    assert_eq!(of_sandbox, service_of(&sandbox.path().join(".lulu")));
+    // The variable and the flag name the folder they were given, not `~/.lulu`.
+    assert_eq!(of_variable, service_of(by_variable.path()));
+    assert_eq!(of_flag, service_of(by_flag.path()));
+    let all = [&of_real, &of_sandbox, &of_variable, &of_flag];
+    for (i, a) in all.iter().enumerate() {
+        for b in &all[i + 1..] {
+            assert_ne!(a, b, "two homes shared a keyring service");
+        }
+    }
 }

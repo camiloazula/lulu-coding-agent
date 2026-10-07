@@ -57,7 +57,7 @@ fn keyring_label(cfg: &Config) -> &'static str {
 }
 
 /// The `keyring service` row: where provider keys are kept, for a client that
-/// uses the OS keyring (a sandboxed home has a service of its own).
+/// uses the OS keyring (every home has a service of its own).
 fn keyring_service_label(cfg: &Config) -> String {
     cfg.keyring_service
         .clone()
