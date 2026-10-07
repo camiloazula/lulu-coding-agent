@@ -8,6 +8,7 @@ pub use loader::{
     save_config_to_path_removing, save_user_config, try_load_config, try_load_config_pair,
     try_load_global_config, user_config_path, ConfigError, LoadedConfig, Removal,
 };
+pub use loader::{project_telemetry, IgnoredProjectTelemetry};
 pub use schema::{
     api_key_env_var, Config, DiffPalette, LoggerSettings, Profile, TelemetrySettings, ThemeChoice,
     UiSettings, AGENT_DEFAULT_TEMPERATURE, DEFAULT_EFFORT, DEFAULT_PROFILE, SECRET_ENV_VARS,

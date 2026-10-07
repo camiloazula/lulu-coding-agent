@@ -68,12 +68,14 @@ provider's key to a log, and to a file only the plaintext key an older config
 already held, kept until the keyring verifies it (search keys are the
 exception above). Search, fetch, browser and MCP traffic leaves the machine
 too: see the README's "What to know before pointing it at a workspace".
-Telemetry is off until you configure an endpoint.
+Telemetry is off until you configure an endpoint, and only your own config
+file can: a project's `telemetry.*` settings are ignored, with a notice naming
+the file and the keys.
 
-A project's `.lulu/config.yaml` can change where that goes: it may set a
-provider's `base_url`, the telemetry endpoint and whether payloads are
-captured. Read a repository's config before you trust it near a key or a
-private prompt (closing this is in `docs/backlog.md`).
+A project's `.lulu/config.yaml` can still change where a model request goes:
+it may set a provider's `base_url`. Read a repository's config before you
+trust it near a key or a private prompt (closing this is in
+`docs/backlog.md`).
 
 ## Supported versions
 

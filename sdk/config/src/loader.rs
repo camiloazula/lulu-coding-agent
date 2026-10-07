@@ -3,9 +3,11 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 mod merge;
+mod project_telemetry;
 mod writer;
 
 use merge::{merge, merge_global};
+pub use project_telemetry::{project_telemetry, IgnoredProjectTelemetry};
 pub use writer::{save_config_to_path, save_config_to_path_removing, Removal};
 
 #[derive(Debug, Error)]
