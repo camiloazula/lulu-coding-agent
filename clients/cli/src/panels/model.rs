@@ -19,6 +19,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::providers::form::{self, ProviderForm};
+use super::providers::Settled;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
 use crate::config_writer::ConfigWriter;
@@ -467,6 +468,19 @@ impl SheetOwner for ModelSheet {
                 }
             }
             Some(Sub::Limits(_, Some(_))) | None => {}
+        }
+    }
+
+    fn key_write_settled(&mut self, settled: &Settled, cfg: &Config) {
+        if let Some(Sub::Provider(form)) = &mut self.sub {
+            form.settle(settled);
+        }
+        // A new key can change which models are listed.
+        if settled.saved {
+            self.refetch(&settled.provider, cfg);
+        }
+        if let Some(Sub::Provider(form)) = &mut self.sub {
+            form.refresh(cfg);
         }
     }
 

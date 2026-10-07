@@ -10,11 +10,10 @@
 use std::sync::Arc;
 
 use agent::config::{BackendProtocol, Config, ProviderName};
-use agent::credentials::{
-    provider_account, write_provider_key, CredentialError, ExposeSecret, SecretString,
-};
+use agent::credentials::{provider_account, ExposeSecret, SecretString};
 use agent::model::{Engine, EngineChoice};
 
+use super::key_job::{commit_creation, KeyJob, Settled};
 use crate::config_writer::ConfigWriter;
 use crate::format::Unset;
 use crate::panels::sheet::{Row, Scope, Sheet, SheetEvent};
@@ -110,6 +109,9 @@ pub(crate) struct ProviderForm {
     sub: Option<Sub>,
     /// The tab the trail names when it is not the one the form sits on.
     trail_tab: Option<SettingsTab>,
+    /// A key is being written to the OS keyring off the event loop: the key
+    /// row says so and the form changes nothing until it answers.
+    saving: bool,
 }
 
 /// What the form shows, from a draft or from the config.
@@ -126,25 +128,28 @@ impl ProviderForm {
     /// The form of a provider that does not exist yet.
     pub(crate) fn new_provider(cfg: &Config) -> Self {
         let mode = Mode::New(Draft::default());
-        let mut form = Sheet::new("New provider", Scope::Saved, rows(&mode, cfg)).going_back();
+        let mut form =
+            Sheet::new("New provider", Scope::Saved, rows(&mode, cfg, false)).going_back();
         form.set_focus(NAME);
         Self {
             mode,
             form,
             sub: None,
             trail_tab: None,
+            saving: false,
         }
     }
 
     /// The form of the configured provider `provider`.
     pub(crate) fn edit(provider: ProviderName, cfg: &Config) -> Self {
         let mode = Mode::Edit(provider);
-        let form = Sheet::new(&title(&mode), Scope::Saved, rows(&mode, cfg)).going_back();
+        let form = Sheet::new(&title(&mode), Scope::Saved, rows(&mode, cfg, false)).going_back();
         Self {
             mode,
             form,
             sub: None,
             trail_tab: None,
+            saving: false,
         }
     }
 
@@ -188,7 +193,7 @@ impl ProviderForm {
     /// Read the rows again as `cfg` stands now.
     pub(crate) fn refresh(&mut self, cfg: &Config) {
         self.form.set_title(&title(&self.mode));
-        self.form.set_rows(rows(&self.mode, cfg));
+        self.form.set_rows(rows(&self.mode, cfg, self.saving));
         match (&mut self.sub, &self.mode) {
             (Some(Sub::Protocol(sheet)), mode) => {
                 let chosen = view(mode, cfg).protocol;
@@ -199,6 +204,26 @@ impl ProviderForm {
                 sheet.set_rows(engine_rows(view.protocol, view.engine));
             }
             (None, _) => {}
+        }
+    }
+
+    /// The key write this form started ended as `settled` says: the key row
+    /// stops saying `saving…`, and a creation that went through is the form's
+    /// outcome. A write that was another form's (this one was left, and
+    /// another opened) is none of its business.
+    pub(crate) fn settle(&mut self, settled: &Settled) -> Outcome {
+        let mine = match &self.mode {
+            Mode::Edit(provider) => provider == &settled.provider,
+            Mode::New(draft) => draft.name.as_ref() == Some(&settled.provider),
+        };
+        if !mine {
+            return Outcome::Stay;
+        }
+        self.saving = false;
+        if settled.created {
+            Outcome::Created(settled.provider.clone())
+        } else {
+            Outcome::Stay
         }
     }
 
@@ -251,6 +276,9 @@ impl ProviderForm {
                 action: PanelAction::None,
                 outcome: Outcome::Left,
             },
+            // A key is being written: nothing else changes until the keyring
+            // answers (the run loop refuses these keys before they get here).
+            _ if self.saving => Answer::stay(PanelAction::None),
             (Some(Sub::Protocol(_)), SheetEvent::Choose(row)) => {
                 let action = row
                     .strip_prefix(PROTOCOL_CHOICE)
@@ -424,7 +452,7 @@ impl ProviderForm {
         match row {
             NAME => self.save_name(value, cfg, global_cfg, writer),
             BASE_URL => self.save_base_url(value, cfg, global_cfg, writer),
-            API_KEY => self.save_key(value, cfg, global_cfg, writer),
+            API_KEY => self.save_key(value, cfg),
             _ => PanelAction::None,
         }
     }
@@ -615,15 +643,10 @@ impl ProviderForm {
     }
 
     /// An empty key keeps the saved one (never cleared by accident). A key goes
-    /// to the OS keyring first; when it cannot be written nothing changes and
-    /// the sheet stays open with the reason.
-    fn save_key(
-        &mut self,
-        value: &str,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
+    /// to the OS keyring first, off the event loop (a [`KeyJob`]); when it
+    /// cannot be written nothing changes and the sheet stays open with the
+    /// reason.
+    fn save_key(&mut self, value: &str, cfg: &Config) -> PanelAction {
         if value.is_empty() {
             return PanelAction::None;
         }
@@ -651,27 +674,9 @@ impl ProviderForm {
                         "Could not save the API key for {provider}: {error}."
                     ));
                 }
-                if let Err(error) =
-                    write_provider_key(writer.credentials().as_ref(), provider, Some(&key))
-                {
-                    if matches!(error, CredentialError::Unavailable(_)) {
-                        // Now known: the row says so and the next edit is
-                        // refused up front.
-                        Arc::make_mut(cfg).set_keyring_unavailable(true);
-                        Arc::make_mut(global_cfg).set_keyring_unavailable(true);
-                    }
-                    return PanelAction::Message(format!(
-                        "Could not save the API key for {provider}: {error}. \
-                         It was not saved anywhere."
-                    ));
-                }
-                apply_config_change(cfg, global_cfg, writer, |config| {
-                    config.apply_key_change(
-                        provider,
-                        Some(SecretString::from(key.expose_secret().to_string())),
-                    );
-                });
-                PanelAction::ReloadConfig
+                let provider = provider.clone();
+                self.saving = true;
+                PanelAction::WriteKey(Box::new(KeyJob::record(provider, key)))
             }
         }
     }
@@ -711,66 +716,36 @@ impl ProviderForm {
                  with a usual address).",
             );
         }
-        let key = draft
-            .key
-            .as_ref()
-            .map(|key| SecretString::from(key.expose_secret().to_string()));
-        if key.is_some() {
-            if cfg.keyring_unavailable() {
-                return Answer::stay(PanelAction::Message(cfg.keyring_unavailable_note(&name)));
-            }
-            if let Err(error) =
-                write_provider_key(writer.credentials().as_ref(), &name, key.as_ref())
-            {
-                if matches!(error, CredentialError::Unavailable(_)) {
-                    Arc::make_mut(cfg).set_keyring_unavailable(true);
-                    Arc::make_mut(global_cfg).set_keyring_unavailable(true);
-                }
-                return refuse(&format!(
-                    "Could not save the API key for {name}: {error}. Nothing was created."
-                ));
-            }
-        }
         let protocol = draft.protocol;
         let engine = draft.engine.named().map(EngineChoice::Named);
         let strict = (protocol == BackendProtocol::OpenAi)
             .then_some(draft.strict)
             .flatten();
-        let add = |config: &mut Config| {
-            config.providers.insert(
-                name.clone(),
-                agent::config::schema::ProviderConfig {
-                    protocol: Some(protocol),
-                    base_url: base_url.clone(),
-                    engine,
-                    constrain_tools: strict,
-                    ..Default::default()
-                },
-            );
-            if let Some(key) = &key {
-                config.apply_key_change(
-                    &name,
-                    Some(SecretString::from(key.expose_secret().to_string())),
-                );
-            }
+        let section = agent::config::schema::ProviderConfig {
+            protocol: Some(protocol),
+            base_url,
+            engine,
+            constrain_tools: strict,
+            ..Default::default()
         };
-        let mut new_cfg = (**cfg).clone();
-        add(&mut new_cfg);
-        let mut new_global = (**global_cfg).clone();
-        add(&mut new_global);
-        writer.save(new_global.clone());
-        // The one write a creation waits for: a provider that did not reach the
-        // file must not look created, nor leave its key in the keyring.
-        if let Err(error) = writer.flush() {
-            if key.is_some() {
-                let _ = write_provider_key(writer.credentials().as_ref(), &name, None);
+        // A key typed before the provider existed goes to the keyring first,
+        // off the event loop; the file follows when the keyring has taken it
+        // ([`KeyJob`]). Without one the file is the only write.
+        if let Some(key) = &draft.key {
+            if cfg.keyring_unavailable() {
+                return Answer::stay(PanelAction::Message(cfg.keyring_unavailable_note(&name)));
             }
+            let key = SecretString::from(key.expose_secret().to_string());
+            self.saving = true;
+            return Answer::stay(PanelAction::WriteKey(Box::new(KeyJob::create(
+                name, section, key,
+            ))));
+        }
+        if let Err(error) = commit_creation(&name, &section, None, cfg, global_cfg, writer) {
             return refuse(&format!(
                 "Could not save {name}: {error}. Nothing was created."
             ));
         }
-        *global_cfg = Arc::new(new_global);
-        *cfg = Arc::new(new_cfg);
         Answer {
             action: PanelAction::ReloadConfigWithMessage(format!("Created provider {name}.")),
             outcome: Outcome::Created(name),
@@ -865,8 +840,9 @@ fn view(mode: &Mode, cfg: &Config) -> View {
     }
 }
 
-/// The form's rows. The provider is `provider` for the notes about its key.
-fn rows(mode: &Mode, cfg: &Config) -> Vec<Row> {
+/// The form's rows. The provider is `provider` for the notes about its key;
+/// `saving` says its key is being written, which the key row shows.
+fn rows(mode: &Mode, cfg: &Config, saving: bool) -> Vec<Row> {
     let view = view(mode, cfg);
     let creating = matches!(mode, Mode::New(_));
     let provider_for_notes = match mode {
@@ -877,7 +853,9 @@ fn rows(mode: &Mode, cfg: &Config) -> Vec<Row> {
             .or_else(|| ProviderName::new("this provider").ok()),
     };
     let unavailable = cfg.keyring_unavailable();
-    let key = if view.key_set {
+    let key = if saving {
+        Unset::Saving
+    } else if view.key_set {
         Unset::Secret
     } else if unavailable {
         Unset::KeyringUnavailable
@@ -968,7 +946,7 @@ fn rows(mode: &Mode, cfg: &Config) -> Vec<Row> {
 
 /// The rows of `provider`'s form, for the palette.
 pub(crate) fn rows_for(provider: &ProviderName, cfg: &Config) -> Vec<Row> {
-    rows(&Mode::Edit(provider.clone()), cfg)
+    rows(&Mode::Edit(provider.clone()), cfg, false)
 }
 
 fn protocol_words(protocol: Option<BackendProtocol>) -> &'static str {

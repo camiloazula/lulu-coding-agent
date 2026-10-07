@@ -264,6 +264,8 @@ pub(crate) enum PendingAgentReplyKind {
     SessionLoad,
     Compact,
     ContextReport,
+    /// A provider's API key being written to the OS keyring, off the event loop.
+    ProviderKey,
 }
 
 impl PendingAgentReplyKind {
@@ -275,6 +277,7 @@ impl PendingAgentReplyKind {
             Self::SessionLoad => "session load",
             Self::Compact => "compaction",
             Self::ContextReport => "context report",
+            Self::ProviderKey => "API key save",
         }
     }
 }

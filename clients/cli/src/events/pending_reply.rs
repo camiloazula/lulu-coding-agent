@@ -4,9 +4,11 @@ use tokio::sync::mpsc;
 use crate::app::PendingAgentReplyKind;
 
 mod complete;
+mod key_write;
 mod start;
 
 pub(crate) use complete::handle_pending_reply;
+pub(crate) use key_write::start_key_write;
 pub(crate) use start::{
     start_aside, start_compact, start_config_reload, start_context_report, start_mcp_reload,
     start_model_change, start_session_load,
@@ -49,6 +51,13 @@ pub(super) enum PendingReplyPayload {
     },
     ContextReport {
         result: ReplyResult<ContextBreakdown>,
+    },
+    /// The OS keyring answered a provider's key write (§9.12). Applied even
+    /// when the wait was stopped or the session changed: the keyring has the
+    /// key by then.
+    ProviderKey {
+        job: Box<crate::panels::providers::KeyJob>,
+        result: Result<(), agent::credentials::CredentialError>,
     },
     /// The answer to an aside (§9.17). It takes no pending slot, so the event
     /// carries the aside's id where the others carry a generation.
@@ -94,6 +103,7 @@ impl PendingReplyEvent {
             PendingReplyPayload::SessionLoad { .. } => PendingAgentReplyKind::SessionLoad,
             PendingReplyPayload::Compact { .. } => PendingAgentReplyKind::Compact,
             PendingReplyPayload::ContextReport { .. } => PendingAgentReplyKind::ContextReport,
+            PendingReplyPayload::ProviderKey { .. } => PendingAgentReplyKind::ProviderKey,
             PendingReplyPayload::Aside { .. } => return None,
         })
     }

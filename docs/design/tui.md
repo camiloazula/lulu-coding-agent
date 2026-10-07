@@ -268,7 +268,7 @@ One formatter each (`format.rs`):
 - **Empty values**: exactly one of `default` (with the value when known:
   `60 seconds  default`), `not set`, or `••••••••  set` (a secret); a
   provider that needs no key says `no key needed`; a key that cannot be kept
-  says `keyring unavailable` (§9.12).
+  says `keyring unavailable`; a key being written says `saving…` (§9.12).
 - **Labels**: sentence case, no trailing colons, no snake_case.
 - **Problems**: glyph and title, one line of cause, then the keys.
 - **Scope** on every sheet's title row: `applies to this session`, `saved
@@ -605,6 +605,19 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   session effort resets to the saved default, on both sides.
   Changing the protocol resets an engine that does not serve the new one to
   `auto`. Pickers state their trail (`Settings › Providers › Groq › Engine`).
+- Saving a key waits for the OS keyring (a Keychain prompt takes as long as
+  the person does), so it never runs on the event loop: the write has a thread
+  of its own, the API key row says `saving…` until the keyring answers, and the
+  screen goes on drawing and answering keys. Meanwhile nothing else changes (a
+  key that would says `Still waiting for API key save`); moving about and `esc`
+  work, and `ctrl+c` stops waiting, not the write. The answer lands once, as
+  the same words the form always gave: a saved key marks the provider and the
+  agent reloads; a refusal or an unavailable keyring says so and changes
+  nothing. `Create provider` with a typed key waits the same way, and puts the
+  key's keyring entry back out if the file cannot be written. Leaving the form
+  while a write runs changes none of that: it ends, or is undone, whole (quitting
+  mid-write or mid-undo can leave the key in the keyring with no mark on the
+  provider; entering it again, or `lulu keys forget`, cleans that up).
 - A provider's API key row (Settings › Model › `ctrl+e`) on a machine with no
   OS keyring says `keyring unavailable` in `err` instead of `not set`, and its
   detail line says `No OS keyring on this machine. Set OPENAI_API_KEY in the
@@ -844,6 +857,7 @@ when the redesign landed (they, the spec they illustrated and its
 | `providers` | Settings › Providers: three providers, one with no key, `Add provider`, the detail line |
 | `provider-new` | A new provider's form, the API key being typed (masked, the caret shown) |
 | `provider-edit` | An existing provider's form, with `Delete this provider` |
+| `provider-saving` | The same form while its API key is written to the OS keyring: the key row says `saving…` |
 | `provider-engine` | The engine picker over a provider, each engine with its usual address |
 | `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, web search one toggle, a scrolled list with its cues |
 | `form` | An MCP server's form, a field being edited, a scrolled list with its cue |

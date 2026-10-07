@@ -217,7 +217,7 @@ fn approval_ops(approval_id: u64, answer: agent::ApprovalAnswer) -> Vec<AgentOp>
 /// Every outcome is a notice or an error (§9.9), as the typed command's: a
 /// panel selection and the typed `/name value` form are the same command
 /// and read the same in the transcript.
-async fn dispatch_panel_action(
+pub(super) async fn dispatch_panel_action(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     local_tx: &mpsc::UnboundedSender<TurnBlock>,
@@ -346,6 +346,7 @@ async fn dispatch_panel_action(
             )
             .await;
         }
+        PanelAction::WriteKey(job) => pending_reply::start_key_write(app, pending_tx, *job),
         PanelAction::SkillsRefresh => {
             let cfg = (*app.settings.config).clone();
             let _ = pending_reply::start_config_reload(

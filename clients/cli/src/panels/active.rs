@@ -7,6 +7,7 @@ use agent::Config;
 use crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 
+use super::providers::Settled;
 use super::sheet::SheetOwner;
 use super::{
     ContextSheet, KeysSheet, PaletteSheet, PanelAction, SessionsSheet, SettingsSheet, SettingsTab,
@@ -135,6 +136,15 @@ impl ActivePanel {
     pub(crate) fn refresh(&mut self, cfg: &Config, global_cfg: &Config) {
         if let Some(owner) = self.owner_mut() {
             owner.refresh(cfg, global_cfg);
+        }
+    }
+
+    /// A key write a form started ended as `settled` says (see
+    /// [`SheetOwner::key_write_settled`]); a form that is gone has nothing to
+    /// update.
+    pub(crate) fn key_write_settled(&mut self, settled: &Settled, cfg: &Config) {
+        if let Some(owner) = self.owner_mut() {
+            owner.key_write_settled(settled, cfg);
         }
     }
 

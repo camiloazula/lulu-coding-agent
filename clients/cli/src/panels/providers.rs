@@ -20,9 +20,11 @@ use crate::config_writer::ConfigWriter;
 use crate::format::FACT_SEPARATOR;
 
 pub(crate) mod form;
+mod key_job;
 
 use form::Outcome;
 pub(crate) use form::ProviderForm;
+pub(crate) use key_job::{KeyJob, Next, Settled};
 
 /// A provider row's id starts with this, then the provider's name.
 const PROVIDER: &str = "provider:";
@@ -238,6 +240,28 @@ impl SheetOwner for ProvidersSheet {
         self.list.set_rows(rows(cfg));
         if self.details.as_ref().is_some_and(|form| form.gone(cfg)) {
             self.details = None;
+        }
+        if let Some(details) = &mut self.details {
+            details.refresh(cfg);
+        }
+    }
+
+    fn key_write_settled(&mut self, settled: &Settled, cfg: &Config) {
+        let created = self
+            .details
+            .as_mut()
+            .and_then(|details| match details.settle(settled) {
+                Outcome::Created(name) => Some(name),
+                _ => None,
+            });
+        if created.is_some() {
+            self.details = None;
+        }
+        // The list shows the config as it is now, whether or not the form that
+        // started the write is still open.
+        self.rebuild(cfg);
+        if let Some(name) = created {
+            self.list.set_focus(&format!("{PROVIDER}{name}"));
         }
         if let Some(details) = &mut self.details {
             details.refresh(cfg);

@@ -33,6 +33,12 @@ pub(crate) async fn handle_pending_reply(
             handle_mcp_discovery(app, generation, result, op_tx, pending_tx).await;
             return;
         }
+        // Applied whatever became of the wait, so it is no stale reply.
+        PendingReplyPayload::ProviderKey { job, result } => {
+            super::key_write::handle_key_write(app, generation, *job, result, op_tx, pending_tx)
+                .await;
+            return;
+        }
         payload => payload,
     };
     let resolution = app.finish_agent_reply(generation, kind);
@@ -178,7 +184,9 @@ pub(crate) async fn handle_pending_reply(
             Err(reason) => error_msg(app, format!("Context report {reason}.")),
         },
         // Both returned above.
-        PendingReplyPayload::McpDiscovery { .. } | PendingReplyPayload::Aside { .. } => {}
+        PendingReplyPayload::McpDiscovery { .. }
+        | PendingReplyPayload::ProviderKey { .. }
+        | PendingReplyPayload::Aside { .. } => {}
     }
 }
 

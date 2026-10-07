@@ -30,8 +30,30 @@ fn in_use(model: &str) -> Config {
 }
 
 /// Press `code` (with `modifiers`) on the sheet, as `ActivePanel` hands keys
-/// over.
+/// over. A key write the form starts is finished on the spot
+/// (`KeyJob::run_to_end`) and what comes back is the action the run loop
+/// would take after it.
 fn press_with(
+    sheet: &mut ModelSheet,
+    code: KeyCode,
+    modifiers: KeyModifiers,
+    cfg: &mut Arc<Config>,
+    global: &mut Arc<Config>,
+    writer: &ConfigWriter,
+) -> PanelAction {
+    match press_raw(sheet, code, modifiers, cfg, global, writer) {
+        PanelAction::WriteKey(job) => {
+            let store = Arc::clone(writer.credentials());
+            let (settled, next) = job.run_to_end(store.as_ref(), cfg, global, writer);
+            sheet.key_write_settled(&settled, cfg);
+            next.into_action()
+        }
+        action => action,
+    }
+}
+
+/// A key as the run loop gets it: a key write is left for it to run.
+fn press_raw(
     sheet: &mut ModelSheet,
     code: KeyCode,
     modifiers: KeyModifiers,
@@ -265,6 +287,16 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
             unset: Unset::Secret.render()
         },
         "a saved key shows only that it is set"
+    );
+    // A new key can change which models are listed: the fetch starts again
+    // once the keyring has it (the write finished off the loop).
+    assert!(
+        sheet
+            .providers
+            .iter()
+            .find(|entry| entry.provider == ProviderName::anthropic())
+            .is_some_and(|entry| entry.fetch.is_some()),
+        "the provider's model list is asked for again"
     );
 
     // The base URL starts from the saved value; empty clears the override.
