@@ -1,5 +1,5 @@
 use config::Config;
-use model::{ModelRef, Part};
+use model::{ModelRef, Part, ProviderName};
 use tokio::sync::oneshot;
 
 use crate::{ContextBreakdown, SlashCommandSpec, StatusReport};
@@ -98,8 +98,16 @@ pub enum AgentOp {
     /// falls back to `cfg.model` if the agent has no model yet, which
     /// happens when the app launched with no config file).
     /// `session_id` is the conversation whose gauge is republished.
+    ///
+    /// `renames` lists each provider this config renames, as `(old, new)`:
+    /// `cfg` carries the section under its new name and nothing else says it
+    /// was the same one. Once the rebuild succeeds every session's effort
+    /// follows the name, as the saved default does (`Config::move_effort`); a
+    /// failed rebuild moves nothing. A rename not listed (a provider edited by
+    /// hand in the YAML) resets to the default.
     ReloadConfig {
         cfg: Config,
+        renames: Vec<(ProviderName, ProviderName)>,
         session_id: String,
         reply: oneshot::Sender<Result<Option<ModelRef>, String>>,
     },

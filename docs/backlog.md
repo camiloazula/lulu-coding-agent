@@ -130,8 +130,16 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   no section), and a provider a project's `.lulu/config.yaml` declares comes
   back after it is deleted from the global file. Both follow from the
   "configured providers" rule; the delete question could say so.
-- **A renamed provider's effort for the running session** resets (the saved
-  effort moves with the name; the live session's does not).
+- **A session's effort for a deleted provider** is not cleared: a provider
+  added or renamed later under that name inherits the level the session chose for the
+  old one (on the agent's side and the status bar's alike). A rename done in
+  the providers form moves it (`ReloadConfig { renames }`); one done by editing
+  the YAML by hand resets it to the saved default.
+- **A reload skipped for a pending reply** ("Still waiting for…") leaves the
+  TUI's config ahead of the agent's until the next reload; for a session that
+  never chose an effort the status bar can show a default that differs from
+  what the agent still sends. The same gap exists for any skipped config edit;
+  re-queueing the skipped reload would close it.
 - **Rename edges noted in review (verify before acting):** a case-only rename
   on a case-sensitive keyring backend; the message when a runtime `-m` model names a
   provider that was renamed.

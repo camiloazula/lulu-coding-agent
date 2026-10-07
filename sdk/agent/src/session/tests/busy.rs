@@ -298,6 +298,7 @@ async fn reload_config_is_deferred_while_busy() {
             AgentOp::ReloadConfig {
                 session_id: String::new(),
                 cfg: config::Config::default(),
+                renames: Vec::new(),
                 reply: tx,
             },
             &discard_events(),

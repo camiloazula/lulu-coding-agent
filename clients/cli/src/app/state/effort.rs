@@ -96,4 +96,15 @@ impl App {
                 .insert(provider, level.to_string());
         }
     }
+
+    /// Providers the agent has renamed, `(from, to)`: the effort this session
+    /// chose for `from` is now its effort for `to`, and none is left under
+    /// `from`, as the agent moved its own copy (`move_session_efforts`).
+    pub(crate) fn rename_session_efforts(&mut self, renames: &[(ProviderName, ProviderName)]) {
+        for (from, to) in renames {
+            if let Some(level) = self.settings.session_effort.remove(from) {
+                self.settings.session_effort.insert(to.clone(), level);
+            }
+        }
+    }
 }

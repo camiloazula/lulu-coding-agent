@@ -80,6 +80,18 @@ pub(crate) fn request_reasoning(
     })
 }
 
+/// Move every session's effort for each renamed provider `(old, new)` to its
+/// new name, the way `Config::move_effort` moves the saved default: the level
+/// leaves the old key, so a provider later named `old` starts at the default.
+pub(crate) fn move_session_efforts(
+    states: &crate::SessionStates,
+    renames: &[(ProviderName, ProviderName)],
+) {
+    for (old, new) in renames {
+        states.move_live_setting(&effort_key(old), &effort_key(new));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

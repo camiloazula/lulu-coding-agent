@@ -845,9 +845,13 @@ fn renaming_a_provider_moves_its_model_effort_and_keyring_entry() {
     setup.focus("provider:Groq");
     setup.press(KeyCode::Enter);
     let action = setup.edit("name", "Fast Groq");
+    // The reload names the rename, so the session's effort follows the name.
     assert!(matches!(
         action,
-        PanelAction::ReloadConfigWithMessage(ref text) if text == "Renamed provider Groq to Fast Groq."
+        PanelAction::ProviderRenamed { ref from, ref to, ref message }
+            if *from == name("Groq")
+                && *to == name("Fast Groq")
+                && message == "Renamed provider Groq to Fast Groq."
     ));
     assert_eq!(setup.sheet.sheet().title(), "Fast Groq", "the form follows");
 
@@ -1016,7 +1020,7 @@ fn renaming_a_legacy_provider_keeps_it_loadable() {
     setup.press(KeyCode::Enter);
     let action = setup.edit("name", "Claude Proxy");
     assert!(
-        matches!(action, PanelAction::ReloadConfigWithMessage(_)),
+        matches!(action, PanelAction::ProviderRenamed { .. }),
         "{action:?}"
     );
     let saved = setup.on_disk();
@@ -1155,7 +1159,7 @@ fn a_case_only_rename_keeps_the_key_in_a_case_insensitive_keyring() {
     setup.press(KeyCode::Enter);
     assert!(matches!(
         setup.edit("name", "groq"),
-        PanelAction::ReloadConfigWithMessage(_)
+        PanelAction::ProviderRenamed { .. }
     ));
     assert!(
         setup

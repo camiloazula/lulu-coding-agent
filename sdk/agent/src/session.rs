@@ -408,10 +408,14 @@ impl Agent {
     /// Rebuild the agent bundle from a freshly-edited `cfg`, preserving the
     /// current model selection (falling back to `cfg.model` when the agent
     /// started without one). Shared by `ReloadConfig` (reply-bearing) and
-    /// `RefreshConfig` (fire-and-forget).
+    /// `RefreshConfig` (fire-and-forget). `renames` are the providers the new
+    /// config renames, `(old, new)`: after a successful rebuild each session's
+    /// effort moves with the name, as the saved default does
+    /// (`Config::move_effort`). A rebuild that fails moves nothing.
     async fn reload_from_config(
         &mut self,
         cfg: config::Config,
+        renames: &[(model::ProviderName, model::ProviderName)],
         session_id: &str,
     ) -> Result<Option<ModelRef>, String> {
         // The selection survives a reload, unless its provider was configured
@@ -429,8 +433,13 @@ impl Agent {
             .filter(|model| !removed(model))
             .or_else(|| cfg.model.clone());
         let opts = build_main_agent_options(model, cfg, Some(&self.bundle));
-        self.rebuild_and_adopt(opts, "failed to apply config change", session_id)
-            .await
+        let result = self
+            .rebuild_and_adopt(opts, "failed to apply config change", session_id)
+            .await;
+        if result.is_ok() {
+            crate::effort::move_session_efforts(&self.bundle.session_states(), renames);
+        }
+        result
     }
 
     /// Start the agent loop on a background task. The returned task resolves
@@ -619,13 +628,14 @@ impl Agent {
 
                 AgentOp::ReloadConfig {
                     cfg,
+                    renames,
                     session_id,
                     reply,
                 } => {
                     // Pick up a freshly-edited config (api_key, base_url,
                     // capability slots, per-model context_window, …) without a
                     // restart.
-                    let result = self.reload_from_config(cfg, &session_id).await;
+                    let result = self.reload_from_config(cfg, &renames, &session_id).await;
                     // Re-emit usage so the gauge re-renders against the new
                     // window immediately (e.g. after a /model settings
                     // context_window edit), not at the next turn.
@@ -642,7 +652,7 @@ impl Agent {
                     // it's deferred (see `handle_busy_op`), so the rebuilt
                     // tool set always lands before the next turn, never during
                     // the current one.
-                    let result = self.reload_from_config(cfg, &session_id).await;
+                    let result = self.reload_from_config(cfg, &[], &session_id).await;
                     self.emit_context_usage(&session_id, &event_tx).await;
                     if result.is_ok() {
                         self.emit_slash_commands(&session_id, &event_tx).await;

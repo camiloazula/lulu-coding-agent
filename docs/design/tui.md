@@ -587,6 +587,14 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   refused with the transport check's words. Renaming one moves everything
   that names it, or none: the keyring entry (copied, read back, the old one
   removed), the model in use, its saved effort; a failure puts it all back.
+  The effort this session chose for it follows the name too: the rename
+  rides on the config reload (`AgentOp::ReloadConfig { renames }`), the agent
+  moves every session's level once the rebuild succeeds, and the TUI moves its
+  own copy (what the status bar shows) when the agent replies that the reload
+  succeeded; a reload
+  that fails, or is skipped because another is pending, moves neither. A
+  provider renamed by editing the YAML by hand carries no such signal: its
+  session effort resets to the saved default, on both sides.
   Changing the protocol resets an engine that does not serve the new one to
   `auto`. Pickers state their trail (`Settings › Providers › Groq › Engine`).
 - A provider's API key row (Settings › Model › `ctrl+e`) on a machine with no

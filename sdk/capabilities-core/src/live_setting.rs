@@ -115,6 +115,20 @@ impl SessionState {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(name.to_string(), value.to_string());
     }
+
+    /// Move this session's value of the live setting kept under `old` to
+    /// `new`, replacing whatever `new` held; nothing happens when it chose
+    /// none under `old`. For a setting kept per scope (the agent's effort, per
+    /// provider) whose scope was renamed.
+    pub fn move_live_setting(&self, old: &str, new: &str) {
+        let Some(values) = self.get::<LiveValues>(OWNER, KEY) else {
+            return;
+        };
+        let mut values = values.0.write().unwrap_or_else(PoisonError::into_inner);
+        if let Some(value) = values.remove(old) {
+            values.insert(new.to_string(), value);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -177,5 +191,16 @@ mod tests {
             "default",
             "an unknown value is the default"
         );
+    }
+
+    #[test]
+    fn a_value_moves_to_a_new_key_and_leaves_the_old_one() {
+        let state = SessionState::new();
+        state.move_live_setting("effort.a", "effort.b"); // nothing chosen: a no-op
+        state.set_live_setting("effort.a", "high");
+        state.set_live_setting("effort.b", "low");
+        state.move_live_setting("effort.a", "effort.b");
+        assert_eq!(state.live_setting("effort.b").as_deref(), Some("high"));
+        assert_eq!(state.live_setting("effort.a"), None);
     }
 }

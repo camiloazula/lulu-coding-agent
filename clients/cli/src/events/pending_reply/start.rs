@@ -76,6 +76,12 @@ pub(crate) async fn start_model_change(
     });
 }
 
+/// Ask the agent to rebuild from `cfg`. `renames` are the providers `cfg`
+/// renames, `(from, to)`: the agent moves each session's effort with the name
+/// once it has rebuilt, and the reply moves the TUI's own copy
+/// (`App::rename_session_efforts`). A reload `begin` refuses (another reply is
+/// pending) sends nothing and moves nothing, so the two sides stay as they
+/// were.
 pub(crate) async fn start_config_reload(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
@@ -83,6 +89,7 @@ pub(crate) async fn start_config_reload(
     cfg: agent::Config,
     success_message: Option<String>,
     commit: Option<ConfigCommit>,
+    renames: Vec<(agent::ProviderName, agent::ProviderName)>,
 ) -> bool {
     let Some(generation) = begin(app, PendingAgentReplyKind::ConfigReload) else {
         return false;
@@ -91,6 +98,7 @@ pub(crate) async fn start_config_reload(
     if op_tx
         .send(AgentOp::ReloadConfig {
             cfg,
+            renames: renames.clone(),
             session_id: app.conversation_id(),
             reply: tx,
         })
@@ -108,6 +116,7 @@ pub(crate) async fn start_config_reload(
             PendingReplyPayload::ConfigReload {
                 success_message,
                 commit: commit.map(Box::new),
+                renames,
                 result,
             },
         ));
