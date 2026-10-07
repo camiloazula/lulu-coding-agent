@@ -4,9 +4,9 @@ pub mod schema;
 mod storage;
 
 pub use loader::{
-    load_config, load_global_config, project_plaintext_keys, read_config_file, save_config_to_path,
+    ignored_api_keys, load_config, load_global_config, read_config_file, save_config_to_path,
     save_config_to_path_removing, save_user_config, try_load_config, try_load_config_pair,
-    try_load_global_config, user_config_path, ConfigError, LoadedConfig, Removal,
+    try_load_global_config, user_config_path, ConfigError, IgnoredApiKeys, LoadedConfig, Removal,
 };
 pub use loader::{project_telemetry, IgnoredProjectTelemetry};
 pub use schema::{

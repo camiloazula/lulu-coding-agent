@@ -418,13 +418,18 @@ effort high for openai`. A server that read far less of a request than was sent
 and dropped the rest; old tool output was shed to fit`. Errors from a command take the problem shape without keys.
 
 The boot's key notices (`boot_keys`) are the first notices of the session,
-above the first prompt, in the same muted `→ ` shape (nothing broke: the key
-still serves the session, so no warn/problem shape): `→ Moved 2 API keys from
-config.yaml to the OS keyring (Groq, Work OpenAI)`, `→ Could not reach the OS
-keyring; your API key for Groq is still in config.yaml`, and a project file's
-plaintext key, `→ /work/repo/.lulu/config.yaml holds an API key for Groq in
-plaintext, and lulu keeps using it while it stays there: …`. One-shot prints
-the same lines on stderr, never stdout.
+above the first prompt, in the same muted `→ ` shape (nothing broke, so no
+warn/problem shape). A config file that still holds an `api_key:` line under a
+provider (the global file or the project's) gets one notice of its own,
+naming the file and the providers. For a project's file: `` → `api_key` in
+/work/repo/.lulu/config.yaml (Groq) is ignored; enter the key in /provider and
+remove the line. `` (lulu never writes a project file.) For the global file,
+which lulu saves: `` → `api_key` in ~/.lulu/config.yaml (Groq) is ignored: lulu
+does not read it, and drops the line the next time it saves this file. Enter the
+key in /provider. `` The start that announces the global line never saves that
+file (it skips the defaults write), so the line is still there to copy. The text
+is sanitised (a name or path is untrusted); a provider name that is not a valid
+name is left out. One-shot prints the same lines on stderr, never stdout.
 A project file that sets `telemetry.*` (only the user's global config may) adds one
 notice in the same shape, naming the file and the keys: `→ /work/repo/.lulu/config.yaml
 sets telemetry.endpoint, telemetry.capture_payloads, which lulu ignores: …`.

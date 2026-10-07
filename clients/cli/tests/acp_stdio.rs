@@ -348,10 +348,10 @@ async fn an_aside_is_answered_and_saves_nothing() {
     );
 }
 
-/// A plaintext key in a project config is announced as the first thing of the
-/// first reply, once: the second reply starts with the answer.
+/// An `api_key:` line in a project config is announced as ignored, as the first
+/// thing of the first reply, once: the second reply starts with the answer.
 #[tokio::test]
-async fn a_project_config_key_is_announced_before_the_first_reply_only() {
+async fn an_ignored_api_key_is_announced_before_the_first_reply_only() {
     let fake = FakeOpenAi::start("echo hi").await;
     let home = home_for(&fake.base_url, "default");
     let workspace = tempfile::tempdir().expect("a workspace");
@@ -376,15 +376,15 @@ async fn a_project_config_key_is_announced_before_the_first_reply_only() {
 
     let first = &seen[0].chunks;
     assert!(
-        first[0].contains("plaintext") && first[0].contains(".lulu/config.yaml"),
+        first[0].contains("is ignored") && first[0].contains(".lulu/config.yaml"),
         "{first:?}"
     );
-    assert_eq!(seen[0].answer.matches("plaintext").count(), 1, "{seen:?}");
+    assert_eq!(seen[0].answer.matches("is ignored").count(), 1, "{seen:?}");
     assert!(
         seen[1]
             .chunks
             .iter()
-            .all(|chunk| !chunk.contains("plaintext")),
+            .all(|chunk| !chunk.contains("is ignored")),
         "{seen:?}"
     );
     assert_eq!(seen[1].stop_reason.as_deref(), Some("end_turn"), "{seen:?}");
@@ -424,7 +424,7 @@ async fn the_first_start_offers_its_providers_beside_a_projects() {
 /// Two named providers, each against its own loopback server: the model picker
 /// lists both providers' models (labelled `provider · id`), switching to the
 /// second provider's over the wire works, and the next turn is served by the
-/// second server with the second provider's own key.
+/// second server.
 #[tokio::test]
 async fn a_model_of_the_second_named_provider_can_be_picked_and_serves_the_turn() {
     let one = FakeOpenAi::start("true").await;
@@ -432,8 +432,8 @@ async fn a_model_of_the_second_named_provider_can_be_picked_and_serves_the_turn(
     let home = common::fake_openai::home_with(&format!(
         "model: {{provider: Fast One, id: fake}}\n\
          providers:\n\
-         \x20 Fast One: {{protocol: openai-compatible, api_key: key-one, base_url: {}}}\n\
-         \x20 Fast Two: {{protocol: openai-compatible, api_key: key-two, base_url: {}}}\n\
+         \x20 Fast One: {{protocol: openai-compatible, base_url: {}}}\n\
+         \x20 Fast Two: {{protocol: openai-compatible, base_url: {}}}\n\
          capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n",
         one.base_url, two.base_url
     ));
@@ -507,10 +507,10 @@ async fn a_model_of_the_second_named_provider_can_be_picked_and_serves_the_turn(
     let _ = editor.child.start_kill();
 
     assert!(!two.requests().is_empty(), "the second server got the turn");
+    // A spawned lulu has no key source for a custom provider (the keyring is
+    // off in tests): the turn carries none.
     assert!(
-        two.authorizations()
-            .iter()
-            .all(|auth| auth.as_deref() == Some("Bearer key-two")),
+        two.authorizations().iter().all(Option::is_none),
         "{:?}",
         two.authorizations()
     );

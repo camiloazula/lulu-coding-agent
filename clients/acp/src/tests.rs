@@ -1709,8 +1709,7 @@ async fn a_cancel_stops_an_aside_in_flight() {
     held.abort();
 }
 
-/// The boot's one-time notices (a key moved into the keyring, or could not be)
-/// reach the first reply and no other.
+/// The boot's one-time notices (an ignored `api_key:` line, say) reach the first reply and no other.
 #[tokio::test]
 async fn startup_notices_are_taken_once() {
     let (op_tx, _op_rx) = mpsc::channel(1);
@@ -1726,7 +1725,9 @@ async fn startup_notices_are_taken_once() {
     );
     assert!(state.take_startup_notices().is_empty());
     state.set_startup_notices(vec![
-        "Moved 1 API key from config.yaml to the OS keyring (Groq).".to_string(),
+        "`api_key` in /home/me/.lulu/config.yaml (Groq) is ignored: lulu does not read it, and \
+         drops the line the next time it saves this file. Enter the key in /provider."
+            .to_string(),
     ]);
     assert_eq!(state.take_startup_notices().len(), 1);
     assert!(

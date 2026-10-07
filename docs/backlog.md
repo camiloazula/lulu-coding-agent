@@ -101,17 +101,10 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   global provider's `base_url` there sends the key the keyring or
   `OPENAI_API_KEY` supplied to that endpoint. Drop the held key when a
   project file changes a global provider's `base_url` or `protocol`.
-- **Concurrent writers can orphan or bring back a key.** Another process
-  that loaded the global file before a migration saves it without the
-  `has_keyring_secret` mark (the key stays in the keyring, nothing fetches
-  it; entering it again fixes it), and an `api_key` added by hand beside an
-  existing mark while lulu runs is dropped by the next save. Also
-  `set_provider_key(None)` on a provider whose plaintext key is still in the
-  file brings the key back through the writer's carry-forward. A
-  "changed this session" flag the writer honours would close all three.
-- **The migration is boot-only**, with no `lulu keys migrate` command, and for
-  an already-marked provider it overwrites the keyring entry with the file's
-  key without reading the entry first.
+- **A concurrent writer can orphan a key.** Another process that loaded the
+  global file before a key was set saves it without the `has_keyring_secret`
+  mark (the key stays in the keyring, nothing fetches it; entering it again
+  fixes it). A "changed this session" flag the writer honours would close it.
 - **A per-provider `api_key_env`** ("read this variable as the key") would let
   a custom provider run headless without the keyring; not built: it needs the
   schema field, `SECRET_ENV_VARS` scrubbing of the named variable for child
@@ -140,8 +133,7 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
 - **A renamed provider's effort for the running session** resets (the saved
   effort moves with the name; the live session's does not).
 - **Rename edges noted in review (verify before acting):** a case-only rename
-  on a case-sensitive keyring backend; a plaintext key not yet migrated when
-  the provider is renamed; the message when a runtime `-m` model names a
+  on a case-sensitive keyring backend; the message when a runtime `-m` model names a
   provider that was renamed.
 - **`lulu engine check --base-url` with a named provider** (not `openai`): the
   order of the base-URL override and the key hydration was flagged in review;
@@ -311,7 +303,8 @@ nothing. Re-add each piece to its file in the release PR.
     `openai` still work with no `protocol`. Their API keys live in the OS
     keyring (macOS Keychain, Linux Secret Service, Windows Credential
     Manager), never in `config.yaml`: breaking for anyone who kept a key
-    there (the first start moves it into the keyring and says so), and a
+    there (the line is ignored, with a notice at every start, and lulu never
+    reads or moves it), and a
     machine with no keyring takes keys from `ANTHROPIC_API_KEY` /
     `OPENAI_API_KEY` for the providers named `anthropic` / `openai` only.
     `ctrl+r` shows a key while it is typed.
@@ -321,8 +314,7 @@ nothing. Re-add each piece to its file in the release PR.
     name and settings (`ProviderName`, `ProviderConfig`), `model::Provider`
     is now `BackendProtocol`, `ModelRef.provider` and the keys of
     `Config.providers` are `ProviderName`s, `ProviderConfig::api_key` is
-    gone (`legacy_api_key` is filled from an older file only; give a key with
-    `.provider_key`), and the builder never reads the OS keyring on its own
+    gone (give a key with `.provider_key`), and the builder never reads the OS keyring on its own
     (`.credentials(store)` fetches the keys of the providers the config
     marks).
   - Three modes of one binary: the TUI, `--one-shot`, and `acp` for editors

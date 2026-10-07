@@ -98,9 +98,7 @@ fn default_providers_are_added_once_to_an_empty_config() {
     assert!(cfg
         .providers
         .values()
-        .all(|section| !section.has_keyring_secret
-            && section.base_url.is_none()
-            && section.legacy_api_key.is_none()));
+        .all(|section| !section.has_keyring_secret && section.base_url.is_none()));
 
     // Nothing is added to a config that has providers (even only its own),
     // and a name the user removed is not brought back.
@@ -380,44 +378,6 @@ fn constrain_tools_reads_per_provider_override() {
     assert_eq!(cfg.constrain_tools(&ProviderName::openai()), Some(true));
     // Absent flag → None (caller applies its own default).
     assert_eq!(cfg.constrain_tools(&ProviderName::anthropic()), None);
-}
-
-/// An old file's `api_key:` still LOADS (so the migration can move it) but is
-/// never written, and no `Debug` of the config prints a key.
-#[test]
-fn a_legacy_api_key_loads_but_is_never_serialized_and_debug_is_redacted() {
-    let yaml = "providers:\n  \
-                      anthropic:\n    \
-                        api_key: fixture-provider-key\n";
-    let mut cfg: Config = serde_yaml::from_str(yaml).expect("must parse");
-    // The schema reads it into the legacy field; the loader makes it serve
-    // the session (loader tests).
-    assert!(cfg.providers[&ProviderName::anthropic()].has_legacy_api_key());
-
-    let serialized = serde_yaml::to_string(&cfg).expect("serializes");
-    assert!(
-        !serialized.contains("fixture-provider-key") && !serialized.contains("api_key"),
-        "a config file cannot hold a key: {serialized}"
-    );
-
-    let debug = format!("{cfg:?}");
-    assert!(
-        debug.contains("***"),
-        "debug should show a redaction marker"
-    );
-    assert!(
-        !debug.contains("fixture-provider-key"),
-        "debug must not print provider credentials: {debug}"
-    );
-
-    // The old key is taken once and then gone.
-    let taken = cfg
-        .providers
-        .get_mut(&ProviderName::anthropic())
-        .and_then(ProviderConfig::take_legacy_api_key)
-        .expect("a legacy key");
-    assert_eq!(taken.expose_secret(), "fixture-provider-key");
-    assert!(!cfg.providers[&ProviderName::anthropic()].has_legacy_api_key());
 }
 
 /// No code path can serialize a key the process holds: `resolved_keys` is

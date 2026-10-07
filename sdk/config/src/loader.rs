@@ -1,4 +1,5 @@
 use crate::schema::Config;
+use model::ProviderName;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
@@ -76,38 +77,67 @@ fn check_protocols(path: &Path, cfg: &Config) -> Result<(), ConfigError> {
     }
 }
 
-/// The project config file holding a plaintext `api_key`, with the providers
-/// it names, or `None`. Such a key serves the session but is never moved into
-/// the keyring and never rewritten (a project file is not the user's to
-/// migrate); the client warns once, naming the file.
-#[must_use]
-pub fn project_plaintext_keys() -> Option<(PathBuf, Vec<model::ProviderName>)> {
-    let cwd = std::env::current_dir().unwrap_or_default();
-    project_plaintext_keys_from(&cwd, &crate::StorageDirs::lulu_home().config_file())
+/// A config file with an `api_key:` under a provider, and the providers that
+/// hold one. A key is never read from a file (it lives in the OS keyring), so
+/// the line does nothing; the client says so once at start. lulu neither reads,
+/// moves nor copies the key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IgnoredApiKeys {
+    /// The file that holds the line.
+    pub path: PathBuf,
+    /// The providers whose section holds an `api_key`, in file order. A name
+    /// that is not a valid provider name (it would be echoed into a terminal)
+    /// is left out.
+    pub providers: Vec<ProviderName>,
+    /// Whether this is the user-global file (lulu saves it, and the line goes
+    /// with the next save) rather than a project's (lulu never writes it).
+    pub global: bool,
 }
 
-/// [`project_plaintext_keys`] for the project found from `start`, where
-/// `global` is the user-global file (never a project file, even when lulu runs
-/// in the home directory).
-fn project_plaintext_keys_from(
-    start: &Path,
-    global: &Path,
-) -> Option<(PathBuf, Vec<model::ProviderName>)> {
-    let path = find_project_config(start)?;
-    // The same file may be spelled two ways (`/var/...` and `/private/var/...`
-    // on macOS): compare what they resolve to.
-    let resolved = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    if resolved(&path) == resolved(global) {
-        return None;
-    }
-    let project = parse_file(&path).ok()?;
-    let names: Vec<model::ProviderName> = project
-        .providers
+/// The config files in force (the user-global one, then the nearest project's)
+/// that still hold an `api_key:` under a provider, each with the providers it
+/// names. Reads the files as text only: a file that does not parse is the
+/// loader's error to report, not this scan's.
+#[must_use]
+pub fn ignored_api_keys() -> Vec<IgnoredApiKeys> {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let global = crate::StorageDirs::lulu_home().config_file();
+    let project = find_project_config(&cwd);
+    ignored_api_keys_in(&global, project.as_deref())
+}
+
+/// [`ignored_api_keys`] for the given `global` file and the `project` file, if
+/// any.
+fn ignored_api_keys_in(global: &Path, project: Option<&Path>) -> Vec<IgnoredApiKeys> {
+    api_keys_in_file(global, true)
+        .into_iter()
+        .chain(project.and_then(|path| api_keys_in_file(path, false)))
+        .collect()
+}
+
+/// The providers of the config file at `path` that hold an `api_key:`, or
+/// `None` when it has none or cannot be read.
+fn api_keys_in_file(path: &Path, global: bool) -> Option<IgnoredApiKeys> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let doc: serde_yaml::Value = serde_yaml::from_str(&text).ok()?;
+    let providers: Vec<ProviderName> = doc
+        .get("providers")?
+        .as_mapping()?
         .iter()
-        .filter(|(_, section)| section.has_legacy_api_key())
-        .map(|(name, _)| name.clone())
+        .filter(|(_, section)| {
+            section.get("api_key").is_some_and(|key| match key {
+                serde_yaml::Value::Null => false,
+                serde_yaml::Value::String(text) => !text.is_empty(),
+                _ => true,
+            })
+        })
+        .filter_map(|(name, _)| ProviderName::new(name.as_str()?).ok())
         .collect();
-    (!names.is_empty()).then_some((path, names))
+    (!providers.is_empty()).then(|| IgnoredApiKeys {
+        path: path.to_path_buf(),
+        providers,
+        global,
+    })
 }
 
 /// Find nearest .lulu/config.yaml by walking up from `start`. A user-global
@@ -145,26 +175,7 @@ fn parse_file(path: &Path) -> Result<Config, ConfigError> {
     let text = std::fs::read_to_string(path).map_err(|e| ConfigError::io(path, e))?;
     let mut cfg: Config = serde_yaml::from_str(&text).map_err(|e| ConfigError::yaml(path, e))?;
     migrate_capability_keys(&mut cfg);
-    hold_legacy_keys(&mut cfg);
     Ok(cfg)
-}
-
-/// An older file's plaintext `api_key` still serves the session: copy each into
-/// the keys this process holds. A config is never serialized with it; the
-/// writer keeps the file's own copy until the boot migration moves it to the
-/// keyring and the keyring verifies it.
-fn hold_legacy_keys(cfg: &mut Config) {
-    let legacy: Vec<(model::ProviderName, secrecy::SecretString)> = cfg
-        .providers
-        .iter()
-        .filter_map(|(name, section)| {
-            let key = section.legacy_key()?;
-            Some((name.clone(), key))
-        })
-        .collect();
-    for (name, key) in legacy {
-        cfg.set_resolved_key(&name, Some(key));
-    }
 }
 
 /// Capability names a file may still use, and what each is called now.

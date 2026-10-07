@@ -1,10 +1,10 @@
 //! Guard: a test that spawns the real `lulu` must keep it away from the user's
 //! OS keyring.
 //!
-//! On macOS the Keychain is not scoped by `HOME`, and the boot migrates an
-//! older config's plaintext keys into the keyring, so a spawned `lulu` run
-//! without `LULU_KEYRING=memory` would read (and overwrite) the developer's own
-//! provider keys. Every test file that spawns the binary must say so.
+//! On macOS the Keychain is not scoped by `HOME`, so a spawned `lulu` run
+//! without `LULU_KEYRING=memory` would read the developer's own provider keys
+//! (and a key typed in a sheet would overwrite one). Every test file that spawns the
+//! binary must say so.
 
 #![allow(
     clippy::expect_used,

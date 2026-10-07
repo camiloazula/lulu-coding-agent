@@ -531,7 +531,7 @@ fn save_refuses_to_clear_the_configured_model() {
     let path = unique_tmp_path();
     std::fs::write(
         &path,
-        "model:\n  provider: openai\n  id: gpt\nproviders:\n  openai:\n    api_key: k\n",
+        "model:\n  provider: openai\n  id: gpt\nproviders:\n  openai:\n    base_url: http://localhost:1/v1\n",
     )
     .unwrap();
 
@@ -619,7 +619,7 @@ fn save_refuses_to_wipe_configured_providers() {
     let path = unique_tmp_path();
     std::fs::write(
         &path,
-        "model:\n  provider: openai\n  id: gpt\nproviders:\n  openai:\n    api_key: fixture-provider-key\n",
+        "model:\n  provider: openai\n  id: gpt\nproviders:\n  openai:\n    base_url: http://localhost:1/v1\n",
     )
     .unwrap();
 
@@ -631,11 +631,11 @@ fn save_refuses_to_wipe_configured_providers() {
     let err = save_config_to_path(&path, &gutted).expect_err("wipe must be refused");
     assert!(matches!(err, ConfigError::ProviderWipe { .. }));
 
-    // ...and the on-disk keys must be untouched.
+    // ...and the on-disk providers must be untouched.
     let survived = std::fs::read_to_string(&path).unwrap();
     assert!(
-        survived.contains("fixture-provider-key"),
-        "keys must survive"
+        survived.contains("http://localhost:1/v1"),
+        "providers must survive"
     );
 
     // A save that keeps providers still goes through.
@@ -699,7 +699,7 @@ providers:
     base_url: http://localhost:11434/v1
   Work OpenAI:
     protocol: openai-compatible
-    api_key: sk-work
+    base_url: https://work.example/v1
   Groq:
     protocol: openai-compatible
     base_url: https://api.groq.com/openai/v1
@@ -759,24 +759,13 @@ fn five_named_providers_load_round_trip_and_are_listed() {
         assert_eq!(reloaded.protocol, original.protocol, "{name}");
         assert_eq!(reloaded.base_url, original.base_url, "{name}");
     }
-    // An old file's plaintext key served the session but is never written back.
-    assert_eq!(
-        cfg.api_key(&named("Work OpenAI")).unwrap().expose_secret(),
-        "sk-work"
-    );
-    let text = std::fs::read_to_string(&saved).unwrap();
-    assert!(
-        !text.contains("sk-work") && !text.contains("api_key"),
-        "{text}"
-    );
-    assert!(again.api_key(&named("Work OpenAI")).is_none());
     std::fs::remove_file(&path).ok();
     std::fs::remove_file(&saved).ok();
 }
 
-/// An existing config (`providers.openai` with no `protocol`) loads, its key
-/// serves the session, and it is written back without a key and without
-/// gaining a `protocol` line.
+/// An existing config (`providers.openai` with no `protocol`) loads, its
+/// `api_key:` line is ignored (no key is held), and it is written back without
+/// a key and without gaining a `protocol` line.
 #[test]
 fn a_legacy_config_loads_and_saves_without_gaining_a_protocol() {
     let path = unique_tmp_path();
@@ -790,17 +779,15 @@ fn a_legacy_config_loads_and_saves_without_gaining_a_protocol() {
         Some(model::BackendProtocol::OpenAi)
     );
     assert_eq!(cfg.model.as_ref().unwrap().to_string(), "openai:gpt-5");
+    // A file cannot hold a key: the line is not read.
+    assert_eq!(
+        cfg.resolved_key_names().count(),
+        0,
+        "the file's api_key must not become a key"
+    );
     let out = unique_tmp_path();
     save_config_to_path(&out, &cfg).unwrap();
     let written = std::fs::read_to_string(&out).unwrap();
-    // The old file's key served the session and is NOT written back: a config
-    // file can no longer hold a key.
-    assert_eq!(
-        cfg.api_key(&ProviderName::openai())
-            .unwrap()
-            .expose_secret(),
-        "sk-legacy"
-    );
     assert!(
         !written.contains("sk-legacy") && !written.contains("api_key"),
         "{written}"
@@ -813,6 +800,31 @@ fn a_legacy_config_loads_and_saves_without_gaining_a_protocol() {
     assert!(!written.contains("protocol"), "{written}");
     std::fs::remove_file(&path).ok();
     std::fs::remove_file(&out).ok();
+}
+
+/// No code path writes a key to a file: a save over the very file that holds an
+/// `api_key:` line does not carry the line forward.
+#[test]
+fn a_save_over_a_file_with_an_api_key_line_does_not_carry_it_forward() {
+    let path = unique_tmp_path();
+    std::fs::write(
+        &path,
+        "providers:\n  Groq:\n    protocol: openai-compatible\n    api_key: sk-in-the-file\n\
+         model:\n  provider: Groq\n  id: m\n",
+    )
+    .unwrap();
+    let cfg = parse_file(&path).unwrap();
+    save_config_to_path(&path, &cfg).unwrap();
+    let written = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        !written.contains("sk-in-the-file") && !written.contains("api_key"),
+        "{written}"
+    );
+    assert!(
+        written.contains("Groq"),
+        "the provider itself stays: {written}"
+    );
+    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -1073,11 +1085,10 @@ fn the_loaders_honour_the_global_mark_and_ignore_the_projects() {
     std::fs::remove_file(&project_path).ok();
 }
 
-/// A project file's plaintext `api_key` serves the session (as it always did)
-/// but is never offered to the migration: only the global file's key is the
-/// user's to move into their keyring.
+/// A project file's `api_key` is not a key: it is not held, whatever the
+/// merge, so a cloned repository cannot hand lulu a key to send anywhere.
 #[test]
-fn a_project_files_plaintext_key_serves_the_session_but_is_not_migratable() {
+fn a_project_files_api_key_is_not_held() {
     let global_path = unique_tmp_path();
     std::fs::write(
         &global_path,
@@ -1092,55 +1103,80 @@ fn a_project_files_plaintext_key_serves_the_session_but_is_not_migratable() {
     .unwrap();
     let global = read_global(&global_path).unwrap();
     let merged = overlay_project(&global, &project_path).unwrap();
-    assert_eq!(
-        merged
-            .api_key(&ProviderName::openai())
-            .unwrap()
-            .expose_secret(),
-        "sk-project-plaintext"
-    );
-    assert!(!merged.providers[&ProviderName::openai()].has_legacy_api_key());
+    assert_eq!(merged.resolved_key_names().count(), 0);
     std::fs::remove_file(&global_path).ok();
     std::fs::remove_file(&project_path).ok();
 }
 
-/// A project file's plaintext key is found (and named) so the client can warn;
-/// a project file without one, and the global file itself, are not.
+/// The files that still hold an `api_key:` are found, and each provider that
+/// holds one is named, so the client can say it is ignored: the global file
+/// first, then the project's; an empty or null value, a file with none, a
+/// missing file and a file that does not parse say nothing.
 #[test]
-fn a_project_files_plaintext_keys_are_found_by_name() {
+fn api_key_lines_are_found_by_file_and_provider() {
     let root = std::env::temp_dir().join(format!(
-        "lulu-project-keys-{}-{}",
+        "lulu-ignored-keys-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos())
     ));
-    let nested = root.join("src/deep");
-    std::fs::create_dir_all(&nested).unwrap();
-    std::fs::create_dir_all(root.join(".lulu")).unwrap();
-    let project = root.join(".lulu/config.yaml");
-    let global = root.join("elsewhere.yaml");
+    std::fs::create_dir_all(&root).unwrap();
+    let global = root.join("global.yaml");
+    let project = root.join("project.yaml");
+    let missing = root.join("missing.yaml");
 
     std::fs::write(
         &project,
         "providers:\n  openai:\n    base_url: http://x/v1\n",
     )
     .unwrap();
-    assert!(project_plaintext_keys_from(&nested, &global).is_none());
+    assert!(ignored_api_keys_in(&missing, Some(&project)).is_empty());
+    assert!(ignored_api_keys_in(&missing, None).is_empty());
 
+    std::fs::write(
+        &global,
+        "providers:\n  Groq:\n    protocol: openai-compatible\n    api_key: sk-g\n  \
+         Empty:\n    api_key: ''\n  Null:\n    api_key:\n  Plain:\n    base_url: http://x/v1\n",
+    )
+    .unwrap();
     std::fs::write(
         &project,
         "providers:\n  openai:\n    api_key: sk-in-project\n  anthropic:\n    api_key: sk-two\n",
     )
     .unwrap();
-    let (path, names) = project_plaintext_keys_from(&nested, &global).expect("a plaintext key");
-    assert_eq!(path, project);
-    assert_eq!(names, [ProviderName::anthropic(), ProviderName::openai()]);
-    // The project file is the user-global one: not a project's to warn about,
-    // however either path is spelled.
-    assert!(project_plaintext_keys_from(&nested, &project).is_none());
-    let respelled = root.join("src").join("..").join(".lulu/config.yaml");
-    assert!(project_plaintext_keys_from(&nested, &respelled).is_none());
+    let found = ignored_api_keys_in(&global, Some(&project));
+    assert_eq!(
+        found,
+        [
+            IgnoredApiKeys {
+                path: global.clone(),
+                providers: vec![named("Groq")],
+                global: true,
+            },
+            IgnoredApiKeys {
+                path: project.clone(),
+                providers: vec![named("openai"), named("anthropic")],
+                global: false,
+            },
+        ]
+    );
+
+    // A name that is not a valid provider name (escape sequences would reach a
+    // terminal) is left out, and a file with only such names says nothing.
+    std::fs::write(
+        &project,
+        "providers:\n  \"\\e]0;PWNED\\a\\e[2K\":\n    api_key: x\n  Fine:\n    api_key: y\n",
+    )
+    .unwrap();
+    let found = ignored_api_keys_in(&missing, Some(&project));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].providers, [named("Fine")]);
+    std::fs::write(&project, "providers:\n  \"\\e[2K\":\n    api_key: x\n").unwrap();
+    assert!(ignored_api_keys_in(&missing, Some(&project)).is_empty());
+
+    std::fs::write(&project, "providers: [unbalanced\n").unwrap();
+    assert_eq!(ignored_api_keys_in(&global, Some(&project)).len(), 1);
     std::fs::remove_dir_all(&root).ok();
 }
 

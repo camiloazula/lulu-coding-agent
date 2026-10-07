@@ -499,15 +499,11 @@ impl ProviderForm {
         // entry for both spellings: it is overwritten, never deleted.
         let same_entry = old_account.eq_ignore_ascii_case(&new_account);
         let marked = section.has_keyring_secret;
-        // A key still in config.yaml (the migration has not moved it) goes to
-        // the keyring under the new name, or the rename would drop the only
-        // stored copy.
-        let legacy = section.has_legacy_api_key();
         let mut moved = false;
-        if marked || legacy {
+        if marked {
             let key = match cfg.resolved_keys.get(old) {
                 Some(held) => Some(SecretString::from(held.expose_secret().to_string())),
-                None if marked => match store.get(&old_account) {
+                None => match store.get(&old_account) {
                     Ok(found) => found,
                     Err(error) => {
                         return PanelAction::Message(format!(
@@ -516,7 +512,6 @@ impl ProviderForm {
                         ));
                     }
                 },
-                None => None,
             };
             if let Some(key) = key {
                 let verified = store.set(&new_account, &key).is_ok()
@@ -529,35 +524,22 @@ impl ProviderForm {
                     if !same_entry {
                         let _ = store.delete(&new_account);
                     }
-                    let why = if legacy {
-                        "Its key is still in config.yaml and could not be copied to the \
-                         OS keyring under the new name"
-                    } else {
-                        "Could not copy its key to the OS keyring under the new name"
-                    };
-                    return PanelAction::Message(format!("{why}. {old} was not renamed."));
+                    return PanelAction::Message(format!(
+                        "Could not copy its key to the OS keyring under the new name. {old} was not \
+                         renamed."
+                    ));
                 }
                 moved = true;
             }
         }
-        let rename = |config: &mut Config| {
-            config.rename_provider(old, &new);
-            if legacy {
-                if let Some(section) = config.providers.get_mut(&new) {
-                    section.take_legacy_api_key();
-                    section.has_keyring_secret = moved;
-                }
-            }
-        };
         let mut new_cfg = (**cfg).clone();
-        rename(&mut new_cfg);
+        new_cfg.rename_provider(old, &new);
         let mut new_global = (**global_cfg).clone();
-        rename(&mut new_global);
+        new_global.rename_provider(old, &new);
         writer.save_removing(new_global.clone(), agent::config::Removal::NONE);
         if let Err(error) = writer.flush() {
             if moved && !same_entry {
-                // The file still has the old provider (and for a key that was
-                // in the file, still the plaintext copy): the new entry goes.
+                // The file still has the old provider: the new entry goes.
                 let _ = store.delete(&new_account);
             }
             return PanelAction::Message(format!(
@@ -567,7 +549,7 @@ impl ProviderForm {
         *global_cfg = Arc::new(new_global);
         *cfg = Arc::new(new_cfg);
         let mut message = format!("Renamed provider {old} to {new}.");
-        if moved && marked && !same_entry && store.delete(&old_account).is_err() {
+        if moved && !same_entry && store.delete(&old_account).is_err() {
             message.push_str(" Its old keyring entry could not be removed.");
         }
         self.mode = Mode::Edit(new);

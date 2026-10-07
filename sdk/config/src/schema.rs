@@ -79,9 +79,8 @@ pub struct Config {
     pub providers: BTreeMap<ProviderName, ProviderConfig>,
     /// The provider keys this process holds: hydrated from the OS keyring at
     /// boot ([`crate::credentials::hydrate_keys`]), handed over by an embedding
-    /// host, or an old file's plaintext key serving the session. NEVER
-    /// serialized (`serde(skip)` is the guarantee no write path can emit a
-    /// key), never printed by `Debug` (names only). Read through
+    /// host. NEVER serialized (`serde(skip)` is the guarantee no write path can
+    /// emit a key), never printed by `Debug` (names only). Read through
     /// [`Config::api_key`]; change through [`Config::set_resolved_key`] or
     /// [`crate::credentials::set_provider_key`]. Public only because a struct
     /// with a private field cannot be built with `..Default::default()` by
@@ -180,15 +179,13 @@ impl Config {
     }
 
     /// Record a key change in this config: hold `key` (or forget it) and keep
-    /// `has_keyring_secret` and any old plaintext key in step. The keyring is
-    /// written by [`crate::credentials::set_provider_key`], which calls this.
+    /// `has_keyring_secret` in step. The keyring is written by
+    /// [`crate::credentials::set_provider_key`], which calls this.
     pub fn apply_key_change(&mut self, provider: &ProviderName, key: Option<SecretString>) {
         let present = key.is_some();
         self.set_resolved_key(provider, key);
         let section = self.providers.entry(provider.clone()).or_default();
         section.has_keyring_secret = present;
-        // The new key supersedes whatever an older file held.
-        section.take_legacy_api_key();
     }
 
     /// The wire protocol of a configured provider: the entry's `protocol`, else

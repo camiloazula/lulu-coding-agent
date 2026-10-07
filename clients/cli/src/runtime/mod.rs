@@ -22,8 +22,8 @@ pub(crate) struct RunConfig {
     /// Where provider keys are kept (the OS keyring), fetched at boot into
     /// `runtime` and `global` and written by the Model tab.
     pub(crate) credentials: Arc<dyn agent::credentials::CredentialStore>,
-    /// One-time notices from the boot (a key moved into the keyring, or could
-    /// not be), shown as system messages when the TUI starts.
+    /// One-time notices from the boot (an ignored `api_key:` line, the keyring
+    /// warnings), shown as system messages when the TUI starts.
     pub(crate) notices: Vec<String>,
     pub(crate) workspace_dirs: Arc<[PathBuf]>,
     pub(crate) capabilities: CapabilityHandles,

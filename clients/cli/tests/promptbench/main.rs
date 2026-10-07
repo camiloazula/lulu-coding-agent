@@ -93,7 +93,6 @@ fn render_config(settings: &Settings) -> String {
         "model": { "provider": "openai", "id": settings.model_id },
         "profile": "claude",
         "providers": { "openai": {
-            "api_key": "bench",
             "base_url": settings.base_url,
             "models": { settings.model_id.clone(): { "context_window": settings.window } },
         }},

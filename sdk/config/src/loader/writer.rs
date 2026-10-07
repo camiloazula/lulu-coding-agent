@@ -106,53 +106,10 @@ pub fn save_config_to_path_removing(
     // A file that would not load back is never written.
     check_protocols(path, &out)?;
 
-    // A config cannot hold a key, so serializing `out` writes none. But a
-    // plaintext key the file ALREADY holds and that has not been moved into the
-    // keyring (the migration failed or has not run) must not vanish with an
-    // unrelated save: it is carried forward, exactly as it was, until the
-    // migration verifies it in the keyring and drops it. This is the one place
-    // a key is written, and only one the file already had.
-    let mut doc = serde_yaml::to_value(&out).map_err(|e| ConfigError::yaml(path, e))?;
-    carry_forward_legacy_keys(&mut doc, &disk, &out);
-    let yaml = serde_yaml::to_string(&doc).map_err(|e| ConfigError::yaml(path, e))?;
+    // A config cannot hold a key, so serializing `out` writes none: no code
+    // path writes a key to a file. (A line the schema does not know, such as an
+    // old `api_key:`, is not carried over either; see `ignored_api_keys`.)
+    let yaml = serde_yaml::to_string(&out).map_err(|e| ConfigError::yaml(path, e))?;
     secure_storage::write_private_atomic(path, yaml.as_bytes())
         .map_err(|error| ConfigError::io(path, error))
-}
-
-/// Put back, under `providers.<name>.api_key`, the plaintext key `disk` holds
-/// for each provider still in `out` that has not been migrated to the keyring.
-fn carry_forward_legacy_keys(doc: &mut serde_yaml::Value, disk: &Config, out: &Config) {
-    use secrecy::ExposeSecret;
-    let Some(providers) = doc
-        .get_mut("providers")
-        .and_then(serde_yaml::Value::as_mapping_mut)
-    else {
-        return;
-    };
-    for (name, section) in &disk.providers {
-        let Some(key) = section.legacy_key() else {
-            continue;
-        };
-        // Migrated means the keyring holds it AND the section no longer carries
-        // the old field: a section with both (a hand-rotated key beside a stale
-        // mark) has not been verified, so its key stays.
-        let migrated = out
-            .providers
-            .get(name)
-            .is_some_and(|section| section.has_keyring_secret && !section.has_legacy_api_key());
-        if migrated {
-            continue;
-        }
-        // A provider the save removed takes its key with it.
-        let Some(entry) = providers
-            .get_mut(name.as_str())
-            .and_then(serde_yaml::Value::as_mapping_mut)
-        else {
-            continue;
-        };
-        entry.insert(
-            serde_yaml::Value::String("api_key".to_string()),
-            serde_yaml::Value::String(key.expose_secret().to_string()),
-        );
-    }
 }
