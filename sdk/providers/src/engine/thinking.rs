@@ -46,22 +46,29 @@ impl Written {
     }
 }
 
-/// Write `reasoning` into `body` the way the endpoint's engine honours it,
-/// from the facts its profile holds. Returns what was written, so a
-/// rejection of it can be told from any other 400.
+/// The body `plain` with `reasoning` written the way the endpoint's engine
+/// honours it, from the facts its profile holds, and what was written (so a
+/// rejection of it can be told from any other 400). `None` when nothing is
+/// written: no instruction, no known engine, no fact for it, or a body that
+/// already says what the adapter would (a person's own `extra_body`): the
+/// request then is `plain`, byte for byte.
 pub(crate) fn write_reasoning(
     protocol: BackendProtocol,
     base_url: &str,
     reasoning: Option<&Reasoning>,
-    body: &mut Value,
-) -> Written {
-    let Some(reasoning) = reasoning else {
-        return Written::default();
-    };
-    let Some(engine) = known_engine(protocol, base_url) else {
-        return Written::default();
-    };
-    write_for(engine, &engine_profile(engine), protocol, reasoning, body)
+    plain: &Value,
+) -> Option<(Value, Written)> {
+    let reasoning = reasoning?;
+    let engine = known_engine(protocol, base_url)?;
+    let mut with = plain.clone();
+    let written = write_for(
+        engine,
+        &engine_profile(engine),
+        protocol,
+        reasoning,
+        &mut with,
+    );
+    (!written.is_empty() && with != *plain).then_some((with, written))
 }
 
 fn write_for(
@@ -85,6 +92,12 @@ fn write_for(
 /// `thinking: {type: disabled}` and `{type: enabled, budget_tokens}`.
 /// `reasoning_effort` and `output_config.effort` are ignored, so an effort
 /// level is left as it is.
+///
+/// The cap fact covers the engine, but only Messages was measured with a
+/// cap; Chat Completions' `thinking_budget` is documented, not measured, so
+/// a cap there is left unwritten (the client-side cut-off of #206 bounds it).
+/// A person's own flag, in either form, is left as they set it, and the
+/// template flag joins their `chat_template_kwargs` rather than replacing it.
 fn omlx(
     profile: &EngineProfile,
     protocol: BackendProtocol,
@@ -95,7 +108,17 @@ fn omlx(
     let can_cap = profile.thinking.cap.value() == Some(true);
     match (protocol, reasoning) {
         (BackendProtocol::OpenAi, Reasoning::Off) if can_turn_off => {
-            body["chat_template_kwargs"] = json!({ "enable_thinking": false });
+            let kwargs = body.get("chat_template_kwargs");
+            if body.get("enable_thinking").is_some()
+                || kwargs.is_some_and(|kwargs| {
+                    !kwargs.is_object() || kwargs.get("enable_thinking").is_some()
+                })
+            {
+                return Written::default();
+            }
+            let mut kwargs = kwargs.cloned().unwrap_or_else(|| json!({}));
+            kwargs["enable_thinking"] = json!(false);
+            body["chat_template_kwargs"] = kwargs;
             Written {
                 names: &["enable_thinking", "chat_template_kwargs"],
             }
@@ -117,9 +140,15 @@ fn omlx(
 }
 
 /// Send a request, and when the engine rejects a field `written` names, send
-/// it once more as `without` builds it and log one line. `attempt` makes one
-/// full send (with the transport's own retries) of the body it is given.
+/// it once more as `without` builds it and log one line saying which
+/// endpoint's adapter was wrong. `attempt` makes one full send (with the
+/// transport's own retries) of the body it is given. The words are matched
+/// against the engine's message, so an unrelated 400 that happens to say
+/// `thinking` costs one wasted request and a misleading line, which D13
+/// accepts.
 pub(crate) async fn send_failing_soft<T, F, Fut>(
+    protocol: BackendProtocol,
+    endpoint: &str,
     body: Value,
     written: &Written,
     without: impl FnOnce() -> Value,
@@ -135,6 +164,8 @@ where
     match attempt(body).await {
         Err(error) if written.rejected_by(&error) => {
             tracing::warn!(
+                %protocol,
+                endpoint,
                 %error,
                 "the engine rejected the thinking setting lulu wrote; sending the request without it"
             );
@@ -147,7 +178,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::engine_profile;
 
     fn chat() -> Value {
         json!({"model": "m", "messages": [], "stream": true})
@@ -296,38 +326,59 @@ mod tests {
                 }
             }
         };
-        let answered = send_failing_soft(with.clone(), &written, chat, attempt)
-            .await
-            .expect("the retry succeeds");
+        let answered = send_failing_soft(
+            BackendProtocol::OpenAi,
+            "http://test",
+            with.clone(),
+            &written,
+            chat,
+            attempt,
+        )
+        .await
+        .expect("the retry succeeds");
         assert_eq!(answered, chat(), "the retry carries today's request");
         assert_eq!(*sent.lock().unwrap(), [with.clone(), chat()]);
 
         // Nothing written: a 422 is the caller's, with no second request.
         let calls = std::sync::atomic::AtomicUsize::new(0);
-        let failed = send_failing_soft::<Value, _, _>(chat(), &Written::default(), chat, |_| {
-            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            async {
-                Err(ModelError::InvalidRequest {
-                    status: 422,
-                    body: "enable_thinking".into(),
-                })
-            }
-        })
+        let failed = send_failing_soft::<Value, _, _>(
+            BackendProtocol::OpenAi,
+            "http://test",
+            chat(),
+            &Written::default(),
+            chat,
+            |_| {
+                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async {
+                    Err(ModelError::InvalidRequest {
+                        status: 422,
+                        body: "enable_thinking".into(),
+                    })
+                }
+            },
+        )
         .await;
         assert!(failed.is_err());
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
 
         // A second rejection is returned, not retried again.
         let calls = std::sync::atomic::AtomicUsize::new(0);
-        let failed = send_failing_soft::<Value, _, _>(with, &written, chat, |_| {
-            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            async {
-                Err(ModelError::InvalidRequest {
-                    status: 422,
-                    body: "enable_thinking".into(),
-                })
-            }
-        })
+        let failed = send_failing_soft::<Value, _, _>(
+            BackendProtocol::OpenAi,
+            "http://test",
+            with,
+            &written,
+            chat,
+            |_| {
+                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async {
+                    Err(ModelError::InvalidRequest {
+                        status: 422,
+                        body: "enable_thinking".into(),
+                    })
+                }
+            },
+        )
         .await;
         assert!(failed.is_err());
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);

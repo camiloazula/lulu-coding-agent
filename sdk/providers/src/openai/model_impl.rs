@@ -146,24 +146,26 @@ impl model::Model for OpenAIModel {
             if let Some(effort) = effort {
                 body["reasoning_effort"] = json!(effort);
             }
+            // What the engine needs (OpenRouter: no silent compression).
+            crate::engine::adjust_request(BackendProtocol::OpenAi, &base_url, &mut body);
+            // Merge configured extra fields LAST so a user's escape-hatch value
+            // (e.g. local grammar/guided-decoding knobs) wins over lulu's computed
+            // body. Empty by default → request shape unchanged.
+            apply_extra_body(&mut body, &extra_body);
             // The engine's own way to say off / cap, from what its profile
-            // records (oMLX); the body as it was is kept for the fail-soft
-            // retry should the engine reject what was written.
-            let mut plain = body.clone();
-            let written = crate::engine::write_reasoning(
+            // records (oMLX), on top of the body as a person's own settings
+            // leave it; that body is kept for the fail-soft retry should the
+            // engine reject what was written.
+            let plain = body;
+            let (body, written, plain) = match crate::engine::write_reasoning(
                 BackendProtocol::OpenAi,
                 &base_url,
                 reasoning.as_ref(),
-                &mut body,
-            );
-            for body in [&mut body, &mut plain] {
-                // What the engine needs (OpenRouter: no silent compression).
-                crate::engine::adjust_request(BackendProtocol::OpenAi, &base_url, body);
-                // Merge configured extra fields LAST so a user's escape-hatch value
-                // (e.g. local grammar/guided-decoding knobs) wins over lulu's computed
-                // body. Empty by default → request shape unchanged.
-                apply_extra_body(body, &extra_body);
-            }
+                &plain,
+            ) {
+                Some((with, written)) => (with, written, plain),
+                None => (plain, crate::engine::Written::default(), Value::Null),
+            };
 
             // An overflow that names the window teaches it for the next request.
             let learn = |error: &ModelError| {
@@ -191,7 +193,14 @@ impl model::Model for OpenAIModel {
                     .await
                     .inspect_err(|error| learn(error))
             };
-            let resp = crate::engine::send_failing_soft(body, &written, || plain, attempt).await?;
+            let resp = crate::engine::send_failing_soft(
+                BackendProtocol::OpenAi,
+                &base_url,
+                body,
+                &written,
+                || plain,
+                attempt,
+            ).await?;
 
             let decoded = super::stream_decoder::decode(resp, thinking_active);
             let mut decoded = std::pin::pin!(decoded);

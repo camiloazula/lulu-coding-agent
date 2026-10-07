@@ -440,12 +440,14 @@ request. oMLX is the first (its thinking row, measured 2026-10-05):
 | API | Instruction | Written |
 |---|---|---|
 | Chat Completions | `Off` | `chat_template_kwargs: {enable_thinking: false}`, alone (with the top-level `enable_thinking` too, oMLX answers 422) |
+| Chat Completions | `Capped(n)` | nothing: the cap fact covers the engine but only Messages was measured with a cap (`thinking_budget` is documented, not measured), so the client-side cut-off (#206) bounds it |
 | Messages | `Off` | `thinking: {type: disabled}` |
 | Messages | `Capped(n)` | `thinking: {type: enabled, budget_tokens: n}` |
 | either | effort level | today's `reasoning_effort` / `output_config.effort` (oMLX ignores them) |
 
-A configured `extra_body` is merged after the adapter, so a person's own
-value wins. **Fails soft** (D13): when the engine answers HTTP 400 or 422 whose
+The adapter writes on top of the body a configured `extra_body` leaves: its
+flag joins a person's own `chat_template_kwargs`, and a person who sets the
+flag themselves (either form) keeps their value and nothing is written. **Fails soft** (D13): when the engine answers HTTP 400 or 422 whose
 words name a field the adapter wrote, the request is sent once more without the
 adapter's fields and one line is logged, so a wrong adapter costs one extra
 request, not a failed turn; any other error, or a second rejection, is the

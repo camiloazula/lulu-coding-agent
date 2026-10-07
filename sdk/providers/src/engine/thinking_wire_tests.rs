@@ -35,43 +35,69 @@ fn request(reasoning: Option<Reasoning>) -> CompletionRequest {
     }
 }
 
-/// Run one OpenAI-protocol request against `responses` on an endpoint that
-/// runs `engine` (`None`: an unknown server); the bodies the server saw and
-/// the stream's events.
-async fn openai_run(
-    engine: Option<Engine>,
-    responses: Vec<(u16, &'static str, String)>,
-    reasoning: Option<Reasoning>,
-) -> (Vec<Value>, Vec<Result<StreamEvent, ModelError>>) {
-    let (base_url, mut seen) = crate::http::serve_scripted(responses).await;
-    if let Some(engine) = engine {
-        crate::engine::remember_engine(BackendProtocol::OpenAi, &base_url, engine);
-    }
-    let model = OpenAIProvider::with_base_url(&base_url, "k").model("m");
-    let events: Vec<_> = model.stream(request(reasoning)).collect().await;
+type Responses = Vec<(u16, &'static str, String)>;
+
+/// A path no other test's endpoint shares: the engine a test names is
+/// remembered per endpoint for the whole process, and the server ignores the
+/// path.
+fn unique(root: &str) -> String {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    format!(
+        "{root}/thinking-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    )
+}
+
+fn bodies_seen(mut seen: tokio::sync::mpsc::UnboundedReceiver<String>) -> Vec<Value> {
     let mut bodies = Vec::new();
     while let Ok(body) = seen.try_recv() {
         bodies.push(serde_json::from_str(&body).expect("a JSON body"));
     }
-    (bodies, events)
+    bodies
+}
+
+/// Run one OpenAI-protocol request against `responses` on an endpoint that
+/// runs `engine` (`None`: an unknown server) with a person's `extra_body`;
+/// the bodies the server saw and the stream's events.
+async fn openai_run_with(
+    engine: Option<Engine>,
+    responses: Responses,
+    reasoning: Option<Reasoning>,
+    extra: serde_json::Map<String, Value>,
+) -> (Vec<Value>, Vec<Result<StreamEvent, ModelError>>) {
+    let (root, seen) = crate::http::serve_scripted(responses).await;
+    let base_url = unique(&root);
+    if let Some(engine) = engine {
+        crate::engine::remember_engine(BackendProtocol::OpenAi, &base_url, engine);
+    }
+    let model = OpenAIProvider::with_base_url(&base_url, "k")
+        .model("m")
+        .with_extra_body(extra);
+    let events: Vec<_> = model.stream(request(reasoning)).collect().await;
+    (bodies_seen(seen), events)
+}
+
+async fn openai_run(
+    engine: Option<Engine>,
+    responses: Responses,
+    reasoning: Option<Reasoning>,
+) -> (Vec<Value>, Vec<Result<StreamEvent, ModelError>>) {
+    openai_run_with(engine, responses, reasoning, serde_json::Map::new()).await
 }
 
 async fn anthropic_run(
     engine: Option<Engine>,
-    responses: Vec<(u16, &'static str, String)>,
+    responses: Responses,
     reasoning: Option<Reasoning>,
 ) -> (Vec<Value>, Vec<Result<StreamEvent, ModelError>>) {
-    let (base_url, mut seen) = crate::http::serve_scripted(responses).await;
+    let (root, seen) = crate::http::serve_scripted(responses).await;
+    let base_url = unique(&root);
     if let Some(engine) = engine {
         crate::engine::remember_engine(BackendProtocol::Anthropic, &base_url, engine);
     }
     let model = AnthropicProvider::with_base_url(&base_url, "k").model("m");
     let events: Vec<_> = model.stream(request(reasoning)).collect().await;
-    let mut bodies = Vec::new();
-    while let Ok(body) = seen.try_recv() {
-        bodies.push(serde_json::from_str(&body).expect("a JSON body"));
-    }
-    (bodies, events)
+    (bodies_seen(seen), events)
 }
 
 fn ok_openai() -> Vec<(u16, &'static str, String)> {
@@ -134,21 +160,14 @@ async fn omlx_messages_is_told_thinking_is_off_and_how_much_it_may_use() {
 /// request for every instruction.
 #[tokio::test]
 async fn an_engine_with_no_recorded_fact_sends_todays_request() {
+    let (baseline_openai, _) = openai_run(None, ok_openai(), None).await;
+    let (baseline_anthropic, _) = anthropic_run(None, ok_anthropic(), None).await;
     for engine in [None, Some(Engine::Generic), Some(Engine::Vllm)] {
         for reasoning in [Reasoning::Off, Reasoning::Capped(64)] {
             let (bodies, _) = openai_run(engine, ok_openai(), Some(reasoning.clone())).await;
-            assert!(
-                bodies[0].get("chat_template_kwargs").is_none()
-                    && bodies[0].get("reasoning_effort").is_none(),
-                "{engine:?} {reasoning:?}: {}",
-                bodies[0]
-            );
+            assert_eq!(bodies, baseline_openai, "{engine:?} {reasoning:?}");
             let (bodies, _) = anthropic_run(engine, ok_anthropic(), Some(reasoning.clone())).await;
-            assert!(
-                bodies[0].get("thinking").is_none() && bodies[0].get("output_config").is_none(),
-                "{engine:?} {reasoning:?}: {}",
-                bodies[0]
-            );
+            assert_eq!(bodies, baseline_anthropic, "{engine:?} {reasoning:?}");
         }
     }
 }
@@ -201,5 +220,83 @@ async fn another_rejection_is_not_retried() {
     assert!(
         matches!(events.last(), Some(Err(ModelError::InvalidRequest { .. }))),
         "{events:?}"
+    );
+}
+
+fn extra(value: Value) -> serde_json::Map<String, Value> {
+    value.as_object().expect("an object").clone()
+}
+
+/// A person's own `chat_template_kwargs` keep their keys: the flag joins them.
+#[tokio::test]
+async fn the_template_flag_joins_a_persons_own_chat_template_kwargs() {
+    let (bodies, _) = openai_run_with(
+        Some(Engine::Omlx),
+        ok_openai(),
+        Some(Reasoning::Off),
+        extra(json!({"chat_template_kwargs": {"preserve_thinking": true}})),
+    )
+    .await;
+    assert_eq!(
+        bodies[0]["chat_template_kwargs"],
+        json!({"preserve_thinking": true, "enable_thinking": false})
+    );
+}
+
+/// A person who sets the flag themselves, in either form, keeps their value
+/// and the adapter writes nothing (no 422 conflict, no second request).
+#[tokio::test]
+async fn a_persons_own_thinking_flag_is_left_as_they_set_it() {
+    for own in [
+        json!({"enable_thinking": true}),
+        json!({"chat_template_kwargs": {"enable_thinking": true}}),
+    ] {
+        let (bodies, _) = openai_run_with(
+            Some(Engine::Omlx),
+            ok_openai(),
+            Some(Reasoning::Off),
+            extra(own.clone()),
+        )
+        .await;
+        assert_eq!(bodies.len(), 1, "{own}");
+        for (key, value) in own.as_object().unwrap() {
+            assert_eq!(bodies[0][key], *value, "{own}");
+        }
+        assert!(
+            bodies[0]["chat_template_kwargs"]["enable_thinking"] != json!(false),
+            "{own}"
+        );
+    }
+}
+
+/// The retry carries a person's `extra_body` too, and the log says one line,
+/// naming the protocol and endpoint.
+#[tokio::test]
+async fn the_retry_keeps_a_persons_extra_fields_and_logs_one_line() {
+    let (log, _guard) = crate::test_log::Captured::install();
+    let mut responses = vec![(
+        422,
+        "application/json",
+        json!({"detail": "enable_thinking not permitted"}).to_string(),
+    )];
+    responses.extend(ok_openai());
+    let (bodies, _) = openai_run_with(
+        Some(Engine::Omlx),
+        responses,
+        Some(Reasoning::Off),
+        extra(json!({"top_k": 20})),
+    )
+    .await;
+    assert_eq!(bodies.len(), 2);
+    for body in &bodies {
+        assert_eq!(body["top_k"], 20, "{body}");
+    }
+    let warnings = log.warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0]["message"].contains("thinking"), "{warnings:?}");
+    assert_eq!(warnings[0]["protocol"], BackendProtocol::OpenAi.to_string());
+    assert!(
+        warnings[0]["endpoint"].contains("/thinking-"),
+        "{warnings:?}"
     );
 }
