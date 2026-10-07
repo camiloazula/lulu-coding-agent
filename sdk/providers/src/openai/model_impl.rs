@@ -75,9 +75,10 @@ impl model::Model for OpenAIModel {
     async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
         // The prompt as it would be sent: messages and tools; the engine's
         // count endpoint applies its own template (`engine::count_request_tokens`).
+        let thinking_active = req.reasoning.as_ref().is_some_and(model::Reasoning::is_on);
         let mut body = json!({
             "model": self.model_name,
-            "messages": self.build_messages(&req.messages, req.reasoning.as_ref().is_some_and(model::Reasoning::is_on)),
+            "messages": self.build_messages(&req.messages, thinking_active),
         });
         let tools = self.build_tools(&req.tools);
         if !tools.is_empty() {
@@ -136,8 +137,8 @@ impl model::Model for OpenAIModel {
             }
             apply_tool_choice(&mut body, tool_choice, has_tools);
             apply_openai_settings(&mut body, &settings, req_max_tokens, official_cloud);
-            // Reasoning effort via chat-completions `reasoning_effort`. `None`
-            // omits it (reasoning off). The value is OpenAI's own
+            // Reasoning effort via chat-completions `reasoning_effort`. `Off`,
+            // `Capped` and no instruction omit it. The value is OpenAI's own
             // (none/low/medium/high/xhigh), sent verbatim; a local
             // OpenAI-compatible server that doesn't support it ignores the
             // unknown field (set effort to `off` for that provider if yours 400s).

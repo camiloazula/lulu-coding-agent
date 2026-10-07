@@ -129,14 +129,14 @@ where
                         request_count,
                         shed(history.request_messages(&self.system_prompt)),
                         tool_defs.to_vec(),
-                        self.effort.as_ref().map(|setting| {
+                        {
                             let fresh = capabilities_core::SessionState::default();
                             crate::effort::request_reasoning(
-                                setting,
+                                self.effort.as_ref(),
                                 session_state.unwrap_or(&fresh),
                                 answer_without_reasoning,
                             )
-                        }),
+                        },
                         estimate,
                         session_state,
                     )
@@ -175,13 +175,13 @@ where
         // Reasoning effort for this request: the level the session holds now,
         // so a change mid-turn reaches the very next request. With no session
         // (a generic runner) the configured default applies.
-        let req_reasoning = self.effort.as_ref().map(|setting| {
+        let req_reasoning = {
             let fresh = capabilities_core::SessionState::default();
             let state = request_context
                 .as_ref()
                 .map_or(&fresh, |ctx| &ctx.session_state);
-            crate::effort::request_reasoning(setting, state, answer_without_reasoning)
-        });
+            crate::effort::request_reasoning(self.effort.as_ref(), state, answer_without_reasoning)
+        };
         if let Some(ctx) = &request_context {
             let mut system_suffix = String::new();
             {

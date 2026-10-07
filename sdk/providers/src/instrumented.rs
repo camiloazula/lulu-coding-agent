@@ -26,7 +26,7 @@
 //! - `gen_ai.system`            — provider system identifier
 //! - `gen_ai.request.model`     — model name
 //! - `gen_ai.request.endpoint`  — base URL
-//! - `gen_ai.request.thinking`  — `"off"` | `"low"` | `"medium"` | `"high"` | `"xhigh"`
+//! - `gen_ai.request.thinking`  — `"off"`, the effort level verbatim, or `"capped"`
 //! - `gen_ai.request.message_count`
 //! - `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens`
 //! - `gen_ai.usage.cache_read_tokens` / `gen_ai.usage.cache_creation_tokens`

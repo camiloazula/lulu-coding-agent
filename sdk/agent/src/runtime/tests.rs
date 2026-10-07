@@ -74,6 +74,8 @@ struct ScriptedModel {
     calls: Arc<std::sync::atomic::AtomicU32>,
     requests: Arc<Mutex<Vec<CompletionRequest>>>,
     context_window: usize,
+    /// The most one reply may generate, as an engine reports it.
+    output_cap: Option<usize>,
     /// The calls (0-based) whose stream breaks in the middle of a tool call:
     /// their scripted frames arrive without the closing `Done`, then a
     /// `Truncated` stream error.
@@ -109,6 +111,7 @@ impl ScriptedModel {
             calls: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             requests: Arc::new(Mutex::new(Vec::new())),
             context_window: 128_000,
+            output_cap: None,
             truncated_calls: Vec::new(),
             failing_calls: Vec::new(),
             erroring_calls: Vec::new(),
@@ -135,6 +138,13 @@ impl ScriptedModel {
 
     fn with_context_window(mut self, context_window: usize) -> Self {
         self.context_window = context_window;
+        self
+    }
+
+    /// Report an output cap of `tokens`, which sets the reasoning reply apart
+    /// from the plain one.
+    fn with_output_cap(mut self, tokens: usize) -> Self {
+        self.output_cap = Some(tokens);
         self
     }
 
@@ -192,6 +202,9 @@ impl Model for ScriptedModel {
     fn limits(&self) -> model::ModelLimits {
         let mut limits =
             model::ModelLimits::with_window(self.context_window, model::LimitSource::Engine);
+        limits.output_cap = self
+            .output_cap
+            .map(|tokens| model::Limit::new(tokens, model::LimitSource::Engine));
         #[allow(
             clippy::expect_used,
             reason = "test-only mock; lock can't be poisoned here"

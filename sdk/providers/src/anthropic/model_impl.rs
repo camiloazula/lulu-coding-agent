@@ -156,8 +156,8 @@ impl model::Model for AnthropicModel {
             apply_tool_choice(&mut body, tool_choice, has_tools);
             // Reasoning effort via Anthropic's `output_config.effort` — the
             // current knob. (The old `thinking: {type:enabled, budget_tokens}` is
-            // deprecated and 400s on the newest models, e.g. Opus 4.8.) `None`
-            // omits it (reasoning off); the value is Anthropic's own
+            // deprecated and 400s on the newest models, e.g. Opus 4.8.) `Off`,
+            // `Capped` and no instruction omit it; the value is Anthropic's own
             // (low/medium/high/xhigh/max), sent verbatim.
             if let Some(effort) = effort {
                 body["output_config"] = json!({ "effort": effort });
