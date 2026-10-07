@@ -7,21 +7,34 @@ use crate::state::{ProjectContext, ProjectGuide};
 /// A longer guide is the conventions themselves and is never followed.
 pub(crate) const POINTER_MAX_BYTES: usize = 2048;
 
+/// How the project config file's `instructions` are named in their frame.
+pub(crate) const PROJECT_CONFIG_FILE: &str = ".lulu/config.yaml";
+
 /// `profile`'s project context: `summary` (the I/O backend's, computed once
-/// for every profile) and the guides `profile` names.
+/// for every profile), the guides `profile` names, and the `instructions` a
+/// project config adds (`config::Config::project_instructions`).
 pub(crate) fn discover_project_context(
     workspace_dirs: &[PathBuf],
     summary: Option<String>,
     profile: config::Profile,
+    project_instructions: Option<&str>,
 ) -> ProjectContext {
     let guide = read_first_guide(workspace_dirs, profile.instruction_files());
     let linked = guide
         .as_ref()
         .and_then(|guide| read_linked_guide(workspace_dirs, guide));
+    let instructions = project_instructions
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(|text| ProjectGuide {
+            file: PROJECT_CONFIG_FILE.to_string(),
+            body: text.to_string(),
+        });
     ProjectContext {
         summary,
         guide,
         linked,
+        instructions,
     }
 }
 
@@ -156,9 +169,10 @@ pub(crate) fn truncate_guide(s: &str, max_bytes: usize) -> String {
     out
 }
 
-/// Render the context block added to the system prompt. The guide and the
-/// file it links to share `guide_bytes` (see `WindowPlan::guide_bytes`): the
-/// guide is capped first and the linked file gets what is left. A guide that
+/// Render the context block added to the system prompt. The project config's
+/// `instructions`, the guide and the file it links to share `guide_bytes` (see
+/// `WindowPlan::guide_bytes`), in that order: each is capped first and the next
+/// gets what is left. A guide that
 /// had to be cut used the budget up, so nothing follows it. The budget counts
 /// guide text only; the framing around each guide is outside it.
 pub(crate) async fn render_context(
@@ -192,7 +206,12 @@ pub(crate) async fn render_context(
     // cloned repository can say anything, and its say ends at style. A
     // pointer guide is followed by the file it names, framed the same way.
     let mut remaining = guide_bytes;
-    for guide in [&project.guide, &project.linked].into_iter().flatten() {
+    // What the project config adds as `instructions` comes first: it is short
+    // and the project's own deliberate word, so a long guide must not cut it.
+    for guide in [&project.instructions, &project.guide, &project.linked]
+        .into_iter()
+        .flatten()
+    {
         let body = truncate_guide(&guide.body, remaining);
         if body.is_empty() {
             break;

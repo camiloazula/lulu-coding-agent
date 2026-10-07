@@ -14,7 +14,9 @@
 //! that file is injected after it. Guide text is capped per request by the
 //! model's window (`WindowPlan::guide_bytes`: 15% of the window, floor 4 KB;
 //! 32 KB when the window is unknown), so a larger model reads more of a long
-//! guide. The cap covers the text of both files, truncation marker included.
+//! guide. The cap covers the text of the guide, the file it links to and, first,
+//! the project config's `instructions` (framed like a guide), truncation marker
+//! included.
 //!
 //! Every fact here is a property of the workspace, so the block is the same for
 //! any conversation running in it with the same profile. That is why it rides in
@@ -46,7 +48,7 @@ pub fn register() -> Arc<dyn Capability> {
 /// (`["CLAUDE.md", "GUIDELINES.md"]`); empty when the workspace has none.
 #[must_use]
 pub fn guide_files(workspace_dirs: &[std::path::PathBuf], profile: config::Profile) -> Vec<String> {
-    let project = context::discover_project_context(workspace_dirs, None, profile);
+    let project = context::discover_project_context(workspace_dirs, None, profile, None);
     [project.guide, project.linked]
         .into_iter()
         .flatten()

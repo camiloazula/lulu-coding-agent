@@ -9,9 +9,13 @@ pub const SYSTEM_INSTRUCTIONS: &str = include_str!("prompts/SYSTEM_INSTRUCTIONS.
 /// ([`SYSTEM_PROMPT`]) followed by its instruction list ([`SYSTEM_INSTRUCTIONS`]).
 ///
 /// Both layers are overridable from config: `cfg.system_prompt` replaces the
-/// definition and `cfg.instructions` replaces the instructions. Project
-/// convention files such as `AGENTS.md` are injected by the workspace-context
-/// capability instead of replacing the agent's own system prompt. Each loaded
+/// definition and `cfg.instructions` replaces the instructions. The loader sets
+/// them from the user's own config file only: a project's `instructions` are
+/// `cfg.project_instructions` and a project's `system_prompt` is dropped, so a
+/// repository cannot replace the built-in text. Project convention files such
+/// as `AGENTS.md`, and `cfg.project_instructions`, are injected by the
+/// workspace-context capability, framed as untrusted workspace content, instead
+/// of replacing the agent's own system prompt. Each loaded
 /// capability's own instruction block is composed on top of this in
 /// [`crate::bundle::build_agent`], so the agent receives all tools and all
 /// capability features.

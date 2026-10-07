@@ -455,6 +455,10 @@ A project file that sets a provider's `extra_body`, `engine` or `constrain_tools
 request says or costs) is named in the same notice as the capability settings, after them
 (`→ … sets providers.Groq.extra_body, which lulu ignores: …`), never a value; the notice's
 eight-name limit is shared, so a long list of capability keys pushes these into "and N more".
+A project file that sets `system_prompt` (a full replacement of lulu's built-in text: only the
+user's global config may) is named in the same notice (`→ … sets system_prompt, which lulu ignores: …`),
+never its text; its `instructions` are not ignored, but added after the built-in text, framed as
+untrusted workspace content like `AGENTS.md`.
 
 ### 9.10 Problem states
 
