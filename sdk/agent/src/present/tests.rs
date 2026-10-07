@@ -345,6 +345,20 @@ fn a_thinking_cut_off_reads_in_tokens() {
     );
 }
 
+/// A repeating reply's notice words name how much of the loop was dropped,
+/// in the shared token style.
+#[test]
+fn a_repeat_cut_reads_in_tokens() {
+    assert_eq!(
+        super::repeat_cut(600),
+        "The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped"
+    );
+    assert_eq!(
+        super::repeat_cut(2_500),
+        "The reply began to repeat itself; it was stopped and about 2.5k tokens of the loop dropped"
+    );
+}
+
 /// The notice words a compaction and a notice read as (§9.9).
 #[test]
 fn a_compaction_reads_as_its_notice() {

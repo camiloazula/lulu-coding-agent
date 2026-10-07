@@ -529,6 +529,7 @@ mod new_messages;
 mod project_prompt;
 mod recover;
 mod redaction_order;
+mod repeat_cutoff;
 mod request_boundary;
 mod request_history;
 mod run_limits;

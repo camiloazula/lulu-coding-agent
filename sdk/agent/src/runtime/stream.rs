@@ -43,6 +43,11 @@ pub(super) struct StreamOutcome {
     /// recorded: the run asks again without reasoning. `None` for a stream
     /// that ended on its own.
     pub(super) thinking_cut: Option<(usize, usize)>,
+    /// The tokens, at the prose rate, of the reply that was dropped when the
+    /// stream was stopped for repeating itself (see [`RepeatWatch`]). The
+    /// reply is whole as it stands: `text_buf` ends where the loop began and
+    /// the stop is a natural one. `None` for a stream that did not loop.
+    pub(super) repeat_cut: Option<usize>,
 }
 
 impl<D, O> Runner<D, O>
@@ -58,6 +63,12 @@ where
     /// returned `result` carries any stream error for the loop's
     /// reactive-overflow retry; usage and the final/only thinking block are
     /// already folded in here.
+    ///
+    /// A reply that starts repeating itself is stopped too: once the text has
+    /// said a line of prose a third time (`RepeatWatch`) the stream is dropped
+    /// and the text is cut back to where the loop began
+    /// ([`StreamOutcome::repeat_cut`]). It is not watched once a tool call has
+    /// begun.
     ///
     /// With a `think_limit` (tokens), the thinking that streams is counted
     /// (at the prose rate, as it arrives); past the limit the stream is
@@ -106,6 +117,9 @@ where
         let mut usage_delta = Usage::default();
         let mut thought_bytes = 0_usize;
         let mut thinking_cut: Option<(usize, usize)> = None;
+        let mut repeat = super::repetition::RepeatWatch::default();
+        let mut repeat_cut: Option<usize> = None;
+        let mut streamed_text = 0_usize;
 
         let result: Result<(), AgentError> = async {
             let mut stream = self.model.stream(req);
@@ -114,6 +128,16 @@ where
                     StreamEvent::TextDelta(d) => {
                         let _ = tx.send(RunEvent::TextDelta(d.clone())).await;
                         text_buf.push_str(&d);
+                        streamed_text += d.len();
+                        if tc_starts.is_empty() {
+                            if let Some(keep) = repeat.feed(&d) {
+                                repeat_cut = Some(
+                                    (streamed_text - keep) / model::estimate::PROSE_BYTES_PER_TOKEN,
+                                );
+                                text_buf.truncate(keep);
+                                break;
+                            }
+                        }
                     }
                     StreamEvent::ThinkingDelta(d) => {
                         // A delta after the current block's signature
@@ -183,12 +207,13 @@ where
         }
 
         // A stream stopped here never reached its `Done`, and what it spent
-        // on thinking is real output: count it at the prose rate when the
-        // engine reported less. (Its input is counted only when the stream
-        // reported it before the cut, as a Messages `message_start` does; a
-        // Chat Completions stream reports usage at the end.)
-        if let (Some((thought, _)), false) = (thinking_cut, saw_done) {
-            let spent = u32::try_from(thought).unwrap_or(u32::MAX);
+        // is real output: count the thinking and the text at the prose rate
+        // when the engine reported less. (Its input is counted only when the
+        // stream reported it before the cut, as a Messages `message_start`
+        // does; a Chat Completions stream reports usage at the end.)
+        if (thinking_cut.is_some() || repeat_cut.is_some()) && !saw_done {
+            let spent = (thought_bytes + streamed_text) / model::estimate::PROSE_BYTES_PER_TOKEN;
+            let spent = u32::try_from(spent).unwrap_or(u32::MAX);
             usage_delta.output_tokens = usage_delta.output_tokens.max(spent);
         }
 
@@ -209,6 +234,7 @@ where
             last_stop,
             usage_delta,
             thinking_cut,
+            repeat_cut,
         }
     }
 }

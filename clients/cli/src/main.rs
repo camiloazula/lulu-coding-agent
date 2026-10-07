@@ -1120,6 +1120,15 @@ async fn run_one_shot_to(
                     agent::present::notice(&agent::present::thinking_cut(thought, limit))
                 );
             }
+            // The reply repeated itself and was stopped: the shared notice
+            // goes to `err` too.
+            Some(agent::AgentEvent::RepeatCut { dropped }) => {
+                let _ = writeln!(
+                    err,
+                    "{}",
+                    agent::present::notice(&agent::present::repeat_cut(dropped))
+                );
+            }
             Some(agent::AgentEvent::ToolStart { .. }) => {
                 wrote_text |= print_segment(out, &mut pending);
             }
@@ -1906,6 +1915,44 @@ mod cli_tests {
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
     }
 
+    /// A repeating reply that was stopped is named on stderr with the shared
+    /// words, never in the answer on stdout.
+    #[tokio::test]
+    async fn one_shot_names_a_repeat_cut_on_stderr() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(8);
+        for event in [
+            AgentEvent::TextDelta {
+                data: "answer".to_string(),
+            },
+            AgentEvent::RepeatCut { dropped: 600 },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("a repeat cut is a notice, not a failure");
+        assert_eq!(String::from_utf8(out).unwrap(), "answer\n");
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            "→ The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped\n"
+        );
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+    }
+
     /// One-shot shows no steps (§9.6 is the TUI's and the editor's): a tool
     /// call's raw id reaches neither stdout, which a script takes as the
     /// answer, nor stderr; the steps' words stay off both too.
@@ -2012,6 +2059,7 @@ mod cli_tests {
                 thought: 2_500,
                 limit: 2_000,
             },
+            AgentEvent::RepeatCut { dropped: 600 },
             AgentEvent::ContextUsage {
                 used_tokens: 1,
                 window_tokens: 2,
@@ -2071,6 +2119,7 @@ mod cli_tests {
                 AgentEvent::Compacting => "Compacting",
                 AgentEvent::PromptCut { .. } => "PromptCut",
                 AgentEvent::ThinkingCut { .. } => "ThinkingCut",
+                AgentEvent::RepeatCut { .. } => "RepeatCut",
                 AgentEvent::ContextUsage { .. } => "ContextUsage",
                 AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
                 AgentEvent::SessionSaved { .. } => "SessionSaved",
@@ -2081,7 +2130,7 @@ mod cli_tests {
             .collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 20, "one of each variant");
+        assert_eq!(names.len(), 21, "one of each variant");
 
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(events.len());

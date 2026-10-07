@@ -35,6 +35,7 @@ mod in_turn_compaction;
 mod incomplete;
 mod iteration;
 mod lifecycle;
+mod repetition;
 mod request;
 mod request_cycle;
 mod resume;
@@ -170,6 +171,13 @@ pub enum RunEvent<O> {
     ThinkingCut {
         thought: usize,
         limit: usize,
+    },
+    /// The reply started repeating itself (a line of prose said a third
+    /// time): the stream was stopped and the reply is whole as it stood where
+    /// the loop began. `dropped` is the loop's size in tokens, estimated.
+    /// Sent once per stop.
+    RepeatCut {
+        dropped: usize,
     },
     /// The run starts compacting the conversation saved before this turn,
     /// rather than refuse a request "context full": the summary is a model

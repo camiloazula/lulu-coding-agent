@@ -252,6 +252,12 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             app.flush_active();
             crate::slash::sys_msg(app, agent::present::thinking_cut(thought, limit));
         }
+        // The reply began repeating itself and was stopped: a notice (§9.9).
+        // What streamed of the loop stays; the saved reply ends before it.
+        AgentEvent::RepeatCut { dropped } => {
+            app.flush_active();
+            crate::slash::sys_msg(app, agent::present::repeat_cut(dropped));
+        }
         AgentEvent::ContextUsage {
             used_tokens,
             window_tokens,
@@ -974,6 +980,23 @@ mod tests {
             capability: "grounding".to_string(),
             reason: "unsupported claim\nquote the search".to_string(),
         }
+    }
+
+    /// A repeating reply that was stopped is a notice (§9.9) in the turn.
+    #[tokio::test]
+    async fn a_repeat_cut_is_a_notice() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, AgentEvent::RepeatCut { dropped: 600 }).await;
+        assert!(
+            matches!(
+                app.conversation.pending_blocks.as_slice(),
+                [TurnBlock::System { text }] if text
+                    == "The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped"
+            ),
+            "{:?}",
+            app.conversation.pending_blocks
+        );
     }
 
     /// Text, then a thought, then the rejection: the thought streamed after

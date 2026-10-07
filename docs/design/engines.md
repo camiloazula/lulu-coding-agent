@@ -545,6 +545,33 @@ arguments streamed before the cut are not). Its input is counted only when the
 stream reported it before the cut: a Messages `message_start` does, a Chat
 Completions stream typically reports usage only at the end.
 
+### Stopping a repeating reply (#207)
+
+A weak local model sometimes says one paragraph again and again until the
+length limit ends it (the 2026-10-04 session; the session itself was not kept,
+so the tests script a reply of that shape). The same stream check that counts
+thinking also watches the text (`runtime::repetition::RepeatWatch`): the unit
+is a line of prose, at least 60 non-space characters, outside a fenced code
+block and not a table row; the same line said a third time is a loop. The
+threshold is a decision from data we have: the repository's own markdown (every
+`.md` file, the longest real prose to hand) is fed through the watch in a test
+and must never trip it, and a line said twice is left alone, since a reply may
+quote itself once. A loop on one unbroken line, or on lines under 60
+characters, is not caught; the length limit still ends it.
+
+On a loop the run drops the stream (an engine stops generating when its
+connection closes), cuts the reply back to where the second copy began, and
+goes on as with a finished reply (the stream ends with no stop reason, so the
+continuation for a reply cut at the length limit does not run). It says so
+once (`RepeatCut`, `present::repeat_cut`: *The reply began to repeat itself;
+it was stopped and about 600 tokens of the loop dropped*), a notice in the
+TUI, an agent message in ACP, a line on stderr in one-shot and a `repeat_cut`
+frame in the HTTP host. What streamed of the loop stays on screen (a frontend
+cannot take it back; the saved reply is what ends where the loop began). The
+watch stops once a tool call has begun in the stream: the call is the point of
+that reply. What the cut stream spent is counted as for the thinking cut-off,
+text and thinking together.
+
 ### Counting (PR 3, PR 10)
 
 After the first response, a request's count is the reported

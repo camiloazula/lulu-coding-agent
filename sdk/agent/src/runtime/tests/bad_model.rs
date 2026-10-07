@@ -608,6 +608,32 @@ async fn run_reasoning_on(model: ScriptedModel) -> (AgentResult<String>, Vec<Com
     (result, requests)
 }
 
+/// A model that says one paragraph again and again (#207) is stopped on the
+/// third copy: the model is not read to the length limit, the saved answer
+/// holds the paragraph once, and the run goes on as with any finished reply.
+#[tokio::test]
+async fn a_model_that_repeats_a_paragraph_is_stopped_and_its_answer_keeps_it_once() {
+    let paragraph = "The notes file says alpha-marker, and nothing else of use is in it at all.";
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let mut turn = vec![StreamEvent::TextDelta("What the file says:\n\n".into())];
+    turn.extend((0..200).map(|_| StreamEvent::TextDelta(format!("{paragraph}\n\n"))));
+    turn.push(StreamEvent::Done {
+        usage: Usage::default(),
+        stop: Some(StopReason::MaxTokens),
+    });
+    let model = ScriptedModel::new(vec![turn]);
+    let requests = model.requests.clone();
+    let result = runner(model, &dir)
+        .run(ctx, "what is in notes.md?", &[])
+        .await
+        .expect("the run ends");
+    let RunEnd::Output(answer) = &result.end else {
+        panic!("the reply is the answer: {:?}", result.end);
+    };
+    assert_eq!(answer.matches(paragraph).count(), 1, "{answer}");
+    assert_eq!(requests.lock().unwrap().len(), 1, "no continuation request");
+}
+
 /// A model that thinks without end (#206) is stopped at its allowance and
 /// asked again without reasoning; the real call it then makes runs on the
 /// real tools, and its answer is the turn's.

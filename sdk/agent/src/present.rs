@@ -545,6 +545,17 @@ pub fn thinking_cut(thought: usize, limit: usize) -> String {
     )
 }
 
+/// A repeating reply's notice words (§9.9): `The reply began to repeat itself;
+/// it was stopped and about 600 tokens of the loop dropped`. What streamed of
+/// the loop is still on screen; the saved reply ends where it began.
+#[must_use]
+pub fn repeat_cut(dropped: usize) -> String {
+    format!(
+        "The reply began to repeat itself; it was stopped and about {} tokens of the loop dropped",
+        tokens(dropped as u64)
+    )
+}
+
 /// A silent cut's notice words (§9.9): `The server read 4k of 9.1k tokens
 /// and dropped the rest; old tool output was shed to fit`. The server cut the
 /// conversation without an error (some engines do), so the person

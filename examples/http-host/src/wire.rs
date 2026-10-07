@@ -101,6 +101,13 @@ pub enum Frame {
         limit: usize,
         notice: String,
     },
+    /// The reply started repeating itself: the stream was stopped and the
+    /// reply ends where the loop began. `notice` is the line to show the
+    /// user.
+    RepeatCut {
+        dropped: usize,
+        notice: String,
+    },
     /// The run started compacting the saved conversation inside the turn, to
     /// make room for a request (`compacted`, or the error, follows).
     /// `notice` is the line to show the user.
@@ -186,6 +193,10 @@ impl Frame {
                 thought,
                 limit,
                 notice: agent::present::thinking_cut(thought, limit),
+            }),
+            RunEvent::RepeatCut { dropped } => Some(Self::RepeatCut {
+                dropped,
+                notice: agent::present::repeat_cut(dropped),
             }),
             RunEvent::Compacting => Some(Self::Compacting {
                 notice: agent::present::COMPACTING.to_string(),

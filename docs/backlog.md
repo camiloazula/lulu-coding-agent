@@ -365,6 +365,21 @@ Decided against; listed so they are not proposed again.
   window (`SPILL_TOKENS_PER_ENTRY`, one entry per 8,192 tokens): a per-item
   count, not a share of the window, left outside the plan.
 
+## Left by stopping a repeating reply (#207)
+
+- **The rule sees only lines.** A loop on one unbroken line, or on lines under
+  60 characters, is not caught (the length limit still ends it), and the watch
+  is off once a tool call has begun in the stream. *From:* #207. *Where:*
+  `sdk/agent/src/runtime/repetition.rs`. *Done when:* a recorded reply that
+  loops that way exists and a test stops it without a false positive on the
+  repository's prose. The 2026-10-04 reply that motivated the ticket was not
+  kept; keep the next one (`~/.lulu/sessions` holds only the last days).
+- **What streamed of the loop stays on screen.** The frontends cannot take
+  back the copies they showed; only the saved reply ends before the loop. *From:*
+  #207. *Where:* the three frontends' handlers of `RepeatCut`. *Done when:* the
+  TUI collapses the loop it showed into the notice, as it does a rejected
+  draft.
+
 ## Left by the thinking cut-off (#206)
 
 - **A draft split by a thought still shows its first piece as the answer.**

@@ -121,6 +121,10 @@ const THINKING_CUT_PROMPT: &str = "the model thinks too long";
 /// the answer.
 const BLANK_THEN_THOUGHT_PROMPT: &str = "the model starts with a blank line";
 
+/// A prompt the scripted agent answers with a reply the run stopped for
+/// repeating itself.
+const REPEAT_CUT_PROMPT: &str = "the model repeats itself";
+
 /// A prompt at which the scripted agent stops: its channels close.
 const DYING_PROMPT: &str = "stop the agent";
 /// A prompt whose agent dies with a call running.
@@ -299,6 +303,7 @@ fn scripted_agent(
                     let cut = text == CUT_PROMPT;
                     let thinking_cut = text == THINKING_CUT_PROMPT;
                     let blank_then_thought = text == BLANK_THEN_THOUGHT_PROMPT;
+                    let repeat_cut = text == REPEAT_CUT_PROMPT;
                     let command = if text == COMPOUND_PROMPT {
                         "echo hi && echo there"
                     } else {
@@ -329,6 +334,22 @@ fn scripted_agent(
                             })
                             .await;
                         return;
+                    }
+                    if repeat_cut {
+                        for event in [
+                            AgentEvent::TextDelta {
+                                data: "Answered.".to_string(),
+                            },
+                            AgentEvent::RepeatCut { dropped: 600 },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
                     }
                     if blank_then_thought {
                         for event in [
@@ -2637,6 +2658,33 @@ async fn a_thought_after_blank_text_is_not_held() {
         .collect();
     // The thought, the answer (blank line and all), then the footer.
     assert_eq!(kinds, ["thought", "agent", "thought"]);
+}
+
+/// A reply stopped for repeating itself reaches the editor as the TUI's
+/// notice (§9.9), after the text held back so far.
+#[tokio::test]
+async fn a_repeat_cut_reaches_the_editor_as_its_notice() {
+    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let response = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(REPEAT_CUT_PROMPT))],
+            ))
+            .block_task()
+            .await?;
+        Ok(response.stop_reason)
+    })
+    .await;
+    assert_eq!(stop, StopReason::EndTurn);
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client),
+        [
+            "Answered.",
+            "→ The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped"
+        ]
+    );
 }
 
 /// A thinking cut-off mid-turn reaches the editor as the TUI's notice (§9.9)
