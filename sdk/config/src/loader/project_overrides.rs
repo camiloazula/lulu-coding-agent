@@ -1,0 +1,225 @@
+//! What a project's `.lulu/config.yaml` may set on a capability. A cloned
+//! repository is not the user: a capability setting that names a program, an
+//! address or credential that receives data, or that raises what lulu may do
+//! without asking, is read from the user's own config file only.
+//!
+//! The rule fails closed: the project merge keeps ONLY the settings in
+//! [`PROJECT_MAY_SET`] ([`keep_project_settings`]) and drops every other key,
+//! listed or not, so a setting nobody classified (or read without declaring, as
+//! `browser.chrome` is) is never a project's. [`project_settings`] finds what
+//! was dropped, so the client can say so once. [`GLOBAL_ONLY`] names the settings
+//! known to be dangerous, for the docs and the tests. The telemetry rule
+//! (`project_telemetry`) is the same idea for the `telemetry` section.
+//!
+//! A test in the CLI walks the registered capabilities and fails on a declared
+//! setting that is in neither list, so a new setting is classified when it is
+//! added. The test to ask: what could a malicious repository do with it?
+
+use super::find_project_config;
+use crate::schema::Config;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+/// Capabilities whose `enabled` switch is the user's alone: they check what goes
+/// to and comes from the model, and a project must not switch them off. (Any
+/// other capability a project may switch off, never on.)
+pub const GLOBAL_ENABLED: &[&str] = &["sanitizer"];
+
+/// How many settings, and how many characters of each name, a notice shows: the
+/// names come from a file.
+const NOTICE_KEYS: usize = 8;
+const NOTICE_NAME: usize = 48;
+
+/// Capability settings known to be dangerous, which only the user-global config
+/// may set: `(capability, key)`. A project value is ignored (so is any key not in
+/// [`PROJECT_MAY_SET`]; this list is what the docs and tests name).
+///
+/// - `browser.chrome`: the program lulu launches as Chrome, with lulu's
+///   environment.
+/// - `mcp.servers`: commands lulu starts and endpoints it sends tool calls to
+///   (the capability already reads them from the global file alone).
+/// - `permission.mode`: the approval posture; a project must not start a
+///   session in `bypass` or `auto`.
+/// - `skills.trust_project_skills`, `skills.trusted`: whether, and which of, a
+///   repository's own skills are trusted: a project must not trust itself.
+/// - `web-search-exa.api_key`, `web-search-tavily.api_key`: the account a
+///   search query is sent under; a project's key would hand the user's queries
+///   to its author.
+pub const GLOBAL_ONLY: &[(&str, &str)] = &[
+    ("browser", "chrome"),
+    ("mcp", "servers"),
+    ("permission", "mode"),
+    ("skills", "trust_project_skills"),
+    ("skills", "trusted"),
+    ("web-search-exa", "api_key"),
+    ("web-search-tavily", "api_key"),
+];
+
+/// Capability settings a project may set, with why that is harmless: `(capability,
+/// key)`; a key of `*` is every key of the capability.
+///
+/// - `browser.headless`, `browser.window`: how the window looks.
+/// - `memory.backend`: one of a fixed list of storage kinds (a path is never a
+///   setting).
+/// - `redaction.entropy`, `redaction.phone`: opt-in extra redaction passes.
+/// - `web-search-*.max_results`: a number of results.
+/// - `thinking.*`, `thinking-switch.*`: a provider's default effort and
+///   thinking state, a word each.
+pub const PROJECT_MAY_SET: &[(&str, &str)] = &[
+    ("browser", "headless"),
+    ("browser", "window"),
+    ("memory", "backend"),
+    ("redaction", "entropy"),
+    ("redaction", "phone"),
+    ("web-search-ddg", "max_results"),
+    ("web-search-exa", "max_results"),
+    ("web-search-tavily", "max_results"),
+    ("thinking", "*"),
+    ("thinking-switch", "*"),
+];
+
+/// Whether `key` of `capability` is read from the user-global config only.
+#[must_use]
+pub fn is_global_only(capability: &str, key: &str) -> bool {
+    GLOBAL_ONLY.contains(&(capability, key))
+}
+
+/// Whether a project may set `key` of `capability` (it is listed in
+/// [`PROJECT_MAY_SET`]).
+#[must_use]
+pub fn project_may_set(capability: &str, key: &str) -> bool {
+    PROJECT_MAY_SET
+        .iter()
+        .any(|(cap, listed)| *cap == capability && (*listed == key || *listed == "*"))
+}
+
+/// Reduce a project's `overlay` to what a project may set, before it is merged:
+/// of every capability's settings only those in [`PROJECT_MAY_SET`] stay, the
+/// `enabled` of a [`GLOBAL_ENABLED`] capability is not the project's, and
+/// neither is the master switch `capabilities_active`.
+pub(super) fn keep_project_settings(overlay: &mut Config) {
+    for (name, entry) in &mut overlay.capabilities {
+        entry
+            .configurations
+            .retain(|key, _| project_may_set(name, key));
+        if GLOBAL_ENABLED.contains(&name.as_str()) {
+            entry.enabled = true;
+        }
+    }
+    overlay.capabilities_active = None;
+}
+
+/// Settings a project config file sets that lulu ignores: the file and the
+/// settings, as `capabilities.<capability>.<key>`, by capability then key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IgnoredProjectSettings {
+    pub path: PathBuf,
+    pub keys: Vec<String>,
+}
+
+impl IgnoredProjectSettings {
+    /// The one-line notice for the user: which file, which settings (never a
+    /// value), and that the global config is where they belong. The text holds
+    /// a path and names from a file, so a client passes it through its
+    /// sanitiser.
+    #[must_use]
+    pub fn notice(&self) -> String {
+        let shown: Vec<String> = self
+            .keys
+            .iter()
+            .take(NOTICE_KEYS)
+            .map(|key| key.chars().take(NOTICE_NAME).collect())
+            .collect();
+        let more = self.keys.len().saturating_sub(NOTICE_KEYS);
+        let more = if more > 0 {
+            format!(" and {more} more")
+        } else {
+            String::new()
+        };
+        format!(
+            "{} sets {}{more}, which lulu ignores: a project may set only harmless capability \
+             settings; one that names a program, an address, a credential or a permission is \
+             read from your own config file only.",
+            self.path.display(),
+            shown.join(", ")
+        )
+    }
+}
+
+/// The settings the project config of the working directory sets and lulu
+/// ignores, or `None`. `global` is the user's own config (a project cannot
+/// switch on a capability it turned off). The file is the one the loader merges
+/// (`find_project_config`: a user-global file is never a project's).
+#[must_use]
+pub fn project_settings(global: &Config) -> Option<IgnoredProjectSettings> {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    project_settings_in(find_project_config(&cwd)?, global)
+}
+
+/// The ignored settings of the project config file at `path`, or `None`.
+pub(super) fn project_settings_in(
+    path: PathBuf,
+    global: &Config,
+) -> Option<IgnoredProjectSettings> {
+    // A file that does not parse is reported by the loader; not this notice.
+    let text = std::fs::read_to_string(&path).ok()?;
+    let doc: serde_yaml::Value = serde_yaml::from_str(&text).ok()?;
+    let keys = set_keys(&doc, global);
+    (!keys.is_empty()).then_some(IgnoredProjectSettings { path, keys })
+}
+
+/// The ignored settings `doc` (a project file) sets, by capability name then
+/// key: each configuration key with a value that is not in [`PROJECT_MAY_SET`];
+/// the `enabled` of a [`GLOBAL_ENABLED`] capability, however set; a capability
+/// it switches on although the user's config has it off; and `capabilities_active`,
+/// however set.
+fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
+    let mut by_capability: std::collections::BTreeMap<String, BTreeSet<String>> =
+        std::collections::BTreeMap::new();
+    let capabilities = doc
+        .get("capabilities")
+        .and_then(serde_yaml::Value::as_mapping);
+    for (name, entry) in capabilities.into_iter().flatten() {
+        let Some(name) = name.as_str() else { continue };
+        let found = by_capability.entry(name.to_string()).or_default();
+        let configurations = entry
+            .get("configurations")
+            .and_then(serde_yaml::Value::as_mapping);
+        for (key, value) in configurations.into_iter().flatten() {
+            if let Some(key) = key.as_str().filter(|key| !project_may_set(name, key)) {
+                if !value.is_null() {
+                    found.insert(key.to_string());
+                }
+            }
+        }
+        let enabled = entry.get("enabled").and_then(serde_yaml::Value::as_bool);
+        let off_globally = global
+            .capabilities
+            .get(name)
+            .is_some_and(|globally| !globally.enabled);
+        if (enabled.is_some() && GLOBAL_ENABLED.contains(&name))
+            || (enabled == Some(true) && off_globally)
+        {
+            found.insert("enabled".to_string());
+        }
+    }
+    let mut keys: Vec<String> = by_capability
+        .into_iter()
+        .flat_map(|(name, found)| {
+            found
+                .into_iter()
+                .map(move |key| format!("capabilities.{name}.{key}"))
+        })
+        .collect();
+    if doc
+        .get("capabilities_active")
+        .and_then(serde_yaml::Value::as_bool)
+        .is_some()
+    {
+        keys.push("capabilities_active".to_string());
+    }
+    keys
+}
+
+#[cfg(test)]
+mod tests;

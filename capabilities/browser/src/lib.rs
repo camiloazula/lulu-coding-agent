@@ -109,6 +109,10 @@ struct Settings {
     window: Option<(u32, u32)>,
     /// Pinned Chrome executable. `None` = `$LULU_CHROME`/`$CHROME`, then auto-detect.
     chrome: Option<String>,
+    /// The credential variables Chrome must not inherit beyond
+    /// [`config::SECRET_ENV_VARS`]: the ones the providers' `api_key_env` name
+    /// (`Config::secret_env_vars`).
+    secret_env: Vec<String>,
 }
 
 impl Default for Settings {
@@ -117,6 +121,7 @@ impl Default for Settings {
             headless: true,
             window: None,
             chrome: None,
+            secret_env: Vec::new(),
         }
     }
 }
@@ -187,6 +192,7 @@ impl BrowserCapability {
         settings.headless = headless;
         settings.window = window;
         settings.chrome = chrome;
+        settings.secret_env = cfg.secret_env_vars();
     }
 
     /// Apply settings and admit work for a newly adopted bundle lifecycle.
@@ -293,13 +299,30 @@ fn chrome_env() -> Option<String> {
         .filter(|s| !s.trim().is_empty())
 }
 
+/// The executable to launch: the pinned one, else `$LULU_CHROME` / `$CHROME`,
+/// else `None` (chromiumoxide detects an installed Chrome).
+fn chrome_path(pinned: Option<String>) -> Option<String> {
+    pinned.or_else(chrome_env)
+}
+
 fn browser_config(settings: Settings) -> Result<BrowserConfig, String> {
     let s = settings;
     let mut b = BrowserConfig::builder()
         .launch_timeout(BROWSER_IO_TIMEOUT)
         .request_timeout(BROWSER_IO_TIMEOUT);
-    if let Some(path) = s.chrome.or_else(chrome_env) {
+    if let Some(path) = chrome_path(s.chrome) {
         b = b.chrome_executable(path);
+    }
+    // Chrome is a child of this process and inherits its environment, and
+    // chromiumoxide can add variables but not remove one: set every credential
+    // variable to an empty value, so no key reaches the browser process (whatever
+    // program that is).
+    for variable in config::SECRET_ENV_VARS
+        .iter()
+        .copied()
+        .chain(s.secret_env.iter().map(String::as_str))
+    {
+        b = b.env(variable, "");
     }
     if !s.headless {
         b = b.with_head();

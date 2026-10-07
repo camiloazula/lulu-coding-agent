@@ -429,7 +429,10 @@ the command, for the service `S` and a provider `P` (the account is
   local addresses, since developing against them is the point, but not
   link-local or metadata ranges. An `http` provider `base_url` is accepted
   for loopback and private addresses; elsewhere it needs an explicit
-  opt-in.
+  opt-in. Which program is Chrome, which MCP servers run, the permission mode,
+  skill trust and a search key are settings of your own config file only; a
+  project's `.lulu/config.yaml` cannot set them (lulu says so once), and Chrome
+  runs without your provider and search keys in its environment.
 - **Workspace content is untrusted.** Project instruction files, skills
   and MCP tool descriptions are text the model reads; they are framed as
   such and project skills need approval before use. The gate exists

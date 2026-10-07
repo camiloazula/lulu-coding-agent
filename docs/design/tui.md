@@ -434,6 +434,13 @@ name is left out. One-shot prints the same lines on stderr, never stdout.
 A project file that sets `telemetry.*` (only the user's global config may) adds one
 notice in the same shape, naming the file and the keys: `→ /work/repo/.lulu/config.yaml
 sets telemetry.endpoint, telemetry.capture_payloads, which lulu ignores: …`.
+A project file that sets a capability setting a project may not set (one that names a
+program, an address, a credential or a permission: `browser.chrome`, `permission.mode`, …;
+`sanitizer.enabled` and `capabilities_active` too) adds one more,
+in the same shape and sanitised: `→ … sets capabilities.browser.chrome, which lulu
+ignores: a project may set only harmless capability settings; one that names a program,
+an address, a credential or a permission is read from your own config file only.` (Never a
+value; at most eight settings are named, then `and N more`.)
 A project file that changes a global provider's `base_url` or `protocol`, or
 turns `allow_insecure_http` on, takes that provider's key away (the provider
 runs without one), and a provider that had a key adds one notice naming the

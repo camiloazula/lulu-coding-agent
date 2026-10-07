@@ -79,17 +79,17 @@ fn overlay_capability_configurations_merge_by_key() {
     // An overlay setting one capability key must not wipe another key from the
     // base document (deep merge).
     let mut base = Config::default();
-    base.set_capability_config_str("sample", "first", "base");
+    base.set_capability_config_str("redaction", "entropy", "base");
     let mut overlay = Config::default();
-    overlay.set_capability_config_str("sample", "second", "overlay");
+    overlay.set_capability_config_str("redaction", "phone", "overlay");
     let merged = merge(base, overlay);
     assert_eq!(
-        merged.capability_config_str("sample", "first", "fallback"),
+        merged.capability_config_str("redaction", "entropy", "fallback"),
         "base",
         "base key preserved"
     );
     assert_eq!(
-        merged.capability_config_str("sample", "second", "fallback"),
+        merged.capability_config_str("redaction", "phone", "fallback"),
         "overlay",
         "overlay key applied"
     );
@@ -308,14 +308,14 @@ fn capabilities_active_false_survives_overlay_that_omits_it() {
         "omitted overlay must not re-enable a disabled global"
     );
 
-    // But an overlay that explicitly sets `false` still turns it off.
-    let merged = merge(Config::default(), {
-        Config {
-            capabilities_active: Some(false),
-            ..Default::default()
-        }
-    });
-    assert!(!merged.capabilities_active());
+    // A project cannot flip the master switch either way: switching every
+    // capability off would take the safety ones with it. The global file can.
+    let project = Config {
+        capabilities_active: Some(false),
+        ..Default::default()
+    };
+    assert!(merge(Config::default(), project.clone()).capabilities_active());
+    assert!(!merge_global(Config::default(), project).capabilities_active());
 }
 
 #[test]

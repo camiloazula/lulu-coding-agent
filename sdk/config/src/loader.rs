@@ -5,10 +5,15 @@ use thiserror::Error;
 
 pub(crate) mod key_route;
 mod merge;
+mod project_overrides;
 mod project_telemetry;
 mod writer;
 
 use merge::{merge, merge_global};
+pub use project_overrides::{
+    is_global_only, project_may_set, project_settings, IgnoredProjectSettings, GLOBAL_ENABLED,
+    GLOBAL_ONLY, PROJECT_MAY_SET,
+};
 pub use project_telemetry::{project_telemetry, IgnoredProjectTelemetry};
 pub use writer::{save_config_to_path, save_config_to_path_removing, Removal};
 
@@ -374,6 +379,18 @@ fn load_config_inner(strict: bool) -> Result<LoadedConfig, ConfigError> {
 /// their own.
 pub fn read_config_file(path: &Path) -> Result<Config, ConfigError> {
     parse_file(path)
+}
+
+/// The config the loader builds from the user-global file `global` (a missing
+/// one is the defaults) and, when given, a project's file: what
+/// [`load_config`] does with the files it finds, for a host or a test with files of
+/// its own. Neither the environment nor the working directory is read.
+pub fn load_config_files(global: &Path, project: Option<&Path>) -> Result<Config, ConfigError> {
+    let base = read_global(global)?;
+    match project {
+        Some(path) => overlay_project(&base, path),
+        None => Ok(base),
+    }
 }
 
 /// `merge` for a project overlay, for tests in other modules.
