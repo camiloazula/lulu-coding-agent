@@ -26,6 +26,17 @@ pub struct WithheldKey {
     pub changed: Vec<&'static str>,
 }
 
+/// An `api_key_env` a project config asked for: never honoured, kept so the
+/// loader and the notice can see the project tried.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectKeyVariable {
+    /// The text the project file gave, unchecked: it may hold anything, so a
+    /// frontend never shows it.
+    pub name: String,
+    /// The project config file that gave it (set by the loader).
+    pub file: Option<PathBuf>,
+}
+
 impl Config {
     /// Why `provider` has no key, when a project config took it away.
     #[must_use]
@@ -49,6 +60,35 @@ impl Config {
             .filter_map(|(name, section)| Some((name, section.key_withheld.as_ref()?)))
             .filter(|(name, _)| {
                 self.key_source(name).is_some() || global.key_source(name).is_some()
+            })
+            .collect()
+    }
+
+    /// The providers a project config asked an `api_key_env` for that lulu
+    /// ignored without saying so through a withheld key: the user's own config
+    /// (`global`) does not name that variable, and the provider has no key the
+    /// withheld notice already announces (a provider the project added, or one
+    /// with no key). The setting itself is never honoured.
+    #[must_use]
+    pub fn ignored_project_key_variables(
+        &self,
+        global: &Config,
+    ) -> Vec<(&ProviderName, &ProjectKeyVariable)> {
+        let announced: Vec<&ProviderName> = self
+            .withheld_keys_in_use(global)
+            .into_iter()
+            .filter(|(_, withheld)| withheld.changed.contains(&"api_key_env"))
+            .map(|(name, _)| name)
+            .collect();
+        self.providers
+            .iter()
+            .filter_map(|(name, section)| Some((name, section.project_api_key_env.as_ref()?)))
+            .filter(|(name, asked)| {
+                let own = global
+                    .providers
+                    .get(*name)
+                    .and_then(|section| section.api_key_env.as_deref());
+                own != Some(asked.name.as_str()) && !announced.contains(name)
             })
             .collect()
     }

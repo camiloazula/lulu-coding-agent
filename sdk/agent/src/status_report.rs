@@ -47,6 +47,34 @@ pub async fn format_status_report(
     .to_markdown()
 }
 
+/// The `api key` row: whether the provider has one, and the variable it comes
+/// from when that is its `api_key_env` (never the value). A variable that is
+/// named but not set says so when there is no key at all.
+fn api_key_label(cfg: &Config, provider: Option<&ProviderName>, has_key: bool) -> String {
+    let Some(provider) = provider else {
+        return "n/a".to_string();
+    };
+    api_key_words(
+        cfg.key_from_variable(provider),
+        cfg.key_variable(provider),
+        has_key,
+    )
+}
+
+/// The words of the `api key` row: `from_variable` is the variable the key comes
+/// from now, `named` the one `api_key_env` names (valid), `has_key` whether any
+/// source gave one.
+fn api_key_words(from_variable: Option<&str>, named: Option<&str>, has_key: bool) -> String {
+    if let Some(variable) = from_variable {
+        return format!("set from ${variable}");
+    }
+    match (has_key, named) {
+        (true, _) => "set".to_string(),
+        (false, Some(variable)) => format!("not set (${variable} is not set)"),
+        (false, None) => "not set".to_string(),
+    }
+}
+
 /// The `keyring` row: whether provider keys can be kept in the OS keyring.
 fn keyring_label(cfg: &Config) -> &'static str {
     if cfg.keyring_unavailable() {
@@ -133,10 +161,7 @@ pub async fn status_report(
             ),
             StatusRow::new("model", reference.id.as_str()),
             StatusRow::new("endpoint", endpoint_label),
-            StatusRow::new(
-                "api key",
-                provider.map_or("n/a", |_| if has_key { "set" } else { "not set" }),
-            ),
+            StatusRow::new("api key", api_key_label(cfg, provider, has_key)),
             StatusRow::new("keyring", keyring_label(cfg)),
             StatusRow::new("keyring service", keyring_service_label(cfg)),
             StatusRow::new("temperature", temp_label),

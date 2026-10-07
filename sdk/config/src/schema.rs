@@ -17,13 +17,13 @@ mod withheld_key;
 
 pub use access::{DEFAULT_EFFORT, DEFAULT_THINKING};
 pub use logger::LoggerSettings;
-pub use model_access::{api_key_env_var, SECRET_ENV_VARS};
+pub use model_access::{api_key_env_var, is_key_variable_name, SECRET_ENV_VARS};
 pub use profile::{Profile, DEFAULT_PROFILE};
 pub use provider::ProviderConfig;
 pub use redacted_debug::is_secret_key;
 pub use telemetry::TelemetrySettings;
 pub use ui::{DiffPalette, ThemeChoice, UiSettings};
-pub use withheld_key::WithheldKey;
+pub use withheld_key::{ProjectKeyVariable, WithheldKey};
 
 use model_ref_compat::de_model_ref;
 use telemetry_compat::de_telemetry_compat;
@@ -316,5 +316,7 @@ impl std::fmt::Debug for Config {
 /// (`None` = don't send) — this is the one value lulu injects.
 pub const AGENT_DEFAULT_TEMPERATURE: f64 = 0.2;
 
+#[cfg(test)]
+mod key_variable_tests;
 #[cfg(test)]
 mod tests;

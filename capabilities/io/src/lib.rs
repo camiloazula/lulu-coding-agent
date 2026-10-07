@@ -88,9 +88,7 @@ impl LocalIo {
     pub fn new() -> Self {
         let pwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         Self {
-            inner: Arc::new(Inner {
-                workspace: vec![pwd],
-            }),
+            inner: Arc::new(Inner::new(vec![pwd])),
         }
     }
 
@@ -101,7 +99,7 @@ impl LocalIo {
             return Err(LocalIoBuildError::EmptyWorkspace);
         }
         Ok(Self {
-            inner: Arc::new(Inner { workspace }),
+            inner: Arc::new(Inner::new(workspace)),
         })
     }
 }
@@ -136,6 +134,12 @@ impl Capability for LocalIo {
 
     fn locked(&self) -> bool {
         true
+    }
+
+    /// The variable a provider's `api_key_env` names is a credential too: no
+    /// `bash` child inherits it (a rebuild on a config change re-runs this).
+    fn configure(&self, cfg: &config::Config) {
+        self.inner.set_secret_env(cfg.secret_env_vars());
     }
 
     fn workspace_dirs(&self) -> Option<Vec<PathBuf>> {

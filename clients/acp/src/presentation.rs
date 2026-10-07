@@ -119,10 +119,10 @@ impl AcpState {
             .map(|provider| {
                 vec![
                     provider.name.to_string(),
-                    provider.protocol,
-                    provider.endpoint,
-                    provider.engine,
-                    provider.key.words().to_string(),
+                    provider.protocol.clone(),
+                    provider.endpoint.clone(),
+                    provider.engine.clone(),
+                    provider.key_words(),
                 ]
             })
             .collect();

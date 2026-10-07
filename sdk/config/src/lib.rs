@@ -10,9 +10,9 @@ pub use loader::{
 };
 pub use loader::{project_telemetry, IgnoredProjectTelemetry};
 pub use schema::{
-    api_key_env_var, Config, DiffPalette, LoggerSettings, Profile, TelemetrySettings, ThemeChoice,
-    UiSettings, AGENT_DEFAULT_TEMPERATURE, DEFAULT_EFFORT, DEFAULT_PROFILE, DEFAULT_THINKING,
-    SECRET_ENV_VARS,
+    api_key_env_var, is_key_variable_name, Config, DiffPalette, LoggerSettings, Profile,
+    TelemetrySettings, ThemeChoice, UiSettings, AGENT_DEFAULT_TEMPERATURE, DEFAULT_EFFORT,
+    DEFAULT_PROFILE, DEFAULT_THINKING, SECRET_ENV_VARS,
 };
 pub use storage::{HomeAlreadySet, StorageDirs};
 

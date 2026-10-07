@@ -1,4 +1,6 @@
-use crate::schema::{CapabilityEntry, Config, LoggerSettings, ProviderConfig, TelemetrySettings};
+use crate::schema::{
+    CapabilityEntry, Config, LoggerSettings, ProjectKeyVariable, ProviderConfig, TelemetrySettings,
+};
 use model::ProviderName;
 use std::collections::{BTreeMap, HashMap};
 
@@ -21,8 +23,9 @@ pub(super) fn append_instructions(dst: &mut Option<String>, text: &str) {
 
 /// `overlay` merged over `base`, where `overlay` is a PROJECT file: it cannot
 /// choose which keyring entry lulu reads, so its `has_keyring_secret` is
-/// ignored. Nor can it set `telemetry.*`: where spans and prompts are exported
-/// is the user's alone (`project_telemetry` finds what a project file tried to
+/// ignored, and so is its `api_key_env` (only remembered, in
+/// `project_api_key_env`). Nor can it set `telemetry.*`: where spans and prompts
+/// are exported is the user's alone (`project_telemetry` finds what a project file tried to
 /// set, for the notice).
 pub(super) fn merge(base: Config, overlay: Config) -> Config {
     let overlay = Config {
@@ -33,7 +36,7 @@ pub(super) fn merge(base: Config, overlay: Config) -> Config {
 }
 
 /// `overlay` merged over `base`, where `overlay` is the USER-GLOBAL file: its
-/// `has_keyring_secret` counts.
+/// `has_keyring_secret` and `api_key_env` count.
 pub(super) fn merge_global(base: Config, overlay: Config) -> Config {
     merge_with(base, overlay, true)
 }
@@ -116,6 +119,18 @@ fn merge_providers(
                     provider = %name,
                     "ignoring has_keyring_secret in a project config"
                 );
+            }
+        }
+        // Which variable becomes a key is the user-global file's alone: a
+        // project's value is only remembered, for `key_route` and the notice,
+        // and `Config::key_variable` never reads it.
+        if ov.api_key_env.is_some() {
+            if honour_keyring_flags {
+                entry.api_key_env = ov.api_key_env;
+            } else {
+                entry.project_api_key_env = ov
+                    .api_key_env
+                    .map(|name| ProjectKeyVariable { name, file: None });
             }
         }
         if ov.base_url.is_some() {

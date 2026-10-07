@@ -785,6 +785,9 @@ pub fn folder(path: &std::path::Path, home: Option<&std::path::Path>) -> String 
 pub enum ProviderKey {
     /// A key is held (from the keyring, the environment or the host).
     Set,
+    /// The key is the value of the variable the provider's `api_key_env`
+    /// names ([`ProviderSummary::key_variable`]).
+    FromVariable,
     /// No key, and none can be kept: the OS keyring is unavailable.
     KeyringUnavailable,
     /// No key.
@@ -792,11 +795,14 @@ pub enum ProviderKey {
 }
 
 impl ProviderKey {
-    /// `API key set`, `keyring unavailable` or `no API key`.
+    /// `API key set`, `API key from a variable`, `keyring unavailable` or
+    /// `no API key`; a provider's own line names the variable
+    /// ([`ProviderSummary::key_words`]).
     #[must_use]
     pub const fn words(self) -> &'static str {
         match self {
             Self::Set => "API key set",
+            Self::FromVariable => "API key from a variable",
             Self::KeyringUnavailable => "keyring unavailable",
             Self::NotSet => "no API key",
         }
@@ -816,6 +822,22 @@ pub struct ProviderSummary {
     /// The engine named in config, or `auto`.
     pub engine: String,
     pub key: ProviderKey,
+    /// The variable the key comes from, when [`ProviderKey::FromVariable`]: a
+    /// valid variable name (`GROQ_KEY`), never its value.
+    pub key_variable: Option<String>,
+}
+
+impl ProviderSummary {
+    /// What the Providers list and ACP's `/provider` say of the key: the
+    /// [`ProviderKey`] words, with the variable named when the key is its value
+    /// (`API key from $GROQ_KEY`).
+    #[must_use]
+    pub fn key_words(&self) -> String {
+        match (&self.key, &self.key_variable) {
+            (ProviderKey::FromVariable, Some(variable)) => format!("API key from ${variable}"),
+            (key, _) => key.words().to_string(),
+        }
+    }
 }
 
 /// Every configured provider in name order ([`config::Config::provider_names`]),
@@ -825,7 +847,10 @@ pub fn provider_summaries(cfg: &config::Config) -> Vec<ProviderSummary> {
     cfg.provider_names()
         .into_iter()
         .map(|name| {
-            let key = if cfg.api_key(&name).is_some() {
+            let key_variable = cfg.key_from_variable(&name).map(str::to_string);
+            let key = if key_variable.is_some() {
+                ProviderKey::FromVariable
+            } else if cfg.api_key(&name).is_some() {
                 ProviderKey::Set
             } else if cfg.keyring_unavailable() {
                 ProviderKey::KeyringUnavailable
@@ -843,6 +868,7 @@ pub fn provider_summaries(cfg: &config::Config) -> Vec<ProviderSummary> {
                     .named()
                     .map_or_else(|| "auto".to_string(), |engine| engine.label().to_string()),
                 key,
+                key_variable,
                 name,
             }
         })

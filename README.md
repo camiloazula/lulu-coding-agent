@@ -190,8 +190,8 @@ spaces, so quote it for `-m`). The names `anthropic` and `openai` need no
   (Ollama, llama.cpp, vLLM and the like) with a custom `base_url`.
 
 The setup path is the TUI: `/provider` lists the providers; `Add provider`
-opens a form for the name, protocol, base URL, API key, strict tool calls and
-engine, and `enter` on a provider edits the same fields (renaming one moves its
+opens a form for the name, protocol, base URL, API key, API key variable,
+strict tool calls and engine, and `enter` on a provider edits the same fields (renaming one moves its
 key, its model and its saved effort with it; `ctrl+d` deletes one). Then
 `/model` and choose a model. `ctrl+e` on a model in `/model` opens its
 provider's form too. For a local server, enter whatever key value it expects.
@@ -207,12 +207,22 @@ in `/provider` (or `/model` › `ctrl+e`) is refused (for tests and machines
 where the keyring must not be touched). Each Lulu home (the default one included) keeps its keys in a
 keyring service of its own (see the sandbox section).
 `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` work for scripts and CI, for the
-providers named `anthropic` and `openai` only (a key from the environment
-is never sent to another provider's endpoint). A project's `.lulu/config.yaml`
-that changes a provider's `base_url` or `protocol`, or turns
-`allow_insecure_http` on, gets none of that provider's keys (the keyring's or
-the environment's): the provider runs without a key and lulu says so once at
-start.
+providers named `anthropic` and `openai`. Any provider can name a variable of its own with
+`api_key_env: GROQ_KEY` (the form's `API key variable` row): a set, non-empty
+variable is that provider's key and wins over the keyring, an unset one falls back to it,
+and the config records only the name. That is the headless path for a custom
+provider (no keyring needed: `GROQ_KEY=… lulu -1 "…"`). A key from the
+environment is never sent to another provider's endpoint, and the variables
+your own config's `api_key_env` names are removed from the environment of every shell command
+the agent runs. A name must be letters, digits and `_`, not starting with a digit,
+and not one every process needs (`PATH`, `HOME`, `SHELL`, `USER`, `LOGNAME`, `TMPDIR`,
+`PWD`, `TERM`, `LANG`, `LC_*`, `LD_*`, `DYLD_*`, `SSH_AUTH_SOCK`: naming one would send
+it as a bearer token and strip it from the agent's shell); another is ignored, with a notice. A project's `.lulu/config.yaml`
+that changes a provider's `base_url` or `protocol`, turns
+`allow_insecure_http` on, or names an `api_key_env`, gets none of that provider's keys
+(the keyring's or the environment's): the provider runs without a key and lulu says so once at
+start. A project can never define an `api_key_env` of its own (lulu ignores it, with a notice):
+which variable becomes a key is your config's choice alone.
 On a machine with no OS keyring (a headless Linux box with no Secret Service,
 a CI runner, a container, a locked Keychain with nobody to unlock it) lulu
 never falls back to a file. Once it has found out (a failed read or write, or a
@@ -220,8 +230,9 @@ selected model that cannot run without a key; a setup that needs no key never
 opens the keyring): `/provider` and `/model` show `keyring unavailable` beside
 the key and refuse to take one (it names the variable to set instead), `/status` has a
 `keyring` row, a missing key is reported with `(OS keyring unavailable)`, and
-only the providers named `anthropic` and `openai` have a key source (their
-variable); a custom provider needs the keyring. `lulu -1`, `lulu acp` and `lulu engine check` wait
+a provider's key comes from the environment: its `api_key_env`
+variable, or for the providers named `anthropic` and `openai` their own
+variable; a custom provider with neither needs the keyring. `lulu -1`, `lulu acp` and `lulu engine check` wait
 15 seconds at most for a keyring that neither answers nor refuses, then go on
 with the environment's keys and say so. `LULU_KEYRING=unavailable` behaves as
 such a machine, for trying it out.

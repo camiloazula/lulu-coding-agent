@@ -119,10 +119,15 @@ one such notice, naming the file and the keys: `/work/repo/.lulu/config.yaml
 sets telemetry.endpoint, telemetry.capture_payloads, which lulu ignores: …`.
 
 A project file that changes a global provider's `base_url` or `protocol`, or
-turns `allow_insecure_http` on, takes that provider's key away; for each
+turns `allow_insecure_http` on, or names an `api_key_env`, takes that provider's key away; for each
 provider that had a key, one such notice names the file, the provider and the
 settings: `/work/repo/.lulu/config.yaml changes the base_url of Groq, so the key
 held for Groq was not used. …`.
+A project's `api_key_env` for a provider with no key to take (one the project
+adds) gets `… sets api_key_env for Mine, which lulu ignores: …` instead (a project's
+`api_key_env` is never honoured), and an `api_key_env` in the user's own config that
+is no usable variable name (or is a system variable such as `PATH`) adds `api_key_env of
+Groq is not an environment variable name …` (the bad text itself is never shown).
 
 ## §9.10 Problem states
 
@@ -193,7 +198,7 @@ under the canonical names with the old ones as aliases, as the TUI does:
 | `/resume` (`/session`, `/sessions`) | `list` (or nothing) lists the saved sessions; `load <id>` (or the id alone) loads one; `delete <id>` asks first (below) |
 | `/settings` | The thread's settings as a table: model, permission mode, reasoning (`thinking: on · effort: low`, `thinking: off`, or `effort: low` where the engine has no switch: `present::reasoning`), profile; then the model's engine and limits in the words `/model` and `/status` use (`present::model_fact_rows`) |
 | `/keys` (`/help`) | Lists the commands by section: an editor has no lulu keys |
-| `/provider` (`/providers`) | The configured providers as a table (name, protocol, endpoint, engine, `API key set` / `no API key` / `keyring unavailable`; a key is never printed), read-only: an editor has no sheet, so adding, editing or removing a provider is the TUI's Providers tab or the Lulu home's `config.yaml` (`present::provider_summaries` is shared) |
+| `/provider` (`/providers`) | The configured providers as a table (name, protocol, endpoint, engine, `API key set` / `API key from $GROQ_KEY` (the variable a provider's `api_key_env` names, while it is set) / `no API key` / `keyring unavailable`; a key is never printed), read-only: an editor has no sheet, so adding, editing or removing a provider is the TUI's Providers tab or the Lulu home's `config.yaml` (`present::provider_summaries` is shared) |
 | `/model [provider:id]` | Shows the models grouped under each provider's name (`### Groq`, then `- \`Groq:llama-3.3-70b\``), or switches; `provider` is a configured provider's name and may contain spaces (`Work OpenAI:gpt-5.5`) |
 | `/status`, `/context`, `/clear`, `/compact`, `/skills` | Run by the session layer (`AgentOp::Slash`), their text as the reply; `/status` has a `keyring` row (`available`, or `unavailable (keys come from the environment)`), a `keyring service` row (the service the keys live in: `lulu-coding-agent:<path of the home>`, or `none (keys are not kept in the OS keyring)` with `LULU_KEYRING=memory`) and a `home` row (the Lulu home: `~/.lulu`, or the folder `--home` / `LULU_HOME` names; `~/…` under the real home) |
 | `/retry` | Runs the thread's last question again, as a turn |

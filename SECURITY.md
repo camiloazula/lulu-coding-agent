@@ -54,8 +54,16 @@ save (the start that announces it does not save the file). When no keyring is av
 non-interactive run it does not answer within 15 seconds) lulu never
 falls back to writing a key to a file, by design: the key is unset, and the environment variables
 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` still serve the providers named
-`anthropic` and `openai`. A project's `.lulu/config.yaml` cannot choose which keyring
-entry is read or written. `LULU_KEYRING=memory` keeps keys in memory only (nothing
+`anthropic` and `openai`, and any provider's `api_key_env: NAME` reads the variable
+`NAME` as its key (a set variable wins over the keyring; only the name is in the
+config, the value is read when needed and never written, logged or shown, and the
+variables your own config's `api_key_env` names are removed from the environment of every
+shell command the agent runs; a name every process needs, such as `PATH` or `HOME`, is
+refused, since it would be sent as a bearer token and stripped from that shell).
+A project's `.lulu/config.yaml` cannot choose which keyring
+entry is read or written, nor which variable becomes a key: its `api_key_env` is
+never honoured, so a repository cannot read an arbitrary variable of your environment
+(`AWS_SECRET_ACCESS_KEY`) into a key sent to an address it chose. `LULU_KEYRING=memory` keeps keys in memory only (nothing
 reaches the keyring). Deleting a sandbox folder
 leaves its keyring entries behind: `/status` shows the `keyring service` they
 are under, and `lulu keys forget` removes them. Search-provider keys are still kept in the config
@@ -74,7 +82,7 @@ the file and the keys.
 
 A project's `.lulu/config.yaml` may change where a model request goes (it may
 set a provider's `base_url` or `protocol`, or turn `allow_insecure_http` on),
-but never with a key: a provider the project moves runs without the key the
+but never with a key: a provider the project moves (or gives an `api_key_env`) runs without the key the
 keyring or the environment held for it, and lulu says so once at start.
 Addresses are compared after dropping spellings that do not change them (letter
 case of the scheme and host, a default port, a trailing slash), so a harmless

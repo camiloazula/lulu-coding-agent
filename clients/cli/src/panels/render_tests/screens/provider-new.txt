@@ -17,6 +17,7 @@
 │    Protocol                                                                                     openai-compatible ▸  │
 │    Base URL                                                                          https://api.groq.com/openai/v1  │
 │  › API key            ••••••••••••••••••••••••••••                                                                   │
+│    API key variable                                                                                         not set  │
 │    Strict tool calls                                                                                            off  │
 │    Engine                                                                                                    auto ▸  │
 │                                                                                                                      │
@@ -27,7 +28,6 @@
 │ enter save the field  ·  esc cancel the edit  ·  ctrl+u clear the field  ·  ctrl+r show                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  47%
-
 
 
 

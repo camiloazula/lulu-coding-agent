@@ -101,11 +101,6 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   global file before a key was set saves it without the `has_keyring_secret`
   mark (the key stays in the keyring, nothing fetches it; entering it again
   fixes it). A "changed this session" flag the writer honours would close it.
-- **A per-provider `api_key_env`** ("read this variable as the key") would let
-  a custom provider run headless without the keyring; not built: it needs the
-  schema field, `SECRET_ENV_VARS` scrubbing of the named variable for child
-  shells, and a row in the provider form (#181). Until then only the providers
-  named `anthropic` and `openai` have an environment key source.
 - **The external-edit reload reads the keyring on the event loop's await:**
   `events/config_reload.rs` hydrates keys (`hydrate_pair`) in `spawn_blocking`
   and awaits it, the freeze and the quit-hang the off-loop key write avoids.

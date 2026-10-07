@@ -383,14 +383,16 @@ pub(super) fn provider_note(provider: &ProviderName, cfg: &Config) -> String {
     let base_url = cfg
         .provider_base_url(provider)
         .unwrap_or_else(|| Unset::Default(None).render());
-    let key = if cfg.api_key(provider).is_some() {
-        "API key set"
+    let key = if let Some(variable) = cfg.key_from_variable(provider) {
+        format!("API key from ${variable}")
+    } else if cfg.api_key(provider).is_some() {
+        "API key set".to_string()
     } else if cfg.keyring_unavailable() {
-        "keyring unavailable"
+        "keyring unavailable".to_string()
     } else {
-        "no API key"
+        "no API key".to_string()
     };
-    let mut facts = vec![format!("base URL {base_url}"), key.to_string()];
+    let mut facts = vec![format!("base URL {base_url}"), key];
     // The Anthropic protocol has no strict tool calls.
     if is_openai(provider, cfg) {
         let calls = if form::strict_tools(provider, cfg) {

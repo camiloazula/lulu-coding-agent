@@ -23,6 +23,23 @@ pub struct ProviderConfig {
     /// which keyring entry is read, so the merge ignores it there.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_keyring_secret: bool,
+    /// The name of an environment variable to read this provider's key from
+    /// (`GROQ_KEY`): for a machine with no OS keyring (a container, CI, a
+    /// headless box). The NAME is config; the value is read when a key is
+    /// needed and is never written anywhere. A set (non-empty) variable wins
+    /// over the keyring; an unset one falls back to it. Only the user-global
+    /// file's value counts (see `project_api_key_env`). A name that is not a
+    /// valid variable name is ignored; read it through
+    /// [`Config::key_variable`](super::Config::key_variable).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key_env: Option<String>,
+    /// The `api_key_env` a PROJECT config asked for, as the loader found it.
+    /// Never honoured: a repository must not choose which variable of the
+    /// user's environment becomes a key. It only lets the loader see that the
+    /// project tried (`key_route::changed_route`, the notice). Never read from
+    /// or written to a file.
+    #[serde(skip)]
+    pub project_api_key_env: Option<super::ProjectKeyVariable>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
     /// Allow a plain-`http` `base_url` to a host that is not loopback or on a
