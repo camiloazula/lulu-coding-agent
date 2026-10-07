@@ -24,6 +24,7 @@ pub(crate) const NAME: &str = "name";
 pub(crate) const PROTOCOL: &str = "protocol";
 pub(crate) const BASE_URL: &str = "base-url";
 pub(crate) const API_KEY: &str = "api-key";
+pub(crate) const API_KEY_ENV: &str = "api-key-env";
 pub(crate) const STRICT_TOOLS: &str = "strict-tools";
 pub(crate) const ENGINE: &str = "engine";
 const CREATE: &str = "create";
@@ -71,6 +72,8 @@ struct Draft {
     base_url: Option<String>,
     /// Typed before the provider exists; held in memory only, zeroized on drop.
     key: Option<SecretString>,
+    /// The `api_key_env` typed so far (a valid variable name).
+    key_env: Option<String>,
     /// `None`: the endpoint's default.
     strict: Option<bool>,
     engine: EngineChoice,
@@ -83,6 +86,7 @@ impl Default for Draft {
             protocol: BackendProtocol::OpenAi,
             base_url: None,
             key: None,
+            key_env: None,
             strict: None,
             engine: EngineChoice::Auto,
         }
@@ -120,6 +124,13 @@ struct View {
     protocol: Option<BackendProtocol>,
     base_url: Option<String>,
     key_set: bool,
+    /// The variable the key in use comes from now (an existing provider's
+    /// `api_key_env`, set), and whether a key is held beside it: that one is
+    /// then not the key in use.
+    from_variable: Option<String>,
+    key_held: bool,
+    /// The `api_key_env` as the file spells it (it may be no valid name).
+    key_env: Option<String>,
     strict: bool,
     engine: EngineChoice,
 }
@@ -453,6 +464,7 @@ impl ProviderForm {
             NAME => self.save_name(value, cfg, global_cfg, writer),
             BASE_URL => self.save_base_url(value, cfg, global_cfg, writer),
             API_KEY => self.save_key(value, cfg),
+            API_KEY_ENV => self.save_key_env(value, cfg, global_cfg, writer),
             _ => PanelAction::None,
         }
     }
@@ -681,6 +693,52 @@ impl ProviderForm {
         }
     }
 
+    /// The variable the key is read from: a valid name (or empty, to clear it).
+    /// Only the name is saved, in the config file; the value is never read here.
+    fn save_key_env(
+        &mut self,
+        value: &str,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        if !value.is_empty() && !agent::config::is_key_variable_name(value) {
+            return PanelAction::Message(
+                "API key variable: use letters, digits and `_`, not starting with a digit, and not a \
+                 system variable such as PATH or HOME."
+                    .to_string(),
+            );
+        }
+        let value = (!value.is_empty()).then(|| value.to_string());
+        match &mut self.mode {
+            Mode::New(draft) => {
+                draft.key_env = value;
+                PanelAction::None
+            }
+            Mode::Edit(provider) => {
+                let in_global = global_cfg.providers.contains_key(provider);
+                apply_config_change(cfg, global_cfg, writer, |config| {
+                    config
+                        .providers
+                        .entry(provider.clone())
+                        .or_default()
+                        .api_key_env
+                        .clone_from(&value);
+                });
+                // A provider only the project defines still has the project's address in
+                // the merged view: until the reload re-merges the files (and withholds the
+                // key, as for any provider whose address the project set) the variable
+                // must not be a key source for it there.
+                if !in_global {
+                    if let Some(section) = Arc::make_mut(cfg).providers.get_mut(provider) {
+                        section.api_key_env = None;
+                    }
+                }
+                PanelAction::ReloadConfig
+            }
+        }
+    }
+
     /// `Create provider`: validate the draft, write the key to the keyring,
     /// then the provider's section.
     fn create(
@@ -717,6 +775,7 @@ impl ProviderForm {
             );
         }
         let protocol = draft.protocol;
+        let key_env = draft.key_env.clone();
         let engine = draft.engine.named().map(EngineChoice::Named);
         let strict = (protocol == BackendProtocol::OpenAi)
             .then_some(draft.strict)
@@ -724,6 +783,7 @@ impl ProviderForm {
         let section = agent::config::schema::ProviderConfig {
             protocol: Some(protocol),
             base_url,
+            api_key_env: key_env,
             engine,
             constrain_tools: strict,
             ..Default::default()
@@ -824,6 +884,9 @@ fn view(mode: &Mode, cfg: &Config) -> View {
             protocol: Some(draft.protocol),
             base_url: draft.base_url.clone(),
             key_set: draft.key.is_some(),
+            from_variable: None,
+            key_held: false,
+            key_env: draft.key_env.clone(),
             strict: draft.strict.unwrap_or_else(|| {
                 agent::providers::strict_tools_default(draft.base_url.is_some())
             }),
@@ -834,6 +897,12 @@ fn view(mode: &Mode, cfg: &Config) -> View {
             protocol: cfg.protocol_of(provider),
             base_url: cfg.provider_base_url(provider),
             key_set: cfg.api_key(provider).is_some(),
+            from_variable: cfg.key_from_variable(provider).map(str::to_string),
+            key_held: cfg.resolved_keys.contains_key(provider),
+            key_env: cfg
+                .providers
+                .get(provider)
+                .and_then(|section| section.api_key_env.clone()),
             strict: strict_tools(provider, cfg),
             engine: cfg.provider_engine(provider),
         },
@@ -887,6 +956,12 @@ fn rows(mode: &Mode, cfg: &Config, saving: bool) -> Vec<Row> {
         key_row
             .detail("Typed fresh; a saved key is never shown. Saving it empty keeps the saved key.")
     };
+    // A set variable is the key in use, whatever else is saved: say so, never the
+    // value.
+    let key_row = match (&view.from_variable, saving) {
+        (Some(variable), false) => variable_key_row(variable, view.key_held),
+        _ => key_row,
+    };
     // A provider with no cloud of its own has no default address: it needs one.
     let has_cloud = match (&view.name, view.protocol) {
         (Some(name), Some(protocol)) => {
@@ -918,6 +993,7 @@ fn rows(mode: &Mode, cfg: &Config, saving: bool) -> Vec<Row> {
         )
         .detail("Any server speaking this provider's protocol; empty is the protocol's own."),
         key_row,
+        key_env_row(&view),
     ];
     if is_openai(view.protocol) {
         rows.push(
@@ -942,6 +1018,64 @@ fn rows(mode: &Mode, cfg: &Config, saving: bool) -> Vec<Row> {
         ),
     }
     rows
+}
+
+/// The API key row while the set variable `variable` is the key in use: it says
+/// so (`from $NAME`, or `overridden by $NAME` when a key is saved beside it), never
+/// the value.
+pub(crate) fn variable_key_row(variable: &str, held: bool) -> Row {
+    let (words, detail) = if held {
+        (
+            format!("overridden by ${variable}"),
+            format!(
+                "A key saved here is kept, but the set variable ${variable} is the key in use \
+                 while it is set."
+            ),
+        )
+    } else {
+        (
+            format!("from ${variable}"),
+            format!(
+                "The key is the value of ${variable} (never shown). A key saved here is kept \
+                 and used when the variable is not set."
+            ),
+        )
+    };
+    Row::value(API_KEY, "API key", Some(&words), Unset::NotSet)
+        .secret()
+        .detail(&detail)
+}
+
+/// The `API key variable` row: the NAME of the variable the key is read from
+/// (plain text, not secret: only the name is ever saved).
+fn key_env_row(view: &View) -> Row {
+    let shown = view
+        .key_env
+        .as_deref()
+        .map(|name| crate::sanitize::sanitize_text(name).into_owned());
+    let valid = view
+        .key_env
+        .as_deref()
+        .is_none_or(agent::config::is_key_variable_name);
+    let detail = if valid {
+        "Read the key from this environment variable when it is set; it wins over the keyring. \
+         Only the name is saved."
+    } else {
+        "Not a usable variable name (letters, digits and `_`, not starting with a digit, not a \
+         system variable such as PATH or HOME): it is ignored."
+    };
+    let row = Row::value(
+        API_KEY_ENV,
+        "API key variable",
+        shown.as_deref(),
+        Unset::NotSet,
+    )
+    .detail(detail);
+    if valid {
+        row
+    } else {
+        row.failing()
+    }
 }
 
 /// The rows of `provider`'s form, for the palette.

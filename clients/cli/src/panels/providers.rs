@@ -179,11 +179,16 @@ pub(super) fn delete_provider(
 
 /// Every provider, a link to its details, then `Add provider`.
 fn rows(cfg: &Config) -> Vec<Row> {
-    let mut rows: Vec<Row> = provider_summaries(cfg)
+    rows_from(provider_summaries(cfg), cfg)
+}
+
+/// [`rows`] for the given `summaries` of `cfg`'s providers.
+fn rows_from(summaries: Vec<agent::present::ProviderSummary>, cfg: &Config) -> Vec<Row> {
+    let mut rows: Vec<Row> = summaries
         .into_iter()
         .map(|provider| {
             let name = provider.name.as_str();
-            let row = Row::link(&format!("{PROVIDER}{name}"), name, provider.key.words())
+            let row = Row::link(&format!("{PROVIDER}{name}"), name, &provider.key_words())
                 .describe(&format!(
                     "{}{FACT_SEPARATOR}{}",
                     provider.protocol, provider.endpoint
@@ -191,7 +196,7 @@ fn rows(cfg: &Config) -> Vec<Row> {
                 .detail(&provider_note(&provider.name, cfg))
                 .asking(&format!("Delete {name}"));
             match provider.key {
-                ProviderKey::Set => row,
+                ProviderKey::Set | ProviderKey::FromVariable => row,
                 ProviderKey::NotSet => row.quiet(),
                 ProviderKey::KeyringUnavailable => row.failing(),
             }

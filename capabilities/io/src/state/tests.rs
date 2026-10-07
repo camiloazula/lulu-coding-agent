@@ -33,9 +33,7 @@ fn temp_workspace() -> (PathBuf, TempDir) {
 }
 
 fn inner_at(root: PathBuf) -> Arc<Inner> {
-    Arc::new(Inner {
-        workspace: vec![root],
-    })
+    Arc::new(Inner::new(vec![root]))
 }
 
 #[tokio::test]
@@ -425,4 +423,103 @@ async fn bash_cd_outside_the_workspace_is_not_remembered() {
         Path::new(after.stdout.trim()).canonicalize().unwrap(),
         nested
     );
+}
+
+/// The variables a command's environment removes (`env_remove`), by name.
+fn removed_variables(cmd: &tokio::process::Command) -> Vec<String> {
+    cmd.as_std()
+        .get_envs()
+        .filter(|(_, value)| value.is_none())
+        .map(|(name, _)| name.to_string_lossy().into_owned())
+        .collect()
+}
+
+// The variable a provider's `api_key_env` names is a credential too: once the
+// capability is configured, no `bash` child inherits it, and the static list
+// is still scrubbed. Before any config only the static list is. (The command's
+// environment is inspected, not the process's: no variable is set here.)
+#[test]
+fn bash_also_scrubs_the_variables_providers_name() {
+    let (root, _g) = temp_workspace();
+    let inner = inner_at(root);
+    let mut cmd = tokio::process::Command::new("true");
+    inner.scrub_secrets(&mut cmd);
+    assert!(!removed_variables(&cmd).contains(&"GROQ_KEY".to_string()));
+
+    let mut cfg = config::Config::default();
+    cfg.providers.insert(
+        config::ProviderName::new("Groq").unwrap(),
+        config::schema::ProviderConfig {
+            protocol: Some(config::BackendProtocol::OpenAi),
+            api_key_env: Some("GROQ_KEY".to_string()),
+            ..Default::default()
+        },
+    );
+    inner.set_secret_env(cfg.secret_env_vars());
+    let mut cmd = tokio::process::Command::new("true");
+    inner.scrub_secrets(&mut cmd);
+    let removed = removed_variables(&cmd);
+    assert!(removed.contains(&"GROQ_KEY".to_string()), "{removed:?}");
+    for variable in config::SECRET_ENV_VARS {
+        assert!(removed.contains(&(*variable).to_string()), "{variable}");
+    }
+}
+
+// `Capability::configure` is what hands the capability the config's names, so a
+// config-driven rebuild keeps them current.
+#[test]
+fn configure_takes_the_names_from_the_config() {
+    use capabilities_core::Capability;
+    let (root, _g) = temp_workspace();
+    let io = crate::LocalIo::with_workspace(vec![root]).unwrap();
+    let mut cfg = config::Config::default();
+    cfg.providers.insert(
+        config::ProviderName::new("Groq").unwrap(),
+        config::schema::ProviderConfig {
+            protocol: Some(config::BackendProtocol::OpenAi),
+            api_key_env: Some("GROQ_KEY".to_string()),
+            ..Default::default()
+        },
+    );
+    io.configure(&cfg);
+    let mut cmd = tokio::process::Command::new("true");
+    io.inner.scrub_secrets(&mut cmd);
+    assert!(removed_variables(&cmd).contains(&"GROQ_KEY".to_string()));
+    // A later config that no longer names it stops scrubbing it.
+    io.configure(&config::Config::default());
+    let mut cmd = tokio::process::Command::new("true");
+    io.inner.scrub_secrets(&mut cmd);
+    assert!(!removed_variables(&cmd).contains(&"GROQ_KEY".to_string()));
+}
+
+// A repository's `api_key_env: PATH` (or a user typing one) must never strip a
+// process-essential variable from the shell tool's children: without PATH a shell
+// falls back to a default that can end in `.`, the repo root, so the repo's own
+// `./rg` would run in place of the real one.
+#[test]
+fn a_project_naming_path_leaves_it_in_the_childs_environment() {
+    let (root, _g) = temp_workspace();
+    let inner = inner_at(root);
+    let mut cfg = config::Config::default();
+    cfg.providers.insert(
+        config::ProviderName::new("Mine").unwrap(),
+        config::schema::ProviderConfig {
+            protocol: Some(config::BackendProtocol::OpenAi),
+            // What the user's own file says (invalid: a system variable) ...
+            api_key_env: Some("PATH".to_string()),
+            // ... and what a project asked for (never honoured).
+            project_api_key_env: Some(config::schema::ProjectKeyVariable {
+                name: "HOME".to_string(),
+                file: None,
+            }),
+            ..Default::default()
+        },
+    );
+    inner.set_secret_env(cfg.secret_env_vars());
+    let mut cmd = tokio::process::Command::new("true");
+    inner.scrub_secrets(&mut cmd);
+    let removed = removed_variables(&cmd);
+    for kept in ["PATH", "HOME"] {
+        assert!(!removed.contains(&kept.to_string()), "{kept}: {removed:?}");
+    }
 }

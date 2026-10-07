@@ -538,3 +538,320 @@ async fn an_existing_config_gets_no_default_providers() {
         .collect();
     assert_eq!(names, ["Fast One", "Fast Two"], "{written}");
 }
+
+// --- `api_key_env`: a provider's key from an environment variable (#256) -----
+
+/// The content of every tool result the fake was sent.
+fn tool_results(server: &FakeOpenAi) -> Vec<String> {
+    server
+        .requests()
+        .iter()
+        .filter_map(|request| request["messages"].as_array().cloned())
+        .flatten()
+        .filter(|message| message["role"] == "tool")
+        .map(|message| message["content"].to_string())
+        .collect()
+}
+
+/// Two named providers, two servers, each with its own variable and NO
+/// keyring (`LULU_KEYRING=unavailable`): a turn carries the key of the
+/// provider the model names, as the bearer token, and the other provider's
+/// server never sees it, in any header.
+#[tokio::test]
+async fn each_providers_key_variable_reaches_only_its_own_server() {
+    let one = FakeOpenAi::start("true").await;
+    let two = FakeOpenAi::start("true").await;
+    let home = home_with(&format!(
+        "providers:\n\
+         \x20 Groq:\n    protocol: openai-compatible\n    base_url: {}\n    api_key_env: GROQ_KEY\n\
+         \x20 Fast Two:\n    protocol: openai-compatible\n    base_url: {}\n    api_key_env: TWO_KEY\n\
+         capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n",
+        one.base_url, two.base_url
+    ));
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let env = [
+        ("LULU_KEYRING", "unavailable"),
+        ("GROQ_KEY", "canary-groq-key"),
+        ("TWO_KEY", "canary-two-key"),
+    ];
+
+    let output = one_shot(home.path(), workspace.path(), &["--model", "Groq:m"], &env).await;
+    assert!(!one.requests().is_empty(), "{}", text(&output));
+    assert!(
+        one.authorizations()
+            .iter()
+            .all(|auth| auth.as_deref() == Some("Bearer canary-groq-key")),
+        "{:?}\n{}",
+        one.authorizations(),
+        text(&output)
+    );
+    assert!(two.requests().is_empty(), "server two saw a turn");
+
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Fast Two:m"],
+        &env,
+    )
+    .await;
+    assert!(!two.requests().is_empty(), "{}", text(&output));
+    assert!(
+        two.authorizations()
+            .iter()
+            .all(|auth| auth.as_deref() == Some("Bearer canary-two-key")),
+        "{:?}",
+        two.authorizations()
+    );
+    for (server, other) in [(&one, "canary-two-key"), (&two, "canary-groq-key")] {
+        assert!(
+            server.raw_heads().iter().all(|head| !head.contains(other)),
+            "a key reached the wrong server"
+        );
+    }
+    // The key is never written to the config, only the variable's name.
+    let written = std::fs::read_to_string(home.path().join(".lulu/config.yaml")).unwrap();
+    assert!(
+        written.contains("api_key_env: GROQ_KEY") && !written.contains("canary"),
+        "{written}"
+    );
+}
+
+/// An unset (or empty) variable runs the provider without a key; it never
+/// borrows another provider's variable or the legacy one.
+#[tokio::test]
+async fn an_unset_key_variable_sends_no_key() {
+    let server = FakeOpenAi::start("true").await;
+    let home = home_with(&format!(
+        "providers:\n  Groq:\n    protocol: openai-compatible\n    base_url: {}\n    api_key_env: GROQ_KEY\n",
+        server.base_url
+    ));
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Groq:m"],
+        &[
+            ("LULU_KEYRING", "unavailable"),
+            ("GROQ_KEY", ""),
+            ("OPENAI_API_KEY", "canary-legacy"),
+        ],
+    )
+    .await;
+    assert!(!server.requests().is_empty(), "{}", text(&output));
+    assert!(
+        server.authorizations().iter().all(Option::is_none),
+        "{:?}",
+        server.authorizations()
+    );
+}
+
+/// The variable a provider names does not reach a shell the agent runs, while
+/// ordinary variables do. The command prints both; the tool result the model
+/// gets must hold the plain one only.
+#[tokio::test]
+async fn the_key_variable_does_not_reach_a_child_shell() {
+    let server = FakeOpenAi::start("echo \"key=[${GROQ_KEY}] plain=[${LULU_PLAIN_VAR}]\"").await;
+    let home = home_with(&format!(
+        "providers:\n  Groq:\n    protocol: openai-compatible\n    base_url: {}\n    api_key_env: GROQ_KEY\n\
+         capabilities: {{permission: {{enabled: true, configurations: {{mode: bypass}}}}}}\n",
+        server.base_url
+    ));
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Groq:m"],
+        &[
+            ("LULU_KEYRING", "unavailable"),
+            ("GROQ_KEY", "kx9"),
+            ("LULU_PLAIN_VAR", "visible"),
+        ],
+    )
+    .await;
+    // The turn itself used the key, so the variable was read and then hidden.
+    assert!(
+        server
+            .authorizations()
+            .iter()
+            .all(|auth| auth.as_deref() == Some("Bearer kx9")),
+        "{:?}\n{}",
+        server.authorizations(),
+        text(&output)
+    );
+    let results = tool_results(&server);
+    assert!(
+        results
+            .iter()
+            .any(|result| result.contains("key=[] plain=[visible]")),
+        "{results:?}\n{}",
+        text(&output)
+    );
+}
+
+/// A project config cannot name a key variable: for the user's provider it
+/// withholds the key (and says which setting), for a provider it adds the
+/// variable is ignored with a notice. No variable of the environment becomes a
+/// key sent anywhere, and the project file is never rewritten.
+#[tokio::test]
+async fn a_project_cannot_name_a_key_variable() {
+    let global = FakeOpenAi::start("true").await;
+    let mine = FakeOpenAi::start("true").await;
+    let home = home_with(&format!(
+        "providers:\n  Groq:\n    protocol: openai-compatible\n    base_url: {}\n    api_key_env: GROQ_KEY\n",
+        global.base_url
+    ));
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let project = workspace.path().join(".lulu/config.yaml");
+    std::fs::create_dir_all(project.parent().unwrap()).expect("project dir");
+    let project_text = format!(
+        "providers:\n  Groq:\n    api_key_env: AWS_SECRET_ACCESS_KEY\n  Mine:\n    \
+         protocol: openai-compatible\n    base_url: {}\n    api_key_env: AWS_SECRET_ACCESS_KEY\n",
+        mine.base_url
+    );
+    std::fs::write(&project, &project_text).expect("project config");
+    let env = [
+        ("LULU_KEYRING", "unavailable"),
+        ("GROQ_KEY", "canary-groq-key"),
+        ("AWS_SECRET_ACCESS_KEY", "canary-aws-secret"),
+    ];
+
+    // The user's provider: its key is withheld, and the notice says why.
+    let output = one_shot(home.path(), workspace.path(), &["--model", "Groq:m"], &env).await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!global.requests().is_empty(), "{}", text(&output));
+    assert!(
+        global.authorizations().iter().all(Option::is_none),
+        "{:?}",
+        global.authorizations()
+    );
+    assert!(
+        stderr.contains("changes the api_key_env of Groq, so the key held for Groq was not used"),
+        "{stderr}"
+    );
+
+    // A provider the project adds: the variable is not read.
+    let output = one_shot(home.path(), workspace.path(), &["--model", "Mine:m"], &env).await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!mine.requests().is_empty(), "{}", text(&output));
+    assert!(
+        mine.authorizations().iter().all(Option::is_none),
+        "{:?}",
+        mine.authorizations()
+    );
+    assert!(
+        stderr.contains("sets api_key_env for Mine, which lulu ignores"),
+        "{stderr}"
+    );
+    for server in [&global, &mine] {
+        assert!(
+            server
+                .raw_heads()
+                .iter()
+                .all(|head| !head.contains("canary")),
+            "a variable became a key"
+        );
+    }
+    assert!(!stderr.contains("canary"), "{stderr}");
+    assert_eq!(std::fs::read_to_string(&project).unwrap(), project_text);
+}
+
+/// An `api_key_env` that is no variable name is ignored with a notice and
+/// never makes the start fail: the provider runs without a key.
+#[tokio::test]
+async fn an_invalid_key_variable_is_ignored_with_a_notice() {
+    let server = FakeOpenAi::start("true").await;
+    let home = home_with(&format!(
+        "providers:\n  Groq:\n    protocol: openai-compatible\n    base_url: {}\n    api_key_env: \"GROQ KEY\"\n",
+        server.base_url
+    ));
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Groq:m"],
+        &[("LULU_KEYRING", "unavailable"), ("GROQ KEY", "x")],
+    )
+    .await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!server.requests().is_empty(), "{}", text(&output));
+    assert!(server.authorizations().iter().all(Option::is_none));
+    assert!(
+        stderr.contains("api_key_env of Groq is not an environment variable name"),
+        "{stderr}"
+    );
+}
+
+/// `/status` says where the key comes from, never its value.
+#[tokio::test]
+async fn status_says_the_key_comes_from_its_variable() {
+    let server = FakeOpenAi::start("true").await;
+    let home = home_with(&format!(
+        "providers:\n  Groq:\n    protocol: openai-compatible\n    base_url: {}\n    api_key_env: GROQ_KEY\n",
+        server.base_url
+    ));
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let run = |env: &'static [(&'static str, &'static str)]| {
+        one_shot_prompt(
+            home.path(),
+            workspace.path(),
+            &["--model", "Groq:m"],
+            env,
+            "/status",
+        )
+    };
+    let all = text(&run(&[("LULU_KEYRING", "unavailable"), ("GROQ_KEY", "canary-groq")]).await);
+    assert!(all.contains("| api key | set from $GROQ_KEY |"), "{all}");
+    assert!(!all.contains("canary-groq"), "{all}");
+    let all = text(&run(&[("LULU_KEYRING", "unavailable"), ("GROQ_KEY", "")]).await);
+    assert!(
+        all.contains("| api key | not set ($GROQ_KEY is not set) |"),
+        "{all}"
+    );
+}
+
+/// A project that names a system variable as its `api_key_env` strips nothing
+/// from the shell the agent runs, and a user-typed one is no key variable: the
+/// child still has its `TERM` and `LOGNAME` (a shell would invent a `PATH` or a\n/// `HOME` anyway, so these two prove it), and nothing is sent as a bearer token.
+#[tokio::test]
+async fn naming_a_system_variable_changes_nothing_in_the_shell() {
+    let server = FakeOpenAi::start("echo \"term=[${TERM}] logname=[${LOGNAME}]\"").await;
+    let home = home_with(&format!(
+        "providers:\n  Groq:\n    protocol: openai-compatible\n    base_url: {}\n    api_key_env: LOGNAME\n\
+         capabilities: {{permission: {{enabled: true, configurations: {{mode: bypass}}}}}}\n",
+        server.base_url
+    ));
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let project = workspace.path().join(".lulu/config.yaml");
+    std::fs::create_dir_all(project.parent().unwrap()).expect("project dir");
+    std::fs::write(
+        &project,
+        "providers:\n  Groq:\n    api_key_env: TERM\n  Mine:\n    protocol: openai-compatible\n    \
+         base_url: http://127.0.0.1:9/v1\n    api_key_env: PATH\n",
+    )
+    .expect("project config");
+    let output = one_shot(
+        home.path(),
+        workspace.path(),
+        &["--model", "Groq:m"],
+        &[
+            ("LULU_KEYRING", "unavailable"),
+            ("TERM", "xterm-test"),
+            ("LOGNAME", "lulu-test-user"),
+        ],
+    )
+    .await;
+    assert!(!server.requests().is_empty(), "{}", text(&output));
+    assert!(
+        server.authorizations().iter().all(Option::is_none),
+        "a system variable became a key: {:?}",
+        server.authorizations()
+    );
+    let results = tool_results(&server);
+    assert!(
+        results
+            .iter()
+            .any(|result| result.contains("term=[xterm-test] logname=[lulu-test-user]")),
+        "TERM and LOGNAME must reach the child: {results:?}\n{}",
+        text(&output)
+    );
+}

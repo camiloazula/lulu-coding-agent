@@ -17,6 +17,7 @@
 │    Protocol                                                                                     openai-compatible ▸  │
 │    Base URL                                                                               https://api.openai.com/v1  │
 │    API key                                                                                            ••••••••  set  │
+│    API key variable                                                                                         not set  │
 │    Strict tool calls                                                                                            off  │
 │    Engine                                                                                                    auto ▸  │
 │                                                                                                                      │
@@ -27,7 +28,6 @@
 │ ↑↓ move  ·  ←→ section  ·  enter edit  ·  esc back                                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  47%
-
 
 
 

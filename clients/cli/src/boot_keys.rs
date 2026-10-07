@@ -215,16 +215,27 @@ pub(crate) fn ignored_key_notices(ignored: &[IgnoredApiKeys]) -> Vec<String> {
         .collect()
 }
 
-/// The one-time notice for each provider whose key a project config took away
-/// (it changed where the provider sends its key: `Config::keys_withheld`) and
-/// that had a key to take, except those `known` (the config in force before a
-/// reload) already withheld. The text holds a path from a project file, so it
-/// passes through the sanitiser; provider names are validated `ProviderName`s.
+/// The one-time notices about where provider keys may come from: one for each
+/// provider whose key a project config took away (it changed where the provider
+/// sends its key, or which variable becomes it: `Config::withheld_keys_in_use`)
+/// and that had a key to take, one for a project's `api_key_env` that lulu
+/// ignored without taking a key, and one for an `api_key_env` that is no valid
+/// variable name; except those `known` (the config in force before a reload)
+/// already had. The text holds a path from a project file, so it passes through
+/// the sanitiser; provider names are validated `ProviderName`s and a variable
+/// name from a file is never shown.
 pub(crate) fn withheld_key_notices(
     cfg: &Config,
     global: &Config,
     known: Option<&Config>,
 ) -> Vec<String> {
+    let mut notices = withheld_notices(cfg, global, known);
+    notices.extend(key_variable_notices(cfg, global, known));
+    notices
+}
+
+/// [`withheld_key_notices`]'s notices of withheld keys.
+fn withheld_notices(cfg: &Config, global: &Config, known: Option<&Config>) -> Vec<String> {
     cfg.withheld_keys_in_use(global)
         .into_iter()
         .filter(|(name, _)| known.is_none_or(|known| known.key_withheld(name).is_none()))
@@ -246,6 +257,51 @@ pub(crate) fn withheld_key_notices(
             );
             crate::sanitize::sanitize_text(&notice).into_owned()
         })
+        .collect()
+}
+
+/// The notices about `api_key_env` that are not about a withheld key: a
+/// project's setting lulu ignores (never honoured: it would read a variable of
+/// the user's environment into a key sent where the project chose), and a name
+/// in the user's own config that is no environment variable name.
+fn key_variable_notices(cfg: &Config, global: &Config, known: Option<&Config>) -> Vec<String> {
+    let asked_before = |name: &ProviderName, text: &str| {
+        known.is_some_and(|known| {
+            known
+                .providers
+                .get(name)
+                .and_then(|section| section.project_api_key_env.as_ref())
+                .is_some_and(|asked| asked.name == text)
+        })
+    };
+    let ignored = cfg
+        .ignored_project_key_variables(global)
+        .into_iter()
+        .filter(|(name, asked)| !asked_before(name, &asked.name))
+        .map(|(name, asked)| {
+            let whose = asked.file.as_ref().map_or_else(
+                || "A project config".to_string(),
+                |file| file.display().to_string(),
+            );
+            format!(
+                "{whose} sets api_key_env for {name}, which lulu ignores: which environment \
+                 variable becomes a key is set in your own config file only."
+            )
+        });
+    let invalid = cfg
+        .invalid_key_variables()
+        .into_iter()
+        .filter(|name| known.is_none_or(|known| !known.invalid_key_variables().contains(name)))
+        .map(|name| {
+            format!(
+                "api_key_env of {name} is not an environment variable name (letters, digits and \
+                 `_`, not starting with a digit, and not a system variable such as PATH or HOME), \
+                 so it is ignored."
+            )
+        });
+    ignored
+        .chain(invalid)
+        .map(|notice| crate::sanitize::sanitize_text(&notice).into_owned())
         .collect()
 }
 

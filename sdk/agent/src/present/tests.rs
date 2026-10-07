@@ -524,3 +524,48 @@ fn a_folder_is_named_with_a_tilde_under_the_real_home() {
         "an empty home is no home"
     );
 }
+
+/// The Providers list and ACP's `/provider` say where a key comes from in the
+/// same words: `API key from $NAME` while the variable is the key, the plain
+/// words otherwise.
+#[test]
+fn a_summary_names_the_variable_its_key_comes_from() {
+    use super::{ProviderKey, ProviderSummary};
+    let summary = |key, key_variable: Option<&str>| ProviderSummary {
+        name: model::ProviderName::new("Groq").unwrap(),
+        protocol: "openai-compatible".to_string(),
+        endpoint: "https://x.example/v1".to_string(),
+        engine: "auto".to_string(),
+        key,
+        key_variable: key_variable.map(str::to_string),
+    };
+    assert_eq!(
+        summary(ProviderKey::FromVariable, Some("GROQ_KEY")).key_words(),
+        "API key from $GROQ_KEY"
+    );
+    assert_eq!(summary(ProviderKey::Set, None).key_words(), "API key set");
+    assert_eq!(summary(ProviderKey::NotSet, None).key_words(), "no API key");
+    assert_eq!(
+        summary(ProviderKey::KeyringUnavailable, None).key_words(),
+        "keyring unavailable"
+    );
+}
+
+/// A provider whose `api_key_env` names a variable that is not set reads as it
+/// does without one (the keyring or nothing), never as `from $NAME`.
+#[test]
+fn an_unset_variable_is_not_a_key_source_in_the_summary() {
+    let mut cfg = config::Config::default();
+    cfg.providers.insert(
+        model::ProviderName::new("Groq").unwrap(),
+        config::schema::ProviderConfig {
+            protocol: Some(model::BackendProtocol::OpenAi),
+            api_key_env: Some("LULU_TEST_VARIABLE_THAT_IS_NEVER_SET".to_string()),
+            ..config::schema::ProviderConfig::default()
+        },
+    );
+    let summaries = super::provider_summaries(&cfg);
+    assert_eq!(summaries[0].key, super::ProviderKey::NotSet);
+    assert_eq!(summaries[0].key_words(), "no API key");
+    assert_eq!(summaries[0].key_variable, None);
+}

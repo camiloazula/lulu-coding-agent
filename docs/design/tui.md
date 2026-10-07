@@ -546,7 +546,9 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   from: one link row per configured provider (`providers.<name>` in
   `~/.lulu/config.yaml`), its label the name, its description `<protocol> ·
   <base URL>` (the protocol's own address in `muted` when none is set), its
-  value `API key set` / `no API key` / `keyring unavailable` (err), then a
+  value `API key set` / `API key from $GROQ_KEY` (the variable the provider's
+  `api_key_env` names, while it is set: never its value) / `no API key` /
+  `keyring unavailable` (err), then a
   blank row and the action `Add provider`. The title scope reads `saved to
   ~/.lulu/config.yaml · API keys in the OS keyring`. The focused row's
   detail line is the Model tab's provider note (`Provider  base URL … · API
@@ -582,7 +584,18 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   `openai-compatible` / `anthropic-compatible`, a two-row picker under it),
   Base URL (value; empty is the protocol's own address), API key (value,
   masked as typed, saved to the OS keyring, never to the file; empty keeps the
-  saved one), Strict tool calls (toggle, OpenAI protocol only) and Engine
+  saved one), API key variable (plain text, not a secret: the NAME of the
+  environment variable the key is read from, saved in the file, `not set` when
+  empty, `enter` on an empty field clears it; a set variable wins over the
+  keyring; a name that is not letters, digits and `_` (not starting with a
+  digit), or is a variable every process needs (`PATH`, `HOME`, `SHELL`, `USER`,
+  `LOGNAME`, `TMPDIR`, `PWD`, `TERM`, `LANG`, `LC_*`, `LD_*`, `DYLD_*`, ...), is refused with a message, and one read from a hand-edited file shows
+  in `err` with `ignored` on its detail line; while a set variable is the key in use the
+  API key row says `from $NAME`, or `overridden by $NAME` when a key is saved beside it,
+  in place of `•••• set`, and never the value; for a provider only the project defines,
+  a variable typed here is saved in the file but the in-memory view does not use it until
+  the reload that follows re-merges the files and withholds the key), Strict tool calls
+  (toggle, OpenAI protocol only) and Engine
   (link: a picker of `auto`, `generic` and the engines that serve the
   protocol, each with its usual address; one chosen with an empty base URL
   fills it). A new provider holds its fields until `Create provider` (a blank
@@ -623,14 +636,17 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   OS keyring says `keyring unavailable` in `err` instead of `not set`, and its
   detail line says `No OS keyring on this machine. Set OPENAI_API_KEY in the
   environment instead.` (the variable of the provider named `anthropic` or
-  `openai`; any other provider's line says it has no key source). Saving a
+  `openai`, or the one the provider's `api_key_env` names; any other provider's
+  line says it has no key source until it has an `api_key_env`). Saving a
   typed key gives that line as a message and stores nothing. The model list
   says the same in place of `No API key: ctrl+e to add one.` The row shows
   the state once it is known: from a failed read, a failed write, or a probe
   made at start when the selected model (`--model` included) cannot run
   without a key (a keyless local setup never opens the keyring). A model
   switched to later is not probed, and `/status` learns what the sheet found
-  at the next reload. `/status` has a `keyring` row: `available`
+  at the next reload. `/status` `api key` row says `set from $NAME` when the
+  provider's `api_key_env` variable is its key (never the value) and `not set
+  ($NAME is not set)` when a named variable is why there is none. `/status` has a `keyring` row: `available`
   (not known to be otherwise) or `unavailable (keys come from the environment)`,
   and a `keyring service` row: the service the keys are kept in
   (`lulu-coding-agent:<path of the home>` for every home, the default one included,

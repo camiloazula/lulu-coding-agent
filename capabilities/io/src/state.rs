@@ -6,7 +6,7 @@
 //! is stored on `CapabilityContext::session_state`.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use capabilities_core::process::{read_capped, MAX_STREAM_BYTES};
@@ -50,6 +50,42 @@ pub(crate) struct Inner {
     /// Absolute, frozen-per-session workspace roots. First entry is the
     /// primary root that relative paths resolve against.
     pub(crate) workspace: Vec<PathBuf>,
+    /// The credential variables a `bash` child must not inherit, beyond
+    /// [`config::SECRET_ENV_VARS`]: the ones the providers' `api_key_env` name
+    /// (`Config::secret_env_vars`), set by `Capability::configure`.
+    secret_env: RwLock<Vec<String>>,
+}
+
+impl Inner {
+    pub(crate) fn new(workspace: Vec<PathBuf>) -> Self {
+        Self {
+            workspace,
+            secret_env: RwLock::new(Vec::new()),
+        }
+    }
+
+    /// Scrub `variables` (a config's `secret_env_vars`) from every later `bash`.
+    pub(crate) fn set_secret_env(&self, variables: Vec<String>) {
+        *self
+            .secret_env
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = variables;
+    }
+
+    /// Remove every credential variable from `cmd`'s environment.
+    fn scrub_secrets(&self, cmd: &mut tokio::process::Command) {
+        for variable in config::SECRET_ENV_VARS {
+            cmd.env_remove(variable);
+        }
+        for variable in self
+            .secret_env
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+        {
+            cmd.env_remove(variable);
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -315,9 +351,7 @@ impl Inner {
         // the like — but not the provider/search credentials, which a
         // model-written `env` or `printenv` would otherwise read straight
         // back into the transcript.
-        for variable in config::SECRET_ENV_VARS {
-            cmd.env_remove(variable);
-        }
+        self.scrub_secrets(&mut cmd);
         // Put the shell in its own process group so a timeout can signal the
         // entire tree — backgrounded children included — not just the shell.
         // unix-only: on non-unix targets there is no process-group kill, so a

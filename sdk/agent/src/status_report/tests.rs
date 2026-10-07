@@ -306,3 +306,47 @@ async fn a_provider_without_a_protocol_is_flagged() {
         .iter()
         .any(|w| w.contains("has no `protocol`")));
 }
+
+/// The `api key` row names the variable the key comes from (never a value), and
+/// says so when a named variable is the reason there is none.
+#[test]
+fn the_api_key_row_names_the_variable() {
+    assert_eq!(
+        api_key_words(Some("GROQ_KEY"), Some("GROQ_KEY"), true),
+        "set from $GROQ_KEY"
+    );
+    assert_eq!(api_key_words(None, Some("GROQ_KEY"), true), "set");
+    assert_eq!(
+        api_key_words(None, Some("GROQ_KEY"), false),
+        "not set ($GROQ_KEY is not set)"
+    );
+    assert_eq!(api_key_words(None, None, false), "not set");
+    assert_eq!(api_key_words(None, None, true), "set");
+}
+
+/// A provider whose named variable is not set in this environment: the row
+/// says which one it waits for. (No variable of this name exists anywhere.)
+#[tokio::test]
+async fn the_api_key_row_for_a_provider_waiting_on_its_variable() {
+    let reference: ModelRef = "Groq:m".parse().unwrap();
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        ProviderName::new("Groq").unwrap(),
+        config::schema::ProviderConfig {
+            protocol: Some(BackendProtocol::OpenAi),
+            base_url: Some("http://127.0.0.1:1/v1".to_string()),
+            api_key_env: Some("LULU_TEST_VARIABLE_THAT_IS_NEVER_SET".to_string()),
+            ..config::schema::ProviderConfig::default()
+        },
+    );
+    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, None).await;
+    let row = report
+        .model
+        .iter()
+        .find(|row| row.field == "api key")
+        .map(|row| row.value.clone());
+    assert_eq!(
+        row.as_deref(),
+        Some("not set ($LULU_TEST_VARIABLE_THAT_IS_NEVER_SET is not set)")
+    );
+}

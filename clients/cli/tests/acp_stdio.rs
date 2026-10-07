@@ -37,12 +37,8 @@ struct Editor {
 }
 
 impl Editor {
-    /// `lulu acp` with `home` as `HOME`, started in `cwd`.
-    fn launch(home: &Path, cwd: &Path) -> Self {
-        Self::launch_with(home, cwd, &[])
-    }
-
-    /// [`Editor::launch`] with the environment variables `env` set.
+    /// `lulu acp` with `home` as `HOME`, started in `cwd`, with the environment
+    /// variables `env` set.
     fn launch_with(home: &Path, cwd: &Path, env: &[(&str, &str)]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_lulu"))
             .arg("acp")
@@ -512,12 +508,18 @@ async fn a_model_of_the_second_named_provider_can_be_picked_and_serves_the_turn(
     let home = common::fake_openai::home_with(&format!(
         "model: {{provider: Fast One, id: fake}}\n\
          providers:\n\
-         \x20 Fast One: {{protocol: openai-compatible, base_url: {}}}\n\
-         \x20 Fast Two: {{protocol: openai-compatible, base_url: {}}}\n\
+         \x20 Fast One: {{protocol: openai-compatible, base_url: {}, api_key_env: KEY_ONE}}\n\
+         \x20 Fast Two: {{protocol: openai-compatible, base_url: {}, api_key_env: KEY_TWO}}\n\
          capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n",
         one.base_url, two.base_url
     ));
-    let mut editor = Editor::launch(home.path(), home.path());
+    // Each provider reads its own variable: the key of one never reaches the
+    // other's server.
+    let mut editor = Editor::launch_with(
+        home.path(),
+        home.path(),
+        &[("KEY_ONE", "canary-one"), ("KEY_TWO", "canary-two")],
+    );
     editor
         .request(
             1,
@@ -587,12 +589,51 @@ async fn a_model_of_the_second_named_provider_can_be_picked_and_serves_the_turn(
     let _ = editor.child.start_kill();
 
     assert!(!two.requests().is_empty(), "the second server got the turn");
-    // A spawned lulu has no key source for a custom provider (the keyring is
-    // off in tests): the turn carries none.
+    // The turn carries the second provider's own key, and the first server
+    // never saw the second's (nor any request).
     assert!(
-        two.authorizations().iter().all(Option::is_none),
+        two.authorizations()
+            .iter()
+            .all(|auth| auth.as_deref() == Some("Bearer canary-two")),
         "{:?}",
         two.authorizations()
     );
+    assert!(
+        one.raw_heads()
+            .iter()
+            .all(|head| !head.contains("canary-two")),
+        "a key reached the wrong server"
+    );
     assert!(one.requests().is_empty(), "the first server saw no turn");
+}
+
+/// `/provider` over the wire says where a key comes from in the Providers
+/// list's words, and never the value.
+#[tokio::test]
+async fn provider_says_a_key_comes_from_its_variable() {
+    let home = common::fake_openai::home_with(
+        "providers:\n  Groq:\n    protocol: openai-compatible\n    base_url: http://127.0.0.1:9/v1\n    api_key_env: GROQ_KEY\n  Idle:\n    protocol: openai-compatible\n    base_url: http://127.0.0.1:9/v1\n    api_key_env: IDLE_KEY\n",
+    );
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let seen = tokio::time::timeout(
+        DEADLINE,
+        prompt_in_env(
+            home.path(),
+            workspace.path(),
+            vec![json!([{"type": "text", "text": "/provider"}])],
+            "allow",
+            &[("GROQ_KEY", "canary-groq"), ("IDLE_KEY", "")],
+        ),
+    )
+    .await
+    .expect("the prompt finishes");
+    let table = &seen[0].answer;
+    assert!(table.contains("API key from $GROQ_KEY"), "{table}");
+    assert!(!table.contains("canary-groq"), "{table}");
+    // A variable that is not set is not a key.
+    let idle = table
+        .lines()
+        .find(|line| line.contains("| Idle |"))
+        .expect("a row");
+    assert!(idle.contains("no API key"), "{table}");
 }

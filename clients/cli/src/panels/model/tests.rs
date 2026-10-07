@@ -1,7 +1,9 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
-use crate::panels::providers::form::{API_KEY, BASE_URL, ENGINE, NAME, PROTOCOL, STRICT_TOOLS};
+use crate::panels::providers::form::{
+    API_KEY, API_KEY_ENV, BASE_URL, ENGINE, NAME, PROTOCOL, STRICT_TOOLS,
+};
 use crate::panels::sheet::RowKind;
 use agent::credentials::ExposeSecret;
 use agent::model::{Engine, EngineChoice};
@@ -246,7 +248,15 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
     assert!(matches!(sheet.sub, Some(Sub::Provider(..))));
     assert_eq!(
         ids(&sheet),
-        [NAME, PROTOCOL, BASE_URL, API_KEY, ENGINE, "delete"],
+        [
+            NAME,
+            PROTOCOL,
+            BASE_URL,
+            API_KEY,
+            API_KEY_ENV,
+            ENGINE,
+            "delete"
+        ],
         "no strict tools for Anthropic"
     );
     assert_eq!(focused(&sheet), NAME);
@@ -352,6 +362,7 @@ fn enter_switches_strict_tool_calls_for_openai() {
             PROTOCOL,
             BASE_URL,
             API_KEY,
+            API_KEY_ENV,
             STRICT_TOOLS,
             ENGINE,
             "delete"
@@ -359,11 +370,11 @@ fn enter_switches_strict_tool_calls_for_openai() {
     );
     assert_eq!(sheet.sheet().title(), "openai");
     sheet.sheet_mut().set_focus(STRICT_TOOLS);
-    assert_eq!(sheet.sheet().rows()[4].kind, RowKind::Toggle { on: true });
+    assert_eq!(sheet.sheet().rows()[5].kind, RowKind::Toggle { on: true });
     let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert!(matches!(action, PanelAction::ReloadConfig));
     assert_eq!(cfg.constrain_tools(&ProviderName::openai()), Some(false));
-    assert_eq!(sheet.sheet().rows()[4].kind, RowKind::Toggle { on: false });
+    assert_eq!(sheet.sheet().rows()[5].kind, RowKind::Toggle { on: false });
 }
 
 /// The settings link opens the sampling settings of the model in use; a

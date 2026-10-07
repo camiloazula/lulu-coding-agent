@@ -59,7 +59,7 @@ exactly those paths into scope.
   provider's settings (`.provider(ProviderName::new("Local")?, ProviderConfig { protocol:
   Some(BackendProtocol::OpenAi), base_url, .. })` for a local server; any
   number of named providers coexist, and `protocol` may be left out for the
-  names `anthropic` and `openai` alone; `build()` refuses any other provider that has none) and its API key (`.provider_key(name, key)`, held in memory and never written; the providers named `anthropic` and `openai` also take `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from the environment; or `.credentials(store)` to fetch the keys of the providers the config marks `has_keyring_secret` from a `credentials::CredentialStore` you pick: the SDK never opens the OS keyring on its own) and, if you want sessions kept, a storage directory
+  names `anthropic` and `openai` alone; `build()` refuses any other provider that has none) and its API key (`.provider_key(name, key)`, held in memory and never written; the providers named `anthropic` and `openai` also take `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from the environment, and any provider's `api_key_env` names the variable its key is read from (a set, non-empty variable is the key in use and wins over a key held in memory or given with `.provider_key(..)`; an unset one falls back to them); or `.credentials(store)` to fetch the keys of the providers the config marks `has_keyring_secret` from a `credentials::CredentialStore` you pick: the SDK never opens the OS keyring on its own) and, if you want sessions kept, a storage directory
   (`.storage_dir(dir)`).
 - Run turns on `bundle.runner` (you keep the conversation), or put the bundle
   behind the op queue with `Agent::new` (ops in, events out).

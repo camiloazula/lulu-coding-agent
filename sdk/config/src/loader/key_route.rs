@@ -7,9 +7,9 @@
 //! (`allow_insecure_http`), the key would go as the repository chose.
 //! [`changed_route`] is the ONE place that decides whether it did, and
 //! [`withhold_keys`] records the answer on the merged config's provider sections.
-//! A setting that decides where or how a key goes (a per-provider key variable,
-//! say) is added to `changed_route`; where a key can come FROM is
-//! `Config::has_key_source` and `Config::key_source`, and nowhere else.
+//! A setting that decides where or how a key goes is added to `changed_route`;
+//! where a key can come FROM is `Config::has_key_source` and
+//! `Config::key_source`, and nowhere else.
 //!
 //! The rule, for each provider of the merged view:
 //!
@@ -30,6 +30,14 @@
 //! - `allow_insecure_http` counts only when the project turns it ON where the
 //!   global config had it off: that lets a key leave over cleartext `http` to a
 //!   public host. Turning it off, or restating it, changes nothing.
+//! - `api_key_env` (which environment variable becomes the key) counts when the
+//!   project names one the user's own config does not: the variable would be
+//!   read into a key sent to the address the provider has, so the provider's key
+//!   sources are withheld like for an address change. The project's value is
+//!   never honoured either way (`Config::key_variable` reads the user's alone),
+//!   so a provider the project ADDS gets no variable: it has no key to leak, and
+//!   an `api_key_env: AWS_SECRET_ACCESS_KEY` of the project's would send a secret
+//!   of the user's environment to an address the project chose.
 
 use std::path::Path;
 
@@ -61,6 +69,9 @@ pub(super) fn changed_route(
     if merged.allow_insecure_http(name) && !global.allow_insecure_http(name) {
         changed.push("allow_insecure_http");
     }
+    if asks_for_another_variable(global, merged, name) {
+        changed.push("api_key_env");
+    }
     changed
 }
 
@@ -71,6 +82,13 @@ pub(super) fn withhold_keys(global: &Config, merged: &mut Config, file: &Path) {
     let names: Vec<ProviderName> = merged.providers.keys().cloned().collect();
     for name in names {
         let changed = changed_route(global, merged, &name);
+        if let Some(asked) = merged
+            .providers
+            .get_mut(&name)
+            .and_then(|section| section.project_api_key_env.as_mut())
+        {
+            asked.file = Some(file.to_path_buf());
+        }
         if let (false, Some(section)) = (changed.is_empty(), merged.providers.get_mut(&name)) {
             section.key_withheld = Some(WithheldKey {
                 file: file.to_path_buf(),
@@ -78,6 +96,23 @@ pub(super) fn withhold_keys(global: &Config, merged: &mut Config, file: &Path) {
             });
         }
     }
+}
+
+/// Whether the project named a key variable for `name` that the user's own config
+/// does not: a project restating the user's own `api_key_env` changes nothing.
+fn asks_for_another_variable(global: &Config, merged: &Config, name: &ProviderName) -> bool {
+    let asked = merged
+        .providers
+        .get(name)
+        .and_then(|section| section.project_api_key_env.as_ref())
+        .map(|asked| asked.name.as_str());
+    asked.is_some_and(|asked| {
+        global
+            .providers
+            .get(name)
+            .and_then(|section| section.api_key_env.as_deref())
+            != Some(asked)
+    })
 }
 
 /// Whether two `base_url`s (`None`: the official endpoint) are the same place.
