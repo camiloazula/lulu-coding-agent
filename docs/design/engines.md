@@ -521,13 +521,13 @@ which the length-limit retry also uses, so it survives a rebuild or re-send of
 the request) and the same tool choice. A model that ignores Off is not cut
 again; the length limit still bounds it. Text streamed before the cut is marked
 a draft (`FinishRejected`, "the reply was stopped while the model was still
-thinking") like any rejected reply, and the run names the cut itself (`ThinkingCut`,
-`present::thinking_cut`: *The model thought for 2.5k tokens, past its 2k
-limit; asked again without thinking*, with the limit that was applied): a
-notice in the TUI, an agent message in ACP, a line on stderr in one-shot and a
-`thinking_cut` frame in the HTTP host. A cut is per step, not per turn: the
-next step asks to think again, and a model that overthinks every step is named
-at each one, since each is a request that was spent.
+thinking") like any rejected reply, and the run names the cut itself
+(`ThinkingCut`, `present::thinking_cut`: *The model thought for 2.5k tokens,
+past its 2k limit; asked again without thinking*, with the limit that was
+applied): a notice in the TUI, an agent message in ACP, a line on stderr in
+one-shot and a `thinking_cut` frame in the HTTP host. A cut is per step, not
+per turn: the next step asks to think again, and a model that overthinks every
+step is named at each one, since each is a request that was spent.
 
 A thought that streams after answer text is not allowed to show that text as
 the answer (a cut always fires during thinking, so this is the cut's own
