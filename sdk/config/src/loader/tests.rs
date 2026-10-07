@@ -1259,7 +1259,8 @@ fn a_project_files_telemetry_keys_are_found_and_named() {
     std::fs::create_dir_all(project.parent().unwrap()).unwrap();
     let elsewhere = root.join("elsewhere.yaml");
     let excluding = |global: &Path| {
-        project_telemetry::project_telemetry_excluding(&nested, &[global.to_path_buf()])
+        find_project_config_excluding(&nested, &[global.to_path_buf()])
+            .and_then(project_telemetry::project_telemetry_in)
     };
 
     std::fs::write(&project, "profile: claude\nlogger:\n  level: warn\n").unwrap();

@@ -357,7 +357,10 @@ async fn main() -> Result<std::process::ExitCode> {
     };
     let (cfg, mut global_cfg, mut key_notices) = booted.map_err(|error| anyhow!(error))?;
     // A project file cannot configure telemetry (the merge drops it): say so.
-    key_notices.extend(agent::config::project_telemetry().map(|ignored| ignored.notice()));
+    let ignored_telemetry = tokio::task::spawn_blocking(agent::config::project_telemetry)
+        .await
+        .map_err(|error| anyhow!("reading the project config failed unexpectedly: {error}"))?;
+    key_notices.extend(ignored_telemetry.map(|ignored| ignored.notice()));
     // Make the GLOBAL config file explicit: fill each capability's declared
     // defaults and write it back — but operate on the global doc IN ISOLATION
     // (not the merged runtime `cfg`), so a project's local provider keys /

@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 /// Every field is `Option`: `None` means "unset" and is *omitted* from the
 /// serialized config (keeping the file minimal), while the effective value is
 /// folded in at read time via the accessors. This explicit unset/set split is
-/// what lets the config merge honor a project overlay that re-asserts a value
-/// equal to a default (e.g. `enabled: true` to override a global `false`)
-/// instead of silently dropping it.
+/// what lets the config merge honor a layer that re-asserts a value equal to a
+/// default (e.g. `enabled: true`) instead of silently dropping it. Only the
+/// user's global file sets these: a project file's telemetry is ignored.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct TelemetrySettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]

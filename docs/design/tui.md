@@ -425,6 +425,9 @@ keyring; your API key for Groq is still in config.yaml`, and a project file's
 plaintext key, `→ /work/repo/.lulu/config.yaml holds an API key for Groq in
 plaintext, and lulu keeps using it while it stays there: …`. One-shot prints
 the same lines on stderr, never stdout.
+A project file that sets `telemetry.*` (only the user's global config may) adds one
+notice in the same shape, naming the file and the keys: `→ /work/repo/.lulu/config.yaml
+sets telemetry.endpoint, telemetry.capture_payloads, which lulu ignores: …`.
 
 ### 9.10 Problem states
 

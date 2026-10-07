@@ -113,6 +113,10 @@ that does not answer within 15 seconds adds one: `The OS keyring did not
 answer within 15 s; keys come from the environment this time.` They never
 enter the transcript or a model request.
 
+A project file that sets `telemetry.*` (only the user's global config may) adds
+one such notice, naming the file and the keys: `/work/repo/.lulu/config.yaml
+sets telemetry.endpoint, telemetry.capture_payloads, which lulu ignores: …`.
+
 ## §9.10 Problem states
 
 Each problem is one `agent_message_chunk` in the TUI's shape

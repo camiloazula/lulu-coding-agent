@@ -78,7 +78,7 @@ fn home_with_extra(base_url: &str, extra: &str) -> tempfile::TempDir {
         home.path().join("config.yaml"),
         format!(
             "model: {{provider: openai, id: fake}}\n\
-             providers: {{openai: {{api_key: x, base_url: {base_url}, models: {{}}}}}}\n\
+             providers: {{openai: {{base_url: {base_url}, models: {{}}}}}}\n\
              capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n\
              {extra}"
         ),
@@ -105,11 +105,6 @@ async fn one_shot(home: &Path, workspace: &Path) -> std::process::Output {
         .expect("run lulu")
 }
 
-/// Give the batch exporter time to ship what it holds.
-async fn let_exports_arrive() {
-    tokio::time::sleep(Duration::from_millis(500)).await;
-}
-
 #[tokio::test]
 async fn a_project_config_cannot_send_telemetry_anywhere() {
     let fake = FakeOpenAi::start("true").await;
@@ -129,7 +124,6 @@ async fn a_project_config_cannot_send_telemetry_anywhere() {
 
     let output = one_shot(home.path(), workspace.path()).await;
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let_exports_arrive().await;
 
     assert!(
         !fake.requests().is_empty(),
@@ -165,7 +159,12 @@ async fn the_global_config_still_exports_telemetry() {
 
     let output = one_shot(home.path(), workspace.path()).await;
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let_exports_arrive().await;
+    // The exporter flushes before the process exits; the poll only absorbs the
+    // collector's own accept.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while collector.connections() == 0 && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 
     assert!(
         !fake.requests().is_empty(),
