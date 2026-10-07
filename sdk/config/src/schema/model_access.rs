@@ -306,9 +306,7 @@ impl Config {
                 config.models.remove(&reference.id);
             }
         } else {
-            self.providers
-                .entry(reference.provider.clone())
-                .or_default()
+            self.provider_mut(&reference.provider)
                 .models
                 .insert(reference.id.clone(), settings);
         }

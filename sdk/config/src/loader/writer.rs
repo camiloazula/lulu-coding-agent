@@ -1,5 +1,7 @@
-use crate::schema::Config;
-use std::path::Path;
+use crate::schema::{Address, Config, Settlement};
+use std::fs::{File, TryLockError};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use super::{check_protocols, parse_file, ConfigError};
 
@@ -32,9 +34,117 @@ impl Removal {
     }
 }
 
+/// How long a save waits for another process's save of the same file before it
+/// goes ahead without the lock (a stuck holder must not stall a frontend).
+const LOCK_WAIT: Duration = Duration::from_secs(1);
+
+/// The lock file beside `path`: held (advisory, per open file) from the read of
+/// the file to its replacement, so two saves never interleave.
+pub fn lock_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    PathBuf::from(name)
+}
+
+/// Take the save lock for `path`, held until the returned file is dropped.
+/// `None` when it cannot be taken (no directory yet, a platform without file
+/// locks, a holder that outlasts `wait`, [`LOCK_WAIT`] in a save): the save then goes ahead as it
+/// always did, merging against what it reads, only without the guarantee that
+/// nothing writes between its read and its replacement.
+fn lock_for_save(path: &Path, wait: Duration) -> Option<File> {
+    let file = secure_storage::open_private_lock(&lock_path(path)).ok()?;
+    let deadline = Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Some(file),
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => {
+                tracing::warn!(path = %path.display(), "saving config without its lock");
+                return None;
+            }
+        }
+    }
+}
+
 /// Path-explicit core used by [`crate::save_user_config`], split out so the
 /// "persist only the global doc" behavior is testable without touching
 /// the real `~/.lulu/config.yaml`.
+///
+/// # Another process's writes
+///
+/// The file is rewritten whole, from `cfg`, which this process loaded some time
+/// ago; another lulu process may have saved since. Under a lock on the file
+/// (`<file>.lock`) the save reads what is there and takes from it what
+/// `cfg.changed_this_session` ([`crate::schema::SessionChanges`]) does not
+/// claim:
+///
+/// - a provider the file has and `cfg` lacks stays, unless this process deleted
+///   or renamed it away (another process added it: it is not lost);
+/// - a provider's `has_keyring_secret` follows the table below.
+///
+/// A key belongs to the address it was entered for (`base_url` spelled as
+/// `key_route` compares it, and the protocol as it resolves), and a key sent to
+/// a server it was not entered for cannot be taken back, while a dropped mark
+/// costs entering the key again. So a mark is written only where the file
+/// confirms it, or this process entered the key itself:
+///
+/// | the provider is | the mark written |
+/// |---|---|
+/// | untouched here, and the file has it | the file's, while this document has the file's address |
+/// | untouched here, and the file lacks it | none (it was deleted elsewhere, with its key) |
+/// | re-pointed here (address or protocol) | this document's own, while the file has it marked at this document's address or one this process gave it (taken before each re-pointing) |
+/// | given a key here, or created or renamed onto here | this document's own, unless the file has it marked at an address that is neither this document's nor one this process gave it |
+///
+/// A claim covers what this process changed since its last save: the clients
+/// settle their live documents ([`Config::settle`], with what
+/// [`save_config_to_path_settling`] returns) after each SUCCESSFUL flush that
+/// wrote something, which ends the claims it acted on and takes the marks as
+/// written; once, so a later flush that wrote nothing settles nothing. A failed
+/// or timed-out flush clears the claims instead, and a reload from disk starts
+/// over too. Without that, a mark dropped here would be written again by the
+/// next save. (A write that timed out may still land later, acting on the claims
+/// it was started with: see the residuals below.)
+///
+/// Guaranteed by this writer: apart from the residuals below, what a save writes
+/// never marks a provider at an address other than the one its key was entered
+/// for. The price is a dropped mark (the key stays in the keyring; entering it
+/// again fixes it) when two processes re-point or re-key one provider.
+///
+/// Not guaranteed:
+///
+/// - Every other setting is `cfg`'s, so the later save wins it (a model or a
+///   mode another process changed meanwhile is overwritten), as does a
+///   provider's address or section this process changed over a later change by
+///   another process, until a reload.
+/// - A provider another process deleted or renamed away comes back, with its
+///   `base_url` (and no mark), if this document still holds it (most likely in a
+///   long-running `lulu acp`): additions are not recorded, so a deletion
+///   elsewhere cannot be told from a provider this process simply has.
+/// - The keyring write and the config save are two steps: two processes
+///   entering a key for the same name within milliseconds can leave the file
+///   marked at one address while the keyring holds the other's key, until the
+///   next save; a process booting in that window fetches that key for that
+///   address. A config save that fails after the keyring write is not rolled
+///   back. A rename of a key this process does not hold (the keyring was
+///   locked at boot) copies whatever the keyring holds under the old name.
+/// - A write that times out in the client (the flush waits 2 s) may still land
+///   later, acting on the claims it was started with against a newer file, and
+///   its settlement can refill the client's slot: a stalled write can mark a
+///   provider at an address other than the one the keyring's key was entered
+///   for (it needs a write stalled for seconds plus another process acting on
+///   the same provider in that window; a generation counter on settlements would
+///   guard the slot, the in-flight snapshot only the structural fix #281 closes).
+/// - The lock is advisory, taken only here, and a save that cannot get it within
+///   [`LOCK_WAIT`] goes ahead without it, so two saves in the same instant can
+///   lose one's mark or mark a provider at the wrong address (a stalled write
+///   computed against the old file overwrites the other's entry).
+///
+/// A provider the file has that cannot resolve its protocol (a hand-added
+/// section with no `protocol`) is carried into the output as it is, so the
+/// protocol check refuses every save until it is fixed; before this it was
+/// silently dropped from the file.
 pub fn save_config_to_path(path: &Path, cfg: &Config) -> Result<(), ConfigError> {
     save_config_to_path_removing(path, cfg, Removal::NONE)
 }
@@ -47,7 +157,33 @@ pub fn save_config_to_path_removing(
     cfg: &Config,
     removal: Removal,
 ) -> Result<(), ConfigError> {
-    let disk = if path.exists() {
+    save_config_to_path_settling(path, cfg, removal).map(|_| ())
+}
+
+/// [`save_config_to_path_removing`] that says what it wrote: the caller's live
+/// document takes it with [`Config::settle`] once the save is done, which ends
+/// the claims the save has acted on and brings the marks it dropped into the
+/// document, so the next save does not put them back.
+pub fn save_config_to_path_settling(
+    path: &Path,
+    cfg: &Config,
+    removal: Removal,
+) -> Result<Settlement, ConfigError> {
+    save_waiting_for_the_lock(path, cfg, removal, LOCK_WAIT)
+}
+
+/// The save, with its lock wait a parameter (a test makes it long or short).
+pub(super) fn save_waiting_for_the_lock(
+    path: &Path,
+    cfg: &Config,
+    removal: Removal,
+    lock_wait: Duration,
+) -> Result<Settlement, ConfigError> {
+    // Held until the function returns: from the read of the file to its
+    // replacement.
+    let _lock = lock_for_save(path, lock_wait);
+    let disk_exists = path.exists();
+    let disk = if disk_exists {
         match parse_file(path) {
             Ok(disk) => disk,
             Err(e) => {
@@ -102,6 +238,7 @@ pub fn save_config_to_path_removing(
     let mut out = cfg.clone();
     out.instructions.clone_from(&disk.instructions);
     out.system_prompt.clone_from(&disk.system_prompt);
+    keep_other_writers_changes(&mut out, &disk, disk_exists);
 
     // A file that would not load back is never written.
     check_protocols(path, &out)?;
@@ -111,5 +248,63 @@ pub fn save_config_to_path_removing(
     // old `api_key:`, is not carried over either; see `ignored_api_keys`.)
     let yaml = serde_yaml::to_string(&out).map_err(|e| ConfigError::yaml(path, e))?;
     secure_storage::write_private_atomic(path, yaml.as_bytes())
-        .map_err(|error| ConfigError::io(path, error))
+        .map_err(|error| ConfigError::io(path, error))?;
+    Ok(Settlement::of(&out))
+}
+
+/// Take from `disk` what another process wrote that `out` (a copy of the
+/// caller's document) does not say this process changed; see
+/// [`save_config_to_path`], "Another process's writes".
+fn keep_other_writers_changes(out: &mut Config, disk: &Config, disk_exists: bool) {
+    let changes = out.changed_this_session.clone();
+    let names: Vec<_> = out.providers.keys().cloned().collect();
+    for name in names {
+        let entered = changes.entered.contains(&name);
+        let given = changes.key_marks.get(&name);
+        let (ours, theirs) = (Address::of(out, &name), Address::of(disk, &name));
+        let Some(section) = out.providers.get_mut(&name) else {
+            continue;
+        };
+        // A key belongs to the address it was entered for: a key sent to a
+        // server it was not entered for cannot be taken back, a dropped mark
+        // costs entering the key again. So no mark is written that the file's
+        // state does not confirm, except for a key this process entered itself.
+        let Some(on_disk) = disk.providers.get(&name) else {
+            // The file lacks the section (another process deleted or renamed it
+            // away, taking its key): what sits under the name in the keyring is
+            // not this document's unless it entered the key just now.
+            if disk_exists && !entered {
+                section.has_keyring_secret = false;
+            }
+            continue;
+        };
+        let given_here = |address: &Address| given.is_some_and(|given| given.contains(address));
+        if entered {
+            // This process entered the key. Its mark stands, unless the file
+            // has the provider marked at an address that is neither this
+            // document's nor one this process gave it: another process
+            // re-pointed it and entered its key there. (A file that is
+            // unmarked proves nothing against the key just entered here.)
+            if on_disk.has_keyring_secret && theirs != ours && !given_here(&theirs) {
+                section.has_keyring_secret = false;
+            }
+        } else if given.is_some() {
+            // This process only re-pointed it. Its mark stands only while the
+            // file confirms the key it believed in: marked, at the address the
+            // key was entered for (the file's, or one this process gave it).
+            section.has_keyring_secret = section.has_keyring_secret
+                && on_disk.has_keyring_secret
+                && (theirs == ours || given_here(&theirs));
+        } else {
+            // Not touched here: the file's mark, while the address is the
+            // file's too (another process moved it, or this document is older
+            // than its creation: no mark).
+            section.has_keyring_secret = on_disk.has_keyring_secret && theirs == ours;
+        }
+    }
+    for (name, section) in &disk.providers {
+        if !out.providers.contains_key(name) && !changes.removed_providers.contains(name) {
+            out.providers.insert(name.clone(), section.clone());
+        }
+    }
 }

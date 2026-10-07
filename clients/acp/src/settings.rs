@@ -401,7 +401,8 @@ impl AcpState {
         if let Ok(mut cfg) = self.config.lock() {
             cfg.model = Some(resolved.clone());
         }
-        self.persist_global_config(|cfg| cfg.model = Some(resolved.clone()));
+        self.persist_global_config(|cfg| cfg.model = Some(resolved.clone()))
+            .await;
         Ok(resolved.to_string())
     }
 
@@ -637,15 +638,37 @@ impl AcpState {
         Ok((provider, state))
     }
 
-    fn persist_global_config(&self, f: impl FnOnce(&mut Config)) {
+    /// Save the user-global config after `f`. The save may wait up to a second
+    /// for another process's save of the file, so it runs on a blocking thread,
+    /// never on a runtime worker.
+    async fn persist_global_config(&self, f: impl FnOnce(&mut Config)) {
         let mut saved = None;
         if let Ok(mut cfg) = self.global_config.lock() {
             f(&mut cfg);
             saved = Some(cfg.clone());
         }
         if let Some(cfg) = saved {
-            if let Err(error) = agent::config::save_config_to_path(&self.config_file, &cfg) {
-                tracing::warn!(error = %error, "failed to save ACP command setting");
+            let path = self.config_file.clone();
+            let saving = tokio::task::spawn_blocking(move || {
+                agent::config::save_config_to_path_settling(
+                    &path,
+                    &cfg,
+                    agent::config::Removal::NONE,
+                )
+            });
+            match saving.await {
+                // The document takes what the write put on disk.
+                Ok(Ok(settled)) => {
+                    if let Ok(mut cfg) = self.global_config.lock() {
+                        cfg.settle(&settled);
+                    }
+                }
+                Ok(Err(error)) => {
+                    tracing::warn!(error = %error, "failed to save ACP command setting");
+                }
+                Err(error) => {
+                    tracing::warn!(error = %error, "the ACP command setting save did not finish");
+                }
             }
         }
     }
@@ -662,7 +685,7 @@ impl AcpState {
         if let Ok(mut cfg) = self.config.lock() {
             f(&mut cfg);
         }
-        self.persist_global_config(&f);
+        self.persist_global_config(&f).await;
         let _ = self
             .op_tx
             .send(AgentOp::RefreshConfig {

@@ -21,6 +21,10 @@ pub struct ProviderConfig {
     /// so a keyless setup never meets a Keychain prompt or waits offline.
     /// Only the user-global file's value counts: a project file cannot choose
     /// which keyring entry is read, so the merge ignores it there.
+    /// A save keeps the file's value of it unless this process set it, and only
+    /// while the address (`base_url` and protocol) is the one the file has, so a
+    /// stale writer neither drops the mark another process saved nor marks a key
+    /// for an address it was not entered for (see [`crate::save_config_to_path`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_keyring_secret: bool,
     /// The name of an environment variable to read this provider's key from

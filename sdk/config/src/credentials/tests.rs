@@ -393,7 +393,7 @@ fn the_config_file_shows_no_key_and_a_restart_hydrates_it() {
         reloaded.api_key(&groq).unwrap().expose_secret(),
         "sk-roundtrip-CANARY"
     );
-    std::fs::remove_file(&path).ok();
+    crate::loader::remove_config_for_tests(&path);
 }
 
 /// `save_config_to_path` never emits a key, whatever the config holds: keys in
@@ -453,7 +453,7 @@ fn no_config_ever_saves_a_key() {
         for canary in CANARIES {
             assert!(!json.contains(canary), "{canary} serialized: {json}");
         }
-        std::fs::remove_file(&path).ok();
+        crate::loader::remove_config_for_tests(&path);
     }
 }
 

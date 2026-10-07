@@ -93,6 +93,8 @@ pub(crate) async fn handle_pending_reply(
                     }
                     app.settings.config = Arc::new(commit.runtime);
                     app.settings.global_config = Arc::new(commit.global);
+                    // They say what the file says: no old write's marks go over them.
+                    app.settings.config_writer.discard_settlement();
                 }
                 // The agent moved the sessions' efforts with the names when it
                 // rebuilt; the TUI's copy follows (a failed reload never gets

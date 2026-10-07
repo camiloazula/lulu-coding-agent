@@ -211,7 +211,7 @@ pub(super) fn commit_creation(
     writer: &ConfigWriter,
 ) -> Result<(), String> {
     let add = |config: &mut Config| {
-        config.providers.insert(name.clone(), section.clone());
+        config.add_provider(name.clone(), section.clone());
         if let Some(key) = key {
             config.apply_key_change(name, Some(copy(key)));
         }
@@ -224,6 +224,7 @@ pub(super) fn commit_creation(
     writer.flush()?;
     *global_cfg = Arc::new(new_global);
     *cfg = Arc::new(new_cfg);
+    writer.settle_documents(global_cfg, cfg);
     Ok(())
 }
 

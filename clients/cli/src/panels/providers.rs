@@ -104,7 +104,7 @@ pub(super) fn delete_provider(
         }
     }
     let forget = |config: &mut Config| {
-        config.providers.remove(provider);
+        config.remove_provider(provider);
         config.set_resolved_key(provider, None);
         config.clear_effort(provider);
         config.clear_thinking(provider);
@@ -169,6 +169,7 @@ pub(super) fn delete_provider(
         .is_some_and(|model| model.provider == *provider);
     *global_cfg = Arc::new(new_global);
     *cfg = Arc::new(new_cfg);
+    writer.settle_documents(global_cfg, cfg);
     let mut message = format!("Deleted provider {provider}.");
     if cleared_model {
         // No model selected is the state a fresh install starts in; the

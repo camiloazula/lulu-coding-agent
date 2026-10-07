@@ -2978,3 +2978,52 @@ async fn thinking_takes_save() {
         "{saved}"
     );
 }
+
+/// A save that has to wait for another process's save of the config file does
+/// not stall the server: the wait happens on a blocking thread, so other tasks
+/// keep running while `/mode --save` is held up.
+#[tokio::test]
+async fn a_save_waiting_for_the_config_lock_does_not_stall_the_runtime() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let longest_gap_ms = Arc::new(AtomicU64::new(0));
+    let ticker = {
+        let longest_gap_ms = longest_gap_ms.clone();
+        tokio::spawn(async move {
+            let mut last = std::time::Instant::now();
+            loop {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                let gap = u64::try_from(last.elapsed().as_millis()).unwrap_or(u64::MAX);
+                longest_gap_ms.fetch_max(gap, Ordering::Relaxed);
+                last = std::time::Instant::now();
+            }
+        })
+    };
+    let ((), _harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        // Another process is saving: the lock is held for a while, then freed.
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(agent::config::lock_path(&harness.dir.0.join("config.yaml")))
+            .expect("the lock file opens");
+        lock.lock().expect("the lock is free");
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(800));
+            drop(lock);
+        });
+        prompt(&cx, &sid, "/mode auto --save").await?;
+        release.join().expect("the lock holder ends");
+        Ok(())
+    })
+    .await;
+    // Let the ticker take its turn after the save, so a stall shows in its gaps.
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    ticker.abort();
+    let gap = longest_gap_ms.load(Ordering::Relaxed);
+    assert!(
+        gap < 400,
+        "the runtime stood still for {gap} ms while a save waited for the lock"
+    );
+}

@@ -115,6 +115,12 @@ fn asks_for_another_variable(global: &Config, merged: &Config, name: &ProviderNa
     })
 }
 
+/// `url` as a comparison key: the spelling that does not change where it points
+/// folded away, so two spellings of one place are the same address.
+pub(crate) fn address_spelling(url: &str) -> String {
+    normalised(url)
+}
+
 /// Whether two `base_url`s (`None`: the official endpoint) are the same place.
 pub(crate) fn same_address(global: Option<&str>, merged: Option<&str>) -> bool {
     match (global, merged) {

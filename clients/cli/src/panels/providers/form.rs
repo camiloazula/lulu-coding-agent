@@ -384,7 +384,12 @@ impl ProviderForm {
                     return PanelAction::Message(message);
                 }
                 apply_config_change(cfg, global_cfg, writer, |config| {
-                    let section = config.providers.entry(provider.clone()).or_default();
+                    // Only a real change claims the mark: confirming what is
+                    // there says nothing about where the key goes.
+                    if config.protocol_of(provider) != Some(protocol) {
+                        config.claim_key_mark(provider);
+                    }
+                    let section = config.provider_mut(provider);
                     section.protocol = Some(protocol);
                     if section
                         .engine
@@ -433,7 +438,13 @@ impl ProviderForm {
                         agent::providers::engine::preset_base_url(engine, protocol)
                     });
                 apply_config_change(cfg, global_cfg, writer, |config| {
-                    let section = config.providers.entry(provider.clone()).or_default();
+                    // Claimed before the address moves, and only if it does.
+                    if preset.is_some_and(|url| {
+                        config.provider_base_url(provider).as_deref() != Some(url)
+                    }) {
+                        config.claim_key_mark(provider);
+                    }
+                    let section = config.provider_mut(provider);
                     section.engine = choice.named().map(EngineChoice::Named);
                     if let Some(url) = preset {
                         section.base_url = Some(url.to_string());
@@ -461,11 +472,7 @@ impl ProviderForm {
             Mode::Edit(provider) => {
                 let on = !strict_tools(provider, cfg);
                 apply_config_change(cfg, global_cfg, writer, |config| {
-                    config
-                        .providers
-                        .entry(provider.clone())
-                        .or_default()
-                        .constrain_tools = Some(on);
+                    config.provider_mut(provider).constrain_tools = Some(on);
                 });
                 PanelAction::ReloadConfig
             }
@@ -610,6 +617,7 @@ impl ProviderForm {
         }
         *global_cfg = Arc::new(new_global);
         *cfg = Arc::new(new_cfg);
+        writer.settle_documents(global_cfg, cfg);
         let mut message = format!("Renamed provider {old} to {new}.");
         if moved && !same_entry && store.delete(&old_account).is_err() {
             message.push_str(" Its old keyring entry could not be removed.");
@@ -664,12 +672,12 @@ impl ProviderForm {
                     }
                 }
                 apply_config_change(cfg, global_cfg, writer, |config| {
-                    config
-                        .providers
-                        .entry(provider.clone())
-                        .or_default()
-                        .base_url
-                        .clone_from(&value);
+                    // Only a real change claims the mark: the editor opens
+                    // filled, so confirming it unchanged is not a re-pointing.
+                    if config.provider_base_url(provider) != value {
+                        config.claim_key_mark(provider);
+                    }
+                    config.provider_mut(provider).base_url.clone_from(&value);
                 });
                 PanelAction::ReloadConfig
             }

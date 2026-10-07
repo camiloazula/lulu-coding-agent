@@ -62,6 +62,8 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         // A probe of this process, never read from a file.
         keyring_unavailable: _,
         keyring_service: _,
+        // What this process changed in the global document: never read from a file.
+        changed_this_session: _,
     } = overlay;
 
     // Scalars: overlay wins if set.

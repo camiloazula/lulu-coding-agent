@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
 mod access;
+mod changed;
 mod key_for_route;
 mod logger;
 mod model_access;
@@ -17,6 +18,7 @@ mod ui;
 mod withheld_key;
 
 pub use access::{DEFAULT_EFFORT, DEFAULT_THINKING};
+pub use changed::{Address, SessionChanges, Settlement};
 pub use logger::LoggerSettings;
 pub use model_access::{api_key_env_var, is_key_variable_name, SECRET_ENV_VARS};
 pub use profile::{Profile, DEFAULT_PROFILE};
@@ -103,6 +105,12 @@ pub struct Config {
     /// entries of a deleted sandbox can be found by it). Not saved.
     #[serde(skip)]
     pub keyring_service: Option<String>,
+    /// What this process changed since this document was last read from the file
+    /// or saved to it, that a save must not lose to another process's write of it: see
+    /// [`SessionChanges`]. Not saved.
+    /// Public for the same reason as `resolved_keys`.
+    #[serde(skip)]
+    pub changed_this_session: SessionChanges,
     #[serde(default)]
     pub logger: LoggerSettings,
     // `deserialize_with` handles the legacy `telemetry: <bool>` form; the
@@ -199,6 +207,8 @@ impl Config {
         self.set_resolved_key(provider, key);
         let section = self.providers.entry(provider.clone()).or_default();
         section.has_keyring_secret = present;
+        self.record_claim(provider);
+        self.changed_this_session.entered.insert(provider.clone());
     }
 
     /// The wire protocol of a configured provider: the entry's `protocol`, else
@@ -251,6 +261,56 @@ impl Config {
         self.providers.keys().cloned().collect()
     }
 
+    /// Add (or replace) provider `name`'s section as this process's own, and
+    /// claim its mark: a save then writes this section's `has_keyring_secret`,
+    /// never one another process saved for a section of the same name (whose key
+    /// would go to this section's address). See [`SessionChanges`].
+    pub fn add_provider(&mut self, name: ProviderName, section: ProviderConfig) {
+        self.providers.insert(name.clone(), section);
+        self.record_claim(&name);
+        self.changed_this_session.entered.insert(name);
+    }
+
+    /// Claim `name`'s mark, remembering the address it has now.
+    fn record_claim(&mut self, name: &ProviderName) {
+        let address = Address::of(self, name);
+        self.changed_this_session
+            .key_marks
+            .entry(name.clone())
+            .or_default()
+            .insert(address);
+    }
+
+    /// This process is about to choose where `name` points (its address or
+    /// protocol): call it BEFORE the change, which records the address the
+    /// provider has now. Its own `has_keyring_secret` is what a save writes for
+    /// it, not the file's. See [`SessionChanges`].
+    pub fn claim_key_mark(&mut self, name: &ProviderName) {
+        self.record_claim(name);
+    }
+
+    /// `name`'s section for editing; one that is not there yet is created, and
+    /// is this process's own, as [`Config::add_provider`] makes it.
+    pub fn provider_mut(&mut self, name: &ProviderName) -> &mut ProviderConfig {
+        if !self.providers.contains_key(name) {
+            self.providers
+                .insert(name.clone(), ProviderConfig::default());
+            self.record_claim(name);
+        }
+        self.providers.entry(name.clone()).or_default()
+    }
+
+    /// Delete provider `name`'s section, and remember that this process did, so
+    /// a save keeps it out of the file (see [`SessionChanges`]). Removes only the
+    /// section: the caller drops the key, the effort and the model.
+    pub fn remove_provider(&mut self, name: &ProviderName) -> Option<ProviderConfig> {
+        let section = self.providers.remove(name)?;
+        self.changed_this_session
+            .removed_providers
+            .insert(name.clone());
+        Some(section)
+    }
+
     /// Rename provider `old` to `new` everywhere this config names it: its
     /// section (with its models), the model in use when it is `old`'s, the
     /// saved reasoning effort and the key this process holds. The keyring entry
@@ -260,13 +320,15 @@ impl Config {
         if self.providers.contains_key(new) {
             return false;
         }
-        let Some(mut section) = self.providers.remove(old) else {
+        let Some(mut section) = self.remove_provider(old) else {
             return false;
         };
         // A legacy name resolves its protocol by the name alone: under another
         // name the section has to say it.
         section.protocol = section.protocol.or_else(|| old.legacy_protocol());
-        self.providers.insert(new.clone(), section);
+        // The section moves with its mark: this process's to claim, or the file's
+        // mark for another section of that name would ride along to this address.
+        self.add_provider(new.clone(), section);
         if let Some(key) = self.resolved_keys.remove(old) {
             self.resolved_keys.insert(new.clone(), key);
         }
