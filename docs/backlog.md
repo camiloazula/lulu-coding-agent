@@ -364,6 +364,24 @@ Decided against; listed so they are not proposed again.
   window (`SPILL_TOKENS_PER_ENTRY`, one entry per 8,192 tokens): a per-item
   count, not a share of the window, left outside the plan.
 
+## Left by the other engines' thinking rows (#208)
+
+- **The clouds' thinking is per model.** Anthropic, OpenAI and OpenRouter
+  record thinking controls per model (Anthropic `GET /v1/models`
+  `capabilities.thinking.types` and `capabilities.effort`; OpenRouter
+  `data[].reasoning`; OpenAI's per-model `reasoning_effort` values), so the
+  profile holds none. Read the capability the model list publishes and write
+  `Off`/`Capped` only for a model that takes it. *From:* #208. *Where:*
+  `sdk/providers/src/engine/profile.rs`, `thinking.rs`. *Done when:* a cloud
+  model that lists the capability gets the field, one that does not gets
+  today's request, with a test on a recorded model list of each.
+- **Every documented thinking row waits for a live check.** llama.cpp,
+  `mlx_lm`, vLLM and `SGLang` are written from their specs and nothing was run;
+  Ollama's `none` and LM Studio's Chat Completions control are unstated. Epic
+  #230 measures them and promotes (or corrects) each row. *From:* #208.
+  *Where:* `sdk/providers/src/engine/profile.rs`. *Done when:* each row is
+  *measured* or fixed, with the fixture recorded.
+
 ## Left by stopping a repeating reply (#207)
 
 - **The rule sees only lines in one stream.** A loop on one unbroken line, or on

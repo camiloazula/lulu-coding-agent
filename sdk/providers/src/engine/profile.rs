@@ -54,6 +54,10 @@ const fn omlx() -> EngineProfile {
 }
 
 /// Ollama 0.35.0: trims the oldest messages by default; no count endpoint.
+/// Thinking: only the effort hint is documented (`reasoning_effort` becomes
+/// `think`, `docs/design/engines/ollama.md`, `openai/openai.go` 766-776); how
+/// to turn it off through the OpenAI-compatible API is not, so that stays
+/// unknown.
 const fn ollama() -> EngineProfile {
     EngineProfile {
         enforcement: Fact::Documented(Enforcement::CutsPrompt),
@@ -61,7 +65,10 @@ const fn ollama() -> EngineProfile {
         silent_cut: Fact::Documented(SilentCut::Always),
         counts_requests: Fact::Documented(false),
         cost: TokenCost::UNKNOWN,
-        thinking: ThinkingControl::UNKNOWN,
+        thinking: ThinkingControl {
+            effort: Fact::Documented(true),
+            ..ThinkingControl::UNKNOWN
+        },
     }
 }
 
@@ -80,7 +87,11 @@ const fn lmstudio() -> EngineProfile {
 }
 
 /// llama.cpp server v0.5.0: rejects a prompt over a slot's window and stops
-/// generating at it (context shift is off by default).
+/// generating at it (context shift is off by default). Thinking, documented
+/// (`docs/design/engines/llamacpp.md`, `server-common.cpp` 1319-1357):
+/// `chat_template_kwargs.enable_thinking` is its own switch, and
+/// `reasoning_effort` is passed to the template (`"none"` disables
+/// thinking). No cap is documented.
 const fn llamacpp() -> EngineProfile {
     EngineProfile {
         enforcement: Fact::Documented(Enforcement::RejectsPrompt),
@@ -88,11 +99,20 @@ const fn llamacpp() -> EngineProfile {
         silent_cut: Fact::Documented(SilentCut::Never),
         counts_requests: Fact::Documented(true),
         cost: TokenCost::UNKNOWN,
-        thinking: ThinkingControl::UNKNOWN,
+        thinking: ThinkingControl {
+            off: Fact::Documented(true),
+            effort: Fact::Documented(true),
+            toggle: Fact::Documented(true),
+            ..ThinkingControl::UNKNOWN
+        },
     }
 }
 
 /// `mlx_lm.server` 0.32.0: no window enforced, no truncation, no count endpoint.
+/// Thinking, documented (`docs/design/engines/mlx-lm.md`, `server.py`
+/// 550-557, 1159-1192): `chat_template_kwargs` (for example `enable_thinking:
+/// false`) is the only control and `reasoning_effort` is ignored. No cap is
+/// documented.
 const fn mlx_lm() -> EngineProfile {
     EngineProfile {
         enforcement: Fact::Documented(Enforcement::NoLimit),
@@ -100,12 +120,21 @@ const fn mlx_lm() -> EngineProfile {
         silent_cut: Fact::Documented(SilentCut::Never),
         counts_requests: Fact::Documented(false),
         cost: TokenCost::UNKNOWN,
-        thinking: ThinkingControl::UNKNOWN,
+        thinking: ThinkingControl {
+            off: Fact::Documented(true),
+            effort: Fact::Documented(false),
+            toggle: Fact::Documented(true),
+            ..ThinkingControl::UNKNOWN
+        },
     }
 }
 
 /// vLLM v0.30.0: rejects prompt plus `max_tokens` over the window; it cuts
-/// only when a request opts in with `truncate_prompt_tokens`.
+/// only when a request opts in with `truncate_prompt_tokens`. Thinking,
+/// documented (`docs/design/engines/vllm.md`, `chat_completion/protocol.py`
+/// 245-259, 597-598): `reasoning_effort` accepts `none`, and it sets
+/// `chat_template_kwargs.enable_thinking`, the switch under it. No cap is
+/// documented.
 const fn vllm() -> EngineProfile {
     EngineProfile {
         enforcement: Fact::Documented(Enforcement::RejectsPromptAndReply),
@@ -113,12 +142,20 @@ const fn vllm() -> EngineProfile {
         silent_cut: Fact::Documented(SilentCut::Never),
         counts_requests: Fact::Documented(true),
         cost: TokenCost::UNKNOWN,
-        thinking: ThinkingControl::UNKNOWN,
+        thinking: ThinkingControl {
+            off: Fact::Documented(true),
+            effort: Fact::Documented(true),
+            toggle: Fact::Documented(true),
+            ..ThinkingControl::UNKNOWN
+        },
     }
 }
 
 /// `SGLang` v0.5.21: rejects prompt plus `max_new_tokens` over the window;
-/// `--allow-auto-truncate` makes it cut instead.
+/// `--allow-auto-truncate` makes it cut instead. Thinking, documented
+/// (`docs/design/engines/sglang.md`, `protocol.py` 899-911):
+/// `reasoning_effort` accepts `none`, which sets `enable_thinking=false`, and
+/// the chat request takes `chat_template_kwargs`. No cap is documented.
 const fn sglang() -> EngineProfile {
     EngineProfile {
         enforcement: Fact::Documented(Enforcement::RejectsPromptAndReply),
@@ -126,7 +163,12 @@ const fn sglang() -> EngineProfile {
         silent_cut: Fact::Documented(SilentCut::Configurable),
         counts_requests: Fact::Documented(true),
         cost: TokenCost::UNKNOWN,
-        thinking: ThinkingControl::UNKNOWN,
+        thinking: ThinkingControl {
+            off: Fact::Documented(true),
+            effort: Fact::Documented(true),
+            toggle: Fact::Documented(true),
+            ..ThinkingControl::UNKNOWN
+        },
     }
 }
 
@@ -223,33 +265,64 @@ mod tests {
         }
     }
 
-    /// Thinking and cost start unknown everywhere but oMLX, whose thinking
-    /// row was measured on 2026-10-05 and whose cached tokens were confirmed
-    /// live on 2026-10-03; the other engines' thinking rows are ticket #208.
+    /// The cost facts are known only for oMLX (cached tokens confirmed live on
+    /// 2026-10-03); the rest wait for epic #230.
     #[test]
-    fn thinking_and_cost_are_known_only_for_omlx() {
+    fn cost_is_known_only_for_omlx() {
         for engine in Engine::ALL {
-            let profile = engine_profile(engine);
-            let facts = [
-                profile.cost.reports_cached_tokens.source(),
-                profile.cost.prompt_count_includes_cache.source(),
-                profile.thinking.off.source(),
-                profile.thinking.cap.source(),
-                profile.thinking.effort.source(),
-                profile.thinking.toggle.source(),
-            ];
+            let cost = engine_profile(engine).cost;
             let expected = if engine == Engine::Omlx {
                 FactSource::Measured
             } else {
                 FactSource::Unknown
             };
-            assert!(facts.iter().all(|source| *source == expected), "{engine}");
+            assert_eq!(cost.reports_cached_tokens.source(), expected, "{engine}");
+            assert_eq!(
+                cost.prompt_count_includes_cache.source(),
+                expected,
+                "{engine}"
+            );
         }
-        let thinking = engine_profile(Engine::Omlx).thinking;
-        assert_eq!(thinking.off.value(), Some(true));
-        assert_eq!(thinking.cap.value(), Some(true));
-        assert_eq!(thinking.toggle.value(), Some(true));
-        assert_eq!(thinking.effort.value(), Some(false));
+    }
+
+    /// Each engine's thinking row, as its spec states it (`docs/design/engines/`)
+    /// or as it was measured: oMLX measured on 2026-10-05; llama.cpp, `mlx_lm`,
+    /// vLLM and `SGLang` documented (an off switch, no cap); Ollama only the
+    /// effort hint; LM Studio and the three clouds nothing a profile per engine
+    /// can hold (their controls differ per model). Everything else unknown.
+    #[test]
+    fn each_engines_thinking_row_is_what_its_spec_states() {
+        use model::Fact::{Documented as D, Measured as M, Unknown as U};
+        // (off, cap, effort, toggle)
+        let row = |engine: Engine| match engine {
+            Engine::Omlx => (M(true), M(true), M(false), M(true)),
+            Engine::LlamaCpp => (D(true), U, D(true), D(true)),
+            Engine::MlxLm => (D(true), U, D(false), D(true)),
+            Engine::Vllm | Engine::Sglang => (D(true), U, D(true), D(true)),
+            Engine::Ollama => (U, U, D(true), U),
+            _ => (U, U, U, U),
+        };
+        for engine in Engine::ALL {
+            let thinking = engine_profile(engine).thinking;
+            assert_eq!(
+                (thinking.off, thinking.cap, thinking.effort, thinking.toggle),
+                row(engine),
+                "{engine}"
+            );
+        }
+        // An off switch needs the toggle too: oMLX and the four documented
+        // local engines have one, Ollama (effort only) does not.
+        for engine in Engine::ALL {
+            let expected = matches!(
+                engine,
+                Engine::Omlx | Engine::LlamaCpp | Engine::MlxLm | Engine::Vllm | Engine::Sglang
+            );
+            assert_eq!(
+                engine_profile(engine).thinking.has_off_switch(),
+                expected,
+                "{engine}"
+            );
+        }
     }
 
     /// A model reports the profile of the engine its endpoint runs, and

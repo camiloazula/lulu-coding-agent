@@ -80,8 +80,89 @@ fn write_for(
 ) -> Written {
     match engine {
         Engine::Omlx => omlx(profile, protocol, reasoning, body),
-        // Every other engine keeps today's request until its thinking row is
-        // documented (#208) or measured (epic #230).
+        // Documented, not measured (epic #230 measures them).
+        Engine::LlamaCpp | Engine::MlxLm => template_flag(profile, protocol, reasoning, body),
+        Engine::Vllm | Engine::Sglang => effort_none(profile, protocol, reasoning, body),
+        // Every other engine keeps today's request: its spec states no
+        // control that holds for every model it serves (Ollama has the effort
+        // hint only; LM Studio's is on its native API; the three clouds'
+        // differ per model, and a profile is per engine), so no fact is
+        // recorded. See `docs/design/engines.md`, "The other engines'
+        // thinking rows".
+        _ => Written::default(),
+    }
+}
+
+/// Whether the body already says whether the model thinks: a top-level
+/// `enable_thinking`, or a `chat_template_kwargs` that is not an object we can
+/// join or already carries the flag. A person's own setting is left as they
+/// set it.
+fn says_thinking(body: &Value) -> bool {
+    body.get("enable_thinking").is_some()
+        || body
+            .get("chat_template_kwargs")
+            .is_some_and(|kwargs| !kwargs.is_object() || kwargs.get("enable_thinking").is_some())
+}
+
+/// Turn thinking off with `chat_template_kwargs.enable_thinking: false`,
+/// joining a person's own kwargs. Nothing when the body already says.
+fn write_template_flag(body: &mut Value) -> Written {
+    if says_thinking(body) {
+        return Written::default();
+    }
+    let mut kwargs = body
+        .get("chat_template_kwargs")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    kwargs["enable_thinking"] = json!(false);
+    body["chat_template_kwargs"] = kwargs;
+    Written {
+        names: &["enable_thinking", "chat_template_kwargs"],
+    }
+}
+
+/// llama.cpp and `mlx_lm.server`, Chat Completions (documented): thinking is
+/// turned off with the chat-template flag `chat_template_kwargs.enable_thinking:
+/// false` (llama.cpp `server-common.cpp` 1319-1357; `mlx_lm` `server.py`
+/// 550-557, which ignores `reasoning_effort`). The engines' specs state no
+/// cap, and nothing is written on Messages.
+fn template_flag(
+    profile: &EngineProfile,
+    protocol: BackendProtocol,
+    reasoning: &Reasoning,
+    body: &mut Value,
+) -> Written {
+    match (protocol, reasoning) {
+        (BackendProtocol::OpenAi, Reasoning::Off) if profile.thinking.off.value() == Some(true) => {
+            write_template_flag(body)
+        }
+        _ => Written::default(),
+    }
+}
+
+/// vLLM and `SGLang`, Chat Completions (documented): `reasoning_effort:
+/// "none"` turns thinking off (vLLM `chat_completion/protocol.py` 245-259,
+/// which sets `chat_template_kwargs.enable_thinking` from it; `SGLang`
+/// `protocol.py` 899-911, where `"none"` sets `enable_thinking=false`). A
+/// person's own `reasoning_effort` or thinking flag is left as they set it. The
+/// specs state no cap, and nothing is written on Messages.
+fn effort_none(
+    profile: &EngineProfile,
+    protocol: BackendProtocol,
+    reasoning: &Reasoning,
+    body: &mut Value,
+) -> Written {
+    match (protocol, reasoning) {
+        (BackendProtocol::OpenAi, Reasoning::Off)
+            if profile.thinking.off.value() == Some(true)
+                && body.get("reasoning_effort").is_none()
+                && !says_thinking(body) =>
+        {
+            body["reasoning_effort"] = json!("none");
+            Written {
+                names: &["reasoning_effort"],
+            }
+        }
         _ => Written::default(),
     }
 }
@@ -107,22 +188,7 @@ fn omlx(
     let can_turn_off = profile.thinking.off.value() == Some(true);
     let can_cap = profile.thinking.cap.value() == Some(true);
     match (protocol, reasoning) {
-        (BackendProtocol::OpenAi, Reasoning::Off) if can_turn_off => {
-            let kwargs = body.get("chat_template_kwargs");
-            if body.get("enable_thinking").is_some()
-                || kwargs.is_some_and(|kwargs| {
-                    !kwargs.is_object() || kwargs.get("enable_thinking").is_some()
-                })
-            {
-                return Written::default();
-            }
-            let mut kwargs = kwargs.cloned().unwrap_or_else(|| json!({}));
-            kwargs["enable_thinking"] = json!(false);
-            body["chat_template_kwargs"] = kwargs;
-            Written {
-                names: &["enable_thinking", "chat_template_kwargs"],
-            }
-        }
+        (BackendProtocol::OpenAi, Reasoning::Off) if can_turn_off => write_template_flag(body),
         (BackendProtocol::Anthropic, Reasoning::Off) if can_turn_off => {
             body["thinking"] = json!({ "type": "disabled" });
             Written {
@@ -244,12 +310,82 @@ mod tests {
         assert_eq!(body, chat());
     }
 
+    /// llama.cpp and `mlx_lm`, Chat Completions (documented): off is the
+    /// template flag alone, joining a person's own kwargs; an effort level, a
+    /// cap (no cap is documented) and Messages leave the body as it is.
+    #[test]
+    fn llamacpp_and_mlx_lm_turn_thinking_off_with_the_template_flag() {
+        for engine in [Engine::LlamaCpp, Engine::MlxLm] {
+            let (written, body) = write_one(engine, BackendProtocol::OpenAi, &Reasoning::Off);
+            assert!(!written.is_empty(), "{engine}");
+            assert_eq!(
+                body["chat_template_kwargs"],
+                json!({"enable_thinking": false}),
+                "{engine}"
+            );
+            assert!(body.get("reasoning_effort").is_none(), "{engine}");
+            for (protocol, other) in [
+                (BackendProtocol::OpenAi, Reasoning::Effort("high".into())),
+                (BackendProtocol::OpenAi, Reasoning::Capped(512)),
+                (BackendProtocol::Anthropic, Reasoning::Off),
+                (BackendProtocol::Anthropic, Reasoning::Capped(512)),
+            ] {
+                let (written, body) = write_one(engine, protocol, &other);
+                assert!(written.is_empty(), "{engine} {protocol:?} {other:?}");
+                assert_eq!(body, chat(), "{engine} {protocol:?} {other:?}");
+            }
+        }
+    }
+
+    /// vLLM and `SGLang`, Chat Completions (documented): off is
+    /// `reasoning_effort: "none"`, and only that; a person's own effort or
+    /// thinking flag is left as they set it; a cap (none documented) and
+    /// Messages leave the body as it is.
+    #[test]
+    fn vllm_and_sglang_turn_thinking_off_with_reasoning_effort_none() {
+        for engine in [Engine::Vllm, Engine::Sglang] {
+            let (written, body) = write_one(engine, BackendProtocol::OpenAi, &Reasoning::Off);
+            assert!(!written.is_empty(), "{engine}");
+            assert_eq!(body["reasoning_effort"], json!("none"), "{engine}");
+            assert!(body.get("chat_template_kwargs").is_none(), "{engine}");
+            for (protocol, other) in [
+                (BackendProtocol::OpenAi, Reasoning::Effort("high".into())),
+                (BackendProtocol::OpenAi, Reasoning::Capped(512)),
+                (BackendProtocol::Anthropic, Reasoning::Off),
+            ] {
+                let (written, body) = write_one(engine, protocol, &other);
+                assert!(written.is_empty(), "{engine} {protocol:?} {other:?}");
+                assert_eq!(body, chat(), "{engine} {protocol:?} {other:?}");
+            }
+            for own in [
+                json!({"reasoning_effort": "high"}),
+                json!({"enable_thinking": true}),
+                json!({"chat_template_kwargs": {"enable_thinking": true}}),
+            ] {
+                let mut body = chat();
+                for (key, value) in own.as_object().unwrap() {
+                    body[key] = value.clone();
+                }
+                let before = body.clone();
+                let written = write_for(
+                    engine,
+                    &engine_profile(engine),
+                    BackendProtocol::OpenAi,
+                    &Reasoning::Off,
+                    &mut body,
+                );
+                assert!(written.is_empty(), "{engine} {own}");
+                assert_eq!(body, before, "{engine} {own}");
+            }
+        }
+    }
+
     /// An engine with no recorded thinking fact keeps today's request, and
     /// so does an adapter whose profile holds no fact for the instruction.
     #[test]
     fn an_engine_with_no_recorded_fact_keeps_todays_request() {
         for engine in Engine::ALL {
-            if engine == Engine::Omlx {
+            if engine_profile(engine).thinking.has_off_switch() {
                 continue;
             }
             for protocol in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
