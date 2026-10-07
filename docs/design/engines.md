@@ -454,6 +454,25 @@ request, not a failed turn; any other error, or a second rejection, is the
 turn's. The same off switch serves `thinking off` (#203) and the length-limit
 retry (#204).
 
+### Thinking on/off is its own setting (#203)
+
+Two live settings, both kept per provider *name* in the session and saved as
+a per-name default (D5, D6): `effort`, the level (the provider's own values,
+`none` among OpenAI's; **`off` is not a level** and is gone from the lists),
+and `thinking`, `on` or `off` (saved beside the effort as
+`capabilities.thinking-switch.configurations.<provider>`; `on` until saved).
+A request carries the effort only while thinking is on (`effort::request_reasoning`);
+with thinking off, on an engine whose profile records an independent toggle
+and an off switch (`ThinkingControl::has_off_switch`), it says `Off` and the
+engine's adapter writes it (#202). The toggle never touches the stored level,
+so turning thinking on restores it, and `/effort <level>` while thinking is
+off is stored and applies then. Where the profile records no off switch
+(unknown on every engine but oMLX today), setting thinking `off` is refused
+with that reason rather than mapped onto some effort level, and a stored
+`off` is ignored. A leftover `effort = "off"` in a saved config is an
+invalid level and falls back to the default, with no migration. The TUI and
+ACP surfaces of these two settings are #214.
+
 ### Counting (PR 3, PR 10)
 
 After the first response, a request's count is the reported

@@ -30,6 +30,7 @@ fn renaming_a_provider_moves_everything_that_names_it() {
         .insert("llama".to_string(), model::ModelSettings::default());
     cfg.set_effort(&old, "high");
     cfg.set_effort(&other, "low");
+    cfg.set_thinking(&old, "off");
     cfg.set_resolved_key(&old, Some("sk-old".to_string().into()));
 
     assert!(cfg.rename_provider(&old, &new));
@@ -42,6 +43,16 @@ fn renaming_a_provider_moves_everything_that_names_it() {
     assert_eq!(cfg.effort(&new), "high");
     assert_eq!(cfg.effort(&old), DEFAULT_EFFORT, "the old name's is gone");
     assert_eq!(cfg.effort(&other), "low", "another provider's stays");
+    assert_eq!(
+        cfg.thinking(&new),
+        "off",
+        "the thinking default follows the name"
+    );
+    assert_eq!(
+        cfg.thinking(&old),
+        DEFAULT_THINKING,
+        "the old name's is gone"
+    );
     assert!(cfg.resolved_keys.contains_key(&new) && !cfg.resolved_keys.contains_key(&old));
 
     // A legacy section (no protocol of its own) takes it along, so it still
@@ -205,6 +216,32 @@ fn capability_config_strings_are_isolated_by_key_with_a_caller_owned_default() {
         cfg.capability_config_str("example", "first", "fallback"),
         "fallback"
     );
+}
+
+/// The thinking default is one per provider name, `on` until saved, kept
+/// beside the effort without touching it, and forgotten with the provider.
+#[test]
+fn thinking_defaults_are_per_provider_and_independent_of_the_effort() {
+    let mut cfg = Config::default();
+    assert_eq!(cfg.thinking(&ProviderName::anthropic()), DEFAULT_THINKING);
+    cfg.set_effort(&ProviderName::openai(), "high");
+    cfg.set_thinking(&ProviderName::openai(), "off");
+    assert_eq!(cfg.thinking(&ProviderName::openai()), "off");
+    assert_eq!(
+        cfg.effort(&ProviderName::openai()),
+        "high",
+        "the toggle never touches the saved level"
+    );
+    assert_eq!(cfg.thinking(&ProviderName::anthropic()), DEFAULT_THINKING);
+
+    let yaml = serde_yaml::to_string(&cfg).unwrap();
+    let again: Config = serde_yaml::from_str(&yaml).unwrap();
+    assert_eq!(again.thinking(&ProviderName::openai()), "off");
+    assert_eq!(again.effort(&ProviderName::openai()), "high");
+
+    cfg.clear_thinking(&ProviderName::openai());
+    assert_eq!(cfg.thinking(&ProviderName::openai()), DEFAULT_THINKING);
+    assert_eq!(cfg.effort(&ProviderName::openai()), "high");
 }
 
 /// The default effort is one per provider, falls back to `low`, and stays

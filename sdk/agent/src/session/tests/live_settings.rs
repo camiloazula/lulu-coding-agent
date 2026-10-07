@@ -36,6 +36,18 @@ impl model::Model for ScriptedTurns {
         "scripted-turns"
     }
 
+    /// An engine with a recorded off switch, so `thinking off` is honoured.
+    fn engine_profile(&self) -> model::EngineProfile {
+        model::EngineProfile {
+            thinking: model::ThinkingControl {
+                off: model::Fact::Documented(true),
+                toggle: model::Fact::Documented(true),
+                ..model::ThinkingControl::UNKNOWN
+            },
+            ..model::EngineProfile::UNKNOWN
+        }
+    }
+
     fn limits(&self) -> model::ModelLimits {
         model::ModelLimits::with_window(128_000, model::LimitSource::Engine)
     }
@@ -224,6 +236,10 @@ fn start_with(
             .capabilities(capabilities)
             .effort(
                 crate::effort_setting(&config::Config::default(), &ProviderName::openai())
+                    .expect("the protocol resolves"),
+            )
+            .thinking(
+                crate::thinking_setting(&config::Config::default(), &ProviderName::openai())
                     .expect("the protocol resolves"),
             )
             .build()
@@ -595,13 +611,18 @@ fn efforts(seen: &SeenEfforts) -> Vec<Option<model::Reasoning>> {
     seen.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
-/// Two sessions of one agent keep their own reasoning effort,
-/// each request carries its session's level, `off` sends none, and a level
-/// the model's provider does not accept is rejected.
+/// Two sessions of one agent keep their own reasoning effort and thinking
+/// switch: each request carries its session's level while thinking is on,
+/// `Off` while it is off (the level kept and back when it is turned on),
+/// and a level the model's provider does not accept (`off` among them,
+/// which is not a level) is rejected.
 #[tokio::test]
 async fn two_sessions_in_one_agent_keep_their_own_effort() {
-    let ((op_tx, mut event_rx, task, _runs), seen) =
-        start_recording("default", vec![text("a"), text("b"), text("b again")], None);
+    let ((op_tx, mut event_rx, task, _runs), seen) = start_recording(
+        "default",
+        vec![text("a"), text("b"), text("b off"), text("b again")],
+        None,
+    );
     assert_eq!(
         set_setting(&op_tx, "session-a", "effort", "HIGH").await,
         Ok("high".to_string())
@@ -617,7 +638,24 @@ async fn two_sessions_in_one_agent_keep_their_own_effort() {
     until(&mut event_rx, is_idle).await;
     chat(&op_tx, "session-b").await;
     until(&mut event_rx, is_idle).await;
-    set_setting(&op_tx, "session-b", "effort", "off")
+    assert!(
+        set_setting(&op_tx, "session-b", "effort", "off")
+            .await
+            .is_err(),
+        "`off` is not an effort level"
+    );
+    assert_eq!(
+        set_setting(&op_tx, "session-b", "thinking", "off").await,
+        Ok("off".to_string())
+    );
+    chat(&op_tx, "session-b").await;
+    until(&mut event_rx, is_idle).await;
+    // `/effort` while thinking is off is stored; turning thinking on
+    // restores it.
+    set_setting(&op_tx, "session-b", "effort", "high")
+        .await
+        .unwrap();
+    set_setting(&op_tx, "session-b", "thinking", "on")
         .await
         .unwrap();
     chat(&op_tx, "session-b").await;
@@ -629,8 +667,9 @@ async fn two_sessions_in_one_agent_keep_their_own_effort() {
             Some(model::Reasoning::Effort("high".into())),
             Some(model::Reasoning::Effort("low".into())),
             Some(model::Reasoning::Off),
+            Some(model::Reasoning::Effort("high".into())),
         ],
-        "a's own level, b's default, then b's `off`"
+        "a's own level, b's default, b's thinking off, then b's stored level back"
     );
     stop(task).await;
 }

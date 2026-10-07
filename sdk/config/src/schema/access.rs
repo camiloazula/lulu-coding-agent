@@ -12,8 +12,16 @@ pub const DEFAULT_EFFORT: &str = "low";
 /// used before effort became an SDK setting, so existing configs keep theirs.
 const EFFORT_SECTION: &str = "thinking";
 
+/// Whether a session starts with thinking `on` or `off` when the config names
+/// none for its provider.
+pub const DEFAULT_THINKING: &str = "on";
+
+/// Where the saved thinking default is kept: beside the effort, in its own
+/// section, one value per provider name.
+const THINKING_SECTION: &str = "thinking-switch";
+
 impl Config {
-    /// The configured default reasoning effort for `provider`: `off` or one of
+    /// The configured default reasoning effort for `provider`: one of
     /// that provider's own levels, as written (the agent validates it).
     #[must_use]
     pub fn effort(&self, provider: &ProviderName) -> String {
@@ -34,6 +42,36 @@ impl Config {
             self.set_capability_config_value(EFFORT_SECTION, new.as_str(), effort);
             self.clear_effort(old);
         }
+    }
+
+    /// The configured default for whether `provider`'s model thinks: `on` or
+    /// `off`, as written (the agent validates it). Independent of the effort,
+    /// which is kept while thinking is off.
+    #[must_use]
+    pub fn thinking(&self, provider: &ProviderName) -> String {
+        self.capability_config_str(THINKING_SECTION, provider.as_str(), DEFAULT_THINKING)
+    }
+
+    /// Make `state` (`on` or `off`) the default for whether `provider`'s
+    /// model thinks.
+    pub fn set_thinking(&mut self, provider: &ProviderName, state: &str) {
+        self.set_capability_config_str(THINKING_SECTION, provider.as_str(), state);
+    }
+
+    /// Move the saved thinking default of `old` to `new`.
+    pub fn move_thinking(&mut self, old: &ProviderName, new: &ProviderName) {
+        if let Some(state) = self
+            .capability_config_value(THINKING_SECTION, old.as_str())
+            .cloned()
+        {
+            self.set_capability_config_value(THINKING_SECTION, new.as_str(), state);
+            self.clear_thinking(old);
+        }
+    }
+
+    /// Forget the thinking default `provider` had (it was deleted).
+    pub fn clear_thinking(&mut self, provider: &ProviderName) {
+        self.remove_capability_config(THINKING_SECTION, provider.as_str());
     }
 
     /// Forget the default reasoning effort `provider` had (it was deleted: one

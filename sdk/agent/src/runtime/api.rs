@@ -34,6 +34,12 @@ where
         self.effort.as_ref()
     }
 
+    /// The thinking on/off setting, when one was given
+    /// ([`RunnerBuilder::thinking`]).
+    pub fn thinking(&self) -> Option<&capabilities_core::LiveSetting> {
+        self.thinking.as_ref()
+    }
+
     /// The capability dispatcher. Hooks are fired through its methods; there
     /// is deliberately no raw slice accessor on the agent.
     pub fn capability_set(&self) -> &CapabilitySet {

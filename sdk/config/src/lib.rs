@@ -11,7 +11,8 @@ pub use loader::{
 pub use loader::{project_telemetry, IgnoredProjectTelemetry};
 pub use schema::{
     api_key_env_var, Config, DiffPalette, LoggerSettings, Profile, TelemetrySettings, ThemeChoice,
-    UiSettings, AGENT_DEFAULT_TEMPERATURE, DEFAULT_EFFORT, DEFAULT_PROFILE, SECRET_ENV_VARS,
+    UiSettings, AGENT_DEFAULT_TEMPERATURE, DEFAULT_EFFORT, DEFAULT_PROFILE, DEFAULT_THINKING,
+    SECRET_ENV_VARS,
 };
 pub use storage::{HomeAlreadySet, StorageDirs};
 

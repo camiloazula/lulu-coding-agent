@@ -25,6 +25,23 @@ where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
+    /// What a request means to do about reasoning for a session in `state`
+    /// (see [`crate::effort::request_reasoning`]): the engine's profile says
+    /// whether thinking can be turned off on its own.
+    fn reasoning_for(
+        &self,
+        state: &capabilities_core::SessionState,
+        answer_without_reasoning: bool,
+    ) -> Option<model::Reasoning> {
+        crate::effort::request_reasoning(
+            self.effort.as_ref(),
+            self.thinking.as_ref(),
+            self.model.engine_profile().thinking.has_off_switch(),
+            state,
+            answer_without_reasoning,
+        )
+    }
+
     #[allow(
         clippy::too_many_arguments,
         reason = "request assembly needs the current turn state but owns no state itself"
@@ -131,8 +148,7 @@ where
                         tool_defs.to_vec(),
                         {
                             let fresh = capabilities_core::SessionState::default();
-                            crate::effort::request_reasoning(
-                                self.effort.as_ref(),
+                            self.reasoning_for(
                                 session_state.unwrap_or(&fresh),
                                 answer_without_reasoning,
                             )
@@ -180,7 +196,7 @@ where
             let state = request_context
                 .as_ref()
                 .map_or(&fresh, |ctx| &ctx.session_state);
-            crate::effort::request_reasoning(self.effort.as_ref(), state, answer_without_reasoning)
+            self.reasoning_for(state, answer_without_reasoning)
         };
         if let Some(ctx) = &request_context {
             let mut system_suffix = String::new();

@@ -176,7 +176,8 @@ impl AgentBundle {
         self.session_states.clone()
     }
 
-    /// Every live setting: the SDK's own first (the reasoning `effort`, when
+    /// Every live setting: the SDK's own first (the reasoning `effort` and
+    /// the `thinking` switch, when
     /// the model has a provider, see [`crate::effort`]; then the convention
     /// `profile`, see [`capabilities_core::profile_setting`]), then what the
     /// loaded capabilities declare (see [`CapabilitySet::live_settings`]). The
@@ -184,7 +185,13 @@ impl AgentBundle {
     /// SDK's names.
     #[must_use]
     pub fn live_settings(&self) -> Vec<LiveSetting> {
-        let mut settings: Vec<LiveSetting> = self.runner.effort().cloned().into_iter().collect();
+        let mut settings: Vec<LiveSetting> = self
+            .runner
+            .effort()
+            .into_iter()
+            .chain(self.runner.thinking())
+            .cloned()
+            .collect();
         settings.push(capabilities_core::profile_setting(self.config.profile()));
         for setting in self.runner.capability_set().live_settings() {
             if settings.iter().any(|known| known.name == setting.name) {
@@ -221,6 +228,24 @@ impl AgentBundle {
                 }
             ));
         };
+        // Turning thinking off needs an off switch the engine's profile
+        // records; where it records none the setting says so rather than
+        // map `off` onto an arbitrary effort level.
+        if setting.name == crate::THINKING_SETTING
+            && setting.canonical(value) == Some("off")
+            && !self
+                .runner
+                .model()
+                .engine_profile()
+                .thinking
+                .has_off_switch()
+        {
+            return Err(
+                "thinking cannot be turned off on this engine: lulu has no recorded off switch \
+                 for it; pick an effort level instead"
+                    .to_string(),
+            );
+        }
         setting
             .set(&self.session_states.get(session_id), value)
             .ok_or_else(|| {
@@ -812,6 +837,12 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         .and_then(|reference| crate::effort_setting(&cfg, &reference.provider))
     {
         builder = builder.effort(setting);
+    }
+    if let Some(setting) = model_ref
+        .as_ref()
+        .and_then(|reference| crate::thinking_setting(&cfg, &reference.provider))
+    {
+        builder = builder.thinking(setting);
     }
     for t in cap_tools {
         builder = builder.tool(t);
@@ -1548,8 +1579,14 @@ mod tests {
 
         let bundle = build(Some("anthropic:test-model".parse().unwrap()));
         let settings = bundle.live_settings();
-        assert_eq!(settings.len(), 2, "the capability's `effort` is ignored");
-        assert_eq!(settings[1].name, capabilities_core::PROFILE_SETTING);
+        assert_eq!(settings.len(), 3, "the capability's `effort` is ignored");
+        assert_eq!(settings[1].name, crate::THINKING_SETTING);
+        assert_eq!(settings[1].default, "on");
+        assert_eq!(
+            settings[1].key,
+            crate::thinking_key(&model::ProviderName::anthropic())
+        );
+        assert_eq!(settings[2].name, capabilities_core::PROFILE_SETTING);
         assert_eq!(settings[0].default, "max");
         assert_eq!(
             settings[0].key,
@@ -1561,6 +1598,15 @@ mod tests {
         );
         assert_eq!(bundle.session_setting("s", "effort"), Some("high"));
         assert_eq!(bundle.session_setting("other", "effort"), Some("max"));
+        // `off` is not a level, and an engine with no recorded off switch
+        // cannot be told thinking is off: the setting says so.
+        assert!(bundle.set_session_setting("s", "effort", "off").is_err());
+        let refused = bundle
+            .set_session_setting("s", "thinking", "off")
+            .expect_err("no off switch is recorded for this engine");
+        assert!(refused.contains("off switch"), "{refused}");
+        assert_eq!(bundle.session_setting("s", "thinking"), Some("on"));
+        assert_eq!(bundle.set_session_setting("s", "thinking", "on"), Ok("on"));
         assert_eq!(
             bundle.status_rows(&bundle.session_context("s")),
             vec![

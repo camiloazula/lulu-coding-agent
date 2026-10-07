@@ -8,9 +8,15 @@
 //!
 //! Each provider names its levels differently (Anthropic `low`..`max`,
 //! `OpenAI` `none`..`xhigh`, both from `providers::effort_level_names`, which
-//! adds the universal `off`), so a session keeps one value per provider:
-//! switching models never carries a level to a provider that would reject
-//! it.
+//! so a session keeps one value per provider: switching models never carries
+//! a level to a provider that would reject it.
+//!
+//! Thinking is a second setting ([`THINKING_SETTING`], `on` or `off`), apart
+//! from the effort: `off` is not an effort level, so turning it off never
+//! touches the stored level and turning it on again restores it. A request
+//! carries the effort only while thinking is on; with it off, on an engine
+//! whose profile records an off switch, the request says `Off` and the
+//! engine's adapter writes it (`providers::engine::thinking`).
 
 use capabilities_core::{LiveSetting, SessionState};
 use config::Config;
@@ -19,8 +25,14 @@ use model::{ProviderName, Reasoning};
 /// The name frontends change the reasoning effort by.
 pub const EFFORT_SETTING: &str = "effort";
 
-/// The level that sends no effort parameter at all.
-const OFF: &str = "off";
+/// The name frontends turn thinking on and off by.
+pub const THINKING_SETTING: &str = "thinking";
+
+/// The value of [`THINKING_SETTING`] that turns thinking off.
+const THINKING_OFF: &str = "off";
+
+/// The value of [`THINKING_SETTING`] that leaves thinking on.
+const THINKING_ON: &str = "on";
 
 /// Where a session keeps its effort for `provider`: one value per provider
 /// NAME, so two providers on one protocol can differ. The two legacy names keep
@@ -30,8 +42,15 @@ pub fn effort_key(provider: &ProviderName) -> String {
     format!("effort.{provider}")
 }
 
-/// The effort levels `provider`'s model accepts, `off` first: they come from
-/// its wire protocol. Empty when the protocol cannot be resolved.
+/// Where a session keeps its thinking switch for `provider`: one value per
+/// provider NAME, like the effort.
+#[must_use]
+pub fn thinking_key(provider: &ProviderName) -> String {
+    format!("thinking.{provider}")
+}
+
+/// The effort levels `provider`'s model accepts: they come from its wire
+/// protocol. Empty when the protocol cannot be resolved.
 #[must_use]
 pub fn effort_level_names(cfg: &Config, provider: &ProviderName) -> Vec<&'static str> {
     cfg.protocol_of(provider)
@@ -58,29 +77,48 @@ pub fn effort_setting(cfg: &Config, provider: &ProviderName) -> Option<LiveSetti
     Some(LiveSetting { default, ..setting })
 }
 
+/// The thinking switch for a model of `provider`: `on` or `off`, with the
+/// configured default for that name (anything else falls back to `on`). `None`
+/// when the provider's protocol cannot be resolved, as for the effort.
+#[must_use]
+pub fn thinking_setting(cfg: &Config, provider: &ProviderName) -> Option<LiveSetting> {
+    cfg.protocol_of(provider)?;
+    let setting = LiveSetting::new(
+        THINKING_SETTING,
+        vec![THINKING_ON, THINKING_OFF],
+        THINKING_ON,
+    )
+    .keyed(thinking_key(provider));
+    let default = setting
+        .canonical(&cfg.thinking(provider))
+        .unwrap_or(THINKING_ON);
+    Some(LiveSetting { default, ..setting })
+}
+
 /// What a request means to do about reasoning for a session in `state`:
 /// `Off` when the run asks for an answer without reasoning
 /// (`answer_without_reasoning`, the retry after a reply that was only
-/// reasoning), whether or not there is an effort setting; else, with a
-/// setting, `Off` for its `off` level or the level, verbatim; with none, no
-/// instruction.
+/// reasoning), whether or not there is an effort setting; `Off` while the
+/// session holds thinking `off` and the engine has an off switch
+/// (`off_switch`); else the effort level, verbatim, or no instruction when
+/// there is no effort setting. The stored effort is never read to decide
+/// `Off`, so the toggle never touches it.
 pub(crate) fn request_reasoning(
-    setting: Option<&LiveSetting>,
+    effort: Option<&LiveSetting>,
+    thinking: Option<&LiveSetting>,
+    off_switch: bool,
     state: &SessionState,
     answer_without_reasoning: bool,
 ) -> Option<Reasoning> {
-    if answer_without_reasoning {
+    let thinking_off =
+        off_switch && thinking.is_some_and(|setting| setting.current(state) == THINKING_OFF);
+    if answer_without_reasoning || thinking_off {
         return Some(Reasoning::Off);
     }
-    let level = setting?.current(state);
-    Some(if level == OFF {
-        Reasoning::Off
-    } else {
-        Reasoning::Effort(level.to_string())
-    })
+    effort.map(|setting| Reasoning::Effort(setting.current(state).to_string()))
 }
 
-/// Move every session's effort for each renamed provider `(old, new)` to its
+/// Move every session's effort and thinking switch for each renamed provider `(old, new)` to its
 /// new name, the way `Config::move_effort` moves the saved default: the level
 /// leaves the old key, so a provider later named `old` starts at the default.
 pub(crate) fn move_session_efforts(
@@ -89,6 +127,7 @@ pub(crate) fn move_session_efforts(
 ) {
     for (old, new) in renames {
         states.move_live_setting(&effort_key(old), &effort_key(new));
+        states.move_live_setting(&thinking_key(old), &thinking_key(new));
     }
 }
 
@@ -167,37 +206,163 @@ mod tests {
         assert!(effort_level_names(&cfg, &stray).is_empty());
     }
 
+    fn thinking(cfg: &Config, name: &ProviderName) -> LiveSetting {
+        thinking_setting(cfg, name).expect("the protocol resolves")
+    }
+
+    /// `off` is not an effort level: the pseudo-level is gone from every
+    /// provider's list, and a provider's own `none` stays one.
     #[test]
-    fn the_off_level_and_the_reasoning_only_retry_are_off_and_every_other_level_is_verbatim() {
-        let setting = setting(&Config::default(), &ProviderName::openai());
-        let state = SessionState::new();
-        let reasoning = |answer_without_reasoning| {
-            request_reasoning(Some(&setting), &state, answer_without_reasoning)
-        };
-        assert_eq!(reasoning(false), Some(Reasoning::Effort("low".into())));
-        setting.set(&state, "none");
+    fn off_is_not_an_effort_level() {
+        let cfg = Config::default();
+        for provider in [ProviderName::anthropic(), ProviderName::openai()] {
+            let levels = effort_level_names(&cfg, &provider);
+            assert!(!levels.contains(&"off"), "{provider}: {levels:?}");
+        }
+        assert!(effort_level_names(&cfg, &ProviderName::openai()).contains(&"none"));
+        assert!(setting(&cfg, &ProviderName::openai())
+            .canonical("off")
+            .is_none());
+    }
+
+    /// A leftover `effort = "off"` in a saved config is an invalid level now:
+    /// it falls back to the default, with no migration.
+    #[test]
+    fn a_leftover_off_effort_falls_back_to_the_default() {
+        let mut cfg = Config::default();
+        cfg.set_effort(&ProviderName::anthropic(), "off");
+        cfg.set_effort(&ProviderName::openai(), "OFF");
+        for provider in [ProviderName::anthropic(), ProviderName::openai()] {
+            let setting = setting(&cfg, &provider);
+            assert_eq!(setting.default, config::DEFAULT_EFFORT, "{provider}");
+            assert_eq!(setting.current(&SessionState::new()), "low");
+        }
+    }
+
+    /// The saved default of each setting round-trips through the setting.
+    #[test]
+    fn saved_defaults_round_trip_for_both_settings() {
+        let mut cfg = Config::default();
+        let provider = ProviderName::openai();
+        assert_eq!(thinking(&cfg, &provider).default, "on");
+        cfg.set_effort(&provider, "xhigh");
+        cfg.set_thinking(&provider, "off");
+        assert_eq!(setting(&cfg, &provider).default, "xhigh");
+        assert_eq!(thinking(&cfg, &provider).default, "off");
+        // Neither saved value is the other's.
         assert_eq!(
-            reasoning(false),
-            Some(Reasoning::Effort("none".into())),
-            "OpenAI's own `none` is sent"
+            thinking(&cfg, &ProviderName::anthropic()).default,
+            "on",
+            "per provider name"
         );
-        setting.set(&state, "off");
-        assert_eq!(reasoning(false), Some(Reasoning::Off));
-        setting.set(&state, "high");
+        // An invalid saved state falls back to `on`.
+        cfg.set_thinking(&provider, "maybe");
+        assert_eq!(thinking(&cfg, &provider).default, "on");
+    }
+
+    /// The instruction a request carries, per the two settings: the effort
+    /// verbatim while thinking is on; `Off` while it is off on an engine with
+    /// an off switch; the effort again when it is turned back on.
+    #[test]
+    fn the_effort_is_sent_only_while_thinking_is_on_and_the_toggle_keeps_it() {
+        let cfg = Config::default();
+        let provider = ProviderName::openai();
+        let (effort, thinking) = (setting(&cfg, &provider), thinking(&cfg, &provider));
+        let state = SessionState::new();
+        let reasoning = |off_switch, answer_without_reasoning| {
+            request_reasoning(
+                Some(&effort),
+                Some(&thinking),
+                off_switch,
+                &state,
+                answer_without_reasoning,
+            )
+        };
         assert_eq!(
-            reasoning(true),
-            Some(Reasoning::Off),
-            "a retry that answers without reasoning is off at any level"
+            reasoning(true, false),
+            Some(Reasoning::Effort("low".into()))
+        );
+        effort.set(&state, "none");
+        assert_eq!(
+            reasoning(true, false),
+            Some(Reasoning::Effort("none".into())),
+            "OpenAI's own `none` is a level and is sent"
+        );
+        effort.set(&state, "high");
+        thinking.set(&state, "off");
+        assert_eq!(reasoning(true, false), Some(Reasoning::Off));
+        assert_eq!(
+            effort.current(&state),
+            "high",
+            "turning thinking off leaves the stored level"
+        );
+        // An engine with no off switch cannot be told: the level is sent.
+        assert_eq!(
+            reasoning(false, false),
+            Some(Reasoning::Effort("high".into()))
+        );
+        // `/effort` while thinking is off is stored and applies when it is on.
+        effort.set(&state, "medium");
+        assert_eq!(reasoning(true, false), Some(Reasoning::Off));
+        thinking.set(&state, "on");
+        assert_eq!(
+            reasoning(true, false),
+            Some(Reasoning::Effort("medium".into())),
+            "turning thinking on restores the level"
+        );
+        // The retry after a reasoning-only reply is off at any state.
+        assert_eq!(reasoning(false, true), Some(Reasoning::Off));
+    }
+
+    /// With no effort setting there is no instruction, except `Off` from the
+    /// thinking switch (on an engine with an off switch) and from the retry.
+    #[test]
+    fn without_an_effort_setting_only_off_gives_an_instruction() {
+        let cfg = Config::default();
+        let thinking = thinking(&cfg, &ProviderName::openai());
+        let state = SessionState::new();
+        let reasoning = |thinking, off_switch, retry| {
+            request_reasoning(None, thinking, off_switch, &state, retry)
+        };
+        assert_eq!(reasoning(None, false, false), None);
+        assert_eq!(reasoning(None, false, true), Some(Reasoning::Off));
+        assert_eq!(reasoning(Some(&thinking), true, false), None);
+        thinking.set(&state, "off");
+        assert_eq!(
+            reasoning(Some(&thinking), true, false),
+            Some(Reasoning::Off)
         );
     }
 
-    /// With no effort setting there is no instruction, except that the retry
-    /// after a reasoning-only reply is still `Off`.
+    /// A provider whose protocol cannot be resolved has no switch either.
     #[test]
-    fn without_an_effort_setting_only_the_retry_gives_an_instruction() {
-        let state = SessionState::new();
-        assert_eq!(request_reasoning(None, &state, false), None);
-        assert_eq!(request_reasoning(None, &state, true), Some(Reasoning::Off));
+    fn an_unresolved_protocol_has_no_thinking_setting() {
+        let stray = ProviderName::new("Stray").unwrap();
+        assert!(thinking_setting(&Config::default(), &stray).is_none());
+    }
+
+    /// Each session keeps one thinking switch per provider NAME.
+    #[test]
+    fn a_thinking_switch_is_kept_per_provider_name() {
+        assert_eq!(thinking_key(&ProviderName::openai()), "thinking.openai");
+        assert_ne!(
+            thinking_key(&ProviderName::openai()),
+            thinking_key(&ProviderName::anthropic())
+        );
+        let states = crate::SessionStates::default();
+        let state = states.get("s");
+        let cfg = Config::default();
+        thinking(&cfg, &ProviderName::openai()).set(&state, "off");
+        let new = ProviderName::new("Local").unwrap();
+        move_session_efforts(&states, &[(ProviderName::openai(), new.clone())]);
+        assert_eq!(
+            state.live_setting(&thinking_key(&new)).as_deref(),
+            Some("off")
+        );
+        assert_eq!(
+            state.live_setting(&thinking_key(&ProviderName::openai())),
+            None
+        );
     }
 
     /// A session keeps one level per provider: a model switch reads the new

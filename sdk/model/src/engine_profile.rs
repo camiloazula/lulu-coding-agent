@@ -134,6 +134,14 @@ impl ThinkingControl {
         effort: Fact::Unknown,
         toggle: Fact::Unknown,
     };
+
+    /// Whether a request can turn thinking off on its own, apart from the
+    /// effort: the engine has an independent toggle and an off switch, both
+    /// recorded (measured or documented). Unknown is not an off switch.
+    #[must_use]
+    pub const fn has_off_switch(&self) -> bool {
+        matches!(self.toggle.value(), Some(true)) && matches!(self.off.value(), Some(true))
+    }
 }
 
 /// What a token costs on an engine.

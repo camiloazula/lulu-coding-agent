@@ -4,8 +4,8 @@ use serde_json::{json, Value};
 
 /// The reasoning-effort values Anthropic's `output_config.effort` accepts, in
 /// display order — the single source for both [`AnthropicModel::effort_levels`]
-/// and the `/thinking` picker. "off" (omit the param) is universal and not
-/// listed here; `xhigh`/`max` are Anthropic-only. Sent verbatim.
+/// and the effort picker. Thinking off is a separate setting, not a level;
+/// `xhigh`/`max` are Anthropic-only. Sent verbatim.
 pub(crate) const ANTHROPIC_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
 mod stream_decoder;
