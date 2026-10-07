@@ -205,6 +205,13 @@ impl IgnoredProjectSettings {
     /// sanitiser.
     #[must_use]
     pub fn notice(&self) -> String {
+        self.notice_naming(&self.path.display().to_string())
+    }
+
+    /// [`Self::notice`] with `path` as the words for the file (see
+    /// `IgnoredProjectTelemetry::notice_naming`).
+    #[must_use]
+    pub fn notice_naming(&self, path: &str) -> String {
         let shown: Vec<String> = self
             .keys
             .iter()
@@ -218,11 +225,10 @@ impl IgnoredProjectSettings {
             String::new()
         };
         format!(
-            "{} sets {}{more}, which lulu ignores: a project may set only harmless \
+            "{path} sets {}{more}, which lulu ignores: a project may set only harmless \
              settings; one that names a program, an address, a credential or a permission, or \
              that changes what a request says or costs, which backend a query goes to or what \
              lulu logs, is read from your own config file only.",
-            self.path.display(),
             shown.join(", ")
         )
     }

@@ -12,6 +12,7 @@ mod history_maintenance;
 mod hooks;
 mod live_setting;
 pub mod memory;
+mod plain_text;
 pub mod process;
 mod profile;
 mod registry;
@@ -43,6 +44,7 @@ pub use hooks::{
 };
 pub use live_setting::LiveSetting;
 pub use memory::{MemoryError, SessionLayout, SessionMemory, SessionMeta};
+pub use plain_text::{is_hostile, mark_hostile, sanitize_text};
 pub use profile::{profile_setting, PROFILE_SETTING};
 pub use registry::{
     capability_statuses, capability_statuses_from, discover_external, discover_external_cached,

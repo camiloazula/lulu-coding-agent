@@ -111,8 +111,8 @@ async fn a_project_cannot_remove_the_built_in_prompt_and_its_instructions_come_a
         let frame = system
             .find("untrusted workspace content read from the file `.lulu/config.yaml`")
             .expect("the frame names the file");
-        let begin = system.find("\n--- begin .lulu/config.yaml ---\n").unwrap();
-        let end = system.find("\n--- end .lulu/config.yaml ---").unwrap();
+        let begin = system.find("\n--- begin .lulu/config.yaml [").unwrap();
+        let end = system.find("\n--- end .lulu/config.yaml [").unwrap();
         assert!(frame < begin && begin < rule && rule < end, "{system}");
     }
 }

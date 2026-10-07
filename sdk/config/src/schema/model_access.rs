@@ -150,7 +150,8 @@ impl Config {
     }
 
     /// [`Config::key_from_variable`] reading variables through `env`.
-    pub(crate) fn key_from_variable_in(
+    #[must_use]
+    pub fn key_from_variable_in(
         &self,
         provider: &ProviderName,
         env: &dyn Fn(&str) -> Option<String>,

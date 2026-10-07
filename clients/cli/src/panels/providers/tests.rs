@@ -1614,6 +1614,29 @@ fn a_key_is_handed_to_the_loop_and_the_row_says_saving() {
     assert!(setup.global.providers[&name("Local Ollama")].has_keyring_secret);
 }
 
+/// While a key is written the hint row offers no `enter edit`: nothing changes
+/// until the keyring answers, and the keymap says so instead of a notice after
+/// the press. When the write ends the edit is back.
+#[test]
+fn while_a_key_saves_the_hint_row_offers_no_edit() {
+    let offers_edit = |setup: &Setup| {
+        setup
+            .sheet
+            .sheet()
+            .keymap()
+            .bindings()
+            .iter()
+            .any(|binding| binding.action == crate::keymap::Action::Edit)
+    };
+    let mut setup = Setup::new(config(None));
+    let action = setup.type_a_key("sk-saving");
+    setup.focus("base-url");
+    assert!(!offers_edit(&setup), "no edit while the key saves");
+    setup.finish(action);
+    setup.focus("base-url");
+    assert!(offers_edit(&setup), "the edit is back once it ends");
+}
+
 /// A refusal puts everything back: the key row is `not set` again, the config
 /// has no mark, and the words are the ones the form always gave.
 #[test]
@@ -1951,17 +1974,74 @@ fn the_key_row_says_when_a_variable_is_the_key_in_use() {
     );
 }
 
-/// A variable named for a provider only the PROJECT defines is saved in the
-/// user's file, but the in-memory merged view (which still has the project's
-/// address) does not take it until the reload re-merges and withholds the key;
-/// a provider the user's own file has takes it at once.
+/// The `rows()` wiring of the API key row to a variable that IS set, through
+/// the form's own environment reader (no process variable is touched): the row
+/// says `from $NAME`, `overridden by $NAME` beside a held key, and plain
+/// `not set` when the variable is not set.
 #[test]
-fn a_variable_for_a_project_defined_provider_waits_for_the_reload() {
-    let mut setup = Setup::new(config(None));
-    // Groq now exists only in the merged view (the project defines it).
+fn the_form_shows_a_set_variable_as_the_key_in_use() {
+    let mut cfg = config(None);
+    cfg.set_resolved_key(&name("Groq"), None);
+    cfg.providers.get_mut(&name("Groq")).unwrap().api_key_env = Some("GROQ_KEY".to_string());
+    let set = |var: &str| (var == "GROQ_KEY").then(|| "sk-from-the-variable".to_string());
+    let unset = |_: &str| None;
+    let key_kind = |cfg: &Config, env: form::EnvReader| {
+        form::rows_for_in(&name("Groq"), cfg, env)
+            .into_iter()
+            .find(|row| row.id == "api-key")
+            .unwrap()
+            .kind
+    };
+
+    assert_eq!(
+        key_kind(&cfg, &set),
+        RowKind::Value {
+            value: Some("from $GROQ_KEY".to_string()),
+            unset: "not set".to_string()
+        }
+    );
+    cfg.set_resolved_key(&name("Groq"), Some("sk-groq".to_string().into()));
+    assert_eq!(
+        key_kind(&cfg, &set),
+        RowKind::Value {
+            value: Some("overridden by $GROQ_KEY".to_string()),
+            unset: "not set".to_string()
+        }
+    );
+    // The variable is not set: the held key is the one in use.
+    assert_eq!(
+        key_kind(&cfg, &unset),
+        RowKind::Value {
+            value: None,
+            unset: "••••••••  set".to_string()
+        }
+    );
+}
+
+/// A tab where Groq exists only in the merged view (a project file defines it
+/// and its address): the user's own config has no section for it, and no key
+/// is held.
+fn project_only_groq() -> Setup {
+    let mut cfg = config(None);
+    cfg.set_resolved_key(&name("Groq"), None);
+    cfg.providers
+        .get_mut(&name("Groq"))
+        .unwrap()
+        .has_keyring_secret = false;
+    let mut setup = Setup::new(cfg);
     let mut global = (*setup.global).clone();
     global.providers.remove(&name("Groq"));
     setup.global = Arc::new(global);
+    setup
+}
+
+/// A variable named for a provider only the PROJECT gives an address is saved
+/// in the user's file and withheld in this session, as the next start will do:
+/// the route test decides, the row keeps the saved name and says it is not used
+/// here. A provider the user's own file has takes it at once.
+#[test]
+fn a_variable_for_a_project_defined_provider_is_withheld_not_dropped() {
+    let mut setup = project_only_groq();
     setup.focus("provider:Groq");
     setup.press(KeyCode::Enter);
     let action = setup.edit("api-key-env", "LULU_TEST_KEY_NEVER_SET");
@@ -1974,9 +2054,26 @@ fn a_variable_for_a_project_defined_provider_waits_for_the_reload() {
         "saved in the user's file"
     );
     assert_eq!(
-        setup.cfg.providers[&name("Groq")].api_key_env,
-        None,
-        "not a key source in the merged view before the reload"
+        setup
+            .cfg
+            .key_withheld(&name("Groq"))
+            .map(|w| &w.changed[..]),
+        Some(&["base_url"][..]),
+        "withheld in the merged view, as the loader will at the next start"
+    );
+    let row = setup.row("api-key-env");
+    assert_eq!(
+        row.kind,
+        RowKind::Value {
+            value: Some("LULU_TEST_KEY_NEVER_SET".to_string()),
+            unset: "not set".to_string()
+        },
+        "the saved name is shown"
+    );
+    assert!(
+        row.detail.contains("Not used in this project"),
+        "{}",
+        row.detail
     );
 
     // A provider the user's own file has takes it at once.
@@ -1990,6 +2087,117 @@ fn a_variable_for_a_project_defined_provider_waits_for_the_reload() {
             .as_deref(),
         Some("LULU_TEST_KEY_NEVER_SET")
     );
+    assert!(setup.cfg.key_withheld(&name("Local Ollama")).is_none());
+}
+
+/// Any other edit gives the user's file a section for a project-defined
+/// provider (it takes the protocol along), without the address: a file having
+/// a section is not the test, the route is. A variable typed after such an edit
+/// is still withheld, or its value would go as the bearer token to the
+/// project's address for the rest of the session.
+#[test]
+fn a_variable_after_another_edit_is_still_withheld_for_a_project_defined_provider() {
+    let mut setup = project_only_groq();
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    setup.focus("strict-tools");
+    setup.press(KeyCode::Enter);
+    assert!(
+        setup.global.providers.contains_key(&name("Groq")),
+        "the edit gave the user's file a section"
+    );
+    setup.edit("api-key-env", "LULU_TEST_KEY_NEVER_SET");
+    assert!(setup.cfg.key_withheld(&name("Groq")).is_some());
+}
+
+/// A key typed for a provider whose address only a project file gives is not
+/// used, in this session or the next: it is saved for the address the user's
+/// own config gives, and says why.
+#[test]
+fn a_key_typed_for_a_project_defined_provider_is_withheld_and_says_why() {
+    let mut setup = project_only_groq();
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let action = setup.edit("api-key", "sk-typed");
+    let PanelAction::ReloadConfigWithMessage(notice) = action else {
+        panic!("a reload with the notice, got {action:?}");
+    };
+    assert!(
+        notice.contains("changes the base_url of Groq") && notice.contains("was not used"),
+        "{notice}"
+    );
+    assert!(setup.cfg.api_key(&name("Groq")).is_none());
+    let row = setup.row("api-key");
+    assert!(row.failed, "the key row says it does nothing here");
+    assert!(
+        row.detail.contains("Not used in this project"),
+        "{}",
+        row.detail
+    );
+    // The key is kept: the next start will not fetch it for the project's
+    // address either.
+    assert!(setup.on_disk().providers[&name("Groq")].has_keyring_secret);
+}
+
+/// The mark follows every edit, not only a key or a variable: a project-defined
+/// provider's key is withheld, and the user setting the address in their own
+/// config through the form (the advice of the notice) frees it in this session,
+/// as the next start would; editing something else leaves it withheld.
+#[test]
+fn setting_the_address_of_a_project_defined_provider_frees_its_key() {
+    let mut setup = project_only_groq();
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    setup.edit("api-key", "sk-typed");
+    assert!(setup.cfg.key_withheld(&name("Groq")).is_some());
+    assert!(setup.cfg.api_key(&name("Groq")).is_none());
+
+    // Something else: still withheld.
+    setup.focus("strict-tools");
+    setup.press(KeyCode::Enter);
+    assert!(setup.cfg.key_withheld(&name("Groq")).is_some());
+
+    // The project's own address, set in the user's file: the key is theirs.
+    setup.edit("base-url", "https://api.groq.com/openai/v1");
+    assert!(setup.cfg.key_withheld(&name("Groq")).is_none());
+    assert!(setup.cfg.api_key(&name("Groq")).is_some());
+    // An address typed afterwards is the user's own: nothing is withheld.
+    setup.edit("base-url", "https://proxy.example/v1");
+    assert!(setup.cfg.key_withheld(&name("Groq")).is_none());
+}
+
+/// A keyless local provider the project defines is withheld by the route test
+/// like any other (any edit gives the user's file a section), but there is no
+/// key to lose: the key row is not a warning.
+#[test]
+fn a_keyless_project_defined_provider_gets_no_key_warning() {
+    let mut setup = Setup::new(config(None));
+    let mut global = (*setup.global).clone();
+    global.providers.remove(&name("Local Ollama"));
+    setup.global = Arc::new(global);
+    setup.focus("provider:Local Ollama");
+    setup.press(KeyCode::Enter);
+    setup.focus("strict-tools");
+    setup.press(KeyCode::Enter);
+    assert!(setup.cfg.key_withheld(&name("Local Ollama")).is_some());
+    let row = setup.row("api-key");
+    assert!(!row.failed, "no key to lose, no warning");
+    assert!(
+        !row.detail.contains("Not used in this project"),
+        "{}",
+        row.detail
+    );
+}
+
+/// A key typed for a provider that is not withheld is plain: no notice.
+#[test]
+fn a_key_typed_for_a_provider_nobody_changed_says_nothing() {
+    let mut setup = Setup::new(config(None));
+    setup.focus("provider:Local Ollama");
+    setup.press(KeyCode::Enter);
+    let action = setup.edit("api-key", "sk-typed");
+    assert!(matches!(action, PanelAction::ReloadConfig), "{action:?}");
+    assert!(setup.cfg.api_key(&name("Local Ollama")).is_some());
 }
 
 /// Another process created `Y` with a key for its own address after this tab

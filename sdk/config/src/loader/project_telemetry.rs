@@ -20,10 +20,16 @@ impl IgnoredProjectTelemetry {
     /// global config is where they belong.
     #[must_use]
     pub fn notice(&self) -> String {
+        self.notice_naming(&self.path.display().to_string())
+    }
+
+    /// [`Self::notice`] with `path` as the words for the file: a client that
+    /// shows a path with its terminal control characters made visible passes it.
+    #[must_use]
+    pub fn notice_naming(&self, path: &str) -> String {
         format!(
-            "{} sets {}, which lulu ignores: telemetry is configured in your own config \
+            "{path} sets {}, which lulu ignores: telemetry is configured in your own config \
              file only (/telemetry).",
-            self.path.display(),
             self.keys.join(", ")
         )
     }

@@ -165,9 +165,17 @@ impl KeyJob {
                 apply_config_change(cfg, global_cfg, writer, |config| {
                     config.apply_key_change(&provider, key.as_ref().map(copy));
                 });
+                // The key is the user's, saved for the address their own config
+                // gives. A provider whose address only a project file sets has
+                // none there: the next start withholds the key, so this session
+                // does too, and says why (as for a key withheld already).
+                let withheld = Arc::make_mut(cfg).withhold_by_route(global_cfg, &provider);
+                let notice = withheld
+                    .then(|| crate::boot_keys::withheld_key_notice_for(cfg, global_cfg, &provider))
+                    .flatten();
                 Finished {
                     settled: settled(true, false),
-                    next: Next::Reload(None),
+                    next: Next::Reload(notice),
                 }
             }
             (Then::Create(section), Ok(())) => {

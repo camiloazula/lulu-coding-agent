@@ -54,6 +54,12 @@ fn api_key_label(cfg: &Config, provider: Option<&ProviderName>, has_key: bool) -
     let Some(provider) = provider else {
         return "n/a".to_string();
     };
+    // A key a project config took away is not used, whether it sits in the
+    // keyring or in a variable that IS set: say that before anything about the
+    // variable ("is not set" would be untrue).
+    if cfg.key_withheld(provider).is_some() {
+        return "not set (withheld: a project config changed this provider)".to_string();
+    }
     api_key_words(
         cfg.key_from_variable(provider),
         cfg.key_variable(provider),

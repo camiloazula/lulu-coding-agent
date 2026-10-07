@@ -294,7 +294,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // The home is chosen before anything reads a location (the config file,
     // the sessions, the logs): the flag, else `LULU_HOME`, else `~/.lulu`.
     if let Err(error) = home::apply(cli.home.as_deref()) {
-        eprintln!("lulu: {error}");
+        eprintln!("lulu: {}", sanitize::sanitize_text(&error));
         return Ok(std::process::ExitCode::from(2));
     }
     // Register all terminating signals before startup can create background
@@ -304,6 +304,15 @@ async fn main() -> Result<std::process::ExitCode> {
     let mut termination = runtime::terminal::TerminationSignals::install();
     // `lulu engine check` needs only the config: no session, no agent.
     if let Some(Command::Engine(EngineCommand::Check { base_url, record })) = &cli.command {
+        // Every start announces an `api_key:` line a config file still holds,
+        // this one too (it saves nothing, so no line is lost): on stderr, where
+        // the report on stdout stays clean.
+        let ignored_keys = tokio::task::spawn_blocking(agent::config::ignored_api_keys)
+            .await
+            .map_err(|error| anyhow!("reading the config files failed unexpectedly: {error}"))?;
+        for notice in boot_keys::ignored_key_notices(&ignored_keys) {
+            eprintln!("{notice}");
+        }
         return engine_check::run(cli.model.clone(), base_url.clone(), record.clone()).await;
     }
 
@@ -429,18 +438,23 @@ async fn main() -> Result<std::process::ExitCode> {
     let ignored_telemetry = tokio::task::spawn_blocking(agent::config::project_telemetry)
         .await
         .map_err(|error| anyhow!("reading the project config failed unexpectedly: {error}"))?;
-    key_notices.extend(ignored_telemetry.map(|ignored| ignored.notice()));
+    key_notices.extend(
+        ignored_telemetry.map(|ignored| ignored.notice_naming(&sanitize::path_text(&ignored.path))),
+    );
     // Nor can it name a program, an address, a credential or a permission for a
-    // capability, or switch one on that the user turned off: say so too. The
-    // text holds a path from disk, so it passes through the sanitiser.
+    // capability, or switch one on that the user turned off: say so too.
     let global_for_notice = global_cfg.clone();
     let ignored_settings =
         tokio::task::spawn_blocking(move || agent::config::project_settings(&global_for_notice))
             .await
             .map_err(|error| anyhow!("reading the project config failed unexpectedly: {error}"))?;
     key_notices.extend(
-        ignored_settings.map(|ignored| sanitize::sanitize_text(&ignored.notice()).into_owned()),
+        ignored_settings.map(|ignored| ignored.notice_naming(&sanitize::path_text(&ignored.path))),
     );
+    // Every notice holds a path or a name read from disk. They all leave from
+    // here (the one-shot print, the ACP hand-off and the TUI), so this is the
+    // one place that strips what a terminal would obey.
+    let key_notices = clean_notices(key_notices);
     // Make the GLOBAL config file explicit: fill each capability's declared
     // defaults and write it back — but operate on the global doc IN ISOLATION
     // (not the merged runtime `cfg`), so a project's local provider keys /
@@ -817,6 +831,15 @@ const fn application_shutdown_timeout_exit_code(
         Some(signal) => signal.exit_code(),
         None => 1,
     }
+}
+
+/// Boot notices as they are shown: each through the sanitiser (they hold paths
+/// and names read from disk). The one call in `main`, so no surface prints one raw.
+fn clean_notices(notices: Vec<String>) -> Vec<String> {
+    notices
+        .into_iter()
+        .map(|notice| sanitize::sanitize_text(&notice).into_owned())
+        .collect()
 }
 
 #[allow(
@@ -1316,6 +1339,21 @@ mod cli_tests {
             sanitize::sanitize_text("plain\n"),
             std::borrow::Cow::Borrowed("plain\n")
         ));
+    }
+
+    #[test]
+    fn boot_notices_leave_main_without_terminal_controls() {
+        let notices = clean_notices(vec![
+            "/tmp/a\x1b]0;x\x07b/.lulu/config.yaml sets telemetry.enabled".to_string(),
+            "plain notice".to_string(),
+        ]);
+        assert_eq!(
+            notices,
+            [
+                "/tmp/a]0;xb/.lulu/config.yaml sets telemetry.enabled",
+                "plain notice"
+            ]
+        );
     }
 
     #[test]

@@ -811,7 +811,8 @@ async fn status_says_the_key_comes_from_its_variable() {
 
 /// A project that names a system variable as its `api_key_env` strips nothing
 /// from the shell the agent runs, and a user-typed one is no key variable: the
-/// child still has its `TERM` and `LOGNAME` (a shell would invent a `PATH` or a\n/// `HOME` anyway, so these two prove it), and nothing is sent as a bearer token.
+/// child still has its `TERM` and `LOGNAME` (a shell would invent a `PATH` or a
+/// `HOME` anyway, so these two prove it), and nothing is sent as a bearer token.
 #[tokio::test]
 async fn naming_a_system_variable_changes_nothing_in_the_shell() {
     let server = FakeOpenAi::start("echo \"term=[${TERM}] logname=[${LOGNAME}]\"").await;

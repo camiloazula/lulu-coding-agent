@@ -48,6 +48,16 @@ pub(crate) fn apply_config_change_with(
     // A provider only the project file declares gets a global section from an
     // edit: it takes its protocol along, or the global doc would stop loading.
     new_global.inherit_protocols(&new_cfg);
+    // What the next start would compute for each provider's key: the route test
+    // between the user's file as it now is and the merged view. An edit that
+    // gives a project-defined provider the address in the user's own file (the
+    // advice of the withheld-key notice) frees its key in this session too, and
+    // one that leaves it unfixed keeps it withheld, instead of a stale mark that
+    // lasts until the next start.
+    let providers: Vec<_> = new_cfg.providers.keys().cloned().collect();
+    for provider in &providers {
+        new_cfg.withhold_by_route(&new_global, provider);
+    }
     writer.save(new_global.clone());
     after_save(&new_cfg);
     *global_cfg = Arc::new(new_global);

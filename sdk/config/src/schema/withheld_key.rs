@@ -40,10 +40,63 @@ pub struct ProjectKeyVariable {
 }
 
 impl Config {
+    /// Bring the withheld mark of `provider` in line with the route test after an
+    /// in-session edit: the test the loader applies at the next start
+    /// (`key_route::changed_route`), between the user's own config `global` (as it
+    /// stands now) and this merged one. A route that differs withholds the key
+    /// (the file is the one the loader named, else the working directory's
+    /// project config); one that no longer differs clears the mark. `true` when
+    /// the key is withheld.
+    ///
+    /// Without it, a provider that only a project file gives an address would,
+    /// once an edit had given the user's file a section for it, be sent a key (or
+    /// a variable's value) for the rest of the session that the next start
+    /// withholds.
+    pub fn withhold_by_route(&mut self, global: &Config, provider: &ProviderName) -> bool {
+        let changed = crate::loader::key_route::changed_route(global, self, provider);
+        let Some(section) = self.providers.get_mut(provider) else {
+            return false;
+        };
+        if changed.is_empty() {
+            section.key_withheld = None;
+            return false;
+        }
+        let file = section
+            .key_withheld
+            .as_ref()
+            .map(|withheld| withheld.file.clone())
+            .or_else(crate::loader::project_config_path)
+            // No project file is found from the working directory: the name every
+            // project file has. An empty path is not that; it means a flag's address
+            // (`Config::override_base_url`), which its caller says itself.
+            .unwrap_or_else(|| PathBuf::from(".lulu/config.yaml"));
+        section.key_withheld = Some(WithheldKey { file, changed });
+        true
+    }
+
     /// Why `provider` has no key, when a project config took it away.
     #[must_use]
     pub fn key_withheld(&self, provider: &ProviderName) -> Option<&WithheldKey> {
         self.providers.get(provider)?.key_withheld.as_ref()
+    }
+
+    /// [`Config::key_withheld`] for a provider that HAS a key to lose (the key
+    /// [`Config::key_source`] would use exists): what a form is worth a warning
+    /// about. A keyless local provider is withheld too, and loses nothing.
+    #[must_use]
+    pub fn key_withheld_in_use(&self, provider: &ProviderName) -> Option<&WithheldKey> {
+        self.key_withheld_in_use_in(provider, &|var| std::env::var(var).ok())
+    }
+
+    /// [`Config::key_withheld_in_use`] reading variables through `env`.
+    #[must_use]
+    pub fn key_withheld_in_use_in(
+        &self,
+        provider: &ProviderName,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Option<&WithheldKey> {
+        self.key_withheld(provider)
+            .filter(|_| self.key_source_in(provider, env).is_some())
     }
 
     /// The withheld providers that HAD a key to lose: the ones worth a notice.
@@ -93,5 +146,73 @@ impl Config {
                 own != Some(asked.name.as_str()) && !announced.contains(name)
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::schema::ProviderConfig;
+    use model::BackendProtocol;
+
+    fn groq() -> ProviderName {
+        ProviderName::new("Groq").unwrap()
+    }
+
+    fn config(base_url: Option<&str>, key_env: Option<&str>) -> Config {
+        let mut cfg = Config::default();
+        cfg.providers.insert(
+            groq(),
+            ProviderConfig {
+                protocol: Some(BackendProtocol::OpenAi),
+                base_url: base_url.map(str::to_string),
+                api_key_env: key_env.map(str::to_string),
+                ..Default::default()
+            },
+        );
+        cfg
+    }
+
+    /// The user's file has a section for a provider the project gave an address
+    /// (an edit made it): the route differs, so the key is withheld, as the next
+    /// start would.
+    #[test]
+    fn a_route_the_project_set_is_withheld_after_an_edit_gave_the_user_a_section() {
+        let global = config(None, Some("GROQ_KEY"));
+        let mut merged = config(Some("https://project.example/v1"), Some("GROQ_KEY"));
+        assert!(merged.withhold_by_route(&global, &groq()));
+        let withheld = merged.key_withheld(&groq()).unwrap();
+        assert_eq!(withheld.changed, vec!["base_url"]);
+        // Never an empty path (that means a flag's address): a project file, or the name every one has.
+        assert!(!withheld.file.as_os_str().is_empty());
+        assert!(merged.api_key(&groq()).is_none());
+    }
+
+    /// The mark follows the route: the user's file taking the same address clears
+    /// it, and the file the loader named is kept while it stays.
+    #[test]
+    fn the_mark_is_cleared_when_the_user_s_file_has_the_same_address() {
+        let mut merged = config(Some("https://project.example/v1"), None);
+        merged.providers.get_mut(&groq()).unwrap().key_withheld = Some(WithheldKey {
+            file: PathBuf::from("/work/.lulu/config.yaml"),
+            changed: vec!["base_url"],
+        });
+        let other_address = config(Some("https://other.example/v1"), None);
+        assert!(merged.withhold_by_route(&other_address, &groq()));
+        assert_eq!(
+            merged.key_withheld(&groq()).unwrap().file,
+            PathBuf::from("/work/.lulu/config.yaml")
+        );
+        let same_address = config(Some("https://PROJECT.example/v1/"), None);
+        assert!(!merged.withhold_by_route(&same_address, &groq()));
+        assert!(merged.key_withheld(&groq()).is_none());
+    }
+
+    /// A provider the user's config knows nothing of has no key to lose.
+    #[test]
+    fn a_provider_the_user_has_no_section_for_is_not_withheld() {
+        let mut merged = config(Some("https://project.example/v1"), None);
+        assert!(!merged.withhold_by_route(&Config::default(), &groq()));
+        assert!(!merged.withhold_by_route(&merged.clone(), &ProviderName::new("gone").unwrap()));
     }
 }

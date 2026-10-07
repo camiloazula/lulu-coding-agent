@@ -350,3 +350,36 @@ async fn the_api_key_row_for_a_provider_waiting_on_its_variable() {
         Some("not set ($LULU_TEST_VARIABLE_THAT_IS_NEVER_SET is not set)")
     );
 }
+
+/// A key a project config took away is not used whatever the variable the
+/// provider names holds, so the row says it is withheld before it says anything
+/// of the variable (here never set, since a test cannot set one: the answer
+/// must not blame the variable, which a set one would make untrue).
+#[tokio::test]
+async fn the_api_key_row_says_a_key_is_withheld_before_it_blames_the_variable() {
+    let reference: ModelRef = "Groq:m".parse().unwrap();
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        ProviderName::new("Groq").unwrap(),
+        config::schema::ProviderConfig {
+            protocol: Some(BackendProtocol::OpenAi),
+            base_url: Some("http://127.0.0.1:1/v1".to_string()),
+            api_key_env: Some("LULU_TEST_VARIABLE_THAT_IS_NEVER_SET".to_string()),
+            key_withheld: Some(config::schema::WithheldKey {
+                file: "/work/.lulu/config.yaml".into(),
+                changed: vec!["base_url"],
+            }),
+            ..config::schema::ProviderConfig::default()
+        },
+    );
+    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, None).await;
+    let row = report
+        .model
+        .iter()
+        .find(|row| row.field == "api key")
+        .map(|row| row.value.clone());
+    assert_eq!(
+        row.as_deref(),
+        Some("not set (withheld: a project config changed this provider)")
+    );
+}

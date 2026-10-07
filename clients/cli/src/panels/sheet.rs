@@ -486,6 +486,10 @@ pub(crate) struct Sheet {
     saves_default: bool,
     /// Value rows show their value and never edit it.
     read_only: bool,
+    /// A write the owner started is running: no row answers `enter` (and no
+    /// row is offered for deletion or saving) until it ends, so the hint row
+    /// offers only moving and leaving.
+    busy: bool,
     /// Offers `ctrl+d` on rows other than destructive actions.
     deletes: bool,
     /// What `enter` on an action row that is not destructive says it does.
@@ -533,6 +537,7 @@ impl std::fmt::Debug for Sheet {
             .field("details", &self.details)
             .field("saves_default", &self.saves_default)
             .field("read_only", &self.read_only)
+            .field("busy", &self.busy)
             .field("deletes", &self.deletes)
             .field("runs", &self.runs.action)
             .field("back", &self.back)
@@ -629,6 +634,7 @@ impl Sheet {
             details: false,
             saves_default: false,
             read_only: false,
+            busy: false,
             deletes: false,
             runs: RUN,
             back: false,
@@ -770,6 +776,12 @@ impl Sheet {
     pub(crate) fn read_only(mut self) -> Self {
         self.read_only = true;
         self
+    }
+
+    /// A write the owner started is running (`true`) or has ended: while it runs
+    /// the keymap offers no row action.
+    pub(crate) fn set_busy(&mut self, busy: bool) {
+        self.busy = busy;
     }
 
     /// Offer `ctrl+d delete` on every row but a destructive action, behind
@@ -993,7 +1005,7 @@ impl Sheet {
                 if self.tabs.len() > 1 {
                     bindings.push(SECTION);
                 }
-                if let Some(row) = self.focused() {
+                if let Some(row) = self.focused().filter(|_| !self.busy) {
                     bindings.extend(match row.kind {
                         RowKind::Choice { .. } => Some(CHOOSE),
                         RowKind::Toggle { .. } => Some(TOGGLE),

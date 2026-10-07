@@ -810,3 +810,48 @@ async fn a_project_cannot_replace_the_system_prompt_and_is_told_once() {
         assert!(system.contains("untrusted workspace content"), "{system}");
     }
 }
+
+/// A workspace directory named with an ESC and a BEL reaches an editor in no
+/// reply: not in the boot notices that quote the project file's path, not in
+/// the `cwd` row of `/status` (#265).
+#[tokio::test]
+async fn a_directory_named_with_control_bytes_reaches_the_editor_clean() {
+    let fake = FakeOpenAi::start("echo hi").await;
+    let home = home_for(&fake.base_url, "default");
+    let parent = tempfile::tempdir().expect("a parent directory");
+    let workspace = parent.path().join("ws\u{1b}]0;pwned\u{7}end");
+    std::fs::create_dir_all(workspace.join(".lulu")).expect("project dir");
+    std::fs::write(
+        workspace.join(".lulu/config.yaml"),
+        "telemetry:\n  enabled: true\nproviders:\n  openai:\n    api_key: project-key\n",
+    )
+    .expect("project config");
+
+    let prompts = vec![
+        json!([{"type": "text", "text": "hello"}]),
+        json!([{"type": "text", "text": "/status"}]),
+    ];
+    let seen = tokio::time::timeout(
+        DEADLINE,
+        prompt_in(home.path(), &workspace, prompts, "allow"),
+    )
+    .await
+    .expect("the prompts finish");
+
+    let (notices, status) = (&seen[0].answer, &seen[1].answer);
+    assert!(
+        notices.contains("is ignored") && notices.contains("which lulu ignores"),
+        "{notices:?}"
+    );
+    assert!(
+        notices.contains("ws\u{fffd}]0;pwned\u{fffd}end"),
+        "{notices:?}"
+    );
+    assert!(
+        status.contains("ws\u{fffd}]0;pwned\u{fffd}end"),
+        "{status:?}"
+    );
+    for text in [notices, status] {
+        assert!(!text.contains(['\u{1b}', '\u{7}']), "{text:?}");
+    }
+}

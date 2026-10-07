@@ -300,6 +300,33 @@ mod tests {
         }
     }
 
+    /// A `*` in the project list stands for the settings of something that is
+    /// not a capability (`thinking`, `thinking-switch`: a provider's default
+    /// effort and thinking state). A capability registered under such a name
+    /// would have every one of its settings allowed to a project config, so
+    /// none is: the question "what could a malicious repository do with it?"
+    /// would never be asked.
+    #[test]
+    fn no_capability_is_named_like_a_wildcard_of_the_project_list() {
+        let wildcards: Vec<&str> = agent::config::PROJECT_MAY_SET
+            .iter()
+            .filter(|(_, key)| *key == "*")
+            .map(|(name, _)| *name)
+            .collect();
+        assert!(
+            wildcards.contains(&"thinking") && wildcards.contains(&"thinking-switch"),
+            "{wildcards:?}"
+        );
+        for cap in &registered() {
+            assert!(
+                !wildcards.contains(&cap.name()),
+                "capability `{}` is named like a `*` entry of PROJECT_MAY_SET: every setting \
+                 of it would be allowed to a project config",
+                cap.name()
+            );
+        }
+    }
+
     /// Every capability says how frontends show it (design spec §9.12, the
     /// settings mockup): a short name in words, lower case unless it is a
     /// provider's own (`DuckDuckGo`), never its crate id (`io-local`); a

@@ -64,7 +64,7 @@ pub(crate) async fn run(
             dir.join(report.engine.as_str()).display()
         ));
     }
-    println!("{}", out.join("\n"));
+    println!("{}", printable(&out));
     Ok(std::process::ExitCode::SUCCESS)
 }
 
@@ -163,6 +163,13 @@ fn report_lines(
     ]
 }
 
+/// The report as it is printed: the endpoint, the server's version and the
+/// words of its refusal come from the network or a file, so no terminal control
+/// byte of theirs reaches stdout.
+fn printable(lines: &[String]) -> String {
+    crate::sanitize::sanitize_text(&lines.join("\n")).into_owned()
+}
+
 /// How lulu reads a refusal of the oversized request.
 fn refusal(error: &ModelError) -> String {
     match error {
@@ -195,6 +202,30 @@ fn write_recording(dir: &Path, report: &EngineReport) -> Result<usize> {
 mod tests {
     use super::*;
     use agent::model::{Engine, LimitSource, ModelLimits};
+
+    #[test]
+    fn the_printed_report_carries_no_control_byte() {
+        let reference = ModelRef {
+            provider: agent::ProviderName::openai(),
+            id: "m".to_string(),
+        };
+        let report = EngineReport {
+            endpoint: String::new(),
+            model: "m".to_string(),
+            engine: Engine::Ollama,
+            how: EngineFound::Detected,
+            version: Some("0.1\x1b]0;pwned\x07".to_string()),
+            limits: None,
+            count: CountCheck::NoEndpoint,
+            overflow: OverflowCheck::NoAnswer,
+            recorded: Vec::new(),
+        };
+        let lines = report_lines(&reference, "openai", "http://h/\x1b[2J", &report);
+        let printed = printable(&lines);
+        assert!(printed.contains("http://h/[2J"), "{printed}");
+        assert!(printed.contains("version 0.1]0;pwned"), "{printed}");
+        assert!(!printed.contains(['\x1b', '\x07']), "{printed:?}");
+    }
 
     #[test]
     fn the_report_names_each_finding_and_its_source() {
