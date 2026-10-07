@@ -395,7 +395,10 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
             thought: 2_500,
             limit: 2_000,
         },
-        RunEvent::RepeatCut { dropped: 600 },
+        RunEvent::RepeatCut {
+            dropped: 600,
+            bytes: 2_400,
+        },
         RunEvent::RequestCounted {
             tokens: 9_100,
             window: 32_768,
@@ -417,7 +420,7 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
             AgentEvent::ThinkingCut { thought, limit } => {
                 format!("thought {thought}/{limit}")
             }
-            AgentEvent::RepeatCut { dropped } => format!("repeat {dropped}"),
+            AgentEvent::RepeatCut { dropped, bytes } => format!("repeat {dropped}/{bytes}"),
             other => panic!("unexpected event: {other:?}"),
         });
     }
@@ -427,7 +430,7 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
             "gauge 1200/32768",
             "cut 4000/9100",
             "thought 2500/2000",
-            "repeat 600",
+            "repeat 600/2400",
             "gauge 9100/32768"
         ]
     );

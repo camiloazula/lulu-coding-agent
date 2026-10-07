@@ -102,10 +102,12 @@ pub enum Frame {
         notice: String,
     },
     /// The reply started repeating itself: the stream was stopped and the
-    /// reply ends where the loop began. `notice` is the line to show the
-    /// user.
+    /// reply ends where the loop began; the last `bytes` of the text frames
+    /// sent are the loop (`dropped` tokens, estimated). `notice` is the line
+    /// to show the user.
     RepeatCut {
         dropped: usize,
+        bytes: usize,
         notice: String,
     },
     /// The run started compacting the saved conversation inside the turn, to
@@ -194,8 +196,9 @@ impl Frame {
                 limit,
                 notice: agent::present::thinking_cut(thought, limit),
             }),
-            RunEvent::RepeatCut { dropped } => Some(Self::RepeatCut {
+            RunEvent::RepeatCut { dropped, bytes } => Some(Self::RepeatCut {
                 dropped,
+                bytes,
                 notice: agent::present::repeat_cut(dropped),
             }),
             RunEvent::Compacting => Some(Self::Compacting {

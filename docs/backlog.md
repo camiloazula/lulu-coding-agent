@@ -367,18 +367,20 @@ Decided against; listed so they are not proposed again.
 
 ## Left by stopping a repeating reply (#207)
 
-- **The rule sees only lines.** A loop on one unbroken line, or on lines under
-  60 characters, is not caught (the length limit still ends it), and the watch
-  is off once a tool call has begun in the stream. *From:* #207. *Where:*
+- **The rule sees only lines in one stream.** A loop on one unbroken line, or on
+  lines under 60 characters, or inside a fenced block, or whose copies straddle
+  a length-limit continuation (the watch is per stream), is not caught (the
+  length limit still ends it), and the watch is off once a tool call has begun
+  in the stream. *From:* #207. *Where:*
   `sdk/agent/src/runtime/repetition.rs`. *Done when:* a recorded reply that
   loops that way exists and a test stops it without a false positive on the
   repository's prose. The 2026-10-04 reply that motivated the ticket was not
   kept; keep the next one (`~/.lulu/sessions` holds only the last days).
-- **What streamed of the loop stays on screen.** The frontends cannot take
-  back the copies they showed; only the saved reply ends before the loop. *From:*
-  #207. *Where:* the three frontends' handlers of `RepeatCut`. *Done when:* the
-  TUI collapses the loop it showed into the notice, as it does a rejected
-  draft.
+- **The TUI's screen keeps the loop it showed.** The copies already drawn stay
+  (the saved reply, `/copy`, one-shot's stdout and ACP's message end before the
+  loop). *From:* #207. *Where:* `RepeatCut` in
+  `clients/cli/src/events/agent_events.rs`. *Done when:* the TUI collapses the
+  loop it showed into the notice, as it does a rejected draft.
 
 ## Left by the thinking cut-off (#206)
 

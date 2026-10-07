@@ -1603,7 +1603,10 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
             thought: 2_500,
             limit: 2_000,
         },
-        AgentEvent::RepeatCut { dropped: 600 },
+        AgentEvent::RepeatCut {
+            dropped: 600,
+            bytes: 2_400,
+        },
         AgentEvent::ContextUsage {
             used_tokens: 1,
             window_tokens: 2,

@@ -253,8 +253,10 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             crate::slash::sys_msg(app, agent::present::thinking_cut(thought, limit));
         }
         // The reply began repeating itself and was stopped: a notice (§9.9).
-        // What streamed of the loop stays; the saved reply ends before it.
-        AgentEvent::RepeatCut { dropped } => {
+        // What streamed of the loop stays on screen; the saved reply ends
+        // before it, and so does what `/copy` holds.
+        AgentEvent::RepeatCut { dropped, bytes } => {
+            agent::present::drop_tail(&mut app.conversation.last_response, bytes);
             app.flush_active();
             crate::slash::sys_msg(app, agent::present::repeat_cut(dropped));
         }
@@ -987,15 +989,62 @@ mod tests {
     async fn a_repeat_cut_is_a_notice() {
         let mut app = test_app();
         app.start_stream();
-        handle_agent_event(&mut app, AgentEvent::RepeatCut { dropped: 600 }).await;
+        handle_agent_event(&mut app, text_delta("answerLOOP")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::RepeatCut {
+                dropped: 600,
+                bytes: 4,
+            },
+        )
+        .await;
+        assert_eq!(
+            app.conversation.last_response, "answer",
+            "`/copy` has no loop"
+        );
+        // What streamed of the loop stays on screen, then the notice.
         assert!(
             matches!(
                 app.conversation.pending_blocks.as_slice(),
-                [TurnBlock::System { text }] if text
-                    == "The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped"
+                [TurnBlock::Text { text: shown }, TurnBlock::System { text }]
+                    if shown == "answerLOOP"
+                        && text == "The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped"
             ),
             "{:?}",
             app.conversation.pending_blocks
+        );
+    }
+
+    /// A cut reply a gate then vetoes is still a draft: the notice that came
+    /// between does not keep it standing as the answer.
+    #[tokio::test]
+    async fn a_repeat_cut_reply_that_is_then_rejected_is_still_a_draft() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("answerLOOP")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::RepeatCut {
+                dropped: 600,
+                bytes: 4,
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let blocks = &app.conversation.pending_blocks;
+        assert!(
+            matches!(
+                blocks.as_slice(),
+                [TurnBlock::RejectedDraft { .. }, TurnBlock::System { .. }]
+            ),
+            "{blocks:?}"
+        );
+        assert!(
+            !blocks
+                .iter()
+                .any(|block| matches!(block, TurnBlock::Text { .. })),
+            "no draft is left standing as the answer: {blocks:?}"
         );
     }
 

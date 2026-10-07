@@ -1122,7 +1122,9 @@ async fn run_one_shot_to(
             }
             // The reply repeated itself and was stopped: the shared notice
             // goes to `err` too.
-            Some(agent::AgentEvent::RepeatCut { dropped }) => {
+            Some(agent::AgentEvent::RepeatCut { dropped, bytes }) => {
+                // The answer on stdout ends where the loop began.
+                agent::present::drop_tail(&mut pending, bytes);
                 let _ = writeln!(
                     err,
                     "{}",
@@ -1923,9 +1925,12 @@ mod cli_tests {
         let (event_tx, mut event_rx) = mpsc::channel(8);
         for event in [
             AgentEvent::TextDelta {
-                data: "answer".to_string(),
+                data: "answerLOOP".to_string(),
             },
-            AgentEvent::RepeatCut { dropped: 600 },
+            AgentEvent::RepeatCut {
+                dropped: 600,
+                bytes: 4,
+            },
             AgentEvent::Done {
                 input_tokens: 1,
                 output_tokens: 1,
@@ -2059,7 +2064,10 @@ mod cli_tests {
                 thought: 2_500,
                 limit: 2_000,
             },
-            AgentEvent::RepeatCut { dropped: 600 },
+            AgentEvent::RepeatCut {
+                dropped: 600,
+                bytes: 2_400,
+            },
             AgentEvent::ContextUsage {
                 used_tokens: 1,
                 window_tokens: 2,

@@ -66,11 +66,11 @@ async fn run(turns: Vec<Vec<StreamEvent>>) -> Run {
     }
 }
 
-fn dropped(run: &Run) -> Vec<usize> {
+fn dropped(run: &Run) -> Vec<(usize, usize)> {
     run.events
         .iter()
         .filter_map(|event| match event {
-            RunEvent::RepeatCut { dropped } => Some(*dropped),
+            RunEvent::RepeatCut { dropped, bytes } => Some((*dropped, *bytes)),
             _ => None,
         })
         .collect()
@@ -103,12 +103,21 @@ async fn a_looping_reply_is_stopped_early_and_ends_where_the_loop_began() {
     );
     let dropped = dropped(&run);
     assert_eq!(dropped.len(), 1, "{dropped:?}");
-    // Two copies of the paragraph, at the prose rate.
-    let loop_tokens = 2 * (PARAGRAPH.len() + 2) / model::estimate::PROSE_BYTES_PER_TOKEN;
-    assert_eq!(dropped[0], loop_tokens);
-    // The stream never reached its `Done`; what it spent is counted anyway.
-    assert!(
-        run.result.usage.output_tokens as usize >= loop_tokens,
+    // Two copies of the paragraph, in bytes and at the prose rate.
+    let loop_bytes = 2 * (PARAGRAPH.len() + 2);
+    assert_eq!(
+        dropped[0],
+        (
+            loop_bytes / model::estimate::PROSE_BYTES_PER_TOKEN,
+            loop_bytes
+        )
+    );
+    // The stream never reached its `Done`; all it streamed is counted anyway:
+    // the intro and the three copies it was read to.
+    let streamed_bytes = "Here is the answer.\n\n".len() + 3 * (PARAGRAPH.len() + 2);
+    assert_eq!(
+        run.result.usage.output_tokens as usize,
+        streamed_bytes / model::estimate::PROSE_BYTES_PER_TOKEN,
         "{:?}",
         run.result.usage
     );

@@ -2,13 +2,19 @@
 //!
 //! A weak local model sometimes says one paragraph again and again, word for
 //! word, until the length limit ends it (the 2026-10-04 session). The rule is
-//! on lines, the unit such a loop is made of: a line of prose the reply has
-//! already said twice is a loop on its third copy.
+//! on lines, the unit such a loop is made of: a line of prose that the reply
+//! has said twice, and says a third time with the same lines between its
+//! copies each time, is a block repeating back to back, a loop. A line said
+//! again elsewhere in a reply (a log line in unfenced output, a shared bullet)
+//! is not one.
 //!
-//! The thresholds are set against real long prose: the repository's own
-//! markdown (every `.md` file) is fed through the watch and must never trip it
-//! (see the corpus test), and a line short enough to be a heading, a bullet or
-//! a label is never counted. A loop that never ends a line is not caught; the
+//! The values are conservative choices, not fitted to data: a line must be at
+//! least [`MIN_LINE_CHARS`] long to count (a heading, a bullet or a label may
+//! repeat) and a block must come round three times ([`LOOP_AT`]). The
+//! repository's own markdown and the replies kept in a developer's session
+//! store were run through the rule and none trips it; the markdown is kept as a
+//! guard (see the corpus test) so that a change to the rule that makes it
+//! cut real prose fails. A loop that never ends a line is not caught; the
 //! length limit still ends it.
 
 use std::collections::HashMap;
@@ -21,10 +27,10 @@ const MIN_LINE_CHARS: usize = 60;
 /// saying it, the second may be it quoting itself, the third is a loop.
 const LOOP_AT: usize = 3;
 
-/// How often a line has been said, and where its second copy began.
-struct Said {
-    copies: usize,
-    second_at: usize,
+/// A finished line: its words, spaced singly, and where it began in the reply.
+struct Line {
+    words: String,
+    at: usize,
 }
 
 /// Feeds on the text deltas of one stream, in order, and says when the reply
@@ -39,13 +45,17 @@ pub(super) struct RepeatWatch {
     seen_bytes: usize,
     /// Inside a fenced code block, where lines repeat for good reasons.
     in_fence: bool,
-    said: HashMap<String, Said>,
+    /// Every finished line of the reply.
+    lines: Vec<Line>,
+    /// For each line of prose long enough to count, where it has been said
+    /// (indices into `lines`).
+    said: HashMap<String, Vec<usize>>,
 }
 
 impl RepeatWatch {
     /// Take the next piece of the reply. `Some(keep)` once the reply is a
     /// loop: the first `keep` bytes of it are the reply without the loop (they
-    /// end where the line's second copy began).
+    /// end where the block's second copy began).
     pub(super) fn feed(&mut self, delta: &str) -> Option<usize> {
         for ch in delta.chars() {
             self.seen_bytes += ch.len_utf8();
@@ -64,27 +74,55 @@ impl RepeatWatch {
         let line = std::mem::take(&mut self.line);
         let at = std::mem::replace(&mut self.line_at, self.seen_bytes);
         let line = line.trim();
-        if line.starts_with("```") || line.starts_with("~~~") {
-            self.in_fence = !self.in_fence;
-            return None;
-        }
-        // Code and table rows repeat on purpose.
-        if self.in_fence || line.starts_with('|') {
-            return None;
-        }
         let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
-        if words.chars().filter(|ch| !ch.is_whitespace()).count() < MIN_LINE_CHARS {
+        let at_fence = line.starts_with("```") || line.starts_with("~~~");
+        let counts = !at_fence
+            && !self.in_fence
+            && !line.starts_with('|')
+            && words.chars().filter(|ch| !ch.is_whitespace()).count() >= MIN_LINE_CHARS;
+        if at_fence {
+            self.in_fence = !self.in_fence;
+        }
+        let index = self.lines.len();
+        self.lines.push(Line {
+            words: words.clone(),
+            at,
+        });
+        if !counts {
             return None;
         }
-        let said = self.said.entry(words).or_insert(Said {
-            copies: 0,
-            second_at: 0,
-        });
-        said.copies += 1;
-        if said.copies == 2 {
-            said.second_at = at;
+        let places = self.said.entry(words).or_default();
+        places.push(index);
+        let [.., first, second, third] = places.as_slice() else {
+            return None;
+        };
+        let (first, second, third) = (*first, *second, *third);
+        if places.len() < LOOP_AT {
+            return None;
         }
-        (said.copies >= LOOP_AT).then_some(said.second_at)
+        self.loop_start(first, second, third)
+    }
+
+    /// Where the loop began, when the line said at `first`, `second` and
+    /// `third` is a block coming round: the lines between its first and second
+    /// copies are the lines between its second and third. The cut is at the
+    /// block's second copy, taken back over the non-blank lines just before it
+    /// that the first copy also has (a heading), so no heading is left over.
+    fn loop_start(&self, first: usize, second: usize, third: usize) -> Option<usize> {
+        let words = |range: std::ops::Range<usize>| self.lines[range].iter().map(|l| &l.words);
+        if second - first != third - second || !words(first..second).eq(words(second..third)) {
+            return None;
+        }
+        let block = second - first;
+        let mut back = 0;
+        while back + 1 < block
+            && first > back
+            && !self.lines[second - 1 - back].words.is_empty()
+            && self.lines[first - 1 - back].words == self.lines[second - 1 - back].words
+        {
+            back += 1;
+        }
+        Some(self.lines[second - back].at)
     }
 }
 
@@ -93,6 +131,8 @@ mod tests {
     use super::*;
 
     const PARAGRAPH: &str = "The configuration file is read once at startup and never reloaded, so a change needs a restart.";
+    const OTHER: &str =
+        "A second paragraph, as long as the first, saying something quite different.";
 
     /// The reply, fed in pieces of `step` characters; where it became a loop.
     fn loops_at(reply: &str, step: usize) -> Option<usize> {
@@ -111,8 +151,8 @@ mod tests {
         )
     }
 
-    /// A paragraph said a third time is a loop, and what is kept is the reply
-    /// up to the second copy.
+    /// A paragraph said a third time, back to back, is a loop, and what is
+    /// kept is the reply up to the second copy.
     #[test]
     fn a_paragraph_said_a_third_time_is_a_loop() {
         let reply = looping_reply();
@@ -137,20 +177,40 @@ mod tests {
     /// The model may quote itself once: two copies are not a loop.
     #[test]
     fn a_paragraph_said_twice_is_not_a_loop() {
-        let reply = format!(
-            "{PARAGRAPH}\n\nSomething else, at some length, to say here.\n\n{PARAGRAPH}\n\n"
-        );
+        let reply = format!("{PARAGRAPH}\n\n{OTHER}\n\n{PARAGRAPH}\n\n");
         assert_eq!(loops_at(&reply, 5), None);
+    }
+
+    /// A line said three times in a reply is not a loop when the copies are
+    /// not a block coming round: the same line in unfenced test output, a
+    /// bullet shared by three entries. What stands between the copies is
+    /// different each time, and none of it may be dropped.
+    #[test]
+    fn a_line_said_three_times_among_other_things_is_not_a_loop() {
+        let reply = format!(
+            "{PARAGRAPH}\n\nFirst, {OTHER}\n\n{PARAGRAPH}\n\nThen, a third thing, said at some length here.\n\n{PARAGRAPH}\n\nThat is all.\n\n"
+        );
+        assert_eq!(loops_at(&reply, 9), None);
     }
 
     /// The loop can be a pair of paragraphs; the kept text ends before the
     /// first one's second copy.
     #[test]
     fn two_paragraphs_said_again_and_again_are_a_loop() {
-        let other = "A second paragraph, as long as the first, saying something quite different.";
-        let reply = format!("{PARAGRAPH}\n{other}\n{PARAGRAPH}\n{other}\n{PARAGRAPH}\n");
+        let reply = format!("{PARAGRAPH}\n{OTHER}\n{PARAGRAPH}\n{OTHER}\n{PARAGRAPH}\n");
         let keep = loops_at(&reply, 9).expect("a loop");
-        assert_eq!(&reply[..keep], format!("{PARAGRAPH}\n{other}\n"));
+        assert_eq!(&reply[..keep], format!("{PARAGRAPH}\n{OTHER}\n"));
+    }
+
+    /// A block that opens with a short line (a heading) is cut back to its
+    /// heading, so the saved reply does not end on a heading with nothing
+    /// under it.
+    #[test]
+    fn the_cut_takes_back_the_heading_the_block_opens_with() {
+        let block = format!("## Summary\n{PARAGRAPH}\n");
+        let reply = format!("Intro.\n\n{block}{block}{block}");
+        let keep = loops_at(&reply, 13).expect("a loop");
+        assert_eq!(&reply[..keep], format!("Intro.\n\n{block}"));
     }
 
     /// The same words with other spacing are the same line.
@@ -180,30 +240,32 @@ mod tests {
         assert_eq!(loops_at(&reply, 11), None);
     }
 
-    /// The threshold is set against real long prose: nothing the repository
-    /// itself says in markdown is a loop.
+    /// A guard, not a fit: nothing the repository itself says in markdown (its
+    /// docs and the files at its top) is a loop, so a change to the rule that
+    /// cuts real prose fails here. The files are walked from `docs/` and the
+    /// top, not the whole tree, so a fixture kept elsewhere can hold a
+    /// repeating reply on purpose.
     #[test]
     fn the_repositorys_own_prose_is_never_a_loop() {
-        fn markdown(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        fn markdown(dir: &std::path::Path, deep: bool, found: &mut Vec<std::path::PathBuf>) {
             let Ok(entries) = std::fs::read_dir(dir) else {
                 return;
             };
             for entry in entries.flatten() {
                 let path = entry.path();
-                let name = entry.file_name();
-                let name = name.to_string_lossy();
                 if path.is_dir() {
-                    if name != "target" && !name.starts_with('.') && name != "node_modules" {
-                        markdown(&path, found);
+                    if deep {
+                        markdown(&path, true, found);
                     }
-                } else if name.ends_with(".md") {
+                } else if path.extension().is_some_and(|ext| ext == "md") {
                     found.push(path);
                 }
             }
         }
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut files = Vec::new();
-        markdown(&root, &mut files);
+        markdown(&root, false, &mut files);
+        markdown(&root.join("docs"), true, &mut files);
         assert!(
             files.len() > 10,
             "found the repository's markdown: {files:?}"

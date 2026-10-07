@@ -470,16 +470,14 @@ impl AcpState {
                 }
                 // The reply repeated itself and was stopped: the TUI's notice,
                 // after the text held back so far.
-                AgentEvent::RepeatCut { dropped } => {
-                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
-                    let notice = present::notice(&present::repeat_cut(dropped));
-                    self.chunk_or_cancel_turn(
-                        cx,
-                        sid,
-                        SessionUpdate::AgentMessageChunk(text_chunk(notice)),
-                        &mut rx,
-                    )
-                    .await?;
+                AgentEvent::RepeatCut { dropped, bytes } => {
+                    // The held text ends where the loop began. The notice
+                    // waits behind it: a gate may still reject the text,
+                    // and it must not have been sent already.
+                    present::drop_tail(&mut pending.text, bytes);
+                    pending
+                        .notices
+                        .push(present::notice(&present::repeat_cut(dropped)));
                 }
                 AgentEvent::TurnIdle => {
                     if !output_done {
@@ -549,7 +547,8 @@ impl AcpState {
         self.release_thought(cx, sid, pending, rx).await
     }
 
-    /// Send the thought held behind the text, once the text is settled.
+    /// Send the thought held behind the text, then the notices held behind
+    /// both, once the text is settled.
     async fn release_thought(
         &self,
         cx: &ConnectionTo<Client>,
@@ -557,17 +556,26 @@ impl AcpState {
         pending: &mut Held,
         rx: &mut mpsc::Receiver<AgentEvent>,
     ) -> Result<()> {
-        if pending.thought.is_empty() {
-            return Ok(());
+        if !pending.thought.is_empty() {
+            let thought = std::mem::take(&mut pending.thought);
+            self.chunk_or_cancel_turn(
+                cx,
+                sid,
+                SessionUpdate::AgentThoughtChunk(text_chunk(thought)),
+                rx,
+            )
+            .await?;
         }
-        let thought = std::mem::take(&mut pending.thought);
-        self.chunk_or_cancel_turn(
-            cx,
-            sid,
-            SessionUpdate::AgentThoughtChunk(text_chunk(thought)),
-            rx,
-        )
-        .await
+        for notice in std::mem::take(&mut pending.notices) {
+            self.chunk_or_cancel_turn(
+                cx,
+                sid,
+                SessionUpdate::AgentMessageChunk(text_chunk(notice)),
+                rx,
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     /// Send the held-back answer text once the turn has ended.
@@ -587,6 +595,13 @@ impl AcpState {
                 cx,
                 sid,
                 SessionUpdate::AgentThoughtChunk(text_chunk(thought)),
+            )?;
+        }
+        for notice in std::mem::take(&mut pending.notices) {
+            self.chunk(
+                cx,
+                sid,
+                SessionUpdate::AgentMessageChunk(text_chunk(notice)),
             )?;
         }
         Ok(())
@@ -817,6 +832,9 @@ const AGENT_GONE_CAUSE: &str = "Restart the agent from your editor.";
 struct Held {
     text: String,
     thought: String,
+    /// Notices that came while the text was held: they follow it, wherever
+    /// it goes (a message, or the thoughts when it was a rejected draft).
+    notices: Vec<String>,
 }
 
 /// A call as it started: its tool, its label and when.

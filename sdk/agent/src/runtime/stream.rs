@@ -43,11 +43,11 @@ pub(super) struct StreamOutcome {
     /// recorded: the run asks again without reasoning. `None` for a stream
     /// that ended on its own.
     pub(super) thinking_cut: Option<(usize, usize)>,
-    /// The tokens, at the prose rate, of the reply that was dropped when the
-    /// stream was stopped for repeating itself (see [`RepeatWatch`]). The
+    /// The tokens (at the prose rate) and the bytes of the reply that were
+    /// dropped when the stream was stopped for repeating itself (see [`RepeatWatch`]). The
     /// reply is whole as it stands: `text_buf` ends where the loop began and
     /// the stop is a natural one. `None` for a stream that did not loop.
-    pub(super) repeat_cut: Option<usize>,
+    pub(super) repeat_cut: Option<(usize, usize)>,
 }
 
 impl<D, O> Runner<D, O>
@@ -118,7 +118,7 @@ where
         let mut thought_bytes = 0_usize;
         let mut thinking_cut: Option<(usize, usize)> = None;
         let mut repeat = super::repetition::RepeatWatch::default();
-        let mut repeat_cut: Option<usize> = None;
+        let mut repeat_cut: Option<(usize, usize)> = None;
         let mut streamed_text = 0_usize;
 
         let result: Result<(), AgentError> = async {
@@ -131,9 +131,9 @@ where
                         streamed_text += d.len();
                         if tc_starts.is_empty() {
                             if let Some(keep) = repeat.feed(&d) {
-                                repeat_cut = Some(
-                                    (streamed_text - keep) / model::estimate::PROSE_BYTES_PER_TOKEN,
-                                );
+                                let bytes = streamed_text - keep;
+                                repeat_cut =
+                                    Some((bytes / model::estimate::PROSE_BYTES_PER_TOKEN, bytes));
                                 text_buf.truncate(keep);
                                 break;
                             }

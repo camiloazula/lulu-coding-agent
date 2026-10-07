@@ -131,8 +131,8 @@ async fn forward_agent_events(
             RunEvent::ThinkingCut { thought, limit } => {
                 let _ = tx.send(AgentEvent::ThinkingCut { thought, limit }).await;
             }
-            RunEvent::RepeatCut { dropped } => {
-                let _ = tx.send(AgentEvent::RepeatCut { dropped }).await;
+            RunEvent::RepeatCut { dropped, bytes } => {
+                let _ = tx.send(AgentEvent::RepeatCut { dropped, bytes }).await;
             }
             RunEvent::Compacting => {
                 let _ = tx.send(AgentEvent::Compacting).await;

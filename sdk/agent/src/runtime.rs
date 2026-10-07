@@ -172,12 +172,14 @@ pub enum RunEvent<O> {
         thought: usize,
         limit: usize,
     },
-    /// The reply started repeating itself (a line of prose said a third
-    /// time): the stream was stopped and the reply is whole as it stood where
-    /// the loop began. `dropped` is the loop's size in tokens, estimated.
-    /// Sent once per stop.
+    /// The reply started repeating itself (a block of prose coming round a
+    /// third time): the stream was stopped and the reply is whole as it stood
+    /// where the loop began. `dropped` is the loop's size in tokens,
+    /// estimated, and `bytes` its size in bytes: the end of the text streamed
+    /// that a frontend still holding it cuts off. Sent once per stop.
     RepeatCut {
         dropped: usize,
+        bytes: usize,
     },
     /// The run starts compacting the conversation saved before this turn,
     /// rather than refuse a request "context full": the summary is a model

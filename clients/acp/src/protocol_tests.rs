@@ -125,6 +125,9 @@ const BLANK_THEN_THOUGHT_PROMPT: &str = "the model starts with a blank line";
 /// repeating itself.
 const REPEAT_CUT_PROMPT: &str = "the model repeats itself";
 
+/// The same, and a gate then rejects what is left of the reply.
+const REPEAT_CUT_REJECTED_PROMPT: &str = "the model repeats itself and is vetoed";
+
 /// A prompt at which the scripted agent stops: its channels close.
 const DYING_PROMPT: &str = "stop the agent";
 /// A prompt whose agent dies with a call running.
@@ -304,6 +307,7 @@ fn scripted_agent(
                     let thinking_cut = text == THINKING_CUT_PROMPT;
                     let blank_then_thought = text == BLANK_THEN_THOUGHT_PROMPT;
                     let repeat_cut = text == REPEAT_CUT_PROMPT;
+                    let repeat_cut_rejected = text == REPEAT_CUT_REJECTED_PROMPT;
                     let command = if text == COMPOUND_PROMPT {
                         "echo hi && echo there"
                     } else {
@@ -335,12 +339,41 @@ fn scripted_agent(
                             .await;
                         return;
                     }
+                    if repeat_cut_rejected {
+                        for event in [
+                            AgentEvent::TextDelta {
+                                data: "Draft.LOOP".to_string(),
+                            },
+                            AgentEvent::RepeatCut {
+                                dropped: 600,
+                                bytes: 4,
+                            },
+                            AgentEvent::DraftRejected {
+                                capability: "grounding".to_string(),
+                                reason: "unsupported claim".to_string(),
+                            },
+                            AgentEvent::TextDelta {
+                                data: "Final.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
                     if repeat_cut {
                         for event in [
                             AgentEvent::TextDelta {
-                                data: "Answered.".to_string(),
+                                data: "Answered.LOOP".to_string(),
                             },
-                            AgentEvent::RepeatCut { dropped: 600 },
+                            AgentEvent::RepeatCut {
+                                dropped: 600,
+                                bytes: 4,
+                            },
                             AgentEvent::Done {
                                 input_tokens: 1,
                                 output_tokens: 1,
@@ -2684,6 +2717,51 @@ async fn a_repeat_cut_reaches_the_editor_as_its_notice() {
             "Answered.",
             "→ The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped"
         ]
+    );
+}
+
+/// A cut reply that a gate then rejects is still a draft: it goes to the
+/// thoughts (without the loop), the notice follows it, and the only answer is
+/// the one that was accepted.
+#[tokio::test]
+async fn a_repeat_cut_reply_that_is_then_rejected_is_not_sent_as_the_answer() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(
+                REPEAT_CUT_REJECTED_PROMPT,
+            ))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client),
+        [
+            "→ The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped",
+            "Final."
+        ]
+    );
+    let thoughts: Vec<String> = client
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::AgentThoughtChunk(chunk) => match &chunk.content {
+                ContentBlock::Text(text) => Some(text.text.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert!(
+        thoughts[0].contains("rejected this draft")
+            && thoughts[0].contains("Draft.")
+            && !thoughts[0].contains("LOOP"),
+        "{thoughts:?}"
     );
 }
 

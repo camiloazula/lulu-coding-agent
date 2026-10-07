@@ -243,14 +243,15 @@ where
             // The reply started repeating itself and the stream was stopped:
             // the text is already cut back to where the loop began, and the
             // reply goes on as a finished one.
-            if let Some(dropped) = repeat_cut {
+            if let Some((dropped, bytes)) = repeat_cut {
                 tracing::warn!(
                     run_id = %state.run_id,
                     step = iteration_n,
                     dropped,
+                    bytes,
                     "the reply repeated itself; stopped it and dropped the loop"
                 );
-                let _ = tx.send(RunEvent::RepeatCut { dropped }).await;
+                let _ = tx.send(RunEvent::RepeatCut { dropped, bytes }).await;
             }
 
             // Reactive overflow recovery: the server rejected the request for

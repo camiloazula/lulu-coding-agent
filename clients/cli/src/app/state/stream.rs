@@ -231,14 +231,18 @@ impl App {
     /// `/copy` starts over so it holds only the final answer.
     pub(crate) fn reject_draft(&mut self, capability: String, reason: String) {
         self.flush_active();
-        // The run of text and thoughts at the end, oldest first. A thought
+        // The run of text, thoughts and notices at the end, oldest first. A
+        // notice (a cut's, say) is set aside like a thought. A thought
         // before the draft's first text stays before the row; one between or
         // after its pieces is not part of it and is put back behind the row.
         let pending = &mut self.conversation.pending_blocks;
         let run_start = pending
             .iter()
             .rposition(|block| {
-                !matches!(block, TurnBlock::Text { .. } | TurnBlock::Thinking { .. })
+                !matches!(
+                    block,
+                    TurnBlock::Text { .. } | TurnBlock::Thinking { .. } | TurnBlock::System { .. }
+                )
             })
             .map_or(0, |at| at + 1);
         let mut run = pending.split_off(run_start);
