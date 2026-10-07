@@ -342,20 +342,35 @@ yours, and the keys it stores belong to it. This is a separation between lulu's 
 wall: the keyring belongs to your OS user, so other programs you run as that
 user can read any entry. A service names the home's path, so moving or renaming a
 home (your own home folder included) changes its service: enter its keys again;
-the old entries stay behind (find them with `/status` and the table below).
+the old entries stay behind (`lulu keys forget`, below, removes them).
 For a key without touching a keyring, export `ANTHROPIC_API_KEY` or
 `OPENAI_API_KEY` for the providers named `anthropic` and `openai`.
-Deleting a sandbox folder leaves its keyring entries behind: `/status` shows
-the service (`keyring service`), so they can be found and removed. For the
-service `S` and a provider `P` (the account is `provider:P`):
+Deleting a sandbox folder leaves its keyring entries behind. `lulu keys forget`
+removes them:
+
+```sh
+lulu keys forget --home ./sandbox            # a home that still exists, or whose path you remember
+lulu keys forget --service 'lulu-coding-agent:/tmp/agent-1'   # the folder is gone: the service `/status` showed
+lulu keys forget Groq 'Local Ollama'         # only these providers, of the home in force
+```
+
+It lists the entries, asks before it removes them (`--yes` skips the question and is the
+only way through without a terminal: a pipe removes nothing), never reads or prints a key, and never
+creates a home: `--home X` works out X's service from the path and leaves X and
+the home in force alone. With no providers named it removes those the home's
+`config.yaml` marks as holding a key and every `provider:<name>` entry the
+keyring lists under the service (the macOS Keychain and the Linux Secret Service
+list; where the platform cannot, it says so and works from the marks and the
+names you give). `--service` is refused (exit 2) unless it starts with
+`lulu-coding-agent:`, so it cannot be aimed at another program's entries. Without
+the command, for the service `S` and a provider `P` (the account is
+`provider:P`):
 
 | OS | Remove an entry |
 |---|---|
 | macOS | `security delete-generic-password -s 'S' -a 'provider:P'` |
 | Linux | `secret-tool clear service 'S' username 'provider:P'` |
 | Windows | `cmdkey /delete:"provider:P.S"` (or Credential Manager › Windows Credentials; copy the service as `/status` shows it, a `\\?\` prefix included) |
-
-(A cleanup command inside lulu is in the backlog.)
 
 ## What to know before pointing it at a workspace
 

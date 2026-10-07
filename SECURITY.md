@@ -58,7 +58,7 @@ falls back to writing a key to a file, by design: the key is unset, and the envi
 entry is read or written. `LULU_KEYRING=memory` keeps keys in memory only (nothing
 reaches the keyring). Deleting a sandbox folder
 leaves its keyring entries behind: `/status` shows the `keyring service` they
-are under. Search-provider keys are still kept in the config
+are under, and `lulu keys forget` removes them. Search-provider keys are still kept in the config
 file, owner-only.
 
 ## What leaves your machine

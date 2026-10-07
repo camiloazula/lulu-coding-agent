@@ -1,0 +1,463 @@
+//! `lulu keys forget`: remove the keyring entries of a Lulu home.
+//!
+//! Every home keeps its provider keys under a keyring service of its own
+//! (`lulu-coding-agent:<canonical path of the home>`), so deleting a sandbox
+//! folder leaves its entries behind. This command removes them, for the home
+//! in force, for the home `--home` names, or (when the folder is gone and the
+//! path is forgotten) for a service named with `--service`.
+//!
+//! It runs before the home is chosen (`home::apply` creates the folder): it
+//! only works out which service the home has and never creates a home, never
+//! sets the process's home, and never reads or writes the home in force's
+//! sessions, logs or config (it reads `config.yaml` of the target home, when
+//! there is one, only for the providers it marks). A key is never read:
+//! entries are found by name (the config's marks, the providers named on the
+//! command line, and the keyring's own listing where the platform has one) and
+//! deleted by name.
+//!
+//! Which entries: the providers named on the command line, and only those; with
+//! none named, the providers the home's config marks (`has_keyring_secret`)
+//! together with every `provider:<name>` entry the keyring lists under the
+//! service. A platform that cannot list (the Windows Credential Manager through
+//! this build) works from the marks and the names given, and says so. The
+//! command asks before it deletes, unless `--yes` is given, and `--yes` is the
+//! only way through without a terminal: a stdin that is not a terminal (a pipe,
+//! `/dev/null`) is a refusal, never a yes.
+//!
+//! Exit status: 0 when it did what it was asked (or there was nothing to do),
+//! 1 when it could not remove something or was not told to, 2 for a refused
+//! service or a wrong invocation.
+
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::io::{BufRead, IsTerminal as _, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use agent::credentials::{
+    provider_account, service_for_home, CredentialError, CredentialStore, SecretString,
+    DEFAULT_SERVICE,
+};
+use agent::ProviderName;
+
+/// What `lulu keys forget` was asked, as the command line gave it.
+#[derive(Debug, Default)]
+pub(crate) struct Forget {
+    /// `--service`: a service named directly.
+    pub(crate) service: Option<String>,
+    /// `--home` (the global option).
+    pub(crate) home: Option<PathBuf>,
+    /// The providers named on the command line.
+    pub(crate) providers: Vec<ProviderName>,
+    /// `--yes`: do not ask.
+    pub(crate) yes: bool,
+}
+
+/// The keyring service to clean, and the home folder whose config says which
+/// providers hold a key (none when the service was named directly).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Target {
+    pub(crate) service: String,
+    pub(crate) home: Option<PathBuf>,
+}
+
+/// Run the command against the real process: environment, stdin, stdout.
+pub(crate) fn run(request: &Forget) -> ExitCode {
+    let cwd = match std::env::current_dir() {
+        Ok(cwd) => cwd,
+        Err(error) => {
+            eprintln!("lulu: cannot read the working directory: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    let default_home = agent::StorageDirs::default_lulu_home();
+    let target = match resolve(
+        request,
+        std::env::var_os("LULU_HOME"),
+        &cwd,
+        default_home.root(),
+    ) {
+        Ok(target) => target,
+        Err(message) => {
+            eprintln!("lulu: {}", shown(&message));
+            return ExitCode::from(2);
+        }
+    };
+    let (marked, note) = target
+        .home
+        .as_deref()
+        .map_or_else(|| (Vec::new(), None), marked_providers);
+    let setting = match std::env::var(crate::boot_keys::KEYRING_ENV) {
+        Ok(value) => Some(value),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(std::env::VarError::NotUnicode(value)) => Some(value.to_string_lossy().into_owned()),
+    };
+    let source = match open_source(setting.as_deref(), &target.service) {
+        Ok(source) => source,
+        Err(message) => {
+            eprintln!("lulu: {}", shown(&message));
+            return ExitCode::from(2);
+        }
+    };
+    // `LULU_KEYRING=memory` (no keyring service): a fresh, empty store in this
+    // process, for a spawned test. Listing it would always say "nothing", so it
+    // stands for a platform that cannot list and the whole command runs, after a
+    // line saying that no keyring is involved.
+    let unlisted = Unlisted(std::sync::Arc::clone(&source.store));
+    let in_memory = source.store.keyring_service().is_none();
+    if in_memory {
+        println!("LULU_KEYRING=memory: the OS keyring is not touched");
+    }
+    let store: &dyn CredentialStore = if in_memory {
+        &unlisted
+    } else {
+        source.store.as_ref()
+    };
+    if let Some(note) = note {
+        println!("{}", shown(&note));
+    }
+    let inputs = Inputs {
+        service: &target.service,
+        store,
+        marked: &marked,
+        named: &request.providers,
+        yes: request.yes,
+        interactive: std::io::stdin().is_terminal(),
+    };
+    let code = forget(
+        &inputs,
+        &mut std::io::stdin().lock(),
+        &mut std::io::stdout().lock(),
+    );
+    ExitCode::from(code)
+}
+
+/// The key source for the `LULU_KEYRING` setting. A value this build does not
+/// recognise is refused: this command deletes, and a typo (`Memory`, `mem`)
+/// must not fall back to the real OS keyring.
+pub(crate) fn open_source(
+    setting: Option<&str>,
+    service: &str,
+) -> Result<crate::boot_keys::KeySource, String> {
+    let source = crate::boot_keys::KeySource::from_setting_in(setting, service.to_string());
+    if source.warning().is_some() {
+        return Err(format!(
+            "{}={} is not recognised; refusing to touch the OS keyring (use `memory` or \
+             `unavailable`, or unset it)",
+            crate::boot_keys::KEYRING_ENV,
+            setting.unwrap_or_default()
+        ));
+    }
+    Ok(source)
+}
+
+/// The service to clean. `--service` names it directly and is refused unless it
+/// is one of lulu's (`lulu-coding-agent:` and a home's path after it): the
+/// command deletes keyring entries, and must never be pointed at another
+/// program's. It cannot be combined with `--home`. Without it the service is
+/// the one of the home `--home` names, else `LULU_HOME`, else `default_home`:
+/// worked out from the path alone, so a home that does not exist is not
+/// created and the home in force is not touched.
+pub(crate) fn resolve(
+    request: &Forget,
+    env_home: Option<OsString>,
+    cwd: &Path,
+    default_home: &Path,
+) -> Result<Target, String> {
+    if let Some(service) = &request.service {
+        if request.home.is_some() {
+            return Err("--service and --home name the same thing twice: use one".to_string());
+        }
+        let prefix = format!("{DEFAULT_SERVICE}:");
+        if service.strip_prefix(&prefix).is_none_or(str::is_empty) {
+            return Err(format!(
+                "refusing the service `{service}`: lulu only forgets entries under a service \
+                 that starts with `{prefix}` and names a Lulu home"
+            ));
+        }
+        return Ok(Target {
+            service: service.clone(),
+            home: None,
+        });
+    }
+    let home = crate::home::requested(request.home.as_deref(), env_home, cwd)?
+        .unwrap_or_else(|| default_home.to_path_buf());
+    Ok(Target {
+        service: service_for_home(&home),
+        home: Some(home),
+    })
+}
+
+/// The providers `home`'s config marks as holding a key, and a note when the
+/// file could not be read (the listing still finds entries where it can). A
+/// home with no config marks nothing.
+pub(crate) fn marked_providers(home: &Path) -> (Vec<ProviderName>, Option<String>) {
+    let path = agent::StorageDirs::at(home).config_file();
+    if !path.exists() {
+        return (Vec::new(), None);
+    }
+    match agent::config::read_config_file(&path) {
+        Ok(cfg) => (
+            cfg.providers
+                .iter()
+                .filter(|(_, section)| section.has_keyring_secret)
+                .map(|(name, _)| name.clone())
+                .collect(),
+            None,
+        ),
+        Err(error) => (
+            Vec::new(),
+            Some(format!(
+                "Could not read the config: {error}. Its marks are unknown; \
+                 name the providers to forget them."
+            )),
+        ),
+    }
+}
+
+/// What [`forget`] works from.
+pub(crate) struct Inputs<'a> {
+    pub(crate) service: &'a str,
+    pub(crate) store: &'a dyn CredentialStore,
+    /// The providers the home's config marks.
+    pub(crate) marked: &'a [ProviderName],
+    /// The providers named on the command line.
+    pub(crate) named: &'a [ProviderName],
+    pub(crate) yes: bool,
+    /// Whether stdin is a terminal: only then can the question be asked.
+    pub(crate) interactive: bool,
+}
+
+/// Plan, ask, delete and report. Everything it says goes to `out`, every
+/// untrusted string through [`shown`]; no secret is ever read. Returns the exit
+/// status: `0` done or nothing to do, `1` something could not be removed or the
+/// answer was not yes.
+pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn Write) -> u8 {
+    say(out, &format!("Keyring service: {}", shown(inputs.service)));
+    let listing = match inputs.store.accounts() {
+        Ok(listing) => listing,
+        Err(CredentialError::Unavailable(reason)) => {
+            say(
+                out,
+                &format!(
+                    "No OS keyring is available ({}): nothing was removed.",
+                    shown(&reason)
+                ),
+            );
+            return 1;
+        }
+        Err(error) => {
+            say(
+                out,
+                &format!(
+                    "The keyring could not list its entries ({}); working from the names \
+                     known.",
+                    shown(error.reason())
+                ),
+            );
+            None
+        }
+    };
+
+    let (candidates, left_alone) = candidates(inputs, listing.as_deref());
+    // With a listing the keyring says which entries exist; without one every
+    // candidate is asked to go, and the report says it cannot tell.
+    let exists = |name: &ProviderName| {
+        listing
+            .as_ref()
+            .map(|accounts| accounts.contains(&provider_account(name.as_str())))
+    };
+    let mut to_forget = Vec::new();
+    for name in &candidates {
+        match exists(name) {
+            Some(false) => say(out, &format!("  {name}: no entry in the keyring")),
+            known => to_forget.push((name.clone(), known)),
+        }
+    }
+    if left_alone > 0 {
+        say(
+            out,
+            &format!(
+                "{left_alone} other {} under this service ({}) not named like a provider: \
+                 left alone.",
+                if left_alone == 1 { "entry" } else { "entries" },
+                if left_alone == 1 { "it is" } else { "they are" }
+            ),
+        );
+    }
+    if to_forget.is_empty() {
+        if listing.is_none() && candidates.is_empty() {
+            say(
+                out,
+                "This keyring cannot list its entries and no provider is marked in the config: \
+                 name the providers to forget (lulu keys forget <PROVIDER>...).",
+            );
+            return 1;
+        }
+        say(out, "Nothing to forget.");
+        return 0;
+    }
+
+    say(out, "These entries will be removed:");
+    for (name, known) in &to_forget {
+        let how = match known {
+            Some(_) => "",
+            None => " (this keyring does not say whether it exists)",
+        };
+        say(out, &format!("  provider:{name}{how}"));
+    }
+    if !inputs.yes && !inputs.interactive {
+        say(
+            out,
+            "Nothing was removed: stdin is not a terminal, so there is nobody to ask. \
+             Pass --yes to remove entries without asking.",
+        );
+        return 1;
+    }
+    if !inputs.yes {
+        match confirmed(input, out) {
+            Answer::Yes => {}
+            Answer::No => {
+                say(out, "Nothing was removed.");
+                return 1;
+            }
+            Answer::Silent => {
+                say(
+                    out,
+                    "No answer: nothing was removed. Pass --yes to remove entries without asking.",
+                );
+                return 1;
+            }
+        }
+    }
+
+    let (mut failed, mut removed, mut asked) = (0usize, 0usize, 0usize);
+    for (name, known) in &to_forget {
+        match inputs.store.delete(&provider_account(name.as_str())) {
+            Ok(()) => {
+                let what = if known.is_some() {
+                    removed += 1;
+                    "removed"
+                } else {
+                    asked += 1;
+                    "asked the keyring to forget"
+                };
+                say(out, &format!("  {what} provider:{name}"));
+            }
+            Err(error) => {
+                failed += 1;
+                say(
+                    out,
+                    &format!(
+                        "  could not remove provider:{name}: {}",
+                        shown(error.reason())
+                    ),
+                );
+            }
+        }
+    }
+    // An entry the keyring did not list is only asked to go: it is not counted
+    // as removed, since nothing says it was there.
+    let mut parts = Vec::new();
+    if removed > 0 || asked == 0 {
+        parts.push(format!("{removed} removed"));
+    }
+    if asked > 0 {
+        parts.push(format!("{asked} asked (not known to exist)"));
+    }
+    parts.push(format!("{failed} failed"));
+    say(out, &format!("Done: {}.", parts.join(", ")));
+    u8::from(failed > 0)
+}
+
+/// The providers to forget, and how many listed entries were left alone (not
+/// named like a provider). The providers named on the command line are exactly
+/// the set; with none named it is the config's marks and the keyring's own
+/// `provider:<name>` entries.
+fn candidates(inputs: &Inputs<'_>, listing: Option<&[String]>) -> (BTreeSet<ProviderName>, usize) {
+    if !inputs.named.is_empty() {
+        return (inputs.named.iter().cloned().collect(), 0);
+    }
+    let mut names: BTreeSet<ProviderName> = inputs.marked.iter().cloned().collect();
+    let mut left_alone = 0;
+    for account in listing.unwrap_or_default() {
+        match account.strip_prefix("provider:").map(ProviderName::new) {
+            Some(Ok(name)) => {
+                names.insert(name);
+            }
+            _ => left_alone += 1,
+        }
+    }
+    (names, left_alone)
+}
+
+enum Answer {
+    Yes,
+    No,
+    /// End of input with nothing said: there is nobody to ask.
+    Silent,
+}
+
+/// Ask once and read one line: `y` or `yes` (any case) is a yes.
+fn confirmed(input: &mut dyn BufRead, out: &mut dyn Write) -> Answer {
+    let _ = write!(out, "Remove them? [y/N] ");
+    let _ = out.flush();
+    let mut line = String::new();
+    match input.read_line(&mut line) {
+        Ok(0) | Err(_) => {
+            // The prompt has no newline of its own.
+            let _ = writeln!(out);
+            Answer::Silent
+        }
+        Ok(_) => {
+            // The answer is not echoed into `out`: end the prompt's line so the
+            // report does not run on from it.
+            let _ = writeln!(out);
+            let answer = line.trim();
+            if answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes") {
+                Answer::Yes
+            } else {
+                Answer::No
+            }
+        }
+    }
+}
+
+fn say(out: &mut dyn Write, line: &str) {
+    let _ = writeln!(out, "{line}");
+}
+
+/// `text` safe to print on one line: control and bidi characters dropped (the
+/// service, a path or a keyring error can carry them), a newline or tab turned
+/// into a space.
+fn shown(text: &str) -> String {
+    crate::sanitize::sanitize_text(text)
+        .chars()
+        .map(|ch| if matches!(ch, '\n' | '\t') { ' ' } else { ch })
+        .collect()
+}
+
+/// A store that cannot list its entries (memory mode stands for a
+/// platform without search).
+struct Unlisted(std::sync::Arc<dyn CredentialStore>);
+
+impl CredentialStore for Unlisted {
+    fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
+        self.0.get(account)
+    }
+
+    fn set(&self, account: &str, secret: &SecretString) -> Result<(), CredentialError> {
+        self.0.set(account, secret)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        self.0.delete(account)
+    }
+
+    fn is_available(&self) -> bool {
+        self.0.is_available()
+    }
+}
+
+#[cfg(test)]
+mod tests;
