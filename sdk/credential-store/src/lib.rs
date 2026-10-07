@@ -9,7 +9,8 @@
 //! [`CredentialError::Unavailable`] and the caller decides what to tell the
 //! user.
 //!
-//! - [`CredentialStore`] is the trait: `get`, `set`, `delete`, `is_available`.
+//! - [`CredentialStore`] is the trait: `get`, `set`, `delete`, `is_available`,
+//!   and `accounts` (the names kept, where the platform can list them).
 //! - [`KeyringStore`] is the real OS keyring. The native store for the
 //!   platform is compiled in explicitly (`keyring-core` plus one store crate
 //!   per OS); there is no mock fallback, and an unsupported platform is
@@ -200,6 +201,15 @@ pub trait CredentialStore: Send + Sync {
     fn keyring_service(&self) -> Option<&str> {
         None
     }
+
+    /// Every account kept in this store, or `Ok(None)` when the store cannot
+    /// list its entries (the Windows Credential Manager through this crate,
+    /// a store whose backend has no search): the caller then works from the
+    /// names it already knows. Never reads a secret. An account is any entry
+    /// under the store's service, not only a [`provider_account`].
+    fn accounts(&self) -> Result<Option<Vec<String>>, CredentialError> {
+        Ok(None)
+    }
 }
 
 /// An in-process store: for tests, and for a host that embeds the SDK and has
@@ -291,6 +301,14 @@ impl CredentialStore for MemoryStore {
 
     fn is_available(&self) -> bool {
         !self.unavailable
+    }
+
+    fn accounts(&self) -> Result<Option<Vec<String>>, CredentialError> {
+        self.guard()?;
+        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut accounts: Vec<String> = entries.keys().cloned().collect();
+        accounts.sort();
+        Ok(Some(accounts))
     }
 }
 
@@ -467,6 +485,34 @@ impl CredentialStore for KeyringStore {
 
     fn keyring_service(&self) -> Option<&str> {
         Some(&self.service)
+    }
+
+    /// Searches the platform store for the service's items: the macOS Keychain
+    /// and the Linux Secret Service can; a store that rejects the search (the
+    /// Windows Credential Manager's takes a pattern, not a service) answers
+    /// `Ok(None)`. Only the entries' names are read, never a secret.
+    fn accounts(&self) -> Result<Option<Vec<String>>, CredentialError> {
+        let result = self.backend().and_then(|store| {
+            let spec = HashMap::from([("service", self.service.as_str())]);
+            match store.search(&spec) {
+                Ok(entries) => {
+                    let mut accounts: Vec<String> = entries
+                        .iter()
+                        .filter_map(keyring_core::Entry::get_specifiers)
+                        .filter(|(service, _)| *service == self.service)
+                        .map(|(_, account)| account)
+                        .collect();
+                    accounts.sort();
+                    accounts.dedup();
+                    Ok(Some(accounts))
+                }
+                Err(
+                    keyring_core::Error::NotSupportedByStore(_) | keyring_core::Error::Invalid(..),
+                ) => Ok(None),
+                Err(error) => Err(classify(error)),
+            }
+        });
+        self.settle(result)
     }
 }
 

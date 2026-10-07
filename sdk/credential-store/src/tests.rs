@@ -135,6 +135,11 @@ struct Shared {
     /// Entries `set_secret`, `get_secret` or `delete_credential` reports as
     /// `Ambiguous`, once (the first such call takes them).
     duplicates: Mutex<Vec<(String, String)>>,
+    /// The fake platform has no search (the default of a store that does not
+    /// provide one): `search` answers `NotSupportedByStore`.
+    no_search: std::sync::atomic::AtomicBool,
+    /// The fake platform ignores the search spec and returns every entry.
+    sloppy_search: std::sync::atomic::AtomicBool,
 }
 
 impl Shared {
@@ -249,6 +254,35 @@ impl CredentialStoreApi for FakeStore {
                 shared: Arc::clone(&self.shared),
             },
         )))
+    }
+
+    /// Like the real stores: the `service` key matches a service, and the
+    /// entries found are named by their specifiers.
+    fn search(&self, spec: &HashMap<&str, &str>) -> keyring_core::Result<Vec<keyring_core::Entry>> {
+        self.shared.scripted()?;
+        if self.shared.no_search.load(Ordering::SeqCst) {
+            return Err(keyring_core::Error::NotSupportedByStore("no search".into()));
+        }
+        if spec.keys().any(|key| *key != "service") {
+            return Err(keyring_core::Error::Invalid(
+                "spec".into(),
+                "only `service`".into(),
+            ));
+        }
+        let secrets = self.shared.secrets.lock().unwrap();
+        Ok(secrets
+            .keys()
+            .filter(|(service, _)| {
+                self.shared.sloppy_search.load(Ordering::SeqCst)
+                    || spec.get("service").is_none_or(|wanted| wanted == service)
+            })
+            .map(|key| {
+                keyring_core::Entry::new_with_credential(Arc::new(FakeCred {
+                    key: key.clone(),
+                    shared: Arc::clone(&self.shared),
+                }))
+            })
+            .collect())
     }
 
     fn as_any(&self) -> &dyn std::any::Any {
@@ -871,4 +905,101 @@ fn homes_whose_names_are_not_utf8_get_services_of_their_own() {
     assert!(services[0].starts_with(&prefix));
     // A folder that really holds U+FFFD is told apart from the lossy text of the others.
     assert!(services[2].starts_with(&format!("{prefix}\u{fffd}-a#")));
+}
+
+/// A store lists the accounts it keeps, never a secret, and only its own
+/// service's: the in-memory one always can, an unavailable one says so.
+#[test]
+fn the_memory_store_lists_its_accounts() {
+    let store = MemoryStore::new();
+    assert_eq!(store.accounts(), Ok(Some(Vec::new())));
+    store.set("provider:b", &secret("kb")).unwrap();
+    store.set("provider:a", &secret("ka")).unwrap();
+    assert_eq!(
+        store.accounts(),
+        Ok(Some(vec![
+            "provider:a".to_string(),
+            "provider:b".to_string()
+        ]))
+    );
+    store.delete("provider:a").unwrap();
+    assert_eq!(store.accounts(), Ok(Some(vec!["provider:b".to_string()])));
+    assert!(matches!(
+        MemoryStore::unavailable().accounts(),
+        Err(CredentialError::Unavailable(_))
+    ));
+}
+
+/// The keyring store lists what its service holds through the platform's
+/// search, leaves another service's entries out, answers `None` when the
+/// platform cannot search (the caller works from names it knows), and reports
+/// a failed search instead of an empty list.
+#[test]
+fn the_keyring_store_lists_its_services_accounts_when_the_platform_can() {
+    let (store, shared, _) = fake_keyring(0);
+    assert_eq!(store.accounts(), Ok(Some(Vec::new())));
+    store.set("provider:b", &secret("kb")).unwrap();
+    store.set("provider:a", &secret("ka")).unwrap();
+    shared.secrets.lock().unwrap().insert(
+        (
+            "lulu-coding-agent:/another-home".to_string(),
+            "provider:other".to_string(),
+        ),
+        b"x".to_vec(),
+    );
+    assert_eq!(
+        store.accounts(),
+        Ok(Some(vec![
+            "provider:a".to_string(),
+            "provider:b".to_string()
+        ]))
+    );
+
+    shared.fail_next(|| keyring_core::Error::PlatformFailure("search failed".into()));
+    assert!(matches!(
+        store.accounts(),
+        Err(CredentialError::Backend(_) | CredentialError::Unavailable(_))
+    ));
+    assert_eq!(
+        store.accounts().map(|found| found.map(|v| v.len())),
+        Ok(Some(2))
+    );
+
+    // A foreign entry whose service merely extends this one (`<service>/x`).
+    shared.secrets.lock().unwrap().insert(
+        (
+            "lulu-coding-agent-fake/x".to_string(),
+            "provider:extends".to_string(),
+        ),
+        b"x".to_vec(),
+    );
+    // A store that ignores the spec still lists only this service's accounts.
+    shared.sloppy_search.store(true, Ordering::SeqCst);
+    assert_eq!(
+        store.accounts(),
+        Ok(Some(vec![
+            "provider:a".to_string(),
+            "provider:b".to_string()
+        ]))
+    );
+
+    shared.no_search.store(true, Ordering::SeqCst);
+    assert_eq!(store.accounts(), Ok(None), "no search: cannot list");
+    // A store with no listing at all is the trait's default.
+    struct Bare;
+    impl CredentialStore for Bare {
+        fn get(&self, _: &str) -> Result<Option<SecretString>, CredentialError> {
+            Ok(None)
+        }
+        fn set(&self, _: &str, _: &SecretString) -> Result<(), CredentialError> {
+            Ok(())
+        }
+        fn delete(&self, _: &str) -> Result<(), CredentialError> {
+            Ok(())
+        }
+        fn is_available(&self) -> bool {
+            true
+        }
+    }
+    assert_eq!(Bare.accounts(), Ok(None));
 }

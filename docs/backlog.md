@@ -113,9 +113,6 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
 - **The provider form's key write is synchronous** on the event loop (a
   Keychain prompt can block it; the Model and Providers tabs share the form);
   move it to a blocking task.
-- **No command removes the keyring entries of a deleted sandbox.** The
-  README lists the per-platform commands; a `lulu keys forget --service S`
-  (or a `--home` clean-up) would do it from inside lulu.
 - **"Test connection"** on the provider form (a request that checks the base
   URL and the key before saving) is not built; the form validates the name,
   the protocol and the address only.

@@ -12,6 +12,7 @@ mod format;
 mod glyph;
 mod home;
 mod keymap;
+mod keys_forget;
 mod markdown;
 mod panels;
 mod registration;
@@ -54,8 +55,9 @@ struct Cli {
 
     /// Where lulu keeps its config, sessions and logs, instead of `~/.lulu`
     /// (the environment variable `LULU_HOME` does the same; this flag wins).
-    /// Created if missing. The workspace's own `.lulu/` is not moved, and the
-    /// global skill roots (`~/.claude`) are still read from your real home.
+    /// Created if missing (`lulu keys forget` never creates it). The
+    /// workspace's own `.lulu/` is not moved, and the global skill roots
+    /// (`~/.claude`) are still read from your real home.
     #[arg(long, global = true, value_name = "PATH")]
     home: Option<std::path::PathBuf>,
 
@@ -94,6 +96,47 @@ enum Command {
     /// Check the server behind a provider
     #[command(subcommand)]
     Engine(EngineCommand),
+    /// Manage the provider keys kept in the OS keyring
+    #[command(subcommand)]
+    Keys(KeysCommand),
+}
+
+#[derive(Subcommand, Debug)]
+enum KeysCommand {
+    /// Remove the keyring entries of a Lulu home
+    ///
+    /// Every Lulu home keeps its provider keys under a keyring service of its
+    /// own (`lulu-coding-agent:` and the home's path), so deleting a sandbox
+    /// folder leaves its entries behind. This removes them: for the home in
+    /// force (`--home`, else `LULU_HOME`, else `~/.lulu`), or, when the folder
+    /// is gone, for a service named with `--service` (`/status` shows it).
+    ///
+    /// With providers named, it removes those and only those. With none, it
+    /// removes every provider the home's `config.yaml` marks as holding a key
+    /// and every `provider:<name>` entry the keyring lists under the service
+    /// (the macOS Keychain and the Linux Secret Service can list; where the
+    /// platform cannot, it works from the config's marks and the names given,
+    /// and says so). It never creates a home, never reads a key and never
+    /// prints one. It lists what it will remove and asks first, unless `--yes`
+    /// is given, which is the only way through without a terminal (a pipe or
+    /// `/dev/null` removes nothing). `LULU_KEYRING` must be unset, `memory` or
+    /// `unavailable`. Exits 0 when done or there was nothing to do, 1 when
+    /// something could not be removed or was not confirmed, and 2 when the
+    /// service is refused or the setting is not recognised.
+    Forget {
+        /// A keyring service to clean instead of a home's. It must start with
+        /// `lulu-coding-agent:` (another program's entries are refused), and
+        /// cannot be combined with `--home`.
+        #[arg(long, value_name = "SERVICE")]
+        service: Option<String>,
+        /// Do not ask before removing
+        #[arg(short, long)]
+        yes: bool,
+        /// The providers to forget (quote a name with spaces); without any,
+        /// the home's marked and listed ones
+        #[arg(value_name = "PROVIDER", value_parser = parse_provider_name)]
+        providers: Vec<agent::ProviderName>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -140,6 +183,13 @@ impl Cli {
                 "--one-shot and --session cannot be used with the `engine` subcommand",
             ));
         }
+        if matches!(self.command, Some(Command::Keys(_)))
+            && (self.one_shot.is_some() || self.session.is_some() || self.model.is_some())
+        {
+            return Err(Self::mode_conflict(
+                "--one-shot, --session and --model cannot be used with the `keys` subcommand",
+            ));
+        }
         if matches!(self.command, Some(Command::Acp)) {
             if self.one_shot.is_some() {
                 return Err(Self::mode_conflict(
@@ -167,6 +217,11 @@ fn parse_model_id(value: &str) -> std::result::Result<agent::ModelRef, String> {
     value
         .parse()
         .map_err(|error: agent::model::ModelRefParseError| error.to_string())
+}
+
+/// Parse a provider named on the command line into the typed name.
+fn parse_provider_name(value: &str) -> std::result::Result<agent::ProviderName, String> {
+    agent::ProviderName::new(value).map_err(|error| error.to_string())
 }
 
 /// Parse `--permission-mode` against the permission capability's own modes.
@@ -220,6 +275,22 @@ fn spawn_startup_build(
 #[tokio::main]
 async fn main() -> Result<std::process::ExitCode> {
     let cli = Cli::parse_validated();
+    // `lulu keys forget` works out the keyring service of a home from its path
+    // alone, so it runs before the home is chosen (that creates the folder):
+    // `--home X` must not create X nor touch the home in force.
+    if let Some(Command::Keys(KeysCommand::Forget {
+        service,
+        yes,
+        providers,
+    })) = &cli.command
+    {
+        return Ok(keys_forget::run(&keys_forget::Forget {
+            service: service.clone(),
+            home: cli.home.clone(),
+            providers: providers.clone(),
+            yes: *yes,
+        }));
+    }
     // The home is chosen before anything reads a location (the config file,
     // the sessions, the logs): the flag, else `LULU_HOME`, else `~/.lulu`.
     if let Err(error) = home::apply(cli.home.as_deref()) {
@@ -1410,11 +1481,57 @@ mod cli_tests {
         );
     }
 
+    /// `lulu keys forget` takes its own `--service`, `--yes` and the providers
+    /// as typed names; `--home` is the global option; a session or a one-shot
+    /// prompt does not mix with it.
+    #[test]
+    fn keys_forget_parses_its_options_and_provider_names() {
+        let cli = Cli::try_parse_validated_from([
+            "lulu",
+            "--home",
+            "/sandbox",
+            "keys",
+            "forget",
+            "-y",
+            "--service",
+            "lulu-coding-agent:/sandbox",
+            "Local Ollama",
+            "anthropic",
+        ])
+        .expect("a full keys forget");
+        assert_eq!(cli.home, Some(std::path::PathBuf::from("/sandbox")));
+        let Some(Command::Keys(KeysCommand::Forget {
+            service,
+            yes,
+            providers,
+        })) = cli.command
+        else {
+            panic!("the keys forget command");
+        };
+        assert_eq!(service.as_deref(), Some("lulu-coding-agent:/sandbox"));
+        assert!(yes);
+        let names: Vec<&str> = providers.iter().map(agent::ProviderName::as_str).collect();
+        assert_eq!(names, ["Local Ollama", "anthropic"]);
+        for bad in [
+            vec!["lulu", "keys", "forget", "a:b"],
+            vec!["lulu", "--session", "s", "keys", "forget"],
+            vec!["lulu", "-1", "hi", "keys", "forget"],
+            vec!["lulu", "-m", "openai:x", "keys", "forget"],
+            vec!["lulu", "keys"],
+        ] {
+            assert!(
+                Cli::try_parse_validated_from(bad.clone()).is_err(),
+                "{bad:?}"
+            );
+        }
+    }
+
     #[test]
     fn help_is_concise_and_acp_discovers_the_global_model_option() {
         let root_help = Cli::command().term_width(72).render_help().to_string();
         assert!(root_help.contains("acp     Run as an ACP agent over stdio"));
         assert!(root_help.contains("engine  Check the server behind a provider"));
+        assert!(root_help.contains("keys    Manage the provider keys kept in the OS keyring"));
         assert!(!root_help.contains("JSON-RPC server"));
         assert!(root_help.lines().all(|line| line.chars().count() <= 72));
 

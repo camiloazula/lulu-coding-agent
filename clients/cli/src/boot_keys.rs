@@ -55,7 +55,7 @@ impl KeySource {
     }
 
     /// [`Self::from_env`] with the keyring `service` and the setting given.
-    fn from_setting_in(value: Option<&str>, service: String) -> Self {
+    pub(crate) fn from_setting_in(value: Option<&str>, service: String) -> Self {
         let mut warning = None;
         match value {
             Some("memory") => {
@@ -168,6 +168,10 @@ impl CredentialStore for UnavailableStore {
 
     fn is_available(&self) -> bool {
         false
+    }
+
+    fn accounts(&self) -> Result<Option<Vec<String>>, CredentialError> {
+        MemoryStore::unavailable().accounts()
     }
 
     fn keyring_service(&self) -> Option<&str> {
