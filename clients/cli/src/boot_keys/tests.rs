@@ -360,53 +360,35 @@ async fn engine_check_stops_waiting_for_a_keyring_that_never_answers() {
 
 // --- One keyring service per home ---------------------------------------------
 
-/// The default home keeps lulu's own service (also when `LULU_HOME` names that
-/// same folder, however spelled); any other home has a service of its own,
-/// named after its canonical path.
+/// The default home has a service of its own like any other home, named after
+/// its canonical path, however it is spelled (a symlink, `..`); the one in force
+/// is that of the Lulu home, and no home has the bare prefix.
 #[test]
-fn each_home_has_its_own_keyring_service() {
+fn the_default_home_has_a_service_named_after_its_path() {
+    use agent::credentials::{service_for_home, DEFAULT_SERVICE};
+
     let root = tempfile::tempdir().expect("a temp dir");
     let default_home = root.path().join("real").join(".lulu");
     std::fs::create_dir_all(&default_home).unwrap();
+    let canonical = std::fs::canonicalize(&default_home).unwrap();
+    let expected = format!("{DEFAULT_SERVICE}:{}", canonical.display());
+    assert_eq!(service_for_home(&default_home), expected);
     assert_eq!(
-        keyring_service_for(&default_home, &default_home),
-        agent::credentials::DEFAULT_SERVICE
+        service_for_home(&default_home.join("..").join(".lulu")),
+        expected
     );
-
-    let sandbox = root.path().join("sandbox-a");
-    std::fs::create_dir_all(&sandbox).unwrap();
-    let canonical = std::fs::canonicalize(&sandbox).unwrap();
-    assert_eq!(
-        keyring_service_for(&sandbox, &default_home),
-        format!("lulu-coding-agent:{}", canonical.display())
-    );
-
-    // A symlink to the default home, and `..` spellings of it, are the default.
     #[cfg(unix)]
     {
         let link = root.path().join("link-to-default");
         std::os::unix::fs::symlink(&default_home, &link).unwrap();
-        assert_eq!(
-            keyring_service_for(&link, &default_home),
-            agent::credentials::DEFAULT_SERVICE
-        );
+        assert_eq!(service_for_home(&link), expected);
     }
-    let roundabout = default_home.join("..").join(".lulu");
-    assert_eq!(
-        keyring_service_for(&roundabout, &default_home),
-        agent::credentials::DEFAULT_SERVICE
-    );
 
-    // A symlink to a sandbox is that sandbox's service.
-    #[cfg(unix)]
-    {
-        let link = root.path().join("link-to-sandbox");
-        std::os::unix::fs::symlink(&sandbox, &link).unwrap();
-        assert_eq!(
-            keyring_service_for(&link, &default_home),
-            keyring_service_for(&sandbox, &default_home)
-        );
-    }
+    let in_force = home_keyring_service();
+    assert!(
+        in_force.starts_with("lulu-coding-agent:") && in_force != DEFAULT_SERVICE,
+        "the service of the home in force names its path: {in_force}"
+    );
 }
 
 /// Two homes, two stores keyed by their services: a key set under home A is
@@ -427,7 +409,7 @@ fn a_key_set_under_one_home_is_invisible_to_another() {
     let mut store_for = |home: &std::path::Path| -> Arc<MemoryStore> {
         Arc::clone(
             keyring
-                .entry(keyring_service_for(home, &default_home))
+                .entry(agent::credentials::service_for_home(home))
                 .or_insert_with(|| Arc::new(MemoryStore::new())),
         )
     };
@@ -492,7 +474,7 @@ fn a_key_set_under_one_home_is_invisible_to_another() {
 }
 
 /// The production wiring: the service chosen for the home reaches the store a
-/// run reads and writes keys through; the two test switches keep none.
+/// run reads and writes keys through (the test switches aside).
 #[test]
 fn the_service_of_the_home_reaches_the_store_a_run_uses() {
     let service = "lulu-coding-agent:/x";
@@ -500,9 +482,14 @@ fn the_service_of_the_home_reaches_the_store_a_run_uses() {
     assert_eq!(source.store.keyring_service(), Some(service));
     assert_eq!(source.run_store().keyring_service(), Some(service));
 
-    for switch in ["memory", "unavailable"] {
-        let source = KeySource::from_setting_in(Some(switch), service.to_string());
-        assert_eq!(source.store.keyring_service(), None, "{switch}");
-        assert_eq!(source.run_store().keyring_service(), None, "{switch}");
-    }
+    // Memory mode keeps no keyring; `unavailable` is a keyring that cannot be asked,
+    // and still names the service it would have used.
+    let memory = KeySource::from_setting_in(Some("memory"), service.to_string());
+    assert_eq!(memory.store.keyring_service(), None);
+    assert_eq!(memory.run_store().keyring_service(), None);
+    let unavailable = KeySource::from_setting_in(Some("unavailable"), service.to_string());
+    assert_eq!(unavailable.store.keyring_service(), Some(service));
+    assert_eq!(unavailable.run_store().keyring_service(), Some(service));
+    assert!(!unavailable.store.is_available());
+    assert!(unavailable.store.get("provider:x").is_err());
 }

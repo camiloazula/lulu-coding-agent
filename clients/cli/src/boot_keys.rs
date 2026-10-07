@@ -39,9 +39,9 @@ pub(crate) struct KeySource {
 
 impl KeySource {
     /// The OS keyring, unless [`KEYRING_ENV`] says `memory` or `unavailable`.
-    /// Under the service of the Lulu home in force: the default home keeps
-    /// lulu's own, another home (`--home`, `LULU_HOME`) has one of its own, so
-    /// a sandbox neither reads nor overwrites the user's keys.
+    /// Under the service of the Lulu home in force: every home, the default
+    /// one included, has one of its own, so a sandbox (`--home`, `LULU_HOME`,
+    /// or only another `HOME`) neither reads nor overwrites the user's keys.
     pub(crate) fn from_env() -> Self {
         Self::from_setting_in(
             std::env::var(KEYRING_ENV).ok().as_deref(),
@@ -51,7 +51,7 @@ impl KeySource {
 
     #[cfg(test)]
     fn from_setting(value: Option<&str>) -> Self {
-        Self::from_setting_in(value, agent::credentials::DEFAULT_SERVICE.to_string())
+        Self::from_setting_in(value, "lulu-coding-agent:/test-home".to_string())
     }
 
     /// [`Self::from_env`] with the keyring `service` and the setting given.
@@ -68,7 +68,7 @@ impl KeySource {
             }
             Some("unavailable") => {
                 return Self {
-                    store: Arc::new(MemoryStore::unavailable()),
+                    store: Arc::new(UnavailableStore { service }),
                     writable: true,
                     warning,
                     selected: None,
@@ -144,22 +144,41 @@ impl CredentialStore for MemoryModeStore {
     }
 }
 
-/// The keyring service of the Lulu home in force: lulu's own for the default
-/// home, `lulu-coding-agent:<canonical path>` for any other. A `LULU_HOME` that
-/// names the default folder is the default home (compared canonicalised).
-pub(crate) fn home_keyring_service() -> String {
-    keyring_service_for(
-        agent::StorageDirs::lulu_home().root(),
-        agent::StorageDirs::default_lulu_home().root(),
-    )
+/// A machine with no OS keyring (`LULU_KEYRING=unavailable`): nothing is
+/// stored, and every call answers unavailable. It still names the service the
+/// real keyring would have been asked for, as a [`KeyringStore`] does when its
+/// platform has no keyring running, so `/status` and a spawned test can see
+/// which home's service a run would use.
+struct UnavailableStore {
+    service: String,
 }
 
-/// [`home_keyring_service`] for `home`, given the default home `default_home`.
-fn keyring_service_for(home: &std::path::Path, default_home: &std::path::Path) -> String {
-    let canonical =
-        |path: &std::path::Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let is_default = canonical(home) == canonical(default_home);
-    agent::credentials::service_for_home(home, is_default)
+impl CredentialStore for UnavailableStore {
+    fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
+        MemoryStore::unavailable().get(account)
+    }
+
+    fn set(&self, account: &str, secret: &SecretString) -> Result<(), CredentialError> {
+        MemoryStore::unavailable().set(account, secret)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        MemoryStore::unavailable().delete(account)
+    }
+
+    fn is_available(&self) -> bool {
+        false
+    }
+
+    fn keyring_service(&self) -> Option<&str> {
+        Some(&self.service)
+    }
+}
+
+/// The keyring service of the Lulu home in force: every home, the default one
+/// included, has `lulu-coding-agent:<canonical path of the home>`.
+pub(crate) fn home_keyring_service() -> String {
+    agent::credentials::service_for_home(agent::StorageDirs::lulu_home().root())
 }
 
 /// The one-time notice for each config file that still holds an `api_key:`

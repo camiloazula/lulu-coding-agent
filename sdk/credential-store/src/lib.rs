@@ -1,7 +1,8 @@
 //! Secrets in the operating system's keyring, never in a file.
 //!
 //! A provider's API key lives in the macOS Keychain, the Linux Secret Service
-//! or the Windows Credential Manager, under the service `lulu-coding-agent`
+//! or the Windows Credential Manager, under the service of the Lulu home
+//! ([`service_for_home`]: `lulu-coding-agent:<canonical path of the home>`)
 //! and the account `provider:<name>` ([`provider_account`]). This crate is the
 //! storage layer only: it knows nothing of providers' config, and it never
 //! falls back to a file: with no keyring a call answers
@@ -12,8 +13,8 @@
 //! - [`KeyringStore`] is the real OS keyring. The native store for the
 //!   platform is compiled in explicitly (`keyring-core` plus one store crate
 //!   per OS); there is no mock fallback, and an unsupported platform is
-//!   `Unavailable`. [`KeyringStore::new`] takes the service so a sandboxed
-//!   home can use its own (see `lulu-coding-agent:<path>` in the epic).
+//!   `Unavailable`. [`KeyringStore::new`] takes the service, so every home
+//!   can use its own.
 //! - [`MemoryStore`] is an in-process store for tests and for a host that
 //!   embeds the SDK; [`MemoryStore::unavailable`] is one that has no keyring,
 //!   for the callers' no-keyring paths.
@@ -61,22 +62,46 @@ use keyring_core::api::CredentialStore as PlatformStore;
 use secrecy::{ExposeSecret, SecretString};
 use zeroize::Zeroize;
 
-/// The keyring service lulu keeps its secrets under.
+/// The prefix of every keyring service lulu keeps secrets under (see
+/// [`service_for_home`]); no home uses it bare.
 pub const DEFAULT_SERVICE: &str = "lulu-coding-agent";
 
-/// The keyring service for the Lulu home at `home`. The default home
-/// (`is_default`, `~/.lulu`) keeps [`DEFAULT_SERVICE`]; any other home has a
-/// service of its own, `lulu-coding-agent:<canonical absolute path>`, so a
-/// sandbox starts with no keys, cannot read the user's and never overwrites
-/// them. The path is canonicalised (a symlink and its target are one home);
-/// one that does not exist yet is taken as given.
+/// The keyring service for the Lulu home at `home`. Every home, the default
+/// `~/.lulu` included, has a service of its own,
+/// `lulu-coding-agent:<canonical absolute path>`, so a sandbox (made with
+/// `--home`, `LULU_HOME` or only another `HOME`) starts with no keys, cannot
+/// read the user's and never overwrites them. The path is canonicalised (a
+/// symlink and its target are one home). A home that does not exist yet gets
+/// the service it will have once it is created: its nearest existing ancestor
+/// is canonicalised and the rest appended, so the first start (the folder is
+/// made after the service is chosen) and every later one agree.
 #[must_use]
-pub fn service_for_home(home: &Path, is_default: bool) -> String {
-    if is_default {
-        return DEFAULT_SERVICE.to_string();
+pub fn service_for_home(home: &Path) -> String {
+    format!("{DEFAULT_SERVICE}:{}", unambiguous(&canonical_home(home)))
+}
+
+/// `home` made absolute, with the nearest ancestor that exists canonicalised
+/// (symlinks and the file system's own spelling, e.g. case on macOS) and the
+/// missing tail appended as written. A tail with a `..` is left as given.
+fn canonical_home(home: &Path) -> std::path::PathBuf {
+    let absolute = std::path::absolute(home).unwrap_or_else(|_| home.to_path_buf());
+    let mut tail = Vec::new();
+    let mut current = absolute.as_path();
+    loop {
+        if let Ok(canonical) = std::fs::canonicalize(current) {
+            return tail
+                .iter()
+                .rev()
+                .fold(canonical, |path, name| path.join(name));
+        }
+        match (current.file_name(), current.parent()) {
+            (Some(name), Some(parent)) => {
+                tail.push(name);
+                current = parent;
+            }
+            _ => return absolute,
+        }
     }
-    let canonical = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
-    format!("{DEFAULT_SERVICE}:{}", unambiguous(&canonical))
 }
 
 /// `path` as text such that two different paths never give the same text: its
@@ -377,13 +402,6 @@ impl KeyringStore {
         self.backend()?
             .build(&self.service, account, modifiers.as_ref())
             .map_err(classify)
-    }
-}
-
-impl Default for KeyringStore {
-    /// The keyring under [`DEFAULT_SERVICE`].
-    fn default() -> Self {
-        Self::new(DEFAULT_SERVICE)
     }
 }
 

@@ -34,12 +34,14 @@ removed. A pattern it misses is a welcome report, not a vulnerability.
 
 Provider API keys are kept in the operating system's keyring (the macOS
 Keychain, the Linux Secret Service, the Windows Credential Manager), under
-the service `lulu-coding-agent` (for the default home; another home, `--home` or
-`LULU_HOME`, has a service of its own, `lulu-coding-agent:<canonical path>`, so a
-lulu in such a sandbox neither reads nor overwrites your keys; a sandbox made
-only with another `HOME` is still the default home and shares them; and the
+the service `lulu-coding-agent:<canonical path of the Lulu home>` (every home, the
+default `~/.lulu` included, has one of its own, so a lulu started with `--home`,
+`LULU_HOME` or only another `HOME` neither reads nor overwrites your keys; the
 keyring is per OS user, so this separates lulu's homes, it does not hide the
-entries from other programs run as you) and the account `provider:<name>`. The
+entries from other programs run as you; moving or renaming a home, your own home
+folder included, changes its service, so its keys are entered again and the old
+entries stay behind, found with `/status` and the README's table) and the account
+`provider:<name>`. The
 config file `config.yaml` in the Lulu home (`~/.lulu`) cannot be given a key by lulu: it records
 only whether a provider has one (`has_keyring_secret`), and no code path writes
 a provider key to a file. lulu fetches a key at start-up for the providers

@@ -683,7 +683,7 @@ fn the_platform_has_a_native_store_compiled_in() {
     )))]
     {
         assert_eq!(KeyringStore::platform_backend(), None);
-        assert!(!KeyringStore::default().is_available());
+        assert!(!KeyringStore::new(test_service("unsupported")).is_available());
     }
 }
 
@@ -768,40 +768,75 @@ fn two_os_services_do_not_see_each_others_entries() {
     );
 }
 
-/// The default home keeps lulu's own service; any other home has one of its own,
-/// named after its canonical path (a symlink and its target are one home).
+/// Every home has a service of its own, named after its canonical path, the
+/// default home (`~/.lulu`) included; a symlink and its target are one home.
 #[test]
-fn a_home_has_its_own_keyring_service() {
+fn every_home_has_its_own_keyring_service() {
     use std::path::Path;
-    assert_eq!(
-        service_for_home(Path::new("/home/me/.lulu"), true),
-        DEFAULT_SERVICE
-    );
-    assert_eq!(
-        service_for_home(Path::new("/tmp/does-not-exist/a"), false),
-        "lulu-coding-agent:/tmp/does-not-exist/a",
-        "a path that is not there yet is taken as given"
+    assert_ne!(
+        service_for_home(Path::new("/home/me/.lulu")),
+        DEFAULT_SERVICE,
+        "no home, the default one included, has the bare prefix"
     );
 
     let root = tempfile::tempdir().expect("a temp dir");
+    // The default home is a home like any other: `<home>/.lulu`.
+    let default_home = root.path().join("me").join(".lulu");
+    std::fs::create_dir_all(&default_home).expect("the default home");
+    let canonical_default = std::fs::canonicalize(&default_home).expect("it exists");
+    assert_eq!(
+        service_for_home(&default_home),
+        format!("{DEFAULT_SERVICE}:{}", canonical_default.display())
+    );
+
     let real = root.path().join("real-home");
     std::fs::create_dir(&real).expect("a home");
     let canonical = std::fs::canonicalize(&real).expect("it exists");
     let expected = format!("{DEFAULT_SERVICE}:{}", canonical.display());
-    assert_eq!(service_for_home(&real, false), expected);
+    assert_eq!(service_for_home(&real), expected);
     #[cfg(unix)]
     {
         let link = root.path().join("link-to-home");
         std::os::unix::fs::symlink(&real, &link).expect("a symlink");
-        assert_eq!(
-            service_for_home(&link, false),
-            expected,
-            "one home, one service"
-        );
+        assert_eq!(service_for_home(&link), expected, "one home, one service");
     }
-    assert_ne!(
-        service_for_home(&real, false),
-        service_for_home(root.path(), false)
+    assert_ne!(service_for_home(&real), service_for_home(root.path()));
+    assert_ne!(service_for_home(&real), service_for_home(&default_home));
+}
+
+/// A home that is not there yet gets the service it has once it exists, also
+/// under a symlinked parent: the first start chooses the service before the
+/// folder is made, and the next start must find the same one.
+#[test]
+fn a_home_not_created_yet_has_the_service_it_will_have() {
+    let root = tempfile::tempdir().expect("a temp dir");
+    let real_parent = root.path().join("real-parent");
+    std::fs::create_dir(&real_parent).expect("a parent");
+    let canonical_parent = std::fs::canonicalize(&real_parent).expect("it exists");
+    let expected = format!(
+        "{DEFAULT_SERVICE}:{}",
+        canonical_parent.join("a").join(".lulu").display()
+    );
+
+    // Not there yet, spelled through a symlinked parent (unix) or directly.
+    #[cfg(unix)]
+    let spelled_parent = {
+        let link = root.path().join("link-to-parent");
+        std::os::unix::fs::symlink(&real_parent, &link).expect("a symlink");
+        link
+    };
+    #[cfg(not(unix))]
+    let spelled_parent = real_parent.clone();
+    let home = spelled_parent.join("a").join(".lulu");
+    assert!(!home.exists());
+    let before = service_for_home(&home);
+    assert_eq!(before, expected);
+
+    std::fs::create_dir_all(&home).expect("the home is created");
+    assert_eq!(service_for_home(&home), before, "created: the same service");
+    assert_eq!(
+        service_for_home(&canonical_parent.join("a").join(".lulu")),
+        before
     );
 }
 
@@ -821,14 +856,19 @@ fn a_keyring_store_names_its_service() {
 fn homes_whose_names_are_not_utf8_get_services_of_their_own() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt as _;
-    let a = Path::new(OsStr::from_bytes(b"/tmp/lulu-\xff-a"));
-    let b = Path::new(OsStr::from_bytes(b"/tmp/lulu-\xfe-a"));
-    let literal = Path::new("/tmp/lulu-\u{fffd}-a");
-    let services = [a, b, literal].map(|path| service_for_home(path, false));
+    // Under a folder that exists (its canonical spelling is the prefix), whose
+    // own name is valid UTF-8.
+    let root = tempfile::tempdir().expect("a temp dir");
+    let base = std::fs::canonicalize(root.path()).expect("it exists");
+    let a = base.join(OsStr::from_bytes(b"lulu-\xff-a"));
+    let b = base.join(OsStr::from_bytes(b"lulu-\xfe-a"));
+    let literal = base.join("lulu-\u{fffd}-a");
+    let services = [&a, &b, &literal].map(|path| service_for_home(path));
     assert_ne!(services[0], services[1]);
     assert_ne!(services[0], services[2]);
     assert_ne!(services[1], services[2]);
-    assert!(services[0].starts_with("lulu-coding-agent:/tmp/lulu-"));
+    let prefix = format!("lulu-coding-agent:{}/lulu-", base.display());
+    assert!(services[0].starts_with(&prefix));
     // A folder that really holds U+FFFD is told apart from the lossy text of the others.
-    assert!(services[2].starts_with("lulu-coding-agent:/tmp/lulu-\u{fffd}-a#"));
+    assert!(services[2].starts_with(&format!("{prefix}\u{fffd}-a#")));
 }
