@@ -158,7 +158,7 @@ fn ends_on_the_answer_nudge(body: &Value) -> bool {
     body["messages"]
         .as_array()
         .and_then(|messages| messages.last())
-        .is_some_and(|message| message["content"] == super::super::finish::MAX_TOKENS_ANSWER_NUDGE)
+        .is_some_and(|message| message["content"] == finish::MAX_TOKENS_ANSWER_NUDGE)
 }
 
 /// On oMLX the retry carries its off switch, and no effort hint; the request
