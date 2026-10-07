@@ -376,8 +376,10 @@ Decided against; listed so they are not proposed again.
   model that lists the capability gets the field, one that does not gets
   today's request, with a test on a recorded model list of each.
 - **Every documented thinking row waits for a live check.** llama.cpp,
-  `mlx_lm`, vLLM and `SGLang` are written from their specs and nothing was run;
-  Ollama's `none` and LM Studio's Chat Completions control are unstated. Epic
+  `mlx_lm` and `SGLang` are written from their specs and nothing was run;
+  vLLM's and Ollama's `none`, LM Studio's Chat Completions control, and how
+  these engines turn thinking off over Messages (Ollama's spec names `thinking`
+  but not its values) are unstated. Epic
   #230 measures them and promotes (or corrects) each row. *From:* #208.
   *Where:* `sdk/providers/src/engine/profile.rs`. *Done when:* each row is
   *measured* or fixed, with the fixture recorded.

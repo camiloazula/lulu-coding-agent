@@ -143,9 +143,7 @@ const fn vllm() -> EngineProfile {
         counts_requests: Fact::Documented(true),
         cost: TokenCost::UNKNOWN,
         thinking: ThinkingControl {
-            off: Fact::Documented(true),
             effort: Fact::Documented(true),
-            toggle: Fact::Documented(true),
             ..ThinkingControl::UNKNOWN
         },
     }
@@ -286,9 +284,9 @@ mod tests {
     }
 
     /// Each engine's thinking row, as its spec states it (`docs/design/engines/`)
-    /// or as it was measured: oMLX measured on 2026-10-05; llama.cpp, `mlx_lm`,
-    /// vLLM and `SGLang` documented (an off switch, no cap); Ollama only the
-    /// effort hint; LM Studio and the three clouds nothing a profile per engine
+    /// or as it was measured: oMLX measured on 2026-10-05; llama.cpp, `mlx_lm`
+    /// and `SGLang` documented (an off switch, no cap); Ollama and vLLM only
+    /// the effort hint; LM Studio and the three clouds nothing a profile per engine
     /// can hold (their controls differ per model). Everything else unknown.
     #[test]
     fn each_engines_thinking_row_is_what_its_spec_states() {
@@ -298,8 +296,8 @@ mod tests {
             Engine::Omlx => (M(true), M(true), M(false), M(true)),
             Engine::LlamaCpp => (D(true), U, D(true), D(true)),
             Engine::MlxLm => (D(true), U, D(false), D(true)),
-            Engine::Vllm | Engine::Sglang => (D(true), U, D(true), D(true)),
-            Engine::Ollama => (U, U, D(true), U),
+            Engine::Sglang => (D(true), U, D(true), D(true)),
+            Engine::Ollama | Engine::Vllm => (U, U, D(true), U),
             _ => (U, U, U, U),
         };
         for engine in Engine::ALL {
@@ -310,12 +308,12 @@ mod tests {
                 "{engine}"
             );
         }
-        // An off switch needs the toggle too: oMLX and the four documented
-        // local engines have one, Ollama (effort only) does not.
+        // An off switch needs the toggle too: oMLX and the three documented
+        // local engines have one, Ollama and vLLM (effort only) do not.
         for engine in Engine::ALL {
             let expected = matches!(
                 engine,
-                Engine::Omlx | Engine::LlamaCpp | Engine::MlxLm | Engine::Vllm | Engine::Sglang
+                Engine::Omlx | Engine::LlamaCpp | Engine::MlxLm | Engine::Sglang
             );
             assert_eq!(
                 engine_profile(engine).thinking.has_off_switch(),
@@ -342,7 +340,44 @@ mod tests {
         let claude = AnthropicProvider::with_base_url(messages, "k").model("claude");
         assert_eq!(claude.engine_profile(), EngineProfile::UNKNOWN);
         crate::engine::remember_engine(BackendProtocol::Anthropic, messages, Engine::LlamaCpp);
-        assert_eq!(claude.engine_profile(), engine_profile(Engine::LlamaCpp));
+        // Over Messages llama.cpp's thinking control is not stated: the model
+        // reports the profile with no off switch, whatever the engine has on
+        // Chat Completions.
+        assert_eq!(
+            claude.engine_profile(),
+            crate::engine::profile_on(BackendProtocol::Anthropic, Engine::LlamaCpp)
+        );
+        assert!(!claude.engine_profile().thinking.has_off_switch());
+        assert_eq!(
+            claude.engine_profile().enforcement,
+            engine_profile(Engine::LlamaCpp).enforcement
+        );
+    }
+
+    /// A profile claims an off switch over an API only where the adapter writes
+    /// the off instruction on it: oMLX on both, the three documented local
+    /// engines on Chat Completions only, nobody else.
+    #[test]
+    fn an_off_switch_is_claimed_only_where_the_adapter_writes_it() {
+        for engine in Engine::ALL {
+            for protocol in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
+                let expected = matches!(
+                    (engine, protocol),
+                    (Engine::Omlx, _)
+                        | (
+                            Engine::LlamaCpp | Engine::MlxLm | Engine::Sglang,
+                            BackendProtocol::OpenAi
+                        )
+                );
+                assert_eq!(
+                    crate::engine::profile_on(protocol, engine)
+                        .thinking
+                        .has_off_switch(),
+                    expected,
+                    "{engine} over {protocol:?}"
+                );
+            }
+        }
     }
 
     /// Only oMLX has a measured fact.

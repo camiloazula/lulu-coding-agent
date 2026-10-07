@@ -71,6 +71,24 @@ pub(crate) fn write_reasoning(
     (!written.is_empty() && with != *plain).then_some((with, written))
 }
 
+/// The profile of `engine` as seen over `protocol`: a thinking switch is
+/// claimed only where the engine's adapter writes the off instruction on that
+/// API (a person's own setting in `extra_body` still wins at the wire), so a
+/// request that asks for `Off` is never reported as switchable when the body
+/// would be today's. (llama.cpp and `SGLang` serve Messages too, but their
+/// specs state the off control for Chat Completions only.) Only the switch is
+/// per API: the `effort` fact stays the engine's, as its spec states it for
+/// Chat Completions.
+pub fn profile_on(protocol: BackendProtocol, engine: Engine) -> EngineProfile {
+    let mut profile = engine_profile(engine);
+    let mut probe = json!({});
+    if write_for(engine, &profile, protocol, &Reasoning::Off, &mut probe).is_empty() {
+        profile.thinking.off = model::Fact::Unknown;
+        profile.thinking.toggle = model::Fact::Unknown;
+    }
+    profile
+}
+
 fn write_for(
     engine: Engine,
     profile: &EngineProfile,
@@ -81,13 +99,13 @@ fn write_for(
     match engine {
         Engine::Omlx => omlx(profile, protocol, reasoning, body),
         // Documented, not measured (epic #230 measures them).
-        Engine::LlamaCpp | Engine::MlxLm => template_flag(profile, protocol, reasoning, body),
-        Engine::Vllm | Engine::Sglang => effort_none(profile, protocol, reasoning, body),
+        Engine::MlxLm => template_flag(profile, protocol, reasoning, body),
+        Engine::LlamaCpp | Engine::Sglang => effort_none(profile, protocol, reasoning, body),
         // Every other engine keeps today's request: its spec states no
-        // control that holds for every model it serves (Ollama has the effort
-        // hint only; LM Studio's is on its native API; the three clouds'
-        // differ per model, and a profile is per engine), so no fact is
-        // recorded. See `docs/design/engines.md`, "The other engines'
+        // control that holds for every model it serves (Ollama and vLLM have
+        // the effort hint only, and what `none` does is not stated for vLLM;
+        // LM Studio's is on its native API; the three clouds' differ per
+        // model, and a profile is per engine), so no fact is recorded. See `docs/design/engines.md`, "The other engines'
         // thinking rows".
         _ => Written::default(),
     }
@@ -121,11 +139,10 @@ fn write_template_flag(body: &mut Value) -> Written {
     }
 }
 
-/// llama.cpp and `mlx_lm.server`, Chat Completions (documented): thinking is
-/// turned off with the chat-template flag `chat_template_kwargs.enable_thinking:
-/// false` (llama.cpp `server-common.cpp` 1319-1357; `mlx_lm` `server.py`
-/// 550-557, which ignores `reasoning_effort`). The engines' specs state no
-/// cap, and nothing is written on Messages.
+/// `mlx_lm.server`, Chat Completions (documented): thinking is turned off with
+/// the chat-template flag `chat_template_kwargs.enable_thinking: false`, the
+/// only control (`server.py` 550-557; it ignores `reasoning_effort`). No cap is
+/// documented, and nothing is written on Messages.
 fn template_flag(
     profile: &EngineProfile,
     protocol: BackendProtocol,
@@ -140,12 +157,12 @@ fn template_flag(
     }
 }
 
-/// vLLM and `SGLang`, Chat Completions (documented): `reasoning_effort:
-/// "none"` turns thinking off (vLLM `chat_completion/protocol.py` 245-259,
-/// which sets `chat_template_kwargs.enable_thinking` from it; `SGLang`
-/// `protocol.py` 899-911, where `"none"` sets `enable_thinking=false`). A
-/// person's own `reasoning_effort` or thinking flag is left as they set it. The
-/// specs state no cap, and nothing is written on Messages.
+/// llama.cpp and `SGLang`, Chat Completions (documented): `reasoning_effort:
+/// "none"` turns thinking off (llama.cpp: `"none"` disables thinking,
+/// `server-common.cpp` 1319-1357; `SGLang`: `"none"` sets
+/// `enable_thinking=false`, `protocol.py` 899-911). A person's own
+/// `reasoning_effort` or thinking flag is left as they set it. The specs state
+/// no cap, and nothing is written on Messages.
 fn effort_none(
     profile: &EngineProfile,
     protocol: BackendProtocol,
@@ -310,12 +327,12 @@ mod tests {
         assert_eq!(body, chat());
     }
 
-    /// llama.cpp and `mlx_lm`, Chat Completions (documented): off is the
-    /// template flag alone, joining a person's own kwargs; an effort level, a
-    /// cap (no cap is documented) and Messages leave the body as it is.
+    /// `mlx_lm`, Chat Completions (documented): off is the template flag
+    /// alone, joining a person's own kwargs; an effort level, a cap (no cap is
+    /// documented) and Messages leave the body as it is.
     #[test]
-    fn llamacpp_and_mlx_lm_turn_thinking_off_with_the_template_flag() {
-        for engine in [Engine::LlamaCpp, Engine::MlxLm] {
+    fn mlx_lm_turns_thinking_off_with_the_template_flag() {
+        for engine in [Engine::MlxLm] {
             let (written, body) = write_one(engine, BackendProtocol::OpenAi, &Reasoning::Off);
             assert!(!written.is_empty(), "{engine}");
             assert_eq!(
@@ -337,13 +354,13 @@ mod tests {
         }
     }
 
-    /// vLLM and `SGLang`, Chat Completions (documented): off is
+    /// llama.cpp and `SGLang`, Chat Completions (documented): off is
     /// `reasoning_effort: "none"`, and only that; a person's own effort or
     /// thinking flag is left as they set it; a cap (none documented) and
     /// Messages leave the body as it is.
     #[test]
-    fn vllm_and_sglang_turn_thinking_off_with_reasoning_effort_none() {
-        for engine in [Engine::Vllm, Engine::Sglang] {
+    fn llamacpp_and_sglang_turn_thinking_off_with_reasoning_effort_none() {
+        for engine in [Engine::LlamaCpp, Engine::Sglang] {
             let (written, body) = write_one(engine, BackendProtocol::OpenAi, &Reasoning::Off);
             assert!(!written.is_empty(), "{engine}");
             assert_eq!(body["reasoning_effort"], json!("none"), "{engine}");

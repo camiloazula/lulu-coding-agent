@@ -166,6 +166,7 @@ async fn an_engine_with_no_recorded_fact_sends_todays_request() {
         None,
         Some(Engine::Generic),
         Some(Engine::Ollama),
+        Some(Engine::Vllm),
         Some(Engine::LmStudio),
         Some(Engine::Anthropic),
         Some(Engine::OpenAi),
@@ -219,12 +220,12 @@ async fn a_rejected_thinking_field_is_retried_once_without_it() {
     assert!(events.iter().all(Result::is_ok), "{events:?}");
 }
 
-/// llama.cpp and `mlx_lm` (documented): thinking off is the template flag on
-/// Chat Completions, joining a person's own kwargs; Messages is today's request.
+/// `mlx_lm` (documented): thinking off is the template flag on Chat
+/// Completions, joining a person's own kwargs; Messages is today's request.
 #[tokio::test]
-async fn llamacpp_and_mlx_lm_are_told_thinking_is_off_with_the_template_flag() {
+async fn mlx_lm_is_told_thinking_is_off_with_the_template_flag() {
     let (baseline_anthropic, _) = anthropic_run(None, ok_anthropic(), None).await;
-    for engine in [Engine::LlamaCpp, Engine::MlxLm] {
+    for engine in [Engine::MlxLm] {
         let (bodies, events) = openai_run(Some(engine), ok_openai(), Some(Reasoning::Off)).await;
         assert_eq!(bodies.len(), 1, "{engine}");
         assert_eq!(
@@ -252,13 +253,13 @@ async fn llamacpp_and_mlx_lm_are_told_thinking_is_off_with_the_template_flag() {
     }
 }
 
-/// vLLM and `SGLang` (documented): thinking off is `reasoning_effort: "none"`
-/// on Chat Completions, today's request on Messages, and a person's own
-/// `reasoning_effort` is left as they set it.
+/// llama.cpp and `SGLang` (documented): thinking off is `reasoning_effort:
+/// "none"` on Chat Completions, today's request on Messages, and a person's
+/// own `reasoning_effort` is left as they set it.
 #[tokio::test]
-async fn vllm_and_sglang_are_told_thinking_is_off_with_reasoning_effort_none() {
+async fn llamacpp_and_sglang_are_told_thinking_is_off_with_reasoning_effort_none() {
     let (baseline_anthropic, _) = anthropic_run(None, ok_anthropic(), None).await;
-    for engine in [Engine::Vllm, Engine::Sglang] {
+    for engine in [Engine::LlamaCpp, Engine::Sglang] {
         let (bodies, events) = openai_run(Some(engine), ok_openai(), Some(Reasoning::Off)).await;
         assert_eq!(bodies.len(), 1, "{engine}");
         assert_eq!(bodies[0]["reasoning_effort"], json!("none"), "{engine}");
@@ -279,18 +280,17 @@ async fn vllm_and_sglang_are_told_thinking_is_off_with_reasoning_effort_none() {
     }
 }
 
-/// Fail soft covers the documented rows too: a server that answers 400 naming
-/// the field gets the request once more without it (a model whose template
-/// has no thinking, a server that refuses `none`).
+/// The fail-soft retry works the same for each documented row: a 400 that
+/// names the field the adapter wrote sends the request once more without it.
+/// The error bodies are made up to name the field (no engine's real wording is
+/// recorded here; epic #230 records it), so this tests the mechanism, not any
+/// engine's message. (`mlx_lm` answers a bad parameter with a 404 or a closed
+/// socket, which is not retried; it reads the kwargs it is sent.)
 #[tokio::test]
 async fn a_rejected_documented_thinking_field_is_retried_once_without_it() {
     let cases = [
-        (
-            Engine::LlamaCpp,
-            "unknown chat_template_kwargs key enable_thinking",
-        ),
+        (Engine::LlamaCpp, "invalid reasoning_effort value"),
         (Engine::MlxLm, "unexpected field chat_template_kwargs"),
-        (Engine::Vllm, "reasoning_effort: none is not a valid choice"),
         (Engine::Sglang, "invalid reasoning_effort value"),
     ];
     for (engine, message) in cases {
