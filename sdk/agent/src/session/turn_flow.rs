@@ -235,8 +235,11 @@ impl Agent {
     /// and the budget can hold requests under it (the window is known), what
     /// lulu will do and how to make it last.
     fn out_of_memory_cause(&self, message: &str) -> String {
-        let limits = self.bundle.runner.model().limits();
-        let bounded = capabilities_core::budget::BudgetLadder::for_limits(&limits).is_bounded();
+        let model = self.bundle.runner.model();
+        let limits = model.limits();
+        let bounded =
+            capabilities_core::budget::WindowPlan::compute(&limits, &model.engine_profile())
+                .is_bounded();
         let learned = limits
             .input
             .filter(|input| bounded && input.source == model::LimitSource::Memory);

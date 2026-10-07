@@ -6,7 +6,7 @@
 //!
 //! - the auto-threshold — an [`HistoryMaintenanceTrigger::AutoAfterTurn`] pass
 //!   only fires once the agent's request-shaped `used_tokens` crosses
-//!   [`BudgetLadder::compact_trigger`] of a bounded window;
+//!   [`WindowPlan::compact_trigger`] of a bounded window;
 //! - the transcript is loaded from [`HistoryMaintenanceContext::memory`], the
 //!   one store that holds the conversation;
 //! - result acceptance — a rewrite is saved only when it actually shrank the
@@ -17,7 +17,7 @@
 //! points and relays the outcome; it holds no copy of the conversation.
 
 use async_trait::async_trait;
-use capabilities_core::budget::BudgetLadder;
+use capabilities_core::budget::WindowPlan;
 use capabilities_core::{
     HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
     HistoryMaintenanceTrigger, MemoryError,
@@ -101,12 +101,12 @@ impl HistoryMaintainer for CompactionMaintainer {
 
 /// Whether an auto pass is warranted: the agent's request-shaped estimate has
 /// crossed the compaction trigger of the model's limits. Sized off the same
-/// [`BudgetLadder`] the request cycle uses, so an input limit below the
+/// [`WindowPlan`] the request cycle uses, so an input limit below the
 /// window (an engine's, or one learned from an out-of-memory refusal) moves
 /// the trigger under it. An unbounded window never triggers.
 fn over_threshold(ctx: &HistoryMaintenanceContext) -> bool {
-    let ladder = BudgetLadder::for_limits(&ctx.limits);
-    ladder.is_bounded() && ctx.used_tokens > ladder.compact_trigger
+    let plan = WindowPlan::compute(&ctx.limits, &ctx.engine_profile);
+    plan.is_bounded() && ctx.used_tokens > plan.compact_trigger
 }
 
 /// Judge a strategy's `candidate` against the pre-compaction token size. This
@@ -252,6 +252,7 @@ mod tests {
             cwd: Arc::from("."),
             model,
             limits: model::ModelLimits::with_window(context_window, model::LimitSource::Engine),
+            engine_profile: model::EngineProfile::UNKNOWN,
             used_tokens,
         }
     }

@@ -83,6 +83,8 @@ pub struct HistoryMaintenanceContext {
     /// refusal) and its output cap. An unknown window means "no
     /// auto-threshold": the maintainer never fires on an unbounded window.
     pub limits: model::ModelLimits,
+    /// What lulu records about the model's engine, beside its limits.
+    pub engine_profile: model::EngineProfile,
     /// The agent's request-shaped estimate of what the next turn will consume
     /// (carried history + system prompt + tool schemas) — the same number the
     /// `/context` gauge shows. An [`HistoryMaintenanceTrigger::AutoAfterTurn`]

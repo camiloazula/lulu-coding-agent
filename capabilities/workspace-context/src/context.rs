@@ -157,7 +157,7 @@ pub(crate) fn truncate_guide(s: &str, max_bytes: usize) -> String {
 }
 
 /// Render the context block added to the system prompt. The guide and the
-/// file it links to share `guide_bytes` (see `BudgetLadder::guide_bytes`): the
+/// file it links to share `guide_bytes` (see `WindowPlan::guide_bytes`): the
 /// guide is capped first and the linked file gets what is left. A guide that
 /// had to be cut used the budget up, so nothing follows it. The budget counts
 /// guide text only; the framing around each guide is outside it.

@@ -130,6 +130,7 @@ where
         // The limits as the model reports them now: a window read again or a
         // limit learned mid-session reaches the next hook.
         ctx.limits = self.model.limits();
+        ctx.engine_profile = self.model.engine_profile();
         Some(ctx)
     }
 

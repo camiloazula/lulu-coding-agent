@@ -118,6 +118,8 @@ pub mod status_report;
 pub mod stream_filter;
 pub mod system_prompt;
 pub mod tool_offload;
+#[cfg(test)]
+mod window_plan_tests;
 
 pub use builder::AgentBuilder;
 pub use bundle::{

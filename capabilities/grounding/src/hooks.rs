@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use capabilities_core::{
-    spill, Capability, CapabilityContext, OutputVerdict, RequestEdit, ToolGate, ToolIdentity,
+    budget::WindowPlan, Capability, CapabilityContext, OutputVerdict, RequestEdit, ToolGate,
+    ToolIdentity,
 };
 use model::StopReason;
 use serde_json::Value;
@@ -97,7 +98,7 @@ impl Capability for GroundingCapability {
         let shell_view = (tool == Some(ToolIdentity::Bash))
             .then(|| {
                 let command = args.get("command").and_then(Value::as_str)?;
-                let budget = spill::offload_budget(ctx.context_window());
+                let budget = WindowPlan::compute(&ctx.limits, &ctx.engine_profile).offload_bytes;
                 shell_output_evidence(result, budget).map(|evidence| ShellView {
                     command: command.to_string(),
                     evidence,

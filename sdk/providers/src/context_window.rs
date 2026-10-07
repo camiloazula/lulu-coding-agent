@@ -13,7 +13,7 @@ pub(crate) const MAX_REASONABLE_CONTEXT_WINDOW: u64 = 100_000_000;
 ///
 /// Applies to CONFIGURED windows as well as discovered ones. A configured value
 /// used to be trusted verbatim, so a typo like `1000000000000000` produced a
-/// [`capabilities_core::budget::BudgetLadder`] whose every threshold sits beyond
+/// [`capabilities_core::budget::WindowPlan`] whose every threshold sits beyond
 /// any reachable token count — silently disabling auto-compaction, proactive
 /// shedding and the pre-flight hard check, with nothing in the UI to show for
 /// it. Out-of-range means "unknown" (`None`), which leaves the guards off too

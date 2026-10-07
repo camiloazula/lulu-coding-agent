@@ -283,7 +283,7 @@ fn markdown_cell(value: &str) -> String {
 }
 
 /// A configured `max_tokens`, or `auto`: each request asks for the reply the
-/// window has room for (`capabilities_core::budget::BudgetLadder`).
+/// window has room for (`capabilities_core::budget::WindowPlan`).
 fn max_tokens_label(max_tokens: Option<u32>) -> String {
     max_tokens.map_or_else(
         || "auto (sized to the window)".to_string(),

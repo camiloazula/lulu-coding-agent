@@ -5,7 +5,7 @@
 //! same facts without holding the live model; the words are
 //! [`crate::present::model_fact_rows`].
 
-use capabilities_core::budget::BudgetLadder;
+use capabilities_core::budget::WindowPlan;
 use config::Config;
 use model::{BackendProtocol, Engine, LimitSource, ModelLimits, ModelRef};
 
@@ -33,6 +33,15 @@ impl EngineFound {
             Self::NotDetected => None,
         }
     }
+
+    /// What lulu records about the engine, `UNKNOWN` while it is not known.
+    #[must_use]
+    pub fn profile(self) -> model::EngineProfile {
+        self.engine().map_or(
+            model::EngineProfile::UNKNOWN,
+            providers::engine::engine_profile,
+        )
+    }
 }
 
 /// What is known of a model's server and limits.
@@ -40,7 +49,7 @@ impl EngineFound {
 pub struct ModelFacts {
     pub engine: EngineFound,
     pub limits: ModelLimits,
-    /// The input budget the limits leave (`BudgetLadder::usable_input`),
+    /// The input budget the limits leave (`WindowPlan::usable_input`),
     /// `None` while the window is unknown.
     pub input_budget: Option<usize>,
     /// The engine's own setting for the window it reports, when the window
@@ -52,8 +61,30 @@ impl ModelFacts {
     /// The facts for `reference` under `cfg`.
     #[must_use]
     pub fn for_model(reference: &ModelRef, cfg: &Config) -> Self {
+        let engine = Self::engine_of(reference, cfg);
+        let limits = providers::model_limits(reference, cfg);
+        let plan = WindowPlan::compute(&limits, &engine.profile());
+        let input_budget = plan.is_bounded().then_some(plan.usable_input);
+        let engine_window = limits
+            .window
+            .is_some_and(|window| window.source == LimitSource::Engine);
+        let knob = engine
+            .engine()
+            .and_then(providers::engine::window_knob)
+            .filter(|_| engine_window);
+        Self {
+            engine,
+            limits,
+            input_budget,
+            knob,
+        }
+    }
+
+    /// How the engine behind `reference`'s endpoint is known.
+    #[must_use]
+    pub fn engine_of(reference: &ModelRef, cfg: &Config) -> EngineFound {
         let provider = &reference.provider;
-        let engine = if let Some(engine) = cfg.provider_engine(provider).named() {
+        if let Some(engine) = cfg.provider_engine(provider).named() {
             EngineFound::Configured(engine)
         } else if let Some(protocol) = cfg.protocol_of(provider) {
             if cfg.provider_base_url(provider).is_none() {
@@ -69,22 +100,6 @@ impl ModelFacts {
         } else {
             // A provider whose protocol cannot be resolved has no engine to know.
             EngineFound::NotDetected
-        };
-        let limits = providers::model_limits(reference, cfg);
-        let ladder = BudgetLadder::for_limits(&limits);
-        let input_budget = ladder.is_bounded().then_some(ladder.usable_input);
-        let engine_window = limits
-            .window
-            .is_some_and(|window| window.source == LimitSource::Engine);
-        let knob = engine
-            .engine()
-            .and_then(providers::engine::window_knob)
-            .filter(|_| engine_window);
-        Self {
-            engine,
-            limits,
-            input_budget,
-            knob,
         }
     }
 }

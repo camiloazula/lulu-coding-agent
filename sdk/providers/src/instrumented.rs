@@ -273,6 +273,10 @@ impl<M: Model> Model for InstrumentedModel<M> {
         self.inner.endpoint()
     }
 
+    fn engine_profile(&self) -> model::EngineProfile {
+        self.inner.engine_profile()
+    }
+
     fn limits(&self) -> model::ModelLimits {
         self.inner.limits()
     }
@@ -577,6 +581,14 @@ mod tests {
         set_trace_payloads(before);
     }
 
+    /// A profile no engine has, so a forward that drops it is seen.
+    fn test_profile() -> model::EngineProfile {
+        model::EngineProfile {
+            enforcement: model::Fact::Documented(model::Enforcement::NoLimit),
+            ..model::EngineProfile::UNKNOWN
+        }
+    }
+
     /// `InstrumentedModel` wraps EVERY production model (`resolve_model` is the
     /// only place a model becomes `Arc<dyn Model>`), and the `Model` trait
     /// requires decorators to forward each default-bodied method by hand. A
@@ -598,6 +610,9 @@ mod tests {
             fn provider(&self) -> Option<&model::ProviderName> {
                 Some(&self.0)
             }
+            fn engine_profile(&self) -> model::EngineProfile {
+                test_profile()
+            }
             async fn complete(
                 &self,
                 _req: CompletionRequest,
@@ -613,6 +628,7 @@ mod tests {
         let wrapped = InstrumentedModel::new(Inner(name.clone()));
         assert_eq!(wrapped.protocol(), Some(BackendProtocol::OpenAi));
         assert_eq!(wrapped.provider(), Some(&name));
+        assert_eq!(wrapped.engine_profile(), test_profile());
         // `system()` is a rendering of `provider()`, so it must survive the
         // decorator too (it is the OTel `gen_ai.system` attribute).
         assert_eq!(wrapped.system(), "openai");
@@ -621,5 +637,6 @@ mod tests {
         let erased: std::sync::Arc<dyn Model> = std::sync::Arc::new(wrapped);
         assert_eq!(erased.protocol(), Some(BackendProtocol::OpenAi));
         assert_eq!(erased.provider(), Some(&name));
+        assert_eq!(erased.engine_profile(), test_profile());
     }
 }

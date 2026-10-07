@@ -1051,7 +1051,7 @@ async fn the_shed_fires_on_the_counted_size_not_the_estimate() {
     let factor = 1.2 * fifth as f64 / middle;
     let soft = (factor * middle).ceil() as usize;
     let mut window = soft;
-    while capabilities_core::budget::BudgetLadder::new(window).soft_input < soft {
+    while capabilities_core::budget::WindowPlan::new(window).soft_input < soft {
         window += 1 + soft / 100;
     }
     let all_calls: Vec<(u32, f64)> = (0..5).map(|call| (call, factor)).collect();

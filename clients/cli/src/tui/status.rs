@@ -23,7 +23,7 @@ const SEPARATOR: &str = crate::format::HINT_SEPARATOR;
 
 /// The context meter: 10 `▰` cells, the used share filled in `accent` and
 /// the rest in `line`, then the percentage. The filled cells and the
-/// percentage turn `warn` once the context reaches the budget ladder's
+/// percentage turn `warn` once the context reaches the window plan's
 /// proactive threshold (80% of the window, or the input budget when that is
 /// lower: 75% at a 32k window), where Lulu starts shedding old tool output.
 /// Until the model reports a window the meter is empty and reads `0%`.
@@ -59,11 +59,11 @@ fn context_usage_fraction(app: &App) -> f64 {
     }
 }
 
-/// Whether the context has reached the ladder's proactive threshold. An
+/// Whether the context has reached the plan's proactive threshold. An
 /// unknown window never warns.
 fn context_near_full(app: &App) -> bool {
     let window = app.turn.context_window_tokens;
-    window > 0 && app.turn.context_used_tokens >= app.budget_ladder(window).proactive
+    window > 0 && app.turn.context_used_tokens >= app.window_plan(window).proactive
 }
 
 /// The used share in whole percent, rounded down so the figure never reads
@@ -254,7 +254,7 @@ mod tests {
         agent::providers::resolve_model(&model, &agent::Config::default())
             .memory_limit(Some(18_000));
         assert!(context_near_full(&app), "near the learned limit");
-        assert_eq!(app.budget_ladder(100_000).compact_trigger, 18_000);
+        assert_eq!(app.window_plan(100_000).compact_trigger, 18_000);
     }
 
     #[test]

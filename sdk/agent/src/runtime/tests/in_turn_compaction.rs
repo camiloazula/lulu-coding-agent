@@ -20,12 +20,15 @@ const SESSION: &str = "20261002-in-turn";
 struct Maintainer {
     summary_pairs: Option<usize>,
     passes: Mutex<Vec<HistoryMaintenanceTrigger>>,
+    /// The engine profile each pass was handed.
+    profiles: Mutex<Vec<model::EngineProfile>>,
 }
 
 #[async_trait::async_trait]
 impl HistoryMaintainer for Maintainer {
     async fn maintain(&self, ctx: &HistoryMaintenanceContext) -> HistoryMaintenanceOutcome {
         self.passes.lock().unwrap().push(ctx.trigger);
+        self.profiles.lock().unwrap().push(ctx.engine_profile);
         let Some(pairs) = self.summary_pairs else {
             return HistoryMaintenanceOutcome::Unchanged;
         };
@@ -48,6 +51,7 @@ fn maintainer(summary_pairs: Option<usize>) -> Arc<Maintainer> {
     Arc::new(Maintainer {
         summary_pairs,
         passes: Mutex::new(Vec::new()),
+        profiles: Mutex::new(Vec::new()),
     })
 }
 
@@ -88,6 +92,8 @@ struct Outcome {
     full: bool,
     compacted: Option<(usize, usize)>,
     passes: Vec<HistoryMaintenanceTrigger>,
+    /// The engine profile each pass was handed.
+    profiles: Vec<model::EngineProfile>,
     /// The compaction events and the refusal, in the order they came.
     order: Vec<&'static str>,
     /// The last error the run ended with, if any.
@@ -193,7 +199,10 @@ async fn run_turn_on(
         compacted,
         order,
         error: last_error,
-        passes: maintainer.map_or_else(Vec::new, |m| m.passes.lock().unwrap().clone()),
+        passes: maintainer
+            .as_ref()
+            .map_or_else(Vec::new, |m| m.passes.lock().unwrap().clone()),
+        profiles: maintainer.map_or_else(Vec::new, |m| m.profiles.lock().unwrap().clone()),
         last_sent,
         last_results,
     }
@@ -216,6 +225,11 @@ async fn a_large_tool_result_compacts_the_saved_conversation_and_the_turn_goes_o
     .await;
     assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn]);
     assert_eq!(outcome.compacted, Some((16, 4)));
+    assert_eq!(
+        outcome.profiles,
+        [scripted_profile()],
+        "the pass is handed the model's engine profile"
+    );
     assert!(!outcome.full, "the turn is not refused");
     assert_eq!(
         outcome.order,

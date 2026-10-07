@@ -42,7 +42,7 @@ pub(crate) fn anthropic_facts(model: &str) -> ModelLimits {
 
 /// `OpenAI`'s published limits for `model`, from its model pages: its API
 /// names none. The output cap counts reasoning too, which is why a reasoning
-/// request asks for all of it (`BudgetLadder::reasoning_reply`).
+/// request asks for all of it (`WindowPlan::reasoning_reply`).
 pub(crate) fn openai_facts(model: &str) -> ModelLimits {
     let name = model.to_lowercase();
     let (window, input, output) = if name.contains("gpt-6") || name.contains("gpt-5.6") {

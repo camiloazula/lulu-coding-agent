@@ -23,6 +23,10 @@ impl model::Model for TextModel {
         "text-test-model"
     }
 
+    fn engine_profile(&self) -> model::EngineProfile {
+        text_model_profile()
+    }
+
     fn limits(&self) -> model::ModelLimits {
         model::ModelLimits::with_window(self.context_window, model::LimitSource::Engine)
     }
@@ -370,12 +374,22 @@ async fn clear_session_removes_what_is_saved_under_the_id() {
     assert!(fixture.bundle.clear_session("").await.is_ok());
 }
 
+/// A profile no engine has, so a test can tell it was carried.
+fn text_model_profile() -> model::EngineProfile {
+    model::EngineProfile {
+        enforcement: model::Fact::Documented(model::Enforcement::NoLimit),
+        ..model::EngineProfile::UNKNOWN
+    }
+}
+
 /// What a maintenance pass received.
 #[derive(Clone)]
+
 struct Seen {
     trigger: HistoryMaintenanceTrigger,
     session_id: String,
     context_window: usize,
+    engine_profile: model::EngineProfile,
     used_tokens: usize,
 }
 
@@ -390,6 +404,7 @@ impl HistoryMaintainer for Captured {
             trigger: ctx.trigger,
             session_id: ctx.session_id.to_string(),
             context_window: ctx.context_window(),
+            engine_profile: ctx.engine_profile,
             used_tokens: ctx.used_tokens,
         });
         HistoryMaintenanceOutcome::Unchanged
@@ -444,6 +459,7 @@ async fn history_maintenance_hands_the_maintainer_the_session_and_its_estimate()
     assert_eq!(seen.trigger, HistoryMaintenanceTrigger::AutoAfterTurn);
     assert_eq!(seen.session_id, session);
     assert_eq!(seen.context_window, 4_096);
+    assert_eq!(seen.engine_profile, text_model_profile());
     assert_eq!(
         seen.used_tokens,
         fixture.bundle.context_breakdown(session).await.used_tokens
@@ -467,7 +483,7 @@ async fn maintained_size(fill: f64, factor: f64) -> (usize, usize, u32) {
         vec![Arc::new(captured.clone())],
     );
     let session = "20261002-exact";
-    let trigger = capabilities_core::budget::BudgetLadder::new(32_768).compact_trigger;
+    let trigger = capabilities_core::budget::WindowPlan::new(32_768).compact_trigger;
     // A conversation of `n` short messages (a long one would be spilled to
     // a file when saved); two sizes give the estimate per message, and so
     // the number that brings the request to `fill` of the trigger.
@@ -659,5 +675,19 @@ fn the_markers_a_turn_leaves_behind_use_only_the_listed_tags() {
         let names = tag_names(marker);
         assert!(!names.is_empty(), "{marker}");
         assert!(names.is_subset(&listed), "{names:?} not in {listed:?}");
+    }
+}
+
+/// The contexts a bundle builds (a session's and a stateless one) carry the
+/// model's engine profile beside its limits.
+#[tokio::test]
+async fn the_bundles_contexts_carry_the_models_engine_profile() {
+    let fixture = fixture("", 4_096, Vec::new());
+    for ctx in [
+        fixture.bundle.session_context("s"),
+        fixture.bundle.stateless_context(),
+    ] {
+        assert_eq!(ctx.context_window(), 4_096);
+        assert_eq!(ctx.engine_profile, text_model_profile());
     }
 }

@@ -69,6 +69,9 @@ impl Model for RedactingModel {
     fn endpoint(&self) -> &str {
         self.inner.endpoint()
     }
+    fn engine_profile(&self) -> model::EngineProfile {
+        self.inner.engine_profile()
+    }
     fn limits(&self) -> model::ModelLimits {
         self.inner.limits()
     }
@@ -118,6 +121,12 @@ mod tests {
         }
         fn endpoint(&self) -> &'static str {
             "http://127.0.0.1:9/v1"
+        }
+        fn engine_profile(&self) -> model::EngineProfile {
+            model::EngineProfile {
+                enforcement: model::Fact::Documented(model::Enforcement::NoLimit),
+                ..model::EngineProfile::UNKNOWN
+            }
         }
         fn limits(&self) -> model::ModelLimits {
             model::ModelLimits::with_window(4321, model::LimitSource::Engine)
@@ -231,6 +240,10 @@ mod tests {
         assert_eq!(model.system(), "openai");
         assert_eq!(model.endpoint(), "http://127.0.0.1:9/v1");
         assert_eq!(model.limits().window_tokens(), 4321);
+        assert_eq!(
+            model.engine_profile().enforcement,
+            model::Fact::Documented(model::Enforcement::NoLimit)
+        );
         assert_eq!(model.effort_levels(), &["none", "xhigh"]);
     }
 }

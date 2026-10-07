@@ -131,6 +131,14 @@ pub trait Model: Send + Sync + 'static {
         crate::ModelLimits::UNKNOWN
     }
 
+    /// What lulu records about the engine behind this model's endpoint
+    /// ([`crate::EngineProfile`]), `UNKNOWN` until the engine is known: the
+    /// window plan and the engine's thinking adapter read it. Unknown means
+    /// today's behaviour.
+    fn engine_profile(&self) -> crate::EngineProfile {
+        crate::EngineProfile::UNKNOWN
+    }
+
     /// Learn an input limit from the server refusing a request for memory
     /// (`Some(tokens)`), or forget it (`None`): from then on [`Self::limits`]
     /// reports an input limit no larger, from

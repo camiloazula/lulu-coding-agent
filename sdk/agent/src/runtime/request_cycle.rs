@@ -46,7 +46,7 @@ where
         may_compact: bool,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) -> Result<CompletionRequest, RequestBuildAbort> {
-        let budget_ladder = capabilities_core::budget::effective_ladder(self.model.as_ref());
+        let window_plan = capabilities_core::budget::effective_plan(self.model.as_ref());
         // Every size below is the estimate corrected by what the server last
         // reported (`RequestCount`). The ratio was learned on a whole request
         // as sent, so the post-hook checks act on real tokens; the pre-hook
@@ -79,7 +79,7 @@ where
                     &self.system_prompt,
                     &messages,
                     tool_defs_tokens,
-                )) > budget_ladder.proactive
+                )) > window_plan.proactive
             } && history.shed_tail_tool_results(keep)
             {
                 keep = keep.saturating_sub(1);
@@ -92,7 +92,7 @@ where
             // the budget again, and eventually gives up with empty output
             // (surfacing as the opaque "node produced no output"). Fail fast
             // with an actionable message instead of spinning to nothing.
-            if budget_ladder.is_bounded() {
+            if window_plan.is_bounded() {
                 // Measured as the working copy can be sent: the shedding below goes
                 // down to every body once there are more than it keeps, and
                 // sheds none of a few, so they are shed here the same way,
@@ -121,8 +121,8 @@ where
                 );
                 let mut needed = counted(estimate);
                 // Close to the limit, the engine's own count decides.
-                if needed > budget_ladder.hard_input
-                    && budget_ladder.near(needed, budget_ladder.hard_input)
+                if needed > window_plan.hard_input
+                    && window_plan.near(needed, window_plan.hard_input)
                 {
                     if let Some(exact) = super::exact_count::exact_count(
                         self.model.as_ref(),
@@ -144,14 +144,14 @@ where
                         needed = exact;
                     }
                 }
-                if needed > budget_ladder.hard_input {
+                if needed > window_plan.hard_input {
                     if compact_first(history) {
                         return Err(RequestBuildAbort {
                             history_event: None,
                             compact_first: true,
                         });
                     }
-                    let message = context_full(needed, budget_ladder, &self.model.limits());
+                    let message = context_full(needed, window_plan, &self.model.limits());
                     let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
                     return Err(RequestBuildAbort {
                         history_event: None,
@@ -237,8 +237,8 @@ where
         // every check below uses it.
         let estimate = post_hook_request_tokens(&req_messages, &req_tools);
         let size = counted(estimate);
-        if budget_ladder.near(size, budget_ladder.soft_input)
-            || budget_ladder.near(size, budget_ladder.hard_input)
+        if window_plan.near(size, window_plan.soft_input)
+            || window_plan.near(size, window_plan.hard_input)
         {
             super::exact_count::exact_count(
                 self.model.as_ref(),
@@ -254,7 +254,7 @@ where
         let needed = {
             let mut keep = PROACTIVE_KEEP_RECENT;
             while counted(post_hook_request_tokens(&req_messages, &req_tools))
-                > budget_ladder.soft_input
+                > window_plan.soft_input
                 && capabilities_core::budget::shed_stale_tool_results(
                     capabilities_core::budget::ToolResultShedTarget::RequestWorkingCopy(
                         &mut req_messages,
@@ -265,14 +265,14 @@ where
                 keep = keep.saturating_sub(1);
             }
             let needed = counted(post_hook_request_tokens(&req_messages, &req_tools));
-            if needed > budget_ladder.hard_input {
+            if needed > window_plan.hard_input {
                 if compact_first(history) {
                     return Err(RequestBuildAbort {
                         history_event: None,
                         compact_first: true,
                     });
                 }
-                let message = context_full(needed, budget_ladder, &self.model.limits());
+                let message = context_full(needed, window_plan, &self.model.limits());
                 let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
                 return Err(RequestBuildAbort {
                     compact_first: false,
@@ -303,8 +303,8 @@ where
             tools: req_tools,
             thinking: req_thinking,
             // What the window has room for: the whole reply, or less near its
-            // end (`BudgetLadder::max_tokens_for`).
-            max_tokens: Some(budget_ladder.max_tokens_for(needed, reasoning)),
+            // end (`WindowPlan::max_tokens_for`).
+            max_tokens: Some(window_plan.max_tokens_for(needed, reasoning)),
             // `Required` for one request after an empty terminal turn, else
             // `Auto`. `take` resets to `Auto` so the force never persists.
             // Never forced once the gathering budget is spent: the tools
@@ -325,11 +325,11 @@ where
 /// limit.
 fn context_full(
     needed: usize,
-    ladder: capabilities_core::budget::BudgetLadder,
+    plan: capabilities_core::budget::WindowPlan,
     limits: &model::ModelLimits,
 ) -> String {
     if let Some(learned) = limits.input.filter(|input| {
-        input.source == model::LimitSource::Memory && ladder.hard_input >= input.tokens
+        input.source == model::LimitSource::Memory && plan.hard_input >= input.tokens
     }) {
         return format!(
             "context full: this request needs ~{needed} tokens, over the ~{} lulu keeps requests \
@@ -342,6 +342,6 @@ fn context_full(
         "context full: this request needs ~{needed} tokens, which leaves too little of the \
          {window}-token window for an answer. Run /compact, or raise context_window from \
          /model settings.",
-        window = ladder.window
+        window = plan.window
     )
 }

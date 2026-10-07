@@ -8,7 +8,7 @@ use std::time::Duration;
 /// sent: Anthropic requires it, and some local `OpenAI`-compatible servers
 /// default to a tiny cap (every response truncates) or to none (a generation
 /// can run away). The agent's own requests always name one, sized by
-/// `capabilities_core::budget::BudgetLadder`; this covers the rest (a
+/// `capabilities_core::budget::WindowPlan`; this covers the rest (a
 /// capability's summary call, the side agent). Cloud `OpenAI` gets none, so
 /// the account default applies.
 pub const UNSET_MAX_TOKENS: u32 = 8192;
@@ -780,7 +780,7 @@ mod tests {
     }
 
     /// No configured `max_tokens` stays unconfigured, local or cloud: the
-    /// agent sizes each request (`BudgetLadder`), and the provider falls back
+    /// agent sizes each request (`WindowPlan`), and the provider falls back
     /// to `UNSET_MAX_TOKENS` only for a request that names none. A floor
     /// written here would read as configured and pin every reply.
     #[test]

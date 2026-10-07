@@ -27,6 +27,11 @@ impl model::Model for OpenAIModel {
         &self.base_url
     }
 
+    fn engine_profile(&self) -> model::EngineProfile {
+        crate::engine::known_engine(BackendProtocol::OpenAi, &self.base_url)
+            .map_or(model::EngineProfile::UNKNOWN, crate::engine::engine_profile)
+    }
+
     fn limits(&self) -> model::ModelLimits {
         // By precedence: the per-model config (`/model` settings) wins, then
         // what the endpoint reported, then the official cloud's published
