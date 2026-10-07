@@ -129,8 +129,8 @@ pub fn effective_window(model: &dyn Model) -> usize {
 /// The one plan for how a window is split: every threshold and share derived
 /// from a model's limits and its engine's profile, and the reply every
 /// request holds back room for (`docs/design/engines.md`, "Holding back the
-/// reply", "Window plan"). Nothing else in the workspace holds a fraction of
-/// the window.
+/// reply", "Window plan"). No other share of the window is hard-coded
+/// elsewhere, bar the memory recall's per-entry spill count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowPlan {
     pub window: usize,
@@ -445,14 +445,14 @@ mod tests {
     use super::*;
     use model::Role;
 
-    fn assert_ordering(ladder: WindowPlan) {
-        assert!(ladder.soft_input <= ladder.usable_input, "{ladder:?}");
-        assert!(ladder.soft_input <= ladder.proactive, "{ladder:?}");
-        assert!(ladder.proactive <= ladder.compact_trigger, "{ladder:?}");
-        assert!(ladder.compact_trigger <= ladder.hard_window, "{ladder:?}");
-        assert!(ladder.usable_input <= ladder.hard_input, "{ladder:?}");
-        assert!(ladder.compact_trigger <= ladder.hard_input, "{ladder:?}");
-        assert!(ladder.hard_input <= ladder.hard_window, "{ladder:?}");
+    fn assert_ordering(plan: WindowPlan) {
+        assert!(plan.soft_input <= plan.usable_input, "{plan:?}");
+        assert!(plan.soft_input <= plan.proactive, "{plan:?}");
+        assert!(plan.proactive <= plan.compact_trigger, "{plan:?}");
+        assert!(plan.compact_trigger <= plan.hard_window, "{plan:?}");
+        assert!(plan.usable_input <= plan.hard_input, "{plan:?}");
+        assert!(plan.compact_trigger <= plan.hard_input, "{plan:?}");
+        assert!(plan.hard_input <= plan.hard_window, "{plan:?}");
     }
 
     fn tool_result(call_id: &str, body: &str) -> Message {
@@ -501,7 +501,7 @@ mod tests {
     }
 
     #[test]
-    fn budget_ladder_maps_current_thresholds_and_ordering() {
+    fn window_plan_maps_current_thresholds_and_ordering() {
         let large = WindowPlan::new(100_000);
         assert_eq!(large.soft_input, 70_000);
         assert_eq!(large.usable_input, 80_000);
@@ -554,9 +554,9 @@ mod tests {
         let unknown = WindowPlan::new(0);
         assert_eq!(unknown.reply, 8_192);
         assert_eq!(unknown.max_tokens_for(1_000_000, false), 8_192);
-        for ladder in [eight, thirty_two, large] {
-            assert_eq!(ladder.usable_input + ladder.reply, ladder.window);
-            assert_ordering(ladder);
+        for plan in [eight, thirty_two, large] {
+            assert_eq!(plan.usable_input + plan.reply, plan.window);
+            assert_ordering(plan);
         }
     }
 
@@ -564,7 +564,7 @@ mod tests {
     /// only clamps the default; a separate input limit bounds the input
     /// budget.
     #[test]
-    fn configured_reply_cap_and_input_limit_shape_the_ladder() {
+    fn configured_reply_cap_and_input_limit_shape_the_plan() {
         let configured = ModelLimits {
             output_cap: Some(Limit::new(4_000, LimitSource::Configured)),
             ..ModelLimits::with_window(32_768, LimitSource::Engine)
@@ -585,18 +585,18 @@ mod tests {
             input: Some(Limit::new(100_000, LimitSource::Engine)),
             ..ModelLimits::with_window(262_144, LimitSource::Engine)
         };
-        let ladder = WindowPlan::compute(&input, &EngineProfile::UNKNOWN);
-        assert_eq!(ladder.usable_input, 100_000);
-        assert_eq!(ladder.hard_input, 100_000);
+        let plan = WindowPlan::compute(&input, &EngineProfile::UNKNOWN);
+        assert_eq!(plan.usable_input, 100_000);
+        assert_eq!(plan.hard_input, 100_000);
         // A configured reply as large as the window still leaves the prompt
         // half of it.
         let huge = ModelLimits {
             output_cap: Some(Limit::new(32_768, LimitSource::Configured)),
             ..ModelLimits::with_window(32_768, LimitSource::Configured)
         };
-        let ladder = WindowPlan::compute(&huge, &EngineProfile::UNKNOWN);
-        assert_eq!(ladder.usable_input, 16_384);
-        assert_ordering(ladder);
+        let plan = WindowPlan::compute(&huge, &EngineProfile::UNKNOWN);
+        assert_eq!(plan.usable_input, 16_384);
+        assert_ordering(plan);
     }
 
     /// Compaction fires before a turn would be refused, at any window size
@@ -604,16 +604,16 @@ mod tests {
     #[test]
     fn compaction_fires_before_context_full() {
         for window in [1, 100, 1_024, 4_096, 8_192, 32_768, 262_144] {
-            let ladder = WindowPlan::new(window);
-            assert!(ladder.compact_trigger <= ladder.hard_input, "{ladder:?}");
-            assert_ordering(ladder);
+            let plan = WindowPlan::new(window);
+            assert!(plan.compact_trigger <= plan.hard_input, "{plan:?}");
+            assert_ordering(plan);
         }
         let input_limited = ModelLimits {
             input: Some(Limit::new(922_000, LimitSource::CloudFacts)),
             ..ModelLimits::with_window(1_050_000, LimitSource::CloudFacts)
         };
-        let ladder = WindowPlan::compute(&input_limited, &EngineProfile::UNKNOWN);
-        assert!(ladder.compact_trigger <= 922_000, "{ladder:?}");
+        let plan = WindowPlan::compute(&input_limited, &EngineProfile::UNKNOWN);
+        assert!(plan.compact_trigger <= 922_000, "{plan:?}");
     }
 
     /// A reasoning request asks for the model's whole output cap (at most
@@ -625,9 +625,9 @@ mod tests {
             output_cap: Some(Limit::new(128_000, LimitSource::CloudFacts)),
             ..ModelLimits::with_window(1_050_000, LimitSource::CloudFacts)
         };
-        let ladder = WindowPlan::compute(&cloud, &EngineProfile::UNKNOWN);
-        assert_eq!(ladder.max_tokens_for(10_000, false), 32_768);
-        assert_eq!(ladder.max_tokens_for(10_000, true), 128_000);
+        let plan = WindowPlan::compute(&cloud, &EngineProfile::UNKNOWN);
+        assert_eq!(plan.max_tokens_for(10_000, false), 32_768);
+        assert_eq!(plan.max_tokens_for(10_000, true), 128_000);
         let small_cap_window = ModelLimits {
             output_cap: Some(Limit::new(128_000, LimitSource::CloudFacts)),
             ..ModelLimits::with_window(100_000, LimitSource::CloudFacts)
@@ -653,11 +653,11 @@ mod tests {
     /// Near the end of the window the request asks for what is left.
     #[test]
     fn max_tokens_shrink_near_the_end_of_the_window() {
-        let ladder = WindowPlan::new(32_768);
-        assert_eq!(ladder.max_tokens_for(10_000, false), 8_192);
-        assert_eq!(ladder.max_tokens_for(24_576, false), 8_192);
-        assert_eq!(ladder.max_tokens_for(30_000, false), 2_768);
-        assert_eq!(ladder.max_tokens_for(ladder.hard_input, false), 1_024);
+        let plan = WindowPlan::new(32_768);
+        assert_eq!(plan.max_tokens_for(10_000, false), 8_192);
+        assert_eq!(plan.max_tokens_for(24_576, false), 8_192);
+        assert_eq!(plan.max_tokens_for(30_000, false), 2_768);
+        assert_eq!(plan.max_tokens_for(plan.hard_input, false), 1_024);
     }
 
     #[test]
@@ -725,13 +725,13 @@ mod tests {
     /// worth an exact count; an unbounded window never is.
     #[test]
     fn near_means_within_the_margin_of_a_threshold() {
-        let ladder = WindowPlan::new(100_000);
-        let trigger = ladder.compact_trigger;
-        assert!(ladder.near(trigger, trigger));
-        assert!(ladder.near(trigger - trigger / 20, trigger));
-        assert!(ladder.near(trigger + trigger / 20, trigger));
-        assert!(!ladder.near(trigger / 2, trigger));
-        assert!(!ladder.near(trigger * 2, trigger));
+        let plan = WindowPlan::new(100_000);
+        let trigger = plan.compact_trigger;
+        assert!(plan.near(trigger, trigger));
+        assert!(plan.near(trigger - trigger / 20, trigger));
+        assert!(plan.near(trigger + trigger / 20, trigger));
+        assert!(!plan.near(trigger / 2, trigger));
+        assert!(!plan.near(trigger * 2, trigger));
         let unbounded = WindowPlan::new(0);
         assert!(!unbounded.near(10, unbounded.compact_trigger));
     }

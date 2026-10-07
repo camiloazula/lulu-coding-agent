@@ -480,8 +480,8 @@ impl AgentBundle {
     /// session artifact (with provenance from the session's events journal)
     /// when it exceeds the deliverable budget, unchanged otherwise.
     async fn durable_assistant_response(&self, session_id: &str, response: &str) -> String {
-        let window = capabilities_core::budget::effective_window(self.runner.model().as_ref());
-        let threshold = crate::tool_offload::deliverable_offload_budget(window);
+        let threshold = capabilities_core::budget::effective_plan(self.runner.model().as_ref())
+            .deliverable_offload_bytes;
         let Some(layout) = self
             .session_memory()
             .filter(|_| !session_id.is_empty())
@@ -592,12 +592,12 @@ impl AgentBundle {
         let count = capabilities_core::budget::RequestCount::for_session(&session.session_state);
         let model = self.runner.model();
         let counted = estimate.clone().counted(&count, model.name()).used_tokens;
-        // The ladder the compaction maintainer decides on: the model's limits.
-        let ladder = capabilities_core::budget::WindowPlan::compute(
+        // The window_plan the compaction maintainer decides on: the model's limits.
+        let window_plan = capabilities_core::budget::WindowPlan::compute(
             &model.limits(),
             &model.engine_profile(),
         );
-        if !ladder.near(counted, ladder.compact_trigger) {
+        if !window_plan.near(counted, window_plan.compact_trigger) {
             return counted;
         }
         crate::runtime::exact_count::exact_count(

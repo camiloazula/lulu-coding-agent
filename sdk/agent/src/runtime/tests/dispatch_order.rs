@@ -764,3 +764,42 @@ async fn shutdown_retired_skips_capabilities_shared_with_the_successor() {
     assert_eq!(kept_count.load(HookOrdering::SeqCst), 0);
     assert_eq!(retired_count.load(HookOrdering::SeqCst), 1);
 }
+
+/// Records the limits and engine profile a request hook is handed.
+struct ModelFactsCap(Arc<HookMutex<Vec<(model::ModelLimits, model::EngineProfile)>>>);
+
+#[async_trait::async_trait]
+impl Capability for ModelFactsCap {
+    fn name(&self) -> &'static str {
+        "model-facts"
+    }
+    async fn before_request(&self, ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {
+        self.0
+            .lock()
+            .expect("log lock")
+            .push((ctx.limits, ctx.engine_profile));
+    }
+}
+
+/// A capability reads the model's engine profile beside its limits from the
+/// context of every request the run sends.
+#[tokio::test]
+async fn the_context_carries_the_models_limits_and_engine_profile() {
+    let seen = Arc::default();
+    let model = ScriptedModel::new(vec![text_turn("done")]);
+    let limits = model.limits();
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .capabilities(vec![Arc::new(ModelFactsCap(Arc::clone(&seen)))])
+            .build()
+            .expect("test agent has a model"),
+    );
+    agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("run succeeds");
+    let seen = seen.lock().expect("log lock");
+    assert_eq!(*seen, [(limits, scripted_profile())]);
+}

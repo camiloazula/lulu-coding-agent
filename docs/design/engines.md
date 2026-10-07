@@ -405,8 +405,8 @@ the reply and the reasoning reply, every threshold (soft, proactive, compaction
 trigger, usable and hard input), the project guide's byte cap and the offload
 budgets of a tool result and of a deliverable. The fractions that used to be
 scattered (the reply share, the guide fraction, the spill eighth, the shed and
-compaction fractions) are private constants beside it; nothing else holds a
-fraction of the window. The model reports its profile (`Model::engine_profile`)
+compaction fractions) are private constants beside it; no other share of the
+window is hard-coded (bar the memory recall's per-entry spill count). The model reports its profile (`Model::engine_profile`)
 and the capability and maintenance contexts carry it beside the limits.
 
 At first no engine fact changes a number (D9 of epic #218: the plan differs per
@@ -452,7 +452,7 @@ late or answers zero is ignored, and after two such failures in a row the
 session stops asking for that model (`RequestCount::exact_counts_available`),
 so a slow engine never costs every request the wait; a response that
 reports its size (the server is awake) starts the asking again. The compaction check
-uses the ladder the maintainer decides on (the window alone). Its answer rebases the session's counter outright
+uses the plan the maintainer decides on (the window alone). Its answer rebases the session's counter outright
 (`RequestCount::rebase`: an exact count cannot be a cut), so every check
 after it uses it. The Anthropic cloud's count is used after all: it is
 Anthropic's own estimate of what it bills, and it errs high, which is the
@@ -466,7 +466,7 @@ know the engine, so both live in the run, not in an adapter, and cover
 generic engines too:
 
 - **a margin**: the input budget stays below the window by the reserve the
-  ladder already keeps (PR 5), so a correctly counted request never reaches
+  plan already keeps (PR 5), so a correctly counted request never reaches
   the cut;
 - **a cut check**: a reported `usage.prompt_tokens` well below lulu's own
   count of the request it just sent means the engine dropped part of the

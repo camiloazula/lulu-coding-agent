@@ -421,7 +421,7 @@ async fn ask_with_a_32k_window(bytes: usize) -> (Option<CompletionRequest>, bool
 /// once even a minimal answer would not fit ("context full").
 #[tokio::test]
 async fn max_tokens_hold_the_reply_and_shrink_near_the_end_of_the_window() {
-    let ladder = capabilities_core::budget::WindowPlan::new(32_768);
+    let plan = capabilities_core::budget::WindowPlan::new(32_768);
 
     let (request, full) = ask_with_a_32k_window(30_000).await;
     let request = request.expect("a prompt that fits is sent");
@@ -435,7 +435,7 @@ async fn max_tokens_hold_the_reply_and_shrink_near_the_end_of_the_window() {
     assert!(!full);
     let prompt = request::post_hook_request_tokens(&request.messages, &request.tools);
     assert!(
-        prompt > ladder.usable_input && prompt <= ladder.hard_input,
+        prompt > plan.usable_input && prompt <= plan.hard_input,
         "{prompt}"
     );
     let max_tokens = request.max_tokens.expect("always named") as usize;
@@ -453,7 +453,7 @@ async fn max_tokens_hold_the_reply_and_shrink_near_the_end_of_the_window() {
 /// estimate: whether it was sent, whether the run ended "context full", and
 /// how many counts were asked for.
 async fn ask_near_the_limit(fill: f64, factor: f64) -> (bool, bool, u32) {
-    let ladder = capabilities_core::budget::WindowPlan::new(32_768);
+    let plan = capabilities_core::budget::WindowPlan::new(32_768);
     let model = ScriptedModel::new(vec![])
         .with_context_window(32_768)
         .counting(factor);
@@ -468,7 +468,7 @@ async fn ask_near_the_limit(fill: f64, factor: f64) -> (bool, bool, u32) {
             .expect("test agent has a model"),
     );
     // About 3 bytes a token.
-    let bytes = (ladder.hard_input as f64 * fill * 3.0) as usize;
+    let bytes = (plan.hard_input as f64 * fill * 3.0) as usize;
     let (mut rx, handle) = agent.run_stream((), &"q".repeat(bytes), vec![]);
     let mut full = false;
     while let Some(event) = rx.recv().await {

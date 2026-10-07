@@ -152,7 +152,7 @@ pub(crate) async fn handle_pending_reply(
                     app.panel = ActivePanel::Context(ContextSheet::new(
                         app.model_label(),
                         &breakdown,
-                        app.budget_ladder(breakdown.window_tokens),
+                        app.window_plan(breakdown.window_tokens),
                     ));
                 } else {
                     sys_msg(app, "Context report arrived after the wait was abandoned.");

@@ -92,24 +92,16 @@ pub const HEAD_CHARS: usize = OFFLOAD_THRESHOLD / 2;
 /// for outputs that put summary lines at the end (`cargo test` summary, etc.).
 pub const TAIL_CHARS: usize = OFFLOAD_THRESHOLD / 4;
 
-/// The offload threshold scaled to a model's context window: a single tool
-/// result shouldn't be allowed to occupy more than ~1/8 of the window, but is
-/// never larger than [`OFFLOAD_THRESHOLD`] (the big-window cap) nor smaller
-/// than `MIN_OFFLOAD_THRESHOLD` (1000 bytes). So a 4k-token local model offloads far
-/// sooner than a 200k cloud model, keeping a small window from being swamped by
-/// one large result. An unknown window (`0`) uses the normal fixed cap: unknown
-/// must not be treated as a near-zero window and aggressively offload output.
+/// The offload budget of a window alone: [`crate::budget::WindowPlan::offload_bytes`],
+/// which holds the rule. For a caller that knows only a size; one with a
+/// model or a context asks the plan for its limits and engine.
 #[must_use]
 pub fn offload_budget(context_window_tokens: usize) -> usize {
     crate::budget::WindowPlan::new(context_window_tokens).offload_bytes
 }
 
-/// The offload threshold for a final *deliverable* (the assistant's answer),
-/// as opposed to a single tool result. A deliverable may legitimately run
-/// larger — up to ~2x a single tool result — so it gets double the
-/// [`offload_budget`]. Kept here, beside `offload_budget`, so the "2x for
-/// deliverables" policy lives with the offload domain rather than as a bare
-/// `* 2` constant in the agent's turn recorder.
+/// The deliverable (the assistant's answer) offload budget of a window alone:
+/// [`crate::budget::WindowPlan::deliverable_offload_bytes`].
 #[must_use]
 pub fn deliverable_offload_budget(context_window_tokens: usize) -> usize {
     crate::budget::WindowPlan::new(context_window_tokens).deliverable_offload_bytes

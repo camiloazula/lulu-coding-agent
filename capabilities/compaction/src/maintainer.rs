@@ -105,8 +105,8 @@ impl HistoryMaintainer for CompactionMaintainer {
 /// window (an engine's, or one learned from an out-of-memory refusal) moves
 /// the trigger under it. An unbounded window never triggers.
 fn over_threshold(ctx: &HistoryMaintenanceContext) -> bool {
-    let ladder = WindowPlan::compute(&ctx.limits, &ctx.engine_profile);
-    ladder.is_bounded() && ctx.used_tokens > ladder.compact_trigger
+    let plan = WindowPlan::compute(&ctx.limits, &ctx.engine_profile);
+    plan.is_bounded() && ctx.used_tokens > plan.compact_trigger
 }
 
 /// Judge a strategy's `candidate` against the pre-compaction token size. This

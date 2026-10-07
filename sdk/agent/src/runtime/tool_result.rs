@@ -88,8 +88,8 @@ where
         let body = if ToolIdentity::parse(name) == Some(ToolIdentity::Read) {
             result
         } else {
-            let window = capabilities_core::budget::effective_window(self.model.as_ref());
-            let threshold = crate::tool_offload::offload_budget(window);
+            let threshold =
+                capabilities_core::budget::effective_plan(self.model.as_ref()).offload_bytes;
             let workspace_dirs = context
                 .as_ref()
                 .map_or_else(Vec::new, |context| context.workspace_dirs.to_vec());

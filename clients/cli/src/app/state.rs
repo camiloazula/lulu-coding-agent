@@ -126,11 +126,11 @@ impl App {
         }
     }
 
-    /// The ladder the gauge draws against a `window` the agent reported: the
+    /// The plan the gauge draws against a `window` the agent reported: the
     /// selected model's other limits (an engine's input limit, one learned
     /// from an out-of-memory refusal) shape it as they shape the budget, so
     /// the gauge's compaction point is where compaction fires.
-    pub(crate) fn budget_ladder(
+    pub(crate) fn window_plan(
         &self,
         window: usize,
     ) -> agent::capabilities_core::budget::WindowPlan {

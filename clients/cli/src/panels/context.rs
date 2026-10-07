@@ -25,11 +25,7 @@ pub(crate) struct ContextSheet {
 impl ContextSheet {
     /// `model_label` is display-only, never parsed back (see
     /// `agent::ModelRef` for why a model id is not a decidable string).
-    pub(crate) fn new(
-        model_label: String,
-        breakdown: &ContextBreakdown,
-        ladder: WindowPlan,
-    ) -> Self {
+    pub(crate) fn new(model_label: String, breakdown: &ContextBreakdown, plan: WindowPlan) -> Self {
         let used: Vec<(String, usize)> = breakdown
             .segments
             .iter()
@@ -40,7 +36,7 @@ impl ContextSheet {
             breakdown.used_tokens,
             &used,
             breakdown.window_tokens,
-            ladder,
+            plan,
         );
         Self {
             sheet: Sheet::new("Context", Scope::ReadOnly, rows)
@@ -59,7 +55,7 @@ fn rows(
     used_tokens: usize,
     used: &[(String, usize)],
     window: usize,
-    ladder: WindowPlan,
+    plan: WindowPlan,
 ) -> Vec<Row> {
     let usage = if window == 0 {
         format!("{} used{FACT_SEPARATOR}window unknown", count(used_tokens))
@@ -79,7 +75,7 @@ fn rows(
     if window != 0 {
         // The buffer is the compaction headroom kept free; free space is
         // what remains.
-        let reserve = window.saturating_sub(ladder.compact_trigger);
+        let reserve = window.saturating_sub(plan.compact_trigger);
         let free = window.saturating_sub(used_tokens).saturating_sub(reserve);
         parts.push(("Autocompact buffer".to_string(), reserve));
         parts.push(("Free space".to_string(), free));

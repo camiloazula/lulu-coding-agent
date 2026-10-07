@@ -45,7 +45,7 @@ on their own.
   `present`'s words, in every frontend.
 - **Under a binding input limit the compaction trigger is the limit
   itself**, with no headroom fraction as on a plain window. *From:* loose
-  ends PR 3 (#154). *Where:* `BudgetLadder::for_limits`
+  ends PR 3 (#154). *Where:* `WindowPlan::compute`
   (`sdk/capabilities-core/src/budget.rs`), used by
   `capabilities/compaction/src/maintainer.rs`. *Done when:* a maintainer
   test with an input limit below the window trips before the limit.
@@ -180,7 +180,7 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   `context_window` 24576, 8 of the 9 failed runs (3 of 4 on the pre-roadmap
   build, 5 of 5 on the final one) ended "the reply was cut off at the length
   limit twice": its reasoning outruns the reply budget
-  (`BudgetLadder::reply`, a fifth of the window; the reasoning reply is its
+  (`WindowPlan::reply`, a fifth of the window; the reasoning reply is its
   output cap when the engine reports one). Nemotron, a 30B-A3B, hits it rarely.
   *From:* PR 8. *Where:* `sdk/capabilities-core/src/budget.rs`
   (`reasoning_reply`), the thinking effort setting. *Done when:* the bench's
@@ -355,3 +355,14 @@ Decided against; listed so they are not proposed again.
 - In-process engines (Foundry, mistral.rs): removed 2026-09-09; local
   models run through an `openai-compatible` provider with a `base_url`.
 - Any release: no tags, no crates.io, no public packages.
+
+## Left by the window plan (#200)
+
+- The TUI gauge reads the engine profile from config (`ModelFacts::engine_of`:
+  named, official cloud or detected), the agent from the detection cache
+  (`Model::engine_profile`). Before detection runs a config-named engine gives
+  the gauge a profile the agent does not have yet. No number differs today
+  (D9); settle it when the plan first reads a fact (#205, #210).
+- `capabilities/memory/src/recall.rs` still scales its spill count by the
+  window (`SPILL_TOKENS_PER_ENTRY`, one entry per 8,192 tokens): a per-item
+  count, not a share of the window, left outside the plan.

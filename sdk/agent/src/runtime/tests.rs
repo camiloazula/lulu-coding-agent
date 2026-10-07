@@ -171,11 +171,23 @@ impl ScriptedModel {
     }
 }
 
+/// The profile `ScriptedModel` reports, one no engine has, so a test can tell
+/// it was carried to a capability.
+fn scripted_profile() -> model::EngineProfile {
+    model::EngineProfile {
+        enforcement: model::Fact::Documented(model::Enforcement::NoLimit),
+        ..model::EngineProfile::UNKNOWN
+    }
+}
+
 #[async_trait::async_trait]
 impl Model for ScriptedModel {
     #[allow(clippy::unnecessary_literal_bound)]
     fn name(&self) -> &str {
         "scripted-mock"
+    }
+    fn engine_profile(&self) -> model::EngineProfile {
+        scripted_profile()
     }
     fn limits(&self) -> model::ModelLimits {
         let mut limits =

@@ -677,3 +677,17 @@ fn the_markers_a_turn_leaves_behind_use_only_the_listed_tags() {
         assert!(names.is_subset(&listed), "{names:?} not in {listed:?}");
     }
 }
+
+/// The contexts a bundle builds (a session's and a stateless one) carry the
+/// model's engine profile beside its limits.
+#[tokio::test]
+async fn the_bundles_contexts_carry_the_models_engine_profile() {
+    let fixture = fixture("", 4_096, Vec::new());
+    for ctx in [
+        fixture.bundle.session_context("s"),
+        fixture.bundle.stateless_context(),
+    ] {
+        assert_eq!(ctx.context_window(), 4_096);
+        assert_eq!(ctx.engine_profile, text_model_profile());
+    }
+}
