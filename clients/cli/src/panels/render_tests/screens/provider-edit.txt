@@ -20,6 +20,7 @@
 │    API key variable                                                                                         not set  │
 │    Strict tool calls                                                                                            off  │
 │    Engine                                                                                                    auto ▸  │
+│    Test connection                                                                                                   │
 │                                                                                                                      │
 │    Delete this provider                                                                                              │
 │                                                                                                                      │
@@ -28,7 +29,6 @@
 │ ↑↓ move  ·  ←→ section  ·  enter edit  ·  esc back                                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  47%
-
 
 
 

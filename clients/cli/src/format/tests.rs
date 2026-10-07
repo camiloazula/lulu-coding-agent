@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::{
-    above, ago, home, is_label, label, more, path, since, whole_seconds, Unset, SECRET_MASK,
+    above, ago, home, is_label, label, models, more, path, since, whole_seconds, Unset, SECRET_MASK,
 };
 
 /// A once-a-second counter stays in seconds from its first tick.
@@ -147,4 +147,12 @@ fn a_saved_timestamp_reads_as_an_age() {
         "a clock ahead is not the future"
     );
     assert_eq!(since("not a time", now), None);
+}
+
+/// The connection test counts a server's models in the singular too.
+#[test]
+fn models_are_counted_in_the_singular_and_the_plural() {
+    assert_eq!(models(0), "0 models");
+    assert_eq!(models(1), "1 model");
+    assert_eq!(models(12), "12 models");
 }

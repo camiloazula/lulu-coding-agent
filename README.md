@@ -195,6 +195,10 @@ strict tool calls and engine, and `enter` on a provider edits the same fields (r
 key, its model and its saved effort with it; `ctrl+d` deletes one). Then
 `/model` and choose a model. `ctrl+e` on a model in `/model` opens its
 provider's form too. For a local server, enter whatever key value it expects.
+`Test connection` on the form asks the server for its models with the key and
+address typed there and says what came back (`reachable · 12 models`, `401: the
+key was refused`, a timeout after 10 s); it saves nothing and never sends a key to an
+address it was not typed or saved for.
 The key goes to the OS keyring; the config file only records that the
 provider has one (`has_keyring_secret`). A config file cannot hold a key: an
 `api_key:` line under a provider, in the global file or in a project's

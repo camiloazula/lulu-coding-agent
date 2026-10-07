@@ -18,7 +18,9 @@ mod tests;
 
 pub use capture::{set_raw_stream_sink, RawStreamSink};
 pub(crate) use client::build_client;
-pub(crate) use error::{classify_http_error, classify_sse_error_event, request_error};
+pub(crate) use error::{
+    classify_http_error, classify_sse_error_event, request_error, REDIRECT_REFUSED,
+};
 #[cfg(test)]
 pub(crate) use error::{
     is_context_overflow, is_out_of_memory, is_permanent_request_error, is_transient_overload,

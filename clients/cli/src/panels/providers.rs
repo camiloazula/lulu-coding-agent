@@ -51,6 +51,13 @@ impl ProvidersSheet {
         }
     }
 
+    /// The tab with `form` open over its list (a golden screen's).
+    #[cfg(test)]
+    pub(crate) fn with_form(mut self, form: ProviderForm) -> Self {
+        self.details = Some(form);
+        self
+    }
+
     fn open(&mut self, provider: ProviderName, cfg: &Config) {
         self.details = Some(ProviderForm::edit(provider, cfg));
     }

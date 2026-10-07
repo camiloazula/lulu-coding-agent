@@ -116,7 +116,7 @@ fn asks_for_another_variable(global: &Config, merged: &Config, name: &ProviderNa
 }
 
 /// Whether two `base_url`s (`None`: the official endpoint) are the same place.
-fn same_address(global: Option<&str>, merged: Option<&str>) -> bool {
+pub(crate) fn same_address(global: Option<&str>, merged: Option<&str>) -> bool {
     match (global, merged) {
         (None, None) => true,
         (Some(global), Some(merged)) => normalised(global) == normalised(merged),

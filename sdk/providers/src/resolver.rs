@@ -356,10 +356,18 @@ pub async fn check_model_engine(
 /// (normalised for `OpenAI`, which needs its `/v1`), else the vendor's own.
 #[must_use]
 pub fn resolved_base_url(provider: &ProviderName, cfg: &Config) -> String {
-    let custom = cfg.provider_base_url(provider);
     // An unresolvable provider never reaches the network (callers check
     // `protocol_for` first), so the answer for it only has to be well-formed.
-    match cfg.protocol_of(provider).unwrap_or(BackendProtocol::OpenAi) {
+    endpoint_of(
+        cfg.protocol_of(provider).unwrap_or(BackendProtocol::OpenAi),
+        cfg.provider_base_url(provider),
+    )
+}
+
+/// The endpoint requests on `protocol` go to: `custom` (normalised for
+/// `OpenAI`, which needs its `/v1`), else the protocol's own cloud.
+pub(crate) fn endpoint_of(protocol: BackendProtocol, custom: Option<String>) -> String {
+    match protocol {
         BackendProtocol::Anthropic => {
             custom.unwrap_or_else(|| "https://api.anthropic.com".to_string())
         }
@@ -392,28 +400,12 @@ pub async fn list_models(
     }
     let api_key = cfg.api_key(provider);
     let base_url = resolved_base_url(provider, cfg);
-    let fetch = async {
-        match protocol {
-            BackendProtocol::OpenAi => {
-                OpenAIProvider::with_optional_api_key(
-                    &base_url,
-                    api_key,
-                    cfg.provider_base_url(provider).is_none(),
-                )
-                .list_models()
-                .await
-            }
-            BackendProtocol::Anthropic => {
-                AnthropicProvider::with_optional_api_key(
-                    &base_url,
-                    api_key,
-                    cfg.provider_base_url(provider).is_none(),
-                )
-                .list_models()
-                .await
-            }
-        }
-    };
+    let fetch = fetch_model_ids(
+        protocol,
+        &base_url,
+        api_key,
+        cfg.provider_base_url(provider).is_none(),
+    );
     match tokio::time::timeout(timeout, fetch).await {
         Ok(Ok(ids)) => Ok(ids),
         Ok(Err(error)) => Err(format!("failed to list models: {error}")),
@@ -421,6 +413,30 @@ pub async fn list_models(
             "timed out after {}s listing models — is {base_url} reachable?",
             timeout.as_secs()
         )),
+    }
+}
+
+/// `GET {base_url}/models` on the server `protocol` speaks, as bare ids. The one
+/// request a model list is: [`list_models`] and the connection probe both make
+/// it. `official_cloud` says the address is the protocol's own cloud, which
+/// refuses to be asked without a key.
+pub(crate) async fn fetch_model_ids(
+    protocol: BackendProtocol,
+    base_url: &str,
+    api_key: Option<secrecy::SecretString>,
+    official_cloud: bool,
+) -> Result<Vec<String>, model::ModelError> {
+    match protocol {
+        BackendProtocol::OpenAi => {
+            OpenAIProvider::with_optional_api_key(base_url, api_key, official_cloud)
+                .list_models()
+                .await
+        }
+        BackendProtocol::Anthropic => {
+            AnthropicProvider::with_optional_api_key(base_url, api_key, official_cloud)
+                .list_models()
+                .await
+        }
     }
 }
 

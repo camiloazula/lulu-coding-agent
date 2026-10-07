@@ -1,0 +1,40 @@
+  Added a line for --json to lulu status --help.
+
+  1.1s · 2k in · 64 out
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Settings  ›  Providers  ›  Work OpenAI   saved to ~/.lulu/config.yaml                                       esc back │
+│                                                                                                                      │
+│ Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs                              │
+│                                                                                                                      │
+│ filter  type to narrow the list                                                                                      │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│                                                                                                                      │
+│    Name                                                                                                 Work OpenAI  │
+│    Protocol                                                                                     openai-compatible ▸  │
+│    Base URL                                                                               https://api.openai.com/v1  │
+│    API key                                                                                            ••••••••  set  │
+│    API key variable                                                                                         not set  │
+│    Strict tool calls                                                                                            off  │
+│    Engine                                                                                                    auto ▸  │
+│  › Test connection                                                                                                   │
+│                                                                                                                      │
+│    Delete this provider                                                                                              │
+│                                                                                                                      │
+│ reachable · 12 models                                                                                                │
+│                                                                                                                      │
+│ ↑↓ move  ·  ←→ section  ·  enter run  ·  esc back                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  47%
+
+
+
+
+
+
+
+
+

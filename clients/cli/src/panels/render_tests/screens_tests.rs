@@ -62,6 +62,12 @@ enum Screen {
     ProviderEdit,
     /// The same while its API key is being written to the OS keyring.
     ProviderSaving,
+    /// The same while `Test connection` waits for the server.
+    ProviderTesting,
+    /// The same after a test the server answered.
+    ProviderReachable,
+    /// The same after a test that failed.
+    ProviderUnreachable,
     /// The engine picker over a provider.
     ProviderEngine,
     Settings,
@@ -91,7 +97,7 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 23] = [
+    const ALL: [Screen; 26] = [
         Screen::Welcome,
         Screen::Working,
         Screen::Done,
@@ -104,6 +110,9 @@ impl Screen {
         Screen::ProviderNew,
         Screen::ProviderEdit,
         Screen::ProviderSaving,
+        Screen::ProviderTesting,
+        Screen::ProviderReachable,
+        Screen::ProviderUnreachable,
         Screen::ProviderEngine,
         Screen::Settings,
         Screen::Effort,
@@ -131,6 +140,9 @@ impl Screen {
             Screen::ProviderNew => "provider-new",
             Screen::ProviderEdit => "provider-edit",
             Screen::ProviderSaving => "provider-saving",
+            Screen::ProviderTesting => "provider-testing",
+            Screen::ProviderReachable => "provider-reachable",
+            Screen::ProviderUnreachable => "provider-unreachable",
             Screen::ProviderEngine => "provider-engine",
             Screen::Settings => "settings",
             Screen::Effort => "effort",
@@ -153,6 +165,9 @@ impl Screen {
             | Screen::ProviderNew
             | Screen::ProviderEdit
             | Screen::ProviderSaving
+            | Screen::ProviderTesting
+            | Screen::ProviderReachable
+            | Screen::ProviderUnreachable
             | Screen::ProviderEngine
             | Screen::Settings
             | Screen::Effort
@@ -320,6 +335,24 @@ impl Screen {
                 ("saving…", Fg(Hint)),
                 ("Delete this provider", Fg(Err)),
             ],
+            Screen::ProviderTesting => &[
+                ("╭", Fg(Rule)),
+                ("Settings", Bold(Text)),
+                ("testing…", Fg(Hint)),
+                ("Delete this provider", Fg(Err)),
+            ],
+            Screen::ProviderReachable => &[
+                ("╭", Fg(Rule)),
+                ("Settings", Bold(Text)),
+                ("reachable · 12 models", Fg(Hint)),
+                ("Delete this provider", Fg(Err)),
+            ],
+            Screen::ProviderUnreachable => &[
+                ("╭", Fg(Rule)),
+                ("Settings", Bold(Text)),
+                ("401: the key was refused", Fg(Err)),
+                ("Delete this provider", Fg(Err)),
+            ],
             Screen::ProviderEngine => &[
                 ("╭", Fg(Rule)),
                 ("Settings", Bold(Text)),
@@ -467,6 +500,25 @@ impl Screen {
                 type_text(&mut app, "sk-local-0123456789abcdefghij");
                 press(&mut app, KeyCode::Enter);
                 focus(&mut app, "api-key");
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::ProviderTesting | Screen::ProviderReachable | Screen::ProviderUnreachable => {
+                let cfg = providers_cfg();
+                let answer = match self {
+                    Screen::ProviderTesting => None,
+                    Screen::ProviderReachable => Some(("reachable · 12 models", true)),
+                    _ => Some(("401: the key was refused", false)),
+                };
+                let form = crate::panels::providers::ProviderForm::edit(
+                    agent::ProviderName::new("Work OpenAI").expect("a provider name"),
+                    &cfg,
+                )
+                .with_test_standing_at(answer);
+                let mut page = crate::panels::ProvidersSheet::new(&cfg).with_form(form);
+                let mut app = after_a_turn(cfg);
+                // Open the form as the person left it: on the row they pressed.
+                SheetOwner::sheet_mut(&mut page).set_focus("test-connection");
+                app.panel = crate::panels::ActivePanel::settings(page);
                 terminal(&mut app, Vec::new(), size)
             }
             Screen::ProviderEngine => {
