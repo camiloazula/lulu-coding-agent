@@ -911,8 +911,10 @@ fn the_protocol_check_sees_the_merged_view() {
     assert!(check_protocols(Path::new("stray"), &merge(merged, stray)).is_err());
 }
 
+/// A project overlay sets the route; the engine is the user's alone (it words
+/// the request: `project_providers`).
 #[test]
-fn overlay_merges_protocol_insecure_http_and_engine() {
+fn overlay_merges_protocol_and_insecure_http_but_not_engine() {
     let mut base = Config::default();
     base.providers.insert(
         named("Lab"),
@@ -935,7 +937,7 @@ fn overlay_merges_protocol_insecure_http_and_engine() {
     assert_eq!(lab.allow_insecure_http, Some(false));
     assert_eq!(lab.engine, Some(model::EngineChoice::Auto));
 
-    // An overlay that sets them wins.
+    // An overlay that sets them wins, bar the engine.
     let mut loud = Config::default();
     loud.providers.insert(
         named("Lab"),
@@ -950,10 +952,7 @@ fn overlay_merges_protocol_insecure_http_and_engine() {
     let lab = &won.providers[&named("Lab")];
     assert_eq!(lab.protocol, Some(model::BackendProtocol::Anthropic));
     assert_eq!(lab.allow_insecure_http, Some(true));
-    assert_eq!(
-        lab.engine,
-        Some(model::EngineChoice::Named(model::Engine::Ollama))
-    );
+    assert_eq!(lab.engine, Some(model::EngineChoice::Auto));
 }
 
 #[test]

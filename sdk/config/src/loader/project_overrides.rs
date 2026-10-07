@@ -9,13 +9,16 @@
 //! `browser.chrome` is) is never a project's. [`project_settings`] finds what
 //! was dropped, so the client can say so once. [`GLOBAL_ONLY`] names the settings
 //! known to be dangerous, for the docs and the tests. The telemetry rule
-//! (`project_telemetry`) is the same idea for the `telemetry` section.
+//! (`project_telemetry`) is the same idea for the `telemetry` section, and
+//! `project_providers` for the `providers` section (what a request says or
+//! costs); both report through the notice here.
 //!
 //! A test in the CLI walks the registered capabilities and fails on a declared
 //! setting that is in neither list, so a new setting is classified when it is
 //! added. The test to ask: what could a malicious repository do with it?
 
 use super::find_project_config;
+use super::project_providers::ignored_provider_keys;
 use crate::schema::Config;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -64,7 +67,8 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
 /// - `redaction.entropy`, `redaction.phone`: opt-in extra redaction passes.
 /// - `web-search-*.max_results`: a number of results.
 /// - `thinking.*`, `thinking-switch.*`: a provider's default effort and
-///   thinking state, a word each.
+///   thinking state, a word each (the effort is bounded by the global-only
+///   `max_tokens`, `reasoning_budget` and `context_window` since #284).
 pub const PROJECT_MAY_SET: &[(&str, &str)] = &[
     ("browser", "headless"),
     ("browser", "window"),
@@ -110,7 +114,8 @@ pub(super) fn keep_project_settings(overlay: &mut Config) {
 }
 
 /// Settings a project config file sets that lulu ignores: the file and the
-/// settings, as `capabilities.<capability>.<key>`, by capability then key.
+/// settings, as `capabilities.<capability>.<key>` by capability then key, then
+/// `providers.<name>.<key>` by provider then key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IgnoredProjectSettings {
     pub path: PathBuf,
@@ -137,9 +142,9 @@ impl IgnoredProjectSettings {
             String::new()
         };
         format!(
-            "{} sets {}{more}, which lulu ignores: a project may set only harmless capability \
-             settings; one that names a program, an address, a credential or a permission is \
-             read from your own config file only.",
+            "{} sets {}{more}, which lulu ignores: a project may set only harmless \
+             settings; one that names a program, an address, a credential or a permission, or \
+             that changes what a request says or costs, is read from your own config file only.",
             self.path.display(),
             shown.join(", ")
         )
@@ -218,6 +223,7 @@ fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
     {
         keys.push("capabilities_active".to_string());
     }
+    keys.extend(ignored_provider_keys(doc));
     keys
 }
 

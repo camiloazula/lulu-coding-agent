@@ -438,8 +438,9 @@ A project file that sets a capability setting a project may not set (one that na
 program, an address, a credential or a permission: `browser.chrome`, `permission.mode`, …;
 `sanitizer.enabled` and `capabilities_active` too) adds one more,
 in the same shape and sanitised: `→ … sets capabilities.browser.chrome, which lulu
-ignores: a project may set only harmless capability settings; one that names a program,
-an address, a credential or a permission is read from your own config file only.` (Never a
+ignores: a project may set only harmless settings; one that names a program,
+an address, a credential or a permission, or that changes what a request says or costs,
+is read from your own config file only.` (Never a
 value; at most eight settings are named, then `and N more`.)
 A project file that changes a global provider's `base_url` or `protocol`, or
 turns `allow_insecure_http` on, takes that provider's key away (the provider
@@ -449,6 +450,11 @@ base_url of Groq, so the key held for Groq was not used. Set them in your own
 config file, or give this project a provider of its own.` (A config reload that
 newly takes a key away says it once in a system message, after the agent accepts
 the reloaded config.)
+A project file that sets a provider's `extra_body`, `engine` or `constrain_tools`, or a model's
+`max_tokens`, `reasoning_budget`, `stop_sequences` or `context_window` (they change what a
+request says or costs) is named in the same notice as the capability settings, after them
+(`→ … sets providers.Groq.extra_body, which lulu ignores: …`), never a value; the notice's
+eight-name limit is shared, so a long list of capability keys pushes these into "and N more".
 
 ### 9.10 Problem states
 

@@ -6,6 +6,7 @@ use thiserror::Error;
 pub(crate) mod key_route;
 mod merge;
 mod project_overrides;
+mod project_providers;
 mod project_telemetry;
 mod writer;
 

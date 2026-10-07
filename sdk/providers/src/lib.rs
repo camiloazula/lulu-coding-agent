@@ -22,6 +22,8 @@ pub mod instrumented;
 pub mod openai;
 pub mod probe;
 #[cfg(test)]
+mod project_request_wire_tests;
+#[cfg(test)]
 mod reasoning_wire_tests;
 pub mod resolver;
 #[cfg(test)]

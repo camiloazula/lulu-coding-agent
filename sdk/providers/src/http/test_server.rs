@@ -5,6 +5,8 @@ pub(crate) struct RecordedRequest {
     pub(crate) method: String,
     pub(crate) path: String,
     pub(crate) headers: Vec<(String, String)>,
+    /// The request body, as text (empty for a `GET`).
+    pub(crate) body: String,
 }
 
 /// An HTTP server that records each request and answers provider, metadata,
@@ -47,6 +49,11 @@ pub(crate) async fn serve_recording() -> (
                     }
                 };
                 let headers_text = String::from_utf8_lossy(&request[..header_end]);
+                let body = String::from_utf8_lossy(
+                    &request[header_end + 4
+                        ..(header_end + 4 + expected_body_len.unwrap_or(0)).min(request.len())],
+                )
+                .into_owned();
                 let mut lines = headers_text.lines();
                 let Some((method, path, _)) = lines.next().and_then(|line| {
                     let mut words = line.split_whitespace();
@@ -63,6 +70,7 @@ pub(crate) async fn serve_recording() -> (
                             Some((name.trim().to_ascii_lowercase(), value.trim().to_string()))
                         })
                         .collect(),
+                    body,
                 };
                 let _ = tx.send(recorded);
 
