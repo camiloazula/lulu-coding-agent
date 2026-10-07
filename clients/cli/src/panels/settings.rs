@@ -116,8 +116,8 @@ impl EffortSheet {
         let mut sheet = Sheet::new("Effort", Scope::Session, rows)
             .saving_default()
             .with_note(
-                "Thinking turns reasoning on or off; effort is how much it reasons (its \
-                 provider's levels), and is kept while thinking is off.",
+                "Thinking turns reasoning on or off; effort is how much it reasons, kept \
+                 while thinking is off.",
             );
         // The levels are a provider's: without a model there are none.
         sheet.set_empty("no model yet: choose one on the Model tab", false);

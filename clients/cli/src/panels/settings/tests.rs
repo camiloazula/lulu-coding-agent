@@ -121,14 +121,14 @@ fn the_effort_sheet_shows_each_providers_own_levels() {
 #[test]
 fn the_effort_sheet_uses_or_saves_the_focused_level() {
     let mut cfg = Arc::new(Config::default());
-    let mut sheet = EffortSheet::new(&["off", "low", "high"], "low");
+    let mut sheet = EffortSheet::new(&["none", "low", "high"], "low");
     assert!(matches!(
         drive(&mut sheet, &mut cfg, &[key(KeyCode::Down), key(KeyCode::Enter)]),
         PanelAction::SetEffort { level, save: false } if level == "high"
     ));
     assert!(matches!(
         drive(&mut sheet, &mut cfg, &[key(KeyCode::Up), key(KeyCode::Up), ctrl_s()]),
-        PanelAction::SetEffort { level, save: true } if level == "off"
+        PanelAction::SetEffort { level, save: true } if level == "none"
     ));
 }
 

@@ -110,7 +110,9 @@ impl AcpState {
             // Thinking comes first, where the engine has an independent
             // switch. Effort stays listed while thinking is off: the options
             // are static, and the stored level applies again when it is on.
-            if let Some(state) = self.session_thinking(conversation, provider) {
+            let thinking = self.session_thinking(conversation, provider);
+            let has_thinking = thinking.is_some();
+            if let Some(state) = thinking {
                 options.push(
                     SessionConfigOption::select(
                         "thinking",
@@ -131,10 +133,12 @@ impl AcpState {
                 options.push(
                     SessionConfigOption::select("effort", "Reasoning effort", current, choices)
                         .category(SessionConfigOptionCategory::ThoughtLevel)
-                        .description(
+                        .description(if has_thinking {
                             "How hard the model reasons before answering; used while thinking is on"
-                                .to_string(),
-                        ),
+                                .to_string()
+                        } else {
+                            "How hard the model reasons before answering".to_string()
+                        }),
                 );
             }
         }

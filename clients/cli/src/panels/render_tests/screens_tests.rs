@@ -65,6 +65,9 @@ enum Screen {
     /// The engine picker over a provider.
     ProviderEngine,
     Settings,
+    /// The Effort tab on an engine with a thinking switch: `off` chosen,
+    /// the effort level kept below it.
+    Effort,
     Form,
     Files,
     Detail,
@@ -103,6 +106,7 @@ impl Screen {
         Screen::ProviderSaving,
         Screen::ProviderEngine,
         Screen::Settings,
+        Screen::Effort,
         Screen::Form,
         Screen::Files,
         Screen::Detail,
@@ -129,6 +133,7 @@ impl Screen {
             Screen::ProviderSaving => "provider-saving",
             Screen::ProviderEngine => "provider-engine",
             Screen::Settings => "settings",
+            Screen::Effort => "effort",
             Screen::Form => "form",
             Screen::Files => "files",
             Screen::Detail => "detail",
@@ -150,6 +155,7 @@ impl Screen {
             | Screen::ProviderSaving
             | Screen::ProviderEngine
             | Screen::Settings
+            | Screen::Effort
             | Screen::Form
             | Screen::LimitsDetected
             | Screen::LimitsConfigured
@@ -329,6 +335,7 @@ impl Screen {
                 ("web search", Bg(Raised)),
                 ("filter", Fg(Hint)),
             ],
+            Screen::Effort => &[("╭", Fg(Rule)), ("Thinking", Fg(Hint))],
             Screen::Form => &[
                 ("╭", Fg(Rule)),
                 ("MCP server github", Bold(Text)),
@@ -484,6 +491,26 @@ impl Screen {
                 let mut page = CapabilitiesSheet::new(&Config::default(), registry);
                 page.sheet_mut().set_focus("slot:web-search");
                 app.panel = crate::panels::ActivePanel::settings(page);
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::Effort => {
+                // An oMLX provider, which has a thinking switch recorded:
+                // `off` chosen, the effort level `low` kept below it.
+                let mut cfg = Config::default();
+                cfg.providers.insert(
+                    agent::ProviderName::openai(),
+                    agent::ProviderConfig {
+                        engine: Some(agent::model::EngineChoice::Named(
+                            agent::model::Engine::Omlx,
+                        )),
+                        ..Default::default()
+                    },
+                );
+                let mut app = after_a_turn(cfg);
+                app.settings
+                    .session_thinking
+                    .insert(agent::ProviderName::openai(), "off".to_string());
+                crate::slash::info::open(&mut app, crate::panels::SettingsTab::Effort, None);
                 terminal(&mut app, Vec::new(), size)
             }
             Screen::Form => terminal(&mut form(), Vec::new(), size),

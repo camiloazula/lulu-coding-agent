@@ -21,7 +21,7 @@ pub(crate) enum PanelAction {
     SwapModel(agent::ModelRef),
     /// Switch the session's reasoning effort for the selected provider, and
     /// with `save` make it the configured default. The CLI routes this
-    /// through `slash::permissions::set_effort`, as `/thinking` does.
+    /// through `slash::permissions::set_effort`, as `/effort` does.
     SetEffort { level: String, save: bool },
     /// Turn the session's thinking `on` or `off` for the selected provider,
     /// and with `save` make it the configured default. The CLI routes this

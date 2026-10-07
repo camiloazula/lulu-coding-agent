@@ -204,7 +204,7 @@ under the canonical names with the old ones as aliases, as the TUI does:
 
 The words a setting's notice says come from `agent::present` (`Setting`,
 `for_this_session`, `saved_as_default`), and so does the error for a value
-`/mode`, `/effort` or `/profile` does not know (`present::unknown_setting`,
+`/mode`, `/effort`, `/thinking` or `/profile` does not know (`present::unknown_setting`,
 the TUI's). Every destructive action asks:
 `/resume delete <id>` sends `session/request_permission` titled `Delete
 session <id>?` (`present::delete_session`, the TUI's confirmation) with the
@@ -218,6 +218,21 @@ user's `~/.lulu/config.yaml` (the path `lulu acp` hands the server: the folder
 `--home` or `LULU_HOME` names for an editor that launches `lulu acp` in a
 sandbox) and
 waits out a model switch in flight.
+
+Thinking and effort in an editor: the `effort` config option lists the model's
+provider's levels (its description says it is used while thinking is on, where
+there is a `thinking` option), and a `thinking` option (id `thinking`, values
+`on` and `off`) is listed **before** it, only where the engine has an
+independent switch recorded (`ModelFacts::has_thinking_switch`). Both apply
+mid-turn, to that session only, like `mode` and `profile` (no prompt lock);
+the options are static, so effort stays listed while thinking is off and its
+stored level applies again when thinking is on (`/effort <level>` while off
+says `; it applies when thinking is on`, `present::applies_when_thinking_is_on`).
+Setting `thinking` where the engine has no switch is an `invalid_params` error
+with `present::THINKING_UNSUPPORTED`. An engine that is detected in the
+background has no switch until detection lands, and the editor is not told
+when it does (the next option change or reply lists it): left for later, in
+`docs/backlog.md`.
 
 Providers in an editor: the `model` config option lists the models of EVERY
 configured provider (the config's own `models:` and what each provider's

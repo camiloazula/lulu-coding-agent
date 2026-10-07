@@ -1584,6 +1584,10 @@ async fn thinking_turns_off_and_on_apart_from_the_effort() {
     ));
     app.session_setting_changed("s-1", "effort", "high");
     assert_eq!(app.reasoning_words(), "thinking: off");
+    assert_eq!(
+        system_rows(&app).last().map(String::as_str),
+        Some("Effort is high for this session; it applies when thinking is on")
+    );
     handle_slash(&mut app, &op_tx, &pending_tx, "/thinking on").await;
     assert!(matches!(
         op_rx.try_recv(),

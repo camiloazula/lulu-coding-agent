@@ -103,11 +103,18 @@ pub(crate) async fn set_effort(
         error_msg(app, "The agent is not running; the effort is unchanged.");
         return;
     }
+    let thinking_off = app.thinking_state().as_deref() == Some("off");
     let message = if save {
         app.save_effort(op_tx, &provider, level).await;
         saved_effort_notice(level, &provider)
     } else {
         present::for_this_session(Setting::Effort, level)
+    };
+    // Stored while thinking is off, and used again when it is on.
+    let message = if thinking_off {
+        present::applies_when_thinking_is_on(&message)
+    } else {
+        message
     };
     sys_msg(app, message);
 }
@@ -121,7 +128,11 @@ pub(crate) async fn set_effort(
 pub(crate) async fn thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
     let (words, save) = split_save_flag(arg);
     if words.is_empty() && !save {
-        super::info::open(app, SettingsTab::Effort, None);
+        // Open on the Thinking group's chosen row where there is one.
+        let focus = app
+            .thinking_state()
+            .map(|state| format!("thinking:{state}"));
+        super::info::open(app, SettingsTab::Effort, focus.as_deref());
         return;
     }
     if app.settings.model.is_none() {
@@ -131,7 +142,7 @@ pub(crate) async fn thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: 
         );
         return;
     }
-    if effort_change_blocked(app) {
+    if reasoning_change_blocked(app, "thinking") {
         return;
     }
     let current = app.thinking_state();
@@ -177,7 +188,7 @@ pub(crate) async fn set_thinking(
     else {
         return;
     };
-    if effort_change_blocked(app) {
+    if reasoning_change_blocked(app, "thinking") {
         return;
     }
     // There is a thinking switch only where the engine's profile records an
@@ -214,12 +225,17 @@ pub(crate) fn saved_effort_notice(level: &str, provider: &agent::ProviderName) -
 /// accepted one under the wrong provider. A turn never blocks it: only a
 /// model, config or MCP rebuild does, so mid-turn changes still apply.
 fn effort_change_blocked(app: &mut App) -> bool {
+    reasoning_change_blocked(app, "effort")
+}
+
+/// [`effort_change_blocked`] for the setting `noun` (`effort` or `thinking`).
+fn reasoning_change_blocked(app: &mut App, noun: &str) -> bool {
     let Some(label) = app.config_change_blocker() else {
         return false;
     };
     sys_msg(
         app,
-        format!("Still waiting for {label}; the effort is unchanged."),
+        format!("Still waiting for {label}; the {noun} is unchanged."),
     );
     true
 }

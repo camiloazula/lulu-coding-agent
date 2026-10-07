@@ -746,6 +746,13 @@ impl AcpState {
                 } else {
                     present::for_this_session(Setting::Effort, &level)
                 };
+                // Stored while thinking is off, and used again when it is on.
+                let text =
+                    if self.session_thinking(conversation, &provider).as_deref() == Some("off") {
+                        present::applies_when_thinking_is_on(&text)
+                    } else {
+                        text
+                    };
                 (text, true)
             }
             Err(EffortRefusal::NoModel) => (

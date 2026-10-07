@@ -217,6 +217,24 @@ mod tests {
     }
 
     #[test]
+    fn thinking_is_per_conversation_and_provider_and_a_boundary_drops_it() {
+        let settings = SessionSettings::default();
+        settings.thinking_answered("a", &ProviderName::openai(), "off");
+        settings.thinking_answered("b", &ProviderName::openai(), "on");
+        assert_eq!(
+            settings.thinking("a", &ProviderName::openai()).as_deref(),
+            Some("off")
+        );
+        assert_eq!(settings.thinking("a", &ProviderName::anthropic()), None);
+        settings.boundary("a");
+        assert_eq!(settings.thinking("a", &ProviderName::openai()), None);
+        assert_eq!(
+            settings.thinking("b", &ProviderName::openai()).as_deref(),
+            Some("on")
+        );
+    }
+
+    #[test]
     fn the_profile_is_per_conversation_and_a_boundary_drops_it() {
         let settings = SessionSettings::default();
         settings.profile_answered("a", Profile::Claude);

@@ -203,3 +203,61 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An app on an oMLX `openai` provider: an independent thinking switch.
+    fn switch_app() -> App {
+        let mut cfg = agent::Config::default();
+        cfg.providers.insert(
+            ProviderName::openai(),
+            agent::ProviderConfig {
+                engine: Some(agent::model::EngineChoice::Named(
+                    agent::model::Engine::Omlx,
+                )),
+                ..Default::default()
+            },
+        );
+        let mut app = App::new(
+            Some("openai:test".parse().unwrap()),
+            std::sync::Arc::new(cfg.clone()),
+            std::sync::Arc::new(cfg),
+            None,
+            Vec::new(),
+        );
+        app.session_id = Some("s-1".to_string());
+        app
+    }
+
+    /// A session boundary puts thinking back to the configured default, as it
+    /// does the effort.
+    #[test]
+    fn a_session_boundary_puts_thinking_back_to_the_default() {
+        let mut app = switch_app();
+        app.session_setting_changed("s-1", "thinking", "off");
+        assert_eq!(app.thinking_state().as_deref(), Some("off"));
+        app.reset_session_settings();
+        assert_eq!(app.thinking_state().as_deref(), Some("on"));
+        assert_eq!(app.reasoning_words(), "thinking: on · effort: low");
+    }
+
+    /// A renamed provider keeps the session's thinking switch, and none is
+    /// left under the old name.
+    #[test]
+    fn a_renamed_provider_keeps_the_sessions_thinking() {
+        let mut app = switch_app();
+        app.session_setting_changed("s-1", "thinking", "off");
+        let home = ProviderName::new("Home").unwrap();
+        app.rename_session_efforts(&[(ProviderName::openai(), home.clone())]);
+        assert_eq!(
+            app.settings.session_thinking.get(&home).map(String::as_str),
+            Some("off")
+        );
+        assert!(!app
+            .settings
+            .session_thinking
+            .contains_key(&ProviderName::openai()));
+    }
+}

@@ -2875,6 +2875,7 @@ async fn thinking_is_its_own_option_where_the_engine_has_a_switch() {
                 .await?
                 .config_options;
             prompt(&cx, &sid, "/thinking").await?;
+            prompt(&cx, &sid, "/effort low").await?;
             prompt(&cx, &sid, "/settings").await?;
             Ok(options)
         },
@@ -2899,6 +2900,10 @@ async fn thinking_is_its_own_option_where_the_engine_has_a_switch() {
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
     assert!(text.contains("| current | off |"), "{text}");
+    assert!(
+        text.contains("Effort is low for this session; it applies when thinking is on"),
+        "{text}"
+    );
     assert!(text.contains("| Reasoning | thinking: off |"), "{text}");
 }
 

@@ -240,11 +240,7 @@ impl AgentBundle {
                 .thinking
                 .has_off_switch()
         {
-            return Err(
-                "thinking cannot be turned off here: lulu has not detected this engine yet or \
-                 has no recorded off switch for it; pick an effort level instead"
-                    .to_string(),
-            );
+            return Err(crate::present::THINKING_UNSUPPORTED.to_string());
         }
         setting
             .set(&self.session_states.get(session_id), value)

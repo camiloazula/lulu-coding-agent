@@ -558,8 +558,8 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   may remain there), and clears the model in use when it belonged to that
   provider (the agent is left with no model, the state of a fresh install);
   the last provider can be deleted too. A provider the project's own config
-  also declares comes back from there. The deleted provider's saved effort is
-  removed with it. A fresh config starts with `anthropic` and `openai`; nothing
+  also declares comes back from there. The deleted provider's saved effort and
+  thinking default are removed with it. A fresh config starts with `anthropic` and `openai`; nothing
   re-adds a provider the user deleted. With no provider the list is `Add
   provider`, focused, and its detail line says `No providers yet. Add one to
   get started.` (the Model tab says `no providers yet: add one in the
@@ -594,8 +594,9 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   list's). A plain `http://` base URL to a host outside the local network is
   refused with the transport check's words. Renaming one moves everything
   that names it, or none: the keyring entry (copied, read back, the old one
-  removed), the model in use, its saved effort; a failure puts it all back.
-  The effort this session chose for it follows the name too: the rename
+  removed), the model in use, its saved effort and thinking default; a failure puts it
+  all back. The effort and thinking switch this session chose for it follow
+  the name too: the rename
   rides on the config reload (`AgentOp::ReloadConfig { renames }`), the agent
   moves every session's level once the rebuild succeeds, and the TUI moves its
   own copy (what the status bar shows) when the agent replies that the reload
@@ -821,12 +822,23 @@ command naming one). An entry may name the key that does the same
 | `/expand` | The detail view on the last step (§9.15), as `ctrl+o`; runs at once, even mid-turn. Terminal only: ACP never advertises it |
 | `/clear`, `/compact`, `/copy`, `/retry`, `/exit` (`/quit`) | Act, then a notice |
 
+The Effort tab holds two groups (golden `screens/effort.txt`): **Thinking**,
+`on` and `off`, one chosen, only where the engine has an independent switch
+(a locked row, `this engine has no independent switch`, otherwise), and
+**Effort**, the provider's own levels, kept while thinking is off. `enter`
+uses the focused row and `ctrl+s` saves it as the default, for either group;
+`/thinking` opens it on the Thinking row, `/effort` on the level. The note
+under the list says what each is. The status line's reasoning words are cut
+before the model's short name is (`status.rs`): at compact widths on a switch
+engine the model keeps at least the cells of its short name.
+
 Settings tabs: Model · Providers · Permissions · Effort · Profile ·
 Capabilities · Integrations · Logs; `←→` switch them from any level but a field or a
 confirmation. The old names are aliases in every frontend: an editor
 runs `/permissions` and `/session` as `/mode` and
 `/resume` (`acp.md` §10). A value `/mode`, `/effort` or `/profile` does not
-know is an error in `present::unknown_setting`'s words, the same in ACP:
+know (`/thinking` among them) is an error in `present::unknown_setting`'s
+words, the same in ACP:
 the value, the choices, and `--save` to make one the default.
 
 ## 11. Screens

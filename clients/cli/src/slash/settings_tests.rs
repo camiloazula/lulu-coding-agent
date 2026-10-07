@@ -116,10 +116,32 @@ async fn every_name_and_alias_opens_its_tab_with_its_row_focused() {
             );
         }
     }
-    // `/effort` opens on the session's level.
+    // `/effort` opens on the session's level; `/thinking` on the thinking row
+    // where the engine has a switch, else on the level too.
     let mut app = app();
+    run(&mut app, "/effort").await;
+    assert_eq!(focused(&app), Some(app.effort_level()));
     run(&mut app, "/thinking").await;
     assert_eq!(focused(&app), Some(app.effort_level()));
+    let mut cfg = agent::Config::default();
+    cfg.providers.insert(
+        agent::ProviderName::openai(),
+        agent::ProviderConfig {
+            engine: Some(agent::model::EngineChoice::Named(
+                agent::model::Engine::Omlx,
+            )),
+            ..Default::default()
+        },
+    );
+    let mut switch = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(cfg.clone()),
+        Arc::new(cfg),
+        None,
+        vec![],
+    );
+    run(&mut switch, "/thinking").await;
+    assert_eq!(focused(&switch).as_deref(), Some("thinking:on"));
     run(&mut app, "/help").await;
     assert!(matches!(app.panel, ActivePanel::Keys(_)));
     run(&mut app, "/sessions").await;
