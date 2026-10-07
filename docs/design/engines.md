@@ -452,7 +452,9 @@ words name a field the adapter wrote, the request is sent once more without the
 adapter's fields and one line is logged, so a wrong adapter costs one extra
 request, not a failed turn; any other error, or a second rejection, is the
 turn's. The same off switch serves `thinking off` (#203) and the length-limit
-retry (#204).
+retry (#204): a reply that was only reasoning is asked again with `Off`, which
+on oMLX is its own switch and elsewhere today's request with no effort hint
+(`runtime/tests/engine_off_switch.rs` pins both bodies through a real provider).
 
 ### Thinking on/off is its own setting (#203)
 
