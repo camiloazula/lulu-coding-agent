@@ -29,7 +29,8 @@ mod settings_tests {
             presence_penalty: Some(0.5),
             frequency_penalty: Some(0.5),
             max_tokens: Some(123),
-            context_window: Some(456), // config-only, never on the wire
+            context_window: Some(456),   // config-only, never on the wire
+            reasoning_budget: Some(789), // config-only, never on the wire
         };
         let mut body = json!({});
         apply_anthropic_settings(&mut body, &s);

@@ -50,6 +50,15 @@ pub struct ModelSettings {
     /// explicitly forces the same unknown/defer-to-provider behavior.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<usize>,
+    /// Tokens a reply may spend thinking, on top of the room held for the
+    /// answer (the plan's `max_tokens` is that room plus this; a configured
+    /// `max_tokens` is that room). Config-only, like `context_window`: the
+    /// engine's cap carries it where the engine has one (the client-side
+    /// cut-off past it is #206). `None` is the plan's default, a quarter of
+    /// the model's output cap (at most half the window; the plain reply where
+    /// there is no cap).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_budget: Option<usize>,
 }
 
 impl ModelSettings {
@@ -72,6 +81,7 @@ impl ModelSettings {
         overlay(&mut self.presence_penalty, other.presence_penalty);
         overlay(&mut self.frequency_penalty, other.frequency_penalty);
         overlay(&mut self.context_window, other.context_window);
+        overlay(&mut self.reasoning_budget, other.reasoning_budget);
     }
 }
 

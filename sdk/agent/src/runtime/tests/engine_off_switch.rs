@@ -112,6 +112,25 @@ async fn retry_bodies(
     engine: Option<Engine>,
     replies: Vec<&'static str>,
 ) -> Vec<Value> {
+    retry_bodies_with(
+        protocol,
+        engine,
+        replies,
+        model::ModelSettings::default(),
+        "go",
+    )
+    .await
+}
+
+/// [`retry_bodies`] for a model with `settings` (a configured reasoning
+/// budget, say).
+async fn retry_bodies_with(
+    protocol: BackendProtocol,
+    engine: Option<Engine>,
+    replies: Vec<&'static str>,
+    settings: model::ModelSettings,
+    prompt: &str,
+) -> Vec<Value> {
     let (root, mut seen) = serve(replies).await;
     let base_url = unique(&root);
     if let Some(engine) = engine {
@@ -125,12 +144,16 @@ async fn retry_bodies(
         .await;
     }
     let model: Arc<dyn Model> = match protocol {
-        BackendProtocol::OpenAi => {
-            Arc::new(providers::OpenAIProvider::with_base_url(base_url, "k").model("m"))
-        }
-        BackendProtocol::Anthropic => {
-            Arc::new(providers::AnthropicProvider::with_base_url(base_url, "k").model("m"))
-        }
+        BackendProtocol::OpenAi => Arc::new(
+            providers::OpenAIProvider::with_base_url(base_url, "k")
+                .model("m")
+                .with_settings(settings),
+        ),
+        BackendProtocol::Anthropic => Arc::new(
+            providers::AnthropicProvider::with_base_url(base_url, "k")
+                .model("m")
+                .with_settings(settings),
+        ),
     };
     let agent = Arc::new(
         Runner::<CapabilityContext, String>::builder()
@@ -141,7 +164,7 @@ async fn retry_bodies(
             .expect("test agent has a model"),
     );
     let result = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run(CapabilityContext::detached(), prompt, &[])
         .await
         .expect("the run ends");
     assert_eq!(result.end, RunEnd::Output("alpha-marker".into()));
@@ -172,8 +195,13 @@ async fn the_retry_carries_omlxs_off_switch() {
     )
     .await;
     assert_eq!(bodies.len(), 2, "{bodies:?}");
-    assert_eq!(bodies[0]["reasoning_effort"], "high");
+    // oMLX's cap is measured on Messages only, so Chat Completions carries
+    // the allowance in `max_tokens` alone (the answer's 8,192 and 2,048 more)
+    // and no effort hint; the retry asks for the answer's room.
+    assert!(bodies[0].get("reasoning_effort").is_none(), "{}", bodies[0]);
     assert!(bodies[0].get("chat_template_kwargs").is_none());
+    assert_eq!(bodies[0]["max_tokens"], 10_240);
+    assert_eq!(bodies[1]["max_tokens"], 8_192);
     assert!(ends_on_the_answer_nudge(&bodies[1]), "{}", bodies[1]);
     assert_eq!(
         bodies[1]["chat_template_kwargs"],
@@ -192,9 +220,16 @@ async fn the_retry_carries_omlxs_off_switch_over_messages() {
     )
     .await;
     assert_eq!(bodies.len(), 2, "{bodies:?}");
-    assert_eq!(bodies[0]["output_config"]["effort"], "high");
-    assert!(bodies[0].get("thinking").is_none());
+    // The first request carries the thinking allowance through oMLX's cap
+    // (`budget_tokens`, 2,048) and asks for the answer's room plus it.
+    assert_eq!(
+        bodies[0]["thinking"],
+        json!({"type": "enabled", "budget_tokens": 2_048})
+    );
+    assert!(bodies[0].get("output_config").is_none(), "{}", bodies[0]);
+    assert_eq!(bodies[0]["max_tokens"], 10_240);
     assert_eq!(bodies[1]["thinking"], json!({"type": "disabled"}));
+    assert_eq!(bodies[1]["max_tokens"], 8_192);
     assert!(bodies[1].get("output_config").is_none(), "{}", bodies[1]);
 }
 
@@ -228,4 +263,118 @@ async fn an_engine_with_no_off_switch_gets_todays_retry() {
     assert_eq!(bodies.len(), 2);
     assert!(bodies[1].get("reasoning_effort").is_none());
     assert!(bodies[1].get("chat_template_kwargs").is_none());
+}
+
+/// A configured `reasoning_budget` is the allowance: oMLX's cap carries it
+/// and `max_tokens` is the answer's room plus it. Without an engine that has
+/// a cap, today's effort hint is sent and `max_tokens` still holds the room.
+#[tokio::test]
+async fn a_configured_reasoning_budget_reaches_the_engines_cap_and_max_tokens() {
+    let settings = model::ModelSettings {
+        reasoning_budget: Some(1_500),
+        ..model::ModelSettings::default()
+    };
+    let bodies = retry_bodies_with(
+        BackendProtocol::Anthropic,
+        Some(Engine::Omlx),
+        vec![MESSAGES_REASONING_ONLY, MESSAGES_ANSWER],
+        settings.clone(),
+        "go",
+    )
+    .await;
+    assert_eq!(
+        bodies[0]["thinking"],
+        json!({"type": "enabled", "budget_tokens": 1_500})
+    );
+    assert_eq!(bodies[0]["max_tokens"], 8_192 + 1_500);
+    let bodies = retry_bodies_with(
+        BackendProtocol::Anthropic,
+        None,
+        vec![MESSAGES_REASONING_ONLY, MESSAGES_ANSWER],
+        settings,
+        "go",
+    )
+    .await;
+    assert_eq!(bodies[0]["output_config"]["effort"], "high");
+    assert!(bodies[0].get("thinking").is_none(), "{}", bodies[0]);
+    assert_eq!(bodies[0]["max_tokens"], 8_192 + 1_500);
+}
+
+/// A configured `max_tokens` is the whole reply: with no `reasoning_budget`
+/// the plan leaves no allowance, so nothing is capped and today's effort hint
+/// goes out (no `budget_tokens: 0`); with a budget the allowance comes on top
+/// of it.
+#[tokio::test]
+async fn a_configured_max_tokens_is_the_whole_reply_unless_a_budget_comes_on_top() {
+    let answers = vec![MESSAGES_REASONING_ONLY, MESSAGES_ANSWER];
+    let reply_only = model::ModelSettings {
+        max_tokens: Some(4_000),
+        ..model::ModelSettings::default()
+    };
+    let bodies = retry_bodies_with(
+        BackendProtocol::Anthropic,
+        Some(Engine::Omlx),
+        answers.clone(),
+        reply_only.clone(),
+        "go",
+    )
+    .await;
+    assert!(bodies[0].get("thinking").is_none(), "{}", bodies[0]);
+    assert_eq!(bodies[0]["output_config"]["effort"], "high");
+    assert_eq!(bodies[0]["max_tokens"], 4_000);
+    let with_budget = model::ModelSettings {
+        reasoning_budget: Some(1_000),
+        ..reply_only
+    };
+    let bodies = retry_bodies_with(
+        BackendProtocol::Anthropic,
+        Some(Engine::Omlx),
+        answers,
+        with_budget,
+        "go",
+    )
+    .await;
+    assert_eq!(
+        bodies[0]["thinking"],
+        json!({"type": "enabled", "budget_tokens": 1_000})
+    );
+    assert_eq!(bodies[0]["max_tokens"], 5_000);
+}
+
+/// Near the window's end `max_tokens` shrinks, and the cap shrinks with it:
+/// `budget_tokens` stays under `max_tokens`, with the answer's room left.
+#[tokio::test]
+async fn near_the_windows_end_the_cap_stays_under_max_tokens() {
+    let settings = model::ModelSettings {
+        context_window: Some(4_096),
+        reasoning_budget: Some(2_000),
+        ..model::ModelSettings::default()
+    };
+    let long = "word ".repeat(1_830);
+    let bodies = retry_bodies_with(
+        BackendProtocol::Anthropic,
+        Some(Engine::Omlx),
+        vec![MESSAGES_ANSWER],
+        settings,
+        &long,
+    )
+    .await;
+    // Near the threshold the run first asks the engine to count the request
+    // (a body with no `max_tokens`); the completion is the one that has it.
+    let request = bodies
+        .iter()
+        .find(|body| body.get("max_tokens").is_some())
+        .expect("a completion request");
+    let max_tokens = request["max_tokens"].as_u64().expect("max_tokens");
+    // A 4,096 window holds back a 1,024 reply and a 1,024 allowance (half the
+    // window is 2,048); the long prompt leaves only a little over the reply.
+    assert!(max_tokens < 1_300, "{max_tokens}");
+    let budget = request["thinking"]["budget_tokens"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("a cap: {request}"));
+    assert!(budget < max_tokens, "{budget} under {max_tokens}");
+    assert!(
+        max_tokens - budget >= 1_024,
+        "the answer keeps its room: {budget} of {max_tokens}"
+    );
 }

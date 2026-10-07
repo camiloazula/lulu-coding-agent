@@ -41,8 +41,9 @@ pub(crate) fn anthropic_facts(model: &str) -> ModelLimits {
 }
 
 /// `OpenAI`'s published limits for `model`, from its model pages: its API
-/// names none. The output cap counts reasoning too, which is why a reasoning
-/// request asks for all of it (`WindowPlan::reasoning_reply`).
+/// names none. The output cap counts reasoning too, so a reasoning request asks
+/// for the answer's room plus a thinking allowance, never past it
+/// (`WindowPlan::reasoning_reply`).
 pub(crate) fn openai_facts(model: &str) -> ModelLimits {
     let name = model.to_lowercase();
     let (window, input, output) = if name.contains("gpt-6") || name.contains("gpt-5.6") {
@@ -62,6 +63,7 @@ pub(crate) fn openai_facts(model: &str) -> ModelLimits {
         window: Some(fact(window)),
         input: input.map(fact),
         output_cap: Some(fact(output)),
+        reasoning_budget: None,
     }
 }
 
@@ -88,6 +90,7 @@ pub(crate) fn anthropic_list_limits(models: &Value, model: &str) -> Option<Model
         window: limit("max_input_tokens"),
         input: None,
         output_cap: limit("max_tokens"),
+        reasoning_budget: None,
     };
     (limits != ModelLimits::UNKNOWN).then_some(limits)
 }

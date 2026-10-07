@@ -94,6 +94,10 @@ pub struct ModelLimits {
     pub input: Option<Limit>,
     /// The most one reply may generate.
     pub output_cap: Option<Limit>,
+    /// The tokens a reply may spend thinking, when the person configured them
+    /// (`reasoning_budget`); unknown means the plan's default, a quarter of
+    /// the model's output cap.
+    pub reasoning_budget: Option<Limit>,
 }
 
 impl ModelLimits {
@@ -102,6 +106,7 @@ impl ModelLimits {
         window: None,
         input: None,
         output_cap: None,
+        reasoning_budget: None,
     };
 
     /// Only a window, from `source`; a window of `0` is unknown.
@@ -114,6 +119,7 @@ impl ModelLimits {
             window: Some(Limit::new(tokens, source)),
             input: None,
             output_cap: None,
+            reasoning_budget: None,
         }
     }
 
@@ -138,6 +144,7 @@ impl ModelLimits {
             window: pick(self.window, other.window),
             input: pick(self.input, other.input),
             output_cap: pick(self.output_cap, other.output_cap),
+            reasoning_budget: pick(self.reasoning_budget, other.reasoning_budget),
         }
     }
 }

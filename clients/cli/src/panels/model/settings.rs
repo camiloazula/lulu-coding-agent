@@ -19,6 +19,7 @@ use crate::format::Unset;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Field {
     ContextWindow,
+    ReasoningBudget,
     Temperature,
     MaxTokens,
     TopP,
@@ -30,8 +31,9 @@ enum Field {
 }
 
 impl Field {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::ContextWindow,
+        Self::ReasoningBudget,
         Self::Temperature,
         Self::MaxTokens,
         Self::TopP,
@@ -46,6 +48,7 @@ impl Field {
     const fn label(self) -> &'static str {
         match self {
             Self::ContextWindow => "Context window",
+            Self::ReasoningBudget => "Reasoning budget",
             Self::Temperature => "Temperature",
             Self::MaxTokens => "Max tokens",
             Self::TopP => "Top p",
@@ -69,6 +72,7 @@ impl Field {
         let s = settings;
         match self {
             Self::ContextWindow => text(s.context_window),
+            Self::ReasoningBudget => text(s.reasoning_budget),
             Self::Temperature => text(s.temperature),
             Self::MaxTokens => text(s.max_tokens),
             Self::TopP => text(s.top_p),
@@ -91,6 +95,7 @@ impl Field {
         let s = settings;
         match self {
             Self::ContextWindow => set_parsed(&mut s.context_window, text),
+            Self::ReasoningBudget => set_parsed(&mut s.reasoning_budget, text),
             Self::Temperature => set_f64(&mut s.temperature, text),
             Self::TopP => set_f64(&mut s.top_p, text),
             Self::PresencePenalty => set_f64(&mut s.presence_penalty, text),
@@ -105,6 +110,9 @@ impl Field {
     const fn detail(self) -> &'static str {
         match self {
             Self::ContextWindow => "Tokens the model reads at most; empty asks the server.",
+            Self::ReasoningBudget => {
+                "Tokens a reply may spend thinking, on top of the answer's room; empty is a quarter of the output cap. A set Max tokens is the answer's room."
+            }
             Self::StopSequences => "Comma-separated; the reply ends at the first one.",
             _ => "Empty uses the provider's default.",
         }

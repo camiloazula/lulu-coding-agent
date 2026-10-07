@@ -30,13 +30,29 @@ where
     /// whether thinking can be turned off on its own.
     fn reasoning_for(
         &self,
+        plan: &capabilities_core::budget::WindowPlan,
         state: &capabilities_core::SessionState,
         answer_without_reasoning: bool,
+        max_tokens: Option<u32>,
     ) -> Option<model::Reasoning> {
+        let profile = self.model.engine_profile();
+        // The thinking allowance goes through the engine's cap where the
+        // profile records one, and is nothing to send where the plan leaves
+        // none; elsewhere only `max_tokens` bounds it (the client-side
+        // cut-off is #206). With `max_tokens` known (near the window's end
+        // it shrinks) the cap stays under it, and gives way to the effort
+        // where no room is left.
+        let allowance = match max_tokens {
+            Some(max) => plan.reasoning_allowance.min(plan.thinking_room(max)),
+            None => plan.reasoning_allowance,
+        };
+        let cap =
+            (profile.thinking.cap.value() == Some(true) && allowance > 0).then_some(allowance);
         crate::effort::request_reasoning(
             self.effort.as_ref(),
             self.thinking.as_ref(),
-            self.model.engine_profile().thinking.has_off_switch(),
+            profile.thinking.has_off_switch(),
+            cap,
             state,
             answer_without_reasoning,
         )
@@ -149,8 +165,10 @@ where
                         {
                             let fresh = capabilities_core::SessionState::default();
                             self.reasoning_for(
+                                &window_plan,
                                 session_state.unwrap_or(&fresh),
                                 answer_without_reasoning,
+                                None,
                             )
                         },
                         estimate,
@@ -191,13 +209,16 @@ where
         // Reasoning effort for this request: the level the session holds now,
         // so a change mid-turn reaches the very next request. With no session
         // (a generic runner) the configured default applies.
-        let req_reasoning = {
-            let fresh = capabilities_core::SessionState::default();
-            let state = request_context
-                .as_ref()
-                .map_or(&fresh, |ctx| &ctx.session_state);
-            self.reasoning_for(state, answer_without_reasoning)
-        };
+        let fresh_state = capabilities_core::SessionState::default();
+        let reasoning_state = request_context
+            .as_ref()
+            .map_or(&fresh_state, |ctx| &ctx.session_state);
+        let req_reasoning = self.reasoning_for(
+            &window_plan,
+            reasoning_state,
+            answer_without_reasoning,
+            None,
+        );
         if let Some(ctx) = &request_context {
             let mut system_suffix = String::new();
             {
@@ -312,13 +333,21 @@ where
         }
 
         let reasoning = req_reasoning.as_ref().is_some_and(model::Reasoning::is_on);
+        // What the window has room for: the whole reply, or less near its
+        // end (`WindowPlan::max_tokens_for`).
+        let max_tokens = window_plan.max_tokens_for(needed, reasoning);
+        // A thinking cap is held under it.
+        let req_reasoning = self.reasoning_for(
+            &window_plan,
+            reasoning_state,
+            answer_without_reasoning,
+            Some(max_tokens),
+        );
         Ok(CompletionRequest {
             messages: req_messages,
             tools: req_tools,
             reasoning: req_reasoning,
-            // What the window has room for: the whole reply, or less near its
-            // end (`WindowPlan::max_tokens_for`).
-            max_tokens: Some(window_plan.max_tokens_for(needed, reasoning)),
+            max_tokens: Some(max_tokens),
             // `Required` for one request after an empty terminal turn, else
             // `Auto`. `take` resets to `Auto` so the force never persists.
             // Never forced once the gathering budget is spent: the tools

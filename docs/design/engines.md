@@ -381,9 +381,26 @@ As built (`capabilities_core::budget::WindowPlan`):
   if that is smaller), is never sent: the turn ends "context full", pointing
   at `/compact` and `/model` settings. Compaction triggers at 90% of the
   window or `hard_input`, whichever is lower, so it fires first.
-- **A reasoning request** asks for the model's whole output cap, at most half
-  the window: its thinking counts against `max_tokens`, and a default-sized
-  reply could end before the answer starts.
+- **A reasoning request** asks for the answer's room plus a thinking allowance
+  (D7 of epic #218, #205): its thinking counts against `max_tokens`, so the
+  plan adds the allowance to the reply it holds back for the answer, instead
+  of asking for the whole output cap. The allowance is the model's
+  `reasoning_budget` (config, beside `context_window`; `/model` › Model
+  settings), else a quarter of the whole output cap (at most half the window;
+  the plain reply where there is no cap). The sum never passes the engine's
+  own cap on a reply nor half the window (`WindowPlan::reasoning_reply` and
+  `reasoning_allowance`). Where the engine's profile records a cap on
+  thinking (oMLX, measured on Messages), the allowance goes through it:
+  `Reasoning::Capped(allowance)` is `thinking: {type: enabled, budget_tokens}`
+  and replaces the effort hint (oMLX ignores it); on Chat Completions oMLX
+  `max_tokens` alone bounds the thinking until #206's client-side cut-off.
+  Anywhere else the request is today's, with the new `max_tokens`. On a
+  cloud that is effort-based this asks for less than the whole cap (OpenAI's
+  gpt-5 class 128,000 becomes 64,768, an Anthropic model with a 64,000 cap
+  48,768), and hidden reasoning is bounded only by `max_tokens`; a person who
+  wants more sets `reasoning_budget`. A configured `max_tokens` is the
+  answer's room: with no `reasoning_budget` it is the whole reply, with one the
+  budget comes on top.
 - **Requests that name no `max_tokens`** (a capability's own call) get
   `providers::UNSET_MAX_TOKENS`, 8192, where one must be sent: Anthropic
   requires it, and a local server's own default may be tiny or unbounded. The

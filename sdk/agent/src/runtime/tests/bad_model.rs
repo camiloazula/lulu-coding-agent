@@ -1131,8 +1131,8 @@ async fn a_silent_cut_is_named_once_and_old_tool_output_shed() {
     assert!(stubbed(&requests[2]), "after it the old tool output is");
 }
 
-/// A request that reasons asks for the model's whole output cap, since
-/// thinking counts against `max_tokens`; the retry after a reasoning-only
+/// A request that reasons asks for the answer's room plus the thinking
+/// allowance, since thinking counts against `max_tokens`; the retry after a reasoning-only
 /// reply, which is `Off`, asks for the plain reply.
 #[tokio::test]
 async fn a_request_that_reasons_asks_for_the_reasoning_reply_and_the_off_retry_does_not() {
