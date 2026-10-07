@@ -96,7 +96,7 @@ pub struct ModelLimits {
     pub output_cap: Option<Limit>,
     /// The tokens a reply may spend thinking, when the person configured them
     /// (`reasoning_budget`); unknown means the plan's default, a quarter of
-    /// the reasoning reply.
+    /// the model's output cap.
     pub reasoning_budget: Option<Limit>,
 }
 

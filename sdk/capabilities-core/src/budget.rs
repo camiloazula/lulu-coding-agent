@@ -712,6 +712,17 @@ mod tests {
         assert_eq!(plan.reasoning_allowance, 1_000);
     }
 
+    /// The thinking cap keeps the answer its room as `max_tokens` shrinks.
+    #[test]
+    fn the_thinking_room_is_what_max_tokens_has_beyond_the_answers_room() {
+        let plan = WindowPlan::new(262_144);
+        assert_eq!(plan.thinking_room(40_960), 39_936);
+        // The answer is kept the least a request may ask for (1,024).
+        assert_eq!(plan.thinking_room(1_100), 76);
+        assert_eq!(plan.thinking_room(1_024), 0);
+        assert_eq!(plan.thinking_room(10), 0);
+    }
+
     /// Near the end of the window the request asks for what is left.
     #[test]
     fn max_tokens_shrink_near_the_end_of_the_window() {

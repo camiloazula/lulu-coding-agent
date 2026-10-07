@@ -347,9 +347,10 @@ async fn a_configured_max_tokens_is_the_whole_reply_unless_a_budget_comes_on_top
 async fn near_the_windows_end_the_cap_stays_under_max_tokens() {
     let settings = model::ModelSettings {
         context_window: Some(4_096),
+        reasoning_budget: Some(2_000),
         ..model::ModelSettings::default()
     };
-    let long = "word ".repeat(1_700);
+    let long = "word ".repeat(1_830);
     let bodies = retry_bodies_with(
         BackendProtocol::Anthropic,
         Some(Engine::Omlx),
@@ -358,13 +359,22 @@ async fn near_the_windows_end_the_cap_stays_under_max_tokens() {
         &long,
     )
     .await;
-    let max_tokens = bodies[0]["max_tokens"].as_u64().unwrap_or_else(|| panic!("{}", bodies[0]));
-    // A 4,096 window holds back a 1,024 reply and a 256 allowance (1,280); the
-    // long prompt leaves less than that.
-    assert!(max_tokens < 1_280, "{max_tokens}");
-    let budget = bodies[0]["thinking"]["budget_tokens"].as_u64();
+    // Near the threshold the run first asks the engine to count the request
+    // (a body with no `max_tokens`); the completion is the one that has it.
+    let request = bodies
+        .iter()
+        .find(|body| body.get("max_tokens").is_some())
+        .expect("a completion request");
+    let max_tokens = request["max_tokens"].as_u64().expect("max_tokens");
+    // A 4,096 window holds back a 1,024 reply and a 1,024 allowance (half the
+    // window is 2,048); the long prompt leaves only a little over the reply.
+    assert!(max_tokens < 1_300, "{max_tokens}");
+    let budget = request["thinking"]["budget_tokens"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("a cap: {request}"));
+    assert!(budget < max_tokens, "{budget} under {max_tokens}");
     assert!(
-        budget.is_none_or(|budget| budget < max_tokens && budget <= 256),
-        "{budget:?} under {max_tokens}"
+        max_tokens - budget >= 1_024,
+        "the answer keeps its room: {budget} of {max_tokens}"
     );
 }

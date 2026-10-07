@@ -111,7 +111,7 @@ impl Field {
         match self {
             Self::ContextWindow => "Tokens the model reads at most; empty asks the server.",
             Self::ReasoningBudget => {
-                "Tokens a reply may spend thinking, on top of the answer's room; empty is a quarter of the reasoning reply."
+                "Tokens a reply may spend thinking, on top of the answer's room; empty is a quarter of the output cap. A set Max tokens is the answer's room."
             }
             Self::StopSequences => "Comma-separated; the reply ends at the first one.",
             _ => "Empty uses the provider's default.",

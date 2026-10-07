@@ -51,10 +51,12 @@ pub struct ModelSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<usize>,
     /// Tokens a reply may spend thinking, on top of the room held for the
-    /// answer (the plan's `max_tokens` is that room plus this). Config-only,
-    /// like `context_window`: the engine's cap carries it where the engine
-    /// has one, and past it the run cuts the thinking off client-side.
-    /// `None` is the plan's default, a quarter of the reasoning reply.
+    /// answer (the plan's `max_tokens` is that room plus this; a configured
+    /// `max_tokens` is that room). Config-only, like `context_window`: the
+    /// engine's cap carries it where the engine has one (the client-side
+    /// cut-off past it is #206). `None` is the plan's default, a quarter of
+    /// the model's output cap (at most half the window; the plain reply where
+    /// there is no cap).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_budget: Option<usize>,
 }

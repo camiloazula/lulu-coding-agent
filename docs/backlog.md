@@ -174,8 +174,8 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   `context_window` 24576, 8 of the 9 failed runs (3 of 4 on the pre-roadmap
   build, 5 of 5 on the final one) ended "the reply was cut off at the length
   limit twice": its reasoning outruns the reply budget
-  (`WindowPlan::reply`, a fifth of the window; the reasoning reply is its
-  output cap when the engine reports one). Nemotron, a 30B-A3B, hits it rarely.
+  (`WindowPlan::reply`, a fifth of the window; the reasoning reply is that
+  reply plus a thinking allowance, #205). Nemotron, a 30B-A3B, hits it rarely.
   *From:* PR 8. *Where:* `sdk/capabilities-core/src/budget.rs`
   (`reasoning_reply`), the thinking effort setting. *Done when:* the bench's
   `edit` and `rename` tasks finish on the 9B at a stated window, by a larger

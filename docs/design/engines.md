@@ -394,7 +394,13 @@ As built (`capabilities_core::budget::WindowPlan`):
   `Reasoning::Capped(allowance)` is `thinking: {type: enabled, budget_tokens}`
   and replaces the effort hint (oMLX ignores it); on Chat Completions oMLX
   `max_tokens` alone bounds the thinking until #206's client-side cut-off.
-  Anywhere else the request is today's, with the new `max_tokens`.
+  Anywhere else the request is today's, with the new `max_tokens`. On a
+  cloud that is effort-based this asks for less than the whole cap (OpenAI's
+  gpt-5 class 128,000 becomes 64,768, an Anthropic model with a 64,000 cap
+  48,768), and hidden reasoning is bounded only by `max_tokens`; a person who
+  wants more sets `reasoning_budget`. A configured `max_tokens` is the
+  answer's room: with no `reasoning_budget` it is the whole reply, with one the
+  budget comes on top.
 - **Requests that name no `max_tokens`** (a capability's own call) get
   `providers::UNSET_MAX_TOKENS`, 8192, where one must be sent: Anthropic
   requires it, and a local server's own default may be tiny or unbounded. The

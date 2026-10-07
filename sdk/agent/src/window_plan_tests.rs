@@ -334,7 +334,7 @@ fn a_reasoning_request_asks_for_the_answers_room_plus_the_allowance() {
     // (window, output cap, configured budget, reasoning reply, allowance)
     type Case = (usize, Option<Limit>, Option<usize>, usize, usize);
     let engine_cap = |tokens| Some(Limit::new(tokens, LimitSource::Engine));
-    let cases: [(&str, Case); 8] = [
+    let cases: [(&str, Case); 9] = [
         // Unknown window, no cap: the 8,192 reply and a quarter of it.
         ("no window", (0, None, None, 10_240, 2_048)),
         ("window only", (32_768, None, None, 10_240, 2_048)),
@@ -358,6 +358,17 @@ fn a_reasoning_request_asks_for_the_answers_room_plus_the_allowance() {
                 None,
                 4_000,
                 0,
+            ),
+        ),
+        // A configured budget comes on top of a configured `max_tokens`.
+        (
+            "a configured cap and a budget",
+            (
+                32_768,
+                Some(Limit::new(4_000, LimitSource::Configured)),
+                Some(1_000),
+                5_000,
+                1_000,
             ),
         ),
         // A configured budget replaces the default.
