@@ -44,8 +44,8 @@ pub(super) struct StreamOutcome {
     /// that ended on its own.
     pub(super) thinking_cut: Option<(usize, usize)>,
     /// The tokens (at the prose rate) and the bytes of the reply that were
-    /// dropped when the stream was stopped for repeating itself (see [`RepeatWatch`]). The
-    /// reply is whole as it stands: `text_buf` ends where the loop began and
+    /// dropped when the stream was stopped for repeating itself (see
+    /// `RepeatWatch`). The reply is whole as it stands: `text_buf` ends where the loop began and
     /// the stop is a natural one. `None` for a stream that did not loop.
     pub(super) repeat_cut: Option<(usize, usize)>,
 }

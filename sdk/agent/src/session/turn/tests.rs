@@ -477,6 +477,43 @@ async fn a_repeat_cut_counts_in_the_filtered_text_the_frontends_hold() {
     assert_eq!(held, "keep\n");
 }
 
+/// A leaked marker split across pieces is let through by the live filter
+/// (it holds back only what could still become one), where one piece is
+/// stripped whole: the count follows what the frontends actually got, so it is
+/// worked out over the pieces as they arrived.
+#[tokio::test]
+async fn a_repeat_cut_counts_a_marker_that_was_split_across_pieces() {
+    let (run_tx, run_rx) = mpsc::channel(16);
+    let (event_tx, mut event_rx) = mpsc::channel(16);
+    for event in [
+        RunEvent::TextDelta("[Calling tool:".into()),
+        RunEvent::TextDelta(" read_file]\n".into()),
+        RunEvent::TextDelta("LOOP\n".into()),
+        RunEvent::RepeatCut {
+            dropped: 1,
+            bytes: 5,
+        },
+    ] {
+        run_tx.send(event).await.expect("forwarder input is open");
+    }
+    drop(run_tx);
+    forward_agent_events(run_rx, event_tx).await;
+
+    let mut text = String::new();
+    let mut cut = None;
+    while let Some(event) = event_rx.recv().await {
+        match event {
+            AgentEvent::TextDelta { data } => text.push_str(&data),
+            AgentEvent::RepeatCut { bytes, .. } => cut = Some(bytes),
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+    assert_eq!(cut, Some(5), "the loop as the frontends hold it: {text:?}");
+    let mut held = text;
+    crate::present::drop_tail(&mut held, 5);
+    assert!(held.ends_with("read_file]\n"), "{held:?}");
+}
+
 /// A compaction inside the turn reaches the frontends as a compaction,
 /// marked as in the turn.
 #[tokio::test]

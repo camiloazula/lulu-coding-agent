@@ -132,6 +132,9 @@ const REPEAT_CUT_REJECTED_PROMPT: &str = "the model repeats itself and is vetoed
 /// cut text (a stall nudge, say).
 const REPEAT_CUT_THEN_TEXT_PROMPT: &str = "the model repeats itself and goes on";
 
+/// The same, and the new response starts with a thought.
+const REPEAT_CUT_THEN_THOUGHT_PROMPT: &str = "the model repeats itself and thinks";
+
 /// A prompt at which the scripted agent stops: its channels close.
 const DYING_PROMPT: &str = "stop the agent";
 /// A prompt whose agent dies with a call running.
@@ -313,6 +316,7 @@ fn scripted_agent(
                     let repeat_cut = text == REPEAT_CUT_PROMPT;
                     let repeat_cut_rejected = text == REPEAT_CUT_REJECTED_PROMPT;
                     let repeat_cut_then_text = text == REPEAT_CUT_THEN_TEXT_PROMPT;
+                    let repeat_cut_then_thought = text == REPEAT_CUT_THEN_THOUGHT_PROMPT;
                     let command = if text == COMPOUND_PROMPT {
                         "echo hi && echo there"
                     } else {
@@ -343,6 +347,31 @@ fn scripted_agent(
                             })
                             .await;
                         return;
+                    }
+                    if repeat_cut_then_thought {
+                        for event in [
+                            AgentEvent::TextDelta {
+                                data: "First.LOOP".to_string(),
+                            },
+                            AgentEvent::RepeatCut {
+                                dropped: 600,
+                                bytes: 4,
+                            },
+                            AgentEvent::ThinkingDelta {
+                                data: "hmm".to_string(),
+                            },
+                            AgentEvent::TextDelta {
+                                data: "Then.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
                     }
                     if repeat_cut_then_text {
                         for event in [
@@ -2819,6 +2848,32 @@ async fn text_after_a_repeat_cut_follows_its_notice() {
             "Then."
         ]
     );
+}
+
+/// A thought in the response after a cut reply follows the notice, as the TUI
+/// shows it: text, notice, thought, then the new text.
+#[tokio::test]
+async fn a_thought_after_a_repeat_cut_follows_its_notice() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(
+                REPEAT_CUT_THEN_THOUGHT_PROMPT,
+            ))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let kinds: Vec<_> = update_kinds(&client.updates)
+        .into_iter()
+        .filter(|kind| matches!(*kind, "thought" | "agent"))
+        .collect();
+    // The text, its notice, the thought, the new text, then the footer.
+    assert_eq!(kinds, ["agent", "agent", "thought", "agent", "thought"]);
 }
 
 /// A thinking cut-off mid-turn reaches the editor as the TUI's notice (§9.9)

@@ -1015,6 +1015,43 @@ mod tests {
         );
     }
 
+    /// Text, a thought, more text, all printed (the thought settled when the
+    /// second text began), then a rejection: the printed thought cell does not
+    /// end the draft, and it stays behind the row.
+    #[tokio::test]
+    async fn a_printed_draft_with_a_thought_inside_is_rejected_whole() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("First part.")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ThinkingDelta {
+                data: "hmm".to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, text_delta("Second part.")).await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let shown: Vec<&TurnBlock> = app
+            .conversation
+            .transcript_cells
+            .iter()
+            .map(|cell| &cell.block)
+            .chain(app.conversation.pending_blocks.iter())
+            .collect();
+        assert!(
+            matches!(
+                shown.as_slice(),
+                [TurnBlock::RejectedDraft { text, .. }, TurnBlock::Thinking { .. }]
+                    if text == "First part.Second part."
+            ),
+            "{shown:?}"
+        );
+    }
+
     /// The same, with a frame drawn between the notice and the veto (a gate
     /// runs between them, so one almost always is): the draft and the notice
     /// are printed by then, and the draft is still taken back.

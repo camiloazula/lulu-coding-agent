@@ -176,7 +176,9 @@ async fn forward_agent_events(
 /// filter was last flushed, and how much of it the filter let through.
 struct ShownText {
     filter: StreamFilter,
-    raw: String,
+    /// The raw pieces since the last flush, as they arrived: the filter's
+    /// output depends on where a marker is split, so they are kept apart.
+    raw: Vec<String>,
     shown: usize,
 }
 
@@ -184,14 +186,14 @@ impl ShownText {
     fn new() -> Self {
         Self {
             filter: StreamFilter::new(),
-            raw: String::new(),
+            raw: Vec::new(),
             shown: 0,
         }
     }
 
     /// Filter the next piece of the raw stream.
     fn push(&mut self, delta: &str) -> String {
-        self.raw.push_str(delta);
+        self.raw.push(delta.to_string());
         let safe = self.filter.push(delta);
         self.shown += safe.len();
         safe
@@ -207,15 +209,25 @@ impl ShownText {
 
     /// The last `raw_bytes` of the raw stream are a loop the run dropped: how
     /// many bytes of the filtered text that has reached the frontends are
-    /// that loop. The raw text before it is filtered afresh to tell, and the
-    /// filter starts clean (what it held of the loop is dropped with it).
+    /// that loop. The raw pieces before it are filtered afresh, at the
+    /// boundaries they arrived with, to tell, and the filter starts clean (what
+    /// it held of the loop is dropped with it).
     fn cut(&mut self, raw_bytes: usize) -> usize {
-        let mut keep = self.raw.len().saturating_sub(raw_bytes);
-        while !self.raw.is_char_boundary(keep) {
-            keep -= 1;
-        }
+        let total: usize = self.raw.iter().map(String::len).sum();
+        let mut left = total.saturating_sub(raw_bytes);
         let mut kept = StreamFilter::new();
-        let mut kept_len = kept.push(&self.raw[..keep]).len();
+        let mut kept_len = 0;
+        for piece in &self.raw {
+            if left == 0 {
+                break;
+            }
+            let mut end = piece.len().min(left);
+            while !piece.is_char_boundary(end) {
+                end -= 1;
+            }
+            kept_len += kept.push(&piece[..end]).len();
+            left -= end;
+        }
         kept_len += kept.flush().len();
         let dropped = self.shown.saturating_sub(kept_len);
         *self = Self::new();

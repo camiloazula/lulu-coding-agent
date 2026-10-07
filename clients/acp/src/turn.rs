@@ -152,17 +152,25 @@ impl AcpState {
                 // A thought that follows held text waits behind it: the text
                 // may be a draft a capability, or a thinking cut-off, rejects,
                 // and ACP cannot take a message chunk back.
-                AgentEvent::ThinkingDelta { data } if !pending.text.trim().is_empty() => {
-                    pending.thought.push_str(&data);
-                }
                 AgentEvent::ThinkingDelta { data } => {
-                    self.chunk_or_cancel_turn(
-                        cx,
-                        sid,
-                        SessionUpdate::AgentThoughtChunk(text_chunk(data)),
-                        &mut rx,
-                    )
-                    .await?;
+                    // A thought after a queued notice belongs to a new
+                    // response (the cut stream ended at the notice, and a
+                    // rejection of its text would have come first): text and
+                    // notice go out before it.
+                    if !pending.notices.is_empty() {
+                        self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                    }
+                    if pending.text.trim().is_empty() {
+                        self.chunk_or_cancel_turn(
+                            cx,
+                            sid,
+                            SessionUpdate::AgentThoughtChunk(text_chunk(data)),
+                            &mut rx,
+                        )
+                        .await?;
+                    } else {
+                        pending.thought.push_str(&data);
+                    }
                 }
                 // The held-back text was a draft a capability rejected: it
                 // goes to the thought stream, under the reason, so the only

@@ -386,10 +386,14 @@ Decided against; listed so they are not proposed again.
 
 - **A draft split by a thought still shows its first piece as the answer.**
   Text, a thought, more text, then a rejection (a gate's, or a cut): ACP sends
-  the first piece as a message once the second arrives, and the TUI reclaims
-  printed text only up to the printed thought cell; one-shot drops both. Hold an
-  ordered list of segments in ACP and let the TUI step over printed thought
-  cells (put back behind the row). *From:* #206 review. *Where:*
+  the first piece as a message once the second arrives, and the TUI leaves it
+  when the first text is printed but the thought and the second text are still
+  live (a reply with all of it printed, or none, is taken back whole);
+  one-shot drops both. Hold an ordered list of segments in ACP and let the TUI
+  see past a live thought to the printed text before it. The same goes for a
+  repeat-cut notice with new text after it (a stall nudge after a cut reply)
+  and then a rejection: ACP sends the first text as the answer, the TUI may
+  take it back with the draft. *From:* #206 review. *Where:*
   `clients/acp/src/turn.rs` (`Held`), `clients/cli/src/app/state/stream.rs`
   (`reject_draft`). *Done when:* a test in each frontend scripts text, thought,
   text, rejection and shows no message from the draft.
