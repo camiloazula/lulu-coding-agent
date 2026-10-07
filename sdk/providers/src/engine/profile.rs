@@ -252,6 +252,26 @@ mod tests {
         assert_eq!(thinking.effort.value(), Some(false));
     }
 
+    /// A model reports the profile of the engine its endpoint runs, and
+    /// nothing while the engine is not known.
+    #[test]
+    fn a_model_reports_its_engines_profile() {
+        use crate::{AnthropicProvider, OpenAIProvider};
+        use model::Model;
+
+        let endpoint = "http://profile-model.test/v1";
+        let local = OpenAIProvider::with_base_url(endpoint, "k").model("qwen");
+        assert_eq!(local.engine_profile(), EngineProfile::UNKNOWN);
+        crate::engine::remember_engine(BackendProtocol::OpenAi, endpoint, Engine::Omlx);
+        assert_eq!(local.engine_profile(), engine_profile(Engine::Omlx));
+
+        let messages = "http://profile-model-anthropic.test";
+        let claude = AnthropicProvider::with_base_url(messages, "k").model("claude");
+        assert_eq!(claude.engine_profile(), EngineProfile::UNKNOWN);
+        crate::engine::remember_engine(BackendProtocol::Anthropic, messages, Engine::LlamaCpp);
+        assert_eq!(claude.engine_profile(), engine_profile(Engine::LlamaCpp));
+    }
+
     /// Only oMLX has a measured fact.
     #[test]
     fn only_omlx_has_measured_facts() {

@@ -1056,7 +1056,10 @@ fn limits_facts(screen: Screen) -> agent::model_facts::ModelFacts {
     use agent::model::{Engine, Limit, LimitSource, ModelLimits};
     use agent::model_facts::{EngineFound, ModelFacts};
     let facts = |engine, limits: ModelLimits, knob| {
-        let ladder = agent::capabilities_core::budget::BudgetLadder::for_limits(&limits);
+        let ladder = agent::capabilities_core::budget::WindowPlan::compute(
+            &limits,
+            &agent::model::EngineProfile::UNKNOWN,
+        );
         ModelFacts {
             engine,
             limits,

@@ -866,7 +866,7 @@ fn states() -> Vec<Setup> {
             let panel = ContextSheet::new(
                 "test".to_string(),
                 &breakdown,
-                agent::capabilities_core::budget::BudgetLadder::new(0),
+                agent::capabilities_core::budget::WindowPlan::new(0),
             );
             with_panel(ActivePanel::Context(panel), &[])
         }),

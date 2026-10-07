@@ -46,7 +46,7 @@ where
         may_compact: bool,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) -> Result<CompletionRequest, RequestBuildAbort> {
-        let budget_ladder = capabilities_core::budget::effective_ladder(self.model.as_ref());
+        let budget_ladder = capabilities_core::budget::effective_plan(self.model.as_ref());
         // Every size below is the estimate corrected by what the server last
         // reported (`RequestCount`). The ratio was learned on a whole request
         // as sent, so the post-hook checks act on real tokens; the pre-hook
@@ -303,7 +303,7 @@ where
             tools: req_tools,
             thinking: req_thinking,
             // What the window has room for: the whole reply, or less near its
-            // end (`BudgetLadder::max_tokens_for`).
+            // end (`WindowPlan::max_tokens_for`).
             max_tokens: Some(budget_ladder.max_tokens_for(needed, reasoning)),
             // `Required` for one request after an empty terminal turn, else
             // `Auto`. `take` resets to `Auto` so the force never persists.
@@ -325,7 +325,7 @@ where
 /// limit.
 fn context_full(
     needed: usize,
-    ladder: capabilities_core::budget::BudgetLadder,
+    ladder: capabilities_core::budget::WindowPlan,
     limits: &model::ModelLimits,
 ) -> String {
     if let Some(learned) = limits.input.filter(|input| {

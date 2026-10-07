@@ -273,6 +273,7 @@ impl AgentBundle {
         ctx.model_name = Arc::from(model.name().to_string());
         ctx.provider = model.provider().cloned();
         ctx.limits = model.limits();
+        ctx.engine_profile = model.engine_profile();
         ctx.workspace_dirs = self.workspace_dirs.clone();
         ctx.session_memory.clone_from(&self.session_memory);
         ctx.history_maintainer.clone_from(&self.history_maintainer);

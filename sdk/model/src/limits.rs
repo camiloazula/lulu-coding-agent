@@ -118,7 +118,7 @@ impl ModelLimits {
     }
 
     /// The window in tokens, `0` when unknown: the convention the context
-    /// budget (`BudgetLadder`) and the capability context still use.
+    /// budget (`WindowPlan`) and the capability context still use.
     #[must_use]
     pub fn window_tokens(&self) -> usize {
         self.window.map_or(0, |window| window.tokens)

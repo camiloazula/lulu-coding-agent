@@ -192,7 +192,7 @@ fn the_context_sheet_shows_the_window_and_its_parts() {
     let sheet = ContextSheet::new(
         "openai:gpt".to_string(),
         &breakdown,
-        agent::capabilities_core::budget::BudgetLadder::new(breakdown.window_tokens),
+        agent::capabilities_core::budget::WindowPlan::new(breakdown.window_tokens),
     );
     let (_, rows) = inner(&sheet);
     let (_, title) = line(&rows, "Context");

@@ -12,7 +12,7 @@
 //! A short guide that points at another markdown file in the workspace root
 //! (a `CLAUDE.md` that says "see `GUIDELINES.md`") is followed one hop, and
 //! that file is injected after it. Guide text is capped per request by the
-//! model's window (`BudgetLadder::guide_bytes`: 15% of the window, floor 4 KB;
+//! model's window (`WindowPlan::guide_bytes`: 15% of the window, floor 4 KB;
 //! 32 KB when the window is unknown), so a larger model reads more of a long
 //! guide. The cap covers the text of both files, truncation marker included.
 //!

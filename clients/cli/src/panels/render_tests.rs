@@ -454,7 +454,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
             super::ContextSheet::new(
                 "openai:gpt".to_string(),
                 &breakdown,
-                agent::capabilities_core::budget::BudgetLadder::new(breakdown.window_tokens),
+                agent::capabilities_core::budget::WindowPlan::new(breakdown.window_tokens),
             )
             .sheet()
             .render(frame, area, true);

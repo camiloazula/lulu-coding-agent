@@ -133,21 +133,21 @@ impl App {
     pub(crate) fn budget_ladder(
         &self,
         window: usize,
-    ) -> agent::capabilities_core::budget::BudgetLadder {
-        let mut limits = self
-            .settings
-            .model
-            .as_ref()
-            .map_or(agent::model::ModelLimits::UNKNOWN, |model| {
-                agent::providers::model_limits(model, &self.settings.config)
-            });
+    ) -> agent::capabilities_core::budget::WindowPlan {
+        let model = self.settings.model.as_ref();
+        let profile = model.map_or(agent::model::EngineProfile::UNKNOWN, |model| {
+            agent::model_facts::ModelFacts::engine_of(model, &self.settings.config).profile()
+        });
+        let mut limits = model.map_or(agent::model::ModelLimits::UNKNOWN, |model| {
+            agent::providers::model_limits(model, &self.settings.config)
+        });
         limits.window = (window > 0).then(|| {
             let source = limits
                 .window
                 .map_or(agent::model::LimitSource::Engine, |limit| limit.source);
             agent::model::Limit::new(window, source)
         });
-        agent::capabilities_core::budget::BudgetLadder::for_limits(&limits)
+        agent::capabilities_core::budget::WindowPlan::compute(&limits, &profile)
     }
 
     /// The selection rendered for display — `not set` when nothing is

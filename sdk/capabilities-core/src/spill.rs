@@ -80,7 +80,7 @@ pub const OFFLOAD_THRESHOLD: usize = 4000;
 
 /// Floor for the scaled threshold, so even a tiny-window model keeps enough of
 /// each result to be useful rather than offloading almost everything.
-const MIN_OFFLOAD_THRESHOLD: usize = 1000;
+pub(crate) const MIN_OFFLOAD_THRESHOLD: usize = 1000;
 
 /// Chars of the head kept verbatim at the default (cap) threshold; the active
 /// view derives its head as half the in-effect threshold. Head is skewed larger
@@ -101,11 +101,7 @@ pub const TAIL_CHARS: usize = OFFLOAD_THRESHOLD / 4;
 /// must not be treated as a near-zero window and aggressively offload output.
 #[must_use]
 pub fn offload_budget(context_window_tokens: usize) -> usize {
-    if context_window_tokens == 0 {
-        return OFFLOAD_THRESHOLD;
-    }
-    let eighth = context_window_tokens.saturating_mul(model::estimate::BYTES_PER_TOKEN) / 8;
-    eighth.clamp(MIN_OFFLOAD_THRESHOLD, OFFLOAD_THRESHOLD)
+    crate::budget::WindowPlan::new(context_window_tokens).offload_bytes
 }
 
 /// The offload threshold for a final *deliverable* (the assistant's answer),
@@ -116,7 +112,7 @@ pub fn offload_budget(context_window_tokens: usize) -> usize {
 /// `* 2` constant in the agent's turn recorder.
 #[must_use]
 pub fn deliverable_offload_budget(context_window_tokens: usize) -> usize {
-    offload_budget(context_window_tokens).saturating_mul(2)
+    crate::budget::WindowPlan::new(context_window_tokens).deliverable_offload_bytes
 }
 
 // The marker is assembled from these pieces so format and parse can never

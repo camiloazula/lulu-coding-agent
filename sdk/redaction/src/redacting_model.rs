@@ -69,6 +69,9 @@ impl Model for RedactingModel {
     fn endpoint(&self) -> &str {
         self.inner.endpoint()
     }
+    fn engine_profile(&self) -> model::EngineProfile {
+        self.inner.engine_profile()
+    }
     fn limits(&self) -> model::ModelLimits {
         self.inner.limits()
     }

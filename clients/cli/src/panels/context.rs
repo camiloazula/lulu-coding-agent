@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use agent::capabilities_core::budget::BudgetLadder;
+use agent::capabilities_core::budget::WindowPlan;
 use agent::Config;
 use agent::ContextBreakdown;
 
@@ -28,7 +28,7 @@ impl ContextSheet {
     pub(crate) fn new(
         model_label: String,
         breakdown: &ContextBreakdown,
-        ladder: BudgetLadder,
+        ladder: WindowPlan,
     ) -> Self {
         let used: Vec<(String, usize)> = breakdown
             .segments
@@ -59,7 +59,7 @@ fn rows(
     used_tokens: usize,
     used: &[(String, usize)],
     window: usize,
-    ladder: BudgetLadder,
+    ladder: WindowPlan,
 ) -> Vec<Row> {
     let usage = if window == 0 {
         format!("{} used{FACT_SEPARATOR}window unknown", count(used_tokens))
@@ -156,7 +156,7 @@ mod tests {
             4_371,
             &[("Messages".to_string(), 4_000)],
             0,
-            BudgetLadder::new(0),
+            WindowPlan::new(0),
         );
         let text = text(&rows);
 
@@ -175,7 +175,7 @@ mod tests {
             50_000,
             &[("Messages".to_string(), 40_000)],
             100_000,
-            BudgetLadder::new(100_000),
+            WindowPlan::new(100_000),
         );
         let text = text(&rows);
 

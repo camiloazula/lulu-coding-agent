@@ -68,6 +68,7 @@ pub(super) async fn prepare(
         cwd: Arc::from(cwd),
         model,
         limits: ctx.limits,
+        engine_profile: ctx.engine_profile,
         // The in-turn trigger has no threshold to measure against.
         used_tokens: 0,
     };

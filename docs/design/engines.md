@@ -168,7 +168,7 @@ the limits the live model reports. The engine is one of four:
 Each limit carries its source in words: set in config, reported by the
 engine, published by the provider, advertised (not enforced), the model's
 training maximum, or learned from an out-of-memory refusal. The input
-budget is `BudgetLadder::usable_input`. Beside a
+budget is `WindowPlan::usable_input`. Beside a
 window the engine itself reports comes the engine's own setting for it
 (`providers::engine::window_knob`). The TUI shows these rows under
 `/model` › `Engine and limits`, `/status` under a `Limits` group, ACP's
@@ -367,7 +367,7 @@ llama.cpp unlimited, vLLM/SGLang the rest of the window, Ollama 10 ×
 `stop_reason: "model_context_window_exceeded"` means the window, not
 `max_tokens`, ended the reply.
 
-As built (`capabilities_core::budget::BudgetLadder`):
+As built (`capabilities_core::budget::WindowPlan`):
 
 - **The reply** is a configured `max_tokens`; else a fifth of the window,
   never below 8192 (or a quarter of a small window) nor above 32,768, then
@@ -397,6 +397,24 @@ As built (`capabilities_core::budget::BudgetLadder`):
 - **Anthropic's `model_context_window_exceeded`** is read as `max_tokens`: an
   unfinished reply, continued the same way.
 
+### Window plan (#200)
+
+`capabilities_core::budget::WindowPlan` is the one place that decides how a
+window is split. `WindowPlan::compute(&ModelLimits, &EngineProfile)` returns
+the reply and the reasoning reply, every threshold (soft, proactive, compaction
+trigger, usable and hard input), the project guide's byte cap and the offload
+budgets of a tool result and of a deliverable. The fractions that used to be
+scattered (the reply share, the guide fraction, the spill eighth, the shed and
+compaction fractions) are private constants beside it; nothing else holds a
+fraction of the window. The model reports its profile (`Model::engine_profile`)
+and the capability and maintenance contexts carry it beside the limits.
+
+At first no engine fact changes a number (D9 of epic #218: the plan differs per
+engine only where a recorded measurement says it should), so every engine's
+plan is the plan of its limits alone. A golden test
+(`sdk/agent/src/window_plan_tests.rs`) pins today's numbers for every engine
+over eight windows and five limit shapes.
+
 ### Counting (PR 3, PR 10)
 
 After the first response, a request's count is the reported
@@ -421,7 +439,7 @@ providers build the prompt as they would send it (messages and tools, plus
 Anthropic's system block) and pass it to `engine::count_request_tokens`.
 The decorators forward it, and the redacting one scrubs it first. The run
 asks for a count when a counted request lies within 10% of a threshold, on
-either side (`BudgetLadder::near`, `EXACT_COUNT_MARGIN`):
+either side (`WindowPlan::near`, `EXACT_COUNT_MARGIN`):
 
 - the request as assembled, near the shed or the refusal threshold;
 - the history, when its estimate would refuse it;

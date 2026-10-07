@@ -2,7 +2,7 @@ use capabilities_core::{Capability, CapabilityContext};
 
 use std::path::{Path, PathBuf};
 
-use capabilities_core::budget::BudgetLadder;
+use capabilities_core::budget::WindowPlan;
 
 use crate::context::{
     discover_project_context, parse_head, render_context, truncate_guide, POINTER_MAX_BYTES,
@@ -14,7 +14,7 @@ const TEST_GUIDE_FILE: &str = "AGENTS.md";
 
 /// The guide cap for an unknown window.
 fn unknown_window_bytes() -> usize {
-    BudgetLadder::new(0).guide_bytes()
+    WindowPlan::new(0).guide_bytes
 }
 
 /// A cap small enough to cut the long guides these tests write.
@@ -26,7 +26,7 @@ const TRUNCATED: &str = "… (truncated)";
 async fn rendered_block(root: &Path, profile: config::Profile, window: usize) -> String {
     let dirs = [root.to_path_buf()];
     let project = discover_project_context(&dirs, None, profile);
-    render_context(&dirs, &project, BudgetLadder::new(window).guide_bytes()).await
+    render_context(&dirs, &project, WindowPlan::new(window).guide_bytes).await
 }
 
 #[tokio::test]
@@ -336,7 +336,7 @@ async fn the_guide_cap_scales_with_the_model_window() {
         small.contains("… (truncated)\n--- end TARGET.md ---"),
         "{small}"
     );
-    assert!(small.len() < BudgetLadder::new(8_000).guide_bytes() * 2);
+    assert!(small.len() < WindowPlan::new(8_000).guide_bytes * 2);
 
     // A 200k-token window and an unknown one have room for all of it.
     for window in [200_000, 0] {

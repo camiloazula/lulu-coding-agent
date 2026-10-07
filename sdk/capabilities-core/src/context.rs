@@ -1,7 +1,9 @@
 //! Runtime state passed to capability tools, commands, and hooks.
 
 use crate::{DeferredApproval, HistoryMaintainer, SessionLayout, SessionMemory, SessionState};
-use model::{ApprovalProvider, Decision, Model, ModelLimits, ProviderName, StopReason, Usage};
+use model::{
+    ApprovalProvider, Decision, EngineProfile, Model, ModelLimits, ProviderName, StopReason, Usage,
+};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -111,11 +113,15 @@ pub struct CapabilityContext {
     /// its per-model `context_window` config), a separate input limit (an
     /// engine's, or one learned from an out-of-memory refusal) and its output
     /// cap, each with its source. A capability sizes its thresholds with
-    /// `BudgetLadder::for_limits(&ctx.limits)`; a size of one thing (a
+    /// `WindowPlan::compute(&ctx.limits, &ctx.engine_profile)`; a size of one thing (a
     /// result, a recall block) may stay on [`Self::context_window`]. Every
     /// context the bundle builds carries them; a bare
     /// [`Self::detached`] knows none.
     pub limits: ModelLimits,
+    /// What lulu records about the model's engine, beside its limits: the
+    /// plan (`WindowPlan::compute(&ctx.limits, &ctx.engine_profile)`) reads
+    /// both. Unknown for a bare [`Self::detached`] context.
+    pub engine_profile: EngineProfile,
     /// Cumulative token usage so far this run (a snapshot, refreshed per fire).
     pub usage: Usage,
     /// The current run iteration (turn step), starting at 1; `0` out-of-turn.
@@ -184,6 +190,7 @@ impl CapabilityContext {
             provider: None,
             model: None,
             limits: ModelLimits::UNKNOWN,
+            engine_profile: EngineProfile::UNKNOWN,
             usage: Usage::default(),
             step: 0,
             stop_reason: None,

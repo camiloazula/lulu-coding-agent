@@ -18,7 +18,9 @@
 //! reactive recovery and by the compaction capability's proactive shed — kept
 //! here (not in the agent) so both can use them without a dependency cycle.
 
-use model::{estimate, Limit, LimitSource, Message, Model, ModelLimits, Part};
+use model::{estimate, EngineProfile, Limit, LimitSource, Message, Model, ModelLimits, Part};
+
+use crate::spill::{MIN_OFFLOAD_THRESHOLD, OFFLOAD_THRESHOLD};
 
 mod request_count;
 pub use request_count::{Observed, RequestCount};
@@ -58,6 +60,15 @@ const MAX_DEFAULT_REPLY_TOKENS: usize = 32_768;
 /// room than this does not fit: the turn ends "context full" instead of a
 /// request the engine would reject or answer with a word.
 const MIN_REPLY_TOKENS: usize = 1_024;
+
+/// A single tool result may occupy at most this share of the window (an
+/// eighth), in bytes at the estimator's ratio, between the spill module's
+/// floor and its big-window cap.
+const OFFLOAD_WINDOW_SHARE: usize = 8;
+
+/// A final deliverable may run this many times a single tool result's
+/// offload budget.
+const DELIVERABLE_OFFLOAD_FACTOR: usize = 2;
 
 /// Fraction of the window the injected project guide may take, so a larger
 /// model reads more of a long guide while a small one keeps its room. At a
@@ -115,11 +126,13 @@ pub fn effective_window(model: &dyn Model) -> usize {
     model.limits().window_tokens()
 }
 
-/// All context-budget thresholds derived from a model's limits, and the
-/// reply every request holds back room for (`docs/design/engines.md`,
-/// "Holding back the reply").
+/// The one plan for how a window is split: every threshold and share derived
+/// from a model's limits and its engine's profile, and the reply every
+/// request holds back room for (`docs/design/engines.md`, "Holding back the
+/// reply", "Window plan"). Nothing else in the workspace holds a fraction of
+/// the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BudgetLadder {
+pub struct WindowPlan {
     pub window: usize,
     /// The `max_tokens` a request asks for when the prompt leaves room: the
     /// configured `max_tokens`, else a share of the window, clamped to the
@@ -140,19 +153,36 @@ pub struct BudgetLadder {
     /// whole reply, if smaller) to answer in; beyond it the turn cannot go on.
     pub hard_input: usize,
     pub hard_window: usize,
+    /// Bytes of project guide injected per request: `GUIDE_FRACTION` of the
+    /// window at the measured prose rate (guides are prose), never below
+    /// `GUIDE_FLOOR_BYTES`; `GUIDE_UNKNOWN_BYTES` for an unknown window. The
+    /// cap covers the guide text, truncation marker included; the few lines
+    /// of framing around each guide are outside it.
+    pub guide_bytes: usize,
+    /// Bytes one tool result may take before it spills to disk: an eighth of
+    /// the window, between `MIN_OFFLOAD_THRESHOLD` and `OFFLOAD_THRESHOLD`; an
+    /// unknown window gets the cap.
+    pub offload_bytes: usize,
+    /// The same for a final deliverable (the assistant's answer).
+    pub deliverable_offload_bytes: usize,
 }
 
-impl BudgetLadder {
-    /// The ladder for a window alone: the default reply, no input limit, no
-    /// output cap. What a capability uses (compaction, the guide budget).
+impl WindowPlan {
+    /// The plan for a window alone: the default reply, no input limit, no
+    /// output cap, no engine. What a capability uses when it knows only a
+    /// size (a result's budget, the guide budget).
     pub fn new(window: usize) -> Self {
         Self::build(window, None, None)
     }
 
-    /// The ladder for a model's limits ([`model::ModelLimits`]): its window,
-    /// a separate input limit and its output cap shape the reply and the
-    /// input budget.
-    pub fn for_limits(limits: &ModelLimits) -> Self {
+    /// The plan for a model's limits ([`model::ModelLimits`]) on its engine
+    /// ([`model::EngineProfile`]): the window, a separate input limit and the
+    /// output cap shape the reply and the input budget. No recorded fact
+    /// changes the numbers yet (D9 of epic #218: the plan differs per engine
+    /// only where a measurement says it should), so every engine's plan is
+    /// the plan of its limits alone.
+    pub fn compute(limits: &ModelLimits, profile: &EngineProfile) -> Self {
+        let _ = profile;
         Self::build(
             limits.window_tokens(),
             limits.input.map(|input| input.tokens),
@@ -172,6 +202,9 @@ impl BudgetLadder {
                 };
                 cap.max(reply)
             });
+        let guide_bytes = guide_bytes(window);
+        let offload_bytes = offload_bytes(window);
+        let deliverable_offload_bytes = offload_bytes.saturating_mul(DELIVERABLE_OFFLOAD_FACTOR);
         if window == 0 {
             return Self {
                 window,
@@ -183,6 +216,9 @@ impl BudgetLadder {
                 usable_input: usize::MAX,
                 hard_input: usize::MAX,
                 hard_window: usize::MAX,
+                guide_bytes,
+                offload_bytes,
+                deliverable_offload_bytes,
             };
         }
 
@@ -221,6 +257,9 @@ impl BudgetLadder {
             usable_input,
             hard_input,
             hard_window,
+            guide_bytes,
+            offload_bytes,
+            deliverable_offload_bytes,
         }
     }
 
@@ -259,24 +298,32 @@ impl BudgetLadder {
         let margin = (threshold as f64 * EXACT_COUNT_MARGIN) as usize;
         tokens.abs_diff(threshold) <= margin
     }
-
-    /// Bytes of project guide injected per request: `GUIDE_FRACTION` of the
-    /// window at the measured prose rate (guides are prose), never below
-    /// `GUIDE_FLOOR_BYTES`. An unknown window (`0`) gets
-    /// `GUIDE_UNKNOWN_BYTES`. The cap covers the guide text, truncation marker
-    /// included; the few lines of framing around each guide are outside it.
-    pub fn guide_bytes(self) -> usize {
-        if !self.is_bounded() {
-            return GUIDE_UNKNOWN_BYTES;
-        }
-        let scaled = (self.window.saturating_mul(estimate::PROSE_BYTES_PER_TOKEN) as f64
-            * GUIDE_FRACTION) as usize;
-        scaled.max(GUIDE_FLOOR_BYTES)
-    }
 }
 
-pub fn effective_ladder(model: &dyn Model) -> BudgetLadder {
-    BudgetLadder::for_limits(&model.limits())
+/// The guide's byte cap for a window (`WindowPlan::guide_bytes`).
+fn guide_bytes(window: usize) -> usize {
+    if window == 0 {
+        return GUIDE_UNKNOWN_BYTES;
+    }
+    let scaled =
+        (window.saturating_mul(estimate::PROSE_BYTES_PER_TOKEN) as f64 * GUIDE_FRACTION) as usize;
+    scaled.max(GUIDE_FLOOR_BYTES)
+}
+
+/// A single tool result's offload budget for a window
+/// (`WindowPlan::offload_bytes`): a small window offloads far sooner than a
+/// big one, so one large result cannot swamp it. An unknown window gets the
+/// cap: unknown is not a near-zero window.
+fn offload_bytes(window: usize) -> usize {
+    if window == 0 {
+        return OFFLOAD_THRESHOLD;
+    }
+    let share = window.saturating_mul(estimate::BYTES_PER_TOKEN) / OFFLOAD_WINDOW_SHARE;
+    share.clamp(MIN_OFFLOAD_THRESHOLD, OFFLOAD_THRESHOLD)
+}
+
+pub fn effective_plan(model: &dyn Model) -> WindowPlan {
+    WindowPlan::compute(&model.limits(), &model.engine_profile())
 }
 
 /// The reply a request holds back room for: a configured `max_tokens`, else
@@ -320,7 +367,7 @@ pub fn over_budget(
     tools: &[model::ToolDef],
     window: usize,
 ) -> bool {
-    estimate_request_tokens(system_prompt, history, tools) > BudgetLadder::new(window).proactive
+    estimate_request_tokens(system_prompt, history, tools) > WindowPlan::new(window).proactive
 }
 
 /// Same as [`over_budget`], but takes an already-computed tool-schema token
@@ -336,7 +383,7 @@ pub fn over_budget_with_tools_cost(
     window: usize,
 ) -> bool {
     estimate::request_tokens_with_tools_cost(system_prompt, history, tools_tokens)
-        > BudgetLadder::new(window).proactive
+        > WindowPlan::new(window).proactive
 }
 
 /// The only message collections a caller may ask the budget shedder to mutate.
@@ -398,7 +445,7 @@ mod tests {
     use super::*;
     use model::Role;
 
-    fn assert_ordering(ladder: BudgetLadder) {
+    fn assert_ordering(ladder: WindowPlan) {
         assert!(ladder.soft_input <= ladder.usable_input, "{ladder:?}");
         assert!(ladder.soft_input <= ladder.proactive, "{ladder:?}");
         assert!(ladder.proactive <= ladder.compact_trigger, "{ladder:?}");
@@ -443,19 +490,19 @@ mod tests {
     fn guide_bytes_scale_with_the_window_above_a_floor() {
         // Unknown window: a fixed allowance, not the floor, so a local model
         // whose window was never discovered still reads a whole guide.
-        assert_eq!(BudgetLadder::new(0).guide_bytes(), 32 * 1024);
+        assert_eq!(WindowPlan::new(0).guide_bytes, 32 * 1024);
         // A tiny window bottoms out at the floor.
-        assert_eq!(BudgetLadder::new(1_000).guide_bytes(), 4096);
-        assert_eq!(BudgetLadder::new(8_000).guide_bytes(), 4800);
+        assert_eq!(WindowPlan::new(1_000).guide_bytes, 4096);
+        assert_eq!(WindowPlan::new(8_000).guide_bytes, 4800);
         // 32k tokens: enough for this repository's pointer, its whole
         // GUIDELINES.md (~15.8 KB), and the framing around both.
-        assert_eq!(BudgetLadder::new(32_768).guide_bytes(), 19_660);
-        assert_eq!(BudgetLadder::new(200_000).guide_bytes(), 120_000);
+        assert_eq!(WindowPlan::new(32_768).guide_bytes, 19_660);
+        assert_eq!(WindowPlan::new(200_000).guide_bytes, 120_000);
     }
 
     #[test]
     fn budget_ladder_maps_current_thresholds_and_ordering() {
-        let large = BudgetLadder::new(100_000);
+        let large = WindowPlan::new(100_000);
         assert_eq!(large.soft_input, 70_000);
         assert_eq!(large.usable_input, 80_000);
         assert_eq!(large.proactive, 80_000);
@@ -463,7 +510,7 @@ mod tests {
         assert_eq!(large.hard_window, 100_000);
         assert_ordering(large);
 
-        let small = BudgetLadder::new(1_000);
+        let small = WindowPlan::new(1_000);
         assert_eq!(small.reply, 250, "a quarter of a tiny window");
         assert_eq!(small.soft_input, 700);
         assert_eq!(small.usable_input, 750);
@@ -474,10 +521,10 @@ mod tests {
         assert_ordering(small);
 
         for window in [1, 512, 1_024, 4_096, 128_000] {
-            assert_ordering(BudgetLadder::new(window));
+            assert_ordering(WindowPlan::new(window));
         }
 
-        let unbounded = BudgetLadder::new(0);
+        let unbounded = WindowPlan::new(0);
         assert!(!unbounded.is_bounded());
         assert_eq!(unbounded.soft_input, usize::MAX);
         assert_eq!(unbounded.usable_input, usize::MAX);
@@ -491,20 +538,20 @@ mod tests {
     #[test]
     fn the_reply_is_held_back_and_the_input_budget_is_the_rest() {
         // 8k: a quarter of the window, not 8192 (which would not fit).
-        let eight = BudgetLadder::new(8_192);
+        let eight = WindowPlan::new(8_192);
         assert_eq!(eight.reply, 2_048);
         assert_eq!(eight.usable_input, 6_144);
         assert_eq!(eight.hard_input, 7_168, "a 1024-token answer still fits");
         // 32k: today's 8192.
-        let thirty_two = BudgetLadder::new(32_768);
+        let thirty_two = WindowPlan::new(32_768);
         assert_eq!(thirty_two.reply, 8_192);
         assert_eq!(thirty_two.usable_input, 24_576);
         // 262k: a fifth of the window, capped.
-        let large = BudgetLadder::new(262_144);
+        let large = WindowPlan::new(262_144);
         assert_eq!(large.reply, 32_768);
         assert_eq!(large.usable_input, 229_376);
         // Unknown window: the default reply, no thresholds.
-        let unknown = BudgetLadder::new(0);
+        let unknown = WindowPlan::new(0);
         assert_eq!(unknown.reply, 8_192);
         assert_eq!(unknown.max_tokens_for(1_000_000, false), 8_192);
         for ladder in [eight, thirty_two, large] {
@@ -522,17 +569,23 @@ mod tests {
             output_cap: Some(Limit::new(4_000, LimitSource::Configured)),
             ..ModelLimits::with_window(32_768, LimitSource::Engine)
         };
-        assert_eq!(BudgetLadder::for_limits(&configured).reply, 4_000);
+        assert_eq!(
+            WindowPlan::compute(&configured, &EngineProfile::UNKNOWN).reply,
+            4_000
+        );
         let capped = ModelLimits {
             output_cap: Some(Limit::new(16_384, LimitSource::CloudFacts)),
             ..ModelLimits::with_window(128_000, LimitSource::CloudFacts)
         };
-        assert_eq!(BudgetLadder::for_limits(&capped).reply, 16_384);
+        assert_eq!(
+            WindowPlan::compute(&capped, &EngineProfile::UNKNOWN).reply,
+            16_384
+        );
         let input = ModelLimits {
             input: Some(Limit::new(100_000, LimitSource::Engine)),
             ..ModelLimits::with_window(262_144, LimitSource::Engine)
         };
-        let ladder = BudgetLadder::for_limits(&input);
+        let ladder = WindowPlan::compute(&input, &EngineProfile::UNKNOWN);
         assert_eq!(ladder.usable_input, 100_000);
         assert_eq!(ladder.hard_input, 100_000);
         // A configured reply as large as the window still leaves the prompt
@@ -541,7 +594,7 @@ mod tests {
             output_cap: Some(Limit::new(32_768, LimitSource::Configured)),
             ..ModelLimits::with_window(32_768, LimitSource::Configured)
         };
-        let ladder = BudgetLadder::for_limits(&huge);
+        let ladder = WindowPlan::compute(&huge, &EngineProfile::UNKNOWN);
         assert_eq!(ladder.usable_input, 16_384);
         assert_ordering(ladder);
     }
@@ -551,7 +604,7 @@ mod tests {
     #[test]
     fn compaction_fires_before_context_full() {
         for window in [1, 100, 1_024, 4_096, 8_192, 32_768, 262_144] {
-            let ladder = BudgetLadder::new(window);
+            let ladder = WindowPlan::new(window);
             assert!(ladder.compact_trigger <= ladder.hard_input, "{ladder:?}");
             assert_ordering(ladder);
         }
@@ -559,7 +612,7 @@ mod tests {
             input: Some(Limit::new(922_000, LimitSource::CloudFacts)),
             ..ModelLimits::with_window(1_050_000, LimitSource::CloudFacts)
         };
-        let ladder = BudgetLadder::for_limits(&input_limited);
+        let ladder = WindowPlan::compute(&input_limited, &EngineProfile::UNKNOWN);
         assert!(ladder.compact_trigger <= 922_000, "{ladder:?}");
     }
 
@@ -572,7 +625,7 @@ mod tests {
             output_cap: Some(Limit::new(128_000, LimitSource::CloudFacts)),
             ..ModelLimits::with_window(1_050_000, LimitSource::CloudFacts)
         };
-        let ladder = BudgetLadder::for_limits(&cloud);
+        let ladder = WindowPlan::compute(&cloud, &EngineProfile::UNKNOWN);
         assert_eq!(ladder.max_tokens_for(10_000, false), 32_768);
         assert_eq!(ladder.max_tokens_for(10_000, true), 128_000);
         let small_cap_window = ModelLimits {
@@ -580,18 +633,19 @@ mod tests {
             ..ModelLimits::with_window(100_000, LimitSource::CloudFacts)
         };
         assert_eq!(
-            BudgetLadder::for_limits(&small_cap_window).max_tokens_for(1_000, true),
+            WindowPlan::compute(&small_cap_window, &EngineProfile::UNKNOWN)
+                .max_tokens_for(1_000, true),
             50_000,
             "at most half the window"
         );
-        let local = BudgetLadder::new(262_144);
+        let local = WindowPlan::new(262_144);
         assert_eq!(local.max_tokens_for(10_000, true), 32_768);
         let configured = ModelLimits {
             output_cap: Some(Limit::new(4_000, LimitSource::Configured)),
             ..ModelLimits::with_window(1_050_000, LimitSource::Configured)
         };
         assert_eq!(
-            BudgetLadder::for_limits(&configured).max_tokens_for(10_000, true),
+            WindowPlan::compute(&configured, &EngineProfile::UNKNOWN).max_tokens_for(10_000, true),
             4_000
         );
     }
@@ -599,7 +653,7 @@ mod tests {
     /// Near the end of the window the request asks for what is left.
     #[test]
     fn max_tokens_shrink_near_the_end_of_the_window() {
-        let ladder = BudgetLadder::new(32_768);
+        let ladder = WindowPlan::new(32_768);
         assert_eq!(ladder.max_tokens_for(10_000, false), 8_192);
         assert_eq!(ladder.max_tokens_for(24_576, false), 8_192);
         assert_eq!(ladder.max_tokens_for(30_000, false), 2_768);
@@ -671,14 +725,14 @@ mod tests {
     /// worth an exact count; an unbounded window never is.
     #[test]
     fn near_means_within_the_margin_of_a_threshold() {
-        let ladder = BudgetLadder::new(100_000);
+        let ladder = WindowPlan::new(100_000);
         let trigger = ladder.compact_trigger;
         assert!(ladder.near(trigger, trigger));
         assert!(ladder.near(trigger - trigger / 20, trigger));
         assert!(ladder.near(trigger + trigger / 20, trigger));
         assert!(!ladder.near(trigger / 2, trigger));
         assert!(!ladder.near(trigger * 2, trigger));
-        let unbounded = BudgetLadder::new(0);
+        let unbounded = WindowPlan::new(0);
         assert!(!unbounded.near(10, unbounded.compact_trigger));
     }
 }

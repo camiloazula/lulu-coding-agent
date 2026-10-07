@@ -421,7 +421,7 @@ async fn ask_with_a_32k_window(bytes: usize) -> (Option<CompletionRequest>, bool
 /// once even a minimal answer would not fit ("context full").
 #[tokio::test]
 async fn max_tokens_hold_the_reply_and_shrink_near_the_end_of_the_window() {
-    let ladder = capabilities_core::budget::BudgetLadder::new(32_768);
+    let ladder = capabilities_core::budget::WindowPlan::new(32_768);
 
     let (request, full) = ask_with_a_32k_window(30_000).await;
     let request = request.expect("a prompt that fits is sent");
@@ -453,7 +453,7 @@ async fn max_tokens_hold_the_reply_and_shrink_near_the_end_of_the_window() {
 /// estimate: whether it was sent, whether the run ended "context full", and
 /// how many counts were asked for.
 async fn ask_near_the_limit(fill: f64, factor: f64) -> (bool, bool, u32) {
-    let ladder = capabilities_core::budget::BudgetLadder::new(32_768);
+    let ladder = capabilities_core::budget::WindowPlan::new(32_768);
     let model = ScriptedModel::new(vec![])
         .with_context_window(32_768)
         .counting(factor);
