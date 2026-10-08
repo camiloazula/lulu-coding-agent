@@ -26,11 +26,12 @@ model:
   id: llama-3.3-70b-versatile
 
 providers:
-  openai:                   # legacy name: no `protocol` needed (it means openai-compatible)
+  openai:                   # a default name: no `protocol` needed (it means openai-compatible)
     has_keyring_secret: true  # the key itself is in the OS keyring, never in this file
   Groq:
     protocol: openai-compatible
     base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_KEY      # read the key from this variable (the name only; it wins over the keyring)
     models:
       llama-3.3-70b-versatile:   # key stays the BARE id
         max_tokens: 2048
@@ -41,9 +42,8 @@ providers:
 
 `Config.providers` is a `BTreeMap<ProviderName, ProviderConfig>`. A provider's
 protocol is `Config::protocol_of(name)`: its entry's `protocol`, else the protocol
-the two **legacy names** `anthropic` and `openai` stand for (so every config
-written before providers had a protocol, and `model: openai:gpt-5`, keeps
-working), else `None`. A provider with an entry whose protocol is `None` is a
+the two default names `anthropic` and `openai` stand for (so `model: openai:gpt-5`
+needs no `protocol`), else `None`. A provider with an entry whose protocol is `None` is a
 **load-time error** naming it (`provider "Groq" has no protocol; set protocol:
 openai-compatible or anthropic-compatible`); the check runs on the merged
 global ⊕ project view, so a project file may restate a global provider without
@@ -57,8 +57,9 @@ user's own caps): a provider it names that neither config file defines fails at 
 the configured names, except `anthropic` and `openai`, which reach their official endpoints with
 your environment key; nothing else changes (#287).
 
-`Config::provider_names()` lists the configured names plus `anthropic` and
-`openai` when absent, until the Providers tab owns the list.
+`Config::provider_names()` lists the configured names: the Providers tab owns the
+list, so a name with no entry is not offered (`anthropic` and `openai` still
+resolve with no entry, by their names alone).
 
 Two things stay keyed by **name**, not protocol: a provider's own settings (key,
 `base_url`, engine, `constrain_tools`, `extra_body`, models) and the chosen
@@ -70,7 +71,9 @@ so two names at one endpoint share them: engine detection and learned limits
 Keys never leave a provider: the `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`
 environment fallbacks apply only to the providers *named* `anthropic` / `openai`
 (`config::api_key_env_var`), so an `OpenAI` key is never sent to a `Groq`
-endpoint.
+endpoint; any provider may name a variable of its own (`api_key_env`). A key in
+the OS keyring is bound to the address it was entered for, and a project config
+cannot move it (SECURITY.md, "What a project's config may set").
 
 ## Problem the structured selection solves
 

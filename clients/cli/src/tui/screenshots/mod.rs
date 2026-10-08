@@ -7,7 +7,8 @@
 //! ```
 //!
 //! and leaves `docs/tour.gif` and the stills `docs/screenshots/session.png`,
-//! `docs/screenshots/panel.png` and `docs/screenshots/providers.png` behind.
+//! `docs/screenshots/panel.png`, `docs/screenshots/providers.png` and
+//! `docs/screenshots/provider-form.png` behind.
 //! The tests are `#[ignore]`d so a plain `cargo test` never touches `docs/`.
 //!
 //! How it works: a scripted session drives the real TUI — the composer through
@@ -165,7 +166,14 @@ impl Session {
     fn new(cfg: Config) -> Self {
         let cfg = Arc::new(cfg);
         let mut app = App::new(cfg.model.clone(), Arc::clone(&cfg), cfg, None, Vec::new());
-        app.welcome = crate::runtime::welcome::Welcome::gather(&app, vec!["rust".to_string()]);
+        // The welcome reads the working directory, the git branch and the guide
+        // files of the machine it runs on: pin them, so every regeneration is
+        // byte-identical anywhere.
+        let mut welcome = crate::runtime::welcome::Welcome::gather(&app, vec!["rust".to_string()]);
+        welcome.workspace = "~/projects/lulu".to_string();
+        welcome.branch = Some("main".to_string());
+        welcome.guide = Vec::new();
+        app.welcome = welcome;
         let screen = Screen::new(&app);
         let (op_tx, op_rx) = crate::app::state::answering_agent(16);
         let (local_tx, local_rx) = mpsc::unbounded_channel();
@@ -477,6 +485,18 @@ async fn record_tour() -> Vec<Shot> {
     s.key(KeyCode::Down);
     s.shoot(0);
 
+    // 13. The form of a provider (`enter` on Groq): the variable that can hold
+    // its key, and `Test connection`. A still only: the tour ends on the list
+    // above.
+    s.key(KeyCode::Up);
+    s.key(KeyCode::Enter);
+    // Down to `Engine`: the window then shows the key variable and
+    // `Test connection` beside it.
+    for _ in 0..6 {
+        s.key(KeyCode::Down);
+    }
+    s.shoot(0);
+
     s.shots
 }
 
@@ -516,7 +536,7 @@ fn write_gif(frames: &[image::RgbImage], path: &Path) {
     }
 }
 
-/// `just screenshots`: renders the tour and writes the GIF and the three stills.
+/// `just screenshots`: renders the tour and writes the GIF and the four stills.
 #[tokio::test]
 #[ignore = "writes docs/; run via `just screenshots`"]
 async fn screenshots_tour_and_stills() {
@@ -532,11 +552,13 @@ async fn screenshots_tour_and_stills() {
     let docs = docs_dir();
     std::fs::create_dir_all(docs.join("screenshots")).expect("docs/screenshots");
 
-    // The stills: the settled conversation (tool call + diff), the Model tab
-    // and the Providers tab.
-    let session_frame = shots.len() - 4;
-    let panel_frame = shots.len() - 2;
-    let providers_frame = shots.len() - 1;
+    // The stills: the settled conversation (tool call + diff), the Model tab,
+    // the Providers tab and a provider's form. The tour ends on the Providers
+    // tab; the form is a still only.
+    let session_frame = shots.len() - 5;
+    let panel_frame = shots.len() - 3;
+    let providers_frame = shots.len() - 2;
+    let form_frame = shots.len() - 1;
     write_png(
         &frames[session_frame],
         &docs.join("screenshots/session.png"),
@@ -546,13 +568,18 @@ async fn screenshots_tour_and_stills() {
         &frames[providers_frame],
         &docs.join("screenshots/providers.png"),
     );
-    write_gif(&frames, &docs.join("tour.gif"));
+    write_png(
+        &frames[form_frame],
+        &docs.join("screenshots/provider-form.png"),
+    );
+    write_gif(&frames[..form_frame], &docs.join("tour.gif"));
 
     for name in [
         "tour.gif",
         "screenshots/session.png",
         "screenshots/panel.png",
         "screenshots/providers.png",
+        "screenshots/provider-form.png",
     ] {
         let path = docs.join(name);
         let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());

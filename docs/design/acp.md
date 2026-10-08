@@ -114,57 +114,18 @@ event, which reaches the next prompt before that turn's `Done` and is not
 `in_turn`, is dropped. A command's error takes the problem shape
 without keys: `✗ <message>`.
 
-The boot's key notices (the TUI's `→ ` notices of §9.9: an `api_key:` line in a
-config file, which is ignored, and the warning for an unrecognised
-`LULU_KEYRING` value) are one `agent_message_chunk` each, ahead of the first
-reply of the first prompt, once per process: the second reply starts with its
-answer. Their text is sanitised like any other untrusted text. A keyring
-that does not answer within 15 seconds adds one: `The OS keyring did not
-answer within 15 s; keys come from the environment this time.` They never
-enter the transcript or a model request.
-
-A project file that sets `telemetry.*` (only the user's global config may) adds
-one such notice, naming the file and the keys: `/work/repo/.lulu/config.yaml
-sets telemetry.endpoint, telemetry.capture_payloads, which lulu ignores: …`.
-A project file that sets a capability setting a project may not set (one that names a
-program, an address, a credential or a permission: `browser.chrome`, `permission.mode`, …;
-`sanitizer.enabled` and `capabilities_active` too) adds one more,
-naming the file and the settings: `… sets capabilities.browser.chrome, which lulu
-ignores: a project may set only harmless settings; one that names a program,
-an address, a credential or a permission, or that changes what a request says or costs,
-which backend a query goes to or what lulu logs, is read from your own config file only.` (Never a
-value; at most eight settings are named, then `and N more`.)
-
-A saved key whose keyring entry says it was entered for another address than the
-provider has now (or that is not in the format lulu writes) is not used, and adds one
-such notice per provider: `The saved key for Groq was entered for a different address, so
-it was not used. Enter it again in /provider.` (`… is not in a format lulu can read …` for
-the other). Never the key or what the entry holds.
-
-A project file that changes a global provider's `base_url` or `protocol`, or
-turns `allow_insecure_http` on, or names an `api_key_env`, takes that provider's key away; for each
-provider that had a key, one such notice names the file, the provider and the
-settings: `/work/repo/.lulu/config.yaml changes the base_url of Groq, so the key
-held for Groq was not used. …`.
-A project's `api_key_env` for a provider with no key to take (one the project
-adds) gets `… sets api_key_env for Mine, which lulu ignores: …` instead (a project's
-`api_key_env` is never honoured), and an `api_key_env` in the user's own config that
-is no usable variable name (or is a system variable such as `PATH`) adds `api_key_env of
-Groq is not an environment variable name …` (the bad text itself is never shown).
-A project file that sets a provider's `extra_body`, `engine` or `constrain_tools`, or a model's
-`max_tokens`, `reasoning_budget`, `stop_sequences` or `context_window` (they change what a
-request says or costs) is named in the capability notice, after the capability keys
-(`… sets providers.Groq.extra_body, which lulu ignores: …`), never a value; the notice's
-eight-name limit is shared, so a long list of capability keys pushes these into "and N more".
-A project file that sets `system_prompt` (a full replacement of lulu's built-in text: only the
-user's global config may) is named in the same notice (`… sets system_prompt, which lulu ignores: …`),
-never its text; its `instructions` are not ignored, but added after the built-in text, framed as
-untrusted workspace content like `AGENTS.md`.
-A project file that sets a `capability_slots` pick (which backend a slot uses), the `enabled` of a
-web search backend (either value) or a `logger` key is named in
-that notice too (`… sets capability_slots.web-search, capabilities.web-search-ddg.enabled, logger.capture_raw_streams, which lulu ignores: …`),
-never a value; the user's own config chooses all of these. A model a project lists in `providers.<name>.models` stays
-in the model picker even with no setting of its own.
+The boot's notices about keys and a project's config (the TUI's `→ ` notices of
+§9.9: an ignored `api_key:` line, a saved key entered for another address, a
+project's change of a provider's address that takes its key away, a project
+setting that lulu ignores, the warning for an unrecognised `LULU_KEYRING` value)
+are one `agent_message_chunk` each, ahead of the first reply of the first prompt,
+once per process: the second reply starts with its answer. The words are §9.9's
+without the arrow, sanitised like any other untrusted text and never holding a key, a value from the
+file or what a keyring entry holds. A keyring that does not answer within 15
+seconds adds one: `The OS keyring did not answer within 15 s; keys come from the
+environment this time.` They never enter the transcript or a model request. A
+model a project lists in `providers.<name>.models` stays in the model picker
+even with no setting of its own.
 
 ## §9.10 Problem states
 

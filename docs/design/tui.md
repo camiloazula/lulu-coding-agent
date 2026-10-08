@@ -450,14 +450,28 @@ ignores: a project may set only harmless settings; one that names a program,
 an address, a credential or a permission, or that changes what a request says or costs,
 which backend a query goes to or what lulu logs, is read from your own config file only.` (Never a
 value; at most eight settings are named, then `and N more`.)
-A project file that changes a global provider's `base_url` or `protocol`, or
-turns `allow_insecure_http` on, takes that provider's key away (the provider
-runs without one), and a provider that had a key adds one notice naming the
-file, the provider and the settings: `→ /work/repo/.lulu/config.yaml changes the
-base_url of Groq, so the key held for Groq was not used. Set them in your own
-config file, or give this project a provider of its own.` (A config reload that
-newly takes a key away says it once in a system message, after the agent accepts
-the reloaded config.)
+A project file that changes a global provider's `base_url` or `protocol`, turns
+`allow_insecure_http` on, or names an `api_key_env` the user's config does not,
+takes that provider's key away (the provider runs without one), and a provider
+that had a key adds one notice naming the file, the provider and the settings:
+`→ /work/repo/.lulu/config.yaml changes the base_url of Groq, so the key held for
+Groq was not used. Set them in your own config file, or give this project a
+provider of its own.` (A config reload that newly takes a key away says it once
+in a system message, after the agent accepts the reloaded config.) A project's
+`api_key_env` for a provider with no key to take (one the project adds) gets
+`→ … sets api_key_env for Mine, which lulu ignores: which environment variable
+becomes a key is set in your own config file only.` instead (a project's
+`api_key_env` is never honoured), and an `api_key_env` in the user's own config
+that is no usable variable name (or is a system variable such as `PATH`) adds
+`→ api_key_env of Groq is not an environment variable name (letters, digits and
+`_`, …), so it is ignored.` (the bad text itself is never shown).
+A saved key whose keyring entry says it was entered for another address than the
+provider has now, or that is not in the format lulu writes, is not used, and adds
+one notice per provider: `→ The saved key for Groq was entered for a different
+address, so it was not used. Enter it again in /provider.` (`… is not in a format
+lulu can read …` for the other; `… was written by a newer lulu … Update lulu, or
+enter the key again in /provider.` for an entry a newer lulu wrote). Never the key
+or what the entry holds.
 A project file that sets a provider's `extra_body`, `engine` or `constrain_tools`, or a model's
 `max_tokens`, `reasoning_budget`, `stop_sequences` or `context_window` (they change what a
 request says or costs) is named in the same notice as the capability settings, after them
@@ -582,8 +596,7 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   blank row and the action `Add provider`. The title scope reads `saved to
   ~/.lulu/config.yaml · API keys in the OS keyring`. The focused row's
   detail line is the Model tab's provider note (`Provider  base URL … · API
-  key set · strict tool calls`). `enter` opens the provider's details (the
-  Model tab's: API key, base URL, strict tool calls, engine); `ctrl+d` asks
+  key set · strict tool calls`). `enter` opens the provider's form (below); `ctrl+d` asks
   `⊘ Delete Groq?  enter delete · esc keep` and then removes the entry and
   its keyring entry (a keyring that refuses to give the key up keeps the
   provider; one that cannot be reached does not, and the notice says the key
