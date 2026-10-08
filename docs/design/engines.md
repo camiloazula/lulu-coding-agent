@@ -434,10 +434,12 @@ As built (`capabilities_core::budget::WindowPlan`):
 window is split. `WindowPlan::compute(&ModelLimits, &EngineProfile)` returns
 the reply and the reasoning reply, every threshold (soft, proactive, compaction
 trigger, usable and hard input), the project guide's byte cap and the offload
-budgets of a tool result and of a deliverable. The fractions that used to be
-scattered (the reply share, the guide fraction, the spill eighth, the shed and
-compaction fractions) are private constants beside it; no other share of the
-window is hard-coded (bar the memory recall's per-entry spill count). The model reports its profile (`Model::engine_profile`)
+budgets of a tool result and of a deliverable, and how many spilled outputs the
+memory recall lists (`recall_entries`: one per 8,192 tokens, between 3 and 10,
+10 for an unknown window). The fractions that used to be scattered (the reply
+share, the guide fraction, the spill eighth, the shed and compaction fractions) and the recall's per-entry count are
+private constants beside it; no other share of the window, or count scaled by
+it, is hard-coded. The model reports its profile (`Model::engine_profile`)
 and the capability and maintenance contexts carry it beside the limits.
 
 The gauge and the agent read one profile (#328). The model reports the profile

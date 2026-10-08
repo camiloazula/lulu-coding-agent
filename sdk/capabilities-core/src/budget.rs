@@ -75,6 +75,16 @@ const OFFLOAD_WINDOW_SHARE: usize = 8;
 /// offload budget.
 const DELIVERABLE_OFFLOAD_FACTOR: usize = 2;
 
+/// Window tokens per spilled output the memory recall re-surfaces each
+/// request: a per-item count, not a share of the window.
+const RECALL_TOKENS_PER_ENTRY: usize = 8_192;
+
+/// The fewest spilled outputs recall surfaces (a tiny-window local model still
+/// gets the newest few), and the most (a large window, or an unknown one: not
+/// a near-zero window).
+const RECALL_MIN_ENTRIES: usize = 3;
+const RECALL_MAX_ENTRIES: usize = 10;
+
 /// Fraction of the window the injected project guide may take, so a larger
 /// model reads more of a long guide while a small one keeps its room. At a
 /// 32k-token window this is ~19.6 KB: a pointer guide plus a ~16 KB guide it
@@ -134,8 +144,8 @@ pub fn effective_window(model: &dyn Model) -> usize {
 /// The one plan for how a window is split: every threshold and share derived
 /// from a model's limits and its engine's profile, and the reply every
 /// request holds back room for (`docs/design/engines.md`, "Holding back the
-/// reply", "Window plan"). No other share of the window is hard-coded
-/// elsewhere, bar the memory recall's per-entry spill count.
+/// reply", "Window plan"). No other share of the window, or count scaled by it,
+/// is hard-coded elsewhere.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowPlan {
     pub window: usize,
@@ -177,6 +187,9 @@ pub struct WindowPlan {
     pub offload_chars: usize,
     /// The same for a final deliverable (the assistant's answer).
     pub deliverable_offload_chars: usize,
+    /// How many spilled outputs the memory recall lists per request: one per
+    /// 8,192 tokens of the window, between 3 and 10; an unknown window gets 10.
+    pub recall_entries: usize,
 }
 
 impl WindowPlan {
@@ -245,6 +258,7 @@ impl WindowPlan {
         let guide_bytes = guide_bytes(window);
         let offload_chars = offload_chars_for(window);
         let deliverable_offload_chars = offload_chars.saturating_mul(DELIVERABLE_OFFLOAD_FACTOR);
+        let recall_entries = recall_entries_for(window);
         if window == 0 {
             return Self {
                 window,
@@ -260,6 +274,7 @@ impl WindowPlan {
                 guide_bytes,
                 offload_chars,
                 deliverable_offload_chars,
+                recall_entries,
             };
         }
 
@@ -302,6 +317,7 @@ impl WindowPlan {
             guide_bytes,
             offload_chars,
             deliverable_offload_chars,
+            recall_entries,
         }
     }
 
@@ -359,6 +375,16 @@ fn guide_bytes(window: usize) -> usize {
     let scaled =
         (window.saturating_mul(estimate::PROSE_BYTES_PER_TOKEN) as f64 * GUIDE_FRACTION) as usize;
     scaled.max(GUIDE_FLOOR_BYTES)
+}
+
+/// How many spilled outputs recall lists for a window (`WindowPlan::recall_entries`):
+/// one per `RECALL_TOKENS_PER_ENTRY` tokens, clamped. An unknown window gets
+/// the cap: unknown is not a near-zero window.
+fn recall_entries_for(window: usize) -> usize {
+    if window == 0 {
+        return RECALL_MAX_ENTRIES;
+    }
+    (window / RECALL_TOKENS_PER_ENTRY).clamp(RECALL_MIN_ENTRIES, RECALL_MAX_ENTRIES)
 }
 
 /// A single tool result's offload budget for a window
@@ -514,6 +540,33 @@ mod tests {
                 content: body.into(),
             }],
         )
+    }
+
+    /// How many spilled outputs recall lists is the count it had when the
+    /// memory capability scaled it by the window itself: one per 8,192 tokens,
+    /// three at fewest, ten at most, ten for an unknown window.
+    #[test]
+    fn recall_entries_keep_the_counts_recall_always_had() {
+        let pinned: [(usize, usize); 15] = [
+            (0, 10),
+            (1, 3),
+            (4_096, 3),
+            (8_192, 3),
+            (24_575, 3),
+            (24_576, 3),
+            (32_767, 3),
+            (32_768, 4),
+            (40_960, 5),
+            (65_536, 8),
+            (81_919, 9),
+            (81_920, 10),
+            (200_000, 10),
+            (1_000_000, 10),
+            (usize::MAX, 10),
+        ];
+        for (window, entries) in pinned {
+            assert_eq!(WindowPlan::new(window).recall_entries, entries, "{window}");
+        }
     }
 
     #[test]
