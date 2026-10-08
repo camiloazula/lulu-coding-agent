@@ -459,14 +459,6 @@ leftovers are in the sections named for them: #203, #206, #207, #208, #214):
   Revisit when the engine checks of epic #230 fill the profiles (an engine
   with a measured toggle gets the switch) or if a report shows it hurting.
 
-## Left by the thinking and effort controls (#214)
-
-- **ACP does not announce the `thinking` option when a detected engine lands.**
-  An engine that is not named in config is detected in the background, so its
-  `thinking` option appears at the next option change or reply, not the moment
-  detection finishes (the TUI picks it up on its next draw). Announce the
-  options when the agent reports the engine (or `ModelMetadataReady`).
-
 ## Left by a provider with no effort levels (#326)
 
 - **`/effort` and the Effort tab still treat such a provider as having a

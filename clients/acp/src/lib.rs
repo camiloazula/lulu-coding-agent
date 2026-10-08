@@ -183,6 +183,10 @@ struct AcpState {
     /// one conversation drops its own only, as the agent does (see
     /// [`session_settings`]).
     session_settings: SessionSettings,
+    /// The ids of the config options last sent to the editor, in order: the
+    /// router compares them to the options now (a detected engine adds the
+    /// `thinking` one) and announces the list when they differ.
+    sent_option_ids: StdMutex<Vec<String>>,
 }
 
 /// The user-global config ACP edits, and the file it is saved to: the
@@ -212,35 +216,38 @@ impl AcpState {
         let active_session = Arc::new(StdMutex::new(None));
         let session_settings = SessionSettings::default();
         let (turn_tx, turn_rx) = mpsc::channel(1_024);
-        let state = Arc::new(Self {
-            op_tx,
-            prompt: Mutex::new(()),
-            settings: Mutex::new(()),
-            turn: Mutex::new(turn_rx),
-            next_session: AtomicU64::new(1),
-            next_call: AtomicU64::new(1),
-            client_terminal: AtomicBool::new(false),
-            commands: Arc::clone(&commands),
-            active_session: Arc::clone(&active_session),
-            model: StdMutex::new(model),
-            live_models: StdMutex::new(BTreeMap::new()),
-            startup_notices: StdMutex::new(Vec::new()),
-            memory,
-            registry,
-            config: StdMutex::new((*config).clone()),
-            global_config: StdMutex::new((*global_config.config).clone()),
-            config_file: global_config.file,
-            aside_cancel: tokio::sync::Notify::new(),
-            session_settings: session_settings.clone(),
-        });
-        tokio::spawn(route_agent_events(
-            event_rx,
-            turn_tx,
-            commands,
-            active_session,
-            session_settings,
-        ));
-        state
+        Arc::new_cyclic(|weak| {
+            tokio::spawn(route_agent_events(
+                event_rx,
+                turn_tx,
+                Arc::clone(&commands),
+                Arc::clone(&active_session),
+                session_settings.clone(),
+                weak.clone(),
+            ));
+            Self {
+                op_tx,
+                prompt: Mutex::new(()),
+                settings: Mutex::new(()),
+                turn: Mutex::new(turn_rx),
+                next_session: AtomicU64::new(1),
+                next_call: AtomicU64::new(1),
+                client_terminal: AtomicBool::new(false),
+                commands,
+                active_session,
+                model: StdMutex::new(model),
+                live_models: StdMutex::new(BTreeMap::new()),
+                startup_notices: StdMutex::new(Vec::new()),
+                memory,
+                registry,
+                config: StdMutex::new((*config).clone()),
+                global_config: StdMutex::new((*global_config.config).clone()),
+                config_file: global_config.file,
+                aside_cancel: tokio::sync::Notify::new(),
+                session_settings,
+                sent_option_ids: StdMutex::new(Vec::new()),
+            }
+        })
     }
 }
 

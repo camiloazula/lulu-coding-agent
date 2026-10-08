@@ -1693,6 +1693,7 @@ async fn every_event_variant_has_its_place_in_the_router() {
         Arc::new(StdMutex::new(Vec::new())),
         Arc::new(StdMutex::new(None)),
         SessionSettings::default(),
+        std::sync::Weak::new(),
     )
     .await;
 

@@ -924,6 +924,7 @@ pub(super) async fn route_agent_events(
     commands: Arc<StdMutex<Vec<SlashCommandSpec>>>,
     active_session: Arc<StdMutex<Option<ActiveSession>>>,
     session_settings: SessionSettings,
+    state: std::sync::Weak<AcpState>,
 ) {
     while let Some(event) = agent_rx.recv().await {
         if turn_tx.is_closed() {
@@ -948,6 +949,14 @@ pub(super) async fn route_agent_events(
                     known.clone_from(&merged);
                 }
                 advertise_live_commands(&active_session, &merged);
+            }
+            // The gauge is refreshed when the agent learns something about
+            // the model's server (a window, a detected engine): what the
+            // editor is offered may follow, a `thinking` option for one.
+            AgentEvent::ContextUsage { .. } => {
+                if let Some(state) = state.upgrade() {
+                    state.announce_changed_options();
+                }
             }
             // The turn's events go to it; the rest (`is_turn_event` says why
             // each) have no ACP wire equivalent here: other live settings too,
