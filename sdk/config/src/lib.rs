@@ -4,14 +4,14 @@ pub mod schema;
 mod storage;
 
 pub use loader::{
-    enabled_is_global, is_global_only, project_may_set, project_settings, IgnoredProjectSettings,
-    GLOBAL_ENABLED, GLOBAL_ONLY, PROJECT_MAY_SET, SLOT_BACKENDS,
-};
-pub use loader::{
     ignored_api_keys, load_config, load_config_files, load_global_config, lock_path,
     read_config_file, save_config_to_path, save_config_to_path_removing,
     save_config_to_path_settling, save_user_config, try_load_config, try_load_config_pair,
     try_load_global_config, user_config_path, ConfigError, IgnoredApiKeys, LoadedConfig, Removal,
+};
+pub use loader::{
+    is_global_only, project_forbids, project_may_set, project_settings, IgnoredProjectSettings,
+    ProjectForbids, GLOBAL_ENABLED, GLOBAL_ONLY, PROJECT_MAY_SET, SLOT_BACKENDS,
 };
 pub use loader::{project_telemetry, IgnoredProjectTelemetry};
 pub use schema::{

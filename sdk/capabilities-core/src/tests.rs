@@ -447,3 +447,72 @@ fn tail_context_opens_a_user_message_after_an_assistant_turn() {
         format!("{TAIL_CONTEXT_HEADER}\n\n# Recall")
     );
 }
+
+/// A slot a project config switched off as a whole stays empty whatever is
+/// registered in it (#310): a host's own fourth candidate must not take over the
+/// search slot when a project switches off the three the loader knows.
+#[test]
+fn a_slot_a_project_switched_off_is_left_unfilled_whatever_is_registered() {
+    struct SearchCap(&'static str);
+    impl Capability for SearchCap {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+        fn kind(&self) -> CapabilityKind {
+            CapabilityKind::Slot("web-search")
+        }
+    }
+    let registry = Registry::new();
+    for name in [
+        "web-search-ddg",
+        "web-search-exa",
+        "web-search-tavily",
+        "web-search-host-own",
+    ] {
+        register_capability(&registry, move |_| {
+            Arc::new(SearchCap(name)) as Arc<dyn Capability>
+        });
+    }
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let global = dir.path().join("global.yaml");
+    let project = dir.path().join("project.yaml");
+    std::fs::write(&global, "profile: agents\n").expect("global");
+    let load = |project_text: &str| {
+        std::fs::write(&project, project_text).expect("project");
+        config::load_config_files(&global, Some(&project)).expect("both files load")
+    };
+
+    let off = |names: &[&str]| {
+        let sections = names
+            .iter()
+            .map(|name| format!("  {name}:\n    enabled: false\n"))
+            .collect::<Vec<_>>()
+            .concat();
+        format!("capabilities:\n{sections}")
+    };
+    let all_three = off(&["web-search-ddg", "web-search-exa", "web-search-tavily"]);
+    let cfg = load(&all_three);
+    assert!(
+        discover_external(&cfg, &registry).is_empty(),
+        "the host's own candidate took over the slot"
+    );
+    // Two of three is ignored: the first candidate keeps the slot.
+    let cfg = load(&off(&["web-search-ddg", "web-search-exa"]));
+    let names: Vec<_> = discover_external(&cfg, &registry)
+        .iter()
+        .map(|cap| cap.name().to_string())
+        .collect();
+    assert_eq!(names, ["web-search-ddg"]);
+    // The user's own file can still switch off all four, or pick.
+    std::fs::write(
+        &global,
+        "capability_slots:\n  web-search: web-search-host-own\n",
+    )
+    .expect("global");
+    let cfg = load("profile: claude\n");
+    let names: Vec<_> = discover_external(&cfg, &registry)
+        .iter()
+        .map(|cap| cap.name().to_string())
+        .collect();
+    assert_eq!(names, ["web-search-host-own"]);
+}

@@ -908,6 +908,87 @@ pub fn folder(path: &std::path::Path, home: Option<&std::path::Path>) -> String 
     }
 }
 
+/// Why a key lulu holds, or the keyring has, is not used. The words are every
+/// frontend's: the Providers list, the Model tab's provider note and row, and
+/// ACP's `/provider`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyNotUsed {
+    /// A project config changed where the provider's key would go (its address,
+    /// protocol, key variable or cleartext switch), so the key is withheld.
+    ProjectConfig,
+    /// The keyring's entry says the key was entered for another address.
+    OtherAddress,
+    /// The keyring's entry is not in the format lulu reads.
+    Unreadable,
+    /// A newer lulu wrote the keyring's entry.
+    NewerLulu,
+}
+
+impl KeyNotUsed {
+    /// Why `provider` has a key that is not used, or `None`: a project config
+    /// withheld one it had to lose ([`config::Config::key_withheld_in_use`]), or
+    /// the keyring's entry was refused ([`config::Config::refused_keys`]).
+    #[must_use]
+    pub fn of(cfg: &config::Config, provider: &model::ProviderName) -> Option<Self> {
+        if cfg.key_withheld_in_use(provider).is_some() {
+            return Some(Self::ProjectConfig);
+        }
+        cfg.refused_keys.get(provider).map(|refusal| match refusal {
+            config::credentials::KeyRefusal::OtherAddress => Self::OtherAddress,
+            config::credentials::KeyRefusal::Unreadable => Self::Unreadable,
+            config::credentials::KeyRefusal::NewerLulu => Self::NewerLulu,
+        })
+    }
+
+    /// The short fact: `key not used (project config)`.
+    #[must_use]
+    pub const fn fact(self) -> &'static str {
+        match self {
+            Self::ProjectConfig => "key not used (project config)",
+            Self::OtherAddress => "key not used (entered for another address)",
+            Self::Unreadable => "key not used (unreadable)",
+            Self::NewerLulu => "key not used (written by a newer lulu)",
+        }
+    }
+
+    /// What to do about it, for `/status`'s warning.
+    #[must_use]
+    pub const fn advice(self) -> &'static str {
+        match self {
+            Self::ProjectConfig => {
+                "A project config changed where its key goes; set the address in your own config."
+            }
+            Self::OtherAddress => {
+                "The saved key was entered for another address; enter it again in /model."
+            }
+            Self::Unreadable => "The saved key could not be read; enter it again in /model.",
+            Self::NewerLulu => {
+                "A newer lulu wrote the saved key; update lulu, or enter it again in /model."
+            }
+        }
+    }
+
+    /// The sentence the Model tab gives in place of "No API key", for a provider
+    /// whose model list is not asked for.
+    #[must_use]
+    pub const fn line(self) -> &'static str {
+        match self {
+            Self::ProjectConfig => {
+                "No API key used: a project config changed where its key goes. ctrl+e for details."
+            }
+            Self::OtherAddress => {
+                "No API key used: the saved key was entered for another address. ctrl+e to enter it again."
+            }
+            Self::Unreadable => {
+                "No API key used: the saved key could not be read. ctrl+e to enter it again."
+            }
+            Self::NewerLulu => {
+                "No API key used: the saved key was written by a newer lulu. Update lulu first."
+            }
+        }
+    }
+}
+
 /// Whether a provider has a key to use, as every frontend says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKey {
@@ -918,23 +999,48 @@ pub enum ProviderKey {
     FromVariable,
     /// No key, and none can be kept: the OS keyring is unavailable.
     KeyringUnavailable,
+    /// A key exists and is not used, and why.
+    NotUsed(KeyNotUsed),
     /// No key.
     NotSet,
 }
 
 impl ProviderKey {
-    /// `API key set`, `API key from a variable`, `keyring unavailable` or
-    /// `no API key`; a provider's own line names the variable
-    /// ([`ProviderSummary::key_words`]).
+    /// `API key set`, `API key from a variable`, `keyring unavailable`,
+    /// `key not used (…)` or `no API key`; a provider's own line names the
+    /// variable ([`ProviderSummary::key_words`]).
     #[must_use]
     pub const fn words(self) -> &'static str {
         match self {
             Self::Set => "API key set",
             Self::FromVariable => "API key from a variable",
             Self::KeyringUnavailable => "keyring unavailable",
+            Self::NotUsed(why) => why.fact(),
             Self::NotSet => "no API key",
         }
     }
+}
+
+/// The key `provider` has to use in `cfg`, and the variable it comes from when
+/// that is [`ProviderKey::FromVariable`].
+#[must_use]
+pub fn provider_key(
+    cfg: &config::Config,
+    provider: &model::ProviderName,
+) -> (ProviderKey, Option<String>) {
+    let variable = cfg.key_from_variable(provider).map(str::to_string);
+    let key = if variable.is_some() {
+        ProviderKey::FromVariable
+    } else if cfg.api_key(provider).is_some() {
+        ProviderKey::Set
+    } else if cfg.keyring_unavailable() {
+        ProviderKey::KeyringUnavailable
+    } else if let Some(why) = KeyNotUsed::of(cfg, provider) {
+        ProviderKey::NotUsed(why)
+    } else {
+        ProviderKey::NotSet
+    };
+    (key, variable)
 }
 
 /// One configured provider as the Providers list and ACP's `/provider` show it.
@@ -961,11 +1067,23 @@ impl ProviderSummary {
     /// (`API key from $GROQ_KEY`).
     #[must_use]
     pub fn key_words(&self) -> String {
-        match (&self.key, &self.key_variable) {
-            (ProviderKey::FromVariable, Some(variable)) => format!("API key from ${variable}"),
-            (key, _) => key.words().to_string(),
-        }
+        key_words(self.key, self.key_variable.as_deref())
     }
+}
+
+fn key_words(key: ProviderKey, variable: Option<&str>) -> String {
+    match (key, variable) {
+        (ProviderKey::FromVariable, Some(variable)) => format!("API key from ${variable}"),
+        (key, _) => key.words().to_string(),
+    }
+}
+
+/// What the Providers list, the Model tab's provider note and ACP's `/provider`
+/// say of `provider`'s key ([`ProviderSummary::key_words`]).
+#[must_use]
+pub fn provider_key_words(cfg: &config::Config, provider: &model::ProviderName) -> String {
+    let (key, variable) = provider_key(cfg, provider);
+    key_words(key, variable.as_deref())
 }
 
 /// Every configured provider in name order ([`config::Config::provider_names`]),
@@ -975,16 +1093,7 @@ pub fn provider_summaries(cfg: &config::Config) -> Vec<ProviderSummary> {
     cfg.provider_names()
         .into_iter()
         .map(|name| {
-            let key_variable = cfg.key_from_variable(&name).map(str::to_string);
-            let key = if key_variable.is_some() {
-                ProviderKey::FromVariable
-            } else if cfg.api_key(&name).is_some() {
-                ProviderKey::Set
-            } else if cfg.keyring_unavailable() {
-                ProviderKey::KeyringUnavailable
-            } else {
-                ProviderKey::NotSet
-            };
+            let (key, key_variable) = provider_key(cfg, &name);
             ProviderSummary {
                 protocol: cfg.protocol_of(&name).map_or_else(
                     || "no protocol".to_string(),

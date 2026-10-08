@@ -1362,3 +1362,128 @@ async fn named_providers_are_groups_and_choosing_one_swaps_the_model() {
         fetch.abort();
     }
 }
+
+/// The words of the list for `provider` when the fetch does not start.
+fn not_asked(provider: &ProviderName, cfg: &Config) -> String {
+    let state = Arc::new(Mutex::new(ModelListState::Loading));
+    assert!(spawn_models_fetch(Arc::clone(&state), provider, cfg).is_none());
+    let words = match &*state.lock().unwrap() {
+        ModelListState::Error(message) => message.clone(),
+        other => panic!("not an error: {other:?}"),
+    };
+    words
+}
+
+/// A key `cfg` holds for the official `openai`, taken away by a project config.
+fn withheld_openai() -> Config {
+    let mut cfg = in_use("openai:gpt-test");
+    cfg.set_resolved_key(
+        &ProviderName::openai(),
+        Some(agent::credentials::SecretString::from(
+            "sk-fake-key-for-a-test",
+        )),
+    );
+    cfg.providers
+        .get_mut(&ProviderName::openai())
+        .unwrap()
+        .key_withheld = Some(agent::config::schema::WithheldKey {
+        file: std::path::PathBuf::from("/work/repo/.lulu/config.yaml"),
+        changed: vec!["protocol"],
+        had_key: true,
+    });
+    cfg
+}
+
+/// The Model tab used to say `No API key: ctrl+e to add one.` for a key lulu
+/// would not use (#310): it names why.
+#[test]
+fn a_key_a_project_took_away_is_named_not_called_missing() {
+    let cfg = withheld_openai();
+    assert!(agent::providers::resolver::api_key_missing(
+        &ProviderName::openai(),
+        &cfg
+    ));
+    assert_eq!(
+        not_asked(&ProviderName::openai(), &cfg),
+        "No API key used: a project config changed where its key goes. ctrl+e for details."
+    );
+    assert_eq!(
+        provider_note(&ProviderName::openai(), &cfg),
+        "Provider  base URL default · key not used (project config) · strict tool calls"
+    );
+}
+
+/// A key the project took lives only in the environment of a legacy name whose
+/// protocol it changed: the merged config reads no variable any more, and the mark
+/// still says there was a key to lose.
+#[test]
+fn a_key_only_the_marks_record_says_was_lost_is_still_named() {
+    let mut cfg = in_use("openai:gpt-test");
+    cfg.providers
+        .get_mut(&ProviderName::openai())
+        .unwrap()
+        .key_withheld = Some(agent::config::schema::WithheldKey {
+        file: std::path::PathBuf::from("/work/repo/.lulu/config.yaml"),
+        changed: vec!["protocol"],
+        had_key: true,
+    });
+    assert_eq!(
+        not_asked(&ProviderName::openai(), &cfg),
+        "No API key used: a project config changed where its key goes. ctrl+e for details."
+    );
+}
+
+#[test]
+fn a_key_the_keyring_entry_refuses_is_named_not_called_missing() {
+    use agent::credentials::KeyRefusal;
+    for (refusal, line, fact) in [
+        (
+            KeyRefusal::OtherAddress,
+            "No API key used: the saved key was entered for another address. ctrl+e to enter it again.",
+            "key not used (entered for another address)",
+        ),
+        (
+            KeyRefusal::Unreadable,
+            "No API key used: the saved key could not be read. ctrl+e to enter it again.",
+            "key not used (unreadable)",
+        ),
+        (
+            KeyRefusal::NewerLulu,
+            "No API key used: the saved key was written by a newer lulu. Update lulu first.",
+            "key not used (written by a newer lulu)",
+        ),
+    ] {
+        let mut cfg = in_use("openai:gpt-test");
+        cfg.refused_keys.insert(ProviderName::openai(), refusal);
+        assert_eq!(not_asked(&ProviderName::openai(), &cfg), line);
+        assert!(provider_note(&ProviderName::openai(), &cfg).contains(fact));
+    }
+}
+
+/// What does not change: no key at all is still the generic line, and a
+/// withheld mark on a provider with nothing to lose is no reason; neither is
+/// the machine's missing keyring, which keeps its own words.
+#[test]
+fn a_provider_with_no_key_to_lose_keeps_the_generic_line() {
+    let mut cfg = in_use("openai:gpt-test");
+    cfg.providers
+        .get_mut(&ProviderName::openai())
+        .unwrap()
+        .key_withheld = Some(agent::config::schema::WithheldKey {
+        file: std::path::PathBuf::from("/work/repo/.lulu/config.yaml"),
+        changed: vec!["protocol"],
+        had_key: false,
+    });
+    assert_eq!(
+        not_asked(&ProviderName::openai(), &cfg),
+        "No API key: ctrl+e to add one."
+    );
+    assert!(provider_note(&ProviderName::openai(), &cfg).contains("no API key"));
+
+    let mut offline = withheld_openai();
+    offline.set_keyring_unavailable(true);
+    assert_eq!(
+        not_asked(&ProviderName::openai(), &offline),
+        offline.keyring_unavailable_note(&ProviderName::openai())
+    );
+}

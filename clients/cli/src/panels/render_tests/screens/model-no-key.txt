@@ -1,0 +1,40 @@
+  Added a line for --json to lulu status --help.
+
+  1.1s · 2k in · 64 out
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Settings   saved to ~/.lulu/config.yaml                                                                    esc close │
+│                                                                                                                      │
+│ Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs                              │
+│                                                                                                                      │
+│ filter  type to narrow the list                                                                                      │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│                                                                                                                      │
+│ anthropic                                                                                                            │
+│      Provider                   No API key used: a project config changed where its key goes. ctrl+e for details. ▸  │
+│                                                                                                                      │
+│ openai                                                                                                               │
+│    ● nemotron-3.5-lightning  in use                                                                                  │
+│  › ○ qwen2.5-coder:14b                                                                                               │
+│    ○ gemma3:12b                                                                                                      │
+│      Model settings                                                                        nemotron-3.5-lightning ▸  │
+│      Engine and limits                                                                 not detected yet · unknown ▸  │
+│                                                                                                                      │
+│ Provider  base URL http://localhost:8000/v1 · key not used (project config) · native tool calls                      │
+│                                                                                                                      │
+│ ↑↓ move  ·  ←→ section  ·  enter use  ·  ctrl+e edit provider  ·  esc close                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  47%
+
+
+
+
+
+
+
+
+
+

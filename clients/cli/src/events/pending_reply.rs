@@ -989,6 +989,7 @@ mod tests {
                     key_withheld: Some(agent::config::schema::WithheldKey {
                         file: "/work/repo/.lulu/config.yaml".into(),
                         changed: vec!["base_url"],
+                        had_key: false,
                     }),
                     ..Default::default()
                 },
@@ -1045,6 +1046,7 @@ mod tests {
             key_withheld: withheld.then(|| agent::config::schema::WithheldKey {
                 file: "/work/repo/.lulu/config.yaml".into(),
                 changed: vec!["base_url"],
+                had_key: false,
             }),
             ..Default::default()
         };

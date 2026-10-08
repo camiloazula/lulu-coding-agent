@@ -123,6 +123,23 @@ impl ModelSheet {
         Self::with_providers(providers, cfg)
     }
 
+    /// [`Self::with_loaded_models`], except that a provider the sheet would not
+    /// ask for its list (no key to use, on the protocol's own cloud) says why, as
+    /// the real fetch writes it.
+    #[cfg(test)]
+    pub(crate) fn with_unasked_lists(cfg: &Config, models: &[(ProviderName, Vec<String>)]) -> Self {
+        let sheet = Self::with_loaded_models(cfg, models);
+        for entry in &sheet.providers {
+            if agent::providers::resolver::api_key_missing(&entry.provider, cfg) {
+                let none = spawn_models_fetch(Arc::clone(&entry.state), &entry.provider, cfg);
+                assert!(none.is_none(), "an unasked list spawns no fetch");
+            }
+        }
+        let mut sheet = sheet;
+        sheet.refresh_list(cfg);
+        sheet
+    }
+
     /// A sheet whose model lists are still loading, with no fetch spawned:
     /// a test lands them with [`Self::arrive`].
     #[cfg(test)]
@@ -383,15 +400,7 @@ pub(super) fn provider_note(provider: &ProviderName, cfg: &Config) -> String {
     let base_url = cfg
         .provider_base_url(provider)
         .unwrap_or_else(|| Unset::Default(None).render());
-    let key = if let Some(variable) = cfg.key_from_variable(provider) {
-        format!("API key from ${variable}")
-    } else if cfg.api_key(provider).is_some() {
-        "API key set".to_string()
-    } else if cfg.keyring_unavailable() {
-        "keyring unavailable".to_string()
-    } else {
-        "no API key".to_string()
-    };
+    let key = agent::present::provider_key_words(cfg, provider);
     let mut facts = vec![format!("base URL {base_url}"), key];
     // The Anthropic protocol has no strict tool calls.
     if is_openai(provider, cfg) {
@@ -584,6 +593,8 @@ fn spawn_models_fetch_within(
     if agent::providers::resolver::api_key_missing(provider, cfg) {
         let words = if cfg.keyring_unavailable() {
             cfg.keyring_unavailable_note(provider)
+        } else if let Some(unused) = agent::present::KeyNotUsed::of(cfg, provider) {
+            unused.line().to_string()
         } else {
             "No API key: ctrl+e to add one.".to_string()
         };

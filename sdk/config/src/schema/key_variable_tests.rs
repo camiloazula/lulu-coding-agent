@@ -196,6 +196,7 @@ fn the_key_is_said_to_come_from_the_variable_only_while_it_does() {
         .key_withheld = Some(WithheldKey {
         file: "p".into(),
         changed: vec!["api_key_env"],
+        had_key: false,
     });
     assert_eq!(from(&withheld, &[("GROQ_KEY", "v")]), None);
 }

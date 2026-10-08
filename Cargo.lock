@@ -2894,6 +2894,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyed-http"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+]
+
+[[package]]
 name = "keyring-core"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4040,6 +4047,7 @@ dependencies = [
  "async-trait",
  "config",
  "futures",
+ "keyed-http",
  "model",
  "reqwest",
  "secrecy",
@@ -6305,10 +6313,12 @@ version = "0.1.0"
 dependencies = [
  "capabilities-core",
  "config",
+ "keyed-http",
  "reqwest",
  "schemars 1.2.2",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

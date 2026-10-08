@@ -499,9 +499,14 @@ user's global config may) is named in the same notice (`→ … sets system_prom
 never its text; its `instructions` are not ignored, but added after the built-in text, framed as
 untrusted workspace content like `AGENTS.md`.
 A project file that sets a `capability_slots` pick (which backend a slot uses), the `enabled` of a
-web search backend (either value) or a `logger` key is named in
+web search backend (either value, bar switching off all three, which is a project forbidding web search
+for itself and is kept) or a `logger` key is named in
 that notice too (`→ … sets capability_slots.web-search, capabilities.web-search-ddg.enabled, logger.capture_raw_streams, which lulu ignores: …`),
-never a value; the user's own config chooses all of these.
+never a value; the user's own config chooses all of these. A project file that switches off all
+three web search backends is not ignored but kept (web search is off for that project, whatever the
+user picked): one more line says so, from the same place (`→ <file> switches off web-search for this
+project, so lulu has none here; your own config is unchanged.`), shown by the TUI, ACP and one-shot
+mode like the ignored-settings notice.
 
 ### 9.10 Problem states
 
@@ -609,7 +614,7 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   <base URL>` (the protocol's own address in `muted` when none is set), its
   value `API key set` / `API key from $GROQ_KEY` (the variable the provider's
   `api_key_env` names, while it is set: never its value) / `no API key` /
-  `keyring unavailable` (err), then a
+  `keyring unavailable` or `key not used (project config)` (err), then a
   blank row and the action `Add provider`. The title scope reads `saved to
   ~/.lulu/config.yaml · API keys in the OS keyring`. The focused row's
   detail line is the Model tab's provider note (`Provider  base URL … · API
@@ -637,6 +642,19 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   to the list). A keyless local provider is asked for its models like any
   other; only a provider with no base URL (it talks to its protocol's own
   cloud) and no key is not (a keyless request there cannot succeed).
+  A provider with a key it will not use, because a project config changed where the key would go
+  or because the keyring's entry was entered for another address or cannot be read, says so in
+  place of the generic `No API key: ctrl+e to add one.` when its list is not asked for, on its
+  `Provider` row in `err`: `No API key used: a project config changed where its key goes. ctrl+e for
+  details.`, `No API key used: the saved key was entered for another address. ctrl+e to enter it
+  again.` (`… could not be read. …`, `… was written by a newer lulu. Update lulu first.`). The key
+  fact of the provider note (the Providers tab's value and detail line, ACP's `/provider`; the words
+  are `agent::present::ProviderKey`) is `key not used (project config)`, `key not used (entered for
+  another address)`, `key not used (unreadable)` or `key not used (written by a newer lulu)` in place
+  of `no API key`, so a keyless address a project changed is not shown as a provider that never had
+  a key; in the Providers tab the value is drawn in `err`. A key that lived in the environment of a
+  legacy name (`OPENAI_API_KEY`) whose protocol a project changed counts: the mark records that a
+  key was there to lose. A machine with no keyring still says the keyring words first.
 - The provider form (`panels/providers/form.rs`) is what `enter` on a
   provider and `Add provider` open, and what the Model tab's `ctrl+e` opens: a
   sub-screen titled with the provider's name (`Settings › Providers › Work
@@ -779,8 +797,9 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   without a key (a keyless local setup never opens the keyring). A model
   switched to later is not probed, and `/status` learns what the sheet found
   at the next reload. `/status` `api key` row says `set from $NAME` when the
-  provider's `api_key_env` variable is its key (never the value), `not set (withheld: a project config changed this provider)` when a
-  project config took the key away (whatever the variable holds), and `not set
+  provider's `api_key_env` variable is its key (never the value), `key not used (project config)` (or `… entered for another address`, `… unreadable`,
+  `… written by a newer lulu`: the words of the Providers tab and ACP's `/provider`, `present::KeyNotUsed`)
+  when a key exists and is not used (whatever the variable holds; its warning says what to do), and `not set
   ($NAME is not set)` when a named variable is why there is none. Every `/status` row has
   its terminal control characters replaced by `U+FFFD` where it is built (`StatusRow::new`), the
   `cwd` and `home` paths included (replaced, not removed: a path with a character taken out could
@@ -1021,6 +1040,7 @@ when the redesign landed (they, the spec they illustrated and its
 | `aside` | An aside card answered above the input while a turn runs |
 | `palette` | The palette over `/mo` |
 | `model` | Settings › Model, providers as groups, the model in use's two links |
+| `model-no-key` | The same tab with a provider whose key is not used (a project config moved its address): the reason in `err` on its row, `key not used (project config)` on the detail line |
 | `providers` | Settings › Providers: three providers, one with no key, `Add provider`, the detail line |
 | `provider-new` | A new provider's form, the API key being typed (masked, the caret shown) |
 | `provider-edit` | An existing provider's form, with `Delete this provider` |

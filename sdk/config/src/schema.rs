@@ -141,6 +141,13 @@ pub struct Config {
     /// Never read from or written to a file.
     #[serde(skip)]
     pub model_in_project_config: bool,
+    /// The slots a PROJECT config file switched off as a whole, by switching off
+    /// every candidate it knows (see `SLOT_BACKENDS`): the registry leaves such a
+    /// slot unfilled whatever candidates are registered, so a host's own extra
+    /// candidate never takes it over. Set only by the project merge; never read
+    /// from or written to a file.
+    #[serde(skip)]
+    pub project_forbidden_slots: BTreeSet<String>,
     #[serde(default)]
     pub logger: LoggerSettings,
     // `deserialize_with` handles the legacy `telemetry: <bool>` form; the

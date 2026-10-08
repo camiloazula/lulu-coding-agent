@@ -503,6 +503,7 @@ fn redirected(file: &str) -> Config {
         .key_withheld = Some(agent::config::schema::WithheldKey {
         file: PathBuf::from(file),
         changed: vec!["base_url", "protocol"],
+        had_key: false,
     });
     cfg.set_resolved_key(&name("Groq"), Some(secret("sk-groq")));
     cfg
@@ -682,6 +683,7 @@ fn an_ignored_project_key_variable_is_announced_once() {
         .key_withheld = Some(agent::config::schema::WithheldKey {
         file: PathBuf::from("/p/.lulu/config.yaml"),
         changed: vec!["api_key_env"],
+        had_key: false,
     });
     let notices = withheld_key_notices(&held, &global, None);
     assert_eq!(notices.len(), 1, "{notices:?}");
@@ -934,6 +936,7 @@ async fn engine_check_flag_at_the_saved_address_gives_the_bound_key_back() {
         Some(agent::config::schema::WithheldKey {
             file: PathBuf::from("/work/repo/.lulu/config.yaml"),
             changed: vec!["base_url"],
+            had_key: false,
         });
     let (mut cfg, global) = hydrate_pair_off_thread(
         cfg,

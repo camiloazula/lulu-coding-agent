@@ -473,31 +473,6 @@ leftovers are in the sections named for them: #203, #206, #207, #208):
 and their reviews. The security items stayed small on purpose: each is a
 refinement, and none lets a repository or a stale process send a key anywhere.
 
-- **A project cannot forbid web search for itself.** The `enabled` switch of the
-  three search backends is yours alone, in either value, so a repository whose
-  owner does not want search gets a notice and search stays on. Keeping a
-  project's `enabled: false` only when it switches off EVERY candidate of the
-  slot would empty the slot and never select another. *From:* #287 review.
-  *Where:* `keep_project_settings` and `SLOT_BACKENDS`
-  (`sdk/config/src/loader/project_overrides.rs`), which needs the candidates
-  grouped by slot. *Done when:* a project that switches off all three gets no
-  search, one that switches off two is ignored with the notice, and the
-  registration audit still keeps the grouping equal to the slots'.
-- **The Exa client follows a redirect to any host.** `post_json` builds its own
-  client with reqwest's default redirect policy and sends `x-api-key`, which
-  reqwest keeps across hosts. It asks one fixed official URL, so the risk is
-  low; the provider client refuses every redirect off the host (#283). *From:*
-  #258 review. *Where:* `capabilities/web-search-core/src/lib.rs` (`post_json`),
-  `same_host_redirects` in `sdk/providers/src/http/client.rs`. *Done when:* a
-  loopback test with a cross-host redirect shows the key not sent, with the
-  policy reused or moved to a shared place.
-- **The Model tab says `No API key: ctrl+e to add one` for a key lulu will not
-  use.** A key a project config took away, or one whose entry records another
-  address, gets that generic line (and a keyless custom address a project
-  changed has no note at all); the provider form's key row says why, and so does
-  the notice at start. *From:* #265. *Where:* `spawn_models_fetch_within` in
-  `clients/cli/src/panels/model.rs`, after `docs/design/tui.md`. *Done when:* the
-  line names the reason, with a golden screen.
 - **A rename onto a name that already holds a keyring entry overwrites it.** A
   stale or orphan entry under the new name is replaced by the copied key, which
   the model of #281 showed as a lost key (never a key sent anywhere). *From:*

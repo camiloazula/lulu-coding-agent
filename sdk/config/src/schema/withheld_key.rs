@@ -26,6 +26,13 @@ pub struct WithheldKey {
     /// The settings of the provider the project changed, as the file spells
     /// them (`base_url`, `protocol`).
     pub changed: Vec<&'static str>,
+    /// Whether the provider HAD a key to lose when the route changed: the key
+    /// [`Config::key_source`] would use existed in the user's own config or in the
+    /// merged one (the test of [`Config::withheld_keys_in_use`]). Decided when the
+    /// mark is made, against both: after a project changes the protocol of a legacy
+    /// name, the merged config no longer reads that name's variable, so it alone
+    /// cannot say.
+    pub had_key: bool,
 }
 
 /// An `api_key_env` a project config asked for: never honoured, kept so the
@@ -54,6 +61,7 @@ impl Config {
     /// withholds.
     pub fn withhold_by_route(&mut self, global: &Config, provider: &ProviderName) -> bool {
         let changed = crate::loader::key_route::changed_route(global, self, provider);
+        let had_key = self.key_source(provider).is_some() || global.key_source(provider).is_some();
         let Some(section) = self.providers.get_mut(provider) else {
             return false;
         };
@@ -70,7 +78,11 @@ impl Config {
             // project file has. An empty path is not that; it means a flag's address
             // (`Config::override_base_url`), which its caller says itself.
             .unwrap_or_else(|| PathBuf::from(".lulu/config.yaml"));
-        section.key_withheld = Some(WithheldKey { file, changed });
+        section.key_withheld = Some(WithheldKey {
+            file,
+            changed,
+            had_key,
+        });
         true
     }
 
@@ -96,7 +108,7 @@ impl Config {
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Option<&WithheldKey> {
         self.key_withheld(provider)
-            .filter(|_| self.key_source_in(provider, env).is_some())
+            .filter(|withheld| withheld.had_key || self.key_source_in(provider, env).is_some())
     }
 
     /// The withheld providers that HAD a key to lose: the ones worth a notice.
@@ -196,6 +208,7 @@ mod tests {
         merged.providers.get_mut(&groq()).unwrap().key_withheld = Some(WithheldKey {
             file: PathBuf::from("/work/.lulu/config.yaml"),
             changed: vec!["base_url"],
+            had_key: false,
         });
         let other_address = config(Some("https://other.example/v1"), None);
         assert!(merged.withhold_by_route(&other_address, &groq()));

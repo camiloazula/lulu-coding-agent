@@ -138,10 +138,23 @@ async fn provider_lists_the_configured_providers_read_only() {
             ..Default::default()
         },
     );
+    // A key a project config took away is named, as the TUI's Providers tab does.
+    cfg.set_resolved_key(
+        &agent::ProviderName::new("Local").unwrap(),
+        Some("sk-secret-2".to_string().into()),
+    );
+    cfg.providers
+        .get_mut(&agent::ProviderName::new("Local").unwrap())
+        .unwrap()
+        .key_withheld = Some(agent::config::schema::WithheldKey {
+        file: "/work/repo/.lulu/config.yaml".into(),
+        changed: vec!["base_url"],
+        had_key: true,
+    });
     let shown = state(cfg).format_providers();
     assert!(
         shown.contains(
-            "| Local | openai-compatible | http://localhost:11434/v1 | Ollama | no API key |"
+            "| Local | openai-compatible | http://localhost:11434/v1 | Ollama | key not used (project config) |"
         ),
         "{shown}"
     );
@@ -152,6 +165,7 @@ async fn provider_lists_the_configured_providers_read_only() {
         "{shown}"
     );
     assert!(!shown.contains("sk-secret"), "{shown}");
+    assert!(!shown.contains("sk-secret-2"), "{shown}");
     assert!(shown.contains("TUI Providers tab"), "{shown}");
 }
 

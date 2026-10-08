@@ -37,6 +37,7 @@ fn config(protocol: BackendProtocol, base_url: &str, withheld: bool) -> Config {
             key_withheld: withheld.then(|| WithheldKey {
                 file: "/work/repo/.lulu/config.yaml".into(),
                 changed: vec!["base_url"],
+                had_key: false,
             }),
             ..Default::default()
         },

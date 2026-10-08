@@ -75,6 +75,7 @@ members = [
     "sdk/config",
     "sdk/secure-storage",
     "sdk/credential-store",
+    "sdk/keyed-http",
     "sdk/telemetry",
     "sdk/tool-macro",
     "sdk/redaction",

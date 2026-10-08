@@ -92,6 +92,8 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         providers_deleted_elsewhere: _,
         // Set below, from the overlay's own `model`.
         model_in_project_config: _,
+        // Only the project merge sets it (`keep_project_settings`).
+        project_forbidden_slots,
     } = overlay;
 
     // Scalars: overlay wins if set.
@@ -114,6 +116,7 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         base.system_prompt = system_prompt;
     }
 
+    base.project_forbidden_slots.extend(project_forbidden_slots);
     merge_providers(&mut base, providers, honour_keyring_flags);
     if honour_keyring_flags {
         base.providers_in_file = providers_in_file;
