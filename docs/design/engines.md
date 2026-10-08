@@ -734,13 +734,22 @@ least five different words, no table row) three times running when it says 60
 characters; a lighter block, a log line, or a line and a blank, takes twelve
 copies, since it is also a log, a list or a refrain. And a line that never
 ends, whose tail is a unit of that size said five times (searched every 16
-bytes in its last 4 KB, so the verdict does not depend on how the stream is cut
+bytes in its last 8 KB, a unit of up to a fifth of it (a fiftieth in a fence), so the verdict does not depend on how the stream is cut
 into pieces; a line that is encoded data, one that starts with `{`, `[` or `|`
 or has a `\n` or `\"` escape in it, is not searched, since a tool call written
-as JSON text carries its file as one such line). Inside a fenced block the
-shapes need many more copies (twelve for a block or an unended line, twenty-four
-for a lighter block), since a fixture, placeholder markup or a quoted traceback
-repeats there for good reasons; a fence that holds a tool call written as text
+as JSON text carries its file as one such line). Inside a fenced block every
+shape needs fifty copies, and so does a block with a line of fenced code in it
+(three identical short code blocks in a row are not a loop), since a fixture,
+placeholder markup, a quoted traceback, a requested log or a list of identical
+entries repeats there for good reasons, and a cut there costs the rest of the
+answer (the fence is read as open to the cut) where a loop let run is only
+stopped by the length limit, hundreds of copies on (fifty copies of the
+smallest unit is about 3 KB). A fence is opened and closed as CommonMark has it:
+it closes only on a bare line of the same character with a run at least as long
+as the opener's, so a `~~~` fence holds a backtick one and a four-backtick
+fence a three-backtick one, and an info-string line (```` ```rust ````) is
+content. A block that repeats one short line twice is sized by its different
+lines, so it takes the twelve copies a light block does. A fence that holds a tool call written as text
 is not watched, whatever fences the file it writes holds, until the call has
 closed (`</function>`, `</tool_call>`) and a bare fence closes the block (a call
 that never closes keeps the watch off for the rest of the stream). The same

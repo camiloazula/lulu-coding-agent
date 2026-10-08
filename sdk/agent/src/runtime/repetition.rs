@@ -23,10 +23,15 @@
 //!   that is encoded data (JSON, with an escape in it) is not searched.
 //!
 //! Inside a fenced code block lines repeat for good reasons (a fixture, a
-//! table of cases), so the same shapes need more copies there
-//! ([`COPIES_IN_FENCE`] and the like). A fence that holds a tool call written
-//! as text (an opener such as `<function=…>`) is not watched at all: its body
-//! is the call's argument, which the tool recovery reads all the same.
+//! table of cases, a requested log), so every shape needs [`COPIES_IN_FENCE`]
+//! copies there, and so does a block with a line of fenced code in it
+//! (three identical short code blocks in a row are not a loop). A fence is opened and
+//! closed as `CommonMark` has it: it closes only on a bare line of the same
+//! character with a run at least as long as the opener's, so a `~~~` fence
+//! can hold a backtick one, and a four-backtick fence a three-backtick one. A
+//! fence that holds a tool call written as text (an opener such as
+//! `<function=…>`) is not watched at all: its body is the call's argument,
+//! which the tool recovery reads all the same.
 //!
 //! A watch can be primed with the text a length-limit continuation carries
 //! ([`RepeatWatch::after`]): a loop whose copies straddle the two streams is
@@ -58,26 +63,33 @@ const MIN_UNIT_WORDS: usize = 5;
 /// Copies of a block, back to back, that make a loop.
 const COPIES: usize = 3;
 
-/// Copies that make a loop inside a fenced code block.
-const COPIES_IN_FENCE: usize = 12;
+/// Copies that make a loop inside a fenced code block, whatever the shape (a
+/// block, a line, a unit on one unended line), and of a block that holds a
+/// fence marker. Far more than outside one, because a cut there costs the rest
+/// of the answer (the fence reads as open to the end of the cut, and what
+/// follows it, an analysis of the output, is lost) while a loop is not hurt by
+/// being let run: it goes on to the length limit, which is hundreds of copies
+/// (a 60-character line is about 15 tokens, so a limit of a few thousand tokens
+/// holds a couple of hundred); fifty copies of even the smallest unit is about
+/// 3 KB, a tenth of a typical limit, and it is more than a fixture, a requested
+/// log, a list of identical entries or a table of cases has.
+const COPIES_IN_FENCE: usize = 50;
 
-/// Copies of one short line, back to back, that make a loop, and the same
-/// inside a fenced code block.
+/// Copies of one short line, back to back, that make a loop outside a fenced
+/// code block.
 const SINGLE_LINE_COPIES: usize = 12;
-const SINGLE_LINE_COPIES_IN_FENCE: usize = 24;
 
-/// Copies of a unit on one unended line that make a loop, and the same inside a
-/// fenced code block. More than for lines: such a loop costs only the tokens
-/// it takes to say them again.
+/// Copies of a unit on one unended line that make a loop outside a fenced code
+/// block. More than for lines: such a loop costs only the tokens it takes to
+/// say them again.
 const UNBROKEN_COPIES: usize = 5;
-const UNBROKEN_COPIES_IN_FENCE: usize = 12;
 
 /// The most lines a block of short lines may have.
 const MAX_BLOCK_LINES: usize = 24;
 
 /// The tail of an unended line that is searched for a repeating unit, in
-/// bytes: a unit of up to a fifth of it (a twelfth in a fence) is found.
-const UNBROKEN_WINDOW: usize = 4096;
+/// bytes: a unit of up to a fifth of it (a fiftieth in a fence) is found.
+const UNBROKEN_WINDOW: usize = 8192;
 
 /// An unended line is searched each time it has grown this many bytes (the
 /// verdict is then the same however the stream is cut into pieces).
@@ -86,10 +98,12 @@ const UNBROKEN_STEP: usize = 16;
 /// The earlier places the tail of an unended line is tried against.
 const MAX_CANDIDATES: usize = 8;
 
-/// A finished line: its words, spaced singly, and where it began in the reply.
+/// A finished line: its words, spaced singly, where it began in the reply, and
+/// whether it is in a fenced code block (its closing marker is).
 struct Line {
     words: String,
     at: usize,
+    fenced: bool,
 }
 
 /// Feeds on the text deltas of one stream, in order, and says when the reply
@@ -111,8 +125,9 @@ pub(super) struct RepeatWatch {
     line_encoded: bool,
     /// Bytes of the reply seen so far.
     seen_bytes: usize,
-    /// Inside a fenced code block, where lines repeat for good reasons.
-    in_fence: bool,
+    /// The open fenced code block, where lines repeat for good reasons: its
+    /// fence character and the length of its opening run.
+    fence: Option<(char, usize)>,
     /// A tool call written as text has opened inside the fenced block that is
     /// open: until the block closes, it is a call's argument, not prose. The
     /// fences inside it (a markdown file being written) do not close the
@@ -146,6 +161,20 @@ fn opens_call(line: &str) -> bool {
     })
 }
 
+/// The fence a marker line `line` (trimmed) makes: its character, the length of
+/// its run (at least three) and whether nothing but spaces follows the run.
+/// A backtick fence whose info string holds a backtick is inline code, not a
+/// marker.
+fn fence_mark(line: &str) -> Option<(char, usize, bool)> {
+    let mark = line.chars().next().filter(|ch| matches!(ch, '`' | '~'))?;
+    let rest = line.trim_start_matches(mark);
+    let run = line.len() - rest.len();
+    if run < 3 || (mark == '`' && rest.contains('`')) {
+        return None;
+    }
+    Some((mark, run, rest.trim().is_empty()))
+}
+
 /// Non-space characters in `text`.
 fn solid_chars(text: &str) -> usize {
     text.chars().filter(|ch| !ch.is_whitespace()).count()
@@ -158,12 +187,17 @@ fn is_substantial<'a>(lines: impl IntoIterator<Item = &'a str>) -> bool {
     chars >= MIN_LINE_CHARS && words >= MIN_UNIT_WORDS
 }
 
-/// The non-space characters and the different words of `lines`.
+/// The non-space characters of the different lines, and the different words,
+/// of `lines`. A line said twice in a block is counted once: a block that
+/// repeats one short line says no more than that line.
 fn size_of<'a>(lines: impl IntoIterator<Item = &'a str>) -> (usize, usize) {
     let mut chars = 0;
+    let mut seen = HashSet::new();
     let mut words = HashSet::new();
     for line in lines {
-        chars += solid_chars(line);
+        if seen.insert(line) {
+            chars += solid_chars(line);
+        }
         words.extend(line.split_whitespace());
     }
     (chars, words.len())
@@ -231,15 +265,6 @@ impl RepeatWatch {
         }
     }
 
-    /// Copies that make a loop of lines where the reply is now.
-    fn copies(&self) -> usize {
-        if self.in_fence {
-            COPIES_IN_FENCE
-        } else {
-            COPIES
-        }
-    }
-
     fn end_line(&mut self) -> Option<usize> {
         let line = std::mem::take(&mut self.line);
         self.next_search = 0;
@@ -250,7 +275,7 @@ impl RepeatWatch {
         let at = std::mem::replace(&mut self.line_at, self.seen_bytes);
         let line = line.trim();
         let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
-        let was_in_fence = self.in_fence;
+        let was_in_fence = self.fence.is_some();
         if !self.in_call && !was_in_fence {
             self.in_call = opens_call(line);
         }
@@ -277,6 +302,7 @@ impl RepeatWatch {
         self.lines.push(Line {
             words: words.clone(),
             at,
+            fenced: was_in_fence,
         });
         if counts {
             let places = self.said.entry(words).or_default();
@@ -292,23 +318,33 @@ impl RepeatWatch {
         self.short_block_loop()
     }
 
-    /// A fence marker line: opens a fenced block, or closes it when it is bare
-    /// (a line with an info string, ```` ```rust ````, is content of an open
-    /// block). In a block that holds a tool call written as text the markers
-    /// are the file's own until the call has closed (`</function>`): then the
-    /// next bare one closes the block.
+    /// A fence marker line: opens a fenced block, or closes the open one as
+    /// `CommonMark` has it: only a bare line (a line with an info string,
+    /// ```` ```rust ````, is content of an open block) of the opener's
+    /// character and with a run at least as long. Any other marker is content,
+    /// so a `~~~` block can hold a backtick fence and a four-backtick block a
+    /// three-backtick one. In a block that holds a tool call written as text
+    /// the markers are the file's own until the call has closed
+    /// (`</function>`): then the next marker that closes the block does.
     fn toggle_fence(&mut self, line: &str) {
-        let bare = line.trim_start_matches(['`', '~']).trim().is_empty();
+        let Some((mark, run, bare)) = fence_mark(line) else {
+            return;
+        };
+        let Some((open_mark, open_run)) = self.fence else {
+            self.fence = Some((mark, run));
+            return;
+        };
+        if !(bare && mark == open_mark && run >= open_run) {
+            return;
+        }
         if self.fenced_call {
-            if self.call_closed && bare {
+            if self.call_closed {
                 self.fenced_call = false;
                 self.call_closed = false;
-                self.in_fence = false;
+                self.fence = None;
             }
-        } else if !self.in_fence {
-            self.in_fence = true;
-        } else if bare {
-            self.in_fence = false;
+        } else {
+            self.fence = None;
         }
     }
 
@@ -361,10 +397,13 @@ impl RepeatWatch {
             if words < MIN_UNIT_WORDS || last.iter().any(|line| line.words.starts_with('|')) {
                 return None;
             }
-            let needed = if chars >= MIN_LINE_CHARS {
-                self.copies()
-            } else if self.in_fence {
-                SINGLE_LINE_COPIES_IN_FENCE
+            // A block with a line of fenced code in it (the closing marker is one)
+            // is fenced code, whole or in part: three identical short code blocks
+            // in a row are not three copies of prose.
+            let needed = if last.iter().any(|line| line.fenced) {
+                COPIES_IN_FENCE
+            } else if chars >= MIN_LINE_CHARS {
+                COPIES
             } else {
                 SINGLE_LINE_COPIES
             };
@@ -380,12 +419,15 @@ impl RepeatWatch {
     /// the copies a loop takes running: the loop that never breaks a line.
     /// Where the second copy began is where the reply is cut.
     fn search_line(&mut self) -> Option<usize> {
-        let copies = if self.in_fence {
-            UNBROKEN_COPIES_IN_FENCE
+        let copies = if self.fence.is_some() {
+            COPIES_IN_FENCE
         } else {
             UNBROKEN_COPIES
         };
         let len = self.line.len();
+        // (A line of nothing but spaces has no first character: it is never
+        // searched, however long, since a unit of it says nothing.)
+        let first = self.line_first?;
         if self.in_call
             || self.fenced_call
             || self.line_opens_call
@@ -396,11 +438,7 @@ impl RepeatWatch {
             return None;
         }
         self.next_search = len + UNBROKEN_STEP;
-        // (A line of nothing but spaces has no first character: not searched.)
-        if self
-            .line_first
-            .is_none_or(|first| matches!(first, '|' | '{' | '[' | '`' | '~'))
-        {
+        if matches!(first, '|' | '{' | '[' | '`' | '~') {
             return None;
         }
         let mut from = len.saturating_sub(UNBROKEN_WINDOW);
@@ -732,7 +770,7 @@ mod tests {
         );
     }
 
-    /// An unended line needs five copies of its unit to be a loop, twelve in a
+    /// An unended line needs five copies of its unit to be a loop, fifty in a
     /// fenced block, and it is found whichever bytes the unit starts with.
     #[test]
     fn an_unended_line_needs_more_copies_than_lines_do() {
@@ -741,8 +779,8 @@ mod tests {
         assert_eq!(loops_at(&said(4), 16), None);
         assert!(loops_at(&said(5), 16).is_some());
         let fenced = |copies: usize| format!("```\n{}", said(copies));
-        assert_eq!(loops_at(&fenced(11), 16), None);
-        assert!(loops_at(&fenced(12), 16).is_some());
+        assert_eq!(loops_at(&fenced(49), 16), None);
+        assert!(loops_at(&fenced(50), 16).is_some());
     }
 
     /// A unit that begins with a character whose last byte is also the last
@@ -779,8 +817,8 @@ mod tests {
         assert_eq!(loops_at(&said(11), 7), None);
         assert!(loops_at(&said(12), 7).is_some());
         let fenced = |copies: usize| format!("```\n{}", line.repeat(copies));
-        assert_eq!(loops_at(&fenced(23), 7), None);
-        assert!(loops_at(&fenced(24), 7).is_some());
+        assert_eq!(loops_at(&fenced(49), 7), None);
+        assert!(loops_at(&fenced(50), 7).is_some());
     }
 
     /// Short lines that together make a block, said again and again, are a
@@ -823,16 +861,16 @@ mod tests {
     }
 
     /// A block of lines in a fenced block comes round: a loop once it has
-    /// done so twelve times, and what is kept is the reply with it once.
+    /// done so fifty times, and what is kept is the reply with it once.
     #[test]
-    fn a_block_inside_a_fence_said_twelve_times_is_a_loop() {
+    fn a_block_inside_a_fence_said_fifty_times_is_a_loop() {
         let block = "    let table: Table = toml::from_str(&text)?;\n    validate(&table)?;\n    log::debug!(\"loaded the table from {}\", path.display());\n";
         let kept = kept_of(FENCED_BLOCK);
         assert!(kept.ends_with(block), "{kept}");
         assert_eq!(kept.matches("validate(&table)").count(), 1, "{kept}");
-        // Eleven copies of it are a fixture, not a loop.
-        let eleven = format!("```\n{}", block.repeat(11));
-        assert_eq!(loops_at(&eleven, 9), None);
+        // Forty-nine copies of it are a fixture, not a loop.
+        let fixture = format!("```\n{}", block.repeat(49));
+        assert_eq!(loops_at(&fixture, 9), None);
     }
 
     /// Placeholder markup, a fixture of identical records and a quoted
@@ -869,8 +907,8 @@ mod tests {
     /// watched until it closes after the call has, and the watch is back then.
     #[test]
     fn a_tool_call_written_in_a_fence_is_not_watched() {
-        assert_eq!(FENCED_CALL.matches("Remember to bump").count(), 14);
-        // Outside the stand-down the repeated lines are a loop (fourteen
+        assert_eq!(FENCED_CALL.matches("Remember to bump").count(), 56);
+        // Outside the stand-down the repeated lines are a loop (fifty-six
         // two-line copies in a fence), and the fixture holds fences that
         // would end it early.
         let body = FENCED_CALL
@@ -886,6 +924,121 @@ mod tests {
         let looping = format!("{PARAGRAPH}\n").repeat(4);
         let after = format!("{FENCED_CALL}{looping}");
         assert!(loops_at(&after, 7).is_some(), "the watch is back");
+    }
+    // The false positives of the review of #337: a cut that is wrong costs a
+    // legitimate reply (inside a fence, the rest of it), so each is pinned.
+
+    /// A fence closes only on a bare marker of its own character and at least
+    /// its own length: a `~~~` block holds a backtick fence, a four-backtick
+    /// block a three-backtick one, and what is said three times inside is
+    /// still inside.
+    #[test]
+    fn a_fence_is_closed_only_by_its_own_kind_of_marker() {
+        let tilde = format!("~~~\n```\n{PARAGRAPH}\n{PARAGRAPH}\n{PARAGRAPH}\n~~~\n");
+        let longer = format!(
+            "````markdown\n```rust\nfn a() {{}}\n```\n{PARAGRAPH}\n{PARAGRAPH}\n{PARAGRAPH}\n````\n"
+        );
+        let nested = format!("~~~\n```\nx\n```\n{PARAGRAPH}\n{PARAGRAPH}\n{PARAGRAPH}\n~~~\n");
+        for (what, reply) in [
+            ("a backtick marker in a tilde fence", tilde),
+            ("a three-backtick block in a four-backtick fence", longer),
+            ("a block closed inside a tilde fence", nested),
+        ] {
+            assert_eq!(loops_at(&reply, 7), None, "{what}");
+        }
+        // The reply goes on after the fence closes, and is read right: a loop
+        // after it is a loop, and so is one after a longer closing marker.
+        let looping = format!("{PARAGRAPH}\n").repeat(4);
+        for (what, fence) in [
+            ("tilde", "~~~\n```\nx\n```\n~~~\n"),
+            ("longer", "````markdown\n```rust\nx\n```\n`````\n"),
+        ] {
+            let reply = format!("{fence}{looping}");
+            assert!(loops_at(&reply, 7).is_some(), "{what}");
+        }
+    }
+
+    /// A marker with an info string is content of the open fence; it does
+    /// not close it.
+    #[test]
+    fn a_marker_with_an_info_string_does_not_close_a_fence() {
+        let reply = format!("```\n```rust\n{PARAGRAPH}\n{PARAGRAPH}\n{PARAGRAPH}\n```\n");
+        assert_eq!(loops_at(&reply, 7), None);
+    }
+
+    /// Backticks that open and close on one line are inline code, not a fence
+    /// that would hide a loop after it.
+    #[test]
+    fn inline_code_at_the_start_of_a_line_does_not_open_a_fence() {
+        let looping = format!("{PARAGRAPH}\n").repeat(4);
+        let reply = format!("```inline``` is how it is written.\n{looping}");
+        assert!(loops_at(&reply, 7).is_some());
+    }
+
+    /// Output the person asked for repeats a line for good reasons, and the
+    /// analysis after it must not be lost to a cut inside the fence.
+    #[test]
+    fn a_requested_log_or_list_in_a_fence_is_not_cut() {
+        let wait = "Waiting for the database to be ready to accept connections on port 5432\n";
+        let log = format!(
+            "Here is the output:\n\n```\n{}```\n\nThe database never came up.\n",
+            wait.repeat(30)
+        );
+        let entry = "    \"Lorem ipsum dolor sit amet, consectetur\",\n";
+        let list = format!(
+            "```python\nWORDS = [\n{}]\n```\n\nThat is thirty entries.\n",
+            entry.repeat(30)
+        );
+        for (what, reply) in [("a log", log), ("a list", list)] {
+            for step in [7, 1_000] {
+                assert_eq!(loops_at(&reply, step), None, "{what}, pieces of {step}");
+            }
+        }
+    }
+
+    /// A block that repeats one short line says no more than that line, so
+    /// the copies it takes are those of a light block, not of a loop.
+    #[test]
+    fn a_block_that_repeats_a_short_line_is_sized_by_its_different_lines() {
+        let line = "Retrying the connection to the server.\n";
+        let block = format!("{line}{line}\n");
+        let said = |copies: usize| format!("Intro.\n{}", block.repeat(copies));
+        assert_eq!(loops_at(&said(3), 7), None);
+        assert_eq!(loops_at(&said(11), 7), None);
+        assert!(loops_at(&said(12), 7).is_some());
+    }
+
+    /// The same code block three times running (a snippet shown for three
+    /// shells, a command in three steps) is not a loop: the fence's own
+    /// lines at the block's edges do not make it prose.
+    #[test]
+    fn identical_short_code_blocks_in_a_row_are_not_a_loop() {
+        let block =
+            "```sh\ncargo build --release --all-features\ncargo test --workspace --no-fail-fast\n```\n\n";
+        let said = |copies: usize| format!("Run these:\n\n{}", block.repeat(copies));
+        for copies in [3, 12, 49] {
+            assert_eq!(loops_at(&said(copies), 7), None, "{copies} copies");
+        }
+        let fifty = said(50);
+        let kept = kept_of(&fifty);
+        assert_eq!(kept.matches("cargo build").count(), 1, "{kept}");
+        assert!(kept.ends_with("```\n"), "{kept}");
+    }
+
+    /// A line of nothing but spaces is not even searched (its unit says
+    /// nothing, and a long one is a degenerate stream that would cost a
+    /// search every few bytes).
+    #[test]
+    fn a_line_of_spaces_is_never_searched() {
+        let mut watch = RepeatWatch::default();
+        for _ in 0..10 {
+            assert_eq!(watch.feed(&" ".repeat(1_000)), None);
+        }
+        assert_eq!(watch.next_search, 0, "no search was made");
+        // The same length of text is searched.
+        let mut text = RepeatWatch::default();
+        assert_eq!(text.feed(&"ab ".repeat(2_000)), None);
+        assert!(text.next_search > 0);
     }
 
     /// A loop whose copies straddle a length-limit continuation is seen by a
