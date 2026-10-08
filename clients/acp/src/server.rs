@@ -155,7 +155,7 @@ pub(crate) async fn serve_on(
                 responder.respond(
                     NewSessionResponse::new(id.clone())
                         .modes(permission_mode_state(s_new.session_mode(&conversation)))
-                        .config_options(s_new.config_options(&conversation)),
+                        .config_options(s_new.options_for_client(&conversation)),
                 )?;
                 s_new.activate_session(id.clone(), req.cwd, cx.clone());
                 s_new.advertise_commands(&cx, &id, commands)
@@ -221,7 +221,7 @@ pub(crate) async fn serve_on(
                     responder.respond(
                         LoadSessionResponse::new()
                             .modes(permission_mode_state(state.session_mode(&id)))
-                            .config_options(state.config_options(&id)),
+                            .config_options(state.options_for_client(&id)),
                     )
                 })
             },
@@ -311,7 +311,7 @@ pub(crate) async fn serve_on(
                     // Reply with refreshed options so a model change also swaps
                     // the reasoning-effort choices to the new provider.
                     responder.respond(SetSessionConfigOptionResponse::new(
-                        state.config_options(&conversation),
+                        state.options_for_client(&conversation),
                     ))
                 })
             },

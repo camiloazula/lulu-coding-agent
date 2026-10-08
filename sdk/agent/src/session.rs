@@ -806,18 +806,30 @@ struct LimitsReading {
 impl LimitsReading {
     /// Detect the endpoint's engine (remembered once known, so a server that
     /// was not up at load is found here), read the window it enforces, and
-    /// report one it names.
+    /// report one it names. An engine detected here is reported too, even
+    /// when it names no window (`mlx_lm` reports none): what a frontend
+    /// offers follows the engine (a `thinking` switch), so it is told the
+    /// moment detection finishes.
     async fn read_engine(self) {
         let _ = crate::detect_model_engine(Some(&self.model), &self.cfg).await;
-        if crate::read_model_engine_limits(Some(&self.model), &self.cfg)
+        let learned = crate::read_model_engine_limits(Some(&self.model), &self.cfg)
             .await
-            .is_some()
-        {
+            .is_some();
+        // An engine detected for this endpoint (not named in config, not the
+        // official cloud: those are known without a reading) changes what a
+        // frontend offers. It is reported on every reading while it holds, a
+        // gauge refresh a frontend that already knows the engine ignores.
+        let detected = matches!(
+            crate::model_facts::ModelFacts::engine_of(&self.model, &self.cfg),
+            crate::model_facts::EngineFound::Detected(engine) if engine != model::Engine::Generic
+        );
+        if learned || detected {
             self.report().await;
         }
     }
 
-    /// Tell the agent a window was learned: the gauge and the budget follow.
+    /// Tell the agent what was learned (a window, an engine): the gauge and
+    /// the budget follow, and a frontend that watches the gauge refreshes.
     async fn report(&self) {
         if let Some(op_tx) = self.op_tx.upgrade() {
             let _ = op_tx

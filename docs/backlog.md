@@ -403,7 +403,7 @@ Decided against; listed so they are not proposed again.
 ## Left by the context window per engine epic (#218)
 
 What the epic left that has no section of its own below (each ticket's
-leftovers are in the sections named for them: #203, #206, #207, #208, #214):
+leftovers are in the sections named for them: #203, #206, #207, #208):
 
 - **Per-engine thresholds need measurements.** The plan is still the plan of the limits alone (D9): it differs per engine only where a recorded measurement says it should. Ticket #209 moved to epic #230 with the cost facts it needs (`cached_tokens`, prefill speed). *From:* #218. *Done when:* every per-engine difference in `WindowPlan::compute` cites a recorded measurement.
 - **The documented thinking rows are unverified.** See "Left by the other engines' thinking rows (#208)"; the live checks are epic #230.
@@ -459,13 +459,16 @@ leftovers are in the sections named for them: #203, #206, #207, #208, #214):
   Revisit when the engine checks of epic #230 fill the profiles (an engine
   with a measured toggle gets the switch) or if a report shows it hurting.
 
-## Left by the thinking and effort controls (#214)
+## Left by announcing a detected engine (#325)
 
-- **ACP does not announce the `thinking` option when a detected engine lands.**
-  An engine that is not named in config is detected in the background, so its
-  `thinking` option appears at the next option change or reply, not the moment
-  detection finishes (the TUI picks it up on its next draw). Announce the
-  options when the agent reports the engine (or `ModelMetadataReady`).
+- **The startup reading's gauge report carries session `""`.** A TUI `--resume`
+  whose `LoadSession` lands before detection finishes has its gauge reset to
+  the no-history estimate by the report (`emit_context_usage("")`) until the
+  next turn; the report now also comes for an engine that names no window
+  (an unloaded Ollama, `mlx_lm`). Republish the gauge for the session last
+  opened, not the id captured when the reading was scheduled. *From:* #325.
+  *Where:* `sdk/agent/src/session.rs` (`LimitsReading`). *Done when:* a resumed
+  session's gauge keeps its history after the report, with a test.
 
 ## Left by a provider with no effort levels (#326)
 

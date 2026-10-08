@@ -1,7 +1,8 @@
 use super::{
     oneshot, util, AcpState, AgentOp, Client, Config, ConfigOptionUpdate, ConnectionTo,
     CurrentModeUpdate, Error, Mode, ProviderName, Result, SessionConfigOption,
-    SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionUpdate,
+    SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionNotification,
+    SessionUpdate,
 };
 
 /// How long the picker waits for an endpoint's model list: the budget the
@@ -437,6 +438,52 @@ impl AcpState {
         self.announce_config_options(cx, sid, conversation)
     }
 
+    /// The options as they go to the editor: [`Self::config_options`], their
+    /// ids kept per conversation so a later change in the list is told from
+    /// no change. Computed under the lock that orders the records, so a list
+    /// computed before a model switch never overwrites the switch's.
+    pub(super) fn options_for_client(&self, conversation: &str) -> Vec<SessionConfigOption> {
+        let Ok(mut sent) = self.sent_option_ids.lock() else {
+            return self.config_options(conversation);
+        };
+        let options = self.config_options(conversation);
+        sent.insert(conversation.to_string(), option_ids(&options));
+        options
+    }
+
+    /// Announce the active thread's options when the list of them changed
+    /// since the editor last got it, with no command to say so: an engine
+    /// detected in the background adds the `thinking` option the moment the
+    /// agent reports it. Nothing without an active thread or a change.
+    pub(super) fn announce_changed_options(&self) {
+        let Some(active) = self
+            .active_session
+            .lock()
+            .ok()
+            .and_then(|active| active.clone())
+        else {
+            return;
+        };
+        let Ok(mut sent) = self.sent_option_ids.lock() else {
+            return;
+        };
+        let options = self.config_options(&active.conversation);
+        let ids = option_ids(&options);
+        if sent.get(&active.conversation) == Some(&ids) {
+            return;
+        }
+        sent.insert(active.conversation.clone(), ids);
+        let update = SessionUpdate::ConfigOptionUpdate(ConfigOptionUpdate::new(options));
+        // Sent while the record is held, so a list computed first is never
+        // sent after one computed later.
+        if let Err(error) = active
+            .client
+            .send_notification(SessionNotification::new(active.id, update))
+        {
+            tracing::warn!(error = %error, "failed to announce the refreshed ACP config options");
+        }
+    }
+
     /// Tell the editor thread `sid` its config options changed from a
     /// command, so its pickers (the effort selector among them) follow.
     pub(super) fn announce_config_options(
@@ -449,7 +496,7 @@ impl AcpState {
             cx,
             sid,
             SessionUpdate::ConfigOptionUpdate(ConfigOptionUpdate::new(
-                self.config_options(conversation),
+                self.options_for_client(conversation),
             )),
         )
     }
@@ -734,4 +781,12 @@ pub(super) enum EffortRefusal {
     },
     /// The agent is gone or rejected the level.
     Agent(String),
+}
+
+/// The ids of `options`, in order.
+fn option_ids(options: &[SessionConfigOption]) -> Vec<String> {
+    options
+        .iter()
+        .map(|option| option.id.0.to_string())
+        .collect()
 }

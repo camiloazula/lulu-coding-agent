@@ -223,7 +223,8 @@ engine rather than a trait object, `limits` (the enforced window from the
 engine's own endpoint) and `count_path` (the endpoint that counts a whole
 request in a protocol). They run after detection, in the same background
 task, and what they read is remembered for the endpoint and model; the
-gauge refreshes when it names a window. The session reads the limits again
+gauge refreshes when it names a window, or when the engine was detected here
+(a frontend offers settings by engine, #325). The session reads the limits again
 after a turn while the window is unknown or a training maximum, or when a
 response reported a prompt larger than it: Ollama and LM Studio name the
 window only once the first request loaded the model, and a server that was

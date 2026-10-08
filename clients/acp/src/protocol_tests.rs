@@ -791,6 +791,9 @@ struct ClientSide {
 }
 
 struct Harness {
+    /// The agent's event channel: a scenario sends what the agent would.
+    /// Weak, so a scenario that makes the agent go away closes the channel.
+    events: mpsc::WeakSender<AgentEvent>,
     seen: Arc<StdMutex<Seen>>,
     client: Arc<StdMutex<ClientSide>>,
     store: Arc<dyn agent::capabilities_core::SessionMemory>,
@@ -866,6 +869,7 @@ async fn run_with<R: Send + 'static>(
     );
     let (op_tx, op_rx) = mpsc::channel(16);
     let (event_tx, event_rx) = mpsc::channel(16);
+    let events = event_tx.downgrade();
     let seen = scripted_agent(op_rx, event_tx, default_mode);
     cfg.set_permission_mode(default_mode);
     let cfg = Arc::new(cfg);
@@ -884,6 +888,7 @@ async fn run_with<R: Send + 'static>(
 
     let client = Arc::new(StdMutex::new(ClientSide::default()));
     let harness = Harness {
+        events,
         seen,
         client: client.clone(),
         store,
@@ -3372,6 +3377,100 @@ async fn settings_shows_no_effort_for_a_provider_without_effort_levels() {
     );
     assert!(!text.contains("| Reasoning |"), "{text}");
     assert!(!text.contains("effort: low"), "{text}");
+}
+
+/// An engine that config does not name is detected in the background. When
+/// the agent reports it (a gauge refresh after detection), the editor is sent
+/// the refreshed option list, now with a `thinking` option, once: a refresh
+/// that changes nothing sends nothing.
+#[tokio::test]
+async fn the_thinking_option_is_announced_when_a_detected_engine_lands() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let models = serde_json::json!({
+        "object": "list",
+        "data": [{"id": "alpha", "object": "model", "owned_by": "omlx", "max_model_len": 8192}]
+    })
+    .to_string();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = vec![0_u8; 8192];
+            let _ = socket.read(&mut buf).await;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{models}",
+                models.len()
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+    });
+    let mut cfg = Config::default();
+    let mut provider = agent::ProviderConfig {
+        base_url: Some(base_url.clone()),
+        ..Default::default()
+    };
+    provider
+        .models
+        .insert("alpha".to_string(), agent::config::ModelSettings::default());
+    cfg.providers.insert(ProviderName::openai(), provider);
+    let detect_at = base_url.clone();
+    let ((before, after_repeat), harness) = run_with(
+        cfg,
+        "default",
+        "allow",
+        Some("openai:alpha"),
+        async move |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let usage = || AgentEvent::ContextUsage {
+                used_tokens: 0,
+                window_tokens: 0,
+            };
+            let thinking_updates = |harness: &Harness| {
+                harness
+                    .client
+                    .lock()
+                    .unwrap()
+                    .updates
+                    .iter()
+                    .filter(|update| {
+                        matches!(
+                            update,
+                            SessionUpdate::ConfigOptionUpdate(update)
+                                if option_ids(&update.config_options).contains(&"thinking".to_string())
+                        )
+                    })
+                    .count()
+            };
+            // Not detected yet: a gauge refresh changes nothing.
+            harness.events.upgrade().unwrap().send(usage()).await.unwrap();
+            prompt(&cx, &sid, "hello").await?;
+            let before = thinking_updates(harness);
+            // The engine is detected (as the agent's background reading does),
+            // then the agent reports it.
+            let found = agent::providers::ensure_detected(
+                agent::model::BackendProtocol::OpenAi,
+                &detect_at,
+                None,
+                agent::model::EngineChoice::Auto,
+                false,
+            )
+            .await;
+            assert_eq!(found, agent::model::Engine::Omlx);
+            harness.events.upgrade().unwrap().send(usage()).await.unwrap();
+            // A second refresh finds nothing new to say.
+            harness.events.upgrade().unwrap().send(usage()).await.unwrap();
+            // A turn through the agent: its events follow the refreshes in
+            // the router's one stream, so all three were handled by its end.
+            prompt(&cx, &sid, "hello").await?;
+            Ok((before, thinking_updates(harness)))
+        },
+    )
+    .await;
+    drop(harness);
+    assert_eq!(before, 0, "nothing to announce before the engine is found");
+    assert_eq!(after_repeat, 1, "announced once, not once per refresh");
 }
 
 /// `/thinking off --save` saves the state for the model's provider, beside

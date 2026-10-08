@@ -297,6 +297,10 @@ async fn a_window_the_engine_names_only_once_loaded_is_learned_after_the_first_t
     let fake = FakeOllama::start().await;
     let (op_tx, mut event_rx, agent_task) = agent_on(&fake, None).start();
     fake.ps_read(1).await;
+    // The load's gauge, then the report that the engine was detected.
+    for _ in 0..2 {
+        assert_eq!(next_window(&mut event_rx, LONG).await, Some(0));
+    }
 
     let during = chat(&op_tx, &mut event_rx).await;
     assert!(during.iter().all(|window| *window == 0), "{during:?}");
@@ -317,6 +321,32 @@ async fn a_window_the_engine_names_only_once_loaded_is_learned_after_the_first_t
     agent_task.await.unwrap();
 }
 
+/// An engine detected that names no window yet (Ollama before its model is
+/// loaded) is still reported: a frontend offers settings by the engine (a
+/// `thinking` switch), so it is told when detection finishes, not at the
+/// next turn. The report is a second gauge refresh after the first one the
+/// load publishes.
+#[tokio::test]
+async fn a_detected_engine_is_reported_even_with_no_window() {
+    let fake = FakeOllama::start().await;
+    fake.never_loads.store(true, Ordering::SeqCst);
+    let (op_tx, mut event_rx, agent_task) = agent_on(&fake, None).start();
+    assert_eq!(
+        next_window(&mut event_rx, LONG).await,
+        Some(0),
+        "the load's"
+    );
+    fake.ps_read(1).await;
+    assert_eq!(
+        next_window(&mut event_rx, LONG).await,
+        Some(0),
+        "the report that the engine was detected"
+    );
+
+    op_tx.send(AgentOp::Shutdown).await.ok();
+    agent_task.await.unwrap();
+}
+
 /// A response that reports a prompt larger than the engine's window reads
 /// the limits again: the server serves more than lulu thought.
 #[tokio::test]
@@ -324,6 +354,10 @@ async fn a_prompt_beyond_the_window_reads_the_limits_again() {
     let fake = FakeOllama::start().await;
     let (op_tx, mut event_rx, agent_task) = agent_on(&fake, None).start();
     fake.ps_read(1).await;
+    // The load's gauge, then the report that the engine was detected.
+    for _ in 0..2 {
+        assert_eq!(next_window(&mut event_rx, LONG).await, Some(0));
+    }
     chat(&op_tx, &mut event_rx).await;
     assert_eq!(next_window(&mut event_rx, LONG).await, Some(LOADED_WINDOW));
 
