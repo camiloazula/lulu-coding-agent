@@ -16,9 +16,11 @@ pub(super) enum InTurnPass {
     Open,
     /// Asked for, with nothing to run: no conversation it could swap safely.
     Spent,
-    /// A pass ran (its `Compacting` notice was sent): a refusal that follows
-    /// says it was tried.
-    Ran,
+    /// A pass ran (its `Compacting` notice was sent) and left the
+    /// conversation as it was: it failed or changed nothing.
+    Failed,
+    /// A pass ran and compacted the conversation.
+    Compacted,
 }
 
 impl InTurnPass {
@@ -27,9 +29,16 @@ impl InTurnPass {
         self == Self::Open
     }
 
-    /// Whether a pass ran this turn.
-    pub(super) fn ran(self) -> bool {
-        self == Self::Ran
+    /// What a refusal for size, or an overflow that ends the turn, says of
+    /// the pass when one ran: that it was tried and did not help, or that
+    /// the conversation was compacted and the request is still too large.
+    /// Nothing when no pass ran.
+    pub(super) fn refusal_words(self) -> Option<&'static str> {
+        match self {
+            Self::Open | Self::Spent => None,
+            Self::Failed => Some(crate::present::COMPACTION_TRIED),
+            Self::Compacted => Some(crate::present::COMPACTED_STILL_FULL),
+        }
     }
 }
 

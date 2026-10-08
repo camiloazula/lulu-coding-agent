@@ -115,7 +115,9 @@ TUI's notice, `→ Compacted 42 messages → 6`, an agent message chunk: the
 session layer compacts between `Done` and `TurnIdle`, or before `Done` when
 a request would otherwise be refused "context full" (`in_turn`); before
 that one, `Compacting` relays `→ Compacting the conversation to make room`
-as a thought, since the result follows it. Mid-turn (before `Done`), both
+as a thought, since the result follows it. A pass that does not make room
+ends the turn with the problem text, whose cause says it was tried (or that
+the request is still too large). Mid-turn (before `Done`), both
 notices, like every notice below, wait behind answer text that is held: a gate
 may still reject it. A silent cut
 (`PromptCut`) is relayed the same way, as `→ The server read 4k of 9.1k

@@ -510,10 +510,17 @@ pub const COMPACTING: &str = "Compacting the conversation to make room";
 
 /// What a "context full" refusal says once the turn's one in-turn
 /// compaction (`COMPACTING`) ran and the request was still too large: the
-/// summary was tried, so the person does not read the refusal as if nothing
-/// had been done. Every frontend prints the refusal's words as they come.
+/// summary failed or changed nothing, so the person does not read the
+/// refusal as if nothing had been done. Every frontend prints the refusal's
+/// words as they come.
 pub const COMPACTION_TRIED: &str =
     "Compacting the conversation inside this turn was tried and did not make enough room.";
+
+/// The same, when the pass did compact the conversation and the request is
+/// still too large (it did not make enough room, or the turn has grown
+/// since).
+pub const COMPACTED_STILL_FULL: &str =
+    "The conversation was compacted inside this turn, and the request is still too large.";
 
 /// What `/mode`, `/effort` and `/profile` say to a value they do not know,
 /// in every client: `Unknown effort 'max' for openai. Use one of: low,

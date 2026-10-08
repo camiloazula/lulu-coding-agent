@@ -288,6 +288,14 @@ async fn a_second_refusal_ends_the_turn_without_a_second_compaction() {
     assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn]);
     assert_eq!(outcome.compacted, Some((16, 18)));
     assert!(outcome.full);
+    assert!(
+        outcome
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains(crate::present::COMPACTED_STILL_FULL)),
+        "{:?}",
+        outcome.error
+    );
     assert_eq!(outcome.order, ["compacting", "compacted", "refused"]);
     assert_eq!(outcome.sent, 1, "only the request before the tool result");
 }
@@ -354,6 +362,13 @@ async fn without_a_maintainer_or_the_saved_conversation_the_turn_is_refused() {
         outcome.order,
         ["refused"],
         "no notice when nothing can be swapped"
+    );
+    // No pass ran, so the refusal does not say one did.
+    let error = outcome.error.unwrap_or_default();
+    assert!(
+        !error.contains(crate::present::COMPACTION_TRIED)
+            && !error.contains(crate::present::COMPACTED_STILL_FULL),
+        "{error}"
     );
 }
 
@@ -496,30 +511,107 @@ async fn a_second_server_overflow_or_no_maintainer_ends_the_turn() {
     )
     .await;
     assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn], "once");
-    assert!(outcome.error.is_some(), "the second overflow ends it");
+    // The turn ends with what became of the pass, not a bare overflow.
+    let error = outcome.error.unwrap_or_default();
+    assert!(
+        error.contains("context full") && error.contains(crate::present::COMPACTED_STILL_FULL),
+        "the second overflow ends it, saying so: {error}"
+    );
+    assert!(
+        error.contains("Run /clear for a new conversation"),
+        "{error}"
+    );
     assert_eq!(outcome.sent, 2);
+
+    // A pass that failed, or changed nothing, ends the turn saying it was tried.
+    for (what, maintainer) in [
+        (
+            "failed",
+            Arc::new(Maintainer {
+                failing: true,
+                ..Maintainer::default()
+            }),
+        ),
+        ("changed nothing", maintainer(None)),
+    ] {
+        let outcome = run_turn_on(
+            overflowing(&[0]),
+            saved.clone(),
+            &saved,
+            Some(maintainer),
+            0,
+        )
+        .await;
+        assert_eq!(outcome.passes.len(), 1, "{what}");
+        let error = outcome.error.unwrap_or_default();
+        assert!(
+            error.contains("context full") && error.contains(crate::present::COMPACTION_TRIED),
+            "{what}: {error}"
+        );
+        assert_eq!(outcome.sent, 1, "{what}");
+    }
 
     let outcome = run_turn_on(overflowing(&[0]), saved.clone(), &saved, None, 0).await;
     assert!(outcome.passes.is_empty());
-    assert!(outcome.error.is_some(), "ends as before");
+    let error = outcome.error.unwrap_or_default();
+    assert!(
+        error.contains("context overflow") && !error.contains("context full"),
+        "ends as before, with nothing said of a pass: {error}"
+    );
     assert_eq!(outcome.sent, 1);
 }
 
-/// The refusal after a pass that ran says it was tried, whether the pass
-/// failed, changed nothing or left the request too large; one that ran no
-/// pass says nothing of it.
+/// The server refuses a request lulu thought fit (a window of 256k), and
+/// nothing sheds the carried conversation's old tool output on the retry, so
+/// the carried conversation is weighed as it was sent: it is the larger part,
+/// the pass runs and the retry is a smaller request. Weighed on the shed copy,
+/// the pass would be skipped and the retry would be the same request again.
 #[tokio::test]
-async fn a_refusal_after_a_pass_says_it_was_tried() {
+async fn an_overflow_weighs_the_carried_conversation_as_it_was_sent() {
+    let saved = reads(60, 600);
+    let model = ScriptedModel::new(vec![text_turn("unused"), text_turn("done")])
+        .with_context_window(262_144)
+        .erroring(0, || model::ModelError::ContextOverflow { window: None });
+    let turn = Turn {
+        prompt: "word ".repeat(10_000),
+        ..Turn::default()
+    };
+    let outcome = run_turn_with(
+        model,
+        saved.clone(),
+        &saved,
+        Some(maintainer(SHORT)),
+        0,
+        turn,
+    )
+    .await;
+    assert_eq!(outcome.passes, [HistoryMaintenanceTrigger::InTurn]);
+    assert_eq!(
+        outcome.sent, 2,
+        "the refused request, then the compacted one"
+    );
+    assert_eq!(outcome.error, None, "the turn finishes");
+}
+
+/// The refusal after a pass that ran says what became of it: tried and did
+/// not help when the pass failed or changed nothing, compacted and still too
+/// large when it did compact; both lead with the other ways out. One that ran
+/// no pass says nothing of it.
+#[tokio::test]
+async fn a_refusal_after_a_pass_says_what_became_of_it() {
     let saved = conversation(15);
-    let tried = crate::present::COMPACTION_TRIED;
+    let (tried, compacted) = (
+        crate::present::COMPACTION_TRIED,
+        crate::present::COMPACTED_STILL_FULL,
+    );
     let failing = Arc::new(Maintainer {
         failing: true,
         ..Maintainer::default()
     });
-    for (what, maintainer) in [
-        ("failed", failing),
-        ("changed nothing", maintainer(None)),
-        ("left it too large", maintainer(Some(15))),
+    for (what, maintainer, says, not) in [
+        ("failed", failing, tried, compacted),
+        ("changed nothing", maintainer(None), tried, compacted),
+        ("left it too large", maintainer(Some(15)), compacted, tried),
     ] {
         let outcome = run_turn(
             saved.clone(),
@@ -532,10 +624,11 @@ async fn a_refusal_after_a_pass_says_it_was_tried() {
         assert!(outcome.full, "{what}: refused");
         assert_eq!(outcome.passes.len(), 1, "{what}: one pass");
         let error = outcome.error.unwrap_or_default();
-        assert!(error.contains(tried), "{what}: {error}");
+        assert!(error.contains(says), "{what}: {error}");
+        assert!(!error.contains(not), "{what}: {error}");
         assert!(
-            error.contains("Run /compact"),
-            "{what}: the way forward stays"
+            error.contains("Run /clear for a new conversation, run /compact"),
+            "{what}: the other ways out lead: {error}"
         );
     }
 
@@ -543,9 +636,10 @@ async fn a_refusal_after_a_pass_says_it_was_tried() {
     let outcome = run_turn(saved.clone(), &saved, None, vec![text_turn("done")], 0).await;
     let error = outcome.error.unwrap_or_default();
     assert!(
-        error.contains("context full") && !error.contains(tried),
+        error.contains("context full") && !error.contains(tried) && !error.contains(compacted),
         "{error}"
     );
+    assert!(error.contains("Run /compact, or raise"), "{error}");
 }
 
 /// Shedding frees the carried conversation's old tool output, so it is not

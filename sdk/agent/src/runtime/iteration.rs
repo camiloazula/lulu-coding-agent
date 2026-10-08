@@ -226,10 +226,11 @@ where
         };
         // The summary takes a model call: say so before it.
         let _ = tx.send(RunEvent::Compacting).await;
-        state.in_turn_pass = InTurnPass::Ran;
+        state.in_turn_pass = InTurnPass::Failed;
         let Some((before, after)) = pass.run(history).await else {
             return false;
         };
+        state.in_turn_pass = InTurnPass::Compacted;
         let _ = tx.send(RunEvent::Compacted { before, after }).await;
         true
     }

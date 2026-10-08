@@ -80,8 +80,22 @@ impl TurnHistory {
     /// ends "context full" after one summary call, as it would have without
     /// it.
     pub(super) fn carried_is_larger(&self) -> bool {
-        let shed = shed_for_send(self.to_vec());
-        let (carried, turn) = shed.split_at(self.prefix.len());
+        self.carried_outweighs(shed_for_send(self.to_vec()))
+    }
+
+    /// [`Self::carried_is_larger`] on the conversation as it was sent, for a
+    /// server overflow: lulu thought the request fit, so nothing shed the
+    /// carried conversation (a retry sheds only the turn's tail), and the
+    /// shed copy would say a pass is not worth it where the retry is the
+    /// same request again.
+    pub(super) fn carried_is_larger_unshed(&self) -> bool {
+        self.carried_outweighs(self.to_vec())
+    }
+
+    /// Whether the carried part of `messages` (a copy of this history, the
+    /// first `prefix.len()` of them) outweighs the turn's own.
+    fn carried_outweighs(&self, messages: Vec<Message>) -> bool {
+        let (carried, turn) = messages.split_at(self.prefix.len());
         model::estimate::history_tokens(carried) > model::estimate::history_tokens(turn)
     }
 
