@@ -1305,34 +1305,42 @@ fn a_selection_of_a_provider_that_needs_no_section_is_kept() {
     assert_eq!(home.load().model, Some("anthropic:x".parse().unwrap()));
 }
 
-/// A file that changed in place while it was read (an editor saving) may be
-/// torn: a version with fewer providers is no deletion, and the save reports no
-/// version it merged over, so a watcher reloads.
+/// A file that kept changing in place while it was read (an editor saving) may
+/// be torn: the save is refused, and the file is left as it is. A later save,
+/// of a file that reads whole, works.
 #[test]
-fn nothing_is_deleted_from_a_file_that_changed_while_it_was_read() {
+fn a_file_that_kept_changing_while_it_was_read_is_not_written_over() {
     let home = seeded_with_three();
     let mut stale = home.load();
     let mut deleter = home.load();
     deleter.remove_provider(&named("Slow"));
     persist(&home, &mut deleter);
+    let before = std::fs::read_to_string(home.file()).unwrap();
 
     stale.profile = Some("claude".to_string());
-    let settled = save_reading(
+    let refused = save_reading(
         &home.file(),
         &stale,
         Removal::NONE,
         Duration::from_secs(1),
         |path| Ok((std::fs::read_to_string(path)?, None)),
-    )
-    .unwrap();
-    assert_eq!(provider_names(&home), ["Fast", "Groq", "Slow"]);
-    assert_eq!(settled.merged_over(), None);
+    );
+    assert!(
+        matches!(refused, Err(ConfigError::Io { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(std::fs::read_to_string(home.file()).unwrap(), before);
+
+    persist(&home, &mut stale);
+    assert_eq!(provider_names(&home), ["Fast", "Groq"]);
+    assert_eq!(home.load().profile.as_deref(), Some("claude"));
 }
 
 /// A document that never reloads (a long-running `lulu acp`) holds a provider
 /// another process deleted; when that process makes the name anew, at another
-/// address and with a key, the next save keeps the file's provider whole: the
-/// document's old section does not replace it.
+/// address and with a key, every later save keeps the file's provider whole,
+/// however many there are: the document's old section does not replace it, and
+/// its mark is not paired with it. A claim of the document's own ends this.
 #[test]
 fn a_provider_made_anew_elsewhere_is_the_files_not_the_old_section() {
     let home = seeded_with_three();
@@ -1349,15 +1357,33 @@ fn a_provider_made_anew_elsewhere_is_the_files_not_the_old_section() {
     other.apply_key_change(&named("Slow"), Some(key()));
     persist(&home, &mut other);
 
-    long_running.profile = Some("b".to_string());
-    persist(&home, &mut long_running);
-    let saved = home.load();
+    for round in 0..4 {
+        long_running.profile = Some(format!("round {round}"));
+        persist(&home, &mut long_running);
+        let saved = home.load();
+        assert_eq!(
+            saved.provider_base_url(&named("Slow")).as_deref(),
+            Some("http://localhost:5/v1"),
+            "round {round}"
+        );
+        assert!(saved.providers[&named("Slow")].has_keyring_secret);
+        assert_eq!(saved.profile, Some(format!("round {round}")));
+    }
+    // The document's own section is as it was, unmarked.
     assert_eq!(
-        saved.provider_base_url(&named("Slow")).as_deref(),
-        Some("http://localhost:5/v1")
+        long_running.provider_base_url(&named("Slow")).as_deref(),
+        Some("http://localhost:2/v1")
     );
-    assert!(saved.providers[&named("Slow")].has_keyring_secret);
-    assert_eq!(saved.profile.as_deref(), Some("b"));
+    assert!(!long_running.providers[&named("Slow")].has_keyring_secret);
+
+    // The process re-points it itself: that is its own change, and written.
+    long_running.claim_key_mark(&named("Slow"));
+    long_running.provider_mut(&named("Slow")).base_url = Some("http://localhost:6/v1".to_string());
+    persist(&home, &mut long_running);
+    assert_eq!(
+        home.load().provider_base_url(&named("Slow")).as_deref(),
+        Some("http://localhost:6/v1")
+    );
 }
 
 /// The same with a model that needs no provider section: nothing but the

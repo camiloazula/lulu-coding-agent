@@ -82,6 +82,10 @@ pub struct Settlement {
     /// The providers the save kept out of the file because another process had
     /// deleted them: the document still holds them, and they stay deleted.
     deleted_elsewhere: BTreeSet<ProviderName>,
+    /// The providers whose section the save took from the file whole (made anew
+    /// by the process that had deleted them): the document keeps its old one,
+    /// and the mark here is the file's, not its own.
+    recreated: BTreeSet<ProviderName>,
     merged_over: Option<FileStamp>,
     written: Option<FileStamp>,
 }
@@ -92,7 +96,7 @@ impl Settlement {
     /// the version it read) and as it left it (of the version it wrote).
     pub(crate) fn of(
         written: &Config,
-        deleted_elsewhere: Vec<ProviderName>,
+        merged: crate::loader::Merged,
         merged_over: Option<FileStamp>,
         left: Option<FileStamp>,
     ) -> Self {
@@ -102,7 +106,8 @@ impl Settlement {
                 .iter()
                 .map(|(name, section)| (name.clone(), section.has_keyring_secret))
                 .collect(),
-            deleted_elsewhere: deleted_elsewhere.into_iter().collect(),
+            deleted_elsewhere: merged.deleted.into_iter().collect(),
+            recreated: merged.recreated.into_iter().collect(),
             merged_over,
             written: left,
         }
@@ -134,6 +139,12 @@ impl Config {
     /// document until it is reloaded, and stays out of the file meanwhile.
     pub fn settle(&mut self, settlement: &Settlement) {
         for (name, mark) in &settlement.marks {
+            // A provider taken from the file whole keeps the document's section
+            // as it is: the file's mark does not belong to its address (nor does
+            // a key held for it).
+            if settlement.recreated.contains(name) {
+                continue;
+            }
             if let Some(section) = self.providers.get_mut(name) {
                 section.has_keyring_secret = *mark;
             }
@@ -147,7 +158,12 @@ impl Config {
                 .cloned()
                 .collect(),
         );
-        self.providers_deleted_elsewhere
-            .clone_from(&settlement.deleted_elsewhere);
+        // Kept while the document holds the name unclaimed (each save derives
+        // it again): a claim here or a reload from the file ends it.
+        self.providers_deleted_elsewhere = settlement
+            .deleted_elsewhere
+            .union(&settlement.recreated)
+            .cloned()
+            .collect();
     }
 }

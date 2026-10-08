@@ -95,12 +95,16 @@ fn lock_for_save(path: &Path, wait: Duration) -> Option<File> {
 ///   document's own record, so an addition needs none of its own, and a path
 ///   that adds a section without claiming it still keeps it. A provider the
 ///   file has again after it was left out (made anew elsewhere) is the file's,
-///   whole. A deletion is read only from a version of the file that was read
-///   whole, and never empties the file or leaves its model without a provider
+///   whole, in this save and in every later one, until this process claims it
+///   or the document is reloaded (the document keeps its old section and any
+///   key held for it meanwhile; its mark is not paired with the file's). A
+///   deletion never empties the file or leaves its model without a provider
 ///   (the deletions are then not applied, and the providers stay, as before). A
-///   selection (`model`) in a provider left out gives way to the file's, when
-///   that provider will exist; a provider that resolves without a section
-///   (`anthropic`, `openai`) keeps this process's pick;
+///   file that kept changing in place while it was read (an editor saving) is
+///   not written over: the save fails, as a failed flush, and the next one
+///   works. A selection (`model`) in a provider left out gives way to the
+///   file's, when that provider will exist; a provider that resolves without a
+///   section (`anthropic`, `openai`) keeps this process's pick;
 /// - a provider's `has_keyring_secret` follows the table below.
 ///
 /// A key belongs to the address it was entered for (`base_url` spelled as
@@ -245,10 +249,21 @@ pub(super) fn save_reading(
     let _lock = lock_for_save(path, lock_wait);
     // The stamp is the one of the version read, taken from the handle it was
     // read through: a file another process replaces meanwhile is not the one
-    // this save merged over. `None` for a file that kept changing in place
-    // while it was read: the text may be torn, and no deletion is read from it.
-    // The stamp is `None` for no file too, so the two are told apart below.
+    // this save merged over. A file that kept changing in place while it was
+    // read (an editor saving) has no such version, and the text may be torn: the
+    // save is refused (the client reports a failed flush) rather than written
+    // over a file somebody is editing.
     let (disk, merged_over, disk_exists) = match read(path) {
+        Ok((_, None)) => {
+            tracing::warn!(path = %path.display(), "refusing to save over a config file that is changing");
+            return Err(ConfigError::io(
+                path,
+                std::io::Error::new(
+                    std::io::ErrorKind::WouldBlock,
+                    "the file kept changing while it was read; try again",
+                ),
+            ));
+        }
         Ok((text, stamp)) => match parse_text(path, &text) {
             Ok(disk) => (disk, stamp, true),
             Err(e) => {
@@ -303,11 +318,7 @@ pub(super) fn save_reading(
     let mut out = cfg.clone();
     out.instructions.clone_from(&disk.instructions);
     out.system_prompt.clone_from(&disk.system_prompt);
-    // A deletion is read from a version of the file that was read whole and
-    // stable only.
-    let read_whole = merged_over.is_some();
-    let deleted_elsewhere =
-        keep_other_writers_changes(&mut out, &disk, disk_exists, read_whole, removal);
+    let merged = keep_other_writers_changes(&mut out, &disk, disk_exists, removal);
 
     // A file that would not load back is never written.
     check_protocols(path, &out)?;
@@ -321,12 +332,7 @@ pub(super) fn save_reading(
     // does not take the lock, an instant later, would be taken for this one.
     let written = secure_storage::write_private_atomic_stamped(path, yaml.as_bytes())
         .map_err(|error| ConfigError::io(path, error))?;
-    Ok(Settlement::of(
-        &out,
-        deleted_elsewhere,
-        merged_over,
-        written,
-    ))
+    Ok(Settlement::of(&out, merged, merged_over, written))
 }
 
 /// The providers `out` (a copy of the caller's document) holds that another
@@ -364,12 +370,27 @@ fn deleted_elsewhere(out: &Config, disk: &Config, disk_exists: bool) -> Vec<Prov
         .collect()
 }
 
+/// What a merge did with the providers of other processes' deletions.
+pub(crate) struct Merged {
+    /// Left out of the file: another process deleted them.
+    pub deleted: Vec<ProviderName>,
+    /// Among those, taken back whole from the file (made anew elsewhere).
+    pub recreated: Vec<ProviderName>,
+}
+
 /// A provider that a save of this process kept out of the file (another
 /// process had deleted it) and that the file has again was created anew
 /// elsewhere: its section is the file's, whole, unless this process has changed
 /// it since (a claim). The document's own is the old one, and the mark rules
-/// below would otherwise write it over the new one.
-fn take_recreated(out: &mut Config, disk: &Config, changes: &crate::schema::SessionChanges) {
+/// below would otherwise write it over the new one. The name stays one of those
+/// until this process claims it or the document is reloaded: [`Merged`] says
+/// which were taken, for the document to remember.
+fn take_recreated(
+    out: &mut Config,
+    disk: &Config,
+    changes: &crate::schema::SessionChanges,
+) -> Vec<ProviderName> {
+    let mut taken = Vec::new();
     for name in &out.providers_deleted_elsewhere.clone() {
         if let (Some(section), true) = (
             disk.providers.get(name),
@@ -379,23 +400,25 @@ fn take_recreated(out: &mut Config, disk: &Config, changes: &crate::schema::Sess
                 && !changes.removed_providers.contains(name),
         ) {
             out.providers.insert(name.clone(), section.clone());
+            taken.push(name.clone());
         }
     }
+    taken
 }
 
 /// Take from `disk` what another process wrote that `out` (a copy of the
 /// caller's document) does not say this process changed; see
-/// [`save_config_to_path`], "Another process's writes". Returns the providers
-/// it left out because another process deleted them.
+/// [`save_config_to_path`], "Another process's writes". Says which providers it
+/// left out because another process deleted them, and which of those it took
+/// back, whole, from the file.
 fn keep_other_writers_changes(
     out: &mut Config,
     disk: &Config,
     disk_exists: bool,
-    read_whole: bool,
     removal: Removal,
-) -> Vec<ProviderName> {
+) -> Merged {
     let mut merged = out.clone();
-    let deleted = merge_over(&mut merged, disk, disk_exists, read_whole);
+    let result = merge_over(&mut merged, disk, disk_exists, true);
     // The fail-safes above looked at the document BEFORE the merge. A deletion
     // by another process is not the user's leave to empty the file: where it
     // (with this process's own deletions) would, none of them is applied, and
@@ -404,17 +427,12 @@ fn keep_other_writers_changes(
         return merge_over(out, disk, disk_exists, false);
     }
     *out = merged;
-    deleted
+    result
 }
 
 /// [`keep_other_writers_changes`] with the deletions by other processes applied
 /// or not (`apply_deletions`).
-fn merge_over(
-    out: &mut Config,
-    disk: &Config,
-    disk_exists: bool,
-    apply_deletions: bool,
-) -> Vec<ProviderName> {
+fn merge_over(out: &mut Config, disk: &Config, disk_exists: bool, apply_deletions: bool) -> Merged {
     let changes = out.changed_this_session.clone();
     let mut deleted = if apply_deletions {
         deleted_elsewhere(out, disk, disk_exists)
@@ -448,9 +466,11 @@ fn merge_over(
     for name in &deleted {
         out.providers.remove(name);
     }
-    if apply_deletions {
-        take_recreated(out, disk, &changes);
-    }
+    let recreated = if apply_deletions {
+        take_recreated(out, disk, &changes)
+    } else {
+        Vec::new()
+    };
     let names: Vec<_> = out.providers.keys().cloned().collect();
     for name in names {
         let entered = changes.entered.contains(&name);
@@ -501,5 +521,5 @@ fn merge_over(
             out.providers.insert(name.clone(), section.clone());
         }
     }
-    deleted
+    Merged { deleted, recreated }
 }

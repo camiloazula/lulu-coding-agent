@@ -17,6 +17,7 @@ pub use project_overrides::{
     GLOBAL_ENABLED, GLOBAL_ONLY, PROJECT_MAY_SET, SLOT_BACKENDS,
 };
 pub use project_telemetry::{project_telemetry, IgnoredProjectTelemetry};
+pub(crate) use writer::Merged;
 pub use writer::{
     lock_path, save_config_to_path, save_config_to_path_removing, save_config_to_path_settling,
     Removal,
