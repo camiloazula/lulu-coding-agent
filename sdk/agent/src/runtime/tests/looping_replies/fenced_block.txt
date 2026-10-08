@@ -1,0 +1,49 @@
+Here is the loader, with the fix applied:
+
+```rust
+fn load(path: &Path) -> Result<Config> {
+    let text = fs::read_to_string(path)?;
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+}
+```

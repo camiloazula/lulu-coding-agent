@@ -1,0 +1,12 @@
+The cache is keyed on the request hash, so two requests with the same body share an entry.
+
+Entries are evicted in the order they were written, oldest first, once the cache is full.
+
+Entries are evicted in the order they were written, oldest first, once the cache is full.
+
+Entries are evicted in the order they were written, oldest first, once the cache is full.
+
+Entries are evicted in the order they were written, oldest first, once the cache is full.
+
+Entries are evicted in the order they were written, oldest first, once the cache is full.
+

@@ -1,0 +1,17 @@
+I looked into why the build fails on a clean checkout.
+
+Let me check the lockfile first.
+The versions there may not match the manifest.
+Then I will run the build again and compare.
+Let me check the lockfile first.
+The versions there may not match the manifest.
+Then I will run the build again and compare.
+Let me check the lockfile first.
+The versions there may not match the manifest.
+Then I will run the build again and compare.
+Let me check the lockfile first.
+The versions there may not match the manifest.
+Then I will run the build again and compare.
+Let me check the lockfile first.
+The versions there may not match the manifest.
+Then I will run the build again and compare.

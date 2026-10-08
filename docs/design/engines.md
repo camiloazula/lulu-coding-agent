@@ -717,21 +717,57 @@ A weak local model sometimes says one paragraph again and again until the
 length limit ends it (the 2026-10-04 session; the session itself was not kept,
 and the sessions lulu still keeps hold no loop, so the tests script a reply of
 that shape). The same stream check that counts thinking also watches the text
-(`runtime::repetition::RepeatWatch`). The unit is a line of prose of at least
-60 non-space characters, outside a fenced code block and not a table row. A
-loop is such a line said a third time with the same lines between its copies
-each time: a block coming round, back to back. The same line said again
-elsewhere in a reply (a log line in unfenced test output, a bullet shared by
-three entries) is not a loop, and nothing between the copies is dropped.
+(`runtime::repetition::RepeatWatch`). The unit is a block of lines
+coming round, back to back, with the same lines between its copies each time.
+Three shapes are read. A line of prose of at least 60 non-space characters,
+outside a fenced code block and not a table row, said a third time. A block of
+lines each too short to count alone (the smallest block that repeats, in at
+least five different words, no table row) three times running when it says 60
+characters; a lighter block, a log line, or a line and a blank, takes twelve
+copies, since it is also a log, a list or a refrain. And a line that never
+ends, whose tail is a unit of that size said five times (searched every 16
+bytes in its last 4 KB, so the verdict does not depend on how the stream is cut
+into pieces; a line that is encoded data, one that starts with `{`, `[` or `|`
+or has a `\n` or `\"` escape in it, is not searched, since a tool call written
+as JSON text carries its file as one such line). Inside a fenced block the
+shapes need many more copies (twelve for a block or an unended line, twenty-four
+for a lighter block), since a fixture, placeholder markup or a quoted traceback
+repeats there for good reasons; a fence that holds a tool call written as text
+is not watched, whatever fences the file it writes holds, until the call has
+closed (`</function>`, `</tool_call>`) and a bare fence closes the block (a call
+that never closes keeps the watch off for the rest of the stream). The same
+line said again elsewhere in a reply (a log line in unfenced test output, a
+bullet shared by three entries) is not a loop, and nothing between the copies
+is dropped. What the rule cannot tell is a loop from text the person asked to
+have repeated, said in full that many times.
 
 The values (60 characters, the third copy) are conservative choices, not
 fitted to data. The data only guards them: the repository's own markdown (the
-files in `docs/` and at the top, the longest real prose to hand) is fed
-through the watch in a test and must never trip it, and the replies kept in a
-developer's session store were run through it once with the same result (that
-store is not committed). A loop on one unbroken line, or on lines under 60
-characters, or whose copies straddle a length-limit continuation, or that sits
-inside a fenced block, is not caught; the length limit still ends it.
+files in `docs/`, the crates' folders and at the top, the longest real
+prose to hand) is fed through the watch in a test and must never trip it; for
+#207 the replies kept in a developer's session store were run through it once
+with the same result (that store is not committed), and the repository's
+sources, config files and fixtures (783 files, once, by hand, on the final
+rule) none trips it but the loop fixtures. No looping reply has been kept, so
+the shapes above are pinned by fixtures written by hand to the shapes the
+ticket names (`runtime/tests/looping_replies/`), none of them a recorded
+reply. A watch that cuts a legitimate reply is worse than a blind one, so each
+shape has a test that its look-alike is left alone.
+
+A loop whose copies straddle a length-limit continuation is seen: the stream
+that continues a cut-off reply is watched as one reply with the text before it
+(`RepeatWatch::after`). Only the continuation is cut, all of it when the loop
+began in the earlier text: the carried text stays as it was (the length limit
+fell mid-line, so it ends mid-line, as it would had the continuation not run,
+and it holds whatever copies the shape allows before a loop). The event's byte
+count is then what the continuation said, so every frontend, whatever it holds
+of the first stream (a thought may have come between), cuts exactly that. The
+run's own history for such a turn ends in an empty assistant message (the saved
+pair uses the answer, which is the carried text; the malformed-call retry
+backfills a placeholder). A
+stream in which a tool call has begun is still not watched (see below): the
+call is the point of that reply, and a stream dropped mid-call would leave it
+half made.
 
 On a loop the run drops the stream (an engine stops generating when its
 connection closes), cuts the reply back to where the block's second copy began
@@ -753,8 +789,8 @@ the held text so that a gate rejecting the text afterwards still finds it to
 reject (the notice follows the draft); the TUI's rejected-draft row sees past
 a trailing notice for the same reason. The watch stops once a tool call has
 begun in the stream, whether a native call or one written as text (a line
-opening `<function=…>` or `<tool_call>`, outside inline code and fences,
-where it is a mention): the call is the point of that reply, and its arguments
+opening `<function=…>` or `<tool_call>`, outside inline code, where it is a mention; one in a
+fenced block stands that block down): the call is the point of that reply, and its arguments
 (a file's lines) may repeat. A call opened after a loop in the same reply does
 not undo the cut of that loop. What the cut stream spent is counted as for the
 thinking cut-off, text and thinking together.

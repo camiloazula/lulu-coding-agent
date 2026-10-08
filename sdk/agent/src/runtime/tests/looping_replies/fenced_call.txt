@@ -1,0 +1,53 @@
+Writing the notes file now.
+
+```
+<function=write_file>
+<parameter=path>
+NOTES.md
+</parameter>
+<parameter=content>
+# Notes
+
+The loader, as it stands:
+
+```rust
+fn load() {}
+```
+
+And a plain one:
+
+```
+plain text
+```
+
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+</parameter>
+</function>
+```
