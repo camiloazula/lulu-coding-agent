@@ -369,12 +369,6 @@ Decided against; listed so they are not proposed again.
   models run through an `openai-compatible` provider with a `base_url`.
 - Any release: no tags, no crates.io, no public packages.
 
-## Left by the window plan (#200)
-
-- `capabilities/memory/src/recall.rs` still scales its spill count by the
-  window (`SPILL_TOKENS_PER_ENTRY`, one entry per 8,192 tokens): a per-item
-  count, not a share of the window, left outside the plan.
-
 ## Left by the other engines' thinking rows (#208)
 
 - **Every documented thinking row waits for a live check.** llama.cpp,

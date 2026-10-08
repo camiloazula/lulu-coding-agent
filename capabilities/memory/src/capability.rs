@@ -199,7 +199,11 @@ impl Capability for MemoryCapability {
             return;
         };
         let workspace_dirs = self.inner.workspace_dirs_for(ctx);
-        if let Some(block) = recall_block(&workspace_dirs, &layout, ctx.context_window()).await {
+        // How many spills recall lists is the plan's, like every share of the window.
+        let entries =
+            capabilities_core::budget::WindowPlan::compute(&ctx.limits, &ctx.engine_profile)
+                .recall_entries;
+        if let Some(block) = recall_block(&workspace_dirs, &layout, entries).await {
             edit.append_tail_context(&block);
         }
     }

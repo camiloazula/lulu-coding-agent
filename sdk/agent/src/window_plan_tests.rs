@@ -288,6 +288,23 @@ fn numbers(plan: &WindowPlan) -> Numbers {
     ]
 }
 
+/// Recall's spill count follows the window alone: every engine and every
+/// limits variant lists as many as the window's own plan.
+#[test]
+fn the_recall_count_is_the_windows_alone() {
+    for engine in Engine::ALL {
+        let profile = providers::engine::engine_profile(engine);
+        for (window, variant, _) in GOLDEN {
+            let plan = WindowPlan::compute(&limits_of(window, variant), &profile);
+            assert_eq!(
+                plan.recall_entries,
+                WindowPlan::new(window).recall_entries,
+                "{engine} {window} {variant}"
+            );
+        }
+    }
+}
+
 /// Every engine, every window and limits variant: the plan is today's.
 #[test]
 fn the_plan_equals_todays_numbers_for_every_engine() {

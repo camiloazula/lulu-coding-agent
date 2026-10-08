@@ -7,23 +7,16 @@ use std::path::{Path, PathBuf};
 use capabilities_core::spill::{self, FreshnessEvaluator, FreshnessStatus};
 use capabilities_core::{history, SessionLayout};
 
-/// Most manifest entries surfaced per request (large-window models).
-pub(crate) const SPILL_MAX_ENTRIES: usize = 10;
-/// Fewest entries surfaced (tiny-window local models still get the newest few).
-pub(crate) const SPILL_MIN_ENTRIES: usize = 3;
-/// Window tokens per surfaced entry — the scaling knob between the clamps.
-const SPILL_TOKENS_PER_ENTRY: usize = 8192;
-
 /// The recall block for one request: spilled outputs, then task state. `None`
 /// when the session has neither (the common short session pays nothing).
 pub(crate) async fn recall_block(
     workspace_dirs: &[PathBuf],
     layout: &SessionLayout,
-    window_tokens: usize,
+    entries: usize,
 ) -> Option<String> {
     let workspace = workspace_dirs.first()?;
     let blocks: Vec<String> = [
-        spill_block(workspace_dirs, layout, window_tokens).await,
+        spill_block(workspace_dirs, layout, entries).await,
         task_state_block(workspace, layout).await,
     ]
     .into_iter()
@@ -50,12 +43,12 @@ pub(crate) async fn task_state_block(workspace: &Path, layout: &SessionLayout) -
 }
 
 /// The spill-manifest block: the newest still-existing spill files, newest
-/// first, capped by a window-scaled entry count. `None` when there is no
+/// first, capped by `entries` (`WindowPlan::recall_entries`). `None` when there is no
 /// manifest or no listed file still exists.
 pub(crate) async fn spill_block(
     workspace_dirs: &[PathBuf],
     layout: &SessionLayout,
-    window_tokens: usize,
+    entries: usize,
 ) -> Option<String> {
     let workspace = workspace_dirs.first()?.clone();
     let manifest_layout = layout.clone();
@@ -65,14 +58,6 @@ pub(crate) async fn spill_block(
     .await
     .ok()?
     .ok()?;
-    let limit = if window_tokens == 0 {
-        // `0` means the endpoint did not advertise a context window, not that
-        // it has a near-zero one. Keep the block bounded, but use the normal
-        // large-window cap instead of the tiny-window floor.
-        SPILL_MAX_ENTRIES
-    } else {
-        (window_tokens / SPILL_TOKENS_PER_ENTRY).clamp(SPILL_MIN_ENTRIES, SPILL_MAX_ENTRIES)
-    };
 
     let workspace_dirs = workspace_dirs.to_vec();
     let layout = layout.clone();
@@ -81,7 +66,7 @@ pub(crate) async fn spill_block(
         let mut evaluator = FreshnessEvaluator::new(&workspace_dirs, &layout);
         // Newest last in the manifest → walk backwards for newest-first.
         for entry in spill::parse_manifest(&raw).iter().rev() {
-            if lines.len() >= limit {
+            if lines.len() >= entries {
                 break;
             }
             // The manifest is workspace-controlled input. Accept only the
