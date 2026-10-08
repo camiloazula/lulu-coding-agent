@@ -325,3 +325,18 @@ fn a_long_reply_with_many_blocks_is_read_in_one_pass() {
     shown.push_str(&f.flush());
     assert_eq!(shown, expected);
 }
+
+/// A `<parameter=…>` tag with no call around it is hidden alone, as its
+/// closing tag is; one in code passes.
+#[test]
+fn a_stray_parameter_tag_is_hidden_alone() {
+    assert_eq!(
+        shown("a <parameter=path>x</parameter> b <parameter>y"),
+        "a x b y"
+    );
+    assert_eq!(
+        shown("<tool_call>\n<parameter=path>\nx\n</parameter>\n"),
+        "\n\nx\n\n"
+    );
+    assert_passes("Use `<parameter=path>` for it.");
+}

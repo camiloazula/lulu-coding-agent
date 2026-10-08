@@ -56,6 +56,8 @@ const AGREED: &[&str] = &[
     "The <functions> and <thinking_mode> are text.",
     "The <function keyword is text.",
     "``a ` <thinking> b`` then <thinking>c</thinking>d",
+    "a <parameter=path>x</parameter> b <parameter>y",
+    "<tool_call>\n<parameter=path>\nx\n</parameter>\n",
     "```a`b <thinking>x</thinking>y",
 ];
 

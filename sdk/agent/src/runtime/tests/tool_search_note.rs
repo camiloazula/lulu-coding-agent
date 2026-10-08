@@ -1,8 +1,10 @@
 //! Loading a tool in the middle of a turn leaves the start of the system text
 //! alone: a local engine reuses the evaluated start of the last request, and a
-//! system prompt that changes drops all of it. The tool-search note, the list
-//! of the tools not loaded yet, comes after everything else a capability adds,
-//! so when `search_tools` loads a tool only the note's own bytes move.
+//! system prompt that changes drops all of it. The tool-search note lists the
+//! tools not loaded yet; when `search_tools` loads one, the note's own bytes
+//! move, and so does whatever a capability registered after tool-search adds
+//! behind it (in `lulu`, the skills index), but nothing before it. This
+//! passes on `main` too: it pins the order, it is not a test of a change.
 
 use super::dispatch_order::OrderCap;
 use super::*;
@@ -50,7 +52,11 @@ async fn a_tool_loaded_mid_turn_leaves_the_system_message_before_the_note_unchan
     let log = Arc::default();
     let agent = Arc::new(
         builder
-            .capabilities(vec![OrderCap::arc("stable", &log), search])
+            .capabilities(vec![
+                OrderCap::arc("stable", &log),
+                search,
+                OrderCap::arc("after", &log),
+            ])
             .build()
             .expect("test agent has a model"),
     );
@@ -75,8 +81,13 @@ async fn a_tool_loaded_mid_turn_leaves_the_system_message_before_the_note_unchan
     assert!(!advertised(&sent[0]).contains(&"web_fetch"));
 
     // The tool is loaded: its line leaves the note (the whole note, as it was
-    // the only tool), and not one byte before it changes.
+    // the only tool), what is registered after it follows, and not one byte
+    // before it changes.
     assert!(advertised(&sent[1]).contains(&"web_fetch"), "now loaded");
     assert!(after.starts_with(head), "the system start moved: {after}");
     assert!(!after.contains("Additional tools are available"), "{after}");
+    assert!(
+        before.ends_with("[after]") && after.ends_with("[after]"),
+        "{after}"
+    );
 }

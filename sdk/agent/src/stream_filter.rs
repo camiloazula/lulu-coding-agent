@@ -327,6 +327,7 @@ impl StreamFilter {
                     self.hide(c, len);
                 }
                 Angle::Close(_, len) => self.hide(c, len),
+                Angle::Open(tag, len) if !tag.opens_block() => self.hide(c, len),
                 Angle::Open(tag, len)
                     if self.gave_up_blocks || self.unclosed.iter().any(|t| t.is(tag)) =>
                 {

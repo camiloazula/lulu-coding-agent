@@ -102,15 +102,19 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   The sanitizer is the authority; the live filter
   (`sdk/agent/src/stream_filter.rs`, code-aware since B10, #311) follows it for
   the cases `stream_filter/tests/sanitizer_parity.rs` streams. Left: (1) the
-  sanitizer also drops `<think>`, `<invoke>` and `<function_calls>` blocks,
-  stray `<parameter=…>` openers and the chat-template tokens
-  (`<|tool_call_start|>`, `[TOOL_CALLS]`), and reads `< thinking>` with a space
-  after `<`; the live filter shows them. (2) The live filter matches the
+  sanitizer also drops `<think>`, `<invoke>` and `<function_calls>` blocks
+  and the chat-template tokens (`<|tool_call_start|>`, `[TOOL_CALLS]`), and
+  reads `< thinking>` with a space after `<`; the live filter shows them. The
+  sanitizer's block needs `</thinking>` with no space after `</`, so
+  `<thinking>x</ thinking>y` leaves `xy` there where the live filter, which
+  accepts the space, leaves `y`. A tag stub at the end of a reply (`<thi`) is
+  dropped live and kept by the sanitizer. (2) The live filter matches the
   reasoning and tool-call tags in any case (`<Thinking>` is hidden), the
   sanitizer in lowercase only: the screen hides what the answer keeps.
-  (3) A lone backtick followed, in one paragraph, by a double-backtick span
-  with a tag in it: the live filter reads that tag as markup, the sanitizer as
-  code. (4) The live filter gives up on an absurd line: a fence indented past
+  (3) A run of backticks of another length inside a span that has not closed,
+  in prose or in a block (a lone backtick, then a double-backtick span with a
+  tag in it, in one paragraph): the live filter reads that tag as markup, the
+  sanitizer as code. (4) The live filter gives up on an absurd line: a fence indented past
   256 bytes or longer than 4 KiB, a run of more than 256 backticks, a
   whitespace-only line of more than 256 bytes. (5) A mention of a tag that
   never closes holds the rest of the reply until the response ends. *Where:*

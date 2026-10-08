@@ -25,8 +25,18 @@ pub(super) struct Tag {
     /// lowercase only.
     case_insensitive: bool,
     /// A tag that opens a block hidden from the screen up to its closing tag.
-    /// The others are only ever stray closing tags, hidden alone.
+    /// The others are only ever stray tags, hidden alone.
     block: bool,
+    /// A tag with no block of its own whose opening tag, too, is hidden alone
+    /// (`<parameter=…>` outside the call it belongs to).
+    stray_open: bool,
+}
+
+impl Tag {
+    /// Whether an opening tag of this kind begins a block.
+    pub(super) fn opens_block(&self) -> bool {
+        self.block
+    }
 }
 
 /// The reasoning and tool-call tags whose blocks some local models write as
@@ -36,7 +46,7 @@ pub(super) struct Tag {
 const LEAKED_BLOCKS: [&str; 4] = ["thinking", "reasoning", "tool_call", "function"];
 
 /// Closing tags some weak models spam as plain text with no opener: a runaway
-/// wall of `</thinking>`.
+/// wall of `</thinking>`. `<parameter=…>` is hidden when it stands alone, too.
 const LEAKED_CLOSERS: [&str; 2] = ["think", "parameter"];
 
 fn tags() -> &'static [Tag] {
@@ -46,11 +56,13 @@ fn tags() -> &'static [Tag] {
             name,
             case_insensitive: true,
             block,
+            stray_open: name == "parameter",
         };
         let own = |name| Tag {
             name,
             case_insensitive: false,
             block: true,
+            stray_open: false,
         };
         LEAKED_BLOCKS
             .map(|name| leaked(name, true))
@@ -136,7 +148,7 @@ pub(super) fn angle(rest: &str, last: bool) -> Angle {
     let mut undecided = false;
     let mut cut = false;
     for tag in tags() {
-        if !closing && !tag.block {
+        if !closing && !tag.block && !tag.stray_open {
             continue;
         }
         match tag.matches(&rest[name_at..]) {
