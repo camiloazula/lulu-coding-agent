@@ -764,6 +764,21 @@ async fn status_snapshot_includes_capability_rows_from_the_bundle() {
     assert!(markdown.contains("| seen provider | none |"));
 }
 
+/// `/context`, the text a headless frontend (ACP, one-shot) shows, carries
+/// the plan beside the breakdown, from the bundle's own model.
+#[tokio::test]
+async fn the_context_text_shows_what_each_part_of_a_request_may_take() {
+    let agent = test_agent();
+    let markdown = agent.bundle.context_breakdown("").await.to_markdown();
+    assert!(markdown.contains("| Plan | May take |"), "{markdown}");
+    for field in ["Reply room", "Thinking allowance", "Tool result cap"] {
+        assert!(
+            markdown.contains(&format!("| {field} |")),
+            "{field} in {markdown}"
+        );
+    }
+}
+
 const MOCK_SLASH: &[capabilities_core::SlashCmd] = &[capabilities_core::SlashCmd {
     name: "mock",
     desc: "Run the mock command",

@@ -35,7 +35,13 @@ impl model::Model for TextModel {
         let factor = self.count_factor?;
         self.counts
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let estimate = build_breakdown_from_request(&req.messages, &req.tools, 0).used_tokens;
+        let estimate = build_breakdown_from_request(
+            &req.messages,
+            &req.tools,
+            0,
+            capabilities_core::budget::WindowPlan::new(0),
+        )
+        .used_tokens;
         Some((estimate as f64 * factor).ceil() as usize)
     }
 

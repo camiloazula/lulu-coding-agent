@@ -435,6 +435,26 @@ plan is the plan of its limits alone. A golden test
 (`sdk/agent/src/window_plan_tests.rs`) pins today's numbers for every engine
 over eight windows and five limit shapes.
 
+### The plan is shown (#210)
+
+What each part of a request may take is shown beside the limits, in the same
+words in every frontend (`present::plan_rows`, three rows):
+
+| Row | Value | From the plan |
+|---|---|---|
+| Reply room | `4,096 tokens` | `reply`: the `max_tokens` a request asks for when the prompt leaves room |
+| Thinking allowance | `2,048 tokens`, or `none beyond the reply room` | `reasoning_allowance`: the room a reasoning request adds to `max_tokens` for thinking, and the bound the client puts on it where the engine has an off switch (#206). `none` when the caps leave no room (a configured `max_tokens` with no `reasoning_budget`): thinking still runs, sharing the reply room, and nothing bounds it but `max_tokens` |
+| Tool result cap | `4,000 characters each, more goes to a file` | `offload_bytes`: the length past which a tool result spills to a file; it counts characters, and a `read` is never moved |
+
+They follow the limits in `/model`'s `Engine and limits`, `/status` (TUI sheet,
+one-shot and ACP, all from `status_report`) and ACP's `/settings` (all
+`present::model_fact_rows`, which carries the plan in `ModelFacts::plan`), and
+sit under the window in `/context` (the TUI sheet's `Plan` group; the Markdown
+of the headless `/context` as a second table, `ContextBreakdown::plan`). What a
+part has *used* is the existing figures: `/context`'s used total and its parts;
+the thinking and reply rows are limits, not meters, because no part of a turn is
+metered apart from the request's own size and the turn's total.
+
 ### The reasoning instruction (#201)
 
 `CompletionRequest::reasoning` (`model::Reasoning`) says what a request means

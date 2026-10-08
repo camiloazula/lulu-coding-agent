@@ -205,6 +205,39 @@ async fn status_shows_a_learned_memory_limit() {
     );
 }
 
+/// `/status` shows what each part of a request may take under the plan next
+/// to the limits: the room held for the reply, what a reply may spend
+/// thinking, and the length past which a tool result goes to a file. With no
+/// window known they are the defaults (reply 8,192 tokens).
+#[tokio::test]
+async fn status_shows_what_each_part_of_a_request_may_take() {
+    let model: ModelRef = "openai:plan-status".parse().unwrap();
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        ProviderName::openai(),
+        config::schema::ProviderConfig {
+            base_url: Some("http://plan-status.test/v1".into()),
+            ..Default::default()
+        },
+    );
+    providers::resolve_model(&model, &cfg).memory_limit(None);
+    let report = status_report(&cfg, Some(&model), 0, Vec::new(), None, None).await;
+    let fields: Vec<&str> = report.limits.iter().map(|row| row.field.as_str()).collect();
+    let at = |field: &str| fields.iter().position(|f| *f == field).expect(field);
+    assert!(at("Input budget") < at("Reply room"));
+    assert!(at("Reply room") < at("Thinking allowance"));
+    assert!(at("Thinking allowance") < at("Tool result cap"));
+    let markdown = report.to_markdown();
+    assert!(
+        markdown.contains("| Reply room | 8,192 tokens |"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("| Tool result cap | 4,000 characters each, more goes to a file |"),
+        "{markdown}"
+    );
+}
+
 /// A custom provider shows its own name and protocol, its own endpoint and
 /// key state, and the OpenAI-only rows follow its protocol, not its name.
 #[tokio::test]

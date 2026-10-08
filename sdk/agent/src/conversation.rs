@@ -520,7 +520,12 @@ impl AgentBundle {
 
     async fn breakdown_for(&self, session_id: &str, history: &[Message]) -> ContextBreakdown {
         let (messages, tools) = self.preview_next_request(session_id, history).await;
-        let breakdown = build_breakdown_from_request(&messages, &tools, self.context_window());
+        let breakdown = build_breakdown_from_request(
+            &messages,
+            &tools,
+            self.context_window(),
+            capabilities_core::budget::effective_plan(self.runner.model().as_ref()),
+        );
         // No session (the startup gauge asks for `""`): nothing has been
         // reported yet, and `session_context("")` would keep a state forever.
         if session_id.is_empty() {
@@ -584,7 +589,12 @@ impl AgentBundle {
             Vec::new()
         });
         let (messages, tools) = self.preview_next_request(session_id, &history).await;
-        let estimate = build_breakdown_from_request(&messages, &tools, self.context_window());
+        let estimate = build_breakdown_from_request(
+            &messages,
+            &tools,
+            self.context_window(),
+            capabilities_core::budget::effective_plan(self.runner.model().as_ref()),
+        );
         if session_id.is_empty() {
             return estimate.used_tokens;
         }

@@ -10,6 +10,7 @@
 //! itself from the window and the used total; a headless frontend renders
 //! [`ContextBreakdown::to_markdown`].
 
+use capabilities_core::budget::WindowPlan;
 use model::{estimate, Message, Role, ToolDef};
 
 /// One row of the breakdown — a named consumer and its estimated token cost.
@@ -28,6 +29,9 @@ pub struct ContextBreakdown {
     pub window_tokens: usize,
     pub used_tokens: usize,
     pub segments: Vec<ContextSegment>,
+    /// What each part of a request may take, beside the window
+    /// ([`crate::present::plan_rows`]).
+    pub plan: WindowPlan,
 }
 
 /// Assemble the breakdown from a request working copy after the same
@@ -37,6 +41,7 @@ pub(crate) fn build_breakdown_from_request(
     messages: &[Message],
     tool_defs: &[ToolDef],
     window_tokens: usize,
+    plan: WindowPlan,
 ) -> ContextBreakdown {
     let (system_messages, carried_messages) = match messages.first() {
         Some(first) if first.role == Role::System => messages.split_at(1),
@@ -67,6 +72,7 @@ pub(crate) fn build_breakdown_from_request(
         window_tokens,
         used_tokens,
         segments,
+        plan,
     }
 }
 
@@ -124,6 +130,13 @@ impl ContextBreakdown {
                 seg.tokens
             ));
         }
+        // What each part of a request may take, in the words `/status` uses.
+        lines.push(String::new());
+        lines.push("| Plan | May take |".to_string());
+        lines.push("| --- | --- |".to_string());
+        for row in crate::present::plan_rows(&self.plan) {
+            lines.push(format!("| {} | {} |", row.field, row.value));
+        }
         lines.join("\n")
     }
 }
@@ -149,6 +162,7 @@ mod tests {
                     tokens: 500,
                 },
             ],
+            plan: WindowPlan::new(32_768),
         };
         let count = capabilities_core::budget::RequestCount::default();
         assert_eq!(breakdown().counted(&count, "m").used_tokens, 1_500);
@@ -165,12 +179,35 @@ mod tests {
         assert_eq!(counted.used_tokens, 2_250);
     }
 
+    /// What each part of a request may take follows the breakdown, in the
+    /// words `/status` uses (`present::plan_rows`).
+    #[test]
+    fn markdown_shows_what_each_part_of_a_request_may_take() {
+        let plan = WindowPlan::new(32_768);
+        let text = ContextBreakdown {
+            window_tokens: 32_768,
+            used_tokens: 1_000,
+            segments: Vec::new(),
+            plan,
+        }
+        .to_markdown();
+        assert!(text.contains("| Plan | May take |"), "{text}");
+        for row in crate::present::plan_rows(&plan) {
+            assert!(
+                text.contains(&format!("| {} | {} |", row.field, row.value)),
+                "{} in {text}",
+                row.field
+            );
+        }
+    }
+
     #[test]
     fn markdown_names_an_unknown_window_without_fake_percentage() {
         let text = ContextBreakdown {
             window_tokens: 0,
             used_tokens: 4_371,
             segments: Vec::new(),
+            plan: WindowPlan::new(0),
         }
         .to_markdown();
 

@@ -207,12 +207,17 @@ async fn the_context_report_counts_the_workspace_block_as_system_prompt() {
     let with_block = runner_with(ScriptedModel::new(Vec::new()), &dir, vec![cap]);
 
     let segment = |messages: &[Message], tools: &[ToolDef], label: &str| {
-        crate::context_report::build_breakdown_from_request(messages, tools, 0)
-            .segments
-            .iter()
-            .find(|segment| segment.label == label)
-            .map(|segment| segment.tokens)
-            .expect("the breakdown has the segment")
+        crate::context_report::build_breakdown_from_request(
+            messages,
+            tools,
+            0,
+            capabilities_core::budget::WindowPlan::new(0),
+        )
+        .segments
+        .iter()
+        .find(|segment| segment.label == label)
+        .map(|segment| segment.tokens)
+        .expect("the breakdown has the segment")
     };
     let (plain_messages, plain_tools) = plain.preview_request(&ctx, &history).await;
     let (block_messages, block_tools) = with_block.preview_request(&ctx, &history).await;

@@ -356,6 +356,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         window_tokens: 100_000,
         used_tokens: 50_000,
         segments: Vec::new(),
+        plan: agent::capabilities_core::budget::WindowPlan::new(100_000),
     };
     // The question card: an edit's approval with its diff, and a
     // confirmation.
@@ -451,13 +452,9 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
                 .render(frame, area, true);
         }),
         Box::new(|frame, area| {
-            super::ContextSheet::new(
-                "openai:gpt".to_string(),
-                &breakdown,
-                agent::capabilities_core::budget::WindowPlan::new(breakdown.window_tokens),
-            )
-            .sheet()
-            .render(frame, area, true);
+            super::ContextSheet::new("openai:gpt".to_string(), &breakdown)
+                .sheet()
+                .render(frame, area, true);
         }),
         Box::new(|frame, area| {
             super::KeysSheet::new(&[]).sheet().render(frame, area, true);

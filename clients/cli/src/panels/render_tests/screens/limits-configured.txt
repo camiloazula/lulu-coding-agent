@@ -18,13 +18,13 @@
 │    Input limit                                                                                              unknown  │
 │    Output cap                                                                           4,096 tokens, set in config  │
 │    Input budget                                                                                       12,288 tokens  │
+│    Reply room                                                                                          4,096 tokens  │
+│    Thinking allowance                                                                    none beyond the reply room  │
+│    Tool result cap                                                       4,000 characters each, more goes to a file  │
 │                                                                                                                      │
 │ ↑↓ move  ·  ←→ section  ·  esc back                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  47%
-
-
-
 
 
 

@@ -936,7 +936,7 @@ command naming one). An entry may name the key that does the same
 
 | Command | Opens or does |
 |---|---|
-| `/model [provider:id]` | Settings › Model; with an argument, sets it (notice). A provider's details (`ctrl+e`) end with `Engine`: a picker of `auto` and each engine, saved to the provider section of the Lulu home's `config.yaml`; naming one fills an empty base URL with its usual address. The model in use has `Model settings` and `Engine and limits` (read-only: the engine and how it was known, the window, input limit and output cap each with its source, the input budget, and the engine's own setting for a window it reports, in `agent::present::model_fact_rows`'s words) |
+| `/model [provider:id]` | Settings › Model; with an argument, sets it (notice). A provider's details (`ctrl+e`) end with `Engine`: a picker of `auto` and each engine, saved to the provider section of the Lulu home's `config.yaml`; naming one fills an empty base URL with its usual address. The model in use has `Model settings` and `Engine and limits` (read-only: the engine and how it was known, the window, input limit and output cap each with its source, the input budget, what each part of a request may take (`Reply room`, `Thinking allowance`, `Tool result cap`), and the engine's own setting for a window it reports, in `agent::present::model_fact_rows`'s words) |
 | `/provider` (`/providers`) | Settings › Providers: the configured providers as links (name, protocol · base URL, whether it has a key), `Add provider`, and `ctrl+d` to delete one (§9.12). In ACP a read-only table |
 | `/mode [default\|auto\|bypass\|cycle] [--save]` | Settings › Permissions; alias `/permissions` |
 | `/effort [level] [--save]` | Settings › Effort: the reasoning effort level, the provider's own levels (no `off`) |
@@ -949,7 +949,7 @@ command naming one). An entry may name the key that does the same
 | `/logger`, `/telemetry` | Settings › Logs |
 | `/resume [id]` | Sessions sheet (`enter` load, `ctrl+d` delete); aliases `/session`, `/sessions`. Until the load lands the status bar shows the loading session's mode, effort and profile, and a message sent is queued (`↳`) and sent under it. A load that fails sends none: their text goes back in an empty input, with an error. `/clear` drops them, as it drops messages queued behind a turn |
 | `/skills [text]` | Skills sheet (trust a project skill, reload); `text` fills its filter, so `/skills reload` lands on Reload |
-| `/context`, `/status` | Read-only sheets; `/status` has a `Limits` group, the same facts as `/model`'s `Engine and limits`. One-shot `lulu -1 /status` prints the same report as Markdown |
+| `/context`, `/status` | Read-only sheets; `/status` has a `Limits` group, the same facts as `/model`'s `Engine and limits`, then what each part of a request may take, before the engine's own window setting (`Reply room`, `Thinking allowance`, `Tool result cap`: `present::plan_rows`); `/context` shows the same three rows in a `Plan` group under its window rows. One-shot `lulu -1 /status` prints the same report as Markdown |
 | `/aside <question>` | A side question on a card (§9.17); not saved |
 | `/keys` | Keys sheet, by context, then every command and skill; `?` on an empty input is its key; alias `/help` |
 | `/expand` | The detail view on the last step (§9.15), as `ctrl+o`; runs at once, even mid-turn. Terminal only: ACP never advertises it |

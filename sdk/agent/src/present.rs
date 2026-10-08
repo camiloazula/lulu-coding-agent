@@ -742,10 +742,37 @@ pub const fn limit_source(source: model::LimitSource) -> &'static str {
     }
 }
 
+/// What each part of a request may take under `plan`, a row each, in the words
+/// every frontend shows them in (`/model`, `/status`, ACP's `/settings`,
+/// `/context`): the room held for the reply, the room a reasoning request adds
+/// for thinking (none when the caps leave no room: the thinking then shares the
+/// reply room, unbounded by the client), and the length past which a tool
+/// result goes to a file (counted in characters; a `read` is never moved).
+#[must_use]
+pub fn plan_rows(plan: &capabilities_core::budget::WindowPlan) -> Vec<StatusRow> {
+    let allowance = if plan.reasoning_allowance == 0 {
+        "none beyond the reply room".to_string()
+    } else {
+        format!("{} tokens", exact_tokens(plan.reasoning_allowance))
+    };
+    vec![
+        StatusRow::new("Reply room", format!("{} tokens", exact_tokens(plan.reply))),
+        StatusRow::new("Thinking allowance", allowance),
+        StatusRow::new(
+            "Tool result cap",
+            format!(
+                "{} characters each, more goes to a file",
+                exact_tokens(plan.offload_bytes)
+            ),
+        ),
+    ]
+}
+
 /// What is known of a model's server and limits, a row each, in the words
 /// every frontend shows them in (`/model`, `/status`, ACP's `/settings`):
 /// the engine and how it was known, each limit with its source, the input
-/// budget they leave, and the engine's own setting for its window.
+/// budget they leave, what each part of a request may take under the plan
+/// ([`plan_rows`]), and the engine's own setting for its window.
 #[must_use]
 pub fn model_fact_rows(facts: &crate::model_facts::ModelFacts) -> Vec<StatusRow> {
     use crate::model_facts::EngineFound;
@@ -780,6 +807,7 @@ pub fn model_fact_rows(facts: &crate::model_facts::ModelFacts) -> Vec<StatusRow>
             ),
         ),
     ];
+    rows.extend(plan_rows(&facts.plan));
     if let Some(knob) = facts.knob {
         rows.push(StatusRow::new("To raise the window", knob));
     }

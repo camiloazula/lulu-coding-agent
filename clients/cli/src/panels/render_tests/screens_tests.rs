@@ -1169,6 +1169,7 @@ fn limits_facts(screen: Screen) -> agent::model_facts::ModelFacts {
             engine,
             limits,
             input_budget: plan.is_bounded().then_some(plan.usable_input),
+            plan,
             knob,
         }
     };
