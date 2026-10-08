@@ -3445,7 +3445,7 @@ async fn the_thinking_option_is_announced_when_a_detected_engine_lands() {
             };
             // Not detected yet: a gauge refresh changes nothing.
             harness.events.upgrade().unwrap().send(usage()).await.unwrap();
-            prompt(&cx, &sid, "/settings").await?;
+            prompt(&cx, &sid, "hello").await?;
             let before = thinking_updates(harness);
             // The engine is detected (as the agent's background reading does),
             // then the agent reports it.
@@ -3461,13 +3461,9 @@ async fn the_thinking_option_is_announced_when_a_detected_engine_lands() {
             harness.events.upgrade().unwrap().send(usage()).await.unwrap();
             // A second refresh finds nothing new to say.
             harness.events.upgrade().unwrap().send(usage()).await.unwrap();
-            for _ in 0..200 {
-                if thinking_updates(harness) > 0 {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-            prompt(&cx, &sid, "/settings").await?;
+            // A turn through the agent: its events follow the refreshes in
+            // the router's one stream, so all three were handled by its end.
+            prompt(&cx, &sid, "hello").await?;
             Ok((before, thinking_updates(harness)))
         },
     )

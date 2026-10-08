@@ -439,12 +439,15 @@ impl AcpState {
     }
 
     /// The options as they go to the editor: [`Self::config_options`], their
-    /// ids kept so a later change in the list is told from no change.
+    /// ids kept per conversation so a later change in the list is told from
+    /// no change. Computed under the lock that orders the records, so a list
+    /// computed before a model switch never overwrites the switch's.
     pub(super) fn options_for_client(&self, conversation: &str) -> Vec<SessionConfigOption> {
+        let Ok(mut sent) = self.sent_option_ids.lock() else {
+            return self.config_options(conversation);
+        };
         let options = self.config_options(conversation);
-        if let Ok(mut sent) = self.sent_option_ids.lock() {
-            *sent = option_ids(&options);
-        }
+        sent.insert(conversation.to_string(), option_ids(&options));
         options
     }
 
@@ -461,18 +464,18 @@ impl AcpState {
         else {
             return;
         };
+        let Ok(mut sent) = self.sent_option_ids.lock() else {
+            return;
+        };
         let options = self.config_options(&active.conversation);
-        {
-            let Ok(mut sent) = self.sent_option_ids.lock() else {
-                return;
-            };
-            let ids = option_ids(&options);
-            if *sent == ids {
-                return;
-            }
-            *sent = ids;
+        let ids = option_ids(&options);
+        if sent.get(&active.conversation) == Some(&ids) {
+            return;
         }
+        sent.insert(active.conversation.clone(), ids);
         let update = SessionUpdate::ConfigOptionUpdate(ConfigOptionUpdate::new(options));
+        // Sent while the record is held, so a list computed first is never
+        // sent after one computed later.
         if let Err(error) = active
             .client
             .send_notification(SessionNotification::new(active.id, update))

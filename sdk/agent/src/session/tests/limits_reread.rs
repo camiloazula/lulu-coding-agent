@@ -297,6 +297,10 @@ async fn a_window_the_engine_names_only_once_loaded_is_learned_after_the_first_t
     let fake = FakeOllama::start().await;
     let (op_tx, mut event_rx, agent_task) = agent_on(&fake, None).start();
     fake.ps_read(1).await;
+    // The load's gauge, then the report that the engine was detected.
+    for _ in 0..2 {
+        assert_eq!(next_window(&mut event_rx, LONG).await, Some(0));
+    }
 
     let during = chat(&op_tx, &mut event_rx).await;
     assert!(during.iter().all(|window| *window == 0), "{during:?}");
@@ -350,6 +354,10 @@ async fn a_prompt_beyond_the_window_reads_the_limits_again() {
     let fake = FakeOllama::start().await;
     let (op_tx, mut event_rx, agent_task) = agent_on(&fake, None).start();
     fake.ps_read(1).await;
+    // The load's gauge, then the report that the engine was detected.
+    for _ in 0..2 {
+        assert_eq!(next_window(&mut event_rx, LONG).await, Some(0));
+    }
     chat(&op_tx, &mut event_rx).await;
     assert_eq!(next_window(&mut event_rx, LONG).await, Some(LOADED_WINDOW));
 

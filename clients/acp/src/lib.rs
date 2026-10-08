@@ -183,10 +183,11 @@ struct AcpState {
     /// one conversation drops its own only, as the agent does (see
     /// [`session_settings`]).
     session_settings: SessionSettings,
-    /// The ids of the config options last sent to the editor, in order: the
-    /// router compares them to the options now (a detected engine adds the
-    /// `thinking` one) and announces the list when they differ.
-    sent_option_ids: StdMutex<Vec<String>>,
+    /// The ids of the config options last sent to the editor for each
+    /// conversation, in order: the router compares them to the options now (a
+    /// detected engine adds the `thinking` one) and announces the list when
+    /// they differ.
+    sent_option_ids: StdMutex<BTreeMap<String, Vec<String>>>,
 }
 
 /// The user-global config ACP edits, and the file it is saved to: the
@@ -245,7 +246,7 @@ impl AcpState {
                 config_file: global_config.file,
                 aside_cancel: tokio::sync::Notify::new(),
                 session_settings,
-                sent_option_ids: StdMutex::new(Vec::new()),
+                sent_option_ids: StdMutex::new(BTreeMap::new()),
             }
         })
     }

@@ -815,8 +815,10 @@ impl LimitsReading {
         let learned = crate::read_model_engine_limits(Some(&self.model), &self.cfg)
             .await
             .is_some();
-        // An engine found here (not named in config, not the official cloud:
-        // those are known without a reading) changes what a frontend offers.
+        // An engine detected for this endpoint (not named in config, not the
+        // official cloud: those are known without a reading) changes what a
+        // frontend offers. It is reported on every reading while it holds, a
+        // gauge refresh a frontend that already knows the engine ignores.
         let detected = matches!(
             crate::model_facts::ModelFacts::engine_of(&self.model, &self.cfg),
             crate::model_facts::EngineFound::Detected(engine) if engine != model::Engine::Generic
