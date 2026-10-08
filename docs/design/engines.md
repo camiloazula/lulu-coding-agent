@@ -1056,6 +1056,51 @@ for an injected guide, which is prose, uses the prose rate
 (`PROSE_BYTES_PER_TOKEN`, 4).
 
 
+### A reasoning model at a small window (2026-10-08)
+
+The prompts roadmap recorded a 9B reasoning model cut off at the reply limit:
+on Ornith 1.5 9B at `context_window` 24,576, 8 of its 9 failed bench runs ended
+"the reply was cut off at the length limit twice". Measured again with the
+prompt bench (`just promptbench`, `MODEL=openai:Ornith-1.5-9B-MLX-4bit`,
+`PROMPTBENCH_TASKS=edit,rename`, 2 runs a task) on oMLX, 4-bit, on a build
+(`f5c46ee6`) that has the length-limit retry (#204) and the thinking cut-off
+(#206), with the plan as it is (reply 6,144, thinking allowance 1,536,
+reasoning reply 7,680):
+
+| task | passed | ended cut off | requests a run | wall s a run |
+|---|---|---|---|---|
+| `edit` | 2/2 | 0 | 9.5 | 79 |
+| `rename` | 1/2 | 0 | 14.0 | 870 |
+
+None of the 4 runs ended cut off, which is consistent with the retry and the
+cut-off. "Ended cut off" is read from the bench's failure text (the turn's
+incomplete reason); a cut-off the retry recovered from leaves only a log line
+("asking the model to continue"), which this count does not look for. The
+`rename` run that failed was killed at the bench's 15-minute limit after 16
+requests: the model is slow there (4 to 190 s a request, 6 s to the first
+token; whether its thinking is what takes the time was not measured), which the
+reply budget does not change. So the budget stays as it is (D9: a number
+differs per model only where a measurement asks for it). 24,576 is the only
+window measured: `edit` finished there 2 of 2 and `rename` 1 of 2.
+
+The bench also counts failed `edit` calls from the session journal (a column
+of its table). It counts the calls to `edit`, or one of its aliases
+(`str_replace_editor`, `apply_patch`, …), that ran or were denied and came
+back an error; a call with unparseable arguments and a repeat the run refused
+never reach the journal and are not counted, and a denial such as "read it
+before editing it" is. On Nemotron 3.5 Lightning at 24,576 (all four tasks, 2
+runs) it was 1 failed call in 8 runs. The worked `edit` example that PR 6 of
+the prompts roadmap (#171) tried (`old_str` copied from a `read`'s numbered
+line, number left off) was tried again on `edit`, `fix` and `rename`, 2 runs
+a task: 1 failed call in 6 runs against 1 in 6 for the same three tasks
+without it, and 5/6 passed in both (the example arm's one miss was a "context
+full", the baseline's a changed file, neither an `edit` call). That is two
+runs a task, not the rename A/B at 4 a side, so it shows no difference, not
+no effect. What the journal sees sits at its floor on this model: it would show
+a prompt that makes `edit` worse, hardly one that makes it better. The example
+is not adopted.
+
+
 ## Fixtures
 
 `sdk/providers/tests/fixtures/engines/<engine>/` holds each engine's answers

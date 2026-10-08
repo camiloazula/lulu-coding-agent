@@ -8,6 +8,8 @@ pub(crate) struct RunResult {
     /// `None` when the run passed; otherwise why it did not.
     pub(crate) failure: Option<String>,
     pub(crate) requests: Vec<RequestLine>,
+    /// `edit` calls that failed, from the session journal.
+    pub(crate) failed_edits: usize,
     pub(crate) wall_ms: u64,
 }
 
@@ -43,9 +45,11 @@ fn row(label: &str, runs: &[&RunResult]) -> String {
     } else {
         mean(first.iter().sum(), first.len()).to_string()
     };
+    let failed_edits: usize = runs.iter().map(|run| run.failed_edits).sum();
     format!(
-        "| {label} | {passed}/{} | {} | {} | {} | {share}% | {first_token} | {} |",
+        "| {label} | {passed}/{} | {} | {} | {} | {} | {share}% | {first_token} | {} |",
         runs.len(),
+        mean_tenths(u64::try_from(failed_edits).unwrap_or(0), runs.len()),
         mean_tenths(u64::try_from(requests.len()).unwrap_or(0), runs.len()),
         mean(input, runs.len()),
         mean(cached, runs.len()),
@@ -62,8 +66,8 @@ pub(crate) fn table(results: &[RunResult]) -> String {
         }
     }
     let mut lines = vec![
-        "| task | passed | requests | input tokens | cached tokens | cached share | first token ms | wall s |".to_string(),
-        "|---|---|---|---|---|---|---|---|".to_string(),
+        "| task | passed | failed edits | requests | input tokens | cached tokens | cached share | first token ms | wall s |".to_string(),
+        "|---|---|---|---|---|---|---|---|---|".to_string(),
     ];
     for name in names {
         let runs: Vec<&RunResult> = results.iter().filter(|run| run.task == name).collect();
@@ -93,6 +97,7 @@ mod tests {
             task,
             failure: failure.map(str::to_string),
             requests,
+            failed_edits: 0,
             wall_ms: 10_000,
         }
     }
@@ -119,18 +124,40 @@ mod tests {
         // cached 1500 (mean 750), 48% cached, first tokens mean 233 ms.
         assert_eq!(
             lines[2],
-            "| edit | 1/2 | 1.5 | 1550 | 750 | 48% | 233 | 10 |"
+            "| edit | 1/2 | 0.0 | 1.5 | 1550 | 750 | 48% | 233 | 10 |"
         );
         // fix: no first token timed, so "-" and not an instant 0.
-        assert_eq!(lines[3], "| fix | 1/1 | 1.0 | 2000 | 1000 | 50% | - | 10 |");
+        assert_eq!(
+            lines[3],
+            "| fix | 1/1 | 0.0 | 1.0 | 2000 | 1000 | 50% | - | 10 |"
+        );
         assert!(lines[4].starts_with("| **all** | 2/3 | "), "{}", lines[4]);
+    }
+
+    #[test]
+    fn failed_edits_are_a_mean_a_run_with_a_tenth_of_resolution() {
+        let mut worse = run("edit", None, vec![request(1000, 0, Some(1))]);
+        worse.failed_edits = 3;
+        let mut better = run("edit", None, vec![request(1000, 0, Some(1))]);
+        better.failed_edits = 0;
+        let mut other = run("rename", None, vec![request(1000, 0, Some(1))]);
+        other.failed_edits = 1;
+        let table = table(&[worse, better, other]);
+        let lines: Vec<&str> = table.lines().collect();
+        assert!(
+            lines[0].starts_with("| task | passed | failed edits | requests |"),
+            "{table}"
+        );
+        assert!(lines[2].starts_with("| edit | 2/2 | 1.5 | "), "{table}");
+        assert!(lines[3].starts_with("| rename | 1/1 | 1.0 | "), "{table}");
+        assert!(lines[4].starts_with("| **all** | 3/3 | 1.3 | "), "{table}");
     }
 
     #[test]
     fn a_run_with_no_requests_does_not_divide_by_zero() {
         let table = table(&[run("edit", Some("no answer"), Vec::new())]);
         assert!(
-            table.contains("| edit | 0/1 | 0.0 | 0 | 0 | 0% | - | 10 |"),
+            table.contains("| edit | 0/1 | 0.0 | 0.0 | 0 | 0 | 0% | - | 10 |"),
             "{table}"
         );
     }
