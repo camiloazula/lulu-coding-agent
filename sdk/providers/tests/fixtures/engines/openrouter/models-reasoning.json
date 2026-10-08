@@ -1,0 +1,50 @@
+{
+  "data": [
+    {
+      "id": "anthropic/claude-haiku-4.5",
+      "canonical_slug": "anthropic/claude-haiku-4.5",
+      "name": "Anthropic: Claude Haiku 4.5",
+      "context_length": 200000,
+      "reasoning": {
+        "default_effort": "medium",
+        "mandatory": false,
+        "supported_efforts": ["low", "medium", "high"]
+      },
+      "supported_parameters": ["max_tokens", "reasoning", "include_reasoning", "tools"],
+      "top_provider": {
+        "context_length": 200000,
+        "is_moderated": true,
+        "max_completion_tokens": 64000
+      }
+    },
+    {
+      "id": "deepseek/deepseek-r1",
+      "canonical_slug": "deepseek/deepseek-r1",
+      "name": "DeepSeek: R1",
+      "context_length": 163840,
+      "reasoning": {
+        "default_effort": "high",
+        "mandatory": true,
+        "supported_efforts": []
+      },
+      "supported_parameters": ["max_tokens", "reasoning", "include_reasoning"],
+      "top_provider": {
+        "context_length": 163840,
+        "is_moderated": false,
+        "max_completion_tokens": 163840
+      }
+    },
+    {
+      "id": "openai/gpt-4",
+      "canonical_slug": "openai/gpt-4",
+      "name": "OpenAI: GPT-4",
+      "context_length": 8192,
+      "supported_parameters": ["temperature", "top_p", "max_tokens"],
+      "top_provider": {
+        "context_length": 8192,
+        "is_moderated": true,
+        "max_completion_tokens": 4096
+      }
+    }
+  ]
+}

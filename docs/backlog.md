@@ -382,15 +382,6 @@ Decided against; listed so they are not proposed again.
 
 ## Left by the other engines' thinking rows (#208)
 
-- **The clouds' thinking is per model.** Anthropic, OpenAI and OpenRouter
-  record thinking controls per model (Anthropic `GET /v1/models`
-  `capabilities.thinking.types` and `capabilities.effort`; OpenRouter
-  `data[].reasoning`; OpenAI's per-model `reasoning_effort` values), so the
-  profile holds none. Read the capability the model list publishes and write
-  `Off`/`Capped` only for a model that takes it. *From:* #208. *Where:*
-  `sdk/providers/src/engine/profile.rs`, `thinking.rs`. *Done when:* a cloud
-  model that lists the capability gets the field, one that does not gets
-  today's request, with a test on a recorded model list of each.
 - **Every documented thinking row waits for a live check.** llama.cpp,
   `mlx_lm` and `SGLang` are written from their specs and nothing was run;
   vLLM's and Ollama's `none`, LM Studio's Chat Completions control, and how

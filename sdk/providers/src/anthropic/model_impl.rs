@@ -26,10 +26,17 @@ impl model::Model for AnthropicModel {
     }
 
     fn engine_profile(&self) -> model::EngineProfile {
-        crate::engine::known_engine(BackendProtocol::Anthropic, &self.base_url)
-            .map_or(model::EngineProfile::UNKNOWN, |engine| {
-                crate::engine::profile_on(BackendProtocol::Anthropic, engine)
-            })
+        crate::engine::known_engine(BackendProtocol::Anthropic, &self.base_url).map_or(
+            model::EngineProfile::UNKNOWN,
+            |engine| {
+                crate::engine::profile_for(
+                    BackendProtocol::Anthropic,
+                    &self.base_url,
+                    engine,
+                    &self.model_name,
+                )
+            },
+        )
     }
 
     fn limits(&self) -> model::ModelLimits {
@@ -175,6 +182,7 @@ impl model::Model for AnthropicModel {
             let (body, written, plain) = match crate::engine::write_reasoning(
                 BackendProtocol::Anthropic,
                 &base_url,
+                &model_name,
                 reasoning.as_ref(),
                 &plain,
             ) {

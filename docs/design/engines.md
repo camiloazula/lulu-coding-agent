@@ -549,22 +549,71 @@ Chat Completions, oMLX, llama.cpp, `mlx_lm` and `SGLang` have an off switch:
 switch is per API: the `effort` fact stays the engine's, as its spec states it
 for Chat Completions, and nothing reads it yet.
 
-**The clouds stay unknown on purpose.** Their specs do record thinking
-controls, but per model, and a profile is per engine: Anthropic's Opus 5.5
-answers 400 to `thinking: {type: disabled}` and to `{type: enabled,
-budget_tokens}` (thinking is always on there) while older models take both,
-OpenAI's `reasoning_effort` values differ by model (`gpt-6-astra` has no
-`none`), and OpenRouter's `reasoning` object has a `mandatory` flag per model.
-Writing a per-engine fact would send a rejected request and a retry on every
-step for those models, and the Capped form would also replace the effort hint
-on them. Reading the per-model capability the clouds publish (`GET /v1/models`
-`capabilities.thinking.types`, `data[].reasoning`) is in `docs/backlog.md`.
+**The clouds stay unknown in the engine table on purpose.** Their specs do
+record thinking controls, but per model, and a profile is per engine:
+Anthropic's Opus 5.5 answers 400 to `thinking: {type: disabled}` and to
+`{type: enabled, budget_tokens}` (thinking is always on there) while older
+models take both, OpenAI's `reasoning_effort` values differ by model
+(`gpt-6-astra` has no `none`), and OpenRouter's `reasoning` object has a
+`mandatory` flag per model. Writing a per-engine fact would send a rejected
+request and a retry on every step for those models. The per-model reading
+below (#323) is what fills the gap.
 
-**Ollama, vLLM and LM Studio** stay unknown for off and cap: Ollama's spec
-states how an effort level maps to `think` but not that `none` turns thinking
-off, vLLM's states the values `reasoning_effort` takes and what it sets but
-not what `none` does, and LM Studio's documented control is on a native
-endpoint lulu does not speak. Epic #230 measures them.
+### The clouds' per-model thinking (#323)
+
+Anthropic and OpenRouter publish the control in their model lists, so lulu
+reads it from there (`providers::engine::listed_thinking`) and keeps it per
+endpoint and model, tagged *documented* (the API's published answer, not a
+live run, D2). The list is read in the background when a model is loaded,
+with the limits reading that already fetches it (`read_engine_limits`):
+Anthropic's `GET /v1/models` page that names the model gives the whole page's
+entries at no extra request; OpenRouter's catalog (`GET /api/v1/models`, the
+list detection already reads) is fetched once per endpoint, because a model
+already in the cache needs no second read. A failed or slow read (2 seconds,
+like every adapter read) leaves the model unknown and changes nothing: the
+read is fail-soft and never on the path of a turn.
+
+| Cloud | The list says | Off | Cap | Effort | Written |
+|---|---|---|---|---|---|
+| Anthropic | `enabled` supported, and no effort control (Haiku 4.5) | documented | documented | documented *no* | Messages: `Off` is `thinking: {type: disabled}`, `Capped(n)` is `{type: enabled, budget_tokens: n}` |
+| Anthropic | `enabled` supported, and an effort control (Sonnet 4.6) | documented | documented *no* | documented | Messages: `Off` only; effort stays the knob, so `Capped` is today's request |
+| Anthropic | `enabled` unsupported (Opus 5.5: `adaptive` only) | documented *no* | documented *no* | as listed | nothing: today's request |
+| OpenRouter | `reasoning.mandatory: false` | documented | unknown (the object lists none) | `reasoning.supported_efforts` non-empty | Chat Completions: `Off` is `reasoning: {enabled: false}` |
+| OpenRouter | `reasoning.mandatory: true` | documented *no* | unknown | as listed | nothing: today's request |
+| either | no capability in the entry, entry not listed, list not read | unknown | unknown | unknown | nothing: today's request (D1) |
+| OpenAI | its list publishes **no** capability (`reasoning_effort` values are on the model pages only) | unknown | unknown | unknown | nothing: stays unknown |
+
+The profile a model reports (`Model::engine_profile`, and
+`providers::engine::profile_for` for a frontend with only config) carries its
+own list entry, so everything that reads the profile follows it with no new
+rule: `thinking off` is offered for a model that has the switch and refused
+with the usual reason for one that does not, the client-side cut-off of #206
+is armed for it, and a `Capped` request goes through its cap. The adapter
+writes only from that fact, keeps a person's own `thinking` (Anthropic) or
+`reasoning` / `reasoning_effort` (OpenRouter) as set, and fails soft like
+every adapter (D13): a 400 that names the field costs one extra request.
+
+Things to know:
+
+- **Effort stays the knob where the model has one.** A `Capped` request carries
+  no effort level, so a cap is recorded only for a model that lists no effort
+  control (D5): a model with both `enabled` and an effort control takes the off
+  switch and keeps `output_config.effort`.
+- **`Capped(n)` is written only when the API would take it:** `n` at least
+  1,024 and under `max_tokens`, and the body carries no forced `tool_choice`
+  (`any` or `tool`), `temperature` other than 1, `top_k` or `top_p` under 0.95,
+  which Anthropic rejects beside `enabled` thinking. Otherwise the request is
+  today's (no thinking field), so the cut-off of #206, which counts from `n`,
+  never disagrees with a budget the API was sent.
+- **A model that takes the cap thinks by default now.** With `thinking` on (the
+  default) such a model (Haiku 4.5) gets a budget of the plan's allowance on
+  every request, where it had no thinking before. `thinking off` restores that.
+- **The list can arrive mid-turn:** a first `Capped` step after steps sent with
+  an effort level may carry a `tool_use` turn with no leading thinking block,
+  which Anthropic answers with a 400 naming `thinking`; the fail-soft retry
+  absorbs it at one extra request.
+- The cut-off of #206 is armed for these models too, since their profile now
+  records an off switch (`has_off_switch`).
 
 ### Thinking on/off is its own setting (#203)
 
@@ -579,7 +628,7 @@ and an off switch (`ThinkingControl::has_off_switch`), it says `Off` and the
 engine's adapter writes it (#202). The toggle never touches the stored level,
 so turning thinking on restores it, and `/effort <level>` while thinking is
 off is stored and applies then. Where the profile records no off switch
-(unknown on LM Studio, Ollama, vLLM and the three clouds today, and on every engine over Messages but oMLX), setting thinking `off` is refused
+(unknown on LM Studio, Ollama and vLLM, on OpenAI, on Anthropic and OpenRouter until their model list is read or for a model whose entry lists none, and on every engine over Messages but oMLX and a listed Anthropic model), setting thinking `off` is refused
 with that reason rather than mapped onto some effort level, and a stored
 `off` is ignored. A leftover `effort = "off"` in a saved config is an
 invalid level and falls back to the default, with no migration. The TUI and
@@ -600,7 +649,8 @@ again and the loop cannot go round forever.
 
 The cut-off is armed only where the engine's profile records an off switch
 (`has_off_switch`, over the API the provider speaks: oMLX, and llama.cpp,
-`mlx_lm` and `SGLang` over Chat Completions). The re-ask is the same request with reasoning
+`mlx_lm` and `SGLang` over Chat Completions, and the Anthropic and OpenRouter
+models whose list entry takes one, #323). The re-ask is the same request with reasoning
 `Off`, and where no adapter writes `Off` that is the request that was cut with
 less room for the reply: another stream of the same thinking, ending in the
 length limit, at twice the cost. D1 (unknown means today's behaviour) leaves
@@ -956,4 +1006,4 @@ The "Context window per engine" epic (#218) added these, for the same checks:
   rule (a block of 60-character lines coming round a third time) against it.
 - The cost facts (`cached_tokens`, prefill speed) and the per-engine thresholds
   that need them (D9; ticket #209 moved to epic #230).
-- The clouds' per-model thinking capability (`docs/backlog.md`).
+- The clouds' per-model thinking (#323): that a model whose list entry takes `enabled` (Anthropic) or whose reasoning is not mandatory (OpenRouter) really honours `disabled` / `{enabled: false}` and the budget; whether OpenRouter's catalog should list a cap; whether OpenAI should be read from a model page table.

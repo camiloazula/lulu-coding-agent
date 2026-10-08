@@ -43,13 +43,25 @@ impl EngineFound {
         )
     }
 
-    /// The same, as seen over `protocol`: a thinking switch only where the
-    /// engine's adapter writes the off instruction on that API.
+    /// The same, as seen over `protocol` for `reference`: a thinking switch
+    /// only where the engine's adapter writes the off instruction on that
+    /// API, and for the clouds whose control is per model, the control the
+    /// endpoint's model list published for that model.
     #[must_use]
-    pub fn profile_on(self, protocol: BackendProtocol) -> model::EngineProfile {
+    pub fn profile_for(
+        self,
+        protocol: BackendProtocol,
+        reference: &ModelRef,
+        cfg: &Config,
+    ) -> model::EngineProfile {
         self.engine()
             .map_or(model::EngineProfile::UNKNOWN, |engine| {
-                providers::engine::profile_on(protocol, engine)
+                providers::engine::profile_for(
+                    protocol,
+                    &providers::resolver::resolved_base_url(&reference.provider, cfg),
+                    engine,
+                    &reference.id,
+                )
             })
     }
 }
@@ -103,7 +115,7 @@ impl ModelFacts {
         cfg.protocol_of(&reference.provider)
             .is_some_and(|protocol| {
                 Self::engine_of(reference, cfg)
-                    .profile_on(protocol)
+                    .profile_for(protocol, reference, cfg)
                     .thinking
                     .has_off_switch()
             })
@@ -204,6 +216,94 @@ mod tests {
         );
         let reference: ModelRef = "lab:m".parse().unwrap();
         assert!(!ModelFacts::has_thinking_switch(&reference, &messages));
+    }
+
+    /// A cloud's thinking switch is per model: once the model list is read
+    /// (as a model switch does, in the background), a model that lists the
+    /// `enabled` thinking type has a switch and one that lists it
+    /// unsupported (always-on thinking) has none; before the read, neither.
+    #[tokio::test]
+    async fn a_clouds_thinking_switch_follows_its_model_list() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let list = serde_json::json!({
+            "data": [
+                {
+                    "id": "switchable",
+                    "max_input_tokens": 200_000,
+                    "max_tokens": 64_000,
+                    "capabilities": {
+                        "effort": { "supported": false },
+                        "thinking": { "supported": true, "types": {
+                            "adaptive": { "supported": false },
+                            "enabled": { "supported": true }
+                        } }
+                    }
+                },
+                {
+                    "id": "always-on",
+                    "max_input_tokens": 1_000_000,
+                    "max_tokens": 128_000,
+                    "capabilities": {
+                        "effort": { "supported": true },
+                        "thinking": { "supported": true, "types": {
+                            "adaptive": { "supported": true },
+                            "enabled": { "supported": false }
+                        } }
+                    }
+                }
+            ],
+            "has_more": false
+        })
+        .to_string();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = vec![0_u8; 8192];
+                let _ = socket.read(&mut buf).await;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{list}",
+                    list.len()
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+            }
+        });
+        let mut cfg = Config::default();
+        cfg.providers.insert(
+            ProviderName::new("cloud").unwrap(),
+            config::schema::ProviderConfig {
+                protocol: Some(BackendProtocol::Anthropic),
+                base_url: Some(endpoint.clone()),
+                engine: Some(model::EngineChoice::Named(Engine::Anthropic)),
+                ..Default::default()
+            },
+        );
+        let switchable: ModelRef = "cloud:switchable".parse().unwrap();
+        let always_on: ModelRef = "cloud:always-on".parse().unwrap();
+        // The engine is named in config; nothing has been read yet.
+        providers::engine::ensure_detected(
+            BackendProtocol::Anthropic,
+            &endpoint,
+            None,
+            model::EngineChoice::Named(Engine::Anthropic),
+            false,
+        )
+        .await;
+        for reference in [&switchable, &always_on] {
+            assert!(!ModelFacts::has_thinking_switch(reference, &cfg));
+            providers::engine::read_engine_limits(
+                BackendProtocol::Anthropic,
+                &endpoint,
+                None,
+                &reference.id,
+            )
+            .await
+            .expect("listed");
+        }
+        assert!(ModelFacts::has_thinking_switch(&switchable, &cfg));
+        assert!(!ModelFacts::has_thinking_switch(&always_on, &cfg));
     }
 
     #[test]
