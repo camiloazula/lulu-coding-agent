@@ -21,5 +21,29 @@ fn load(path: &Path) -> Result<Config> {
     let table: Table = toml::from_str(&text)?;
     validate(&table)?;
     log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
+    let table: Table = toml::from_str(&text)?;
+    validate(&table)?;
+    log::debug!("loaded the table from {}", path.display());
 }
 ```

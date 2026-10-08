@@ -291,3 +291,39 @@ async fn a_continuation_that_says_something_new_is_untouched() {
     assert!(answer.contains("something new in it"), "{answer}");
     assert!(dropped(&run).is_empty());
 }
+
+/// The length limit falls in the middle of a copy, as it does: the third
+/// copy's tail opens the continuation, which is dropped; the answer is the
+/// carried text as it stood (it ends where the limit did).
+#[tokio::test]
+async fn a_loop_that_straddles_a_continuation_mid_copy_leaves_the_carried_text_as_it_was() {
+    let two = STRADDLE.find(COPY).expect("a copy") + 2 * COPY.len();
+    let cut_at = two + "Entries are evicted in".len();
+    let first = vec![
+        StreamEvent::TextDelta(STRADDLE[..cut_at].to_string()),
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::MaxTokens),
+        },
+    ];
+    let tail = STRADDLE[cut_at..two + COPY.len()].to_string();
+    let mut second = vec![StreamEvent::TextDelta(tail.clone())];
+    second.extend((0..200).map(|_| StreamEvent::TextDelta(COPY.to_string())));
+    second.push(StreamEvent::Done {
+        usage: Usage::default(),
+        stop: Some(StopReason::EndTurn),
+    });
+    let run = run(vec![first, second]).await;
+    let RunEnd::Output(answer) = &run.result.end else {
+        panic!("the reply is the answer: {:?}", run.result.end);
+    };
+    assert_eq!(answer, &STRADDLE[..cut_at]);
+    assert_eq!(
+        dropped(&run),
+        [(
+            tail.len() / model::estimate::PROSE_BYTES_PER_TOKEN,
+            tail.len()
+        )]
+    );
+    assert_eq!(streamed(&run), 2, "dropped on its first piece");
+}

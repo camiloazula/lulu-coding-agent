@@ -721,18 +721,21 @@ that shape). The same stream check that counts thinking also watches the text
 coming round, back to back, with the same lines between its copies each time.
 Three shapes are read. A line of prose of at least 60 non-space characters,
 outside a fenced code block and not a table row, said a third time. A block of
-lines each too short to count alone that together say 60 characters in at least
-five different words, three times running (a list or a block of fewer words is
-not one); where the block is one short line it takes twelve copies, since a
-repeated line is also a log, a list or a refrain. And a line that never ends,
-whose tail is a unit of that size said five times (searched every 16 bytes in
-its last 4 KB, so the verdict does not depend on how the stream is cut into
-pieces; a line that is encoded data, JSON or anything with a `\n` or `\"`
-escape in it, is not searched, since a tool call written as JSON text carries
-its file as one such line). Inside a fenced block the shapes need more copies
-(five for lines, twenty-four for one short line, eight on an unended line); a
-fence that holds a tool call written as text is not watched, whatever fences
-the file it writes holds, and the watch is back when the block closes. The same
+lines each too short to count alone (the smallest block that repeats, in at
+least five different words, no table row) three times running when it says 60
+characters; a lighter block, a log line, or a line and a blank, takes twelve
+copies, since it is also a log, a list or a refrain. And a line that never
+ends, whose tail is a unit of that size said five times (searched every 16
+bytes in its last 4 KB, so the verdict does not depend on how the stream is cut
+into pieces; a line that is encoded data, one that starts with `{`, `[` or `|`
+or has a `\n` or `\"` escape in it, is not searched, since a tool call written
+as JSON text carries its file as one such line). Inside a fenced block the
+shapes need many more copies (twelve for a block or an unended line, twenty-four
+for a lighter block), since a fixture, placeholder markup or a quoted traceback
+repeats there for good reasons; a fence that holds a tool call written as text
+is not watched, whatever fences the file it writes holds, until the call has
+closed (`</function>`, `</tool_call>`) and a bare fence closes the block (a call
+that never closes keeps the watch off for the rest of the stream). The same
 line said again elsewhere in a reply (a log line in unfenced test output, a
 bullet shared by three entries) is not a loop, and nothing between the copies
 is dropped. What the rule cannot tell is a loop from text the person asked to
@@ -740,11 +743,12 @@ have repeated, said in full that many times.
 
 The values (60 characters, the third copy) are conservative choices, not
 fitted to data. The data only guards them: the repository's own markdown (the
-files in `docs/`, the crates' folders and at the top, the longest real prose to hand) is fed
-through the watch in a test and must never trip it, and the replies kept in a
-developer's session store were run through it once with the same result (that
-store is not committed), and so were the repository's sources, config files
-and fixtures (749 files, once, by hand). No looping reply has been kept, so
+files in `docs/`, the crates' folders and at the top, the longest real
+prose to hand) is fed through the watch in a test and must never trip it; for
+#207 the replies kept in a developer's session store were run through it once
+with the same result (that store is not committed), and the repository's
+sources, config files and fixtures (783 files, once, by hand, on the final
+rule) none trips it but the loop fixtures. No looping reply has been kept, so
 the shapes above are pinned by fixtures written by hand to the shapes the
 ticket names (`runtime/tests/looping_replies/`), none of them a recorded
 reply. A watch that cuts a legitimate reply is worse than a blind one, so each
@@ -753,11 +757,14 @@ shape has a test that its look-alike is left alone.
 A loop whose copies straddle a length-limit continuation is seen: the stream
 that continues a cut-off reply is watched as one reply with the text before it
 (`RepeatWatch::after`). Only the continuation is cut, all of it when the loop
-began in the earlier text: the carried text stays as it was, with the copies
-the rule allows before a third, so the event's byte count is what the
-continuation said and every frontend, whatever it holds of the first stream (a
-thought may have come between), cuts exactly that. The recorded record of such
-a turn ends in an empty assistant message; the answer is the carried text. A
+began in the earlier text: the carried text stays as it was (the length limit
+fell mid-line, so it ends mid-line, as it would had the continuation not run,
+and it holds whatever copies the shape allows before a loop). The event's byte
+count is then what the continuation said, so every frontend, whatever it holds
+of the first stream (a thought may have come between), cuts exactly that. The
+run's own history for such a turn ends in an empty assistant message (the saved
+pair uses the answer, which is the carried text; the malformed-call retry
+backfills a placeholder). A
 stream in which a tool call has begun is still not watched (see below): the
 call is the point of that reply, and a stream dropped mid-call would leave it
 half made.

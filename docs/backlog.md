@@ -391,10 +391,12 @@ Decided against; listed so they are not proposed again.
   has begun in the stream (the call is the point of the reply, and a stream
   dropped mid-call leaves it half made); a call written as text inside inline
   code is read as a mention; a loop that straddles a continuation leaves the
-  two copies the rule allows in the carried text (and the turn's record ends in
-  an empty assistant message); and text the person asked to have repeated,
-  said in full five times on one line, twelve times as one short line or three
-  times as a block, is cut like a loop. *From:* #207, #321. *Where:*
+  copies the shape allows in the carried text, ending where the length limit
+  did (and the run's own history ends in an empty assistant message; the saved
+  answer is the carried text); a fenced tool call that never closes keeps the
+  watch off for the stream; and text the person asked to have repeated,
+  said in full five times on one line, twelve times as a short line or a line
+  and a blank, or three times as a block of prose, is cut like a loop. *From:* #207, #321. *Where:*
   `sdk/agent/src/runtime/repetition.rs`. *Done when:* a recorded reply that
   loops one of those ways exists as a fixture and a test stops it without a
   false positive on the repository's prose. Keep the next one a model loops

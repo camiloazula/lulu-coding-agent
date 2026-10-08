@@ -180,6 +180,10 @@ where
                 .map(|t| t.def.name.as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
+            // The reply may have nothing of its own (a repeat cut dropped a
+            // continuation whole): an assistant turn with no parts is
+            // rejected by some providers.
+            backfill_placeholder(history);
             history.push(Message::user(format!(
                 "Your last message looks like a tool call but was not issued through \
                  the tool interface (wrong format or unknown tool), so nothing ran. \

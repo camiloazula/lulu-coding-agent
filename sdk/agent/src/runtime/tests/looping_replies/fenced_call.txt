@@ -14,14 +14,40 @@ The loader, as it stands:
 fn load() {}
 ```
 
-Remember to bump the version in the manifest before tagging the release candidate.
-Remember to bump the version in the manifest before tagging the release candidate.
-Remember to bump the version in the manifest before tagging the release candidate.
-Remember to bump the version in the manifest before tagging the release candidate.
-Remember to bump the version in the manifest before tagging the release candidate.
-Remember to bump the version in the manifest before tagging the release candidate.
-Remember to bump the version in the manifest before tagging the release candidate.
-Remember to bump the version in the manifest before tagging the release candidate.
+And a plain one:
+
+```
+plain text
+```
+
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
+Remember to bump the version in the manifest before tagging.
+Then tag the release candidate and push it to the remote.
 </parameter>
 </function>
 ```
