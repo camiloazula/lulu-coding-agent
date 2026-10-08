@@ -41,9 +41,16 @@ async fn run(turns: Vec<Vec<StreamEvent>>) -> Run {
 /// Run `turns` on a small window at effort `high` with a `read_big` tool, on
 /// an engine with `profile`.
 async fn run_on(profile: model::EngineProfile, turns: Vec<Vec<StreamEvent>>) -> Run {
-    let model = ScriptedModel::new(turns)
-        .with_context_window(WINDOW)
-        .with_engine_profile(profile);
+    run_model(
+        ScriptedModel::new(turns)
+            .with_context_window(WINDOW)
+            .with_engine_profile(profile),
+    )
+    .await
+}
+
+/// Run the scripted `model` the way [`run_on`] does.
+async fn run_model(model: ScriptedModel) -> Run {
     let requests = model.requests.clone();
     let agent = Arc::new(
         Runner::<CapabilityContext, String>::builder()
@@ -163,9 +170,94 @@ async fn the_input_a_stream_reported_before_the_cut_is_counted_once() {
     turn.extend(thinking(8_192));
     let run = run(vec![turn, text_turn("alpha-marker")]).await;
     assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    // The re-ask reports none and was not cut: only the 150 reported.
     assert_eq!(run.result.usage.input_tokens, 150, "{:?}", run.result.usage);
     let (thought, _) = cuts(&run)[0];
     assert!(run.result.usage.output_tokens as usize >= thought);
+}
+
+/// What lulu estimates of a request, as the run does.
+fn estimate(request: &CompletionRequest) -> usize {
+    request::post_hook_request_tokens(&request.messages, &request.tools)
+}
+
+/// A Chat Completions stream reports usage at the end, which a cut never
+/// reaches: the turn's usage takes the estimate of what was sent for the cut
+/// request, on top of the re-ask's own (here none reported).
+#[tokio::test]
+async fn a_cut_with_no_reported_input_counts_the_estimate_of_the_request() {
+    let run = run(vec![thinking(8_192), text_turn("alpha-marker")]).await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(run.requests.len(), 2);
+    let sent = u32::try_from(estimate(&run.requests[0])).unwrap();
+    assert!(sent > 0);
+    assert_eq!(
+        run.result.usage.input_tokens, sent,
+        "{:?}",
+        run.result.usage
+    );
+}
+
+/// The estimate is the corrected one: once a response has reported a size
+/// the run scales what it sent by the ratio learned.
+#[tokio::test]
+async fn the_estimate_a_cut_adds_is_corrected_by_what_the_server_reported() {
+    let model = ScriptedModel::new(vec![
+        call_turn("c1", "read_big", "{}"),
+        thinking(8_192),
+        call_turn("c2", "read_big", "{}"),
+        text_turn("alpha-marker"),
+    ])
+    .with_context_window(WINDOW)
+    .with_engine_profile(off_switch_profile())
+    .reporting(&[(0, 1.15)]);
+    let run = run_model(model).await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(run.requests.len(), 4);
+    let first_estimate = estimate(&run.requests[0]);
+    let first = (first_estimate as f64 * 1.15).ceil() as u32;
+    // What the server reported of the first request, over what lulu thought.
+    let ratio = f64::from(first) / first_estimate as f64;
+    let cut = (estimate(&run.requests[1]) as f64 * ratio).ceil() as u32;
+    assert_eq!(
+        run.result.usage.input_tokens,
+        first + cut,
+        "the first reported, the cut one estimated at the ratio learned, the re-asks reported none"
+    );
+    // The estimate is no report: the ratio stays the one the server taught,
+    // so a later, larger request is counted by it (taken for a report, the cut request
+    // would have taught its own rounding back).
+    let counted: Vec<usize> = run
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::RequestCounted { tokens, .. } => Some(*tokens),
+            _ => None,
+        })
+        .collect();
+    let reask = (estimate(&run.requests[3]) as f64 * ratio).ceil() as usize;
+    assert_eq!(counted.last(), Some(&reask), "{counted:?}");
+}
+
+/// A repeat cut is a stream stopped before its `Done` too: the same fold.
+#[tokio::test]
+async fn a_repeat_cut_with_no_reported_input_counts_the_estimate_too() {
+    let paragraph = "The configuration file is read once at startup and never reloaded, so a change needs a restart.";
+    let mut turn = vec![StreamEvent::TextDelta("Here is the answer.\n\n".into())];
+    turn.extend((0..6).map(|_| StreamEvent::TextDelta(format!("{paragraph}\n\n"))));
+    let run = run(vec![turn]).await;
+    assert!(
+        run.events
+            .iter()
+            .any(|event| matches!(event, RunEvent::RepeatCut { .. })),
+        "the loop was cut"
+    );
+    let sent = u32::try_from(estimate(&run.requests[0])).unwrap();
+    assert_eq!(
+        run.result.usage.input_tokens, sent,
+        "{:?}",
+        run.result.usage
+    );
 }
 
 /// An engine with no recorded off switch is left alone (D1): a re-ask would

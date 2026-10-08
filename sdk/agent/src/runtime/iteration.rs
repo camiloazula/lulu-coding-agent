@@ -106,6 +106,9 @@ where
             .flatten();
         let stream = self.consume_stream(request, think_limit, &span, tx).await;
         state.record_usage(&stream.usage_delta);
+        // What the server reported of the request, and only that: the
+        // estimate folded below is not a report and must not teach the ratio.
+        let reported = stream.usage_delta.input_tokens;
         if matches!(
             stream.result,
             Err(crate::AgentError::Model(
@@ -114,12 +117,20 @@ where
         ) {
             self.learn_memory_limit(state.request_count.count(self.model.name(), sent));
         } else {
-            let held = self
-                .count_request(state, history, sent, stream.usage_delta.input_tokens, tx)
-                .await;
+            let held = self.count_request(state, history, sent, reported, tx).await;
             if let (Some(held), true) = (held, stream.result.is_ok()) {
                 self.forget_memory_limit_below(held);
             }
+        }
+        // A stream the run cut before anything reported its input (Chat
+        // Completions reports usage at the end) still spent it: the turn's
+        // usage takes the corrected estimate of what was sent.
+        if stream.cut_without_input() {
+            let estimate = state.request_count.count(self.model.name(), sent);
+            state.record_usage(&model::Usage {
+                input_tokens: u32::try_from(estimate).unwrap_or(u32::MAX),
+                ..model::Usage::default()
+            });
         }
         if let Err(error) = &stream.result {
             span.set_status(Status::error(error.to_string()));
