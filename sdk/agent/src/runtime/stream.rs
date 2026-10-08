@@ -213,7 +213,9 @@ where
         // Fallback for a stream that ends without a terminal `Done` (a custom
         // stream that closes cleanly, or one the run stopped for thinking too
         // long): fold the last cumulative `UsageUpdate` so this iteration's
-        // tokens still land in the turn total (M2). The cut's input rests on it when the stream reported one; otherwise the caller adds the estimate ([`StreamOutcome::cut_without_input`]).
+        // tokens still land in the turn total (M2). The cut's input rests on it
+        // when the stream reported one; otherwise the caller adds the estimate
+        // ([`StreamOutcome::cut_without_input`]).
         if !saw_done {
             if let Some((input, output)) = last_stream_usage {
                 usage_delta.input_tokens += input;
