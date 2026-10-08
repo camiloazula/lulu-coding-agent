@@ -746,25 +746,31 @@ placeholder markup, a quoted traceback, a requested log or a list of identical
 entries repeats there for good reasons, and a cut there costs the rest of the
 answer (the fence is read as open to the cut) where a loop let run is only
 stopped by the length limit, hundreds of copies on (fifty copies of the
-smallest unit is about 3 KB against a reply budget of 2048 tokens on an 8K window
-and 8192 at most; the price is that a block of more than about a fiftieth of
-the budget, 160 to 650 bytes (twice that with the one continuation), looped
-inside a fence is never cut, and a unit of more than about 160 bytes on one
-unended line is not found). A fence is opened (on a list item's or a quote's
-line too; a backtick line with a backtick in its info string is inline code,
-not a fence) and closed as
-CommonMark has it: it closes only on a bare line of the same character with a run at least as long
-as the opener's, so a `~~~` fence holds a backtick one and a four-backtick
-fence a three-backtick one, and an info-string line (```` ```rust ````) is
-content. A block that repeats one short line twice is sized by its different
-lines, so it takes the twelve copies a light block does. A quoted fence also ends where its quote does
-(a blank line that is not quoted). A continuation whose first line is a bare
-marker, with the carried text ending inside a fence, reopens that fence
-instead of closing it (a model told to continue restarts its code block). A
-fence that holds a tool call written as text
-is not watched, whatever fences the file it writes holds, until the call has
-closed (`</function>`, `</tool_call>`) and a bare fence of the opener's kind closes the block (a call
-that never closes keeps the watch off for the rest of the stream). The same
+smallest unit is about 3 KB against a reply budget of 2048 tokens on an 8K
+window and up to 32,768; the price is that a block of more than about a
+fiftieth of the budget, 160 bytes to 2.6 KB (twice that with the one
+continuation), looped inside a fence is never cut, and a unit of more than
+about 160 bytes on one unended line is not found). A fence is opened (on a
+list item's or a quote's line too; a backtick line with a backtick in its info
+string is inline code, not a fence, and a list item's line that mentions
+fences in prose, `- ``` starts a code block`, opens none) and closed as
+CommonMark has it: it closes only on a bare line of the same character with a
+run at least as long as the opener's, so a `~~~` fence holds a backtick one
+and a four-backtick fence a three-backtick one, and an info-string line
+(```` ```rust ````) is content; the lines inside a fence are not read for list
+or quote markers (a quoted fence reads its quote's). A block that repeats one
+short line twice is sized by its different lines, so it takes the twelve
+copies a light block does. A quoted fence also ends where its quote does (a
+line that is not quoted, bar a bare marker, which is read as its close). A
+continuation whose first line is a bare marker, with the carried text ending
+inside a fence, may be a model restarting its code block or closing it (the
+nudge says to continue exactly where it stopped): it cannot be told, so the
+rest of that stream takes the copies of a fence whichever it was. A fence that
+holds a tool call written as text is not watched, whatever fences the file it
+writes holds, until the call has closed (`</function>`, `</tool_call>`) and a
+bare fence of the opener's kind closes the block, or the closing tag has a run
+of the fence's character as long as its opener glued to it (a call that never
+closes keeps the watch off for the rest of the stream).
 line said again elsewhere in a reply (a log line in unfenced test output, a
 bullet shared by three entries) is not a loop, and nothing between the copies
 is dropped. What the rule cannot tell is a loop from text the person asked to

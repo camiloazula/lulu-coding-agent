@@ -398,18 +398,19 @@ Decided against; listed so they are not proposed again.
   said in full five times on one line, twelve times as a short line or a line
   and a blank, or three times as a block of prose (fifty times in a fenced
   block, or as a block of short lines with a fence in it), is cut like a loop.
-  Missed on purpose for the same reason: a loop of short prose around a code
-  block (`Let me fix that.` and a fence, over and over) until fifty copies, and,
-  on one unended line inside a fence, a unit of more than about 160 bytes; a
-  block of more than a fiftieth of the reply budget (160 bytes at 2048 tokens,
-  650 at 8192) looped inside a fence, since the length limit comes before fifty
-  copies of it; a continuation that, after the carried text ended inside a fence,
-  starts with the bare marker that really closes it (it is read as a reopening,
-  so what follows it is read as fenced). Not handled, so read as prose
-  (a possible false cut): code indented four spaces or in a `<pre>` rather
-  than fenced. A fence opened on a list item and never closed stays open to
-  the end of the reply (a log after it is then fenced, and a loop needs fifty
-  copies). *From:* #207, #321. *Where:*
+  Missed on purpose for the same reason (a loop that needs fifty copies, or
+  more than the length limit holds): short prose around a code block (`Let me
+  fix that.` and a fence, over and over); on one unended line inside a fence,
+  a unit of more than about 160 bytes; a block of more than a fiftieth of the
+  reply budget (160 bytes at 2048 tokens, 2.6 KB at 32,768) looped inside a
+  fence; everything after a continuation whose first line is a bare fence
+  marker, with the carried text ending inside a fence (it may restart the
+  block or close it, which cannot be told); a fence that a shorter run or the
+  other character closed (it stays open, as in CommonMark); and a fence opened
+  on a list item (it ends with the item in CommonMark; here at its bare
+  marker, or the end of the reply). Not handled, so read as prose (a possible
+  false cut): code indented four spaces or in a `<pre>` rather than fenced.
+  *From:* #207, #321. *Where:*
   `sdk/agent/src/runtime/repetition.rs`. *Done when:* a recorded reply that
   loops one of those ways exists as a fixture and a test stops it without a
   false positive on the repository's prose. Keep the next one a model loops

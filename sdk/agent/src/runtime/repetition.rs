@@ -33,8 +33,12 @@
 //! line of the same character with a run at least as long as the opener's, so
 //! a `~~~` fence can hold a backtick one, and a four-backtick fence a
 //! three-backtick one; the lines inside a fence are not read for list items. A
-//! quoted fence ends with its quote, and a continuation that opens with a bare
-//! marker reopens the fence the carried text ends in.
+//! quoted fence ends with its quote, a closing tag of a tool call with a run of
+//! the fence glued to it closes the fence that held the call, and a
+//! continuation that opens with a bare marker may reopen the fence the carried
+//! text ends in or close it: it cannot be told, so the rest of the stream takes
+//! the copies of a fence. A list item's line that mentions fences in prose
+//! (`- ``` starts a code block`) opens none.
 //! A fence that holds a tool call written as text (an opener such as
 //! `<function=…>`) is not watched at all: its body is the call's argument,
 //! which the tool recovery reads all the same.
@@ -76,14 +80,14 @@ const COPIES: usize = 3;
 /// rest of the answer (the fence reads as open to the end of the cut, and what
 /// follows it, an analysis of the output, is lost) while a loop is not hurt by
 /// being let run: it goes on to the length limit, the reply budget (a share of
-/// the window: about 2048 tokens, 8 KB, on an 8K window, 8192 at most by
-/// default), and may be continued once. Fifty copies of the smallest unit (a
-/// 60-character line, about 15 tokens) is about 3 KB, well inside that, and it
-/// is more than a fixture, a requested log, a list of identical entries or a
-/// table of cases has. The price is that a block of more than about a fiftieth
-/// of the reply budget (160 bytes at 2048 tokens, 650 at 8192; twice that with
-/// the continuation) looped inside a fence never reaches fifty copies before
-/// the limit and is not cut.
+/// the window: about 2048 tokens, 8 KB, on an 8K window, up to 32,768), and may
+/// be continued once. Fifty copies of the smallest unit (a 60-character line,
+/// about 15 tokens) is about 3 KB, well inside that, and it is more than a
+/// fixture, a requested log, a list of identical entries or a table of cases
+/// has. The price is that a block of more than about a fiftieth of the reply
+/// budget (160 bytes at 2048 tokens, 2.6 KB at 32,768; twice that with the
+/// continuation) looped inside a fence never reaches fifty copies before the
+/// limit and is not cut.
 const COPIES_IN_FENCE: usize = 50;
 
 /// Copies of one short line, back to back, that make a loop outside a fenced
@@ -147,6 +151,9 @@ pub(super) struct RepeatWatch {
     /// line reopens that fence (a model told to continue restarts its code
     /// block) rather than closing it.
     reopens: bool,
+    /// That marker was read as a reopening, and may have been a close: what
+    /// follows, in or out of a fence, takes the copies of a fence.
+    unsure: bool,
     /// A tool call written as text has opened inside the fenced block that is
     /// open: until the block closes, it is a call's argument, not prose. The
     /// fences inside it (a markdown file being written) do not close the
@@ -259,7 +266,7 @@ impl RepeatWatch {
     pub(super) fn after(prior: &str) -> Self {
         let mut watch = Self::default();
         watch.take(prior, false);
-        watch.reopens = watch.fence.is_some() && watch.line.is_empty();
+        watch.reopens = watch.fence.is_some() && watch.line.trim().is_empty();
         watch
     }
 
@@ -325,7 +332,15 @@ impl RepeatWatch {
         let at = std::mem::replace(&mut self.line_at, self.seen_bytes);
         let line = line.trim();
         let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
-        if self.fence_quoted && !self.fenced_call && line.is_empty() {
+        // A quoted fence ends where its quote does: at a line that is not
+        // quoted (a blank one, or text), unless it is a bare marker, which is
+        // read as a sloppy close.
+        if self.fence.is_some()
+            && self.fence_quoted
+            && !self.fenced_call
+            && !line.starts_with('>')
+            && !fence_mark(line).is_some_and(|(_, _, bare)| bare)
+        {
             self.fence = None;
         }
         let was_in_fence = self.fence.is_some();
@@ -340,7 +355,16 @@ impl RepeatWatch {
             Some(_) if self.fence_quoted => without_containers(line, false),
             Some(_) => (line, false),
         };
-        let at_fence = fence_mark(marked).is_some();
+        // (Prose after the marker of a list item's line, `- ```` starts a code
+        // block, is a mention of fences, not an opener: the item ends soon.)
+        let listed = !quoted && marked.len() < line.len();
+        let opens_prose = self.fence.is_none()
+            && listed
+            && marked
+                .trim_start_matches(['`', '~'])
+                .trim()
+                .contains(char::is_whitespace);
+        let at_fence = fence_mark(marked).is_some() && !opens_prose;
         if was_in_fence && !at_fence && !self.fenced_call && opens_call(line) {
             self.fenced_call = true;
             self.call_closed = false;
@@ -357,7 +381,12 @@ impl RepeatWatch {
         }
         let reopen = self.reopens && !line.is_empty();
         self.reopens &= line.is_empty();
-        if at_fence && !(reopen && self.closes_fence(marked)) {
+        if reopen && at_fence && self.closes_fence(marked) {
+            // Read as the carried fence reopening, but it may be its close:
+            // the fence is then not known, so the rest of the stream takes the
+            // copies a fence does, whichever it is.
+            self.unsure = true;
+        } else if at_fence {
             self.toggle_fence(marked, quoted);
         }
         if self.in_call || self.fenced_call {
@@ -365,13 +394,14 @@ impl RepeatWatch {
         }
         let counts = !at_fence
             && !was_in_fence
+            && !self.unsure
             && !line.starts_with('|')
             && solid_chars(&words) >= MIN_LINE_CHARS;
         let index = self.lines.len();
         self.lines.push(Line {
             words: words.clone(),
             at,
-            fenced: was_in_fence || at_fence,
+            fenced: was_in_fence || at_fence || self.unsure,
         });
         if counts {
             let places = self.said.entry(words).or_default();
@@ -513,7 +543,7 @@ impl RepeatWatch {
     /// the copies a loop takes running: the loop that never breaks a line.
     /// Where the second copy began is where the reply is cut.
     fn search_line(&mut self) -> Option<usize> {
-        let copies = if self.fence.is_some() {
+        let copies = if self.fence.is_some() || self.unsure {
             COPIES_IN_FENCE
         } else {
             UNBROKEN_COPIES
@@ -1077,8 +1107,9 @@ mod tests {
 
     const WAIT: &str = "Waiting for the database to be ready to accept connections on port 5432\n";
 
-    /// A continuation told to go on restarts the code block it was in: its bare
-    /// marker reopens the fence the carried text ended in, it does not close it
+    /// A continuation told to go on may restart the code block it was in, or
+    /// close it: a bare marker on its first line is read as a reopening, and
+    /// since it may be a close, everything after it takes the copies of a fence
     /// (a long requested log is what meets the length limit).
     #[test]
     fn a_continuation_that_reopens_the_fence_does_not_close_it() {
@@ -1089,9 +1120,10 @@ mod tests {
         );
         let mut watch = RepeatWatch::after(&prior);
         assert_eq!(watch.feed(&rest), None);
-        // The fence it reopened closes: a loop after it is cut.
-        let looping = format!("{PARAGRAPH}\n").repeat(4);
-        assert!(watch.feed(&looping).is_some());
+        // Which it was is not known, so a loop after it takes fifty copies.
+        let looping = format!("{PARAGRAPH}\n");
+        assert_eq!(watch.feed(&looping.repeat(4)), None);
+        assert!(watch.feed(&looping.repeat(60)).is_some());
         // Blank lines before the marker do not make it a closer either, and a
         // continuation that goes on with the log has no marker to read.
         let mut blank = RepeatWatch::after(&prior);
@@ -1128,6 +1160,83 @@ mod tests {
         let line =
             "```cargo test``` fails again, so I will rerun it with more logging enabled now.\n";
         assert!(loops_at(&line.repeat(3), 7).is_some());
+    }
+
+    /// The other reading of a continuation'"'"'s first bare marker: it closes the
+    /// fence the carried text ended in, and the model goes on to a fence of its
+    /// own, a log. Read as a reopening it would turn every later marker inside
+    /// out and cut that log; the rest of the stream is not read as prose.
+    #[test]
+    fn a_continuation_that_closes_the_fence_and_opens_another_is_not_cut() {
+        let prior = "Here is the script:\n\n```sh\n#!/bin/sh\nset -eu\ndocker compose up -d db\n";
+        let rest = format!(
+            "```\n\nRun it and you will see:\n\n```\n{}```\n\nThe database never came up.\n",
+            WAIT.repeat(30)
+        );
+        let mut watch = RepeatWatch::after(prior);
+        assert_eq!(watch.feed(&rest), None);
+    }
+
+    /// The marker a continuation starts with may complete one the carried text
+    /// ended in the middle of, and the carried text may end in spaces.
+    #[test]
+    fn a_continuation_marker_is_read_as_a_marker_only_at_the_start_of_a_line() {
+        let looping = format!("{PARAGRAPH}\n").repeat(4);
+        // The marker is split by the length limit: it closes the fence.
+        let prior = format!("Log:\n\n```\n{}``", WAIT.repeat(3));
+        let mut split = RepeatWatch::after(&prior);
+        assert!(split.feed(&format!("`\n\nThen:\n{looping}")).is_some());
+        // The carried text ends in spaces: the line is still blank.
+        let prior = format!("Here is the full log:\n\n```\n{}  ", WAIT.repeat(30));
+        let mut spaced = RepeatWatch::after(&prior);
+        let rest = format!(
+            "```\n{}```\n\nThe database never came up.\n",
+            WAIT.repeat(15)
+        );
+        assert_eq!(spaced.feed(&rest), None);
+    }
+
+    /// A quoted fence ends where its quote does, text or a blank line; a bare
+    /// marker is read as its close. A bullet that mentions fences opens none.
+    #[test]
+    fn a_fence_that_ends_with_its_quote_or_its_item_is_not_left_open() {
+        let log = format!("```\n{}```\n\nDone.\n", WAIT.repeat(30));
+        let quote = format!("> ```\n> error: the build failed\nThe output:\n{log}");
+        let item =
+            format!("- ``` starts a code block in markdown.\n- ~~~ also does.\n\nHere:\n\n{log}");
+        for (what, reply) in [("a quote with text after", quote), ("bullets", item)] {
+            assert_eq!(loops_at(&reply, 7), None, "{what}");
+        }
+        // A quoted fence sloppily closed by a bare marker, and quoted content
+        // that has a list marker and a marker in it.
+        let sloppy = format!(
+            "> ```\n> x y z\n```\n\n{}",
+            format!("{PARAGRAPH}\n").repeat(4)
+        );
+        assert!(loops_at(&sloppy, 7).is_some());
+        let content = format!(
+            "> ```\n> - ```\n{}> ```\n\nDone.\n",
+            WAIT.repeat(30).replace("Waiting", "> Waiting")
+        );
+        assert_eq!(loops_at(&content, 7), None);
+    }
+
+    /// The fence that held a call is closed by a closing tag with a run of its
+    /// own length glued to it, not a shorter one; a quoted fence holding a call
+    /// is not ended by a blank line in it.
+    #[test]
+    fn a_fence_that_held_a_call_is_closed_by_a_run_as_long_as_its_own() {
+        let looping = format!("{PARAGRAPH}\n").repeat(4);
+        let shorter = format!("````\n<tool_call>\n{{}}\n</tool_call>```\n\n{looping}");
+        assert_eq!(
+            loops_at(&shorter, 7),
+            None,
+            "a shorter run does not close it"
+        );
+        let equal = shorter.replace("</tool_call>```", "</tool_call>````");
+        assert!(loops_at(&equal, 7).is_some(), "an equal one does");
+        let quoted = format!("> ```\n> <tool_call>\n\n> </tool_call>\n> ```\n\n{looping}");
+        assert!(loops_at(&quoted, 7).is_some());
     }
 
     /// A tool call written as text inside a fence carries a file's lines,
