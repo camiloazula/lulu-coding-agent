@@ -598,7 +598,7 @@ impl ProviderForm {
         }
         if section.has_keyring_secret {
             // The session's copy of the key, as an entry bound to the address the
-            // section has: what stands in for one the keyring cannot give.
+            // section has: what stands in for one the keyring has none of.
             let held = global_cfg.resolved_keys.get(old).and_then(|held| {
                 let held = SecretString::from(held.expose_secret().to_string());
                 bound_key(global_cfg, old, held)
@@ -1248,7 +1248,8 @@ fn rows_in(mode: &Mode, cfg: &Config, saving: bool, env: EnvReader) -> Vec<Row> 
         ),
         Mode::Edit(provider) => rows.push(
             Row::action(DELETE, "Delete this provider", true)
-                .asking(&format!("Delete provider {provider}")),
+                .asking(&format!("Delete provider {provider}"))
+                .noting(&super::delete_consequence(provider, cfg)),
         ),
     }
     rows

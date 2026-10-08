@@ -128,14 +128,63 @@ pub(crate) fn request_reasoning(
 /// Move every session's effort and thinking switch for each renamed provider
 /// `(old, new)` to its new name, the way `Config::move_effort` and
 /// `Config::move_thinking` move the saved defaults: the value leaves the old
-/// key, so a provider later named `old` starts at the default.
+/// key, so a provider later named `old` starts at the default. The renames are
+/// applied all at once, so a swap or a cycle of names loses no level.
 pub(crate) fn move_session_reasoning(
     states: &crate::SessionStates,
     renames: &[(ProviderName, ProviderName)],
 ) {
-    for (old, new) in renames {
-        states.move_live_setting(&effort_key(old), &effort_key(new));
-        states.move_live_setting(&thinking_key(old), &thinking_key(new));
+    let moves: Vec<_> = renames
+        .iter()
+        .flat_map(|(old, new)| {
+            [
+                (effort_key(old), effort_key(new)),
+                (thinking_key(old), thinking_key(new)),
+            ]
+        })
+        .collect();
+    states.move_live_settings(&moves);
+}
+
+/// The renames `(old, new)` that stand in `config`: those whose new name is
+/// configured there. One whose new name is gone again (renamed, then deleted
+/// before the agent heard of either) moved nothing: the old name is a deletion.
+pub(crate) fn renames_in(
+    config: &Config,
+    renames: &[(ProviderName, ProviderName)],
+) -> Vec<(ProviderName, ProviderName)> {
+    renames
+        .iter()
+        .filter(|(_, to)| config.providers.contains_key(to))
+        .cloned()
+        .collect()
+}
+
+/// The providers `old` configures that `new` does not and no rename `(old, new)`
+/// moved (see [`renames_in`]): deleted (or renamed by hand in the YAML), so their
+/// session levels go.
+pub(crate) fn removed_providers(
+    old: &Config,
+    new: &Config,
+    renames: &[(ProviderName, ProviderName)],
+) -> Vec<ProviderName> {
+    let moved = renames_in(new, renames);
+    old.providers
+        .keys()
+        .filter(|name| {
+            !new.providers.contains_key(*name) && !moved.iter().any(|(from, _)| from == *name)
+        })
+        .cloned()
+        .collect()
+}
+
+/// Forget every session's effort and thinking switch for each provider in
+/// `gone`, so a provider added or renamed later under that name starts at the
+/// saved default instead of inheriting what the session chose for the old one.
+pub(crate) fn forget_session_reasoning(states: &crate::SessionStates, gone: &[ProviderName]) {
+    for provider in gone {
+        states.forget_live_setting(&effort_key(provider));
+        states.forget_live_setting(&thinking_key(provider));
     }
 }
 
@@ -382,6 +431,81 @@ mod tests {
     fn an_unresolved_protocol_has_no_thinking_setting() {
         let stray = ProviderName::new("Stray").unwrap();
         assert!(thinking_setting(&Config::default(), &stray).is_none());
+    }
+
+    /// A deleted provider takes every session's effort and thinking switch with
+    /// it; the sessions' levels for other providers stay.
+    #[test]
+    fn forgetting_a_provider_clears_both_levels_in_every_session() {
+        let states = crate::SessionStates::default();
+        let cfg = Config::default();
+        let (gone, kept) = (ProviderName::openai(), ProviderName::anthropic());
+        for session in ["a", "b"] {
+            let state = states.get(session);
+            setting(&cfg, &gone).set(&state, "high");
+            thinking(&cfg, &gone).set(&state, "off");
+            setting(&cfg, &kept).set(&state, "max");
+        }
+        forget_session_reasoning(&states, std::slice::from_ref(&gone));
+        for session in ["a", "b"] {
+            let state = states.get(session);
+            assert_eq!(state.live_setting(&effort_key(&gone)), None);
+            assert_eq!(state.live_setting(&thinking_key(&gone)), None);
+            assert_eq!(
+                state.live_setting(&effort_key(&kept)).as_deref(),
+                Some("max")
+            );
+        }
+    }
+
+    /// Gone are the providers the old config had and the new one has not,
+    /// except those a rename moved.
+    #[test]
+    fn a_removed_provider_is_one_the_new_config_lacks_and_no_rename_moved() {
+        let section = || config::schema::ProviderConfig::default();
+        let named = |names: &[&str]| {
+            let mut cfg = Config::default();
+            for name in names {
+                cfg.providers
+                    .insert(ProviderName::new(name).unwrap(), section());
+            }
+            cfg
+        };
+        let name = |name: &str| ProviderName::new(name).unwrap();
+        let old = named(&["Work", "Gone", "Kept"]);
+        let new = named(&["Home", "Kept", "Added"]);
+        let renames = [(name("Work"), name("Home"))];
+        assert_eq!(removed_providers(&old, &new, &renames), vec![name("Gone")]);
+        // A rename whose new name is gone again moved nothing: both names go.
+        let mut chained = removed_providers(&old, &named(&["Kept"]), &renames);
+        chained.sort();
+        assert_eq!(chained, vec![name("Gone"), name("Work")]);
+        let mut by_hand = removed_providers(&old, &new, &[]);
+        by_hand.sort();
+        assert_eq!(by_hand, vec![name("Gone"), name("Work")]);
+    }
+
+    /// Renames apply all at once: two names swapped swap their levels, in every
+    /// session, and a chain `a` to `b` to `c` (as `a` to `c`) loses nothing.
+    #[test]
+    fn swapped_names_swap_their_levels() {
+        let states = crate::SessionStates::default();
+        let cfg = Config::default();
+        let (a, b) = (ProviderName::openai(), ProviderName::anthropic());
+        let state = states.get("s");
+        setting(&cfg, &a).set(&state, "high");
+        setting(&cfg, &b).set(&state, "max");
+        thinking(&cfg, &a).set(&state, "off");
+
+        move_session_reasoning(&states, &[(a.clone(), b.clone()), (b.clone(), a.clone())]);
+
+        assert_eq!(state.live_setting(&effort_key(&b)).as_deref(), Some("high"));
+        assert_eq!(state.live_setting(&effort_key(&a)).as_deref(), Some("max"));
+        assert_eq!(
+            state.live_setting(&thinking_key(&b)).as_deref(),
+            Some("off")
+        );
+        assert_eq!(state.live_setting(&thinking_key(&a)), None);
     }
 
     /// Each session keeps one thinking switch per provider NAME.

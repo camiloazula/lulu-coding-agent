@@ -23,17 +23,24 @@ pub(crate) const LOST_KEY: &str = " The OS keyring lost its key: enter it again 
 
 /// The keyring half of a rename: copy the entry of `old` under `new` and read it
 /// back. `held` (the key this session holds, bound to the address the section
-/// has, as an entry) stands in for an entry the keyring has none of, or cannot
-/// read.
+/// has, as an entry) stands in for an entry the keyring has none of.
 ///
 /// The keyring's entry is the truth: another process may have changed the key
-/// since this one read it. The session's copy is the fallback. Two narrow
-/// residuals are known and left: if this one read fails once after another
-/// process stored a newer key, the older session copy is what gets copied (and
-/// may overwrite the newer one); and a store that answers wrong bytes once on
-/// this first read gets those bytes copied. The entry is copied AS IT IS, with
-/// the address it records: a key not entered for this provider's address stays
+/// since this one read it. The session's copy stands in only for an entry the
+/// keyring has none of: an entry that cannot be read may hold a newer key than
+/// this session's, so the rename is refused (copying the older one would put it
+/// under the new name and delete the newer one with the old). One narrow
+/// residual is known and left: a store that answers wrong bytes once on this
+/// first read gets those bytes copied. The entry is copied AS IT IS, with the
+/// address it records: a key not entered for this provider's address stays
 /// refused under the new name, and is never made to match by the move.
+///
+/// An entry already under the new name that is not the key being copied is not
+/// this provider's (an orphan of a provider that was deleted when the keyring
+/// could not be reached, or another lulu's): the rename is refused and it is
+/// left as it is, since the copy would replace it. The key being copied under
+/// the new name is no obstacle: a keyring that folds case answers it for a
+/// rename that only changes case.
 pub(super) fn copy_entry(
     store: &dyn CredentialStore,
     old: &ProviderName,
@@ -45,21 +52,22 @@ pub(super) fn copy_entry(
     // Reading changes nothing, so a store that blows up here has done no harm.
     let read = agent::panics::catch(|| store.get(&old_account));
     let key = match read {
-        Ok(Ok(Some(found))) => found,
-        Ok(Ok(None)) => match held {
-            Some(held) => copy(held),
-            None => return KeyAnswer::Copied(None),
-        },
-        Ok(Err(error)) => match held {
-            Some(held) => copy(held),
-            None => {
-                return KeyAnswer::Refused(format!(
-                    "Could not read the key of {old} from the OS keyring: {error}. \
-                     It was not renamed."
-                ));
-            }
-        },
+        Ok(Ok(Some(found))) => Some(found),
+        Ok(Ok(None)) => held.map(copy),
+        Ok(Err(error)) => {
+            return KeyAnswer::Refused(format!(
+                "Could not read the key of {old} from the OS keyring: {error}. \
+                 It was not renamed."
+            ));
+        }
         Err(_) => return KeyAnswer::Refused(unexpected_words(old)),
+    };
+    if let Some(words) = occupied(store, old, new, &new_account, key.as_ref()) {
+        return KeyAnswer::Refused(words);
+    }
+    // No key to copy: the config alone is renamed.
+    let Some(key) = key else {
+        return KeyAnswer::Copied(None);
     };
     // A store that blows up after it took the write may hold the copy: it is
     // taken out again before the answer, as a copy that does not read back is.
@@ -76,6 +84,39 @@ pub(super) fn copy_entry(
         "{COPY_FAILED} {old} was not renamed.{}",
         if lost { LOST_KEY } else { "" }
     ))
+}
+
+/// Why the rename of `old` to `new` cannot go on, when the account of `new`
+/// holds an entry that is not `key` (the key being copied; none when there is
+/// nothing to copy, and then any entry is another's), or cannot be looked at.
+/// A refusal changes nothing: the entry is left as it is.
+fn occupied(
+    store: &dyn CredentialStore,
+    old: &ProviderName,
+    new: &ProviderName,
+    new_account: &str,
+    key: Option<&SecretString>,
+) -> Option<String> {
+    match agent::panics::catch(|| store.get(new_account)) {
+        Ok(Ok(None)) => None,
+        Ok(Ok(Some(there)))
+            if key.is_some_and(|key| there.expose_secret() == key.expose_secret()) =>
+        {
+            None
+        }
+        Ok(Ok(Some(_))) => Some(format!(
+            "The OS keyring already holds a key under {new} that is not this provider's. \
+             {old} was not renamed; remove that entry first (lulu keys forget \"{new}\")."
+        )),
+        Ok(Err(error)) => Some(format!(
+            "Could not check the OS keyring for a key under {new}: {error}. \
+             {old} was not renamed."
+        )),
+        Err(_) => Some(format!(
+            "The OS keyring failed unexpectedly while checking for a key under {new}. \
+             {old} was not renamed."
+        )),
+    }
 }
 
 const COPY_FAILED: &str =

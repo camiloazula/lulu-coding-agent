@@ -61,21 +61,6 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   marks another process saved, not its other settings). *Done when:* the
   three-way writer of the item above lands: a finish then merges against the
   document it started from, with a test of a setting changed during the wait.
-- **Deleting a provider named `anthropic` or `openai`** removes its section,
-  but the name still resolves afterwards (`anthropic` and `openai` keep working
-  with no section), and a provider a project's `.lulu/config.yaml` declares comes
-  back after it is deleted from the global file. Both follow from the
-  "configured providers" rule; the delete question could say so.
-- **A session's effort and thinking switch for a deleted provider** are not cleared: a provider
-  added or renamed later under that name inherits the level the session chose for the
-  old one (on the agent's side and the status bar's alike). A rename done in
-  the providers form moves it (`ReloadConfig { renames }`); one done by editing
-  the YAML by hand resets it to the saved default.
-- **A reload skipped for a pending reply** ("Still waiting for…") leaves the
-  TUI's config ahead of the agent's until the next reload; for a session that
-  never chose an effort the status bar can show a default that differs from
-  what the agent still sends. The same gap exists for any skipped config edit;
-  re-queueing the skipped reload would close it.
 
 ### Prompts and requests
 
@@ -480,20 +465,6 @@ leftovers are in the sections named for them: #203, #206, #207, #208):
 and their reviews. The security items stayed small on purpose: each is a
 refinement, and none lets a repository or a stale process send a key anywhere.
 
-- **A rename onto a name that already holds a keyring entry overwrites it.** A
-  stale or orphan entry under the new name is replaced by the copied key, which
-  the model of #281 showed as a lost key (never a key sent anywhere). *From:*
-  #281 review. *Where:* `clients/cli/src/panels/providers/form/rename.rs`.
-  *Done when:* the rename refuses, or asks, when the target account holds an
-  entry that is not this provider's, with a test over a store holding an orphan.
-- **Rename's keyring handling has residuals.** The macOS Keychain's real
-  behaviour for two names that differ only in case was not checked (the sequence
-  is right for a case-folding and a case-sensitive store, tested with doubles);
-  if the read of the old entry fails once after another process stored a newer
-  key, the older session key is copied; and a project that restates a provider
-  with the same values cannot be told from one that does not, so a rename is
-  allowed and leaves the project's old-name section without a protocol (the
-  project config then fails to load; no key leaks). *From:* #260 review.
-  *Where:* the same file and `project_sets_provider` in
-  `clients/cli/src/panels/providers/form/rename.rs`. *Done when:* the Keychain case is
-  checked by hand on a throwaway service and recorded in `docs/design/tui.md`.
+- **A case-only rename (`Groq` to `groq`) on a real macOS Keychain is unchecked**
+  (doubles cover a folding and a case-sensitive store). *From:* #260 review.
+  *Done when:* run by hand on a throwaway service and recorded in `docs/design/tui.md`.

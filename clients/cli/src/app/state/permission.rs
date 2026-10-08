@@ -53,12 +53,7 @@ impl App {
         self.persist_config("permission mode", |cfg| {
             cfg.set_permission_mode(mode.as_str());
         });
-        let _ = op_tx
-            .send(AgentOp::RefreshConfig {
-                cfg: (*self.settings.config).clone(),
-                session_id: self.conversation_id(),
-            })
-            .await;
+        self.refresh_agent_config(op_tx).await;
     }
 
     /// Record a live-setting change the agent confirmed: the mode, the

@@ -21,6 +21,18 @@ pub(crate) async fn handle_pending_reply(
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
 ) {
+    complete(app, event, op_tx, pending_tx).await;
+    // The slot may be free now: a reload skipped while the reply was pending is
+    // sent.
+    super::start::start_queued_reload(app, op_tx, pending_tx).await;
+}
+
+async fn complete(
+    app: &mut App,
+    event: PendingReplyEvent,
+    op_tx: &mpsc::Sender<AgentOp>,
+    pending_tx: &PendingReplySender,
+) {
     let generation = event.generation();
     let Some(kind) = event.kind() else {
         // An aside is no pending operation: it takes no slot and blocks
@@ -78,6 +90,11 @@ pub(crate) async fn handle_pending_reply(
                     app.settings.model = Some(resolved.clone());
                     app.persist_model(resolved);
                 }
+                // It rebuilt from the config it was sent: the providers that
+                // config lost lose the session's levels, as on the agent.
+                if let Some(sent) = app.pending_reply.sent_providers.take() {
+                    app.agent_adopted(sent, &[]);
+                }
                 format!("Model: {}", app.model_label())
             });
         }
@@ -89,6 +106,7 @@ pub(crate) async fn handle_pending_reply(
         } => {
             handle_command_result(app, resolution, "Config reload", result, |app, resolved| {
                 let mut success_message = success_message;
+                let owed = app.pending_reply.owed_message.take();
                 if let Some(commit) = commit {
                     if commit.is_stale(&app.settings.config_writer) {
                         // This process saved its config after the files were
@@ -102,15 +120,20 @@ pub(crate) async fn handle_pending_reply(
                         // streams (a reload mid-turn is not this handler's to
                         // start); `docs/backlog.md` lists it.
                         app.settings.config_reload_wanted = true;
-                        success_message = None;
+                        // Its own words ("Config reloaded from disk.") are not
+                        // true; the notice a skipped reload owed still is.
+                        success_message = owed;
                     } else {
                         commit_reload(app, *commit);
                     }
                 }
-                // The agent moved the sessions' efforts with the names when it
+                // The agent moved the sessions' efforts with the names, and
+                // forgot those of the providers its config lost, when it
                 // rebuilt; the TUI's copy follows (a failed reload never gets
                 // here).
-                app.rename_session_efforts(&renames);
+                if let Some(sent) = app.pending_reply.sent_providers.take() {
+                    app.agent_adopted(sent, &renames);
+                }
                 if resolved.is_some() && resolved != app.settings.model {
                     app.settings.model = resolved;
                 } else if resolved.is_none() && app.settings.config.model.is_none() {
@@ -127,6 +150,9 @@ pub(crate) async fn handle_pending_reply(
             result,
         } => {
             handle_command_result(app, resolution, "MCP reload", result, |app, resolved| {
+                if let Some(sent) = app.pending_reply.sent_providers.take() {
+                    app.agent_adopted(sent, &[]);
+                }
                 if resolved.is_some() && resolved != app.settings.model {
                     app.settings.model = resolved;
                 }
@@ -350,6 +376,7 @@ async fn handle_mcp_discovery(
     // operation holds the config-mutation barrier, so this is both the newest
     // App config and the exact state that may safely be rebuilt.
     let cfg = (*app.settings.config).clone();
+    app.pending_reply.sent_providers = Some(cfg.providers.keys().cloned().collect());
     let (tx, rx) = tokio::sync::oneshot::channel();
     if op_tx
         .send(AgentOp::ReloadConfig {

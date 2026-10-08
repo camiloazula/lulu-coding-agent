@@ -284,3 +284,91 @@ async fn a_runtime_model_follows_its_provider_through_a_rename() {
     assert_eq!(adopted, Some(ModelRef::new(name("Elsewhere"), MODEL)));
     stop(op_tx, task).await;
 }
+
+/// A provider that is deleted takes the session's effort with it: one added
+/// later under the same name starts at the default instead of inheriting the
+/// level chosen for the old one. A provider renamed by hand in the YAML (nothing
+/// names the rename) is gone under its old name the same way, and so is one
+/// dropped by the config a model switch carries.
+#[tokio::test]
+async fn a_deleted_provider_leaves_no_effort_behind() {
+    let fake = FakeOllama::start().await;
+    let other = FakeOllama::start().await;
+    let cfg = config_with("Work", &fake.base_url);
+    let (op_tx, mut event_rx, task) = start_on(cfg.clone());
+    effort(&op_tx, "a", "high").await;
+
+    // `Work` is deleted (the config has `Other` only) ...
+    reload_with(&op_tx, config_with("Other", &fake.base_url), &[])
+        .await
+        .unwrap();
+    // ... and a provider of that name is added again, at another address.
+    reload_with(&op_tx, config_with("Work", &other.base_url), &[])
+        .await
+        .unwrap();
+    chat(&op_tx, &mut event_rx, "a").await;
+    assert_eq!(other.efforts(), levels(&["low"]), "nothing inherited");
+
+    // Renamed by hand: `Work` goes, `Home` appears with nothing naming it, and
+    // a provider named `Work` again starts at the default too.
+    effort(&op_tx, "a", "xhigh").await;
+    reload_with(&op_tx, renamed(&cfg, "Work", "Home"), &[])
+        .await
+        .unwrap();
+    reload_with(&op_tx, config_with("Work", &other.base_url), &[])
+        .await
+        .unwrap();
+    chat(&op_tx, &mut event_rx, "a").await;
+    assert_eq!(other.efforts(), levels(&["low", "low"]));
+    stop(op_tx, task).await;
+
+    // A model switch whose config no longer has the provider forgets it as well.
+    let (op_tx, mut event_rx, task) = start_on(cfg.clone());
+    effort(&op_tx, "a", "high").await;
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    let gone = config_with("Other", &other.base_url);
+    op_tx
+        .send(AgentOp::SetModel {
+            model: ModelRef::new(name("Other"), MODEL),
+            cfg: Some(gone),
+            session_id: "a".to_string(),
+            reply,
+        })
+        .await
+        .unwrap();
+    answer.await.unwrap().expect("the switch applies");
+    reload_with(&op_tx, config_with("Work", &fake.base_url), &[])
+        .await
+        .unwrap();
+    chat(&op_tx, &mut event_rx, "a").await;
+    assert_eq!(fake.efforts().last(), Some(&Some("low".to_string())));
+    stop(op_tx, task).await;
+}
+
+/// A rename the reload names whose new name the config no longer has (renamed,
+/// then deleted before the agent heard of either) moved nothing: the level
+/// chosen for the old name goes with the deletion, and neither name inherits it.
+#[tokio::test]
+async fn a_renamed_then_deleted_provider_leaves_no_effort_behind() {
+    let fake = FakeOllama::start().await;
+    let other = FakeOllama::start().await;
+    let cfg = config_with("Work", &fake.base_url);
+    let (op_tx, mut event_rx, task) = start_on(cfg);
+    effort(&op_tx, "a", "high").await;
+
+    reload_with(
+        &op_tx,
+        config_with("Other", &fake.base_url),
+        &[("Work", "Home")],
+    )
+    .await
+    .unwrap();
+    for provider in ["Work", "Home"] {
+        reload_with(&op_tx, config_with(provider, &other.base_url), &[])
+            .await
+            .unwrap();
+        chat(&op_tx, &mut event_rx, "a").await;
+    }
+    assert_eq!(other.efforts(), levels(&["low", "low"]));
+    stop(op_tx, task).await;
+}

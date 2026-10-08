@@ -8,6 +8,8 @@
 //! configured default. A change never writes the config: saving a new default
 //! is the explicit `--save` (or `ctrl+s` in the sheet).
 
+use std::collections::BTreeSet;
+
 use agent::ProviderName;
 use agent::{AgentOp, EFFORT_SETTING};
 use tokio::sync::mpsc;
@@ -78,12 +80,7 @@ impl App {
         level: &str,
     ) {
         self.persist_config("reasoning effort", |cfg| cfg.set_effort(provider, level));
-        let _ = op_tx
-            .send(AgentOp::RefreshConfig {
-                cfg: (*self.settings.config).clone(),
-                session_id: self.conversation_id(),
-            })
-            .await;
+        self.refresh_agent_config(op_tx).await;
     }
 
     /// Record the effort the agent confirmed for the current session, under
@@ -101,17 +98,67 @@ impl App {
         }
     }
 
+    /// The agent has taken a config whose providers are `sent` (and the
+    /// `renames` it named): the session's effort and thinking switch follow the
+    /// renames and are forgotten for every provider its previous config had and
+    /// this one has not, as the agent does with its own
+    /// (`effort::removed_providers`), so a provider added or renamed later under
+    /// such a name starts at the default. A rename whose new name is not in
+    /// `sent` moved nothing.
+    pub(crate) fn agent_adopted(
+        &mut self,
+        sent: BTreeSet<ProviderName>,
+        renames: &[(ProviderName, ProviderName)],
+    ) {
+        let moved: Vec<_> = renames
+            .iter()
+            .filter(|(_, to)| sent.contains(to))
+            .cloned()
+            .collect();
+        for gone in
+            self.settings.agent_providers.iter().filter(|name| {
+                !sent.contains(*name) && !moved.iter().any(|(from, _)| from == *name)
+            })
+        {
+            self.settings.session_effort.remove(gone);
+            self.settings.session_thinking.remove(gone);
+        }
+        self.rename_session_efforts(&moved);
+        self.settings.agent_providers = sent;
+    }
+
+    /// Hand the agent the config as it is now, for a setting just saved (a new
+    /// default effort, thinking, mode or profile): it rebuilds at the next idle
+    /// boundary, and forgets what it does for a provider that config lacks.
+    pub(crate) async fn refresh_agent_config(&mut self, op_tx: &mpsc::Sender<AgentOp>) {
+        let sent = self.settings.config.providers.keys().cloned().collect();
+        let _ = op_tx
+            .send(AgentOp::RefreshConfig {
+                cfg: (*self.settings.config).clone(),
+                session_id: self.conversation_id(),
+            })
+            .await;
+        self.agent_adopted(sent, &[]);
+    }
+
     /// Providers the agent has renamed, `(from, to)`: the effort this session
     /// chose for `from` is now its effort for `to`, and none is left under
     /// `from`, as the agent moved its own copy (`move_session_reasoning`).
     pub(crate) fn rename_session_efforts(&mut self, renames: &[(ProviderName, ProviderName)]) {
-        for (from, to) in renames {
-            if let Some(level) = self.settings.session_effort.remove(from) {
-                self.settings.session_effort.insert(to.clone(), level);
-            }
-            if let Some(state) = self.settings.session_thinking.remove(from) {
-                self.settings.session_thinking.insert(to.clone(), state);
-            }
+        // All at once: a swap or a cycle of names loses no level.
+        let efforts: Vec<_> = renames
+            .iter()
+            .filter_map(|(from, to)| Some((to, self.settings.session_effort.remove(from)?)))
+            .collect();
+        let thinking: Vec<_> = renames
+            .iter()
+            .filter_map(|(from, to)| Some((to, self.settings.session_thinking.remove(from)?)))
+            .collect();
+        for (to, level) in efforts {
+            self.settings.session_effort.insert(to.clone(), level);
+        }
+        for (to, state) in thinking {
+            self.settings.session_thinking.insert(to.clone(), state);
         }
     }
 }
@@ -310,5 +357,70 @@ mod tests {
             .settings
             .session_thinking
             .contains_key(&ProviderName::openai()));
+    }
+
+    fn names(names: &[&str]) -> BTreeSet<ProviderName> {
+        names
+            .iter()
+            .map(|name| ProviderName::new(name).unwrap())
+            .collect()
+    }
+
+    /// A rename whose new name the config the agent took does not have moved
+    /// nothing (renamed, then deleted before the agent heard of either): the
+    /// level chosen for the old name goes, and neither name inherits it.
+    #[test]
+    fn a_rename_whose_new_name_is_not_configured_moved_nothing() {
+        let (work, home) = (
+            ProviderName::new("Work").unwrap(),
+            ProviderName::new("Home").unwrap(),
+        );
+        let mut app = switch_app();
+        app.settings.agent_providers = names(&["Work"]);
+        app.settings
+            .session_effort
+            .insert(work.clone(), "high".into());
+        app.settings
+            .session_thinking
+            .insert(work.clone(), "off".into());
+
+        app.agent_adopted(names(&[]), &[(work.clone(), home.clone())]);
+
+        for name in [&work, &home] {
+            assert!(!app.settings.session_effort.contains_key(name), "{name}");
+            assert!(!app.settings.session_thinking.contains_key(name), "{name}");
+        }
+        assert!(app.settings.agent_providers.is_empty());
+    }
+
+    /// Renames apply all at once: two names swapped swap their levels.
+    #[test]
+    fn swapped_names_swap_their_levels() {
+        let (a, b) = (
+            ProviderName::new("A").unwrap(),
+            ProviderName::new("B").unwrap(),
+        );
+        let mut app = switch_app();
+        app.settings.session_effort.insert(a.clone(), "high".into());
+        app.settings.session_effort.insert(b.clone(), "low".into());
+        app.settings
+            .session_thinking
+            .insert(a.clone(), "off".into());
+
+        app.rename_session_efforts(&[(a.clone(), b.clone()), (b.clone(), a.clone())]);
+
+        assert_eq!(
+            app.settings.session_effort.get(&b).map(String::as_str),
+            Some("high")
+        );
+        assert_eq!(
+            app.settings.session_effort.get(&a).map(String::as_str),
+            Some("low")
+        );
+        assert_eq!(
+            app.settings.session_thinking.get(&b).map(String::as_str),
+            Some("off")
+        );
+        assert!(!app.settings.session_thinking.contains_key(&a));
     }
 }

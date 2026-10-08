@@ -46,16 +46,29 @@ impl SessionStates {
             .remove(session_id);
     }
 
-    /// In every session's state, move the live setting kept under `old` to
-    /// `new` (see [`SessionState::move_live_setting`]).
-    pub(crate) fn move_live_setting(&self, old: &str, new: &str) {
+    /// In every session's state, move the live settings kept under each `(old,
+    /// new)` at once (see [`SessionState::move_live_settings`]).
+    pub(crate) fn move_live_settings(&self, moves: &[(String, String)]) {
         for state in self
             .inner
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .values()
         {
-            state.move_live_setting(old, new);
+            state.move_live_settings(moves);
+        }
+    }
+
+    /// In every session's state, forget the live setting kept under `key` (see
+    /// [`SessionState::forget_live_setting`]).
+    pub(crate) fn forget_live_setting(&self, key: &str) {
+        for state in self
+            .inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+        {
+            state.forget_live_setting(key);
         }
     }
 

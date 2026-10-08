@@ -997,6 +997,110 @@ mod tests {
         assert!(!app.settings.config_reload_wanted);
     }
 
+    /// A disk read that is not adopted (this process saved after the files were
+    /// read) says nothing of its own, but the notice a skipped reload owed and
+    /// folded into it ("Renamed provider …") is still true, and still said.
+    #[tokio::test]
+    async fn a_read_that_is_not_adopted_still_says_what_a_skipped_reload_owed() {
+        let mut app = test_app();
+        app.pending_reply.queued_reload = Some(crate::app::QueuedReload {
+            message: Some("Renamed provider Work to Home.".to_string()),
+            renames: Vec::new(),
+        });
+        let (op_tx, mut op_rx) = mpsc::channel(8);
+        let (pending_tx, mut pending_rx) = mpsc::unbounded_channel();
+        let cfg = agent::Config::default();
+        let commit =
+            ConfigCommit::new(cfg.clone(), cfg.clone(), app.settings.config_writer.saves());
+        assert!(
+            start_config_reload(
+                &mut app,
+                &op_tx,
+                &pending_tx,
+                cfg,
+                Some("Config reloaded from disk.".to_string()),
+                Some(commit),
+                Vec::new(),
+            )
+            .await
+        );
+        let Ok(AgentOp::ReloadConfig { reply, .. }) = op_rx.try_recv() else {
+            panic!("a reload is sent");
+        };
+        // The user saves a setting before the agent answers: the read is stale.
+        app.persist_config("profile", |cfg| cfg.profile = Some("claude".to_string()));
+        reply.send(Ok(None)).unwrap();
+        let event = pending_rx.recv().await.unwrap();
+        handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+
+        assert!(app.settings.config_reload_wanted, "the file is read again");
+        assert_eq!(app.settings.config.profile.as_deref(), Some("claude"));
+        assert!(matches!(
+            app.conversation.pending_blocks.as_slice(),
+            [crate::turn::TurnBlock::System { text }] if text == "Renamed provider Work to Home."
+        ));
+    }
+
+    /// An external edit that leaves the file without a provider (deleted, or
+    /// renamed by hand: nothing names that) takes the session's effort and
+    /// thinking switch for it along, as the agent forgets its own; the
+    /// providers the file keeps keep theirs.
+    #[tokio::test]
+    async fn an_external_edit_that_drops_a_provider_forgets_its_session_levels() {
+        let section = || agent::ProviderConfig {
+            protocol: Some(agent::BackendProtocol::OpenAi),
+            base_url: Some("http://127.0.0.1:9/v1".to_string()),
+            ..Default::default()
+        };
+        let named = |name: &str| agent::ProviderName::new(name).unwrap();
+        let mut cfg = agent::Config::default();
+        for provider in ["Work", "Kept"] {
+            cfg.providers.insert(named(provider), section());
+        }
+        let mut app = App::new(
+            None,
+            Arc::new(cfg.clone()),
+            Arc::new(cfg.clone()),
+            None,
+            Vec::new(),
+        );
+        for provider in ["Work", "Kept"] {
+            app.settings
+                .session_effort
+                .insert(named(provider), "high".to_string());
+            app.settings
+                .session_thinking
+                .insert(named(provider), "off".to_string());
+        }
+        let mut edited = cfg;
+        edited.providers.remove(&named("Work"));
+        let generation = app
+            .begin_agent_reply(PendingAgentReplyKind::ConfigReload)
+            .unwrap();
+        let saves = app.settings.config_writer.saves();
+        // What `start_config_reload` records when it sends the config.
+        app.pending_reply.sent_providers = Some(edited.providers.keys().cloned().collect());
+        deliver(
+            &mut app,
+            PendingReplyEvent::new(
+                generation,
+                PendingReplyPayload::ConfigReload {
+                    success_message: None,
+                    commit: Some(Box::new(ConfigCommit::new(edited.clone(), edited, saves))),
+                    renames: Vec::new(),
+                    result: Ok(Ok(None)),
+                },
+            ),
+        )
+        .await;
+        let settings = &app.settings;
+        assert!(!settings.config.providers.contains_key(&named("Work")));
+        assert!(!settings.session_effort.contains_key(&named("Work")));
+        assert!(!settings.session_thinking.contains_key(&named("Work")));
+        assert!(settings.session_effort.contains_key(&named("Kept")));
+        assert!(settings.session_thinking.contains_key(&named("Kept")));
+    }
+
     /// A reload that takes a provider's key away (a project file moved its
     /// address) says so once, when the agent accepts the config: a refused
     /// reload says nothing, so its retry cannot repeat it, and a reload over a

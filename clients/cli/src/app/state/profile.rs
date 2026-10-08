@@ -52,11 +52,6 @@ impl App {
     /// and hand the agent the new config, so later sessions start in it.
     pub(crate) async fn save_profile(&mut self, op_tx: &mpsc::Sender<AgentOp>, profile: Profile) {
         self.persist_config("profile", |cfg| cfg.set_profile(profile));
-        let _ = op_tx
-            .send(AgentOp::RefreshConfig {
-                cfg: (*self.settings.config).clone(),
-                session_id: self.conversation_id(),
-            })
-            .await;
+        self.refresh_agent_config(op_tx).await;
     }
 }

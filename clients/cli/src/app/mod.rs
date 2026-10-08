@@ -1,7 +1,7 @@
 //! The `App` struct: all transient TUI state. Methods that mutate this state
 //! live in `state.rs`.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -212,6 +212,10 @@ pub(crate) struct ConfigState {
     /// A reload from disk is wanted whatever the stamp says: the one that was
     /// under way was dropped because this process saved meanwhile.
     pub(crate) config_reload_wanted: bool,
+    /// The providers the config the agent runs on has: what the last config it
+    /// accepted named. A provider in it that a later config lacks was deleted
+    /// (or renamed by hand), and the agent forgets the session's levels for it.
+    pub(crate) agent_providers: BTreeSet<agent::ProviderName>,
     /// The permission mode the current session chose, as the agent confirmed
     /// it (`SessionSettingChanged`); `None` runs at the configured default.
     /// Reset at every session boundary, as the agent resets it.
@@ -239,6 +243,48 @@ pub(crate) struct PendingReplyState {
     /// load, in op order), and what the agent confirms for it is kept here
     /// until the load lands. `None` when no load is pending.
     pub(crate) loading: Option<LoadingSession>,
+    /// A config reload asked for while another operation held the slot (the
+    /// TUI's config is ahead of the agent's until it is sent): sent when the slot
+    /// frees, from the config as it is then.
+    pub(crate) queued_reload: Option<QueuedReload>,
+    /// The providers the config handed to the agent with the operation now
+    /// pending names (a reload, a model change): what the agent's config has once
+    /// it answers ([`App::agent_adopted`]).
+    pub(crate) sent_providers: Option<BTreeSet<agent::ProviderName>>,
+    /// The part of the pending reload's message that a skipped reload owed (the
+    /// rename notice folded into it), apart from the reload's own: a disk read
+    /// whose result is not adopted drops its own words and keeps these.
+    pub(crate) owed_message: Option<String>,
+}
+
+/// What a skipped config reload still owes the agent: the message to say when it
+/// lands and the provider renames it names (`AgentOp::ReloadConfig { renames }`).
+/// Several skipped reloads are one: their messages join and their renames
+/// follow in order, a rename of a name an earlier one made composing with it.
+#[derive(Debug, Default)]
+pub(crate) struct QueuedReload {
+    pub(crate) message: Option<String>,
+    pub(crate) renames: Vec<(agent::ProviderName, agent::ProviderName)>,
+}
+
+impl QueuedReload {
+    /// This reload and the `later` one, as one.
+    pub(crate) fn then(mut self, later: Self) -> Self {
+        self.message = match (self.message, later.message) {
+            (Some(first), Some(second)) => Some(format!("{first} {second}")),
+            (first, second) => first.or(second),
+        };
+        for (from, to) in later.renames {
+            match self.renames.iter().position(|(_, made)| *made == from) {
+                Some(at) if self.renames[at].0 == to => {
+                    self.renames.remove(at);
+                }
+                Some(at) => self.renames[at].1 = to,
+                None => self.renames.push((from, to)),
+            }
+        }
+        self
+    }
 }
 
 /// A session being loaded, and the live settings the agent confirmed for it
@@ -428,6 +474,7 @@ impl App {
             },
             settings: ConfigState {
                 model,
+                agent_providers: config.providers.keys().cloned().collect(),
                 config,
                 global_config,
                 workspace_dirs,
@@ -448,6 +495,9 @@ impl App {
                 pending: None,
                 generation: 0,
                 loading: None,
+                queued_reload: None,
+                sent_providers: None,
+                owed_message: None,
             },
             session_id,
             panel: ActivePanel::None,
