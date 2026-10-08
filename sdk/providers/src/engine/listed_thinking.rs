@@ -39,6 +39,7 @@ fn key(protocol: BackendProtocol, endpoint: &str, model: &str) -> Key {
 
 /// Keep what a model list published for `model`; a newer reading replaces an
 /// older one.
+#[cfg(test)]
 pub(crate) fn remember(
     protocol: BackendProtocol,
     endpoint: &str,
