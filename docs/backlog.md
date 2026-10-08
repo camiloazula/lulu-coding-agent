@@ -48,20 +48,16 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
 
 *From:* the named-providers and keyring work (#172).
 
-- **A stale writer puts back another process's deletion.** A provider another
-  process deleted or renamed away comes back (with its `base_url`, and no mark)
-  when the saving document still holds it, most likely in a long-running `lulu
-  acp`: additions are not recorded, so a deletion elsewhere cannot be told from
-  a provider this process simply has. Every other setting is last-writer-wins (a
-  model or a mode another process changed meanwhile is overwritten by the next
-  save), and the TUI's watcher does not run while a turn streams, so an outside
-  edit is seen after it. None of this can send a key anywhere: the keyring entry
-  records the address the key was entered for (#281), so what is left costs a key
-  that is not used until it is entered again. *From:* the writer's review rounds
-  (#254, #275). *Where:* `save_config_to_path` documents what is and is not
-  guaranteed (`sdk/config/src/loader/writer.rs`). *Done when:* the writer
-  records additions too (or merges three ways, against the document it started
-  from) and a two-writer test shows a deletion elsewhere stay deleted.
+- **Every other setting is last-writer-wins.** The writer keeps the providers
+  and marks another process saved (and, since #307, keeps out a provider another
+  process deleted), not its other settings: a model or a mode another process
+  changed meanwhile is overwritten by the next save, and the TUI's watcher does
+  not run while a turn streams, so an outside edit is seen after it. None of this
+  can send a key anywhere: the keyring entry records the address the key was
+  entered for (#281). *Where:* `save_config_to_path` documents what is and is not
+  guaranteed (`sdk/config/src/loader/writer.rs`). *Done when:* the writer merges
+  the settings three ways too (against the document it started from), with a
+  two-writer test for a setting changed elsewhere.
 - **The external-edit reload reads the keyring on the event loop's await:**
   `events/config_reload.rs` hydrates keys (`hydrate_pair`) in `spawn_blocking`
   and awaits it, the freeze and the quit-hang the off-loop key write avoids.
@@ -492,33 +488,3 @@ refinement, and none lets a repository or a stale process send a key anywhere.
   *Where:* the same file and `project_sets_provider` in
   `clients/cli/src/panels/providers/form/rename.rs`. *Done when:* the Keychain case is
   checked by hand on a throwaway service and recorded in `docs/design/tui.md`.
-- **A save that times out may still land.** The writer's flush waits 2 s; a
-  rename or a re-pointing whose save takes longer takes nothing back and says it
-  may or may not have happened, because undoing a write that can still land would
-  race it. The late write can also refill the client's settlement slot. #281
-  makes the worst case a key that is refused, not one sent. *From:* #254, #260
-  reviews. *Where:* `ConfigWriter` (`clients/cli/src/config_writer.rs`), the
-  rustdoc of `save_config_to_path`. *Done when:* a settlement is guarded by a
-  generation (or the flush answers with the write's own outcome), with a test
-  over `ConfigWriter::stalled`.
-- **The reload baseline has windows left.** Each is microseconds wide and only
-  for a writer that does not take the lock. *From:* #275 review. (1) The save
-  takes the file's time (`merged_over`) before it parses the file and `written()`
-  after the rename, not from the temp file before it, so another writer's save in
-  between looks like ours (`sdk/config/src/loader/writer.rs`). (2) Comparing
-  `(mtime, inode)` instead of the time alone would tell a write in the same clock
-  tick from ours (`Writes` in `clients/cli/src/config_writer.rs`). (3) A save whose
-  time could not be read (`written()` is `None`) sets the baseline to `None`
-  instead of keeping the old one (`record_config_mtime`,
-  `clients/cli/src/app/state.rs`). *Done when:* a test for each with fixed times.
-- **`persist_config` can run while a watcher-started reload is pending**, and the
-  reload's commit then replaces the live documents with ones read before our save
-  (it was so before #275). *Where:* `clients/cli/src/events/config_reload.rs` and
-  `App::persist_config`. *Done when:* a test saves between a reload's start and
-  its commit and the setting survives.
-- **The `settled` field's doc is stale.** `ConfigWriter::settled` is documented
-  as the keyring marks of the last write (`None` after a failed one), but it also
-  carries the writes record the watcher's baseline takes, each taken once. *From:*
-  #275 review. *Where:* `clients/cli/src/config_writer.rs`. *Done when:* the doc
-  says what the struct holds.
-

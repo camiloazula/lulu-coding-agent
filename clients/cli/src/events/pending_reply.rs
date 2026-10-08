@@ -72,11 +72,32 @@ type ReplyResult<T> = Result<T, &'static str>;
 pub(crate) struct ConfigCommit {
     runtime: agent::Config,
     global: agent::Config,
+    /// How many saves the config writer had been handed when the documents
+    /// above were read from disk.
+    saves_at_read: u64,
 }
 
 impl ConfigCommit {
     pub(crate) fn new(runtime: agent::Config, global: agent::Config) -> Self {
-        Self { runtime, global }
+        Self {
+            runtime,
+            global,
+            saves_at_read: 0,
+        }
+    }
+
+    /// These documents were read from disk when the config writer had been
+    /// handed `saves` saves.
+    pub(crate) fn read_after(mut self, saves: u64) -> Self {
+        self.saves_at_read = saves;
+        self
+    }
+
+    /// Whether this process saved its config after these documents were read:
+    /// they are older than the live ones then, and replacing the live ones
+    /// would take that save's settings out of memory (and out of the next save).
+    pub(crate) fn is_stale(&self, writer: &crate::config_writer::ConfigWriter) -> bool {
+        writer.saves() != self.saves_at_read
     }
 }
 
@@ -913,6 +934,50 @@ mod tests {
             app.settings.global_config.profile.as_deref(),
             Some("claude")
         );
+    }
+
+    /// The files a watcher-started reload read are older than a save this process
+    /// made before the agent answered: committing them would put the saved
+    /// setting out of the live documents (and so out of the next save). They
+    /// stay, and the watcher is owed another read; a reload no save came
+    /// between commits as ever.
+    #[tokio::test]
+    async fn a_save_between_a_reloads_read_and_its_commit_survives_it() {
+        let mut app = test_app();
+        let read = || agent::Config::default();
+        let reply = || Ok(Ok(Some("openai:old".parse().unwrap())));
+        let reload = |commit| PendingReplyPayload::ConfigReload {
+            success_message: Some("Config reloaded from disk.".to_string()),
+            commit: Some(Box::new(commit)),
+            renames: Vec::new(),
+            result: reply(),
+        };
+
+        // The files are read; the user changes a setting; the agent answers.
+        let commit =
+            ConfigCommit::new(read(), read()).read_after(app.settings.config_writer.saves());
+        let generation = app
+            .begin_agent_reply(PendingAgentReplyKind::ConfigReload)
+            .unwrap();
+        app.persist_config("profile", |cfg| cfg.profile = Some("claude".to_string()));
+        deliver(&mut app, PendingReplyEvent::new(generation, reload(commit))).await;
+        assert_eq!(app.settings.config.profile.as_deref(), Some("claude"));
+        assert_eq!(
+            app.settings.global_config.profile.as_deref(),
+            Some("claude")
+        );
+        assert!(app.settings.config_reload_wanted, "the watcher reads again");
+
+        // Nothing saved between the read and the answer: it commits.
+        app.settings.config_reload_wanted = false;
+        let commit =
+            ConfigCommit::new(read(), read()).read_after(app.settings.config_writer.saves());
+        let generation = app
+            .begin_agent_reply(PendingAgentReplyKind::ConfigReload)
+            .unwrap();
+        deliver(&mut app, PendingReplyEvent::new(generation, reload(commit))).await;
+        assert!(app.settings.config.profile.is_none());
+        assert!(!app.settings.config_reload_wanted);
     }
 
     /// A reload that takes a provider's key away (a project file moved its

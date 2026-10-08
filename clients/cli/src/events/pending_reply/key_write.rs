@@ -103,7 +103,7 @@ pub(super) async fn handle_key_write(
         &app.settings.config_writer,
     );
     // The file may have been written: it is ours, not an external edit.
-    app.record_config_mtime();
+    app.record_config_stamp();
     if let Next::Undo(undo) = finished.next {
         // The form keeps saying `saving…` until the undo ends.
         start_key_write(app, pending_tx, undo);

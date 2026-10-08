@@ -85,6 +85,9 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         keyring_service: _,
         // What this process changed in the global document: never read from a file.
         changed_this_session: _,
+        // The providers the overlay's FILE had: the global document's base for a
+        // save; a project's overlay is never saved.
+        providers_in_file,
         // Set below, from the overlay's own `model`.
         model_in_project_config: _,
     } = overlay;
@@ -110,6 +113,9 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
     }
 
     merge_providers(&mut base, providers, honour_keyring_flags);
+    if honour_keyring_flags {
+        base.providers_in_file = providers_in_file;
+    }
     // A key the overlay holds (a host's: no file fills it) wins; `hydrate_keys`
     // then leaves a held key alone.
     base.resolved_keys.extend(resolved_keys);

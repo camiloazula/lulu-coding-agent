@@ -19,6 +19,7 @@ pub use schema::{
     TelemetrySettings, ThemeChoice, UiSettings, AGENT_DEFAULT_TEMPERATURE, DEFAULT_EFFORT,
     DEFAULT_PROFILE, DEFAULT_THINKING, SECRET_ENV_VARS,
 };
+pub use secure_storage::FileStamp;
 pub use storage::{HomeAlreadySet, StorageDirs};
 
 /// Re-exported so config consumers (e.g. the CLI's model-settings editor) can

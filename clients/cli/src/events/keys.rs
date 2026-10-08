@@ -492,7 +492,7 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
     // Panels that mutate config enqueue a global-doc write. Flush and re-seed
     // our mtime baseline so the external-edit watcher doesn't treat this
     // TUI-initiated save as an external reload.
-    app.record_config_mtime();
+    app.record_config_stamp();
     match action {
         PanelAction::None => KeyAction::None,
         PanelAction::Close => {

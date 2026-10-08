@@ -5,21 +5,21 @@ use super::pending_reply;
 use crate::app::App;
 use crate::slash::sys_msg;
 
-/// Poll the user-global config file's mtime; on advance, reload from
-/// disk and ship the fresh config to the agent. This is the "external
+/// Poll the user-global config file's stamp (modification time and inode); on
+/// a change, reload from disk and ship the fresh config to the agent. This is the "external
 /// editor" half of the TUI↔YAML sync — the TUI half already pushes via
 /// `PanelAction::ReloadConfig` on every save it makes itself.
 ///
-/// Bug-shaped detail: TUI-initiated saves also bump the mtime, which
+/// Bug-shaped detail: TUI-initiated saves also change the stamp, which
 /// would cause a redundant rebuild every time the user toggles a
-/// setting. TUI saves flush the single writer and call `record_config_mtime`,
+/// setting. TUI saves flush the single writer and call `record_config_stamp`,
 /// so this watcher usually sees a baseline that already matches.
 pub(super) async fn maybe_reload_config(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &pending_reply::PendingReplySender,
 ) {
-    // The TUI has one reply-bearing operation slot. Leave the mtime untouched
+    // The TUI has one reply-bearing operation slot. Leave the baseline untouched
     // while it is occupied so this external edit is retried as soon as that
     // operation finishes instead of being observed and then dropped.
     if app.pending_reply.pending.is_some() {
@@ -27,21 +27,26 @@ pub(super) async fn maybe_reload_config(
     }
 
     let path = agent::config::user_config_path();
-    let Some(current) = crate::app::file_mtime(&path) else {
+    let Some(current) = crate::app::file_stamp(&path) else {
         return;
     };
-    let baseline = app.settings.config_mtime;
-    if baseline == Some(current) {
-        return;
+    // A reload dropped because this process saved while it was under way is
+    // owed whatever the stamp says (the baseline may already be the save's).
+    let owed = std::mem::take(&mut app.settings.config_reload_wanted);
+    match reload_due(app.settings.config_stamp, current, owed) {
+        Due::Nothing => return,
+        // Seed the baseline on first observation without firing a reload —
+        // otherwise launching against a pre-existing config file would
+        // trigger an immediate bundle rebuild for no reason.
+        Due::Seed => {
+            app.settings.config_stamp = Some(current);
+            return;
+        }
+        Due::Reload => app.settings.config_stamp = Some(current),
     }
-    // Seed the baseline on first observation without firing a reload —
-    // otherwise launching against a pre-existing config file would
-    // trigger an immediate bundle rebuild for no reason.
-    if baseline.is_none() {
-        app.settings.config_mtime = Some(current);
-        return;
-    }
-    app.settings.config_mtime = Some(current);
+    // How many saves this process had made when the files are read: a later one
+    // makes what is read stale (`ConfigCommit::is_stale`).
+    let saves = app.settings.config_writer.saves();
     // `try_load_config_pair` reads global + project YAML synchronously and
     // returns both views from that one pass, so the merged and global
     // snapshots can't straddle a concurrent write. Run it on the blocking pool so the
@@ -114,7 +119,7 @@ pub(super) async fn maybe_reload_config(
         return;
     }
     let fresh = loaded.merged;
-    let commit = pending_reply::ConfigCommit::new(fresh.clone(), loaded.global);
+    let commit = pending_reply::ConfigCommit::new(fresh.clone(), loaded.global).read_after(saves);
     // Keep App/live state on the old config until the agent accepts the exact
     // candidate. This makes an external edit transactional: a busy/refused or
     // failed rebuild cannot leave the TUI ahead of the agent.
@@ -130,6 +135,34 @@ pub(super) async fn maybe_reload_config(
         Vec::new(),
     )
     .await;
+}
+
+/// What the watcher does with the file's `current` stamp.
+#[derive(Debug, PartialEq, Eq)]
+enum Due {
+    /// The file is the one the baseline saw.
+    Nothing,
+    /// The first look at the file: it becomes the baseline.
+    Seed,
+    /// The file changed (or a reload is owed): read it again.
+    Reload,
+}
+
+/// Whether the file with stamp `current` is due for a reload, given the
+/// `baseline` the watcher last saw and whether a dropped reload is `owed`. The
+/// stamp holds the inode beside the time, so a write in the clock tick of the
+/// last one still shows.
+fn reload_due(
+    baseline: Option<agent::config::FileStamp>,
+    current: agent::config::FileStamp,
+    owed: bool,
+) -> Due {
+    match baseline {
+        _ if owed => Due::Reload,
+        Some(seen) if seen == current => Due::Nothing,
+        Some(_) => Due::Reload,
+        None => Due::Seed,
+    }
 }
 
 /// The keys of a config just re-read from disk (it holds none): fetched from
@@ -177,8 +210,36 @@ fn rehydrate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agent::config::FileStamp;
     use agent::credentials::{ExposeSecret, MemoryStore, SecretString};
     use agent::ProviderName;
+
+    /// A stamp with a fixed time (`secs` after the epoch) and inode.
+    fn stamp(secs: u64, inode: u64) -> FileStamp {
+        FileStamp::new(
+            Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)),
+            Some(inode),
+        )
+    }
+
+    /// The watcher reloads on a changed stamp, seeds on the first look, and
+    /// reloads what it owes whatever the stamp says. A write in the clock tick
+    /// of the last one (same time, another inode) is a change too.
+    #[test]
+    fn the_watcher_reloads_on_any_change_of_the_stamp_and_on_a_debt() {
+        let seen = stamp(500, 1);
+        assert_eq!(reload_due(Some(seen), seen, false), Due::Nothing);
+        assert_eq!(reload_due(Some(seen), stamp(900, 1), false), Due::Reload);
+        assert_eq!(
+            reload_due(Some(seen), stamp(500, 2), false),
+            Due::Reload,
+            "same time, another file"
+        );
+        assert_eq!(reload_due(None, seen, false), Due::Seed);
+        // A dropped reload is owed even when the baseline is the file's.
+        assert_eq!(reload_due(Some(seen), seen, true), Due::Reload);
+        assert_eq!(reload_due(None, seen, true), Due::Reload);
+    }
 
     fn marked(name: &str) -> (ProviderName, agent::config::schema::ProviderConfig) {
         (

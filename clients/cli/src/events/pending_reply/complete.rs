@@ -11,7 +11,9 @@ use crate::panels::{ActivePanel, ContextSheet};
 use crate::slash::{error_msg, sys_msg};
 
 use super::start::send_failed;
-use super::{PendingReplyEvent, PendingReplyPayload, PendingReplySender, ReplyResult};
+use super::{
+    ConfigCommit, PendingReplyEvent, PendingReplyPayload, PendingReplySender, ReplyResult,
+};
 
 pub(crate) async fn handle_pending_reply(
     app: &mut App,
@@ -78,23 +80,21 @@ pub(crate) async fn handle_pending_reply(
             result,
         } => {
             handle_command_result(app, resolution, "Config reload", result, |app, resolved| {
+                let mut success_message = success_message;
                 if let Some(commit) = commit {
-                    // A provider this reload newly leaves without its key (a
-                    // project file moved its address) is said once, when the
-                    // agent has accepted the config: a refused reload says
-                    // nothing, so a retry cannot repeat it. The ones already
-                    // withheld at start were announced then.
-                    for notice in crate::boot_keys::withheld_key_notices(
-                        &commit.runtime,
-                        &commit.global,
-                        Some(&app.settings.config),
-                    ) {
-                        sys_msg(app, notice);
+                    if commit.is_stale(&app.settings.config_writer) {
+                        // This process saved its config after the files were
+                        // read: its live documents are newer than these, and
+                        // the save is in the file already (merged over the edit
+                        // the reload read). Replacing them would take the saved
+                        // settings out of memory, and out of the next save. They
+                        // stay, and the watcher reads the file once more (the
+                        // agent has the config this reload read until then).
+                        app.settings.config_reload_wanted = true;
+                        success_message = None;
+                    } else {
+                        commit_reload(app, *commit);
                     }
-                    app.settings.config = Arc::new(commit.runtime);
-                    app.settings.global_config = Arc::new(commit.global);
-                    // They say what the file says: no old write's marks go over them.
-                    app.settings.config_writer.discard_settlement();
                 }
                 // The agent moved the sessions' efforts with the names when it
                 // rebuilt; the TUI's copy follows (a failed reload never gets
@@ -187,6 +187,26 @@ pub(crate) async fn handle_pending_reply(
         | PendingReplyPayload::ProviderKey { .. }
         | PendingReplyPayload::Aside { .. } => {}
     }
+}
+
+/// The documents a reload read from disk replace the live ones, once the agent
+/// has accepted the config.
+fn commit_reload(app: &mut App, commit: ConfigCommit) {
+    // A provider this reload newly leaves without its key (a project file moved
+    // its address) is said once, when the agent has accepted the config: a
+    // refused reload says nothing, so a retry cannot repeat it. The ones already
+    // withheld at start were announced then.
+    for notice in crate::boot_keys::withheld_key_notices(
+        &commit.runtime,
+        &commit.global,
+        Some(&app.settings.config),
+    ) {
+        sys_msg(app, notice);
+    }
+    app.settings.config = Arc::new(commit.runtime);
+    app.settings.global_config = Arc::new(commit.global);
+    // They say what the file says: no old write's marks go over them.
+    app.settings.config_writer.discard_settlement();
 }
 
 /// A load that never came takes back the messages queued for it: sent now,

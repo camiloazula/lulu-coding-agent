@@ -1,7 +1,7 @@
 use model::{BackendProtocol, ModelRef, ProviderName};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 mod access;
 mod changed;
@@ -118,6 +118,16 @@ pub struct Config {
     /// Public for the same reason as `resolved_keys`.
     #[serde(skip)]
     pub changed_this_session: SessionChanges,
+    /// The names of the providers the file had when this document was last
+    /// read from it or saved to it, `None` for a document that was not (built in
+    /// code): the base a save merges three ways against. A provider this
+    /// document holds, the file lacks now, and this process did not change was
+    /// deleted by another process, and the save keeps it out
+    /// ([`crate::save_config_to_path`]); one that is not here was added by this
+    /// process, and stays. Not saved. Public for the same reason as
+    /// `resolved_keys`.
+    #[serde(skip)]
+    pub providers_in_file: Option<BTreeSet<ProviderName>>,
     /// A PROJECT config file sets `model` (even to the user's own value again).
     /// Lets a panel see that renaming the model's provider in the user's file
     /// alone would leave the project's `model` naming one that no longer exists.

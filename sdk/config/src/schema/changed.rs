@@ -1,7 +1,7 @@
 use super::Config;
 use model::{BackendProtocol, ProviderName};
+use secure_storage::FileStamp;
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::SystemTime;
 
 /// Where a provider's key goes: its `base_url` (spelled the way
 /// `key_route` compares them: `None` is the protocol's official endpoint) and
@@ -69,7 +69,8 @@ pub struct SessionChanges {
     pub entered: BTreeSet<ProviderName>,
     /// Providers this process deleted or renamed away: they stay out of the
     /// file. Every other provider the file has and this document lacks is
-    /// kept, for another process added it.
+    /// kept, for another process added it. (One deleted and made again here is
+    /// this process's own, whatever the way it was made.)
     pub removed_providers: BTreeSet<ProviderName>,
 }
 
@@ -78,17 +79,22 @@ pub struct SessionChanges {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settlement {
     marks: BTreeMap<ProviderName, bool>,
-    merged_over: Option<SystemTime>,
-    written: Option<SystemTime>,
+    /// The providers the save kept out of the file because another process had
+    /// deleted them: the document still holds them, and they stay deleted.
+    deleted_elsewhere: BTreeSet<ProviderName>,
+    merged_over: Option<FileStamp>,
+    written: Option<FileStamp>,
 }
 
 impl Settlement {
-    /// The marks of the document that was written, and the file's modification
-    /// time as the save found it (under its lock) and as it left it.
+    /// The marks of the document that was written, and the file's stamp (its
+    /// modification time and inode) as the save found it (under its lock, of
+    /// the version it read) and as it left it (of the version it wrote).
     pub(crate) fn of(
         written: &Config,
-        merged_over: Option<SystemTime>,
-        left: Option<SystemTime>,
+        deleted_elsewhere: Vec<ProviderName>,
+        merged_over: Option<FileStamp>,
+        left: Option<FileStamp>,
     ) -> Self {
         Self {
             marks: written
@@ -96,23 +102,24 @@ impl Settlement {
                 .iter()
                 .map(|(name, section)| (name.clone(), section.has_keyring_secret))
                 .collect(),
+            deleted_elsewhere: deleted_elsewhere.into_iter().collect(),
             merged_over,
             written: left,
         }
     }
 
-    /// The modification time of the file when the save read it to merge over,
-    /// `None` when there was no file. A client that last saw the file at
-    /// another time knows another process wrote it since.
+    /// The stamp of the file version the save read to merge over, `None` when
+    /// there was no file. A client that last saw the file at another stamp knows
+    /// another process wrote it since.
     #[must_use]
-    pub fn merged_over(&self) -> Option<SystemTime> {
+    pub fn merged_over(&self) -> Option<FileStamp> {
         self.merged_over
     }
 
-    /// The modification time of the file the save left, for a client to take as
-    /// the time it last saw (its own write is not an edit from outside).
+    /// The stamp of the file version the save wrote, for a client to take as
+    /// the one it last saw (its own write is not an edit from outside).
     #[must_use]
-    pub fn written(&self) -> Option<SystemTime> {
+    pub fn written(&self) -> Option<FileStamp> {
         self.written
     }
 }
@@ -120,7 +127,11 @@ impl Settlement {
 impl Config {
     /// This document was just saved as `settlement` says: take the marks as
     /// written (the writer may have dropped one this document still holds, and
-    /// the next save must not put it back) and end the claims the save acted on.
+    /// the next save must not put it back), end the claims the save acted on, and
+    /// remember the providers the file has now, and those it was kept free of
+    /// ([`Config::providers_in_file`]): what the next save compares a deletion
+    /// by another process against. A provider deleted elsewhere stays in this
+    /// document until it is reloaded, and stays out of the file meanwhile.
     pub fn settle(&mut self, settlement: &Settlement) {
         for (name, mark) in &settlement.marks {
             if let Some(section) = self.providers.get_mut(name) {
@@ -128,5 +139,13 @@ impl Config {
             }
         }
         self.changed_this_session = SessionChanges::default();
+        self.providers_in_file = Some(
+            settlement
+                .marks
+                .keys()
+                .chain(&settlement.deleted_elsewhere)
+                .cloned()
+                .collect(),
+        );
     }
 }

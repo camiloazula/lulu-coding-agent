@@ -226,25 +226,29 @@ impl App {
         self.settings.config_writer.save(global.clone());
         self.settings.global_config = Arc::new(global);
         self.settings.config = Arc::new(runtime);
-        self.record_config_mtime();
+        self.record_config_stamp();
     }
 
-    /// Move the external-edit watcher's mtime baseline past this process's own
+    /// Move the external-edit watcher's baseline past this process's own
     /// saves. Call this after any TUI-initiated writer enqueue so the run-loop's
-    /// mtime watcher (`maybe_reload_config`) doesn't see our own write and fire
+    /// watcher (`maybe_reload_config`) doesn't see our own write and fire
     /// a redundant `ReloadConfig` on the next tick.
     ///
-    /// The baseline takes the time our saves LEFT the file at, and only when
-    /// they found it at the time the watcher last saw: if the file had another
-    /// time when a save read it, another process wrote in between, and the
-    /// baseline stays so the next tick reloads (a baseline read back from disk
-    /// after the save would take that edit for ours for good, and the watcher
-    /// does not run while a turn streams, so the edit could wait a whole
-    /// session). A flush that wrote nothing (every panel key calls this) leaves
-    /// the baseline alone for the same reason. The reload reads what the save
-    /// merged over the edit; settings the edit changed that this save carried
-    /// are still the save's (the writer's "Not guaranteed").
-    pub(crate) fn record_config_mtime(&mut self) {
+    /// The baseline takes the stamp (modification time and inode) our saves LEFT
+    /// the file with, and only when they found it with the stamp the watcher
+    /// last saw: if the file had another stamp when a save read it, another
+    /// process wrote in between, and the baseline stays so the next tick reloads
+    /// (a baseline read back from disk after the save would take that edit for
+    /// ours for good, and the watcher does not run while a turn streams, so the
+    /// edit could wait a whole session). A flush that wrote nothing (every panel
+    /// key calls this) leaves the baseline alone for the same reason, and so does
+    /// a save whose stamp could not be read: the baseline then stays the old one
+    /// (the next tick may reload once for our own write, which costs nothing),
+    /// never `None`, which the watcher takes for "not sampled yet" and seeds
+    /// from the file as it is, an edit that went by included. The reload reads
+    /// what the save merged over the edit; settings the edit changed that this
+    /// save carried are still the save's (the writer's "Not guaranteed").
+    pub(crate) fn record_config_stamp(&mut self) {
         match self.settings.config_writer.flush() {
             // The write is done: the live documents take what it put on disk.
             Ok(()) => self
@@ -259,9 +263,7 @@ impl App {
             }
         }
         if let Some(writes) = self.settings.config_writer.take_writes() {
-            if writes.follow(self.settings.config_mtime) {
-                self.settings.config_mtime = writes.left();
-            }
+            self.settings.config_stamp = writes.baseline_after(self.settings.config_stamp);
         }
     }
 
