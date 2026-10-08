@@ -250,11 +250,28 @@ fn a_rejected_draft_is_a_progress_frame() {
     let frame = Frame::progress(agent::RunEvent::FinishRejected {
         capability: "grounding".to_string(),
         reason: "unsupported".to_string(),
+        draft_bytes: None,
     })
     .expect("the client learns the streamed text was a draft");
     assert_eq!(
         serde_json::to_value(frame).expect("frames serialize"),
         json!({"type": "finish_rejected", "capability": "grounding", "reason": "unsupported"})
+    );
+}
+
+/// A rejection of one stream's text says how much of the text sent it is, so
+/// a client keeps the reply the run continued.
+#[test]
+fn a_rejected_stream_says_how_much_of_the_text_it_is() {
+    let frame = Frame::progress(agent::RunEvent::FinishRejected {
+        capability: "lulu".to_string(),
+        reason: "cut".to_string(),
+        draft_bytes: Some(12),
+    })
+    .expect("a progress frame");
+    assert_eq!(
+        serde_json::to_value(frame).expect("frames serialize"),
+        json!({"type": "finish_rejected", "capability": "lulu", "reason": "cut", "draft_bytes": 12})
     );
 }
 

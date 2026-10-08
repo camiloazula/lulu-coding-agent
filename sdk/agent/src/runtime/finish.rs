@@ -486,6 +486,7 @@ where
             .send(RunEvent::FinishRejected {
                 capability: veto.capability.clone(),
                 reason: veto.feedback.clone(),
+                draft_bytes: None,
             })
             .await;
         if let Some(ctx) = self.hook_ctx(deps, iteration_n, total_usage, run_id) {

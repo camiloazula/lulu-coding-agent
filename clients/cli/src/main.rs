@@ -1077,8 +1077,18 @@ async fn run_one_shot_to(
     let outcome = loop {
         match event_rx.recv().await {
             Some(agent::AgentEvent::TextDelta { data }) => pending.push_str(&data),
-            Some(agent::AgentEvent::DraftRejected { capability, reason }) => {
-                pending.clear();
+            Some(agent::AgentEvent::DraftRejected {
+                capability,
+                reason,
+                draft_solid_bytes,
+            }) => {
+                // The draft is all the held text, or only the last stream's:
+                // what came before it is an earlier part of a reply the run
+                // keeps (continued after the length limit), and stays.
+                match draft_solid_bytes {
+                    Some(solid) => drop(agent::present::take_draft(&mut pending, solid)),
+                    None => pending.clear(),
+                }
                 let _ = writeln!(
                     err,
                     "{}",
@@ -1798,6 +1808,7 @@ mod cli_tests {
             AgentEvent::DraftRejected {
                 capability: "grounding".to_string(),
                 reason: "unsupported\nmore detail".to_string(),
+                draft_solid_bytes: None,
             },
             AgentEvent::TextDelta {
                 data: "answer".to_string(),
@@ -1831,6 +1842,123 @@ mod cli_tests {
             String::from_utf8(err).unwrap(),
             "↻ grounding rejected this draft: unsupported\n"
         );
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+    }
+
+    /// A reply cut at the length limit and continued keeps its first part when
+    /// the continuation is stopped for thinking too long (#319): only the
+    /// stopped stream is the draft, so stdout carries the whole reply, joined.
+    #[tokio::test]
+    async fn one_shot_keeps_the_earlier_reply_when_its_continuation_is_cut() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(16);
+        for event in [
+            AgentEvent::TextDelta {
+                data: "Hello wor".to_string(),
+            },
+            AgentEvent::TextDelta {
+                data: "ld draft".to_string(),
+            },
+            AgentEvent::DraftRejected {
+                capability: "lulu".to_string(),
+                reason: "the reply was stopped while the model was still thinking".to_string(),
+                draft_solid_bytes: Some(7),
+            },
+            AgentEvent::ThinkingCut {
+                thought: 2_500,
+                limit: 2_000,
+            },
+            AgentEvent::TextDelta {
+                data: "ld!".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("a rejection is a notice, not a failure");
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "Hello world!\n",
+            "the earlier reply stands, the stopped stream's text does not"
+        );
+        assert!(
+            String::from_utf8(err)
+                .unwrap()
+                .starts_with("↻ lulu rejected this draft"),
+            "the draft is a notice on stderr"
+        );
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+    }
+
+    /// The first part of a continued reply is provisional: a gate that then
+    /// rejects the whole reply takes it back with the rest (#319), so stdout
+    /// carries only the rewrite.
+    #[tokio::test]
+    async fn one_shot_takes_back_the_earlier_reply_when_the_whole_reply_is_rejected() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(16);
+        for event in [
+            AgentEvent::TextDelta {
+                data: "Hello wor".to_string(),
+            },
+            AgentEvent::TextDelta {
+                data: "ld draft".to_string(),
+            },
+            AgentEvent::DraftRejected {
+                capability: "lulu".to_string(),
+                reason: "the reply was stopped while the model was still thinking".to_string(),
+                draft_solid_bytes: Some(7),
+            },
+            AgentEvent::TextDelta {
+                data: "ld!".to_string(),
+            },
+            AgentEvent::DraftRejected {
+                capability: "grounding".to_string(),
+                reason: "unsupported".to_string(),
+                draft_solid_bytes: None,
+            },
+            AgentEvent::TextDelta {
+                data: "Rewritten.".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("a rejection is a notice, not a failure");
+        assert_eq!(String::from_utf8(out).unwrap(), "Rewritten.\n");
+        assert_eq!(String::from_utf8(err).unwrap().lines().count(), 2);
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
     }
@@ -2044,6 +2172,7 @@ mod cli_tests {
             AgentEvent::DraftRejected {
                 capability: "grounding".to_string(),
                 reason: "unsupported".to_string(),
+                draft_solid_bytes: None,
             },
             AgentEvent::UsageUpdate {
                 input_tokens: 1,

@@ -151,13 +151,37 @@ async fn forward_agent_events(
                     })
                     .await;
             }
-            RunEvent::FinishRejected { capability, reason } => {
+            RunEvent::FinishRejected {
+                capability,
+                reason,
+                draft_bytes,
+            } => {
                 // The filter may still hold the draft's tail; flush it so the
                 // draft is whole before the notice. A flush resets the
-                // filter, so the retry's text starts clean.
-                flush_text(&mut filter, &tx).await;
+                // filter, so the retry's text starts clean. The run counts
+                // the draft in the bytes of the raw stream; the frontends
+                // hold the filtered text, so the count is translated.
+                let draft_solid_bytes = if let Some(raw) = draft_bytes {
+                    let (remainder, solid) = filter.reject(raw);
+                    if !remainder.is_empty() {
+                        let _ = tx.send(AgentEvent::TextDelta { data: remainder }).await;
+                    }
+                    // The filter let none of the stopped stream through (it was
+                    // a leaked marker): nothing was shown that is a draft.
+                    if solid == 0 {
+                        continue;
+                    }
+                    Some(solid)
+                } else {
+                    flush_text(&mut filter, &tx).await;
+                    None
+                };
                 let _ = tx
-                    .send(AgentEvent::DraftRejected { capability, reason })
+                    .send(AgentEvent::DraftRejected {
+                        capability,
+                        reason,
+                        draft_solid_bytes,
+                    })
                     .await;
             }
             RunEvent::TurnIncomplete(ending) => {
@@ -179,7 +203,8 @@ struct ShownText {
     /// The raw pieces since the last flush, as they arrived: the filter's
     /// output depends on where a marker is split, so they are kept apart.
     raw: Vec<String>,
-    shown: usize,
+    /// The filtered text sent on since the last flush.
+    sent: String,
 }
 
 impl ShownText {
@@ -187,7 +212,7 @@ impl ShownText {
         Self {
             filter: StreamFilter::new(),
             raw: Vec::new(),
-            shown: 0,
+            sent: String::new(),
         }
     }
 
@@ -195,7 +220,7 @@ impl ShownText {
     fn push(&mut self, delta: &str) -> String {
         self.raw.push(delta.to_string());
         let safe = self.filter.push(delta);
-        self.shown += safe.len();
+        self.sent.push_str(&safe);
         safe
     }
 
@@ -203,7 +228,7 @@ impl ShownText {
     fn flush(&mut self) -> String {
         let remainder = self.filter.flush();
         self.raw.clear();
-        self.shown = 0;
+        self.sent.clear();
         remainder
     }
 
@@ -213,6 +238,48 @@ impl ShownText {
     /// boundaries they arrived with, to tell, and the filter starts clean (what
     /// it held of the loop is dropped with it).
     fn cut(&mut self, raw_bytes: usize) -> usize {
+        let dropped = self
+            .sent
+            .len()
+            .saturating_sub(self.shown_before_tail(raw_bytes));
+        *self = Self::new();
+        dropped
+    }
+
+    /// The last `raw_bytes` of the raw stream are the one stream the run
+    /// stopped, a draft; the text before it stands. Returns what the filter
+    /// still holds (the draft's tail, to send before the notice) and how many
+    /// bytes of the filtered text, remainder included, that are not whitespace
+    /// are the draft ([`crate::present::solid_bytes`]: the frontends find the
+    /// draft by that count, whatever whitespace they trimmed). The filter
+    /// starts clean.
+    fn reject(&mut self, raw_bytes: usize) -> (String, usize) {
+        let kept = self.shown_before_tail(raw_bytes);
+        let remainder = self.filter.flush();
+        self.sent.push_str(&remainder);
+        // `kept` is worked out by filtering the earlier streams afresh, so a
+        // leaked marker split across the two streams can put it a few bytes
+        // off (one short of the draft's end, or not on a character boundary:
+        // then the whole text is taken as the draft). Bounded and rare, and
+        // the frontends only ever cut at a character boundary of what they
+        // hold.
+        let draft = self.sent.get(kept..).unwrap_or_else(|| {
+            tracing::debug!(
+                kept,
+                sent = self.sent.len(),
+                "the earlier streams' filtered length is no cut of the text sent"
+            );
+            &self.sent
+        });
+        let solid = crate::present::solid_bytes(draft);
+        *self = Self::new();
+        (remainder, solid)
+    }
+
+    /// How many bytes of the filtered text come from the raw stream before its
+    /// last `raw_bytes`: the raw pieces before them are filtered afresh, at
+    /// the boundaries they arrived with, to tell.
+    fn shown_before_tail(&self, raw_bytes: usize) -> usize {
         let total: usize = self.raw.iter().map(String::len).sum();
         let mut left = total.saturating_sub(raw_bytes);
         let mut kept = StreamFilter::new();
@@ -228,10 +295,7 @@ impl ShownText {
             kept_len += kept.push(&piece[..end]).len();
             left -= end;
         }
-        kept_len += kept.flush().len();
-        let dropped = self.shown.saturating_sub(kept_len);
-        *self = Self::new();
-        dropped
+        kept_len + kept.flush().len()
     }
 }
 

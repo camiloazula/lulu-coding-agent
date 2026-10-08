@@ -167,7 +167,9 @@ async fn each_before_finish_rejection_streams_one_notice_after_its_draft() {
     while let Some(event) = rx.recv().await {
         match event {
             RunEvent::TextDelta(text) => seen.push(text),
-            RunEvent::FinishRejected { capability, reason } => {
+            RunEvent::FinishRejected {
+                capability, reason, ..
+            } => {
                 seen.push(format!("<{capability}: {reason}>"));
             }
             RunEvent::FinalOutput(output) => seen.push(format!("final {output}")),
@@ -521,4 +523,47 @@ async fn dropping_run_future_cancels_model_work_and_runs_cleanup() {
         ran,
         "dropping the run future must still abort and run cleanup"
     );
+}
+
+/// A veto judges the whole answer, a continued reply joined to its rest: its
+/// rejection names no part of the text, so a frontend takes back all of it
+/// (the rewrite stands alone, see above).
+#[tokio::test]
+async fn a_veto_after_a_continuation_rejects_the_whole_text() {
+    let log = Arc::new(HookMutex::new(Vec::new()));
+    let cap = Arc::new(RecordingCap {
+        retries: Arc::new(HookU32::new(1)),
+        ..RecordingCap::new(log)
+    });
+    let cut_off = vec![
+        StreamEvent::TextDelta("CUT-".into()),
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::MaxTokens),
+        },
+    ];
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(ScriptedModel::new(vec![
+                cut_off,
+                text_turn("rest"),
+                text_turn("rewritten answer"),
+            ])))
+            .system_prompt("sys")
+            .capabilities(vec![cap])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let (mut rx, handle) = agent.run_stream(CapabilityContext::detached(), "go", vec![]);
+    let mut rejections = Vec::new();
+    while let Some(event) = rx.recv().await {
+        if let RunEvent::FinishRejected { draft_bytes, .. } = event {
+            rejections.push(draft_bytes);
+        }
+    }
+    handle
+        .await
+        .expect("run task joins")
+        .expect("run should succeed");
+    assert_eq!(rejections, [None]);
 }

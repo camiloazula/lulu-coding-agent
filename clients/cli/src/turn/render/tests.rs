@@ -619,6 +619,7 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
             text: hostile.to_string(),
             capability: hostile.to_string(),
             reason: hostile.to_string(),
+            continues: false,
         },
         tool,
         TurnBlock::Steps {
@@ -757,6 +758,7 @@ fn rejected_draft() -> TurnBlock {
         text: "There are 12.\n\nAll in src.".to_string(),
         capability: "grounding".to_string(),
         reason: "\nthe count 12 is not supported\nquote the search".to_string(),
+        continues: false,
     }
 }
 

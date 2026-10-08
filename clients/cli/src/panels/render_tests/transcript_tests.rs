@@ -302,6 +302,7 @@ pub(super) fn states_blocks() -> Vec<TurnBlock> {
             text: "It needs three crates.".to_string(),
             capability: "grounding".to_string(),
             reason: "\"three crates\" was never counted".to_string(),
+            continues: false,
         },
         TurnBlock::Incomplete {
             ending: TurnIncomplete {

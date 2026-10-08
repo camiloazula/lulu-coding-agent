@@ -35,9 +35,21 @@ pub enum AgentEvent {
     /// Every `TextDelta` of the draft arrives before this event.
     /// `reason` is the feedback the model receives and may run to several
     /// lines; show its [`crate::first_line`].
+    ///
+    /// `draft_solid_bytes` says how much of that text is the draft. `None`: all
+    /// of it. `Some(n)`: only the end of it, from where `n` bytes of text that
+    /// is not whitespace remain ([`crate::present::take_draft`] finds the
+    /// place, and [`crate::present::solid_bytes`] counts, in the `TextDelta`s
+    /// the frontend received); what comes before is the earlier part of a reply
+    /// the run keeps (cut at the length limit and continued, or text the run asked again
+    /// after: a nudged announcement, a re-issued malformed call, a repair), not
+    /// a draft: it stays shown as it was. Until the reply is
+    /// accepted it is provisional: a later rejection of the whole text
+    /// (`None`) takes it back with the rest.
     DraftRejected {
         capability: String,
         reason: String,
+        draft_solid_bytes: Option<usize>,
     },
     /// The turn stopped before the model finished, after the run's one retry
     /// for the cause (see [`crate::RunEnd::Incomplete`]). Arrives before

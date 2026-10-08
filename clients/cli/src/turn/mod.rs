@@ -77,6 +77,10 @@ pub(crate) enum TurnBlock {
         /// The capability's feedback to the model; may run to several
         /// lines, and the row shows the first.
         reason: String,
+        /// The draft was only one stream's text (`draft_solid_bytes`), so the
+        /// reply it belongs to may stand before this row; a rejection of the
+        /// whole reply reaches over the row and takes that text back too.
+        continues: bool,
     },
     /// Tool invocation. Single-line render; goes to scrollback as one
     /// unit when `ToolEnd` fires.
