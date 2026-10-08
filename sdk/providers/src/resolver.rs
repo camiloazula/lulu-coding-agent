@@ -453,6 +453,12 @@ pub(crate) async fn fetch_model_ids(
 /// Each provider honors its own `base_url`, key, `engine`, `constrain_tools` and
 /// `extra_body`, so any number of local or proxied OpenAI/Anthropic-compatible
 /// endpoints coexist under their own names.
+///
+/// It also settles in the process-wide engine cache what config already says
+/// of the endpoint's engine (an engine it names, the official cloud's own;
+/// a named one it no longer names is dropped), so the model reports that
+/// engine's profile from its first request, as a frontend reading config
+/// does. No network.
 pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
     let model_name = reference.id.as_str();
     let provider = &reference.provider;
@@ -466,6 +472,14 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
     if let Err(error) = check_configured_transport(provider, cfg) {
         return crate::unconfigured::misconfigured_model(error);
     }
+    // What config already says of the engine is known before any detection:
+    // the model reports it from its first request (#328).
+    crate::engine::settle_known_engine(
+        protocol,
+        &resolved_base_url(provider, cfg),
+        cfg.provider_engine(provider),
+        cfg.provider_base_url(provider).is_none(),
+    );
     match protocol {
         BackendProtocol::Anthropic => {
             let api_key = cfg.api_key(provider);

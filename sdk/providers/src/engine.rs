@@ -222,11 +222,55 @@ pub(crate) fn may_probe(base_url: &str) -> bool {
     }
 }
 
+/// What the engine of an endpoint is while nothing has been detected: the one
+/// config names, or the official cloud's own, remembered at once (it needs no
+/// network). Otherwise (config says `auto`) an engine remembered for the
+/// endpoint from a named one no longer holds and is dropped: the adapters
+/// read the endpoint generically until detection succeeds. A detection is
+/// kept. Returns the settled engine, `None` when it is for detection to find.
+///
+/// This is the one place the cache learns a config's engine, and it runs
+/// when a model is built ([`crate::resolver::resolve_model`]), so a model
+/// reports (`Model::engine_profile`) the profile a frontend reading config
+/// alone shows (`agent::ModelFacts`) from the first request on, not only
+/// once the background detection has run (#328).
+pub(crate) fn settle_known_engine(
+    provider: BackendProtocol,
+    endpoint: &str,
+    choice: EngineChoice,
+    official_cloud: bool,
+) -> Option<Engine> {
+    let named = choice.named().or_else(|| {
+        official_cloud.then_some(match provider {
+            BackendProtocol::Anthropic => Engine::Anthropic,
+            BackendProtocol::OpenAi => Engine::OpenAi,
+        })
+    });
+    if let Some(engine) = named {
+        // Not again when already so: remembering relabels a gateway's windows.
+        let held = engines()
+            .read()
+            .ok()
+            .and_then(|guard| guard.get(&key(provider, endpoint)).copied());
+        if held != Some((engine, false)) {
+            remember_engine(provider, endpoint, engine);
+        }
+        return Some(engine);
+    }
+    if let Ok(mut guard) = engines().write() {
+        let key = key(provider, endpoint);
+        if guard.get(&key).is_some_and(|(_, detected)| !detected) {
+            guard.remove(&key);
+        }
+    }
+    None
+}
+
 /// The engine an endpoint runs, known or detected now: what config names, the
-/// official cloud's own, a cached detection, or a detection made now from the
-/// server's model list and, on a local endpoint, a few distinctive probes.
-/// Anything that fails leaves the engine `Generic`; nothing here blocks a
-/// turn (callers run it as background work).
+/// official cloud's own ([`settle_known_engine`]), a cached detection, or a
+/// detection made now from the server's model list and, on a local endpoint,
+/// a few distinctive probes. Anything that fails leaves the engine `Generic`;
+/// nothing here blocks a turn (callers run it as background work).
 pub async fn ensure_detected(
     provider: BackendProtocol,
     base_url: &str,
@@ -234,25 +278,11 @@ pub async fn ensure_detected(
     choice: EngineChoice,
     official_cloud: bool,
 ) -> Engine {
-    if let Some(engine) = choice.named() {
-        remember_engine(provider, base_url, engine);
-        return engine;
-    }
-    if official_cloud {
-        let engine = match provider {
-            BackendProtocol::Anthropic => Engine::Anthropic,
-            BackendProtocol::OpenAi => Engine::OpenAi,
-        };
-        remember_engine(provider, base_url, engine);
+    if let Some(engine) = settle_known_engine(provider, base_url, choice, official_cloud) {
         return engine;
     }
     if let Some(engine) = detected_engine(provider, base_url) {
         return engine;
-    }
-    // An engine named before (config now says `auto`) no longer holds: the
-    // adapters read the endpoint generically until detection succeeds.
-    if let Ok(mut guard) = engines().write() {
-        guard.remove(&key(provider, base_url));
     }
     // A server that did not answer is generic for now but not remembered as
     // such: it may be asleep or not started yet, and the next model switch
@@ -603,5 +633,47 @@ mod tests {
             Engine::Generic
         );
         assert_eq!(detected_engine(BackendProtocol::OpenAi, &endpoint), None);
+    }
+
+    /// What config names (or the official cloud is) is known at once; a
+    /// detection is kept when config leaves it to detection, a named engine
+    /// that config no longer names is dropped.
+    #[test]
+    fn settling_takes_what_config_says_and_keeps_a_detection() {
+        let open_ai = BackendProtocol::OpenAi;
+        let detected = "http://settle-detected.test/v1";
+        remember_detected(open_ai, detected, Engine::Omlx);
+        assert_eq!(
+            settle_known_engine(open_ai, detected, EngineChoice::Auto, false),
+            None
+        );
+        assert_eq!(known_engine(open_ai, detected), Some(Engine::Omlx));
+
+        let named = "http://settle-named.test/v1";
+        assert_eq!(
+            settle_known_engine(open_ai, named, EngineChoice::Named(Engine::Ollama), false),
+            Some(Engine::Ollama)
+        );
+        assert_eq!(known_engine(open_ai, named), Some(Engine::Ollama));
+        assert_eq!(
+            detected_engine(open_ai, named),
+            None,
+            "named is no detection"
+        );
+        assert_eq!(
+            settle_known_engine(open_ai, named, EngineChoice::Auto, false),
+            None
+        );
+        assert_eq!(known_engine(open_ai, named), None);
+
+        assert_eq!(
+            settle_known_engine(
+                BackendProtocol::Anthropic,
+                "https://cloud.test",
+                EngineChoice::Auto,
+                true
+            ),
+            Some(Engine::Anthropic)
+        );
     }
 }

@@ -371,11 +371,6 @@ Decided against; listed so they are not proposed again.
 
 ## Left by the window plan (#200)
 
-- The TUI gauge reads the engine profile from config (`ModelFacts::engine_of`:
-  named, official cloud or detected), the agent from the detection cache
-  (`Model::engine_profile`). Before detection runs a config-named engine gives
-  the gauge a profile the agent does not have yet. No number differs today
-  (D9); settle it when the plan first reads a fact (#205, #210).
 - `capabilities/memory/src/recall.rs` still scales its spill count by the
   window (`SPILL_TOKENS_PER_ENTRY`, one entry per 8,192 tokens): a per-item
   count, not a share of the window, left outside the plan.

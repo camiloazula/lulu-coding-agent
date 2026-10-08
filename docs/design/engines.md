@@ -440,6 +440,23 @@ compaction fractions) are private constants beside it; no other share of the
 window is hard-coded (bar the memory recall's per-entry spill count). The model reports its profile (`Model::engine_profile`)
 and the capability and maintenance contexts carry it beside the limits.
 
+The gauge and the agent read one profile (#328). The model reports the profile
+of the engine its endpoint cache holds, and a frontend reading config alone
+(`ModelFacts::profile_of`, which the plan, the TUI gauge
+(`App::engine_profile`), ACP and the thinking switch all use) reads the same engine, seen over the same API. Building a model
+(`resolve_model`) settles in that cache what config already says (an engine it
+names, or the official cloud's own; an engine it named before and no longer
+does is dropped), so no number or fact differs before the background detection
+has run; a detection is kept. A test builds the model and compares (`model_facts.rs`).
+They can still differ where a model is not built from the config read (a
+refused cleartext endpoint, which sends nothing; a config change the agent
+applies when the running turn ends) and between two providers that share an
+endpoint but whose config says different things of its engine (building the
+auto one drops the cached engine the other named). The adapters that read the
+cache (the request adjustments, the token count, the thinking body) see a
+named or cloud engine from the first request too, not once detection has run.
+No number differs today either way, since the plan reads no fact yet (D9).
+
 At first no engine fact changes a number (D9 of epic #218: the plan differs per
 engine only where a recorded measurement says it should), so every engine's
 plan is the plan of its limits alone. A golden test
