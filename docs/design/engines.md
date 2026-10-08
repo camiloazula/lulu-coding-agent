@@ -87,7 +87,7 @@ The ten engines lulu supports. "Adapter" means a module in
 | [LM Studio](engines/lmstudio.md) | 0.4.25 | `/api/v1/models` shape (`loaded_instances`) | `/api/v1/models` → `loaded_instances[].config.context_length` | none over HTTP | Adapter (PR 7) |
 | [llama.cpp server](engines/llamacpp.md) | v0.5.0 | `Server: llama.cpp`, `owned_by: "llamacpp"` | `/props` → `default_generation_settings.n_ctx` (per slot; `?model=` in router mode) | `POST /v1/messages/count_tokens`, `POST /v1/chat/completions/input_tokens` | Adapter (PR 7); also covers llamafile |
 | [mlx_lm.server](engines/mlx-lm.md) | 0.32.0 | `Server: BaseHTTP/…`, bare model items | none (no limit enforced) | none | Adapter (PR 7): unknown (`None`) unless configured |
-| [vLLM](engines/vllm.md) | v0.30.0 | `owned_by: "vllm"` | `/v1/models` → `max_model_len` | `POST /tokenize` (chat), `POST /v1/messages/count_tokens` | Adapter (PR 8) |
+| [vLLM](engines/vllm.md) | v0.30.0; live 0.31.0 (#223) | `owned_by: "vllm"` | `/v1/models` → `max_model_len` | `POST /tokenize` (chat), `POST /v1/messages/count_tokens` | Adapter (PR 8), measured live (#223) |
 | [SGLang](engines/sglang.md) | v0.5.21 | `owned_by: "sglang"`, `GET /` → `SGLang is running` | `/v1/models` → `max_model_len`, tightened by `/server_info` `max_req_input_len` | `POST /tokenize` (chat), `POST /v1/messages/count_tokens` | Adapter (PR 8) |
 | [Anthropic](engines/anthropic.md) | API, 2026-10-02 | the official endpoint | `/v1/models` → `max_input_tokens`, `max_tokens` | `POST /v1/messages/count_tokens` (an estimate) | Adapter (PR 8) |
 | [OpenAI](engines/openai.md) | API, 2026-10-02 | the official endpoint | not in the API: a built-in table | `POST /v1/responses/input_tokens` (Responses shape) | Adapter (PR 8), table moved |
@@ -326,12 +326,13 @@ unknown. The fields:
 | `cost` | the reply reports `cached_tokens`; the reported prompt count includes the cached prefix |
 | `thinking` | a request can turn thinking `off`, `cap` it, an `effort` hint is honoured, and `toggle`: thinking on/off is its own switch, not an effort level (`/thinking` reads it; unknown means it reports that, never a guess) |
 
-Only oMLX has measured facts: its prompt refusal and count endpoint (`live`
-fixtures), `cached_tokens` (2026-10-03) and its thinking row (2026-10-05).
-Cost is unknown on every other engine until the live checks of epic #230 fill
-it. Thinking is documented for llama.cpp, `mlx_lm` and `SGLang`, and partly
-for vLLM and Ollama (the effort hint only; #208, below), and unknown
-elsewhere.
+Only oMLX and vLLM have measured facts. oMLX: its prompt refusal and count
+endpoint (`live` fixtures), `cached_tokens` (2026-10-03) and its thinking row
+(2026-10-05). vLLM, every field, on 2026-10-08 (#223, "Measured" in
+`engines/vllm.md`). Cost is unknown on every other engine until the live
+checks of epic #230 fill it. Thinking is documented for llama.cpp, `mlx_lm`
+and `SGLang`, and partly for Ollama (the effort hint only; #208, below), and
+unknown elsewhere.
 
 ### Detection (PR 6)
 
@@ -558,7 +559,7 @@ and promotes a row to *measured* or corrects it.
 | llama.cpp | documented | documented | documented | unknown | `reasoning_effort: "none"` ("`none` disables thinking", `server-common.cpp` 1319-1357) |
 | `mlx_lm` | documented | documented *no* | documented | unknown | `chat_template_kwargs: {enable_thinking: false}` (the only control, `server.py` 550-557; `reasoning_effort` is ignored) |
 | `SGLang` | documented | documented | documented | unknown | `reasoning_effort: "none"` (it sets `enable_thinking=false`, `protocol.py` 899-911) |
-| vLLM | unknown | documented | unknown | unknown | nothing: `reasoning_effort` takes `none` to `max` and sets `chat_template_kwargs.enable_thinking`, but that `none` turns thinking off is not stated (`chat_completion/protocol.py` 245-259, 597-598) |
+| vLLM | **measured** | **measured** | **measured** | **measured** | `reasoning_effort: "none"`; `Capped(n)` is `thinking_token_budget: n` (see "vLLM, measured (#223)" below). Written from the specs by #208 (nothing: `none` was not stated); measured by #223 |
 | Ollama | unknown | documented | unknown | unknown | nothing: only the effort hint is stated (`reasoning_effort` becomes `think`, `openai/openai.go` 766-776) |
 | LM Studio | unknown | unknown | unknown | unknown | nothing: its controls are on its native API (`/api/v1/chat` `reasoning`), not on Chat Completions |
 | Anthropic, OpenAI, OpenRouter | unknown | unknown | unknown | unknown | nothing (see below) |
@@ -571,6 +572,27 @@ the effort field (`none`) sent in place of the level. A person's own
 written anywhere (none is documented). The same fail-soft retry of #202 covers
 every row (the tests' error bodies are made up to name the field; no engine's
 real wording is recorded yet).
+
+#### vLLM, measured (#223)
+
+vLLM's row was measured on 2026-10-08 (0.31.0, `RedHatAI/Qwen3.8-27B-INT4`,
+`engines/vllm.md` "Measured"), and the adapter now writes it:
+
+| API | Instruction | Written |
+|---|---|---|
+| Chat Completions | `Off` | `reasoning_effort: "none"` (0 reasoning tokens, 3 of 3 on the fixed prompt) |
+| Chat Completions | `Capped(n)` | `thinking_token_budget: n` (stopped at n-1 reasoning tokens for 100 and 400, none for 0, then the answer); a server launched without a reasoning parser refuses it by name and the fail-soft retry sends today's request |
+| Messages | `Off` | `thinking: {type: disabled}` |
+| Messages | `Capped(n)` | `thinking: {type: enabled, budget_tokens: n}` when n is 1,024 or more and below `max_tokens` (vLLM answers 400 otherwise), else nothing |
+| either | effort level | today's `reasoning_effort` / `output_config.effort`, unchanged |
+
+Effort is honoured coarsely: `low` and `medium` think about a fifth as long as
+the template's `xhigh` default on a long think. **The levels a model takes are
+its chat template's:** this model's lists `none`, `low`, `medium` and `xhigh`
+and answers 400 to `high` and `max`, and lulu's default level (`low`) is fine
+while a person's `/effort high` on it is a 400 that is not retried (an effort
+level is the person's own, not a field the adapter wrote). Reading the list
+from the server is left in `docs/backlog.md`.
 
 **The switch is per API.** These specs state a thinking control for Chat
 Completions only, so over Messages the adapters write nothing, and a provider
@@ -662,7 +684,7 @@ and an off switch (`ThinkingControl::has_off_switch`), it says `Off` and the
 engine's adapter writes it (#202). The toggle never touches the stored level,
 so turning thinking on restores it, and `/effort <level>` while thinking is
 off is stored and applies then. Where the profile records no off switch
-(unknown on LM Studio, Ollama and vLLM, on OpenAI, on Anthropic and OpenRouter until their model list is read or for a model whose entry lists none, and on every engine over Messages but oMLX and a listed Anthropic model), setting thinking `off` is refused
+(unknown on LM Studio and Ollama, on OpenAI, on Anthropic and OpenRouter until their model list is read or for a model whose entry lists none, and on every engine over Messages but oMLX and a listed Anthropic model), setting thinking `off` is refused
 with that reason rather than mapped onto some effort level, and a stored
 `off` is ignored. A leftover `effort = "off"` in a saved config is an
 invalid level and falls back to the default, with no migration. The TUI and
@@ -1122,7 +1144,9 @@ from: <docs URL, or source path@tag>
 ```
 
 All are `docs` or `source` today, except oMLX's model list, status, count
-and overflow refusal, recorded `live` from the running server.
+and overflow refusal, and vLLM's (all but `error-oom.json` and
+`error-busy.json`, which no safe request provokes), recorded `live` from a
+running server.
 `sdk/providers/tests/engine_fixtures.rs`
 checks every fixture has its sidecar and every `.json` parses. An adapter's
 tests replay these files from a loopback server; `lulu engine check --record`
@@ -1190,8 +1214,8 @@ The "Context window per engine" epic (#218) added these, for the same checks:
 
 - Each documented thinking row (llama.cpp `reasoning_effort: "none"`, `mlx_lm`'s
   `chat_template_kwargs`, `SGLang`'s `"none"`) turns thinking off on a loaded
-  model; whether vLLM's and Ollama's `none` does; whether any of them honours
-  a thinking field on Messages; whether any has a cap; and the real error
+  model; whether Ollama's `none` does (vLLM's does, #223); whether any of them
+  honours a thinking field on Messages (vLLM's does, #223); whether any has a cap; and the real error
   wording of a rejected field, which the fail-soft retry matches on.
 - The prose rate (four bytes a token) the cut-off counts thinking at, against
   a few real models, and whether the half-again slack on a capped request is

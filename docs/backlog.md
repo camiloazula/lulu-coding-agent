@@ -186,7 +186,7 @@ its reported prompt count includes a cached prefix (`engines.md`).
 | LM Studio | `lmstudio.md` | 10 |
 | llama.cpp server | `llamacpp.md` | 5 |
 | mlx_lm.server | `mlx-lm.md` | 4 |
-| vLLM | `vllm.md` | 6 |
+| vLLM | `vllm.md` | 4 (measured in #223) |
 | SGLang | `sglang.md` | 6 |
 | Anthropic cloud | `anthropic.md` | 4 |
 | OpenAI cloud | `openai.md` | 5 |
@@ -315,11 +315,28 @@ Decided against; listed so they are not proposed again.
   models run through an `openai-compatible` provider with a `base_url`.
 - Any release: no tags, no crates.io, no public packages.
 
+## Left by the vLLM live check (#223)
+
+- **An effort level the model's template does not list is a 400.** The chat
+  template of the model measured lists `none`, `low`, `medium` and `xhigh`
+  and refuses `high` and `max`; lulu sends the person's level as it is, and the
+  fail-soft retry does not cover it (the level is not a field the adapter
+  wrote). Whether to read the list from the refusal ("Supported types are
+  …") and offer only those levels needs a second model to see how the wording
+  varies. *From:* #223. *Where:* `docs/design/engines/vllm.md` "Thinking".
+  *Done when:* an unlisted level is either not offered or answered with the
+  list.
+- **vLLM facts that need another launch.** `cached_tokens` with
+  `--enable-prompt-tokens-details`, the answer to `thinking_token_budget` on
+  a server with no reasoning parser, the 500 and 503 bodies, and the Rust
+  frontend. *From:* #223. *Done when:* each is recorded or struck from
+  `engines/vllm.md` "Open for the live check".
+
 ## Left by the other engines' thinking rows (#208)
 
 - **Every documented thinking row waits for a live check.** llama.cpp,
   `mlx_lm` and `SGLang` are written from their specs and nothing was run;
-  vLLM's and Ollama's `none`, LM Studio's Chat Completions control, and how
+  Ollama's `none`, LM Studio's Chat Completions control, and how
   these engines turn thinking off over Messages (Ollama's spec names `thinking`
   but not its values) are unstated. Epic
   #230 measures them and promotes (or corrects) each row. *From:* #208.
