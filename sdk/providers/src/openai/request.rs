@@ -161,14 +161,20 @@ pub(super) fn chunk_usage(chunk: &Value) -> Option<&Value> {
 
 /// The part of the prompt the server answered from its cache, from the
 /// OpenAI-standard `usage.prompt_tokens_details.cached_tokens` (oMLX, vLLM and
-/// the cloud send it; a server that does not reports none). It is part of
-/// `prompt_tokens`, never more than it.
-pub(super) fn cached_prompt_tokens(usage: &Value, prompt_tokens: u32) -> u32 {
-    let cached = usage
+/// the cloud send it; a server that does not reports none) or llama.cpp's own
+/// `timings.cache_n`, a sibling of `usage` in the same chunk that builds
+/// without the standard field still send. The larger of the two when a server
+/// sends both. It is part of `prompt_tokens`, never more than it.
+pub(super) fn cached_prompt_tokens(chunk: &Value, usage: &Value, prompt_tokens: u32) -> u32 {
+    let standard = usage
         .get("prompt_tokens_details")
         .and_then(|details| details.get("cached_tokens"))
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
+        .and_then(Value::as_u64);
+    let llama_cpp = chunk
+        .get("timings")
+        .and_then(|timings| timings.get("cache_n"))
+        .and_then(Value::as_u64);
+    let cached = standard.into_iter().chain(llama_cpp).max().unwrap_or(0);
     crate::http::u64_to_u32(cached).min(prompt_tokens)
 }
 

@@ -40,5 +40,6 @@ capability-io = { path = "../../capabilities/io" }
 capability-grounding = { path = "../../capabilities/grounding" }
 capability-redaction = { path = "../../capabilities/redaction" }
 capability-sanitizer = { path = "../../capabilities/sanitizer" }
+capability-tool-search = { path = "../../capabilities/tool-search" }
 capability-workspace-context = { path = "../../capabilities/workspace-context" }
 base64 = { workspace = true }

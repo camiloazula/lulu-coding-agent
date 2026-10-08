@@ -98,26 +98,29 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
 
 *From:* the prompts roadmap. Measure with `just promptbench`.
 
-- **A code-aware live stream filter.** `StreamFilter` matches raw text, so it
-  drops a tag quoted in a code block and swallows the rest of a reply at an
-  unclosed `<thinking>`, `<tool_call>` or `<function` mention; lulu's own turn
-  markers (`TURN_MARKER_TAGS`) were left out of it for that reason. *From:* PR 7
-  (#188). *Where:* `sdk/agent/src/stream_filter.rs`, used by
-  `session/turn.rs` and `conversation.rs`'s `filter_text`. *Done when:* a
-  marker or tag inside inline code or a fence passes through the stream, an
-  unclosed mention takes nothing with it, and the markers are hidden on screen
-  as the sanitizer removes them from the final answer.
-- **The system suffix still changes mid-turn when a tool is loaded or a skill
-  is added** (tool-search's discovery note, the skills index). *From:* PR 3
-  (#168). *Where:* `capabilities/tool-search/src/lib.rs`,
-  `capabilities/skills/src/capability.rs`. *Done when:* a run-loop test loads a
-  tool mid-turn and the system message before the note is unchanged (the notes
-  already come last, so only their own bytes move).
-- **llama.cpp's own cache count is not read.** Its `timings.cache_n` is the
-  count the OpenAI-standard field may not carry on every build. *From:* PR 1
-  (#166). *Where:* `sdk/providers/src/openai/request.rs`
-  (`cached_prompt_tokens`). *Done when:* a recorded llama.cpp stream
-  (`docs/design/engines/llamacpp.md`) fills `Usage::cache_read_tokens`.
+- **The live stream filter still differs from the sanitizer in a few cases.**
+  The sanitizer is the authority; the live filter
+  (`sdk/agent/src/stream_filter.rs`, code-aware since B10, #311) follows it for
+  the cases `stream_filter/tests/sanitizer_parity.rs` streams. Left: (1) the
+  sanitizer also drops `<think>`, `<invoke>` and `<function_calls>` blocks
+  and the chat-template tokens (`<|tool_call_start|>`, `[TOOL_CALLS]`), and
+  reads `< thinking>` with a space after `<`; the live filter shows them. The
+  sanitizer's block needs `</thinking>` with no space after `</`, so
+  `<thinking>x</ thinking>y` leaves `xy` there where the live filter, which
+  accepts the space, leaves `y`. A tag stub at the end of a reply (`<thi`) is
+  dropped live and kept by the sanitizer. (2) The live filter matches the
+  reasoning and tool-call tags in any case (`<Thinking>` is hidden), the
+  sanitizer in lowercase only: the screen hides what the answer keeps.
+  (3) A run of backticks of another length inside a span that has not closed,
+  in prose or in a block (a lone backtick, then a double-backtick span with a
+  tag in it, in one paragraph): the live filter reads that tag as markup, the
+  sanitizer as code. (4) The live filter gives up on an absurd line: a fence indented past
+  256 bytes or longer than 4 KiB, a run of more than 256 backticks, a
+  whitespace-only line of more than 256 bytes. (5) A mention of a tag that
+  never closes holds the rest of the reply until the response ends. *Where:*
+  `sdk/agent/src/stream_filter/scan.rs` (`LEAKED_BLOCKS`, `angle`). *Done when:*
+  the parity test's corpus holds a case of each and passes, or the case is
+  documented as deliberate.
 - **A prompt trial cannot see a small effect.** Two runs a task cannot tell
   whether a worked `edit` example helps (PR 6, #171). Counting failed `edit`
   calls per run from the session journal would be a far steadier signal than

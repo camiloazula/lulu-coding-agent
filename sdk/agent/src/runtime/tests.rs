@@ -538,3 +538,4 @@ mod strict_server;
 mod structured_output;
 mod thinking_cutoff;
 mod tool_progress;
+mod tool_search_note;

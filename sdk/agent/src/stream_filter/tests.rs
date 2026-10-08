@@ -128,16 +128,6 @@ fn strips_orphan_function_closers() {
     assert_eq!(f.push("answer </parameter> </function>").trim(), "answer");
 }
 
-/// lulu's own turn markers are not the live stream's to remove: it has no
-/// notion of code, so it would drop one a reply quotes from lulu's source and
-/// swallow the rest of a reply at an unclosed mention. The sanitizer, which
-/// skips code, removes them from the final answer.
-#[test]
-fn lulus_turn_markers_pass_through_the_live_stream() {
-    let text =
-        "The note is <turn_cancelled>stop</turn_cancelled>, and an unclosed <turn_errored goes on.";
-    let mut f = StreamFilter::new();
-    let out = format!("{}{}", f.push(text), f.flush());
-    assert_eq!(out, text);
-    assert!(!f.had_leaked);
-}
+mod bounded;
+mod code_aware;
+mod sanitizer_parity;

@@ -871,3 +871,73 @@ fn configure_discovers_every_profile_and_keeps_the_configured_default() {
     assert!(agents.contains(&"from-agents".to_string()), "{agents:?}");
     assert!(!agents.contains(&"from-claude".to_string()), "{agents:?}");
 }
+
+/// The system text a request would carry from this capability, in a session.
+async fn index_in_request(cap: &SkillsCapability, ctx: &CapabilityContext) -> String {
+    let mut messages = Vec::new();
+    let mut suffix = String::new();
+    let mut tools = Vec::new();
+    let mut edit = capabilities_core::RequestEdit {
+        messages: &mut messages,
+        system_suffix: &mut suffix,
+        tool_defs: &mut tools,
+    };
+    cap.before_request(ctx, &mut edit).await;
+    suffix
+}
+
+/// A skill found while a turn runs (discovery finishing, a reload) must not
+/// change the system text mid-turn: an engine caches its start. The turn's
+/// requests carry the index the turn began with, and the next turn the new one.
+#[tokio::test]
+async fn the_index_does_not_change_inside_a_turn() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cap = SkillsCapability::default();
+    let ctx = CapabilityContext::detached();
+    cap.set_test_skills(vec![skill(
+        SkillRoot::Global,
+        workspace.path(),
+        "one",
+        "First",
+        "1",
+    )]);
+
+    let first = index_in_request(&cap, &ctx).await;
+    assert!(first.contains("- one: First"), "{first}");
+
+    cap.set_test_skills(vec![
+        skill(SkillRoot::Global, workspace.path(), "one", "First", "1"),
+        skill(SkillRoot::Global, workspace.path(), "two", "Second", "2"),
+    ]);
+    assert_eq!(index_in_request(&cap, &ctx).await, first, "same turn");
+
+    cap.after_turn(&ctx).await;
+    let next = index_in_request(&cap, &ctx).await;
+    assert!(next.contains("- two: Second"), "next turn: {next}");
+}
+
+/// A turn that starts with no skills keeps its system text empty of them even
+/// when one turns up, and a preview between turns shows the live index.
+#[tokio::test]
+async fn a_turn_without_skills_stays_without_them_and_a_preview_is_live() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cap = SkillsCapability::default();
+    let ctx = CapabilityContext::detached();
+    assert_eq!(index_in_request(&cap, &ctx).await, "");
+    cap.set_test_skills(vec![skill(
+        SkillRoot::Global,
+        workspace.path(),
+        "new",
+        "New",
+        "n",
+    )]);
+    assert_eq!(index_in_request(&cap, &ctx).await, "", "same turn");
+
+    cap.after_turn(&ctx).await;
+    let mut preview = ctx.clone();
+    preview.dry_run = true;
+    assert!(index_in_request(&cap, &preview)
+        .await
+        .contains("- new: New"));
+    assert!(index_in_request(&cap, &ctx).await.contains("- new: New"));
+}

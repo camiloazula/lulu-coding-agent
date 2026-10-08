@@ -7,7 +7,7 @@ use capabilities_core::CapabilityContext;
 use crate::skill::{Skill, SkillRoot};
 use crate::SkillsConfigExt;
 
-const STATE_OWNER: &str = "skills";
+pub(crate) const STATE_OWNER: &str = "skills";
 const GRANTED_KEY: &str = "granted";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

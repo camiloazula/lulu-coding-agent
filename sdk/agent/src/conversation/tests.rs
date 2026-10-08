@@ -573,6 +573,18 @@ fn stripped_markup_leaves_its_blank_lines_in_the_recorded_answer() {
     assert_eq!(filter_text(clean), clean, "plain text passes untouched");
 }
 
+/// The recorded answer is read as the screen reads it: a tag quoted in code is
+/// the answer's text, and a mention that never closes loses only its tag.
+#[test]
+fn the_recorded_answer_keeps_tags_quoted_in_code() {
+    let quoted = "Write `<thinking>` to think:\n```\n<tool_call>\n{}\n</tool_call>\n```\nDone.";
+    assert_eq!(filter_text(quoted), quoted);
+    assert_eq!(
+        filter_text("A <thinking> mention, then more."),
+        "A  mention, then more."
+    );
+}
+
 /// Compacts the saved conversation to two messages, noting the label the
 /// pass was handed to save it with.
 #[derive(Clone, Default)]
