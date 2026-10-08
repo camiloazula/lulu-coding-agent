@@ -1963,6 +1963,66 @@ mod cli_tests {
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
     }
 
+    /// Text, a thought, more text, a repeat-cut notice, a prompt-cut notice, then
+    /// a rejection (#318): no piece reaches stdout, only the accepted answer.
+    #[tokio::test]
+    async fn one_shot_drops_a_draft_split_by_a_thought_or_a_notice() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(32);
+        for event in [
+            AgentEvent::TextDelta {
+                data: "First.".to_string(),
+            },
+            AgentEvent::ThinkingDelta {
+                data: "hmm".to_string(),
+            },
+            AgentEvent::TextDelta {
+                data: "Second.LOOP".to_string(),
+            },
+            AgentEvent::RepeatCut {
+                dropped: 600,
+                bytes: 4,
+            },
+            AgentEvent::TextDelta {
+                data: "Third.".to_string(),
+            },
+            AgentEvent::PromptCut {
+                expected: 9_100,
+                reported: 4_000,
+            },
+            AgentEvent::DraftRejected {
+                capability: "grounding".to_string(),
+                reason: "unsupported".to_string(),
+                draft_solid_bytes: None,
+            },
+            AgentEvent::TextDelta {
+                data: "Final.".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("a rejection is a notice, not a failure");
+        assert_eq!(String::from_utf8(out).unwrap(), "Final.\n");
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+    }
+
     /// A silent cut is the shared notice on stderr; stdout keeps only the
     /// answer.
     #[tokio::test]
