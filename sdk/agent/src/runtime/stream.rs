@@ -50,6 +50,21 @@ pub(super) struct StreamOutcome {
     pub(super) repeat_cut: Option<(usize, usize)>,
 }
 
+impl StreamOutcome {
+    /// Whether the run stopped this stream (a thinking cut or a repeat cut)
+    /// before any frame reported the request's size. Such a stream never
+    /// reached its `Done`, and a Chat Completions stream reports usage only
+    /// there, so the turn's usage has none of its input: the caller adds the
+    /// estimate of what was sent. A Messages stream reports the input at
+    /// `message_start`, before any cut, so its `usage_delta` already holds it
+    /// and this is false (the input is never counted twice).
+    pub(super) fn cut_without_input(&self) -> bool {
+        (self.thinking_cut.is_some() || self.repeat_cut.is_some())
+            && !self.saw_done
+            && self.usage_delta.input_tokens == 0
+    }
+}
+
 impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
@@ -208,9 +223,10 @@ where
 
         // A stream stopped here never reached its `Done`, and what it spent
         // is real output: count the thinking and the text at the prose rate
-        // when the engine reported less. (Its input is counted only when the
-        // stream reported it before the cut, as a Messages `message_start`
-        // does; a Chat Completions stream reports usage at the end.)
+        // when the engine reported less. (Its input is the stream's own only
+        // when it reported it before the cut, as a Messages `message_start`
+        // does; a Chat Completions stream reports usage at the end, so the
+        // caller adds the estimate: [`StreamOutcome::cut_without_input`].)
         if (thinking_cut.is_some() || repeat_cut.is_some()) && !saw_done {
             let spent = (thought_bytes + streamed_text) / model::estimate::PROSE_BYTES_PER_TOKEN;
             let spent = u32::try_from(spent).unwrap_or(u32::MAX);

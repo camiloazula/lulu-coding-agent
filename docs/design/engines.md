@@ -634,9 +634,12 @@ backlog).
 
 The cut stream never reaches its `Done`. Its thinking is counted in the turn's
 usage as output at the prose rate when the engine reported less (text or call
-arguments streamed before the cut are not). Its input is counted only when the
-stream reported it before the cut: a Messages `message_start` does, a Chat
-Completions stream typically reports usage only at the end.
+arguments streamed before the cut are not). Its input is the stream's own when
+it reported it before the cut (a Messages `message_start` does, and is counted
+once); a Chat Completions stream typically reports usage only at the end, so
+the turn's usage takes the corrected estimate of the request that was sent
+(the ratio the server taught, not a report: it teaches nothing back). A
+repeat cut folds the same way.
 
 ### Stopping a repeating reply (#207)
 
