@@ -22,19 +22,23 @@ impl App {
         let Some(provider) = self.settings.model.as_ref().map(|model| &model.provider) else {
             return crate::format::Unset::NotSet.render();
         };
-        // A loading session's effort is for the selected provider: `/model`
-        // and a config reload wait while a load is pending.
-        self.session_value(
-            EFFORT_SETTING,
-            |value| Some(value.to_string()),
-            || self.settings.session_effort.get(provider).cloned(),
-        )
-        .unwrap_or_else(|| {
+        self.chosen_effort(provider).unwrap_or_else(|| {
             agent::effort_setting(&self.settings.config, provider).map_or_else(
                 || agent::config::DEFAULT_EFFORT.to_string(),
                 |setting| setting.default.to_string(),
             )
         })
+    }
+
+    /// The effort this session chose for `provider`, if it did. A loading
+    /// session's effort is for the selected provider: `/model` and a config
+    /// reload wait while a load is pending.
+    fn chosen_effort(&self, provider: &ProviderName) -> Option<String> {
+        self.session_value(
+            EFFORT_SETTING,
+            |value| Some(value.to_string()),
+            || self.settings.session_effort.get(provider).cloned(),
+        )
     }
 
     /// Ask the agent to switch the current session's effort to `level`, a
@@ -144,9 +148,27 @@ impl App {
 
     /// The reasoning the session runs at, in the words every frontend shows
     /// (`agent::present::reasoning`): `thinking: on · effort: low`,
-    /// `thinking: off`, or `effort: low` where the engine has no switch.
+    /// `thinking: off`, or `effort: low` where the engine has no switch;
+    /// empty for a provider with no effort levels.
     pub(crate) fn reasoning_words(&self) -> String {
-        agent::present::reasoning(self.thinking_state().as_deref(), Some(&self.effort_level()))
+        agent::present::reasoning(
+            self.thinking_state().as_deref(),
+            self.shown_effort().as_deref(),
+        )
+    }
+
+    /// The effort to show: [`Self::effort_level`], but for a provider with no
+    /// effort levels (`agent::effort_setting` is `None`: its protocol cannot
+    /// be resolved) only what the session itself chose, never the default it
+    /// does not run at. `not set` with no model, as ever.
+    fn shown_effort(&self) -> Option<String> {
+        let Some(model) = self.settings.model.as_ref() else {
+            return Some(self.effort_level());
+        };
+        match agent::effort_setting(&self.settings.config, &model.provider) {
+            Some(_) => Some(self.effort_level()),
+            None => self.chosen_effort(&model.provider),
+        }
     }
 
     /// Ask the agent to turn the current session's thinking `on` or `off`.
@@ -229,6 +251,35 @@ mod tests {
         );
         app.session_id = Some("s-1".to_string());
         app
+    }
+
+    /// A provider with no effort levels (its protocol cannot be resolved)
+    /// shows no `effort: low` it does not run at: the words are empty, as are
+    /// the status line's reasoning label and the welcome's reasoning.
+    #[test]
+    fn a_provider_with_no_effort_levels_shows_no_effort() {
+        let mut cfg = agent::Config::default();
+        cfg.providers.insert(
+            ProviderName::new("Stray").unwrap(),
+            agent::ProviderConfig::default(),
+        );
+        let mut app = App::new(
+            Some("Stray:test".parse().unwrap()),
+            std::sync::Arc::new(cfg.clone()),
+            std::sync::Arc::new(cfg),
+            None,
+            Vec::new(),
+        );
+        assert_eq!(app.reasoning_words(), "");
+        assert_eq!(crate::tui::status::status_reasoning_label(&app), "");
+        // A resolvable provider still shows its default, and no model keeps
+        // saying `not set`.
+        let mut known = switch_app();
+        assert_eq!(known.reasoning_words(), "thinking: on · effort: low");
+        known.settings.model = None;
+        assert_eq!(known.reasoning_words(), "effort: not set");
+        app.settings.model = None;
+        assert_eq!(app.reasoning_words(), "effort: not set");
     }
 
     /// A session boundary puts thinking back to the configured default, as it

@@ -155,6 +155,27 @@ fn without_a_model_a_guide_or_facts_it_says_so() {
     assert_eq!(lines[7], format!("{}Guide   not set", blank(52)));
 }
 
+/// A provider with no effort levels has no reasoning words: the Reason row
+/// says `not set`, as for any unknown fact, never `effort: low`.
+#[test]
+fn a_provider_without_effort_levels_has_no_reasoning_row_value() {
+    let bare = Welcome {
+        reasoning: String::new(),
+        ..sample()
+    };
+    for width in [120, 80] {
+        let lines: Vec<String> = bare.lines(width).iter().map(text).collect();
+        assert!(
+            lines.iter().any(|line| line.ends_with("Reason  not set")),
+            "{width}: {lines:#?}"
+        );
+        assert!(
+            lines.iter().all(|line| !line.contains("effort")),
+            "{width}: {lines:#?}"
+        );
+    }
+}
+
 /// `lulu` in accent bold, the version and facts in `hint`, the path in
 /// `muted`, labels in `hint` and values in `text`: tokens only.
 #[test]

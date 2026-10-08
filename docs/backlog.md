@@ -477,9 +477,18 @@ leftovers are in the sections named for them: #203, #206, #207, #208, #214):
   `thinking` option appears at the next option change or reply, not the moment
   detection finishes (the TUI picks it up on its next draw). Announce the
   options when the agent reports the engine (or `ModelMetadataReady`).
-- **A provider with no effort levels still shows `effort: low` in the status
-  line and welcome**, where `/status` shows no row; the D10 wording says
-  nothing there. Pass no effort when `agent::effort_setting` is `None`.
+
+## Left by a provider with no effort levels (#326)
+
+- **`/effort` and the Effort tab still treat such a provider as having a
+  default.** ACP's `/effort` with no argument prints `current | low` and an
+  empty list of levels; the TUI's validates the default against no levels
+  (`Unknown effort ''`); the Effort tab says "no model yet" when a model is
+  chosen but its provider has no levels, and hides the thinking group with it.
+  Each should say the provider has no effort levels. *From:* #326. *Where:*
+  `clients/acp/src/commands/handlers.rs`, `clients/cli/src/slash/permissions.rs`,
+  `clients/cli/src/panels/settings.rs`. *Done when:* the three say it, with a
+  test each.
 
 ## Left by the providers hardening (epic #249)
 

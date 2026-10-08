@@ -74,7 +74,8 @@ fn context_percentage(app: &App) -> String {
 
 /// The reasoning the status line shows, in the words every frontend uses:
 /// `thinking: on · effort: low`, `thinking: off`, or `effort: low` where the
-/// engine has no independent switch.
+/// engine has no independent switch; empty for a provider with no effort
+/// levels.
 pub(crate) fn status_reasoning_label(app: &App) -> String {
     app.reasoning_words()
 }
@@ -180,6 +181,8 @@ fn facts_line(app: &App, tier: WidthTier, budget: usize) -> Line<'static> {
 
     let mut tail = Vec::new();
     if tier != WidthTier::Minimal {
+        // Empty for a provider with no effort levels: the slot stays (the
+        // cut below is of the reasoning) and draws nothing.
         tail.push(status_reasoning_label(app));
     }
     if tier == WidthTier::Full {
@@ -199,6 +202,7 @@ fn facts_line(app: &App, tier: WidthTier, budget: usize) -> Line<'static> {
             + separator
             + tail
                 .iter()
+                .filter(|fact| !fact.is_empty())
                 .map(|fact| separator + crate::ui_text::display_width(fact))
                 .sum::<usize>()
     };
@@ -251,6 +255,39 @@ mod tests {
             .iter()
             .map(|span| span.content.as_ref())
             .collect::<String>()
+    }
+
+    /// A provider with no effort levels (its protocol cannot be resolved)
+    /// shows no `effort: low`: the label is empty and the facts line leaves
+    /// the segment out, with no doubled separator.
+    #[test]
+    fn a_provider_without_effort_levels_shows_no_effort() {
+        let mut cfg = agent::Config::default();
+        cfg.providers.insert(
+            agent::ProviderName::new("Stray").unwrap(),
+            agent::ProviderConfig::default(),
+        );
+        let app = App::new(
+            Some("Stray:model-x".parse().unwrap()),
+            std::sync::Arc::new(cfg.clone()),
+            std::sync::Arc::new(cfg),
+            None,
+            Vec::new(),
+        );
+        assert_eq!(status_reasoning_label(&app), "");
+        for tier in [WidthTier::Full, WidthTier::Compact] {
+            let line = text(&facts_line(&app, tier, 80));
+            assert!(!line.contains("effort"), "{tier:?}: {line}");
+            assert!(
+                !line.contains(&format!("{SEPARATOR}{SEPARATOR}")),
+                "{tier:?}: {line}"
+            );
+            assert!(line.contains("model-x"), "{tier:?}: {line}");
+        }
+        // The profile is the fact cut last, not the empty reasoning slot: a
+        // line over its budget keeps it.
+        let line = text(&facts_line(&app, WidthTier::Full, 40));
+        assert!(line.contains("profile"), "{line}");
     }
 
     #[test]

@@ -3340,6 +3340,40 @@ async fn thinking_is_refused_where_the_engine_has_no_switch() {
     assert!(text.contains("| Reasoning | effort: low |"), "{text}");
 }
 
+/// A provider with no effort levels (its protocol cannot be resolved) has no
+/// effort to claim: `/settings` shows no Reasoning row for it, not `effort:
+/// low`, the same as the status line and welcome.
+#[tokio::test]
+async fn settings_shows_no_effort_for_a_provider_without_effort_levels() {
+    let mut cfg = Config::default();
+    let mut provider = agent::ProviderConfig::default();
+    provider
+        .models
+        .insert("alpha".to_string(), agent::config::ModelSettings::default());
+    cfg.providers
+        .insert(ProviderName::new("Stray").unwrap(), provider);
+    let ((), harness) = run_with(
+        cfg,
+        "default",
+        "allow",
+        Some("Stray:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/settings").await?;
+            Ok(())
+        },
+    )
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(
+        text.contains("| Permission mode |"),
+        "the table is shown: {text}"
+    );
+    assert!(!text.contains("| Reasoning |"), "{text}");
+    assert!(!text.contains("effort: low"), "{text}");
+}
+
 /// `/thinking off --save` saves the state for the model's provider, beside
 /// its effort, as the TUI's does.
 #[tokio::test]
