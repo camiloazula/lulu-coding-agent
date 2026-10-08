@@ -739,19 +739,22 @@ into pieces; a line that is encoded data, one that starts with `{`, `[` or `|`
 or has a `\n` or `\"` escape in it, is not searched, since a tool call written
 as JSON text carries its file as one such line). Inside a fenced block every
 shape needs fifty copies, and so does a block with a line of fenced code in it
-(three identical short code blocks in a row are not a loop), since a fixture,
+and no line of prose long enough to count of its own (three identical short
+code blocks in a row are not a loop; a block with such a line is found by it at
+three copies, a code block in it or not), since a fixture,
 placeholder markup, a quoted traceback, a requested log or a list of identical
 entries repeats there for good reasons, and a cut there costs the rest of the
 answer (the fence is read as open to the cut) where a loop let run is only
 stopped by the length limit, hundreds of copies on (fifty copies of the
-smallest unit is about 3 KB). A fence is opened and closed as CommonMark has it:
+smallest unit is about 3 KB; on one unended line that leaves a unit of up to
+about 160 bytes found). A fence is opened (on a list item's line too) and closed as CommonMark has it:
 it closes only on a bare line of the same character with a run at least as long
 as the opener's, so a `~~~` fence holds a backtick one and a four-backtick
 fence a three-backtick one, and an info-string line (```` ```rust ````) is
 content. A block that repeats one short line twice is sized by its different
 lines, so it takes the twelve copies a light block does. A fence that holds a tool call written as text
 is not watched, whatever fences the file it writes holds, until the call has
-closed (`</function>`, `</tool_call>`) and a bare fence closes the block (a call
+closed (`</function>`, `</tool_call>`) and a bare fence of the opener's kind closes the block (a call
 that never closes keeps the watch off for the rest of the stream). The same
 line said again elsewhere in a reply (a log line in unfenced test output, a
 bullet shared by three entries) is not a loop, and nothing between the copies

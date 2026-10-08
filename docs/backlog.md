@@ -397,7 +397,10 @@ Decided against; listed so they are not proposed again.
   watch off for the stream; and text the person asked to have repeated,
   said in full five times on one line, twelve times as a short line or a line
   and a blank, or three times as a block of prose (fifty times in a fenced
-  block, or as a block with a fence in it), is cut like a loop. *From:* #207, #321. *Where:*
+  block, or as a block of short lines with a fence in it), is cut like a loop.
+  Missed on purpose for the same reason: a loop of short prose around a code
+  block (`Let me fix that.` and a fence, over and over) until fifty copies, and,
+  on one unended line inside a fence, a unit of more than about 160 bytes. *From:* #207, #321. *Where:*
   `sdk/agent/src/runtime/repetition.rs`. *Done when:* a recorded reply that
   loops one of those ways exists as a fixture and a test stops it without a
   false positive on the repository's prose. Keep the next one a model loops
