@@ -98,26 +98,15 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
 
 *From:* the prompts roadmap. Measure with `just promptbench`.
 
-- **A code-aware live stream filter.** `StreamFilter` matches raw text, so it
-  drops a tag quoted in a code block and swallows the rest of a reply at an
-  unclosed `<thinking>`, `<tool_call>` or `<function` mention; lulu's own turn
-  markers (`TURN_MARKER_TAGS`) were left out of it for that reason. *From:* PR 7
-  (#188). *Where:* `sdk/agent/src/stream_filter.rs`, used by
-  `session/turn.rs` and `conversation.rs`'s `filter_text`. *Done when:* a
-  marker or tag inside inline code or a fence passes through the stream, an
-  unclosed mention takes nothing with it, and the markers are hidden on screen
-  as the sanitizer removes them from the final answer.
-- **The system suffix still changes mid-turn when a tool is loaded or a skill
-  is added** (tool-search's discovery note, the skills index). *From:* PR 3
-  (#168). *Where:* `capabilities/tool-search/src/lib.rs`,
-  `capabilities/skills/src/capability.rs`. *Done when:* a run-loop test loads a
-  tool mid-turn and the system message before the note is unchanged (the notes
-  already come last, so only their own bytes move).
-- **llama.cpp's own cache count is not read.** Its `timings.cache_n` is the
-  count the OpenAI-standard field may not carry on every build. *From:* PR 1
-  (#166). *Where:* `sdk/providers/src/openai/request.rs`
-  (`cached_prompt_tokens`). *Done when:* a recorded llama.cpp stream
-  (`docs/design/engines/llamacpp.md`) fills `Usage::cache_read_tokens`.
+- **The live stream filter hides fewer tags than the sanitizer removes.** The
+  sanitizer also drops `<think>`, `<invoke>` and `<function_calls>` blocks; the
+  live filter (now code-aware, `sdk/agent/src/stream_filter.rs`) still shows
+  them as they stream, and a lone backtick followed by a double-backtick span
+  with a tag in it in one paragraph reads that tag as markup where the
+  sanitizer reads code. *From:* B10 (#311). *Where:*
+  `sdk/agent/src/stream_filter/scan.rs` (`LEAKED_BLOCKS`). *Done when:* the
+  same tags go from the screen as from the final answer, with a test that
+  streams the sanitizer's own cases.
 - **A prompt trial cannot see a small effect.** Two runs a task cannot tell
   whether a worked `edit` example helps (PR 6, #171). Counting failed `edit`
   calls per run from the session journal would be a far steadier signal than

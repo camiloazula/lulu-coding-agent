@@ -3,7 +3,7 @@ use std::sync::{Arc, PoisonError};
 use async_trait::async_trait;
 use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, RequestEdit, SlashCmd, SlashCommandSpec,
-    SlashOutcome,
+    SlashOutcome, TurnFrozen,
 };
 use model::Tool;
 use serde_json::Value;
@@ -11,6 +11,10 @@ use serde_json::Value;
 use crate::policy::DEFAULT_TRUST_PROJECT_SKILLS;
 use crate::presentation;
 use crate::state::SkillsState;
+use crate::trust::STATE_OWNER;
+
+/// The session-state key of the Skills index frozen for a turn.
+const INDEX_KEY: &str = "index";
 
 #[derive(Clone, Default)]
 pub struct SkillsCapability {
@@ -66,13 +70,19 @@ impl Capability for SkillsCapability {
 
     /// The session's Skills index goes at the end of its system prompt:
     /// its profile names the skill folders, and a session can change it.
+    ///
+    /// It is fixed at the turn's first request: a skill discovered or a
+    /// profile changed mid-turn must not change the system text, which an
+    /// engine caches. The next turn lists what the session has by then.
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        if let Some(index) = presentation::index(self, ctx) {
-            if !edit.system_suffix.is_empty() {
-                edit.system_suffix.push_str("\n\n");
-            }
-            edit.system_suffix.push_str(&index);
-        }
+        let index = TurnFrozen::text(ctx, STATE_OWNER, INDEX_KEY, || {
+            presentation::index(self, ctx).unwrap_or_default()
+        });
+        edit.append_system_context(&index);
+    }
+
+    async fn after_turn(&self, ctx: &CapabilityContext) {
+        TurnFrozen::thaw(ctx, STATE_OWNER, INDEX_KEY);
     }
 
     async fn handle_slash(&self, verb: &str, arg: &str, ctx: &CapabilityContext) -> SlashOutcome {

@@ -75,6 +75,7 @@ With `stream: true` the first result is checked before headers are sent, so this
 3. Does `/v1/messages/count_tokens` count `tools` and `system` the same way inference does (it goes through the same converter, so expected yes)?
 4. Is `finish_reason: "length"` from a full window distinguishable in any OpenAI-route field (e.g. `timings`)?
 5. Confirm the object-form `tool_choice` fallback is silent (200) rather than 400.
+6. Does a real build send `timings.cache_n` in the last streamed chunk beside `usage`, and does `usage.prompt_tokens` count the cached prefix (the fixture assumes both)?
 
 ## Draft fixtures
 In `fixtures/llamacpp/`:
@@ -87,3 +88,4 @@ In `fixtures/llamacpp/`:
 - `error-overflow.json`: prompt over the slot window. source: `server-context.cpp` 3205-3214 + `server-common.cpp` `format_error_response` + `server-task.cpp` `server_task_result_error::to_json`@v0.5.0.
 - `error-oom.json`: KV pool exhausted. source: `server-context.cpp` 3690-3720@v0.5.0.
 - `error-loading.json`: 503 while loading. source: `server-http.cpp` 307-325@v0.5.0.
+- `chat-stream-cached.sse`: a streamed chat completion whose last chunk carries `usage` and `timings`. docs: `tools/server/README.md` "Timings in responses" (`cache_n` = prompt tokens reused from cache, `prompt_n` = processed, so the context holds `prompt_n + cache_n + predicted_n`) and `server-task.cpp`@v0.5.0. **Built from the docs, not recorded**: the values are illustrative and the usage object has no `prompt_tokens_details`, so it stands for a build that lacks the standard field. lulu reads `timings.cache_n` (or the standard `cached_tokens`, the larger when both come) into `Usage::cache_read_tokens` (`openai/request.rs`, `cached_prompt_tokens`).

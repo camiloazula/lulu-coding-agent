@@ -480,10 +480,10 @@ async fn a_repeat_cut_counts_in_the_filtered_text_the_frontends_hold() {
     assert_eq!(held, "keep\n");
 }
 
-/// A leaked marker split across pieces is let through by the live filter
-/// (it holds back only what could still become one), where one piece is
-/// stripped whole: the count follows what the frontends actually got, so it is
-/// worked out over the pieces as they arrived.
+/// A leaked marker split across pieces is held by the live filter until it is
+/// whole and then stripped, as a marker in one piece is: the count follows
+/// what the frontends actually got, which is worked out over the pieces as
+/// they arrived.
 #[tokio::test]
 async fn a_repeat_cut_counts_a_marker_that_was_split_across_pieces() {
     let (run_tx, run_rx) = mpsc::channel(16);
@@ -511,10 +511,86 @@ async fn a_repeat_cut_counts_a_marker_that_was_split_across_pieces() {
             other => panic!("unexpected event: {other:?}"),
         }
     }
-    assert_eq!(cut, Some(5), "the loop as the frontends hold it: {text:?}");
+    assert_eq!(text, "\nLOOP\n", "the marker is gone, however it was split");
+    assert_eq!(cut, Some(5), "the loop as the frontends hold it");
     let mut held = text;
     crate::present::drop_tail(&mut held, 5);
-    assert!(held.ends_with("read_file]\n"), "{held:?}");
+    assert_eq!(held, "\n");
+}
+
+/// Events through the forwarder: the text the frontends got, in order with
+/// the other events' names.
+async fn forwarded(events: Vec<RunEvent<String>>) -> Vec<String> {
+    let (run_tx, run_rx) = mpsc::channel(16);
+    let (event_tx, mut event_rx) = mpsc::channel(16);
+    for event in events {
+        run_tx.send(event).await.expect("forwarder input is open");
+    }
+    drop(run_tx);
+    forward_agent_events(run_rx, event_tx).await;
+    let mut seen = Vec::new();
+    while let Some(event) = event_rx.recv().await {
+        seen.push(match event {
+            AgentEvent::TextDelta { data } => format!("text:{data}"),
+            AgentEvent::ToolStart { name, .. } => format!("tool:{name}"),
+            other => panic!("unexpected event: {other:?}"),
+        });
+    }
+    seen
+}
+
+fn tool_start() -> RunEvent<String> {
+    RunEvent::ToolStart {
+        name: "read_file".into(),
+        label: model::ToolLabel {
+            verb: "Read".into(),
+            target: model::LabelTarget::None,
+        },
+        args: serde_json::json!({}),
+        call_id: "call-1".into(),
+    }
+}
+
+/// A tag quoted in code is the reply's text, on every frontend: the
+/// forwarder is the one place all three read the stream from.
+#[tokio::test]
+async fn a_tag_quoted_in_code_reaches_the_frontends() {
+    let seen = forwarded(vec![
+        RunEvent::TextDelta("Write `<think".into()),
+        RunEvent::TextDelta("ing>` to think.\n```\n<tool_call>\n".into()),
+        RunEvent::TextDelta("```\n<thinking>hidden</thinking>done".into()),
+    ])
+    .await;
+    let text: String = seen
+        .iter()
+        .filter_map(|e| e.strip_prefix("text:"))
+        .collect();
+    assert_eq!(
+        text,
+        "Write `<thinking>` to think.\n```\n<tool_call>\n```\ndone"
+    );
+}
+
+/// A mention of a tag that never closes is let go when the response that made
+/// it ends in a tool call, so the next response is not swallowed or held back
+/// by it.
+#[tokio::test]
+async fn an_unclosed_mention_does_not_outlive_its_response() {
+    let seen = forwarded(vec![
+        RunEvent::TextDelta("The <thinking> tag opens a block. I'll look.".into()),
+        tool_start(),
+        RunEvent::TextDelta("Found it.".into()),
+    ])
+    .await;
+    assert_eq!(
+        seen,
+        [
+            "text:The ",
+            "text: tag opens a block. I'll look.",
+            "tool:read_file",
+            "text:Found it."
+        ]
+    );
 }
 
 /// Run `events` through the forwarder: the text the frontends got, and the

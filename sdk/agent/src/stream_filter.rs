@@ -1,185 +1,441 @@
-use std::sync::OnceLock;
+//! The live filter between the model's text and the screen.
+//!
+//! Some local models write markup as plain text: reasoning in `<thinking>`
+//! tags, a tool call as `<tool_call>` or `<function=…>`, a `[Calling tool …]`
+//! marker, or lulu's own turn markers copied from the conversation. The run
+//! loop recovers a call into a real one; the screen should not show the raw
+//! markup. The filter hides it as the text streams, and the sanitizer
+//! capability removes the same markup from the final answer, so both must
+//! agree on what is markup: only prose is. Text in a fenced code block or an
+//! inline code span (a reply working on lulu's own source quotes these tags)
+//! passes through as it is, and a mention of a tag that never closes takes
+//! nothing with it.
+//!
+//! That needs a view of the text the stream has not shown yet, so the filter
+//! holds back what it cannot tell yet: the start of a tag, the line of a
+//! possible fence, a block waiting for its closing tag, and, after a lone
+//! backtick, a tag that is hidden only if the span turns out not to close.
+//! What it holds goes out at [`StreamFilter::flush`], with a block that never
+//! closed released minus its opening tag. The output does not depend on how
+//! the stream was cut into pieces.
 
-use regex::Regex;
+use std::mem;
 
-const TOOL_LEAK_MARKER: &str = "[Calling tool";
+use capabilities_core::CodeFence;
 
-/// Tags whose entire content (including the tags themselves) should be
-/// hidden from the live TUI stream. Some local models emit these as raw
-/// text instead of using the native reasoning channel or tool-call API.
-const SUPPRESS_TAGS: &[(&str, &str)] = &[
-    ("<thinking", "</thinking>"),
-    ("<reasoning", "</reasoning>"),
-    ("<tool_call", "</tool_call>"),
-    // Some local models (e.g. Nemotron) emit tool calls as
-    // `<function=…><parameter=…>…</parameter></function>` text. The run loop
-    // recovers these into real calls; hide the raw markup from the screen.
-    ("<function", "</function>"),
-];
+use scan::{Angle, FenceLine, Leak, Tag};
 
-/// Standalone closing meta-tags some weak models spam as plain text — a
-/// runaway wall of `</thinking>` with no matching opener for the
-/// suppress-block logic to catch. Stripped wherever they appear outside a
-/// suppress block, including when split across deltas.
-const CLOSE_TAGS: &[&str] = &[
-    "</thinking>",
-    "</think>",
-    "</reasoning>",
-    "</tool_call>",
-    "</function>",
-    "</parameter>",
-];
+mod scan;
+
+/// The most a block waiting for its closing tag, or a tag held after a lone
+/// backtick, may hold before it is let go as a mention that never closes:
+/// the cap on memory and on how long a reply can stall. Checked as text
+/// arrives, so a closing tag in the same piece as the cap's overrun is late.
+const MAX_HELD_LEN: usize = 128 * 1024;
+
+/// A fence's closing line is a run of fence characters; a longer line is
+/// code.
+const MAX_FENCE_LINE_LEN: usize = 4096;
+
+/// Where the text the filter has passed stands.
+enum Mode {
+    /// Prose: markup is hidden.
+    Prose,
+    /// Inside what may be an inline code span, opened by a run of `ticks`
+    /// backticks. It is code if the same run comes again before the paragraph
+    /// ends, and a stray backtick if not, so a tag met inside it is held
+    /// until that is known.
+    Span { ticks: usize },
+    /// Inside a fenced code block: everything passes to its closing line.
+    Fence(CodeFence),
+    /// Inside a block of leaked markup, held until its closing tag.
+    Suppress(&'static Tag),
+}
+
+/// Text held back from the screen until it is known what it is.
+struct Held {
+    text: String,
+    /// Whether it began a line, which decides whether a fence can start in it
+    /// when it is read again as prose.
+    line_start: bool,
+}
+
+/// What a step of [`StreamFilter::run`] leaves to do.
+enum Step {
+    Again,
+    /// More text is needed to decide what is at the front.
+    Stop,
+}
+
+/// The text a run works through, and the output it has made.
+struct Cursor {
+    text: String,
+    at: usize,
+    out: String,
+    /// The stream is over: decide with what there is.
+    last: bool,
+    /// The position whose line was last checked for a fence.
+    checked: usize,
+}
+
+impl Cursor {
+    fn rest(&self) -> &str {
+        &self.text[self.at..]
+    }
+}
 
 pub struct StreamFilter {
-    buf: String,
-    /// When `Some(closing)`, we are inside a suppress block and discard
-    /// everything until we see that closing tag (case-insensitive).
-    suppress_until: Option<&'static str>,
+    /// Text received and not yet decided: read again from its start.
+    work: String,
+    mode: Mode,
+    held: Option<Held>,
+    /// Whether the text before `work` ended a line (or there is none).
+    line_start: bool,
+    /// The line of the open fence so far, to tell its closing line.
+    fence_line: String,
+    /// The line outgrew [`MAX_FENCE_LINE_LEN`]: it is no closing line.
+    fence_line_long: bool,
+    /// A block ran to [`MAX_HELD_LEN`] without closing: for the rest of the
+    /// stream a tag that opens one is hidden alone.
+    gave_up_blocks: bool,
     pub had_leaked: bool,
 }
 
 impl StreamFilter {
     pub fn new() -> Self {
         Self {
-            buf: String::new(),
-            suppress_until: None,
+            work: String::new(),
+            mode: Mode::Prose,
+            held: None,
+            line_start: true,
+            fence_line: String::new(),
+            fence_line_long: false,
+            gave_up_blocks: false,
             had_leaked: false,
         }
     }
 
-    /// Compiled once per process (not once per call): this regex is checked
-    /// on every streamed text delta, potentially hundreds of times per turn.
-    fn leak_re() -> &'static Regex {
-        static RE: OnceLock<Regex> = OnceLock::new();
-        RE.get_or_init(|| {
-            #[allow(clippy::unwrap_used, reason = "regex is a constant literal")]
-            Regex::new(r"\[Calling tool[^]]*]").unwrap()
-        })
-    }
-
-    /// Compiled once per process; see [`Self::leak_re`].
-    fn close_re() -> &'static Regex {
-        static RE: OnceLock<Regex> = OnceLock::new();
-        RE.get_or_init(|| {
-            #[allow(clippy::unwrap_used, reason = "regex is a constant literal")]
-            Regex::new(r"(?i)</\s*(?:thinking|think|reasoning|tool_call|function|parameter)\s*>")
-                .unwrap()
-        })
-    }
-
-    /// Remove complete standalone closing meta-tags from an already-emitted
-    /// segment (text outside any suppress block), flagging a leak. The
-    /// closer that legitimately ends a `<thinking>…</thinking>` block is
-    /// consumed by the suppress logic before this ever sees it.
-    fn strip_close(&mut self, s: &str) -> String {
-        let cleaned = Self::close_re().replace_all(s, "");
-        if cleaned != s {
-            self.had_leaked = true;
-        }
-        cleaned.into_owned()
-    }
-
+    /// The text of `delta` that is safe to show, with what came before it.
     pub fn push(&mut self, delta: &str) -> String {
-        self.buf.push_str(delta);
+        self.work.push_str(delta);
+        self.run(false)
+    }
 
-        // Strip any complete `[Calling tool …]` markers up-front.
-        let re = Self::leak_re();
-        let cleaned = re.replace_all(&self.buf, "").to_string();
-        if cleaned != self.buf {
-            self.had_leaked = true;
-        }
-        self.buf = cleaned;
+    /// The stream is over (or a new response starts): everything held is
+    /// decided and let go, and the filter starts clean.
+    pub fn flush(&mut self) -> String {
+        let out = self.run(true);
+        *self = Self {
+            had_leaked: self.had_leaked,
+            ..Self::new()
+        };
+        out
+    }
 
-        let mut out = String::new();
+    fn run(&mut self, last: bool) -> String {
+        let mut c = Cursor {
+            text: mem::take(&mut self.work),
+            at: 0,
+            out: String::new(),
+            last,
+            checked: usize::MAX,
+        };
         loop {
-            // Inside a suppress block: discard until we see the closing tag.
-            if let Some(closing) = self.suppress_until {
-                if let Some(idx) = find_ci(&self.buf, closing) {
-                    let drop_end = idx + closing.len();
-                    self.buf.drain(..drop_end);
-                    self.suppress_until = None;
+            if c.at == c.text.len() {
+                if last && self.settle(&mut c) {
                     continue;
                 }
-                // Closing tag not yet streamed. Discard the buffered suppressed
-                // content NOW instead of holding the whole block until the
-                // closer arrives — retain only the longest tail that could be
-                // the split start of the closing tag (a closer split across
-                // deltas). This bounds `buf` to O(closing.len()) during
-                // suppression; the old "hold everything" path made both this
-                // scan and the per-delta leak-regex rescan above O(n²) over a
-                // long unclosed `<thinking>`/`<tool_call>` dump.
-                let keep = partial_tag_suffix_ci(&self.buf, closing);
-                let drop_to = self.buf.len() - keep;
-                self.buf.drain(..drop_to);
-                return out;
+                break;
             }
+            let step = match self.mode {
+                Mode::Prose => self.prose(&mut c),
+                Mode::Span { ticks } => self.span(&mut c, ticks),
+                Mode::Fence(fence) => self.fence(&mut c, fence),
+                Mode::Suppress(tag) => self.suppress(&mut c, tag),
+            };
+            if matches!(step, Step::Stop) {
+                break;
+            }
+        }
+        if c.at > 0 {
+            self.line_start = c.text.as_bytes()[c.at - 1] == b'\n';
+        }
+        self.work = c.text.split_off(c.at);
+        c.out
+    }
 
-            // Look for the earliest opener of any suppress tag.
-            let mut earliest: Option<(usize, &'static str)> = None;
-            for &(open_prefix, closing) in SUPPRESS_TAGS {
-                if let Some(i) = find_ci(&self.buf, open_prefix) {
-                    if earliest.is_none_or(|(j, _)| i < j) {
-                        earliest = Some((i, closing));
+    /// Whether the position of the cursor starts a line.
+    fn starts_line(&self, c: &Cursor) -> bool {
+        match c.at {
+            0 => self.line_start,
+            at => c.text.as_bytes()[at - 1] == b'\n',
+        }
+    }
+
+    /// Move `len` bytes at the cursor on: to the screen, or to what is held.
+    fn sink(&mut self, c: &mut Cursor, len: usize) {
+        let piece = &c.text[c.at..c.at + len];
+        match &mut self.held {
+            Some(held) => held.text.push_str(piece),
+            None => c.out.push_str(piece),
+        }
+        c.at += len;
+    }
+
+    /// Hide `len` bytes at the cursor.
+    fn hide(&mut self, c: &mut Cursor, len: usize) {
+        c.at += len;
+        self.had_leaked = true;
+    }
+
+    /// Read what was held again as prose, ahead of the text still to come.
+    fn reread(&mut self, c: &mut Cursor, held: Held) {
+        let rest = c.text.split_off(c.at);
+        c.text = held.text + &rest;
+        c.at = 0;
+        c.checked = usize::MAX;
+        self.line_start = held.line_start;
+    }
+
+    /// The stream is over at the end of the text: resolve what is held.
+    /// `true` when there is more to read.
+    fn settle(&mut self, c: &mut Cursor) -> bool {
+        match self.mode {
+            Mode::Span { .. } if self.held.is_some() => {
+                self.end_span(c);
+                true
+            }
+            Mode::Suppress(_) => {
+                self.give_up_block(c);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The span was a stray backtick: what was held in it is prose.
+    fn end_span(&mut self, c: &mut Cursor) {
+        self.mode = Mode::Prose;
+        c.checked = usize::MAX;
+        if let Some(held) = self.held.take() {
+            self.reread(c, held);
+        }
+    }
+
+    /// A block that does not close is a mention: its opening tag is hidden
+    /// alone and the text after it is read again as prose.
+    fn give_up_block(&mut self, c: &mut Cursor) {
+        self.mode = Mode::Prose;
+        self.gave_up_blocks = true;
+        if let Some(held) = self.held.take() {
+            self.reread(c, held);
+        }
+    }
+
+    /// Give up on what is held if it has outgrown its cap.
+    fn cap_held(&mut self, c: &mut Cursor) -> Step {
+        if self
+            .held
+            .as_ref()
+            .is_some_and(|h| h.text.len() > MAX_HELD_LEN)
+        {
+            match self.mode {
+                Mode::Suppress(_) => self.give_up_block(c),
+                _ => self.end_span(c),
+            }
+        }
+        Step::Again
+    }
+
+    /// At the start of a line outside a fence, whether it opens one.
+    fn opens_fence(&self, c: &mut Cursor) -> Result<Option<(usize, CodeFence)>, Step> {
+        if !self.starts_line(c) || c.checked == c.at {
+            return Ok(None);
+        }
+        c.checked = c.at;
+        match scan::fence_line(c.rest(), c.last) {
+            FenceLine::Wait => Err(Step::Stop),
+            FenceLine::No => Ok(None),
+            FenceLine::Opens(len, fence) => Ok(Some((len, fence))),
+        }
+    }
+
+    fn prose(&mut self, c: &mut Cursor) -> Step {
+        match self.opens_fence(c) {
+            Err(step) => return step,
+            Ok(Some((len, fence))) => {
+                self.sink(c, len);
+                self.mode = Mode::Fence(fence);
+                self.fence_line.clear();
+                self.fence_line_long = false;
+                return Step::Again;
+            }
+            Ok(None) => {}
+        }
+        let rest = c.rest();
+        let Some(event) = rest.find(['`', '<', '[', '\n']) else {
+            self.sink(c, rest.len());
+            return Step::Again;
+        };
+        self.sink(c, event);
+        let rest = c.rest();
+        match rest.as_bytes()[0] {
+            b'`' => {
+                let ticks = tick_run(rest);
+                if ticks == rest.len() && !c.last {
+                    return Step::Stop;
+                }
+                self.sink(c, ticks);
+                self.mode = Mode::Span { ticks };
+            }
+            b'<' => match scan::angle(rest, c.last) {
+                Angle::Plain => self.sink(c, 1),
+                Angle::Partial => return Step::Stop,
+                Angle::Cut => {
+                    let len = rest.len();
+                    self.hide(c, len);
+                }
+                Angle::Close(_, len) => self.hide(c, len),
+                Angle::Open(_, len) if self.gave_up_blocks => self.hide(c, len),
+                Angle::Open(tag, len) => {
+                    self.held = Some(Held {
+                        text: String::new(),
+                        line_start: self.starts_line(c),
+                    });
+                    self.mode = Mode::Suppress(tag);
+                    self.sink(c, len);
+                }
+            },
+            b'[' => match scan::leak(rest, c.last) {
+                Leak::Plain => self.sink(c, 1),
+                Leak::Partial => return Step::Stop,
+                Leak::Marker(len) => self.hide(c, len),
+                Leak::Cut => {
+                    let len = rest.len();
+                    self.hide(c, len);
+                }
+            },
+            _ => self.sink(c, 1),
+        }
+        Step::Again
+    }
+
+    fn span(&mut self, c: &mut Cursor, ticks: usize) -> Step {
+        // A fence line ends the paragraph: what is held was never code.
+        match self.opens_fence(c) {
+            Err(step) => return step,
+            Ok(Some(_)) => {
+                self.end_span(c);
+                return Step::Again;
+            }
+            Ok(None) => {}
+        }
+        let rest = c.rest();
+        let events: &[char] = if self.held.is_some() {
+            &['`', '\n']
+        } else {
+            &['`', '\n', '<', '[']
+        };
+        let Some(event) = rest.find(events) else {
+            self.sink(c, rest.len());
+            return self.cap_held(c);
+        };
+        self.sink(c, event);
+        let rest = c.rest();
+        match rest.as_bytes()[0] {
+            b'`' => {
+                let run = tick_run(rest);
+                if run == rest.len() && !c.last {
+                    return Step::Stop;
+                }
+                self.sink(c, run);
+                if run == ticks {
+                    // The span is code: so is what was held in it.
+                    self.mode = Mode::Prose;
+                    if let Some(held) = self.held.take() {
+                        c.out.push_str(&held.text);
                     }
                 }
             }
-
-            if let Some((i, closing)) = earliest {
-                // Emit everything before the opener, minus any orphan closers.
-                let prefix: String = self.buf.drain(..i).collect();
-                let prefix = self.strip_close(&prefix);
-                out.push_str(&prefix);
-                // Need to see the closing `>` of the opener before we can
-                // drop it. If it hasn't streamed yet, hold the `<…` tail.
-                if let Some(gt_rel) = self.buf.find('>') {
-                    self.buf.drain(..=gt_rel);
-                    self.suppress_until = Some(closing);
-                    continue;
+            b'\n' => match scan::blank_line_follows(&rest[1..], c.last) {
+                None => return Step::Stop,
+                Some(blank) => {
+                    self.sink(c, 1);
+                    if blank {
+                        self.end_span(c);
+                    }
                 }
-                return out;
+            },
+            first => {
+                // A tag or marker met in what may be code: is it one at all?
+                let (partial, marker) = if first == b'<' {
+                    let tag = scan::angle(rest, c.last);
+                    (matches!(tag, Angle::Partial), !matches!(tag, Angle::Plain))
+                } else {
+                    let leak = scan::leak(rest, c.last);
+                    (matches!(leak, Leak::Partial), !matches!(leak, Leak::Plain))
+                };
+                if partial {
+                    return Step::Stop;
+                }
+                if marker {
+                    self.held = Some(Held {
+                        text: String::new(),
+                        line_start: self.starts_line(c),
+                    });
+                }
+                self.sink(c, 1);
             }
+        }
+        self.cap_held(c)
+    }
 
-            // No suppress opener present. Emit everything except a tail that
-            // might be the *start* of a future opener, leak marker, or orphan
-            // closing tag.
-            let hold = partial_suppress_suffix(&self.buf)
-                .max(partial_leak_suffix(&self.buf))
-                .max(partial_close_suffix(&self.buf));
-            let split = self.buf.len() - hold;
-            let safe: String = self.buf.drain(..split).collect();
-            let safe = self.strip_close(&safe);
-            out.push_str(&safe);
-            return out;
+    fn fence(&mut self, c: &mut Cursor, fence: CodeFence) -> Step {
+        let rest = c.rest();
+        let Some(newline) = rest.find('\n') else {
+            self.note_fence_line(rest);
+            self.sink(c, rest.len());
+            return Step::Again;
+        };
+        self.note_fence_line(&rest[..newline]);
+        let closes = !self.fence_line_long && fence.closes(&self.fence_line);
+        self.sink(c, newline + 1);
+        self.fence_line.clear();
+        self.fence_line_long = false;
+        if closes {
+            self.mode = Mode::Prose;
+        }
+        Step::Again
+    }
+
+    fn note_fence_line(&mut self, piece: &str) {
+        if self.fence_line.len() + piece.len() > MAX_FENCE_LINE_LEN {
+            self.fence_line_long = true;
+        } else {
+            self.fence_line.push_str(piece);
         }
     }
 
-    pub fn flush(&mut self) -> String {
-        let re = Self::leak_re();
-        let cleaned = re.replace_all(&self.buf, "").to_string();
-        if cleaned != self.buf {
-            self.had_leaked = true;
+    fn suppress(&mut self, c: &mut Cursor, tag: &'static Tag) -> Step {
+        let rest = c.rest();
+        let Some(event) = rest.find('<') else {
+            self.sink(c, rest.len());
+            return self.cap_held(c);
+        };
+        self.sink(c, event);
+        match scan::angle(c.rest(), c.last) {
+            Angle::Close(closing, len) if closing.is(tag) => {
+                self.held = None;
+                self.mode = Mode::Prose;
+                self.hide(c, len);
+                Step::Again
+            }
+            Angle::Partial => Step::Stop,
+            _ => {
+                self.sink(c, 1);
+                self.cap_held(c)
+            }
         }
-        let mut out = cleaned;
-        if let Some(idx) = out.rfind(TOOL_LEAK_MARKER) {
-            self.had_leaked = true;
-            out = out[..idx].to_string();
-        }
-        self.buf.clear();
-        // An unclosed suppress block (e.g. `<thinking>` with no closer)
-        // is discarded — we already swallowed the opener and content; the
-        // remaining tail is meta-only.
-        if self.suppress_until.is_some() {
-            self.suppress_until = None;
-            return String::new();
-        }
-        // Strip any complete orphan closers left in the tail.
-        let mut out = self.strip_close(&out);
-        // Drop a dangling suppress-opener or orphan-closer prefix at the end.
-        let hold = partial_suppress_suffix(&out).max(partial_close_suffix(&out));
-        if hold > 0 {
-            out.truncate(out.len() - hold);
-        }
-        out
     }
 }
 
@@ -189,107 +445,9 @@ impl Default for StreamFilter {
     }
 }
 
-/// Case-insensitive substring search. ASCII-only is fine for our patterns.
-fn find_ci(haystack: &str, needle: &str) -> Option<usize> {
-    if needle.is_empty() {
-        return Some(0);
-    }
-    let h = haystack.as_bytes();
-    let n = needle.as_bytes();
-    if n.len() > h.len() {
-        return None;
-    }
-    'outer: for i in 0..=h.len() - n.len() {
-        for j in 0..n.len() {
-            if !h[i + j].eq_ignore_ascii_case(&n[j]) {
-                continue 'outer;
-            }
-        }
-        return Some(i);
-    }
-    None
-}
-
-/// Largest suffix of `s` that is a prefix of any known suppress opener.
-/// Used to hold back e.g. `<thi` until the next delta confirms or denies
-/// `<thinking>`.
-fn partial_suppress_suffix(s: &str) -> usize {
-    let mut best = 0;
-    for &(open_prefix, _) in SUPPRESS_TAGS {
-        let max = open_prefix.len().min(s.len());
-        for n in (1..=max).rev() {
-            if ends_with_ci(s, &open_prefix[..n]) {
-                if n > best {
-                    best = n;
-                }
-                break;
-            }
-        }
-    }
-    best
-}
-
-/// Largest *strict* suffix of `s` that is a prefix of a closing meta-tag —
-/// used to hold back e.g. `</think` until the next delta confirms `</thinking>`.
-/// A *complete* closer is excluded here (length capped at `tok.len() - 1`) so
-/// it is stripped by [`StreamFilter::strip_close`] rather than held forever.
-fn partial_close_suffix(s: &str) -> usize {
-    let mut best = 0;
-    for &tok in CLOSE_TAGS {
-        let max = (tok.len() - 1).min(s.len());
-        for n in (1..=max).rev() {
-            if ends_with_ci(s, &tok[..n]) {
-                if n > best {
-                    best = n;
-                }
-                break;
-            }
-        }
-    }
-    best
-}
-
-fn partial_leak_suffix(s: &str) -> usize {
-    let marker = TOOL_LEAK_MARKER;
-    let max = marker.len().min(s.len());
-    for n in (1..=max).rev() {
-        if s.ends_with(&marker[..n]) {
-            return n;
-        }
-    }
-    0
-}
-
-/// Longest *strict* suffix of `s` (case-insensitive) that is a prefix of `tag`.
-/// Used while suppressing to keep only the bytes that could be the split start
-/// of `tag` — everything before them can't contain (or begin) a complete `tag`
-/// and is safe to drop. A *complete* `tag` is excluded (`tag.len() - 1` cap);
-/// the caller already checked there's no complete closer via `find_ci`. `tag`s
-/// are ASCII, so every kept byte is its own char and `s.len() - keep` lands on a
-/// char boundary.
-fn partial_tag_suffix_ci(s: &str, tag: &str) -> usize {
-    let max = tag.len().saturating_sub(1).min(s.len());
-    for n in (1..=max).rev() {
-        if ends_with_ci(s, &tag[..n]) {
-            return n;
-        }
-    }
-    0
-}
-
-fn ends_with_ci(s: &str, suffix: &str) -> bool {
-    let sb = s.as_bytes();
-    let nb = suffix.as_bytes();
-    if nb.len() > sb.len() {
-        return false;
-    }
-    let off = sb.len() - nb.len();
-    for j in 0..nb.len() {
-        if !sb[off + j].eq_ignore_ascii_case(&nb[j]) {
-            return false;
-        }
-    }
-    true
+/// How many backticks the run at the front of `rest` has.
+fn tick_run(rest: &str) -> usize {
+    rest.bytes().take_while(|b| *b == b'`').count()
 }
 
 #[cfg(test)]

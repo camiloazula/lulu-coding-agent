@@ -238,3 +238,47 @@ async fn the_last_of_several_cumulative_usage_objects_is_the_requests() {
     assert_eq!(response.usage.cache_read_tokens, 48);
     assert_eq!(response.usage.output_tokens, 2);
 }
+
+/// llama.cpp reports the reused part of the prompt as `timings.cache_n`, beside
+/// `usage` in the last chunk, and a build may send no
+/// `prompt_tokens_details`: the fixture (built from the server docs, not
+/// recorded) has only `cache_n`, and `prompt_tokens` counts the whole prompt.
+#[tokio::test]
+async fn llama_cpps_cache_count_is_read_from_its_timings() {
+    let body = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/engines/llamacpp/chat-stream-cached.sse"),
+    )
+    .expect("the fixture stream");
+    let base_url = crate::http::serve_sse_once(body).await;
+    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
+    let response = model.complete(request()).await.expect("the stream decodes");
+    assert_eq!(response.message.text_content(), "Hello");
+    assert_eq!(response.usage.input_tokens, 3024, "the whole prompt");
+    assert_eq!(response.usage.cache_read_tokens, 3018);
+    assert_eq!(response.usage.output_tokens, 2);
+}
+
+/// A build that sends both counts is read for the larger, and neither can make
+/// the cache larger than the prompt.
+#[tokio::test]
+async fn the_standard_and_llama_cpps_cache_counts_are_combined_and_clamped() {
+    let response = complete_with_usage(
+        "{\"choices\":[],\"usage\":{\"prompt_tokens\":50,\"completion_tokens\":1,\"prompt_tokens_details\":{\"cached_tokens\":10}},\"timings\":{\"cache_n\":40}}",
+    )
+    .await;
+    assert_eq!(response.usage.cache_read_tokens, 40);
+    let response = complete_with_usage(
+        "{\"choices\":[],\"usage\":{\"prompt_tokens\":50,\"completion_tokens\":1},\"timings\":{\"cache_n\":99}}",
+    )
+    .await;
+    assert_eq!(response.usage.cache_read_tokens, 50);
+    let response = complete_with_usage(
+        "{\"choices\":[],\"usage\":{\"prompt_tokens\":50,\"completion_tokens\":1},\"timings\":{\"prompt_n\":50}}",
+    )
+    .await;
+    assert_eq!(
+        response.usage.cache_read_tokens, 0,
+        "no cache_n, none cached"
+    );
+}

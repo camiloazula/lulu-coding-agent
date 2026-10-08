@@ -116,7 +116,7 @@ pub(super) fn decode(
                 final_usage = Usage {
                     input_tokens: input,
                     output_tokens: output,
-                    cache_read_tokens: cached_prompt_tokens(usage, input),
+                    cache_read_tokens: cached_prompt_tokens(&value, usage, input),
                     ..Usage::default()
                 };
                 yield StreamEvent::UsageUpdate { input, output };

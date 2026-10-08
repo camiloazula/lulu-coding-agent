@@ -96,6 +96,10 @@ async fn forward_agent_events(
                 args,
                 call_id,
             } => {
+                // The response that made the call is over: whatever the filter
+                // holds (a mention of a tag that never closed) is let go now, not
+                // carried into the next response.
+                flush_text(&mut filter, &tx).await;
                 let _ = tx
                     .send(AgentEvent::ToolStart {
                         name,

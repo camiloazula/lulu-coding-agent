@@ -7,11 +7,10 @@
 //! (`agent`) and the capability that removes them; each side has a test against
 //! this list.
 //!
-//! The live stream filter (`agent`'s `StreamFilter`) deliberately does not know
-//! these tags. It matches raw text with no notion of code, so it would drop a
-//! marker a reply quotes in a code block (as one does when working on lulu's own
-//! source) and swallow the rest of a reply at an unclosed mention. The
-//! sanitizer skips code and removes a stray tag without taking the text after it.
+//! The live stream filter (`agent`'s `StreamFilter`) hides the same tags from the
+//! screen as they stream, outside code, as the sanitizer does from the final
+//! answer: a marker quoted in a code block or span passes, and an unclosed
+//! mention loses only its tag.
 
 /// The tag names, without angle brackets: `<unfinished_turn>` opens a resumed
 /// turn's note, `<turn_cancelled>`, `<turn_errored>` and `<turn_incomplete …>`

@@ -25,7 +25,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use async_trait::async_trait;
-use capabilities_core::{Capability, CapabilityContext, RequestEdit, ToolResponse};
+use capabilities_core::{Capability, CapabilityContext, RequestEdit, ToolResponse, TurnFrozen};
 use model::{Tool, ToolDef};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -36,6 +36,7 @@ use tool_macro::tool;
 const STATE_OWNER: &str = "tool-search";
 const ACTIVE_KEY: &str = "active";
 const CATALOG_KEY: &str = "catalog";
+const NOTE_KEY: &str = "note";
 
 /// Names of deferred tools the model has activated this session. Starts empty;
 /// `search_tools` inserts matches; `before_request` keeps these advertised.
@@ -94,6 +95,10 @@ impl Capability for ToolSearchCapability {
         vec![self.search_tools_tool()]
     }
 
+    async fn after_turn(&self, ctx: &CapabilityContext) {
+        TurnFrozen::thaw(ctx, STATE_OWNER, NOTE_KEY);
+    }
+
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         // `edit.tool_defs` starts as the FULL set each request. Snapshot the
         // hidden (deferred, not-yet-activated) tools BEFORE filtering so the
@@ -123,12 +128,14 @@ impl Capability for ToolSearchCapability {
         }
 
         // Surface the hidden tools to the model (names + one-liners only).
-        if let Some(note) = discovery_note(&hidden) {
-            if !edit.system_suffix.is_empty() {
-                edit.system_suffix.push_str("\n\n");
-            }
-            edit.system_suffix.push_str(&note);
-        }
+        // The note is fixed at the turn's first request: loading a tool
+        // mid-turn must not change the system text, which an engine caches.
+        // The tool just loaded stays listed until the next turn; the tool
+        // list itself shows it.
+        let note = TurnFrozen::text(ctx, STATE_OWNER, NOTE_KEY, || {
+            discovery_note(&hidden).unwrap_or_default()
+        });
+        edit.append_system_context(&note);
 
         // Keep non-deferred tools + activated ones (`search_tools` is itself
         // non-deferred, so it always survives).

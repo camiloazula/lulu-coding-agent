@@ -63,6 +63,7 @@ dependencies = [
  "capability-permission",
  "capability-redaction",
  "capability-sanitizer",
+ "capability-tool-search",
  "capability-workspace-context",
  "config",
  "futures",

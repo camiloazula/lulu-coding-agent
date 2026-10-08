@@ -260,3 +260,45 @@ async fn activated_deferred_tools_are_session_scoped() {
         "activation in one session must not leak to another"
     );
 }
+
+/// The discovery note a request would carry, with `tools` on offer.
+async fn note_in_request(
+    cap: &ToolSearchCapability,
+    ctx: &CapabilityContext,
+    tools: &[ToolDef],
+) -> String {
+    let mut messages = Vec::new();
+    let mut suffix = String::new();
+    let mut defs = tools.to_vec();
+    let mut edit = RequestEdit {
+        messages: &mut messages,
+        system_suffix: &mut suffix,
+        tool_defs: &mut defs,
+    };
+    cap.before_request(ctx, &mut edit).await;
+    suffix
+}
+
+/// Loading a tool mid-turn must not change the system text: the note is the
+/// one the turn began with, and the next turn's drops the tool.
+#[tokio::test]
+async fn the_note_does_not_change_inside_a_turn() {
+    let cap = ToolSearchCapability;
+    let ctx = CapabilityContext::detached();
+    let tools = [def("read", false), def("web_fetch", true)];
+    let first = note_in_request(&cap, &ctx, &tools).await;
+    assert!(first.contains("web_fetch"));
+
+    cap.search_tools(
+        ctx.clone(),
+        SearchToolsArgs {
+            query: "fetch a url".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(note_in_request(&cap, &ctx, &tools).await, first);
+
+    cap.after_turn(&ctx).await;
+    assert_eq!(note_in_request(&cap, &ctx, &tools).await, "");
+}

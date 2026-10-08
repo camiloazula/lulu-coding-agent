@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use capabilities_core::TURN_MARKER_TAGS;
+use capabilities_core::{CodeFence, TURN_MARKER_TAGS};
 
 use crate::clean::strip_escapes;
 
@@ -78,14 +78,14 @@ enum Segment<'a> {
 fn segments(answer: &str) -> Vec<Segment<'_>> {
     let mut segments = Vec::new();
     let mut start = 0;
-    let mut open: Option<Fence> = None;
+    let mut open: Option<CodeFence> = None;
     let mut offset = 0;
     for line in answer.split_inclusive('\n') {
         let line_start = offset;
         offset += line.len();
         match open {
             None => {
-                if let Some(fence) = Fence::opening(line) {
+                if let Some(fence) = CodeFence::opening(line) {
                     if line_start > start {
                         segments.push(Segment::Prose(&answer[start..line_start]));
                     }
@@ -110,34 +110,6 @@ fn segments(answer: &str) -> Vec<Segment<'_>> {
         });
     }
     segments
-}
-
-/// An open code fence: its character and how long its run is.
-#[derive(Debug, Clone, Copy)]
-struct Fence {
-    marker: char,
-    len: usize,
-}
-
-impl Fence {
-    /// The fence `line` opens: three or more backticks or tildes after any
-    /// indentation (a fence inside a list item is indented). A backtick
-    /// fence's info string cannot hold a backtick.
-    fn opening(line: &str) -> Option<Self> {
-        let body = line.trim_start();
-        let marker = body.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-        let len = body.chars().take_while(|c| *c == marker).count();
-        let info = &body[len..];
-        (len >= 3 && !(marker == '`' && info.contains('`'))).then_some(Self { marker, len })
-    }
-
-    /// Whether `line` closes this fence: a run of its character at least as
-    /// long, and nothing after it but whitespace.
-    fn closes(self, line: &str) -> bool {
-        let body = line.trim();
-        let len = body.chars().take_while(|c| *c == self.marker).count();
-        len >= self.len && len == body.chars().count()
-    }
 }
 
 /// Clean one stretch of prose: drop whole markup blocks (a block may hold
