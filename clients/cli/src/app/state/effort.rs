@@ -212,14 +212,14 @@ impl App {
     /// effort levels (`agent::effort_setting` is `None`: its protocol cannot
     /// be resolved) only what the session itself chose, never the default it
     /// does not run at, and for an engine that ignores effort
-    /// (`agent::effort_ignored`) nothing at all. `not set` with no model, as
+    /// (`agent::effort_unavailable`) nothing at all. `not set` with no model, as
     /// ever.
     fn shown_effort(&self) -> Option<String> {
         let Some(model) = self.settings.model.as_ref() else {
             return Some(self.effort_level());
         };
         match agent::effort_setting(&self.settings.config, &model.provider) {
-            Some(_) if agent::effort_unavailable(&self.settings.config, model) => None,
+            Some(_) if agent::effort_unavailable(&self.settings.config, model).is_some() => None,
             Some(_) => Some(self.effort_level()),
             None => self.chosen_effort(&model.provider),
         }
@@ -293,6 +293,7 @@ mod tests {
                 engine: Some(agent::model::EngineChoice::Named(
                     agent::model::Engine::LlamaCpp,
                 )),
+                effort_levels: Some(crate::app::test_effort_levels()),
                 ..Default::default()
             },
         );

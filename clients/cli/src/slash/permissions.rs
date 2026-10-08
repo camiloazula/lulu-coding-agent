@@ -39,8 +39,8 @@ pub(crate) async fn effort(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &s
     if effort_change_blocked(app) {
         return;
     }
-    if agent::effort_unavailable(&app.settings.config, &model) {
-        error_msg(app, present::EFFORT_IGNORED);
+    if let Some(reason) = agent::effort_unavailable(&app.settings.config, &model) {
+        error_msg(app, reason.notice());
         return;
     }
     let levels: Vec<&'static str> = agent::effort_levels_for(&app.settings.config, &model);
@@ -85,8 +85,8 @@ pub(crate) async fn set_effort(
     if effort_change_blocked(app) {
         return;
     }
-    if agent::effort_unavailable(&app.settings.config, &model) {
-        error_msg(app, present::EFFORT_IGNORED);
+    if let Some(reason) = agent::effort_unavailable(&app.settings.config, &model) {
+        error_msg(app, reason.notice());
         return;
     }
     // The tab's levels may be an earlier model's: check against the

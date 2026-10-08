@@ -453,8 +453,8 @@ mod tests {
     fn app() -> App {
         App::new(
             Some("openai:test".parse().unwrap()),
-            Arc::new(agent::Config::default()),
-            Arc::new(agent::Config::default()),
+            Arc::new(crate::app::test_config()),
+            Arc::new(crate::app::test_config()),
             None,
             vec![],
         )
@@ -690,6 +690,7 @@ mod tests {
             agent::ProviderConfig {
                 protocol: Some(agent::BackendProtocol::OpenAi),
                 base_url: Some("http://127.0.0.1:9/v1".to_string()),
+                effort_levels: Some(crate::app::test_effort_levels()),
                 ..Default::default()
             },
         );

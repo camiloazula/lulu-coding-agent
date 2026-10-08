@@ -30,6 +30,10 @@ pub(super) fn model_cfg() -> Config {
         .entry(agent::ProviderName::openai())
         .or_default()
         .base_url = Some("http://localhost:8000/v1".to_string());
+    cfg.providers
+        .entry(agent::ProviderName::openai())
+        .or_default()
+        .effort_levels = Some(crate::app::test_effort_levels());
     let servers = serde_json::json!({
         "github": {
             "transport": "stdio",

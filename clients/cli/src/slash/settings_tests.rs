@@ -20,8 +20,8 @@ fn app() -> App {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     )

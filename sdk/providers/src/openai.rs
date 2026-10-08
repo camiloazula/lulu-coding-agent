@@ -41,6 +41,10 @@ pub struct OpenAIModel {
     /// `providers.openai.extra_body`). Empty by default. The reach for local
     /// grammar/guided-decoding knobs; user keys override computed body fields.
     extra_body: serde_json::Map<String, Value>,
+    /// The effort levels the person declared for this provider (config's
+    /// `effort_levels`): with the model's published list and the engine's row,
+    /// what decides whether a reasoning effort is sent at all (#356).
+    declared_effort_levels: Vec<String>,
 }
 
 /// Connection to an OpenAI-compatible endpoint. Owns the auth, base
@@ -103,6 +107,7 @@ impl OpenAIProvider {
             keyring_unavailable: false,
             settings: ModelSettings::default(),
             extra_body: serde_json::Map::new(),
+            declared_effort_levels: Vec::new(),
         }
     }
 
@@ -246,6 +251,15 @@ impl OpenAIModel {
     #[must_use]
     pub fn with_extra_body(mut self, extra: serde_json::Map<String, Value>) -> Self {
         self.extra_body = extra;
+        self
+    }
+
+    /// Set the effort levels the person declared for this provider (config's
+    /// `effort_levels`). Empty = none declared: a model whose levels lulu cannot
+    /// find is then sent no effort.
+    #[must_use]
+    pub fn with_declared_effort_levels(mut self, levels: Vec<String>) -> Self {
+        self.declared_effort_levels = levels;
         self
     }
 

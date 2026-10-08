@@ -649,35 +649,60 @@ writes only from that fact, keeps a person's own `thinking` (Anthropic) or
 `reasoning` / `reasoning_effort` (OpenRouter) as set, and fails soft like
 every adapter (D13): a 400 that names the field costs one extra request.
 
-**The effort levels (#356).** Anthropic's list also says which levels a model
-takes (`capabilities.effort.{low,medium,high,xhigh,max}.supported`), and lulu
-keeps that beside the thinking control, per endpoint and model
-(`providers::engine::effort_levels`, read by the same fail-soft background read).
-`agent::effort_levels_for(cfg, model)` is what a frontend offers: none where the
-engine ignores effort; the model's published levels where its list gave them
-(none for a model that lists effort as unsupported, so effort is *unavailable*,
-`agent::effort_unavailable`, not "no model"); else the protocol's levels, which
-stand until the list is read or for a model it does not name. The backends send
-`effort_for_wire`: no level for an ignoring engine or a model that takes none,
-and for a level the model does not take, the nearest one it does (the
-strongest below it, else the weakest above, `providers::engine::clamp`), so a
-level stored for another model or chosen before the list arrived never reaches
-the wire as a 400. OpenRouter publishes its levels per model in the catalog
-(`reasoning.supported_efforts`, read with the catalog, once per endpoint) and
-LM Studio in `GET /api/v1/models` (`capabilities.reasoning.allowed_options`,
-read with its window): both are kept to the levels the `OpenAI` protocol names
-(a published level it has no name for, such as `minimal` or `max`, is not
-offered, because it could not be sent). One rule for both: an empty published
-list is a model with no effort control; a list with nothing the protocol names
-is unknown, the protocol's levels stand and the request is not changed (for LM
-Studio that is a model whose options are only `off` and `on`: those are the
-native `/api/v1/chat` `reasoning` field's values, and what the OpenAI-compatible
-endpoint lulu sends `reasoning_effort` to does with it for such a model is an
-open live-check question in `engines/lmstudio.md`, so nothing is taken away on
-a guess); a list that is only `none` once the rest is dropped is unknown too,
-since every chosen level would move to `none`, which turns thinking off. The
-rest stay at the protocol's levels until a verification records them. No level
-list is written into lulu from a spec.
+**The effort levels (#356).** lulu offers and sends a reasoning effort only for
+levels it can back, and finds them in this order
+(`providers::engine::effort_levels_of`, which the frontends and the backends
+both go by): (1) an engine whose profile says it ignores the hint (oMLX
+measured, `mlx_lm` documented) takes none; (2) the levels the model's own list
+published; (3) the levels the person declared under the provider
+(`effort_levels: [low, medium, high]`, the user's own config only: it decides
+whether an effort field is sent at all, so a project file cannot set it, and
+names the protocol does not have are ignored); (4) otherwise nothing. The
+protocol's levels (`providers::effort_level_names`) are only the grammar a
+published or declared level is checked against, never an offer: no level list is
+written into lulu from a spec. A model with no answer is *unknown*: no picker,
+no `effort` option in ACP, no effort in the words, a locked row in the Effort
+tab, `/effort` says how to get one (`present::EFFORT_UNKNOWN`: declare levels, or
+run `lulu engine check --efforts`), and the backends send no effort field. A
+model that is *unsupported* (its engine ignores the hint, or its list says it has
+no effort control) says so instead (`present::EFFORT_IGNORED`). Both are
+`agent::effort_unavailable`, not "no model".
+
+Anthropic's list says which levels a model takes
+(`capabilities.effort.{low,medium,high,xhigh,max}.supported`), and lulu keeps that
+beside the thinking control, per endpoint and model
+(`providers::engine::effort_levels`, read by the same fail-soft background read,
+so a model is unknown until it has been read). `agent::effort_levels_for(cfg,
+model)` is what a frontend offers. The backends send `effort_for_wire`: for a
+level the model does not take, the nearest one it does (the strongest below it,
+else the weakest above, `providers::engine::clamp`), so a level stored for
+another model or chosen before the list arrived never reaches the wire as a 400
+(`agent::effort_shown` shows that same level). OpenRouter publishes its levels
+per model in the catalog (`reasoning.supported_efforts`, read with the catalog,
+once per endpoint) and LM Studio in `GET /api/v1/models`
+(`capabilities.reasoning.allowed_options`, read with its window): both are kept
+to the levels the `OpenAI` protocol names (a published level it has no name for,
+such as `minimal` or `max`, is not offered, because it could not be sent). One
+rule for both: an empty published list is a model with no effort control; a list
+with nothing the protocol names is no answer (for LM Studio a model whose options
+are only `off` and `on`: those are the native `/api/v1/chat` `reasoning` field's
+values, and what the OpenAI-compatible endpoint lulu sends `reasoning_effort` to
+does with it for such a model is an open live-check question in
+`engines/lmstudio.md`), so that model is unknown; a list that is only `none` once
+the rest is dropped is no answer either, since every chosen level would move to
+`none`, which turns thinking off.
+
+Two limits to know. A model picked by an Anthropic alias (`claude-sonnet-4-5`)
+is not in the list, which holds dated ids, so the adapter asks for that one model
+(`GET /v1/models/{id}`) and keeps the answer under the id that was typed. And the
+engine cache is keyed by endpoint, so two providers at one address that name
+different engines can disagree about it: the backend goes by the engine resolved
+last, the frontends by each provider's own config.
+
+What a verification records (`lulu engine check --efforts`, below) is how an
+engine's answer reaches step (1) or a profile's levels; until then the person's
+declaration is the way to turn an effort on, and it is the person's statement,
+not lulu's guess.
 
 Things to know:
 

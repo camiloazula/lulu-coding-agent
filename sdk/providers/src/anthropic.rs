@@ -25,6 +25,9 @@ pub struct AnthropicModel {
     /// (Anthropic-supported subset); an empty bag sends nothing but the required
     /// `max_tokens` wire floor.
     settings: ModelSettings,
+    /// The effort levels the person declared for this provider (config's
+    /// `effort_levels`), as for the `OpenAI` backend (#356).
+    declared_effort_levels: Vec<String>,
 }
 
 /// Connection to the Anthropic Messages API (or a compatible endpoint).
@@ -83,6 +86,7 @@ impl AnthropicProvider {
             provider_name: None,
             keyring_unavailable: false,
             settings: ModelSettings::default(),
+            declared_effort_levels: Vec::new(),
         }
     }
 
@@ -143,6 +147,15 @@ impl AnthropicModel {
     #[must_use]
     pub fn with_keyring_unavailable(mut self, unavailable: bool) -> Self {
         self.keyring_unavailable = unavailable;
+        self
+    }
+
+    /// Set the effort levels the person declared for this provider (config's
+    /// `effort_levels`). Empty = none declared: a model whose levels lulu cannot
+    /// find is then sent no effort.
+    #[must_use]
+    pub fn with_declared_effort_levels(mut self, levels: Vec<String>) -> Self {
+        self.declared_effort_levels = levels;
         self
     }
 

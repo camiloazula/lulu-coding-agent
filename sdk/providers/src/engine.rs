@@ -35,7 +35,9 @@ pub(crate) mod tier1_tests;
 pub(crate) mod tier2_tests;
 
 pub use adapter::Exchange;
-pub use effort_levels::{clamp, listed_effort_levels, seed_listed_effort_levels};
+pub use effort_levels::{
+    clamp, effort_levels_of, listed_effort_levels, seed_listed_effort_levels, EffortLevels,
+};
 pub use profile::engine_profile;
 pub use settings::{preset_base_url, serves, window_knob};
 pub use thinking::{profile_for, profile_on};
@@ -77,25 +79,26 @@ pub(crate) fn known_engine(provider: BackendProtocol, endpoint: &str) -> Option<
         .map(|(engine, _)| engine)
 }
 
-/// The effort level to send `model` at `endpoint` for a chosen `level`: none
-/// where the engine ignores a reasoning-effort hint, as its own profile row
-/// records it (measured or documented, never unknown: oMLX and `mlx_lm`; the
-/// engine's row as seen over `provider`, and the frontends offer no effort on
-/// the same row, `agent::effort_ignored`); else what the model's published list
-/// leaves of it ([`effort_levels::level_for_wire`]): the level itself, the
-/// nearest one the model takes, or none for a model that takes none.
+/// The effort level to send `model` at `endpoint` for a chosen `level`, from
+/// the levels it takes ([`effort_levels::effort_levels_of`], the same answer the
+/// frontends offer from): none where they are unsupported or unknown, else the
+/// level itself or the nearest one the model takes. `declared` are the levels
+/// the person gave the provider.
 pub(crate) fn effort_for_wire(
     provider: BackendProtocol,
     endpoint: &str,
     model: &str,
+    declared: &[String],
     level: &str,
 ) -> Option<String> {
-    let ignored = known_engine(provider, endpoint)
-        .is_some_and(|engine| profile_on(provider, engine).thinking.effort.value() == Some(false));
-    if ignored {
-        return None;
-    }
-    effort_levels::level_for_wire(provider, endpoint, model, level)
+    effort_levels::level_for_wire(
+        provider,
+        endpoint,
+        model,
+        known_engine(provider, endpoint),
+        declared,
+        level,
+    )
 }
 
 /// Remember the engine an endpoint runs as named in config or the official

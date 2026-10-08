@@ -144,14 +144,15 @@ async fn omlx_is_sent_no_effort_level() {
     .await;
     assert!(bodies[0].get("output_config").is_none(), "{}", bodies[0]);
     assert!(bodies[0].get("thinking").is_none(), "{}", bodies[0]);
-    // An engine that reads it still gets the level.
+    // An engine that reads the hint but whose levels lulu does not know is
+    // sent none either (#356): only a level it can back goes out.
     let (bodies, _) = openai_run(
         Some(Engine::LlamaCpp),
         ok_openai(),
         Some(Reasoning::Effort("high".into())),
     )
     .await;
-    assert_eq!(bodies[0]["reasoning_effort"], "high");
+    assert!(bodies[0].get("reasoning_effort").is_none(), "{}", bodies[0]);
 }
 
 /// oMLX, Messages: `thinking: {type: disabled}` and `{type: enabled,
@@ -300,8 +301,8 @@ async fn llamacpp_and_sglang_are_told_thinking_is_off_with_reasoning_effort_none
 /// Chat Completions and `thinking: {type: disabled}` on Messages; a cap is
 /// `thinking_token_budget` on Chat Completions, left to the client-side
 /// cut-off on Messages while `max_tokens` is too small for a budget (vLLM
-/// takes 1,024 up, below `max_tokens`). A person's own setting is kept, and an
-/// effort level is sent as it is.
+/// takes 1,024 up, below `max_tokens`). A person's own setting is kept; an effort
+/// level is sent only for levels lulu can back, and it has none for vLLM.
 #[tokio::test]
 async fn vllm_is_told_thinking_is_off_and_how_much_it_may_use() {
     let (bodies, events) = openai_run(Some(Engine::Vllm), ok_openai(), Some(Reasoning::Off)).await;
@@ -325,7 +326,9 @@ async fn vllm_is_told_thinking_is_off_and_how_much_it_may_use() {
         Some(Reasoning::Effort("low".into())),
     )
     .await;
-    assert_eq!(bodies[0]["reasoning_effort"], json!("low"));
+    // vLLM reads the hint, but its levels differ by model (a template takes
+    // some), and lulu has none recorded or declared: it sends none (#356).
+    assert!(bodies[0].get("reasoning_effort").is_none(), "{}", bodies[0]);
     assert!(bodies[0].get("thinking_token_budget").is_none());
 
     for (own, instruction, key, value) in [
@@ -515,8 +518,8 @@ async fn the_retry_keeps_a_persons_extra_fields_and_logs_one_line() {
 }
 
 /// #356: a model whose list published its effort levels is sent the nearest
-/// one it takes, and none when it takes none; a model not listed is sent the
-/// level as chosen. On both APIs.
+/// one it takes, and none when it takes none; a model not listed (and nothing
+/// declared) is sent none. On both APIs.
 #[tokio::test]
 async fn a_listed_model_is_sent_the_nearest_level_it_takes() {
     use crate::engine::effort_levels::remember;
@@ -554,7 +557,11 @@ async fn a_listed_model_is_sent_the_nearest_level_it_takes() {
             bodies_seen(seen)
         };
         let unlisted = run(None).await;
-        assert_eq!(field(&unlisted[0]), "high", "{protocol:?}");
+        assert!(
+            field(&unlisted[0]).is_null(),
+            "{protocol:?}: a model nobody lists levels for is sent none: {}",
+            unlisted[0]
+        );
         let partial = run(Some(vec!["low", "medium"])).await;
         assert_eq!(field(&partial[0]), "medium", "{protocol:?}");
         let exact = run(Some(vec!["low", "high"])).await;

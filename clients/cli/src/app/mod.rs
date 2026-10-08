@@ -193,6 +193,40 @@ impl Default for CapabilityHandles {
     }
 }
 
+/// A config for tests that show or set a reasoning effort: the two legacy
+/// providers declare their protocols' levels, because lulu offers and sends an
+/// effort only for levels it can back (#356) and a bare default config backs
+/// none.
+#[cfg(test)]
+pub(crate) fn test_config() -> Config {
+    let mut cfg = Config::default();
+    for provider in [
+        agent::ProviderName::openai(),
+        agent::ProviderName::anthropic(),
+    ] {
+        let protocol = cfg
+            .protocol_of(&provider)
+            .expect("a legacy provider names its protocol");
+        cfg.providers.entry(provider).or_default().effort_levels = Some(
+            agent::providers::effort_level_names(protocol)
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        );
+    }
+    cfg
+}
+
+/// The levels a test provider declares under `effort_levels` (the `OpenAI`
+/// protocol's), for fixtures that build a `ProviderConfig` by hand.
+#[cfg(test)]
+pub(crate) fn test_effort_levels() -> Vec<String> {
+    agent::providers::effort_level_names(agent::BackendProtocol::OpenAi)
+        .into_iter()
+        .map(String::from)
+        .collect()
+}
+
 /// Runtime settings and the agent-authoritative command/model catalog.
 pub(crate) struct ConfigState {
     pub(crate) model: Option<agent::ModelRef>,

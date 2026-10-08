@@ -79,6 +79,9 @@ enum Screen {
     /// The Effort tab on an engine with a thinking switch: `off` chosen,
     /// the effort level kept below it.
     Effort,
+    /// The Effort tab where lulu cannot tell which levels the model takes (a
+    /// llama.cpp provider with none declared): the locked row says how to get one.
+    EffortUnknown,
     Form,
     Files,
     Detail,
@@ -104,7 +107,7 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 29] = [
+    const ALL: [Screen; 30] = [
         Screen::Welcome,
         Screen::Working,
         Screen::Done,
@@ -125,6 +128,7 @@ impl Screen {
         Screen::ProviderEngineUnset,
         Screen::Settings,
         Screen::Effort,
+        Screen::EffortUnknown,
         Screen::Form,
         Screen::Files,
         Screen::Detail,
@@ -157,6 +161,7 @@ impl Screen {
             Screen::ProviderEngine => "provider-engine",
             Screen::Settings => "settings",
             Screen::Effort => "effort",
+            Screen::EffortUnknown => "effort-unknown",
             Screen::Form => "form",
             Screen::Files => "files",
             Screen::Detail => "detail",
@@ -186,6 +191,7 @@ impl Screen {
             | Screen::ProviderEngineUnset
             | Screen::Settings
             | Screen::Effort
+            | Screen::EffortUnknown
             | Screen::Form
             | Screen::LimitsDetected
             | Screen::LimitsBelowTraining
@@ -395,6 +401,7 @@ impl Screen {
                 ("filter", Fg(Hint)),
             ],
             Screen::Effort => &[("╭", Fg(Rule)), ("Thinking", Fg(Hint))],
+            Screen::EffortUnknown => &[("╭", Fg(Rule)), ("Thinking", Fg(Hint))],
             Screen::Form => &[
                 ("╭", Fg(Rule)),
                 ("MCP server github", Bold(Text)),
@@ -535,7 +542,7 @@ impl Screen {
                 terminal(&mut app, Vec::new(), size)
             }
             Screen::ProviderNew => {
-                let mut app = after_a_turn(Config::default());
+                let mut app = after_a_turn(crate::app::test_config());
                 app.panel = crate::panels::ActivePanel::settings(
                     crate::panels::ProvidersSheet::new(&Config::default()),
                 );
@@ -611,7 +618,7 @@ impl Screen {
                 terminal(&mut app, Vec::new(), size)
             }
             Screen::Settings => {
-                let mut app = after_a_turn(Config::default());
+                let mut app = after_a_turn(crate::app::test_config());
                 let registry = std::sync::Arc::new(crate::registration::capability_registry(
                     capability_memory::register(),
                     capability_mcp::register(),
@@ -632,6 +639,7 @@ impl Screen {
                         engine: Some(agent::model::EngineChoice::Named(
                             agent::model::Engine::LlamaCpp,
                         )),
+                        effort_levels: Some(crate::app::test_effort_levels()),
                         ..Default::default()
                     },
                 );
@@ -639,6 +647,24 @@ impl Screen {
                 app.settings
                     .session_thinking
                     .insert(agent::ProviderName::openai(), "off".to_string());
+                crate::slash::info::open(&mut app, crate::panels::SettingsTab::Effort, None);
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::EffortUnknown => {
+                // The same provider with no levels declared: lulu cannot back an
+                // effort, so the tab keeps the thinking switch and a locked row
+                // takes the levels' place.
+                let mut cfg = Config::default();
+                cfg.providers.insert(
+                    agent::ProviderName::openai(),
+                    agent::ProviderConfig {
+                        engine: Some(agent::model::EngineChoice::Named(
+                            agent::model::Engine::LlamaCpp,
+                        )),
+                        ..Default::default()
+                    },
+                );
+                let mut app = after_a_turn(cfg);
                 crate::slash::info::open(&mut app, crate::panels::SettingsTab::Effort, None);
                 terminal(&mut app, Vec::new(), size)
             }
@@ -765,6 +791,18 @@ fn the_last_answer() -> Vec<TurnBlock> {
 
 /// An idle session on `cfg` after a turn, 47% of its context used.
 fn after_a_turn(cfg: Config) -> App {
+    // With no provider configured, the model's own provider declares the levels
+    // lulu then backs (#356): the status line and the welcome show an effort
+    // only for levels it can. A config that lists providers of its own
+    // (the Providers screens) is left as it is, and the model's provider, which
+    // it does not list, declares none.
+    let mut cfg = cfg;
+    if cfg.providers.is_empty() {
+        cfg.providers
+            .entry(agent::ProviderName::openai())
+            .or_default()
+            .effort_levels = Some(crate::app::test_effort_levels());
+    }
     let cfg = std::sync::Arc::new(cfg);
     let mut app = App::new(
         Some("openai:nemotron-3.5-lightning".parse().unwrap()),

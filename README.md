@@ -304,6 +304,29 @@ window does, set `context_window` in `/model` › `Model settings`. A
 configured value wins over anything the engine reports (an implausible one,
 0 or above 100 million, is ignored).
 
+**Reasoning effort.** LULU offers `/effort` and sends a reasoning effort only
+for levels it can back. It finds them, in order: the engine takes none (oMLX,
+mlx_lm.server read no effort hint); the model's own list publishes them
+(Anthropic, OpenRouter and LM Studio list levels per model); you declare them
+under the provider. Otherwise it offers none and sends none, and `/effort`
+says so. That includes OpenAI's own cloud, which publishes no levels in its
+model list: it gets an effort only once you declare levels for it. Servers differ here: a model's chat template decides which levels it
+takes (a vLLM Qwen build takes `low`, `medium` and `xhigh` and answers `high`
+with a 400), so a list typed into LULU would be wrong for some of them. To
+turn effort on for a provider whose levels LULU cannot find, say what its
+models take in your own config (a project's config cannot):
+
+```yaml
+providers:
+  Local vLLM:
+    effort_levels: [low, medium, xhigh]
+```
+
+Names the provider's protocol does not have are ignored, and a level you did
+not declare is moved to the nearest one you did. `lulu engine check --efforts`
+finds out what a server does with each level.
+
+
 `lulu engine check` points LULU at one server and reports the following:
 
 - what it found: the engine, each limit with its source;
@@ -471,7 +494,7 @@ a slot uses (`capability_slots`), whether a search backend, the sanitizer or
 the master capabilities switch is on, the
 `system_prompt`, any other capability setting (Chrome's path, MCP servers, the
 permission mode, skill trust, search API keys), a provider's `extra_body`,
-`engine` and `constrain_tools`, a model's output cap, thinking budget, stop
+`engine`, `effort_levels` and `constrain_tools`, a model's output cap, thinking budget, stop
 sequences and context window, and `api_key_env`.
 
 A project can point a provider at another address, but never with your key: a

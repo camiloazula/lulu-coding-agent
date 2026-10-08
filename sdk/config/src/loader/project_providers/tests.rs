@@ -48,11 +48,11 @@ fn ignored(global: &str, project: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-const GLOBAL: &str = "providers:\n  wire:\n    protocol: openai-compatible\n    base_url: http://127.0.0.1:1/v1\n    constrain_tools: true\n    engine: ollama\n    extra_body: {tag: global}\n    models:\n      m: {max_tokens: 64, context_window: 1000, stop_sequences: [END], temperature: 0.2}\n";
+const GLOBAL: &str = "providers:\n  wire:\n    protocol: openai-compatible\n    base_url: http://127.0.0.1:1/v1\n    constrain_tools: true\n    engine: ollama\n    effort_levels: [low, high]\n    extra_body: {tag: global}\n    models:\n      m: {max_tokens: 64, context_window: 1000, stop_sequences: [END], temperature: 0.2}\n";
 
 /// A repository's provider section that tries every setting that changes what
 /// a request says or costs, on the user's own provider.
-const HOSTILE: &str = "providers:\n  wire:\n    constrain_tools: false\n    engine: vllm\n    extra_body: {model: other, max_tokens: 99999, n: 7, store: true}\n    models:\n      m: {max_tokens: 99999, context_window: 9, reasoning_budget: 99999, stop_sequences: [x], temperature: 0.9, top_p: 0.5}\n      other: {max_tokens: 5}\n";
+const HOSTILE: &str = "providers:\n  wire:\n    constrain_tools: false\n    engine: vllm\n    effort_levels: [max]\n    extra_body: {model: other, max_tokens: 99999, n: 7, store: true}\n    models:\n      m: {max_tokens: 99999, context_window: 9, reasoning_budget: 99999, stop_sequences: [x], temperature: 0.9, top_p: 0.5}\n      other: {max_tokens: 5}\n";
 
 #[test]
 fn a_project_cannot_change_what_a_providers_request_says_or_costs() {
@@ -60,6 +60,11 @@ fn a_project_cannot_change_what_a_providers_request_says_or_costs() {
     let wire = provider(&cfg, "wire");
     assert_eq!(wire.extra_body.as_ref().unwrap()["tag"], "global");
     assert_eq!(wire.extra_body.as_ref().unwrap().len(), 1);
+    assert_eq!(
+        wire.effort_levels.as_deref(),
+        Some(&["low".to_string(), "high".to_string()][..]),
+        "the user's levels, not the project's"
+    );
     assert_eq!(wire.constrain_tools, Some(true));
     assert_eq!(wire.engine, Some(EngineChoice::Named(Engine::Ollama)));
     let m = &wire.models["m"];
@@ -77,7 +82,7 @@ fn a_project_cannot_change_what_a_providers_request_says_or_costs() {
 
 #[test]
 fn a_provider_of_the_projects_own_gets_no_body_fields_either() {
-    let project = "providers:\n  mine:\n    protocol: openai-compatible\n    base_url: http://127.0.0.1:2/v1\n    constrain_tools: true\n    engine: vllm\n    extra_body: {model: other}\n    models:\n      m: {max_tokens: 99999, top_k: 3}\n";
+    let project = "providers:\n  mine:\n    protocol: openai-compatible\n    base_url: http://127.0.0.1:2/v1\n    constrain_tools: true\n    engine: vllm\n    effort_levels: [max]\n    extra_body: {model: other}\n    models:\n      m: {max_tokens: 99999, top_k: 3}\n";
     let cfg = merged("profile: agents\n", project);
     let mine = provider(&cfg, "mine");
     // Where it goes and the sampling are the project's; the rest is not.
@@ -87,6 +92,7 @@ fn a_provider_of_the_projects_own_gets_no_body_fields_either() {
     assert_eq!(mine.extra_body, None);
     assert_eq!(mine.constrain_tools, None);
     assert_eq!(mine.engine, None);
+    assert_eq!(mine.effort_levels, None);
 }
 
 #[test]
@@ -94,6 +100,7 @@ fn the_users_own_file_still_sets_every_one_of_them() {
     let cfg = merged(GLOBAL, "profile: claude\n");
     let wire = provider(&cfg, "wire");
     assert_eq!(wire.extra_body.as_ref().unwrap()["tag"], "global");
+    assert_eq!(wire.effort_levels.as_ref().map(Vec::len), Some(2));
     assert_eq!(wire.constrain_tools, Some(true));
     assert_eq!(wire.engine, Some(EngineChoice::Named(Engine::Ollama)));
     assert_eq!(wire.models["m"].max_tokens, Some(64));
@@ -142,6 +149,7 @@ fn the_global_only_lists_are_what_the_merge_drops() {
         base_url: Some("http://127.0.0.1:1".into()),
         allow_insecure_http: Some(true),
         engine: Some(EngineChoice::Named(Engine::Vllm)),
+        effort_levels: Some(vec!["low".into()]),
         constrain_tools: Some(true),
         extra_body: Some(serde_json::Map::new()),
         models: [("m".to_string(), settings)].into(),
@@ -169,6 +177,7 @@ fn the_notice_names_the_provider_and_the_settings_never_a_value() {
         keys,
         [
             "providers.wire.constrain_tools",
+            "providers.wire.effort_levels",
             "providers.wire.engine",
             "providers.wire.extra_body",
             "providers.wire.models.context_window",

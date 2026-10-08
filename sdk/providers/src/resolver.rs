@@ -528,6 +528,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
                     .model(model_name)
                     .with_provider_name(provider.clone())
                     .with_keyring_unavailable(cfg.keyring_unavailable())
+                    .with_declared_effort_levels(cfg.provider_effort_levels(provider))
                     .with_settings(with_agent_defaults(cfg.model_settings(reference))),
             )
         }
@@ -555,6 +556,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
                     .with_provider_name(provider.clone())
                     .with_keyring_unavailable(cfg.keyring_unavailable())
                     .with_strict_tools(strict)
+                    .with_declared_effort_levels(cfg.provider_effort_levels(provider))
                     .with_extra_body(cfg.provider_extra_body(provider).unwrap_or_default())
                     .with_settings(settings),
             )
