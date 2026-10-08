@@ -42,6 +42,16 @@ impl EngineFound {
             providers::engine::engine_profile,
         )
     }
+
+    /// The same, as seen over `protocol`: a thinking switch only where the
+    /// engine's adapter writes the off instruction on that API.
+    #[must_use]
+    pub fn profile_on(self, protocol: BackendProtocol) -> model::EngineProfile {
+        self.engine()
+            .map_or(model::EngineProfile::UNKNOWN, |engine| {
+                providers::engine::profile_on(protocol, engine)
+            })
+    }
 }
 
 /// What is known of a model's server and limits.
@@ -86,10 +96,13 @@ impl ModelFacts {
     /// is not a switch.
     #[must_use]
     pub fn has_thinking_switch(reference: &ModelRef, cfg: &Config) -> bool {
-        Self::engine_of(reference, cfg)
-            .profile()
-            .thinking
-            .has_off_switch()
+        cfg.protocol_of(&reference.provider)
+            .is_some_and(|protocol| {
+                Self::engine_of(reference, cfg)
+                    .profile_on(protocol)
+                    .thinking
+                    .has_off_switch()
+            })
     }
 
     /// How the engine behind `reference`'s endpoint is known.
@@ -162,6 +175,31 @@ mod tests {
             facts.knob, None,
             "the knob goes with a window the engine reports"
         );
+    }
+
+    /// An engine's thinking switch is the one its adapter writes on the API
+    /// the provider speaks: llama.cpp has one over Chat Completions, none over
+    /// Messages (its spec states no thinking control there), so `thinking off`
+    /// is not offered for a Messages provider.
+    #[test]
+    fn a_thinking_switch_follows_the_protocol_the_provider_speaks() {
+        let named = Some(model::EngineChoice::Named(Engine::LlamaCpp));
+        let chat = local("http://model-facts-llamacpp.test/v1", named);
+        let reference: ModelRef = "openai:m".parse().unwrap();
+        assert!(ModelFacts::has_thinking_switch(&reference, &chat));
+
+        let mut messages = Config::default();
+        messages.providers.insert(
+            ProviderName::new("lab").unwrap(),
+            config::schema::ProviderConfig {
+                protocol: Some(BackendProtocol::Anthropic),
+                base_url: Some("http://model-facts-llamacpp-messages.test".into()),
+                engine: named,
+                ..Default::default()
+            },
+        );
+        let reference: ModelRef = "lab:m".parse().unwrap();
+        assert!(!ModelFacts::has_thinking_switch(&reference, &messages));
     }
 
     #[test]

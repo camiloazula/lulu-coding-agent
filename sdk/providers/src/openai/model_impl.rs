@@ -29,7 +29,9 @@ impl model::Model for OpenAIModel {
 
     fn engine_profile(&self) -> model::EngineProfile {
         crate::engine::known_engine(BackendProtocol::OpenAi, &self.base_url)
-            .map_or(model::EngineProfile::UNKNOWN, crate::engine::engine_profile)
+            .map_or(model::EngineProfile::UNKNOWN, |engine| {
+                crate::engine::profile_on(BackendProtocol::OpenAi, engine)
+            })
     }
 
     fn limits(&self) -> model::ModelLimits {
@@ -153,7 +155,7 @@ impl model::Model for OpenAIModel {
             // body. Empty by default → request shape unchanged.
             apply_extra_body(&mut body, &extra_body);
             // The engine's own way to say off / cap, from what its profile
-            // records (oMLX), on top of the body as a person's own settings
+            // records (oMLX; llama.cpp, `mlx_lm` and `SGLang` too), on top of the body as a person's own settings
             // leave it; that body is kept for the fail-soft retry should the
             // engine reject what was written.
             let plain = body;

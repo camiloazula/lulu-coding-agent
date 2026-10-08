@@ -306,8 +306,10 @@ unknown. The fields:
 
 Only oMLX has measured facts: its prompt refusal and count endpoint (`live`
 fixtures), `cached_tokens` (2026-10-03) and its thinking row (2026-10-05).
-Thinking and cost are unknown on every other engine until the adapters of
-#208 and the live checks of epic #230 fill them.
+Cost is unknown on every other engine until the live checks of epic #230 fill
+it. Thinking is documented for llama.cpp, `mlx_lm` and `SGLang`, and partly
+for vLLM and Ollama (the effort hint only; #208, below), and unknown
+elsewhere.
 
 ### Detection (PR 6)
 
@@ -471,8 +473,67 @@ adapter's fields and one line is logged, so a wrong adapter costs one extra
 request, not a failed turn; any other error, or a second rejection, is the
 turn's. The same off switch serves `thinking off` (#203) and the length-limit
 retry (#204): a reply that was only reasoning is asked again with `Off`, which
-on oMLX is its own switch and elsewhere today's request with no effort hint
+on oMLX, and over Chat Completions on llama.cpp, `mlx_lm` and `SGLang`
+(#208), is their own switch and elsewhere today's request with no effort hint
 (`sdk/agent/src/runtime/tests/engine_off_switch.rs` pins the bodies through a real provider, on both protocols and on a re-sent retry).
+
+### The other engines' thinking rows (#208)
+
+The thinking adapters of the engines other than oMLX are written from their
+specs, with no live run: each fact is tagged *documented* in
+`providers::engine::profile` with the doc that states it
+(`docs/design/engines/<engine>.md`, which cites the source file and line), and
+where a spec says nothing the field stays *unknown* and the request is
+today's. Where a spec states a control only indirectly, the row follows the
+literal statement and no more. Nothing here is measured; epic #230 does that
+and promotes a row to *measured* or corrects it.
+
+| Engine | off | effort | toggle | cap | Written for `Off` (Chat Completions only) |
+|---|---|---|---|---|---|
+| llama.cpp | documented | documented | documented | unknown | `reasoning_effort: "none"` ("`none` disables thinking", `server-common.cpp` 1319-1357) |
+| `mlx_lm` | documented | documented *no* | documented | unknown | `chat_template_kwargs: {enable_thinking: false}` (the only control, `server.py` 550-557; `reasoning_effort` is ignored) |
+| `SGLang` | documented | documented | documented | unknown | `reasoning_effort: "none"` (it sets `enable_thinking=false`, `protocol.py` 899-911) |
+| vLLM | unknown | documented | unknown | unknown | nothing: `reasoning_effort` takes `none` to `max` and sets `chat_template_kwargs.enable_thinking`, but that `none` turns thinking off is not stated (`chat_completion/protocol.py` 245-259, 597-598) |
+| Ollama | unknown | documented | unknown | unknown | nothing: only the effort hint is stated (`reasoning_effort` becomes `think`, `openai/openai.go` 766-776) |
+| LM Studio | unknown | unknown | unknown | unknown | nothing: its controls are on its native API (`/api/v1/chat` `reasoning`), not on Chat Completions |
+| Anthropic, OpenAI, OpenRouter | unknown | unknown | unknown | unknown | nothing (see below) |
+
+`toggle` means the off instruction can be sent without touching the effort
+level the person chose: a template flag of its own, or a dedicated value of
+the effort field (`none`) sent in place of the level. A person's own
+`reasoning_effort`, `enable_thinking` or
+`chat_template_kwargs.enable_thinking` is left as they set it. No cap is
+written anywhere (none is documented). The same fail-soft retry of #202 covers
+every row (the tests' error bodies are made up to name the field; no engine's
+real wording is recorded yet).
+
+**The switch is per API.** These specs state a thinking control for Chat
+Completions only, so over Messages the adapters write nothing, and a provider
+speaking Messages to llama.cpp or `SGLang` reports no off switch
+(`providers::engine::profile_on`, which claims the switch only where the
+adapter writes `Off` on that API, so the claim and the body cannot disagree).
+`thinking off` is refused there and the cut-off of #206 is not armed. Over
+Chat Completions, oMLX, llama.cpp, `mlx_lm` and `SGLang` have an off switch:
+`thinking off` is allowed on them and the cut-off is armed on them. Only the
+switch is per API: the `effort` fact stays the engine's, as its spec states it
+for Chat Completions, and nothing reads it yet.
+
+**The clouds stay unknown on purpose.** Their specs do record thinking
+controls, but per model, and a profile is per engine: Anthropic's Opus 5.5
+answers 400 to `thinking: {type: disabled}` and to `{type: enabled,
+budget_tokens}` (thinking is always on there) while older models take both,
+OpenAI's `reasoning_effort` values differ by model (`gpt-6-astra` has no
+`none`), and OpenRouter's `reasoning` object has a `mandatory` flag per model.
+Writing a per-engine fact would send a rejected request and a retry on every
+step for those models, and the Capped form would also replace the effort hint
+on them. Reading the per-model capability the clouds publish (`GET /v1/models`
+`capabilities.thinking.types`, `data[].reasoning`) is in `docs/backlog.md`.
+
+**Ollama, vLLM and LM Studio** stay unknown for off and cap: Ollama's spec
+states how an effort level maps to `think` but not that `none` turns thinking
+off, vLLM's states the values `reasoning_effort` takes and what it sets but
+not what `none` does, and LM Studio's documented control is on a native
+endpoint lulu does not speak. Epic #230 measures them.
 
 ### Thinking on/off is its own setting (#203)
 
@@ -487,7 +548,7 @@ and an off switch (`ThinkingControl::has_off_switch`), it says `Off` and the
 engine's adapter writes it (#202). The toggle never touches the stored level,
 so turning thinking on restores it, and `/effort <level>` while thinking is
 off is stored and applies then. Where the profile records no off switch
-(unknown on every engine but oMLX today), setting thinking `off` is refused
+(unknown on LM Studio, Ollama, vLLM and the three clouds today, and on every engine over Messages but oMLX), setting thinking `off` is refused
 with that reason rather than mapped onto some effort level, and a stored
 `off` is ignored. A leftover `effort = "off"` in a saved config is an
 invalid level and falls back to the default, with no migration. The TUI and
@@ -507,7 +568,8 @@ none for a request with reasoning `Off` or none, so the follow-up cannot be cut
 again and the loop cannot go round forever.
 
 The cut-off is armed only where the engine's profile records an off switch
-(`has_off_switch`, today oMLX). The re-ask is the same request with reasoning
+(`has_off_switch`, over the API the provider speaks: oMLX, and llama.cpp,
+`mlx_lm` and `SGLang` over Chat Completions). The re-ask is the same request with reasoning
 `Off`, and where no adapter writes `Off` that is the request that was cut with
 less room for the reply: another stream of the same thinking, ending in the
 length limit, at twice the cost. D1 (unknown means today's behaviour) leaves

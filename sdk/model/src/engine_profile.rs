@@ -121,8 +121,10 @@ pub struct ThinkingControl {
     pub cap: Fact<bool>,
     /// The engine honours a reasoning-effort hint.
     pub effort: Fact<bool>,
-    /// Thinking on/off is its own switch, independent of the effort level
-    /// (`off` is not an effort level).
+    /// Thinking can be turned off without touching the effort level the
+    /// person chose: a template flag of its own, or a dedicated value of the
+    /// effort field (`none`) that the request sends instead of the level.
+    /// `off` is not an effort level in lulu's settings either way.
     pub toggle: Fact<bool>,
 }
 

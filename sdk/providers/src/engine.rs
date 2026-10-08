@@ -32,6 +32,7 @@ pub(crate) mod tier2_tests;
 pub use adapter::Exchange;
 pub use profile::engine_profile;
 pub use settings::{preset_base_url, serves, window_knob};
+pub use thinking::profile_on;
 pub(crate) use thinking::{send_failing_soft, write_reasoning, Written};
 
 type EndpointKey = (BackendProtocol, String);

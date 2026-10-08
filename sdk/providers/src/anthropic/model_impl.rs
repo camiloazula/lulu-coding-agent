@@ -27,7 +27,9 @@ impl model::Model for AnthropicModel {
 
     fn engine_profile(&self) -> model::EngineProfile {
         crate::engine::known_engine(BackendProtocol::Anthropic, &self.base_url)
-            .map_or(model::EngineProfile::UNKNOWN, crate::engine::engine_profile)
+            .map_or(model::EngineProfile::UNKNOWN, |engine| {
+                crate::engine::profile_on(BackendProtocol::Anthropic, engine)
+            })
     }
 
     fn limits(&self) -> model::ModelLimits {

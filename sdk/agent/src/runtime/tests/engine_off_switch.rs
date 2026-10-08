@@ -1,7 +1,8 @@
 //! The retry after a reply that was only reasoning, end to end through a real
 //! provider (#204): every request the retry builds carries the engine's own
-//! off switch where the engine's profile records one (oMLX), and today's
-//! request elsewhere.
+//! off switch where the engine's profile records one (oMLX; the documented
+//! local engines write theirs in `providers`' own tests), and today's request
+//! elsewhere.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
