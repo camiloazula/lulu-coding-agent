@@ -649,6 +649,24 @@ writes only from that fact, keeps a person's own `thinking` (Anthropic) or
 `reasoning` / `reasoning_effort` (OpenRouter) as set, and fails soft like
 every adapter (D13): a 400 that names the field costs one extra request.
 
+**The effort levels (#356).** Anthropic's list also says which levels a model
+takes (`capabilities.effort.{low,medium,high,xhigh,max}.supported`), and lulu
+keeps that beside the thinking control, per endpoint and model
+(`providers::engine::effort_levels`, read by the same fail-soft background read).
+`agent::effort_levels_for(cfg, model)` is what a frontend offers: none where the
+engine ignores effort; the model's published levels where its list gave them
+(none for a model that lists effort as unsupported, so effort is *unavailable*,
+`agent::effort_unavailable`, not "no model"); else the protocol's levels, which
+stand until the list is read or for a model it does not name. The backends send
+`effort_for_wire`: no level for an ignoring engine or a model that takes none,
+and for a level the model does not take, the nearest one it does (the
+strongest below it, else the weakest above, `providers::engine::clamp`), so a
+level stored for another model or chosen before the list arrived never reaches
+the wire as a 400. No level list is written into lulu from a spec: OpenRouter
+and LM Studio publish theirs too and are read the same way in the steps after
+this one; the rest stay at the protocol's levels until a verification records
+them.
+
 Things to know:
 
 - **Effort stays the knob where the model has one.** A `Capped` request carries

@@ -1685,3 +1685,91 @@ fn an_engine_that_reads_effort_offers_its_levels() {
     assert!(!app.settings_context().effort_ignored);
     assert!(!app.settings_context().effort_levels.is_empty());
 }
+
+/// An app on an `openai` provider at `endpoint` whose model list published
+/// `levels` for model `id` (seeded in place of the background read).
+fn listed_app(endpoint: &str, id: &str, levels: Vec<&'static str>) -> App {
+    let mut cfg = agent::Config::default();
+    cfg.providers.insert(
+        agent::ProviderName::openai(),
+        agent::ProviderConfig {
+            base_url: Some(endpoint.to_string()),
+            ..Default::default()
+        },
+    );
+    // The key is the endpoint the provider resolves to (`OpenAI` gets its `/v1`).
+    agent::providers::engine::seed_listed_effort_levels(
+        agent::BackendProtocol::OpenAi,
+        &agent::providers::resolver::resolved_base_url(&agent::ProviderName::openai(), &cfg),
+        id,
+        levels,
+    );
+    let mut app = App::new(
+        Some(format!("openai:{id}").parse().unwrap()),
+        Arc::new(cfg.clone()),
+        Arc::new(cfg),
+        None,
+        vec![],
+    );
+    app.session_id = Some("s-1".to_string());
+    app
+}
+
+/// #356, line 2: the levels offered are the model's published ones, `/effort`
+/// refuses the others naming the ones it has, and a level kept from another
+/// model of the provider shows as the nearest the model takes (the level the
+/// request sends), not as itself.
+#[tokio::test]
+async fn the_effort_levels_are_the_models_published_ones() {
+    let mut app = listed_app(
+        "http://127.0.0.1:9/tui-effort-listed",
+        "alpha",
+        vec!["low", "medium", "xhigh"],
+    );
+    let (op_tx, mut op_rx) = mpsc::channel(8);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    let context = app.settings_context();
+    assert_eq!(context.effort_levels, ["low", "medium", "xhigh"]);
+    assert!(!context.effort_ignored);
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort max").await;
+    assert!(
+        op_rx.try_recv().is_err(),
+        "a level the model lacks is not sent"
+    );
+    let refusal = system_rows(&app).last().cloned().unwrap_or_default();
+    assert!(
+        refusal.contains("low, medium, xhigh") && !refusal.contains("none"),
+        "{refusal}"
+    );
+
+    // `high` kept from another model: shown as the level the request sends.
+    app.session_setting_changed("s-1", "effort", "high");
+    assert_eq!(app.effort_level(), "medium");
+    assert!(app.reasoning_words().contains("effort: medium"));
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort xhigh").await;
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::SetSessionSetting { name, value, .. }) if name == "effort" && value == "xhigh"
+    ));
+}
+
+/// A model whose list says it takes no effort is "unavailable", said as such
+/// (not "no model"), and nothing is sent.
+#[tokio::test]
+async fn a_model_whose_list_says_it_takes_no_effort_has_none_to_set() {
+    let mut app = listed_app("http://127.0.0.1:9/tui-effort-none", "plain", Vec::new());
+    let (op_tx, mut op_rx) = mpsc::channel(8);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    let context = app.settings_context();
+    assert!(context.effort_levels.is_empty());
+    assert!(context.effort_ignored);
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
+    assert!(op_rx.try_recv().is_err());
+    assert_eq!(
+        system_rows(&app).last().map(String::as_str),
+        Some(agent::present::EFFORT_IGNORED)
+    );
+}

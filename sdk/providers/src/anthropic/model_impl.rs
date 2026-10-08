@@ -116,11 +116,18 @@ impl model::Model for AnthropicModel {
             .reasoning
             .as_ref()
             .and_then(model::Reasoning::effort)
-            .map(str::to_owned)
-            // An engine that ignores the hint is sent no level; the request
-            // keeps its reasoning, so the reply room and the thinking cut-off
-            // still follow it.
-            .filter(|_| !crate::engine::ignores_effort(BackendProtocol::Anthropic, &self.base_url));
+            // An engine that ignores the hint is sent no level, and a model
+            // the nearest level its list publishes; the request keeps its
+            // reasoning, so the reply room and the thinking cut-off still
+            // follow it.
+            .and_then(|level| {
+                crate::engine::effort_for_wire(
+                    BackendProtocol::Anthropic,
+                    &self.base_url,
+                    &self.model_name,
+                    level,
+                )
+            });
         let official_cloud = self.official_cloud;
         let keyring_unavailable = self.keyring_unavailable;
         let settings = self.settings.clone();

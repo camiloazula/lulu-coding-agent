@@ -39,13 +39,13 @@ impl App {
                 .settings
                 .model
                 .as_ref()
-                .map(|model| agent::effort_level_names(&self.settings.config, &model.provider))
+                .map(|model| agent::effort_levels_for(&self.settings.config, model))
                 .unwrap_or_default(),
             effort_ignored: self
                 .settings
                 .model
                 .as_ref()
-                .is_some_and(|model| agent::effort_ignored(&self.settings.config, &model.provider)),
+                .is_some_and(|model| agent::effort_unavailable(&self.settings.config, model)),
             effort: self.effort_level(),
             thinking: self.thinking_state(),
         }

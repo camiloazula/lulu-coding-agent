@@ -101,10 +101,12 @@ impl AcpState {
 
         if let Some(reference) = &model {
             let provider = &reference.provider;
-            let current = self.session_effort(conversation, provider);
-            // The levels come from the provider's protocol; a provider whose
-            // protocol is unresolved has none, so there is nothing to pick.
-            let choices = agent::effort_level_names(&cfg, provider)
+            let current = self.shown_effort(conversation, reference);
+            // The levels are the model's (`agent::effort_levels_for`): its
+            // list's where it published some, else the provider's protocol's;
+            // none for a model or engine that takes no effort, or a provider
+            // whose protocol is unresolved, so there is nothing to pick.
+            let choices = agent::effort_levels_for(&cfg, reference)
                 .into_iter()
                 .map(|level| SessionConfigSelectOption::new(level, level))
                 .collect::<Vec<_>>();
@@ -569,6 +571,17 @@ impl AcpState {
             })
     }
 
+    /// [`Self::session_effort`] as the active `model` takes it
+    /// (`agent::effort_shown`): the level its request sends, so the editor's
+    /// select never holds a value that is not one of its options.
+    pub(super) fn shown_effort(&self, conversation: &str, model: &ModelRef) -> String {
+        agent::effort_shown(
+            &self.current_config(),
+            model,
+            &self.session_effort(conversation, &model.provider),
+        )
+    }
+
     /// Switch `conversation`'s reasoning effort for the active model's
     /// provider. The agent applies it at once, mid-turn included (the next
     /// model request carries it), to that session only. Nothing is written
@@ -585,11 +598,12 @@ impl AcpState {
         level: &str,
     ) -> std::result::Result<(ProviderName, String), EffortRefusal> {
         let _settings = self.settings.lock().await;
-        let provider = self.current_model().ok_or(EffortRefusal::NoModel)?.provider;
-        if agent::effort_ignored(&self.current_config(), &provider) {
+        let model = self.current_model().ok_or(EffortRefusal::NoModel)?;
+        let provider = model.provider.clone();
+        if agent::effort_unavailable(&self.current_config(), &model) {
             return Err(EffortRefusal::Ignored);
         }
-        let levels = agent::effort_level_names(&self.current_config(), &provider);
+        let levels = agent::effort_levels_for(&self.current_config(), &model);
         if !levels.iter().any(|valid| valid.eq_ignore_ascii_case(level)) {
             return Err(EffortRefusal::Unknown { provider, levels });
         }
@@ -650,10 +664,10 @@ impl AcpState {
         // itself chose, never the default it does not run at.
         // An engine that ignores effort shows none at all.
         let config = self.current_config();
-        let effort = if agent::effort_ignored(&config, &model.provider) {
+        let effort = if agent::effort_unavailable(&config, &model) {
             None
         } else if agent::effort_setting(&config, &model.provider).is_some() {
-            Some(self.session_effort(conversation, &model.provider))
+            Some(self.shown_effort(conversation, &model))
         } else {
             self.session_settings.effort(conversation, &model.provider)
         };

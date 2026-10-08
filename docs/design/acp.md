@@ -245,7 +245,7 @@ sandbox) and
 waits out a model switch in flight.
 
 Thinking and effort in an editor: the `effort` config option lists the model's
-provider's levels (its description says it is used while thinking is on, where
+provider's levels, or the model's own where its list published them (`agent::effort_levels_for`) (its description says it is used while thinking is on, where
 there is a `thinking` option), and a `thinking` option (id `thinking`, values
 `on` and `off`) is listed **before** it, only where the engine has an
 independent switch recorded (`ModelFacts::has_thinking_switch`). No `effort` option is listed where the engine ignores an effort hint. Both apply

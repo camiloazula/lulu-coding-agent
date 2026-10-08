@@ -219,6 +219,29 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
     assert!(!unlisted.engine_profile().thinking.has_off_switch());
     let body = sent(&unlisted, &requests, "/v1/messages", Some(Reasoning::Off)).await;
     assert!(body.get("thinking").is_none());
+
+    // The effort levels the list published, per model (#356): all five for
+    // the models that list them, none for Haiku (which lists effort as
+    // unsupported, so it is sent no level), and nothing known for a model
+    // the list does not name.
+    let levels =
+        |id: &str| crate::engine::listed_effort_levels(BackendProtocol::Anthropic, &base, id);
+    let all = vec!["low", "medium", "high", "xhigh", "max"];
+    assert_eq!(levels("claude-sonnet-4-6"), Some(all.clone()));
+    assert_eq!(levels(OPUS), Some(all));
+    assert_eq!(levels(HAIKU), Some(Vec::new()));
+    assert_eq!(levels("claude-unlisted"), None);
+    let haiku_effort = sent(
+        &haiku,
+        &requests,
+        "/v1/messages",
+        Some(Reasoning::Effort("low".into())),
+    )
+    .await;
+    assert!(
+        haiku_effort.get("output_config").is_none(),
+        "a model that takes no effort is sent none: {haiku_effort}"
+    );
 }
 
 /// A rejection of the field naming it is retried once without it (D13), so

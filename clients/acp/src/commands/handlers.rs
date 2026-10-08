@@ -706,13 +706,13 @@ impl AcpState {
             );
         };
         // The selection already carries its provider; nothing to parse.
-        let provider = model.provider;
-        if agent::effort_ignored(&self.current_config(), &provider) {
+        let provider = model.provider.clone();
+        if agent::effort_unavailable(&self.current_config(), &model) {
             return (command_failure(present::EFFORT_IGNORED), false);
         }
-        let levels = agent::effort_level_names(&self.current_config(), &provider);
+        let levels = agent::effort_levels_for(&self.current_config(), &model);
         let (words, save) = split_save_flag(arg);
-        let current = self.session_effort(conversation, &provider);
+        let current = self.shown_effort(conversation, &model);
         let requested = match words.as_slice() {
             [] if !save => {
                 let text = format!(
