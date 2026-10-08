@@ -3407,8 +3407,10 @@ async fn the_thinking_option_is_announced_when_a_detected_engine_lands() {
         }
     });
     let mut cfg = Config::default();
-    let mut provider = agent::ProviderConfig::default();
-    provider.base_url = Some(base_url.clone());
+    let mut provider = agent::ProviderConfig {
+        base_url: Some(base_url.clone()),
+        ..Default::default()
+    };
     provider
         .models
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
