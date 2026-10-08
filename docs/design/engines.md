@@ -46,7 +46,7 @@ learns an input limit for that endpoint and model a tenth under the refused
 request's size (`LimitSource::Memory`, "learned from an out-of-memory
 refusal"). It caps the input whatever the window's source, so shedding and
 the in-turn compaction keep the next requests under it (the after-turn pass
-still measures against the window alone); a second refusal lowers it. It
+compacts at nine tenths of the limit); a second refusal lowers it. It
 is forgotten when a request larger than the refused one succeeds (the
 machine had room after all, by the server's own count) and when the model
 or its settings change; a rebuild for anything else keeps it. The
@@ -404,7 +404,11 @@ As built (`capabilities_core::budget::WindowPlan`):
   `hard_input`, which leaves less than a 1024-token answer (or the whole reply,
   if that is smaller), is never sent: the turn ends "context full", pointing
   at `/compact` and `/model` settings. Compaction triggers at 90% of the
-  window or `hard_input`, whichever is lower, so it fires first.
+  window or `hard_input`, whichever is lower, so it fires first. Under a
+  separate input limit below the window, the limit is the ceiling the shares
+  are of (#304): the soft, proactive and compaction thresholds (70%, 80%, 90%)
+  are of the limit, so they keep their headroom before it instead of all
+  landing on it. A limit at or above the window changes nothing.
 - **A reasoning request** asks for the answer's room plus a thinking allowance
   (D7 of epic #218, #205): its thinking counts against `max_tokens`, so the
   plan adds the allowance to the reply it holds back for the answer, instead

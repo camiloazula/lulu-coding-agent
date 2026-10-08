@@ -326,6 +326,30 @@ mod tests {
         assert!(over_threshold(&limited), "over the learned limit");
     }
 
+    /// The trigger under an input limit keeps its headroom, as on a plain
+    /// window: a conversation still under the limit but past nine tenths of it
+    /// compacts, so the pass runs before a request is refused (#304).
+    #[test]
+    fn an_input_limit_below_the_window_trips_before_the_limit() {
+        let at = |used_tokens| {
+            let mut limited = ctx(
+                HistoryMaintenanceTrigger::AutoAfterTurn,
+                100_000,
+                used_tokens,
+                Arc::new(NeverCalledModel),
+                Arc::new(FakeMemory::default()),
+            );
+            limited.limits.input = Some(model::Limit::new(18_000, model::LimitSource::Memory));
+            limited
+        };
+        assert!(!over_threshold(&at(16_200)), "at nine tenths of the limit");
+        assert!(
+            over_threshold(&at(16_201)),
+            "past nine tenths, under 18,000"
+        );
+        assert!(over_threshold(&at(17_999)), "just under the limit");
+    }
+
     #[test]
     fn over_threshold_requires_bounded_window_and_usage_above_trigger() {
         let memory: Arc<dyn SessionMemory> = Arc::new(FakeMemory::default());
