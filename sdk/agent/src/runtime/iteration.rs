@@ -104,7 +104,9 @@ where
                 )
             })
             .flatten();
-        let stream = self.consume_stream(request, think_limit, &span, tx).await;
+        let stream = self
+            .consume_stream(request, think_limit, &state.continued_text, &span, tx)
+            .await;
         state.record_usage(&stream.usage_delta);
         // What the server reported of the request, and only that: the
         // estimate folded below is not a report and must not teach the ratio.

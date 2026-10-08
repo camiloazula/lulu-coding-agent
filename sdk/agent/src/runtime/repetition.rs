@@ -1,28 +1,74 @@
-//! Spotting a reply that has started to repeat itself while it streams (#207).
+//! Spotting a reply that has started to repeat itself while it streams (#207,
+//! #321).
 //!
 //! A weak local model sometimes says one paragraph again and again, word for
 //! word, until the length limit ends it (the 2026-10-04 session). The rule is
-//! on lines, the unit such a loop is made of: a line of prose that the reply
-//! has said twice, and says a third time with the same lines between its
-//! copies each time, is a block repeating back to back, a loop. A line said
+//! on lines, the unit such a loop is made of: a block of lines the reply has
+//! said and says again, back to back, a third time, is a loop. A line said
 //! again elsewhere in a reply (a log line in unfenced output, a shared bullet)
-//! is not one.
+//! is not one: what stands between the copies must be the same each time.
 //!
-//! The values are conservative choices, not fitted to data: a line must be at
+//! Three shapes are read, all as a block coming round:
+//!
+//! - a line of prose of at least [`MIN_LINE_CHARS`] said a third time with the
+//!   same lines between its copies (the paragraph loop);
+//! - a block of lines too short to count one by one, whose lines together say
+//!   at least [`MIN_LINE_CHARS`] characters in at least [`MIN_UNIT_WORDS`]
+//!   different words, coming round three times (a loop of short lines);
+//! - one line that never ends, whose tail is a unit of that size said three
+//!   times running (a loop with no newline in it).
+//!
+//! Inside a fenced code block lines repeat for good reasons (a fixture, a
+//! table of cases), so the same shapes need [`COPIES_IN_FENCE`] copies there.
+//! A fence that holds a tool call written as text (an opener such as
+//! `<function=…>`) is not watched at all: its body is the call's argument,
+//! which the tool recovery reads all the same.
+//!
+//! A watch can be primed with the text a length-limit continuation carries
+//! ([`RepeatWatch::after`]): a loop whose copies straddle the two streams is
+//! one block coming round all the same.
+//!
+//! The values are conservative choices, not fitted to data: a unit must be at
 //! least [`MIN_LINE_CHARS`] long to count (a heading, a bullet or a label may
-//! repeat) and a block must come round three times (the first copy is the model
-//! saying it, the second may be it quoting itself, the third is a loop). The
+//! repeat) and must come round three times (the first copy is the model saying
+//! it, the second may be it quoting itself, the third is a loop). The
 //! repository's own markdown and the replies kept in a developer's session
 //! store were run through the rule and none trips it; the markdown is kept as a
 //! guard (see the corpus test) so that a change to the rule that makes it
-//! cut real prose fails. A loop that never ends a line is not caught; the
-//! length limit still ends it.
+//! cut real prose fails. A widening that cuts legitimate text is worse than
+//! the blindness it cures: each shape has a test that it leaves its look-alike
+//! alone.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A line with fewer non-space characters than this may repeat freely: a
-/// heading, a bullet, a table cell, a `}`.
+/// heading, a bullet, a table cell, a `}`. A block of short lines must say at
+/// least this much together to be read as a loop.
 const MIN_LINE_CHARS: usize = 60;
+
+/// A repeating unit made of fewer different words than this is a rule, a run
+/// of one word or a row of numbers, not a thought said again.
+const MIN_UNIT_WORDS: usize = 5;
+
+/// Copies of a block, back to back, that make a loop.
+const COPIES: usize = 3;
+
+/// Copies that make a loop inside a fenced code block.
+const COPIES_IN_FENCE: usize = 5;
+
+/// The most lines a block of short lines may have.
+const MAX_BLOCK_LINES: usize = 24;
+
+/// The tail of an unended line that is searched for a repeating unit, in
+/// bytes: a unit of up to a third of it (a fifth in a fence) is found.
+const UNBROKEN_WINDOW: usize = 4096;
+
+/// An unended line is searched each time it has grown this many bytes (the
+/// verdict is then the same however the stream is cut into pieces).
+const UNBROKEN_STEP: usize = 16;
+
+/// The earlier places the tail of an unended line is tried against.
+const MAX_CANDIDATES: usize = 8;
 
 /// A finished line: its words, spaced singly, and where it began in the reply.
 struct Line {
@@ -38,10 +84,16 @@ pub(super) struct RepeatWatch {
     line: String,
     /// Where that line began in the reply, in bytes.
     line_at: usize,
+    /// The length at which the line being streamed is next searched for a
+    /// repeating unit.
+    next_search: usize,
     /// Bytes of the reply seen so far.
     seen_bytes: usize,
     /// Inside a fenced code block, where lines repeat for good reasons.
     in_fence: bool,
+    /// A tool call written as text has opened inside the fenced block that is
+    /// open: until it closes, the block is a call's argument, not prose.
+    fenced_call: bool,
     /// A tool call written as text has opened (`<function=…>`, `<tool_call>`):
     /// its body is the call's argument, a file's lines say what they say, and
     /// the call is the point of the reply, as a native one is. The watch is
@@ -66,59 +118,114 @@ fn opens_call(line: &str) -> bool {
     })
 }
 
+/// Non-space characters in `text`.
+fn solid_chars(text: &str) -> usize {
+    text.chars().filter(|ch| !ch.is_whitespace()).count()
+}
+
+/// Whether `unit` is enough to be a thought said again: long enough, in enough
+/// different words.
+fn is_substantial<'a>(lines: impl IntoIterator<Item = &'a str>) -> bool {
+    let mut chars = 0;
+    let mut words = HashSet::new();
+    for line in lines {
+        chars += solid_chars(line);
+        words.extend(line.split_whitespace());
+    }
+    chars >= MIN_LINE_CHARS && words.len() >= MIN_UNIT_WORDS
+}
+
 impl RepeatWatch {
+    /// A watch for the stream that continues `prior`, the text of the reply
+    /// cut off at the length limit before it: the two are one reply, and what
+    /// `feed` returns counts from the start of `prior`.
+    pub(super) fn after(prior: &str) -> Self {
+        let mut watch = Self::default();
+        watch.take(prior, false);
+        watch
+    }
+
     /// Take the next piece of the reply. `Some(keep)` once the reply is a
-    /// loop: the first `keep` bytes of it are the reply without the loop (they
-    /// end where the block's second copy began).
+    /// loop: the first `keep` bytes of it (counting from the start of the
+    /// prior text, when there is one) are the reply without the loop; they end
+    /// where the block's second copy began.
     pub(super) fn feed(&mut self, delta: &str) -> Option<usize> {
+        self.take(delta, true)
+    }
+
+    /// Read `delta`; with `stop`, return at the first loop found.
+    fn take(&mut self, delta: &str, stop: bool) -> Option<usize> {
+        let mut found = None;
         for ch in delta.chars() {
             self.seen_bytes += ch.len_utf8();
-            if ch == '\n' {
-                if let Some(keep) = self.end_line() {
-                    return Some(keep);
-                }
+            let cut = if ch == '\n' {
+                self.end_line()
             } else {
                 self.line.push(ch);
+                self.search_line()
+            };
+            if cut.is_some() {
+                if stop {
+                    return cut;
+                }
+                found = found.or(cut);
             }
         }
-        None
+        found
+    }
+
+    /// Copies that make a loop where the reply is now.
+    fn copies(&self) -> usize {
+        if self.in_fence {
+            COPIES_IN_FENCE
+        } else {
+            COPIES
+        }
     }
 
     fn end_line(&mut self) -> Option<usize> {
         let line = std::mem::take(&mut self.line);
+        self.next_search = 0;
         let at = std::mem::replace(&mut self.line_at, self.seen_bytes);
         let line = line.trim();
         let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
-        if !self.in_call && !self.in_fence {
+        let was_in_fence = self.in_fence;
+        if !self.in_call && !was_in_fence {
             self.in_call = opens_call(line);
         }
-        if self.in_call {
-            return None;
-        }
         let at_fence = line.starts_with("```") || line.starts_with("~~~");
-        let counts = !at_fence
-            && !self.in_fence
-            && !line.starts_with('|')
-            && words.chars().filter(|ch| !ch.is_whitespace()).count() >= MIN_LINE_CHARS;
         if at_fence {
             self.in_fence = !self.in_fence;
+            if !self.in_fence {
+                self.fenced_call = false;
+            }
+        } else if was_in_fence && opens_call(line) {
+            self.fenced_call = true;
         }
+        if self.in_call || self.fenced_call {
+            return None;
+        }
+        let counts = !at_fence
+            && !was_in_fence
+            && !line.starts_with('|')
+            && solid_chars(&words) >= MIN_LINE_CHARS;
         let index = self.lines.len();
         self.lines.push(Line {
             words: words.clone(),
             at,
         });
-        if !counts {
-            return None;
+        if counts {
+            let places = self.said.entry(words).or_default();
+            places.push(index);
+            // The third copy of the line, the last three places it was said.
+            if let [.., first, second, third] = places.as_slice() {
+                let (first, second, third) = (*first, *second, *third);
+                if let Some(keep) = self.loop_start(first, second, third) {
+                    return Some(keep);
+                }
+            }
         }
-        let places = self.said.entry(words).or_default();
-        places.push(index);
-        // The third copy of the line, the last three places it was said.
-        let [.., first, second, third] = places.as_slice() else {
-            return None;
-        };
-        let (first, second, third) = (*first, *second, *third);
-        self.loop_start(first, second, third)
+        self.short_block_loop()
     }
 
     /// Where the loop began, when the line said at `first`, `second` and
@@ -141,6 +248,89 @@ impl RepeatWatch {
             back += 1;
         }
         Some(self.lines[second - back].at)
+    }
+
+    /// A block of up to [`MAX_BLOCK_LINES`] lines that has just come round for
+    /// the copies a loop takes, however short its lines: a block that says
+    /// enough, in enough words, and is no table. (A paragraph that has a line
+    /// of its own to count is found before this by its third copy.)
+    fn short_block_loop(&self) -> Option<usize> {
+        let copies = self.copies();
+        let end = self.lines.len();
+        (1..=MAX_BLOCK_LINES)
+            .take_while(|block| end >= copies * block)
+            .find_map(|block| {
+                let first = end - copies * block;
+                let round = |at: usize| self.lines[at].words == self.lines[at + block].words;
+                if !(first..end - block).all(round) {
+                    return None;
+                }
+                let last = &self.lines[end - block..];
+                if last.iter().any(|line| line.words.starts_with('|'))
+                    || !is_substantial(last.iter().map(|line| line.words.as_str()))
+                {
+                    return None;
+                }
+                self.loop_start(first, first + block, first + 2 * block)
+            })
+    }
+
+    /// A line that has not ended, searched for a tail made of one unit said
+    /// the copies a loop takes running: the loop that never breaks a line.
+    /// Where the second copy began is where the reply is cut.
+    fn search_line(&mut self) -> Option<usize> {
+        let len = self.line.len();
+        if self.in_call || self.fenced_call || len < self.copies() * MIN_LINE_CHARS {
+            return None;
+        }
+        if len < self.next_search {
+            return None;
+        }
+        self.next_search = len + UNBROKEN_STEP;
+        let line = self.line.trim_start();
+        if line.starts_with('|')
+            || line.starts_with("```")
+            || line.starts_with("~~~")
+            || opens_call(line)
+        {
+            return None;
+        }
+        let copies = self.copies();
+        let mut from = len.saturating_sub(UNBROKEN_WINDOW);
+        while !self.line.is_char_boundary(from) {
+            from += 1;
+        }
+        let window = &self.line[from..];
+        let bytes = window.as_bytes();
+        let end = bytes.len();
+        // The last MIN_LINE_CHARS bytes, where they last appeared before.
+        let mut needle = end - MIN_LINE_CHARS;
+        while !window.is_char_boundary(needle) {
+            needle += 1;
+        }
+        window[..needle]
+            .rmatch_indices(&window[needle..])
+            .take(MAX_CANDIDATES)
+            .find_map(|(earlier, _)| {
+                let period = needle - earlier;
+                if period * copies > end {
+                    return None;
+                }
+                // How far back the text keeps repeating with this period.
+                let mut start = end - period;
+                while start > 0 && bytes[start - 1] == bytes[start - 1 + period] {
+                    start -= 1;
+                }
+                let second = start + period;
+                if end - start < copies * period
+                    || !window.is_char_boundary(start)
+                    || !window.is_char_boundary(second)
+                    || !is_substantial([&window[start..second]])
+                {
+                    return None;
+                }
+                Some(self.line_at + from + second)
+            })
     }
 }
 
@@ -285,10 +475,9 @@ mod tests {
     }
 
     /// A guard, not a fit: nothing the repository itself says in markdown (its
-    /// docs and the files at its top) is a loop, so a change to the rule that
-    /// cuts real prose fails here. The files are walked from `docs/` and the
-    /// top, not the whole tree, so a fixture kept elsewhere can hold a
-    /// repeating reply on purpose.
+    /// docs, the crates' folders and the files at its top) is a loop, so a change
+    /// to the rule that cuts real prose fails here. The loop fixtures are
+    /// `.txt`, so they are not among the files.
     #[test]
     fn the_repositorys_own_prose_is_never_a_loop() {
         fn markdown(dir: &std::path::Path, deep: bool, found: &mut Vec<std::path::PathBuf>) {
@@ -309,7 +498,9 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut files = Vec::new();
         markdown(&root, false, &mut files);
-        markdown(&root.join("docs"), true, &mut files);
+        for dir in ["docs", "sdk", "clients", "capabilities", "examples"] {
+            markdown(&root.join(dir), true, &mut files);
+        }
         assert!(
             files.len() > 10,
             "found the repository's markdown: {files:?}"
@@ -318,5 +509,182 @@ mod tests {
             let text = std::fs::read_to_string(&file).unwrap_or_default();
             assert_eq!(loops_at(&text, 61), None, "{}", file.display());
         }
+    }
+
+    // The loop shapes of #321. The fixtures in `tests/looping_replies/` are
+    // written by hand to the shapes the ticket names, in the voice of a weak
+    // local model; none is a recorded reply (no looping reply has been kept:
+    // `~/.lulu/sessions` holds only the last days).
+    const UNBROKEN: &str = include_str!("tests/looping_replies/unbroken_line.txt");
+    const SHORT_LINES: &str = include_str!("tests/looping_replies/short_lines.txt");
+    const FENCED_BLOCK: &str = include_str!("tests/looping_replies/fenced_block.txt");
+    const STRADDLE: &str = include_str!("tests/looping_replies/straddle.txt");
+    const FENCED_CALL: &str = include_str!("tests/looping_replies/fenced_call.txt");
+
+    /// The reply is a loop whatever the size of the pieces it arrives in, and
+    /// what is kept is the same: returns it.
+    fn kept_of(reply: &str) -> &str {
+        let whole = loops_at(reply, reply.len()).expect("a loop");
+        for step in [1, 5, 16, 17, 64] {
+            assert_eq!(loops_at(reply, step), Some(whole), "pieces of {step}");
+        }
+        &reply[..whole]
+    }
+
+    /// One line that never ends, whose sentence comes round again and again, is
+    /// a loop; what is kept is the reply with the sentence once.
+    #[test]
+    fn a_sentence_said_again_and_again_on_one_line_is_a_loop() {
+        assert!(!UNBROKEN.trim_end().contains("\n\n\n"));
+        assert_eq!(
+            UNBROKEN.matches('\n').count(),
+            2,
+            "one line after the intro"
+        );
+        let kept = kept_of(UNBROKEN);
+        let sentence = "The retry budget is read from the session settings when a turn starts, so changing it mid-turn has no effect until the next one. ";
+        assert_eq!(kept.matches(sentence.trim_end()).count(), 1, "{kept}");
+        assert!(kept.ends_with(sentence), "{kept}");
+        assert!(kept.starts_with("The setting lives in the session state"));
+    }
+
+    /// What looks like such a loop and is not is left alone.
+    #[test]
+    fn a_long_line_that_only_looks_repetitive_is_not_a_loop() {
+        let sentence = "The retry budget is read from the session settings when a turn starts, so changing it mid-turn has no effect until the next one. ";
+        let numbered = (0..30)
+            .map(|n| format!("Item {n} is processed by the worker pool in the order it arrived. "))
+            .collect::<String>();
+        for (what, reply) in [
+            ("twice", format!("{sentence}{sentence}")),
+            ("a rule", "=".repeat(600)),
+            ("one word", "ab ".repeat(200)),
+            ("a few words", "0000 0000 ffff ffff ".repeat(30)),
+            ("a table row", format!("| {} |", sentence.repeat(4))),
+            ("numbered items", numbered),
+            ("a fence line", format!("```{}", sentence.repeat(4))),
+            (
+                "a call",
+                format!("<function=write_file>{}", sentence.repeat(5)),
+            ),
+        ] {
+            assert_eq!(loops_at(&reply, 16), None, "{what}");
+        }
+    }
+
+    /// A line of a fenced block needs more copies to be a loop than prose does.
+    #[test]
+    fn a_fenced_line_needs_five_copies() {
+        let sentence = "The retry budget is read from the session settings when a turn starts, so changing it mid-turn has no effect. ";
+        let fenced = |copies: usize| format!("```\n{}The retry budget", sentence.repeat(copies));
+        assert_eq!(loops_at(&fenced(4), 16), None);
+        assert!(loops_at(&fenced(5), 16).is_some());
+        assert!(
+            loops_at(&format!("{}The retry budget", sentence.repeat(3)), 16).is_some(),
+            "unfenced"
+        );
+    }
+
+    /// Short lines that together make a block, said again and again, are a
+    /// loop; the kept reply has the block once.
+    #[test]
+    fn a_block_of_short_lines_said_again_and_again_is_a_loop() {
+        let block = "Let me check the lockfile first.\nThe versions there may not match the manifest.\nThen I will run the build again and compare.\n";
+        assert!(block.lines().all(|line| line.len() < MIN_LINE_CHARS));
+        let kept = kept_of(SHORT_LINES);
+        assert_eq!(
+            kept,
+            format!("I looked into why the build fails on a clean checkout.\n\n{block}")
+        );
+    }
+
+    /// Short lines that repeat for good reasons are left alone: a list, a
+    /// block that says too little, a block that comes round only twice, a
+    /// block with something else between its copies, a table.
+    #[test]
+    fn short_lines_that_only_look_repetitive_are_not_a_loop() {
+        let block = "Let me check the lockfile first.\nThe versions there may not match the manifest.\nThen I will run the build again and compare.\n";
+        let list = "- one item\n".repeat(30);
+        let small = "Yes.\nNo.\nMaybe so.\n".repeat(10);
+        let twice = format!("Intro.\n\n{block}{block}Done.\n");
+        let apart = format!("{block}First, a note.\n{block}Second, a note.\n{block}Last.\n");
+        let table = "| a | b |\n| the first cell here | the second cell here |\n".repeat(6);
+        let words = "- item a\n- item b\n- item c\n".repeat(8);
+        for (what, reply) in [
+            ("a list", list),
+            ("a small block", small),
+            ("twice", twice),
+            ("apart", apart),
+            ("a table", table),
+            ("few words", words),
+        ] {
+            assert_eq!(loops_at(&reply, 7), None, "{what}");
+        }
+    }
+
+    /// A block of lines in a fenced block comes round: a loop once it has
+    /// done so five times, and what is kept is the reply with it once.
+    #[test]
+    fn a_block_inside_a_fence_said_five_times_is_a_loop() {
+        let block = "    let table: Table = toml::from_str(&text)?;\n    validate(&table)?;\n    log::debug!(\"loaded the table from {}\", path.display());\n";
+        let kept = kept_of(FENCED_BLOCK);
+        assert!(kept.ends_with(block), "{kept}");
+        assert_eq!(kept.matches("validate(&table)").count(), 1, "{kept}");
+        // Four copies of it are a fixture, not a loop.
+        let four = format!("```\n{}", block.repeat(4));
+        assert_eq!(loops_at(&four, 9), None);
+        // Three are not a loop outside a fence either: it is prose it counts.
+        let three = format!("```\n{}```\n{}", block.repeat(3), "plain\n");
+        assert_eq!(loops_at(&three, 9), None);
+    }
+
+    /// A tool call written as text inside a fence carries a file's lines,
+    /// which may repeat: the fenced block is not watched, and the watch is
+    /// back once it closes.
+    #[test]
+    fn a_tool_call_written_in_a_fence_is_not_watched() {
+        assert_eq!(FENCED_CALL.matches("Remember to bump").count(), 8);
+        assert_eq!(loops_at(FENCED_CALL, 7), None);
+        let looping = format!("{PARAGRAPH}\n").repeat(4);
+        let after = format!("{FENCED_CALL}{looping}");
+        assert!(loops_at(&after, 7).is_some(), "the watch is back");
+    }
+
+    /// A loop whose copies straddle a length-limit continuation is seen by a
+    /// watch primed with the text before it, and the cut falls where it would
+    /// have in one stream.
+    #[test]
+    fn copies_that_straddle_a_continuation_are_one_loop() {
+        let copy = "Entries are evicted in the order they were written, oldest first, once the cache is full.\n\n";
+        let two = STRADDLE.find(copy).expect("a copy") + 2 * copy.len();
+        let (prior, rest) = STRADDLE.split_at(two);
+        let whole = loops_at(STRADDLE, STRADDLE.len()).expect("a loop in one stream");
+        let mut watch = RepeatWatch::after(prior);
+        let keep = watch.feed(rest).expect("a loop across the two");
+        assert_eq!(keep, whole);
+        assert!(keep < prior.len(), "it began in the earlier text");
+        assert_eq!(&STRADDLE[..keep].matches(copy.trim_end()).count(), &1);
+        // Unprimed, the continuation's first copy is the first the watch sees.
+        let mut cold = RepeatWatch::default();
+        assert_eq!(cold.feed(&rest[..copy.len()]), None);
+    }
+
+    /// Text before a continuation that is not a block coming round with the
+    /// continuation is not a loop.
+    #[test]
+    fn a_continuation_that_does_not_repeat_the_text_before_it_is_not_a_loop() {
+        let copy = "Entries are evicted in the order they were written, oldest first, once the cache is full.\n\n";
+        let prior = format!("Intro.\n\n{copy}");
+        let mut watch = RepeatWatch::after(&prior);
+        assert_eq!(watch.feed(copy), None, "twice is not a loop");
+        assert_eq!(
+            watch.feed("And that is all there is to say about it.\n"),
+            None
+        );
+        // Mid-line: the prior text ends in the middle of a sentence and the
+        // continuation finishes it.
+        let mut split =
+            RepeatWatch::after("The cache is keyed on the request hash, so two requests with");
+        assert_eq!(split.feed(" the same body share an entry.\n"), None);
     }
 }

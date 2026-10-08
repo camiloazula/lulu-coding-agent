@@ -717,21 +717,41 @@ A weak local model sometimes says one paragraph again and again until the
 length limit ends it (the 2026-10-04 session; the session itself was not kept,
 and the sessions lulu still keeps hold no loop, so the tests script a reply of
 that shape). The same stream check that counts thinking also watches the text
-(`runtime::repetition::RepeatWatch`). The unit is a line of prose of at least
-60 non-space characters, outside a fenced code block and not a table row. A
-loop is such a line said a third time with the same lines between its copies
-each time: a block coming round, back to back. The same line said again
-elsewhere in a reply (a log line in unfenced test output, a bullet shared by
-three entries) is not a loop, and nothing between the copies is dropped.
+(`runtime::repetition::RepeatWatch`). The unit is a block of lines
+coming round, back to back, with the same lines between its copies each time.
+Three shapes are read. A line of prose of at least 60 non-space characters,
+outside a fenced code block and not a table row, said a third time. A block of
+lines each too short to count alone that together say 60 characters in at least
+five different words, three times running (a list or a block of fewer words is
+not one). And a line that never ends, whose tail is a unit of that size said
+three times (searched every 16 bytes in its last 4 KB, so the verdict does not
+depend on how the stream is cut into pieces). Inside a fenced block the same
+shapes need five copies, not three; a fence that holds a tool call written as
+text is not watched, and the watch is back when it closes. The same line said
+again elsewhere in a reply (a log line in unfenced test output, a bullet
+shared by three entries) is not a loop, and nothing between the copies is
+dropped.
 
 The values (60 characters, the third copy) are conservative choices, not
 fitted to data. The data only guards them: the repository's own markdown (the
-files in `docs/` and at the top, the longest real prose to hand) is fed
+files in `docs/`, the crates' folders and at the top, the longest real prose to hand) is fed
 through the watch in a test and must never trip it, and the replies kept in a
 developer's session store were run through it once with the same result (that
-store is not committed). A loop on one unbroken line, or on lines under 60
-characters, or whose copies straddle a length-limit continuation, or that sits
-inside a fenced block, is not caught; the length limit still ends it.
+store is not committed), and so were the repository's sources, config files
+and fixtures (749 files, once, by hand). No looping reply has been kept, so
+the shapes above are pinned by fixtures written by hand to the shapes the
+ticket names (`runtime/tests/looping_replies/`), none of them a recorded
+reply. A watch that cuts a legitimate reply is worse than a blind one, so each
+shape has a test that its look-alike is left alone.
+
+A loop whose copies straddle a length-limit continuation is seen: the stream
+that continues a cut-off reply is watched as one reply with the text before it
+(`RepeatWatch::after`). When the loop began in that earlier text the run cuts
+the carried text back to where it began too, and the event's byte count runs
+from there, over both streams, as a frontend that holds both cuts it back. A
+stream in which a tool call has begun is still not watched (see below): the
+call is the point of that reply, and a stream dropped mid-call would leave it
+half made.
 
 On a loop the run drops the stream (an engine stops generating when its
 connection closes), cuts the reply back to where the block's second copy began

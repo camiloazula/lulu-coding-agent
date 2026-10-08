@@ -168,3 +168,126 @@ async fn text_after_a_tool_call_began_is_not_watched() {
         "the call ran"
     );
 }
+
+/// The loop fixtures (#321): hand-written to the shapes the ticket names, not
+/// recorded replies.
+const STRADDLE: &str = include_str!("looping_replies/straddle.txt");
+const UNBROKEN: &str = include_str!("looping_replies/unbroken_line.txt");
+const SHORT_LINES: &str = include_str!("looping_replies/short_lines.txt");
+const COPY: &str =
+    "Entries are evicted in the order they were written, oldest first, once the cache is full.\n\n";
+
+/// `text` as a model streams it, in pieces of `step` bytes (the fixtures are
+/// ASCII), ending naturally.
+fn streamed_in(text: &str, step: usize) -> Vec<StreamEvent> {
+    let mut turn: Vec<StreamEvent> = text
+        .as_bytes()
+        .chunks(step)
+        .map(|piece| StreamEvent::TextDelta(String::from_utf8_lossy(piece).into_owned()))
+        .collect();
+    turn.push(StreamEvent::Done {
+        usage: Usage::default(),
+        stop: Some(StopReason::EndTurn),
+    });
+    turn
+}
+
+/// A loop on one line with no newline in it is stopped, and the saved reply
+/// ends where the loop began.
+#[tokio::test]
+async fn a_loop_on_one_unbroken_line_is_stopped() {
+    let run = run(vec![streamed_in(UNBROKEN, 20)]).await;
+    let RunEnd::Output(answer) = &run.result.end else {
+        panic!("the reply is the answer: {:?}", run.result.end);
+    };
+    assert_eq!(answer.matches("The retry budget").count(), 1, "{answer}");
+    let dropped = dropped(&run);
+    assert_eq!(dropped.len(), 1, "{dropped:?}");
+    // What had streamed when it was stopped, less what is kept, is the loop;
+    // the stream was not read to its end.
+    let shown: usize = run
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::TextDelta(piece) => Some(piece.len()),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(dropped[0].1, shown - answer.len());
+    assert!(shown < UNBROKEN.len(), "stopped before the end");
+}
+
+/// A loop of lines each too short to count alone is stopped.
+#[tokio::test]
+async fn a_loop_of_short_lines_is_stopped() {
+    let run = run(vec![streamed_in(SHORT_LINES, 30)]).await;
+    let RunEnd::Output(answer) = &run.result.end else {
+        panic!("the reply is the answer: {:?}", run.result.end);
+    };
+    assert_eq!(answer.matches("Let me check the lockfile").count(), 1);
+    assert_eq!(dropped(&run).len(), 1);
+}
+
+/// Copies that straddle a length-limit continuation are one loop: the reply
+/// cut off at the limit holds two, the continuation begins with the third. The
+/// run drops the stream, cuts the carried text back to where the loop began,
+/// and the answer holds the paragraph once.
+#[tokio::test]
+async fn a_loop_that_straddles_a_continuation_is_stopped_and_cut_back_in_the_carried_text() {
+    let two = STRADDLE.find(COPY).expect("a copy") + 2 * COPY.len();
+    let mut first = vec![StreamEvent::TextDelta(STRADDLE[..two].to_string())];
+    first.push(StreamEvent::Done {
+        usage: Usage::default(),
+        stop: Some(StopReason::MaxTokens),
+    });
+    // The continuation goes on for as long as the script allows.
+    let mut second: Vec<StreamEvent> = (0..200)
+        .map(|_| StreamEvent::TextDelta(COPY.to_string()))
+        .collect();
+    second.push(StreamEvent::Done {
+        usage: Usage::default(),
+        stop: Some(StopReason::EndTurn),
+    });
+    let run = run(vec![first, second]).await;
+    let RunEnd::Output(answer) = &run.result.end else {
+        panic!("the reply is the answer: {:?}", run.result.end);
+    };
+    assert_eq!(answer.matches(COPY.trim_end()).count(), 1, "{answer}");
+    assert!(answer.ends_with(COPY), "{answer}");
+    assert_eq!(run.requests.len(), 2, "one continuation, no more");
+    assert_eq!(
+        streamed(&run),
+        2,
+        "the continuation was dropped on its first piece"
+    );
+    // The loop is the earlier reply's second copy and the continuation's: in
+    // bytes from the start of the reply, as a frontend holds the text.
+    let loop_bytes = 2 * COPY.len();
+    assert_eq!(
+        dropped(&run),
+        [(
+            loop_bytes / model::estimate::PROSE_BYTES_PER_TOKEN,
+            loop_bytes
+        )]
+    );
+}
+
+/// A continuation that does not repeat what it continues is left alone.
+#[tokio::test]
+async fn a_continuation_that_says_something_new_is_untouched() {
+    let two = STRADDLE.find(COPY).expect("a copy") + COPY.len();
+    let first = vec![
+        StreamEvent::TextDelta(STRADDLE[..two].to_string()),
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::MaxTokens),
+        },
+    ];
+    let second = text_turn("A second paragraph, as long as the first, with something new in it.");
+    let run = run(vec![first, second]).await;
+    let RunEnd::Output(answer) = &run.result.end else {
+        panic!("the reply is the answer: {:?}", run.result.end);
+    };
+    assert!(answer.contains("something new in it"), "{answer}");
+    assert!(dropped(&run).is_empty());
+}

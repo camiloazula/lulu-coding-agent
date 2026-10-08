@@ -382,18 +382,19 @@ Decided against; listed so they are not proposed again.
 
 ## Left by stopping a repeating reply (#207)
 
-- **The rule sees only lines in one stream.** A loop on one unbroken line, or on
-  lines under 60 characters, or inside a fenced block, or whose copies straddle
-  a length-limit continuation (the watch is per stream), is not caught (the
-  length limit still ends it), and the watch is off once a tool call has begun
-  in the stream. A call written as text inside a fence or inline code is read
-  as a mention, so the watch stays on in its body (the tool recovery reads such
-  a call all the same): three back-to-back copies of a long line in it would
-  cut it. *From:* #207. *Where:*
+- **No real looping reply is kept (#321).** The watch reads a loop on one
+  unbroken line, on short lines, inside a fenced block and across a
+  length-limit continuation, but the tests pin those shapes with fixtures
+  written by hand (`sdk/agent/src/runtime/tests/looping_replies/`), not with a
+  reply a model produced; `~/.lulu/sessions` and the logs hold none (checked
+  2026-10-08). The watch is still off once a tool call has begun in the stream
+  (deliberate: the call is the point of the reply, and a stream dropped
+  mid-call leaves it half made), and a call written as text inside inline code
+  is read as a mention. *From:* #207, #321. *Where:*
   `sdk/agent/src/runtime/repetition.rs`. *Done when:* a recorded reply that
-  loops that way exists and a test stops it without a false positive on the
-  repository's prose. The 2026-10-04 reply that motivated the ticket was not
-  kept; keep the next one (`~/.lulu/sessions` holds only the last days).
+  loops one of those ways exists as a fixture and a test stops it without a
+  false positive on the repository's prose. Keep the next one a model loops
+  (the fixtures are the shapes; swap in the reply).
 - **The TUI's screen keeps the loop it showed.** The copies already drawn stay
   (the saved reply, `/copy`, one-shot's stdout and ACP's message end before the
   loop). *From:* #207. *Where:* `RepeatCut` in

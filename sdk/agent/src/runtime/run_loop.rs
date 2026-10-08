@@ -227,6 +227,7 @@ where
                 usage_delta: _usage_delta,
                 thinking_cut,
                 repeat_cut,
+                prior_keep,
             } = stream;
 
             // The model thought past its limit and the stream was stopped:
@@ -251,6 +252,11 @@ where
                     bytes,
                     "the reply repeated itself; stopped it and dropped the loop"
                 );
+                // The loop began in the text a length-limit continuation
+                // carries: that is cut back too.
+                if let Some(keep) = prior_keep {
+                    state.continued_text.truncate(keep);
+                }
                 let _ = tx.send(RunEvent::RepeatCut { dropped, bytes }).await;
             }
 

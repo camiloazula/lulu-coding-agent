@@ -1,0 +1,21 @@
+Writing the notes file now.
+
+```
+<function=write_file>
+<parameter=path>
+NOTES.md
+</parameter>
+<parameter=content>
+# Notes
+
+Remember to bump the version in the manifest before tagging the release candidate.
+Remember to bump the version in the manifest before tagging the release candidate.
+Remember to bump the version in the manifest before tagging the release candidate.
+Remember to bump the version in the manifest before tagging the release candidate.
+Remember to bump the version in the manifest before tagging the release candidate.
+Remember to bump the version in the manifest before tagging the release candidate.
+Remember to bump the version in the manifest before tagging the release candidate.
+Remember to bump the version in the manifest before tagging the release candidate.
+</parameter>
+</function>
+```

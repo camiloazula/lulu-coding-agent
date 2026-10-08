@@ -48,6 +48,11 @@ pub(super) struct StreamOutcome {
     /// `RepeatWatch`). The reply is whole as it stands: `text_buf` ends where the loop began and
     /// the stop is a natural one. `None` for a stream that did not loop.
     pub(super) repeat_cut: Option<(usize, usize)>,
+    /// Set when the stream continued a reply cut off at the length limit and
+    /// the loop began inside that earlier text: the bytes of it to keep (the
+    /// run cuts its carried text back to them). The bytes of `repeat_cut`
+    /// then count from there, the earlier text's dropped tail included.
+    pub(super) prior_keep: Option<usize>,
 }
 
 impl StreamOutcome {
@@ -84,6 +89,9 @@ where
     /// stream is dropped and the text is cut back to where the loop began
     /// ([`StreamOutcome::repeat_cut`]). It is not watched once a tool call has
     /// begun.
+    /// `prior` is the text of the reply cut off at the length limit that this
+    /// stream continues (empty otherwise): the watch reads the two as one
+    /// reply, so copies that straddle the continuation are seen.
     ///
     /// With a `think_limit` (tokens), the thinking that streams is counted
     /// (at the prose rate, as it arrives); past the limit the stream is
@@ -95,6 +103,7 @@ where
         &self,
         req: CompletionRequest,
         think_limit: Option<usize>,
+        prior: &str,
         iter_span: &tracing::Span,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) -> StreamOutcome {
@@ -132,7 +141,8 @@ where
         let mut usage_delta = Usage::default();
         let mut thought_bytes = 0_usize;
         let mut thinking_cut: Option<(usize, usize)> = None;
-        let mut repeat = super::repetition::RepeatWatch::default();
+        let mut repeat = super::repetition::RepeatWatch::after(prior);
+        let mut prior_keep: Option<usize> = None;
         let mut repeat_cut: Option<(usize, usize)> = None;
         let mut streamed_text = 0_usize;
 
@@ -146,10 +156,15 @@ where
                         streamed_text += d.len();
                         if tc_starts.is_empty() {
                             if let Some(keep) = repeat.feed(&d) {
-                                let bytes = streamed_text - keep;
+                                // Counting from the start of the reply, the
+                                // earlier text a continuation carries included.
+                                let bytes = prior.len() + streamed_text - keep;
                                 repeat_cut =
                                     Some((bytes / model::estimate::PROSE_BYTES_PER_TOKEN, bytes));
-                                text_buf.truncate(keep);
+                                text_buf.truncate(keep.saturating_sub(prior.len()));
+                                if keep < prior.len() {
+                                    prior_keep = Some(keep);
+                                }
                                 break;
                             }
                         }
@@ -253,6 +268,7 @@ where
             usage_delta,
             thinking_cut,
             repeat_cut,
+            prior_keep,
         }
     }
 }
