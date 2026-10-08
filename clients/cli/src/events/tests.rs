@@ -255,6 +255,48 @@ async fn deleting_the_active_session_mid_turn_is_refused() {
     assert!(message.contains("is in use"), "{message}");
 }
 
+/// `/resume`'s picker can delete the session another `/resume` is loading:
+/// the load would find it gone. It is refused like the active one, and
+/// allowed once the load has landed.
+#[tokio::test]
+async fn deleting_the_session_being_loaded_is_refused() {
+    let home = tempfile::TempDir::new().unwrap();
+    let workspace = tempfile::TempDir::new().unwrap();
+    let memory: Arc<dyn agent::capabilities_core::SessionMemory> =
+        Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
+    let id = saved_session(&memory, workspace.path()).await;
+    let other = saved_session(&memory, workspace.path()).await;
+
+    let mut app = app_with_memory(memory.clone());
+    app.session_id = Some(other.clone());
+    let (op_tx, mut op_rx) = tokio::sync::mpsc::channel(4);
+    let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
+    crate::events::pending_reply::start_session_load(&mut app, &op_tx, &pending_tx, id.clone())
+        .await;
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(agent::AgentOp::LoadSession { .. })
+    ));
+
+    delete_after_confirming(&mut app, &memory, &op_tx, &id).await;
+    assert!(memory.load_transcript(&id).await.is_ok(), "kept");
+    assert_eq!(app.session_id.as_deref(), Some(other.as_str()));
+    assert!(op_rx.try_recv().is_err(), "a refused delete sends no op");
+    let (notice, message) = last_command_row(&app);
+    assert!(notice, "a refusal is a notice, not a failure");
+    assert!(message.contains("is being loaded"), "{message}");
+
+    // A session the load is not switching to is not held by it.
+    crate::slash::session::delete_session(&mut app, &op_tx, "20260101-someone-else").await;
+    let (_, message) = last_command_row(&app);
+    assert!(message.contains("not found"), "{message}");
+
+    // Once the load has landed or failed nothing is switching to it.
+    app.pending_reply.loading = None;
+    delete_after_confirming(&mut app, &memory, &op_tx, &id).await;
+    assert!(memory.load_transcript(&id).await.is_err(), "deleted");
+}
+
 #[tokio::test]
 async fn deleting_the_active_session_when_idle_starts_a_new_one() {
     let home = tempfile::TempDir::new().unwrap();

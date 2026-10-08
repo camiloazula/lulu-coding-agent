@@ -83,6 +83,15 @@ impl App {
             })
     }
 
+    /// Whether a `/resume` is switching to `session_id` and has not landed:
+    /// the session is about to be the active one, so it is in use like it.
+    pub(crate) fn session_being_loaded(&self, session_id: &str) -> bool {
+        self.pending_reply
+            .loading
+            .as_ref()
+            .is_some_and(|loading| loading.id == session_id)
+    }
+
     pub(crate) fn abandon_agent_reply_wait(&mut self) -> Option<PendingAgentReplyKind> {
         let pending = self.pending_reply.pending.as_mut()?;
         pending.abandoned = true;

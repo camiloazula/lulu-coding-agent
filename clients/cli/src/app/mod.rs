@@ -19,6 +19,7 @@ use crate::panels::ActivePanel;
 /// buffer shows a `[Image #id]` chip, and on submit the matching attachments
 /// become real `Part::Image` content parts. Numbering is monotonic (ids are
 /// never reused), so a chip's `[Image #id]` stays a stable, unambiguous handle.
+#[derive(Clone)]
 pub(crate) struct Attachment {
     pub(crate) id: usize,
     /// The encoded image (`Part::Image`).
@@ -86,6 +87,11 @@ pub(crate) struct ComposerState {
     pub(crate) attachments: Vec<Attachment>,
     pub(crate) next_attachment_id: usize,
     pub(crate) input_history: Vec<String>,
+    /// The images a history entry brings back with it, by the entry's exact
+    /// text (see `App::keep_images_in_history`): a failed load's queued message
+    /// returned while the input held other text. `↑` to the entry puts them
+    /// back under their chips.
+    pub(crate) history_images: HashMap<String, Vec<Attachment>>,
     pub(crate) history_idx: i32,
     /// The `/` palette's focus: rows moved from where it starts (`cmd_focus`).
     pub(crate) palette_idx: i32,
@@ -382,6 +388,7 @@ impl App {
                 attachments: Vec::new(),
                 next_attachment_id: 1,
                 input_history: Vec::new(),
+                history_images: HashMap::new(),
                 history_idx: -1,
                 palette_idx: 0,
                 file_index: None,
