@@ -250,9 +250,7 @@ fn spawn_startup_build(
     std::thread::Builder::new()
         .name("lulu-startup-build".to_string())
         .spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                agent::build_agent(options)
-            }));
+            let result = agent::panics::catch(|| agent::build_agent(options));
             let result = match result {
                 Ok(result) => StartupBuildResult::Finished(result),
                 Err(payload) => StartupBuildResult::Panicked(

@@ -143,3 +143,81 @@ async fn panicking_before_tool_denies_writable_tool() {
         "a panicking gate must not authorize a writable tool"
     );
 }
+
+/// Whether the code that is about to panic is inside a catch
+/// ([`crate::panics::is_handled`]): what a process-wide panic hook would ask.
+/// Recorded by the panicking code itself, so no test swaps the global hook.
+static SEEN_BY_TOOL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static SEEN_BY_HOOK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// 1 for handled, 2 for not.
+fn record(into: &std::sync::atomic::AtomicU8) {
+    let verdict = if crate::panics::is_handled() { 1 } else { 2 };
+    into.store(verdict, HookOrdering::SeqCst);
+}
+
+/// A capability that records, then panics, in `after_tool`.
+struct RecordingPanicCap;
+#[async_trait::async_trait]
+impl Capability for RecordingPanicCap {
+    #[allow(clippy::unnecessary_literal_bound)]
+    fn name(&self) -> &str {
+        "recording-panic"
+    }
+    async fn after_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        _n: &str,
+        _a: &serde_json::Value,
+        _r: &mut String,
+    ) {
+        record(&SEEN_BY_HOOK);
+        panic!("hook-panic-marker-5d21");
+    }
+}
+
+fn explode() -> Result<String, String> {
+    record(&SEEN_BY_TOOL);
+    panic!("tool-panic-marker-7f3a")
+}
+
+/// A panic in a tool, or in a capability hook, is caught: the code that panics
+/// runs inside a catch, which is what tells a frontend's panic hook to leave its
+/// terminal in raw mode.
+#[tokio::test]
+async fn a_panic_the_dispatcher_catches_is_handled_when_it_is_raised() {
+    let exploding = Tool::from_def(
+        ToolDef::new(
+            "do_it",
+            "does it",
+            serde_json::json!({"type":"object","properties":{}}),
+        ),
+        |_ctx: CapabilityContext, _args: serde_json::Value| async move { explode() },
+    )
+    .read_only();
+    let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(exploding)
+            .capabilities(vec![Arc::new(RecordingPanicCap)])
+            .build()
+            .expect("test agent has a model"),
+    );
+    agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("the turn completes");
+
+    assert_eq!(
+        SEEN_BY_TOOL.load(HookOrdering::SeqCst),
+        1,
+        "the tool's panic"
+    );
+    assert_eq!(
+        SEEN_BY_HOOK.load(HookOrdering::SeqCst),
+        1,
+        "the hook's panic"
+    );
+}

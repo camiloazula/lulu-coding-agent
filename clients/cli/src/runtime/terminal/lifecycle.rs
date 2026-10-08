@@ -171,12 +171,31 @@ fn undo_input_modes(out: &mut impl Write) {
 /// still pushed — the user's shell is left unusable ("bricked") and the
 /// panic message itself is mangled by raw mode. Call once, before
 /// [`setup`].
+///
+/// A panic that a `catch_unwind` handles (a key store that blows up, a tool, a
+/// capability hook: [`agent::panics`]) is not that panic: the program goes on
+/// and the terminal stays as it is. The hook leaves it alone, and its message
+/// goes to the log, not to a screen in raw mode.
 pub(crate) fn install_panic_hook() {
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        restore_terminal();
+    std::panic::set_hook(panic_hook(restore_terminal, std::panic::take_hook()));
+}
+
+pub(super) type PanicHook = Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Sync + Send + 'static>;
+
+/// The hook [`install_panic_hook`] sets: `restore` the terminal, then `previous`,
+/// for a panic nothing catches.
+pub(super) fn panic_hook(
+    restore: impl Fn() + Sync + Send + 'static,
+    previous: PanicHook,
+) -> PanicHook {
+    Box::new(move |info| {
+        if agent::panics::begin_handled() {
+            tracing::warn!(panic = %info, "a panic was caught and handled");
+            return;
+        }
+        restore();
         previous(info);
-    }));
+    })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

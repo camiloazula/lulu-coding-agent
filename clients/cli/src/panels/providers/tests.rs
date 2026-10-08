@@ -3243,3 +3243,97 @@ fn a_failed_delete_does_not_overwrite_a_newer_key_with_the_sessions() {
     assert!(text.contains("It was not deleted."), "{text}");
     assert_eq!(setup.stored_key("Groq").as_deref(), Some("sk-newer"));
 }
+
+/// What the copy of a rename was made for must still be true when the config is
+/// written: with the old provider gone, or the new name taken, between the two,
+/// nothing is saved as renamed (the file would have neither name), the copy is
+/// taken out again, and the words say so.
+#[test]
+fn a_rename_whose_providers_changed_meanwhile_is_refused_and_the_copy_taken_out() {
+    type Change = fn(&mut Arc<Config>);
+    let gone: Change = |doc| {
+        Arc::make_mut(doc).remove_provider(&name("Groq"));
+    };
+    let taken: Change = |doc| {
+        Arc::make_mut(doc).add_provider(
+            name("Fast Groq"),
+            agent::config::schema::ProviderConfig::default(),
+        );
+    };
+    for change in [gone, taken] {
+        let mut setup = Setup::new(config(None));
+        let store = Arc::clone(setup.writer.credentials());
+        let job = KeyJob::rename(name("Groq"), name("Fast Groq"), None);
+        let copied = job.write().run(store.as_ref());
+        assert!(store.get("provider:Fast Groq").unwrap().is_some());
+        // Another change lands between the copy and the commit.
+        change(&mut setup.cfg);
+        change(&mut setup.global);
+
+        let finished = job.finish(copied, &mut setup.cfg, &mut setup.global, &setup.writer);
+        let Next::Step(undo) = finished.next else {
+            panic!("the copy is taken out again: {:?}", finished.next);
+        };
+        let taken_out = undo.write().run(store.as_ref());
+        let done = undo.finish(taken_out, &mut setup.cfg, &mut setup.global, &setup.writer);
+        assert!(
+            matches!(&done.next, Next::Refused(words) if words.contains("changed meanwhile")
+                && words.ends_with("It was not renamed.")),
+            "{:?}",
+            done.next
+        );
+        assert!(store.get("provider:Fast Groq").unwrap().is_none());
+        assert_eq!(setup.stored_key("Groq").as_deref(), Some("sk-groq"));
+        assert!(setup.on_disk().providers.contains_key(&name("Groq")));
+        assert!(!setup.on_disk().providers.contains_key(&name("Fast Groq")));
+    }
+}
+
+/// A save that does not finish in time may still land: the deletion says the
+/// outcome is unknown and does not put the key back (a deletion that landed
+/// would leave it behind for a provider that is gone).
+#[test]
+fn a_deletion_whose_save_times_out_does_not_put_the_key_back() {
+    let mut setup = Setup::new(config(None));
+    let store = Arc::clone(setup.writer.credentials());
+    setup.writer = ConfigWriter::stalled();
+    setup.writer.set_credentials(Arc::clone(&store));
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    setup.focus("delete");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.press(KeyCode::Enter) else {
+        panic!("a message");
+    };
+    assert!(text.contains("did not finish"), "{text}");
+    assert!(text.contains("may or may not have been deleted"), "{text}");
+    assert!(!text.contains("It was not deleted"), "{text}");
+    assert!(
+        store.get("provider:Groq").unwrap().is_none(),
+        "not put back"
+    );
+    assert!(
+        setup.cfg.providers.contains_key(&name("Groq")),
+        "the documents are as they were"
+    );
+}
+
+/// A deletion whose save times out, with the keyring unreachable for the
+/// removal, does not claim the key is gone: it may remain there.
+#[test]
+fn a_timed_out_deletion_with_no_keyring_says_the_key_may_remain() {
+    let mut setup = Setup::with_store(config(None), MemoryStore::unavailable());
+    let store = Arc::clone(setup.writer.credentials());
+    setup.writer = ConfigWriter::stalled();
+    setup.writer.set_credentials(store);
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    setup.focus("delete");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.press(KeyCode::Enter) else {
+        panic!("a message");
+    };
+    assert!(text.contains("did not finish"), "{text}");
+    assert!(text.contains("its key may remain there"), "{text}");
+    assert!(!text.contains("is gone"), "{text}");
+}

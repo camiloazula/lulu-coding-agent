@@ -95,8 +95,7 @@ fn spawn_agent_build(opts: BuildAgentOptions) -> std::io::Result<AgentBuildRecei
     std::thread::Builder::new()
         .name("lulu-agent-build".to_string())
         .spawn(move || {
-            let result =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build_agent(opts)));
+            let result = crate::panics::catch(|| build_agent(opts));
             let result = match result {
                 Ok(result) => AgentBuildThreadResult::Finished(result),
                 Err(payload) => {

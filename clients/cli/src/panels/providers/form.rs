@@ -15,7 +15,10 @@ use agent::credentials::{
 };
 use agent::model::{Engine, EngineChoice};
 
-use super::key_job::{commit_creation, Edit, KeyJob, Settled};
+use super::key_job::{
+    commit_creation, commit_rename, failed_words, renamed_words, timed_out_words, Edit, KeyJob,
+    Settled,
+};
 use crate::config_writer::ConfigWriter;
 use crate::format::Unset;
 use crate::panels::sheet::{Row, Scope, Sheet, SheetEvent};
@@ -24,10 +27,6 @@ use connection_test::Test;
 
 mod connection_test;
 mod rename;
-
-/// Said when a keyring that holds one entry for two spellings of a name lost
-/// the key in a rename and would not take it back.
-const LOST_KEY: &str = " The OS keyring lost its key: enter it again in /provider.";
 
 /// The form's row ids.
 pub(crate) const NAME: &str = "name";
@@ -251,11 +250,21 @@ impl ProviderForm {
     /// outcome. A write that was another form's (this one was left, and
     /// another opened) is none of its business.
     pub(crate) fn settle(&mut self, settled: &Settled) -> Outcome {
-        let mine = match &self.mode {
-            Mode::Edit(provider) => provider == &settled.provider,
-            Mode::New(draft) => draft.name.as_ref() == Some(&settled.provider),
+        let current = match &self.mode {
+            Mode::Edit(provider) => Some(provider),
+            Mode::New(draft) => draft.name.as_ref(),
         };
+        // A rename's last word names the provider as the form may know it by
+        // either name: it follows the first as soon as the config has it.
+        let mine = current == Some(&settled.provider)
+            || (current.is_some() && current == settled.renamed_to.as_ref());
         if !mine {
+            return Outcome::Stay;
+        }
+        if let (Mode::Edit(provider), Some(renamed)) = (&mut self.mode, &settled.renamed_to) {
+            provider.clone_from(renamed);
+        }
+        if settled.step_left {
             return Outcome::Stay;
         }
         self.saving = false;
@@ -263,6 +272,8 @@ impl ProviderForm {
         self.test.forget();
         if settled.created {
             Outcome::Created(settled.provider.clone())
+        } else if settled.deleted {
+            Outcome::Deleted
         } else {
             Outcome::Stay
         }
@@ -562,7 +573,9 @@ impl ProviderForm {
     /// Rename `old` to `new`: the keyring entry moves first (copied, read back),
     /// then the config (the provider, the model in use, the saved effort) is
     /// written; the old keyring entry goes last. Any step that fails puts the
-    /// earlier ones back and says so.
+    /// earlier ones back and says so. A provider with a saved key does it as a
+    /// key write, off the event loop ([`KeyJob::rename`], with the order kept);
+    /// one without a key touches no keyring, and is renamed at once.
     fn rename(
         &mut self,
         old: &ProviderName,
@@ -583,108 +596,27 @@ impl ProviderForm {
                 "{old} is also set in this project's config: rename it there first."
             ));
         }
-        let store = writer.credentials().as_ref();
-        let old_account = provider_account(old.as_str());
-        let new_account = provider_account(new.as_str());
-        let marked = section.has_keyring_secret;
-        // The key as it was copied under the new account, to put it back where a
-        // store that holds one entry for two spellings loses it
-        // ([`rename::drop_entry`]).
-        let mut moved: Option<SecretString> = None;
-        if marked {
-            // The keyring's entry is the truth: another process may have changed
-            // the key since this one read it. The session's copy is the fallback.
-            // Two narrow residuals are known and left: if this one read fails once
-            // after another process stored a newer key, the older session copy is
-            // what gets copied (and may overwrite the newer one); and a store that
-            // answers wrong bytes once on this first read gets those bytes copied.
-            // The entry is copied AS IT IS, with the address it records: a key
-            // not entered for this provider's address stays refused under the new
-            // name, and is never made to match by the move. The session's copy is
-            // bound to the address the section has.
+        if section.has_keyring_secret {
+            // The session's copy of the key, as an entry bound to the address the
+            // section has: what stands in for one the keyring cannot give.
             let held = global_cfg.resolved_keys.get(old).and_then(|held| {
                 let held = SecretString::from(held.expose_secret().to_string());
                 bound_key(global_cfg, old, held)
                     .ok()
                     .and_then(|bound| bound.encode().ok())
             });
-            let key = match store.get(&old_account) {
-                Ok(Some(found)) => Some(found),
-                Ok(None) => held,
-                Err(error) => match held {
-                    Some(held) => Some(held),
-                    None => {
-                        return PanelAction::Message(format!(
-                            "Could not read the key of {old} from the OS keyring: {error}. \
-                             It was not renamed."
-                        ));
-                    }
-                },
-            };
-            if let Some(key) = key {
-                // A write that failed wrote nothing: there is nothing to take
-                // back, and on a keyring that holds one entry for two spellings
-                // deleting "the new entry" would delete the key's only copy.
-                if store.set(&new_account, &key).is_err() {
-                    return PanelAction::Message(format!(
-                        "Could not copy its key to the OS keyring under the new name. {old} was not \
-                         renamed."
-                    ));
-                }
-                let verified = store
-                    .get(&new_account)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|back| back.expose_secret() == key.expose_secret());
-                if !verified {
-                    let lost = rename::discard_bad_copy(store, &new_account, &old_account, &key)
-                        == rename::Dropped::KeyLost;
-                    return PanelAction::Message(format!(
-                        "Could not copy its key to the OS keyring under the new name. {old} was not \
-                         renamed.{}",
-                        if lost { LOST_KEY } else { "" }
-                    ));
-                }
-                moved = Some(key);
-            }
+            self.saving = true;
+            return PanelAction::WriteKey(Box::new(KeyJob::rename(old.clone(), new, held)));
         }
-        let mut new_cfg = (**cfg).clone();
-        new_cfg.rename_provider(old, &new);
-        let mut new_global = (**global_cfg).clone();
-        new_global.rename_provider(old, &new);
-        writer.save_removing(new_global.clone(), agent::config::Removal::NONE);
-        if let Err(error) = writer.flush_checked() {
-            // The write may still land: neither keyring entry is touched, and the
-            // file may name either provider.
-            if matches!(error, crate::config_writer::FlushError::TimedOut(_)) {
-                return PanelAction::Message(format!(
-                    "The save of the rename of {old} did not finish ({error}). It may or may \
-                     not have been renamed; if its key is missing, enter it again in /provider."
-                ));
+        match commit_rename(old, &new, cfg, global_cfg, writer) {
+            Ok(()) => {}
+            // The write may still land: the file may name either provider.
+            Err(error @ crate::config_writer::FlushError::TimedOut(_)) => {
+                return PanelAction::Message(timed_out_words(old, &error));
             }
-            // The file still has the old provider: the new entry goes.
-            let lost = moved.as_ref().is_some_and(|key| {
-                rename::drop_entry(store, &new_account, &old_account, key)
-                    == rename::Dropped::KeyLost
-            });
-            return PanelAction::Message(format!(
-                "Could not save the rename of {old}: {error}. It was not renamed.{}",
-                if lost { LOST_KEY } else { "" }
-            ));
+            Err(error) => return PanelAction::Message(failed_words(old, &error)),
         }
-        *global_cfg = Arc::new(new_global);
-        *cfg = Arc::new(new_cfg);
-        writer.settle_documents(global_cfg, cfg);
-        let mut message = format!("Renamed provider {old} to {new}.");
-        if let Some(key) = &moved {
-            match rename::drop_entry(store, &old_account, &new_account, key) {
-                rename::Dropped::Done => {}
-                rename::Dropped::NotDeleted => {
-                    message.push_str(" Its old keyring entry could not be removed.");
-                }
-                rename::Dropped::KeyLost => message.push_str(LOST_KEY),
-            }
-        }
+        let message = renamed_words(old, &new);
         self.mode = Mode::Edit(new.clone());
         PanelAction::ProviderRenamed {
             from: old.clone(),
@@ -1022,6 +954,11 @@ impl ProviderForm {
         };
         let provider = provider.clone();
         let (action, deleted) = super::delete_provider(&provider, cfg, global_cfg, writer);
+        // A provider with a saved key is deleted as a key write, off the event
+        // loop: the form says `saving…` until the keyring answers.
+        if matches!(action, PanelAction::WriteKey(_)) {
+            self.saving = true;
+        }
         Answer {
             action,
             outcome: if deleted {

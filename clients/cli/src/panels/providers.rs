@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use agent::config::{ProviderName, Removal};
+use agent::config::ProviderName;
 use agent::present::{provider_summaries, ProviderKey};
 use agent::Config;
 
@@ -24,7 +24,7 @@ mod key_job;
 
 use form::Outcome;
 pub(crate) use form::ProviderForm;
-pub(crate) use key_job::{KeyJob, Next, Settled};
+pub(crate) use key_job::{KeyAnswer, KeyJob, Next, Settled};
 
 /// A provider row's id starts with this, then the provider's name.
 const PROVIDER: &str = "provider:";
@@ -69,6 +69,12 @@ impl ProvidersSheet {
 /// with it when it was this provider's. The last provider can go too: this
 /// is the user's own action, so the write's fail-safes are told so. Whether it
 /// was deleted comes with the action.
+///
+/// A provider with a saved key is deleted as a key write
+/// ([`KeyJob::remove`]): the keyring can wait on the person, so it runs off the
+/// event loop, and the deletion has not happened when this answers (`false`
+/// with a [`PanelAction::WriteKey`]). One without a key touches no keyring and
+/// is deleted at once.
 pub(super) fn delete_provider(
     provider: &ProviderName,
     cfg: &mut Arc<Config>,
@@ -83,132 +89,36 @@ pub(super) fn delete_provider(
             false,
         );
     };
-    // A keyring that cannot be reached must not make a provider
-    // undeletable: it goes, and the message says its key may remain there.
-    let mut remains = false;
-    let section_marked = section.has_keyring_secret;
-    // The entry as it is now, to put back exactly if the deletion cannot be
-    // saved: whatever it holds (a key another process just entered, one bound to
-    // another address) is not for this process to rewrite.
-    let entry = section_marked.then(|| {
-        writer
-            .credentials()
-            .get(&agent::credentials::provider_account(provider.as_str()))
-    });
-    if section_marked {
-        match agent::credentials::write_provider_key(writer.credentials().as_ref(), provider, None)
-        {
-            Ok(()) => {}
-            Err(agent::credentials::CredentialError::Unavailable(_)) => remains = true,
-            Err(error) => {
-                return (
-                    PanelAction::Message(format!(
-                        "Could not remove the key of {provider} from the OS keyring: {error}. \
-                         It was not deleted."
-                    )),
-                    false,
-                );
-            }
-        }
-    }
-    let forget = |config: &mut Config| {
-        config.remove_provider(provider);
-        config.set_resolved_key(provider, None);
-        config.clear_effort(provider);
-        config.clear_thinking(provider);
-        if config
-            .model
-            .as_ref()
-            .is_some_and(|model| model.provider == *provider)
-        {
-            config.model = None;
-        }
-    };
-    let mut new_cfg = (**cfg).clone();
-    forget(&mut new_cfg);
-    let mut new_global = (**global_cfg).clone();
-    let removal = Removal {
-        every_provider: new_global.providers.len() == 1,
-        model: new_global
-            .model
-            .as_ref()
-            .is_some_and(|model| model.provider == *provider),
-    };
-    forget(&mut new_global);
-    writer.save_removing(new_global.clone(), removal);
-    // The one place a panel waits for the write: a deletion that did not
-    // reach the file must not look done.
-    if let Err(error) = writer.flush() {
-        // The file still has the provider, marked as having a key: put the
-        // key back so that is true, rather than leave a mark with nothing
-        // behind it.
-        // What the entry held goes back as it was read. Only when it could not be
-        // read does the key held in memory stand in (never one from the
-        // environment): bound to the address the provider had, which the
-        // untouched global document still says. The user's own document holds
-        // the key entered for the address it has; the merged view may hold one a
-        // project withheld.
-        let account = agent::credentials::provider_account(provider.as_str());
-        let restored = !section_marked
-            || remains
-            || match entry {
-                Some(Ok(Some(raw))) => writer.credentials().set(&account, &raw).is_ok(),
-                // There was nothing to lose.
-                Some(Ok(None)) | None => true,
-                Some(Err(_)) => global_cfg
-                    .resolved_keys
-                    .get(provider)
-                    .and_then(|key| {
-                        agent::credentials::bound_key(
-                            global_cfg,
-                            provider,
-                            agent::credentials::SecretString::from(
-                                agent::credentials::ExposeSecret::expose_secret(key).to_string(),
-                            ),
-                        )
-                        .ok()
-                    })
-                    .is_none_or(|bound| {
-                        agent::credentials::write_provider_key(
-                            writer.credentials().as_ref(),
-                            provider,
-                            Some(&bound),
-                        )
-                        .is_ok()
-                    }),
-            };
-        let outcome = if restored {
-            "It was not deleted."
-        } else {
-            "Its key could not be put back in the OS keyring."
-        };
+    if section.has_keyring_secret {
         return (
-            PanelAction::Message(format!(
-                "Could not save the deletion of {provider}: {error}. {outcome}"
-            )),
+            PanelAction::WriteKey(Box::new(KeyJob::remove(provider.clone()))),
             false,
         );
     }
-    let cleared_model = cfg
-        .model
-        .as_ref()
-        .is_some_and(|model| model.provider == *provider);
-    *global_cfg = Arc::new(new_global);
-    *cfg = Arc::new(new_cfg);
-    writer.settle_documents(global_cfg, cfg);
-    let mut message = format!("Deleted provider {provider}.");
-    if cleared_model {
-        // No model selected is the state a fresh install starts in; the
-        // agent is rebuilt into it.
-        message.push_str(" It served the model in use: pick another in the Model tab.");
+    match key_job::commit_deletion(provider, cfg, global_cfg, writer) {
+        Ok(cleared_model) => (
+            PanelAction::ReloadConfigWithMessage(key_job::deleted_words(
+                provider,
+                cleared_model,
+                false,
+            )),
+            true,
+        ),
+        // The write may still land: nothing is put back.
+        Err(error @ crate::config_writer::FlushError::TimedOut(_)) => (
+            PanelAction::Message(format!(
+                "The save of the deletion of {provider} did not finish ({error}). It may or may \
+                 not have been deleted."
+            )),
+            false,
+        ),
+        Err(error) => (
+            PanelAction::Message(format!(
+                "Could not save the deletion of {provider}: {error}. It was not deleted."
+            )),
+            false,
+        ),
     }
-    if remains {
-        message.push_str(
-            " The OS keyring is unavailable, so its key may remain there: \
-             remove it from the keyring itself.",
-        );
-    }
-    (PanelAction::ReloadConfigWithMessage(message), true)
 }
 
 /// Every provider, a link to its details, then `Add provider`.
@@ -286,14 +196,17 @@ impl SheetOwner for ProvidersSheet {
     }
 
     fn key_write_settled(&mut self, settled: &Settled, cfg: &Config) {
-        let created = self
+        let outcome = self
             .details
             .as_mut()
-            .and_then(|details| match details.settle(settled) {
-                Outcome::Created(name) => Some(name),
-                _ => None,
-            });
-        if created.is_some() {
+            .map_or(Outcome::Stay, |details| details.settle(settled));
+        let deleted = outcome == Outcome::Deleted;
+        let created = match outcome {
+            Outcome::Created(name) => Some(name),
+            _ => None,
+        };
+        // A deleted provider's form is done, as a created one's.
+        if created.is_some() || deleted {
             self.details = None;
         }
         // The list shows the config as it is now, whether or not the form that

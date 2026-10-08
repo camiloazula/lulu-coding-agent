@@ -1,8 +1,8 @@
 use agent::AgentOp;
 use tokio::sync::mpsc;
 
-use super::pending_reply;
-use crate::app::App;
+use super::pending_reply::{self, off_loop::on_thread};
+use crate::app::{App, PendingAgentReplyKind, PendingReplyResolution};
 use crate::slash::sys_msg;
 
 /// Poll the user-global config file's stamp (modification time and inode); on
@@ -14,11 +14,7 @@ use crate::slash::sys_msg;
 /// would cause a redundant rebuild every time the user toggles a
 /// setting. TUI saves flush the single writer and call `record_config_stamp`,
 /// so this watcher usually sees a baseline that already matches.
-pub(super) async fn maybe_reload_config(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    pending_tx: &pending_reply::PendingReplySender,
-) {
+pub(super) fn maybe_reload_config(app: &mut App, pending_tx: &pending_reply::PendingReplySender) {
     // The TUI has one reply-bearing operation slot. Leave the baseline untouched
     // while it is occupied so this external edit is retried as soon as that
     // operation finishes instead of being observed and then dropped.
@@ -30,7 +26,7 @@ pub(super) async fn maybe_reload_config(
     let Some(current) = crate::app::file_stamp(&path) else {
         return;
     };
-    // A reload dropped because this process saved while it was under way is
+    // A reload dropped because this process saved while one was under way is
     // owed whatever the stamp says (the baseline may already be the save's).
     let owed = std::mem::take(&mut app.settings.config_reload_wanted);
     match reload_due(app.settings.config_stamp, current, owed) {
@@ -49,38 +45,83 @@ pub(super) async fn maybe_reload_config(
     let saves = app.settings.config_writer.saves();
     // `try_load_config_pair` reads global + project YAML synchronously and
     // returns both views from that one pass, so the merged and global
-    // snapshots can't straddle a concurrent write. Run it on the blocking pool so the
-    // multi-file read doesn't stall the reactor — and every other UI/agent
-    // event multiplexed onto this loop — while the disk is slow (M6).
-    // The keys come back from the keyring in the same blocking step (a config
-    // read from disk holds none), and keep what this process already held that
-    // the keyring could not give: a locked keychain must not take a working
-    // session's keys away.
+    // snapshots can't straddle a concurrent write.
+    start_config_read(app, pending_tx, saves, agent::config::try_load_config_pair);
+}
+
+/// Read the config files and fetch the keys on a thread of its own, and hold the
+/// pending slot until it answers ([`handle_config_read`]). The keys come back
+/// from the keyring in the same step (a config read from disk holds none), and
+/// keep what this process already held that the keyring could not give: a locked
+/// keychain must not take a working session's keys away. Neither the disk nor a
+/// Keychain prompt holds the event loop: the screen goes on drawing and answering
+/// keys, and no other config change starts meanwhile (the slot).
+pub(super) fn start_config_read(
+    app: &mut App,
+    pending_tx: &pending_reply::PendingReplySender,
+    saves: u64,
+    load: impl FnOnce() -> Result<agent::config::LoadedConfig, agent::config::ConfigError>
+        + Send
+        + 'static,
+) -> bool {
+    let Some(generation) = app.begin_agent_reply(PendingAgentReplyKind::ConfigRead) else {
+        return false;
+    };
     let credentials = std::sync::Arc::clone(app.settings.config_writer.credentials());
     let (held_runtime, held_global) = (
         std::sync::Arc::clone(&app.settings.config),
         std::sync::Arc::clone(&app.settings.global_config),
     );
-    let Ok(loaded) = tokio::task::spawn_blocking(move || {
-        let mut loaded = agent::config::try_load_config_pair()?;
+    let read = on_thread("lulu-config-read", move || {
+        let mut loaded = load()?;
         rehydrate(
             &mut loaded,
             credentials.as_ref(),
             &held_runtime,
             &held_global,
         );
-        Ok::<_, agent::config::ConfigError>(loaded)
-    })
-    .await
-    else {
-        // The blocking task only fails if it panics; skip this reload cycle.
+        Ok(loaded)
+    });
+    let pending_tx = pending_tx.clone();
+    tokio::spawn(async move {
+        let result = read.await;
+        let _ = pending_tx.send(pending_reply::PendingReplyEvent::config_read(
+            generation, saves, result,
+        ));
+    });
+    true
+}
+
+/// The thread answered: ship what it read to the agent, once the guards below
+/// hold.
+pub(super) async fn handle_config_read(
+    app: &mut App,
+    generation: u64,
+    saves: u64,
+    result: ConfigRead,
+    op_tx: &mpsc::Sender<AgentOp>,
+    pending_tx: &pending_reply::PendingReplySender,
+) {
+    let resolution = app.finish_agent_reply(generation, PendingAgentReplyKind::ConfigRead);
+    // The wait was stopped, the session moved on, or a turn started meanwhile:
+    // not the moment to swap the agent's config (the watcher does not run while
+    // a turn streams). What was read is dropped and the file is read once more.
+    if resolution != PendingReplyResolution::Active || app.turn.is_streaming {
+        app.settings.config_reload_wanted = true;
         return;
-    };
-    let loaded = match loaded {
-        Ok(loaded) => loaded,
-        Err(error) => {
+    }
+    let loaded = match result {
+        Ok(Ok(loaded)) => loaded,
+        Ok(Err(error)) => {
             // The error names the offending file (global vs project config).
             sys_msg(app, format!("Config reload skipped: {error}."));
+            return;
+        }
+        Err(why) => {
+            sys_msg(
+                app,
+                format!("Config reload skipped: the config read {why}."),
+            );
             return;
         }
     };
@@ -136,6 +177,12 @@ pub(super) async fn maybe_reload_config(
     )
     .await;
 }
+
+/// What the thread that read the config answered.
+pub(crate) type ConfigRead = Result<
+    Result<agent::config::LoadedConfig, agent::config::ConfigError>,
+    pending_reply::off_loop::Unanswered,
+>;
 
 /// What the watcher does with the file's `current` stamp.
 #[derive(Debug, PartialEq, Eq)]
@@ -642,3 +689,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod read_tests;

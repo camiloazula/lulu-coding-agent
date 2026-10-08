@@ -41,6 +41,14 @@ pub(crate) async fn handle_pending_reply(
                 .await;
             return;
         }
+        // The read is no reply of the agent's: it is applied, or read again.
+        PendingReplyPayload::ConfigRead { saves, result } => {
+            crate::events::config_reload::handle_config_read(
+                app, generation, saves, *result, op_tx, pending_tx,
+            )
+            .await;
+            return;
+        }
         payload => payload,
     };
     let resolution = app.finish_agent_reply(generation, kind);
@@ -188,6 +196,7 @@ pub(crate) async fn handle_pending_reply(
         // Both returned above.
         PendingReplyPayload::McpDiscovery { .. }
         | PendingReplyPayload::ProviderKey { .. }
+        | PendingReplyPayload::ConfigRead { .. }
         | PendingReplyPayload::Aside { .. } => {}
     }
 }

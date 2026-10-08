@@ -5,6 +5,7 @@ use crate::app::PendingAgentReplyKind;
 
 mod complete;
 mod key_write;
+pub(crate) mod off_loop;
 mod start;
 
 pub(crate) use complete::handle_pending_reply;
@@ -57,7 +58,14 @@ pub(super) enum PendingReplyPayload {
     /// key by then.
     ProviderKey {
         job: Box<crate::panels::providers::KeyJob>,
-        result: Result<(), agent::credentials::CredentialError>,
+        result: Result<crate::panels::providers::KeyAnswer, agent::credentials::CredentialError>,
+    },
+    /// The thread that read the config files and fetched the keys for an external
+    /// edit answered (`events::config_reload`).
+    ConfigRead {
+        /// `ConfigWriter::saves` when the files were read.
+        saves: u64,
+        result: Box<super::config_reload::ConfigRead>,
     },
     /// The answer to an aside (§9.17). It takes no pending slot, so the event
     /// carries the aside's id where the others carry a generation.
@@ -104,6 +112,21 @@ impl PendingReplyEvent {
         }
     }
 
+    /// The answer of the thread that read the config for an external edit.
+    pub(super) fn config_read(
+        generation: u64,
+        saves: u64,
+        result: super::config_reload::ConfigRead,
+    ) -> Self {
+        Self::new(
+            generation,
+            PendingReplyPayload::ConfigRead {
+                saves,
+                result: Box::new(result),
+            },
+        )
+    }
+
     fn generation(&self) -> u64 {
         self.generation
     }
@@ -120,6 +143,7 @@ impl PendingReplyEvent {
             PendingReplyPayload::Compact { .. } => PendingAgentReplyKind::Compact,
             PendingReplyPayload::ContextReport { .. } => PendingAgentReplyKind::ContextReport,
             PendingReplyPayload::ProviderKey { .. } => PendingAgentReplyKind::ProviderKey,
+            PendingReplyPayload::ConfigRead { .. } => PendingAgentReplyKind::ConfigRead,
             PendingReplyPayload::Aside { .. } => return None,
         })
     }

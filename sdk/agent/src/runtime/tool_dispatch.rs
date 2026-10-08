@@ -88,7 +88,6 @@ where
         name: &str,
         args: &serde_json::Value,
     ) -> Result<String, String> {
-        use futures::FutureExt;
         // Resolve a hallucinated tool name to a real one (a weak model often
         // emits a name from its training priors — `str_replace_editor` instead of
         // `edit`, `grep` instead of `text_search`). Only remaps to a tool that
@@ -97,7 +96,7 @@ where
         for tool in &self.tools {
             if tool.def.name == name {
                 let fut = (tool.handler)(deps, args.clone());
-                return match std::panic::AssertUnwindSafe(fut).catch_unwind().await {
+                return match crate::panics::catch_async(fut).await {
                     Ok(result) => result,
                     Err(payload) => Err(format!(
                         "tool '{name}' panicked: {}",

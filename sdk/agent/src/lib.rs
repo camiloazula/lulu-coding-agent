@@ -110,6 +110,7 @@ pub mod context_report;
 pub mod conversation;
 pub mod effort;
 pub mod model_facts;
+pub mod panics;
 pub mod present;
 pub mod runtime;
 pub mod session;
