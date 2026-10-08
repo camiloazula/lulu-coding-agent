@@ -371,9 +371,16 @@ run's `exit 101`); running, `running 4s`. Short of room the meta goes.
 - `└` rows only under a failure: a run's last 3 lines, else the error.
 - A step settles without its own end when the user denies its call
   (`└ Denied by you`, at once, whichever of its start and its request
-  arrived first) or when the turn stops while it runs (`└ Stopped before it
-  finished`); a start or an end that arrives for it later changes nothing.
-  No step reads `running` under a stop.
+  arrived first), when the turn stops while it runs (`└ Stopped before it
+  finished`), or when the turn finishes or ends incomplete with it still
+  running (`└ Ended without a result`, above the footer or the problem); a
+  start or an end that arrives for it later changes nothing. No step reads
+  `running` once the turn is over. A deny stops the turn, so it settles
+  every step still running with it, in the order they started: the denied
+  one says it was denied, the others that they were stopped. They settle
+  at the answer, before the stop lands: the turn is being stopped anyway,
+  and a `ToolEnd` another call sends in the lag between the answer and the
+  stop is dropped.
   `!cmd` keeps its whole output.
 - Slash-command results are notices (§9.9), never steps.
 

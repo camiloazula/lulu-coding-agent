@@ -149,10 +149,10 @@ impl App {
         }
     }
 
-    /// The turn stopped (Esc, a deny's stop, a failed run): every step still
-    /// running settles as stopped ([`agent::present::STEP_STOPPED`]), so none
-    /// reads `running` under the stop.
-    pub(crate) fn stop_running_steps(&mut self) {
+    /// The steps still running, in the order they started: those parked in
+    /// the live area (a step is parked when the next one opens), then the
+    /// active block's.
+    fn running_call_ids(&self) -> Vec<String> {
         let mut running: Vec<String> = self
             .conversation
             .running_steps
@@ -170,8 +170,41 @@ impl App {
         {
             running.push(call_id.clone());
         }
-        for call_id in running {
-            self.settle_unfinished(&call_id, agent::present::STEP_STOPPED, None);
+        running
+    }
+
+    /// Every step still running settles without its own end, as a failure
+    /// that says `why` ([`agent::present::STEP_STOPPED`] when the turn
+    /// stopped, [`agent::present::STEP_NO_RESULT`] when it finished), in the
+    /// order they started, so none reads `running` once the turn is over.
+    pub(crate) fn settle_running_steps(&mut self, why: &str) {
+        for call_id in self.running_call_ids() {
+            self.settle_unfinished(&call_id, why, None);
+        }
+    }
+
+    /// The user denied `call_id`'s call, which stops the turn. Its step
+    /// settles as denied and every other step still running as stopped, all
+    /// at once and in the order they started, so the rows read in start
+    /// order whichever call was denied. `unstarted` is as for
+    /// [`Self::settle_unfinished`]; a call whose start has not arrived
+    /// started last.
+    pub(crate) fn deny_step(
+        &mut self,
+        call_id: &str,
+        unstarted: Option<(String, agent::ToolLabel, serde_json::Value)>,
+    ) {
+        let running = self.running_call_ids();
+        let at = running
+            .iter()
+            .position(|id| id == call_id)
+            .unwrap_or(running.len());
+        for id in &running[..at] {
+            self.settle_unfinished(id, agent::present::STEP_STOPPED, None);
+        }
+        self.settle_unfinished(call_id, agent::present::STEP_DENIED, unstarted);
+        for id in running.iter().skip(at + 1) {
+            self.settle_unfinished(id, agent::present::STEP_STOPPED, None);
         }
     }
 

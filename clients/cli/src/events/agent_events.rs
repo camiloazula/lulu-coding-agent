@@ -56,8 +56,8 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         // be. Its `enter resume` works until the next turn starts, unless
         // this turn had already resumed one.
         AgentEvent::TurnIncomplete { ending } => {
+            app.settle_running_steps(agent::present::STEP_NO_RESULT);
             app.flush_active();
-            app.release_running_steps();
             // `/copy` takes the last answer; the narration is not one.
             app.conversation.last_response.clear();
             app.conversation.copy_continues = false;
@@ -183,9 +183,9 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             input_tokens,
             output_tokens,
         } => {
+            // A step that lost its end settles above the footer.
+            app.settle_running_steps(agent::present::STEP_NO_RESULT);
             app.flush_active();
-            // A step that never settled goes above the footer.
-            app.release_running_steps();
             let elapsed = app
                 .turn
                 .stream_start
@@ -204,7 +204,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         }
 
         AgentEvent::Error { message, source } => {
-            app.stop_running_steps();
+            app.settle_running_steps(agent::present::STEP_STOPPED);
             app.flush_active();
             app.release_running_steps();
             // A user-initiated cancel arrives on this channel too, but it's not
@@ -355,7 +355,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
 /// one typed failure instead of an endless Working row (or a hot loop on
 /// `recv() -> None`).
 pub(crate) fn handle_agent_disconnect(app: &mut App) {
-    app.stop_running_steps();
+    app.settle_running_steps(agent::present::STEP_STOPPED);
     app.flush_active();
     app.turn.suppress_agent_events_until_session_cleared = false;
     app.turn.approval_prompt = None;
@@ -930,46 +930,78 @@ mod tests {
         }
     }
 
-    /// A step pushed out of the active block that never settles (the turn
-    /// ends first) is printed as it stands when the turn ends, not lost.
+    /// A step whose `ToolEnd` never came is settled when the turn ends, not
+    /// printed running: the one still active and the one text pushed out of
+    /// it alike, in start order and above the footer (or the problem), whether
+    /// the turn finished or ended incomplete.
     #[tokio::test]
-    async fn a_step_that_never_settles_is_printed_when_the_turn_ends() {
-        let mut app = test_app();
-        app.start_stream();
-        let args = serde_json::json!({ "path": "src/lib.rs" });
-        handle_agent_event(
-            &mut app,
-            AgentEvent::ToolStart {
-                name: "read".to_string(),
-                label: crate::registration::label_of("read", &args),
-                args,
-                call_id: "c1".to_string(),
-            },
-        )
-        .await;
-        handle_agent_event(&mut app, text_delta("Reading.")).await;
-        handle_agent_event(
-            &mut app,
-            AgentEvent::Done {
-                input_tokens: 1,
-                output_tokens: 1,
-            },
-        )
-        .await;
-        handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
-        assert!(app.conversation.running_steps.is_empty());
-        let blocks = &app.conversation.pending_blocks;
-        let step = blocks
-            .iter()
-            .position(
-                |block| matches!(block, TurnBlock::ToolCall { call_id, .. } if call_id == "c1"),
-            )
-            .expect("the step is printed");
-        let footer = blocks
-            .iter()
-            .position(|block| matches!(block, TurnBlock::Stats { .. }))
-            .expect("the footer");
-        assert!(step < footer, "the step goes above the footer: {blocks:?}");
+    async fn a_step_that_lost_its_end_settles_when_the_turn_ends() {
+        for incomplete in [false, true] {
+            for text_between in [false, true] {
+                let mut app = test_app();
+                app.start_stream();
+                handle_agent_event(&mut app, start_bash("c1")).await;
+                handle_agent_event(&mut app, start_bash("c2")).await;
+                if text_between {
+                    handle_agent_event(&mut app, text_delta("Reading.")).await;
+                }
+                let end = if incomplete {
+                    AgentEvent::TurnIncomplete {
+                        ending: agent::TurnIncomplete {
+                            reason: agent::IncompleteReason::Stalled,
+                            promised: "Let me read:".to_string(),
+                            recovery_spent: false,
+                        },
+                    }
+                } else {
+                    AgentEvent::Done {
+                        input_tokens: 1,
+                        output_tokens: 1,
+                    }
+                };
+                handle_agent_event(&mut app, end).await;
+                handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
+
+                let case = format!("incomplete: {incomplete}, text between: {text_between}");
+                assert!(app.conversation.running_steps.is_empty(), "{case}");
+                assert!(app.conversation.active_block.is_none(), "{case}");
+                let blocks = &app.conversation.pending_blocks;
+                let settled = agent::present::unfinished_step(agent::present::STEP_NO_RESULT);
+                let steps: Vec<(usize, &str)> = blocks
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(at, block)| match block {
+                        TurnBlock::ToolCall {
+                            call_id,
+                            status,
+                            result,
+                            ..
+                        } => {
+                            assert_eq!(*status, ToolStatus::Error, "{case}: {call_id}");
+                            assert_eq!(result.as_deref(), Some(settled.as_str()), "{case}");
+                            Some((at, call_id.as_str()))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                let ids: Vec<&str> = steps.iter().map(|(_, id)| *id).collect();
+                assert_eq!(ids, ["c1", "c2"], "{case}: start order: {blocks:?}");
+                let end = blocks
+                    .iter()
+                    .position(|block| {
+                        matches!(
+                            block,
+                            TurnBlock::Stats { .. } | TurnBlock::Incomplete { .. }
+                        )
+                    })
+                    .expect("the footer or the problem");
+                assert!(
+                    steps.iter().all(|(at, _)| *at < end),
+                    "{case}: the steps go above it: {blocks:?}"
+                );
+                assert!(app.turn.started_tools.is_empty(), "{case}");
+            }
+        }
     }
 
     /// The TUI owns its session id: a save under another id leaves it.
@@ -2471,6 +2503,50 @@ mod tests {
                 steps[0].2.as_deref(),
                 Some(agent::present::unfinished_step(agent::present::STEP_DENIED).as_str())
             );
+        }
+    }
+
+    /// Two calls in parallel and a deny of either: the rows read in the order
+    /// the calls started, the denied one saying why and the other stopped
+    /// with the turn, never in the order they settled.
+    #[tokio::test]
+    async fn a_deny_with_calls_in_parallel_draws_them_in_start_order() {
+        for denied in ["c1", "c2"] {
+            let mut app = test_app();
+            app.start_stream();
+            handle_agent_event(&mut app, start_bash("c1")).await;
+            handle_agent_event(&mut app, start_bash("c2")).await;
+            handle_agent_event(&mut app, ask_bash(denied)).await;
+            let action = crate::events::keys::handle_key(
+                &mut app,
+                crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Esc),
+            );
+            assert!(
+                matches!(
+                    action,
+                    crate::events::keys::KeyAction::RespondApproval { .. }
+                ),
+                "esc on the card denies"
+            );
+            handle_agent_event(&mut app, stopped()).await;
+            handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
+
+            let steps = steps(&app);
+            let ids: Vec<&str> = steps.iter().map(|(id, ..)| id.as_str()).collect();
+            assert_eq!(ids, ["c1", "c2"], "{denied} denied: {steps:?}");
+            for (call_id, status, result) in &steps {
+                let why = if call_id == denied {
+                    agent::present::STEP_DENIED
+                } else {
+                    agent::present::STEP_STOPPED
+                };
+                assert_eq!(*status, ToolStatus::Error, "{denied} denied: {call_id}");
+                assert_eq!(
+                    result.as_deref(),
+                    Some(agent::present::unfinished_step(why).as_str()),
+                    "{denied} denied: {call_id}"
+                );
+            }
         }
     }
 

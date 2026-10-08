@@ -949,7 +949,7 @@ async fn events_during_a_permission_request_are_held_for_after_it() {
     ));
     let held: Vec<_> = held
         .into_iter()
-        .map(|event| match event {
+        .map(|(event, _)| match event {
             AgentEvent::ThinkingDelta { data } => data,
             other => panic!("{other:?}"),
         })

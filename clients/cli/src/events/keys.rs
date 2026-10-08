@@ -380,9 +380,8 @@ fn answer_approval(app: &mut App, choice: Choice) -> KeyAction {
             // usually ends the turn before the call's own end arrives.
             if answer == agent::ApprovalAnswer::Deny {
                 if let Some(call_id) = &prompt.call_id {
-                    app.settle_unfinished(
+                    app.deny_step(
                         call_id,
-                        agent::present::STEP_DENIED,
                         Some((
                             prompt.tool_name.clone(),
                             prompt.label.clone(),
