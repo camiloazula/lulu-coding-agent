@@ -554,7 +554,8 @@ mod tests {
         let sentence = "The retry budget is read from the session settings when a turn starts, so changing it mid-turn has no effect until the next one. ";
         let numbered = (0..30)
             .map(|n| format!("Item {n} is processed by the worker pool in the order it arrived. "))
-            .collect::<String>();
+            .collect::<Vec<_>>()
+            .concat();
         for (what, reply) in [
             ("twice", format!("{sentence}{sentence}")),
             ("a rule", "=".repeat(600)),
