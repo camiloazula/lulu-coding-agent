@@ -350,6 +350,30 @@ async fn openrouter_writes_the_field_only_for_a_model_that_lists_the_capability(
         Some(model::Fact::Documented(false)),
         "mandatory reasoning is a documented no"
     );
+    // The effort levels it published (#356): the three Haiku lists, none for
+    // the model whose list is empty, nothing known for one with no reasoning
+    // object. Haiku is moved from `xhigh` to its `high`, R1 is sent no level.
+    let levels = |id: &str| crate::engine::listed_effort_levels(BackendProtocol::OpenAi, &base, id);
+    assert_eq!(levels(optional), Some(vec!["low", "medium", "high"]));
+    assert_eq!(levels("deepseek/deepseek-r1"), Some(Vec::new()));
+    assert_eq!(levels("openai/gpt-4"), None);
+    let moved = sent(
+        &model(optional),
+        &requests,
+        path,
+        Some(Reasoning::Effort("xhigh".into())),
+    )
+    .await;
+    assert_eq!(moved["reasoning_effort"], "high");
+    let none = sent(
+        &model("deepseek/deepseek-r1"),
+        &requests,
+        path,
+        Some(Reasoning::Effort("high".into())),
+    )
+    .await;
+    assert!(none.get("reasoning_effort").is_none(), "{none}");
+
     // A model the catalog does not name does not read it again.
     read_engine_limits(BackendProtocol::OpenAi, &base, &key, "nobody/unlisted").await;
     assert_eq!(
@@ -363,6 +387,99 @@ async fn openrouter_writes_the_field_only_for_a_model_that_lists_the_capability(
         "the catalog is read once per endpoint"
     );
     assert_eq!(without_thinking(&off), without_thinking(&before));
+}
+
+/// LM Studio (#356): its list publishes `capabilities.reasoning.allowed_options`
+/// per model. A model that lists levels takes those; `off` and `on` are another
+/// field's values (the native API's `reasoning`), so a model whose options are
+/// only those is unknown, with its request unchanged (what the
+/// OpenAI-compatible endpoint does with `reasoning_effort` for it is not
+/// recorded); a model with no reasoning options (an embedding) is unknown. The
+/// key is the model's `key`, and each loaded instance's id too.
+#[tokio::test]
+async fn lm_studio_publishes_the_effort_levels_per_model() {
+    let key = SecretString::from("k");
+    let list = json!({
+        "models": [
+            {
+                "key": "openai/gpt-oss-20b",
+                "type": "llm",
+                "loaded_instances": [{"id": "gpt-oss-instance", "config": {"context_length": 8192}}],
+                "max_context_length": 131_072,
+                "capabilities": {"reasoning": {"allowed_options": ["low", "medium", "high"], "default": "medium"}}
+            },
+            {
+                "key": "google/gemma-4-26b-a4b",
+                "type": "llm",
+                "loaded_instances": [],
+                "max_context_length": 262_144,
+                "capabilities": {"reasoning": {"allowed_options": ["off", "on"], "default": "on"}}
+            },
+            {"key": "embed", "type": "embedding", "loaded_instances": [], "capabilities": null}
+        ]
+    })
+    .to_string();
+    let (root, requests) = serve(
+        vec![
+            ("/api/v1/models", list),
+            ("/v1/chat/completions", OPENAI_SSE.to_string()),
+        ],
+        "",
+    )
+    .await;
+    let base = format!("{root}/v1");
+    remember_engine(BackendProtocol::OpenAi, &base, Engine::LmStudio);
+    read_engine_limits(BackendProtocol::OpenAi, &base, &key, "openai/gpt-oss-20b").await;
+    let levels = |id: &str| crate::engine::listed_effort_levels(BackendProtocol::OpenAi, &base, id);
+    assert_eq!(
+        levels("openai/gpt-oss-20b"),
+        Some(vec!["low", "medium", "high"])
+    );
+    assert_eq!(levels("gpt-oss-instance"), levels("openai/gpt-oss-20b"));
+    assert_eq!(levels("google/gemma-4-26b-a4b"), None);
+    assert_eq!(levels("embed"), None);
+    assert_eq!(levels("not-listed"), None);
+
+    // What is sent: a listed model is moved to a level it takes; the off/on
+    // model's request is untouched, `reasoning_effort` and all.
+    let model = |id: &str| OpenAIProvider::with_base_url(&base, "k").model(id);
+    let path = "/v1/chat/completions";
+    let moved = sent(
+        &model("openai/gpt-oss-20b"),
+        &requests,
+        path,
+        Some(Reasoning::Effort("xhigh".into())),
+    )
+    .await;
+    assert_eq!(moved["reasoning_effort"], "high");
+    let untouched = sent(
+        &model("google/gemma-4-26b-a4b"),
+        &requests,
+        path,
+        Some(Reasoning::Effort("high".into())),
+    )
+    .await;
+    assert_eq!(untouched["reasoning_effort"], "high");
+}
+
+/// The list as LM Studio's docs print it (`api-v1-models.json`, verbatim): the
+/// `off`/`on` and `on` models are unknown, the embedding has no options.
+#[test]
+fn the_recorded_lm_studio_list_gives_no_effort_levels() {
+    let list: Value = serde_json::from_str(&fixture("lmstudio/api-v1-models.json")).expect("list");
+    let base = "http://127.0.0.1:9/lmstudio-recorded";
+    super::effort_levels::remember_lm_studio_list(BackendProtocol::OpenAi, base, &list);
+    for id in [
+        "google/gemma-4-26b-a4b",
+        "deepseek-r1",
+        "text-embedding-nomic-embed-text-v1.5-embedding",
+    ] {
+        assert_eq!(
+            crate::engine::listed_effort_levels(BackendProtocol::OpenAi, base, id),
+            None,
+            "{id}"
+        );
+    }
 }
 
 /// `OpenAI`'s model list publishes no capability, so its models stay unknown

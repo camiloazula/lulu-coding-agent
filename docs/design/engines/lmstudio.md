@@ -74,6 +74,7 @@ Non-streaming body and status: unknown.
 8. Does `max_completion_tokens` work or is it ignored?
 9. With `parallel` > 1 and unified KV, is `loaded_instances[].config.context_length` the whole shared pool or per request?
 10. OOM at load through the API: status and body.
+11. What does `POST /v1/chat/completions` do with `reasoning_effort` for a model whose `/api/v1/models` `capabilities.reasoning.allowed_options` are only `off` and `on` (and for one that lists `low`, `medium`, `high`): is it ignored, an error, or mapped (`none` to off)? lulu keeps such a model's request unchanged until this is measured (#356, #222).
 
 ## Draft fixtures
 In `fixtures/lmstudio/`:

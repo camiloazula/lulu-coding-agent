@@ -662,10 +662,22 @@ stand until the list is read or for a model it does not name. The backends send
 and for a level the model does not take, the nearest one it does (the
 strongest below it, else the weakest above, `providers::engine::clamp`), so a
 level stored for another model or chosen before the list arrived never reaches
-the wire as a 400. No level list is written into lulu from a spec: OpenRouter
-and LM Studio publish theirs too and are read the same way in the steps after
-this one; the rest stay at the protocol's levels until a verification records
-them.
+the wire as a 400. OpenRouter publishes its levels per model in the catalog
+(`reasoning.supported_efforts`, read with the catalog, once per endpoint) and
+LM Studio in `GET /api/v1/models` (`capabilities.reasoning.allowed_options`,
+read with its window): both are kept to the levels the `OpenAI` protocol names
+(a published level it has no name for, such as `minimal` or `max`, is not
+offered, because it could not be sent). One rule for both: an empty published
+list is a model with no effort control; a list with nothing the protocol names
+is unknown, the protocol's levels stand and the request is not changed (for LM
+Studio that is a model whose options are only `off` and `on`: those are the
+native `/api/v1/chat` `reasoning` field's values, and what the OpenAI-compatible
+endpoint lulu sends `reasoning_effort` to does with it for such a model is an
+open live-check question in `engines/lmstudio.md`, so nothing is taken away on
+a guess); a list that is only `none` once the rest is dropped is unknown too,
+since every chosen level would move to `none`, which turns thinking off. The
+rest stay at the protocol's levels until a verification records them. No level
+list is written into lulu from a spec.
 
 Things to know:
 

@@ -1,12 +1,14 @@
-//! The effort levels a cloud's model list publishes, per model (#356).
+//! The effort levels an engine's model list publishes, per model (#356).
 //!
 //! The levels lulu offers come from the wire protocol (`providers::effort_level_names`)
 //! and are a superset: a model takes some of them. Where an engine's model list
-//! says which (Anthropic's `capabilities.effort`), that list is kept here, read
-//! in the background and fail soft with the thinking control
-//! ([`super::listed_thinking`]), and is what the frontends offer for that
-//! model. A model that is not listed, or an engine that lists none, has no
-//! entry: the protocol's levels stand. Nothing here is typed in from a spec.
+//! says which (Anthropic's `capabilities.effort`, `OpenRouter`'s
+//! `reasoning.supported_efforts`, LM Studio's `capabilities.reasoning.allowed_options`),
+//! that list is kept here, read in the background and fail soft with the
+//! thinking control ([`super::listed_thinking`]) or the window, and is what the
+//! frontends offer for that model. A model that is not listed, or an engine
+//! that lists none, has no entry: the protocol's levels stand. Nothing here is
+//! typed in from a spec.
 
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
@@ -73,6 +75,86 @@ pub fn listed_effort_levels(
         .read()
         .ok()
         .and_then(|guard| guard.get(&key(protocol, endpoint, model)).cloned())
+}
+
+/// What a list that publishes `published` says about a model's levels on the
+/// `OpenAI` protocol: those of `published` the protocol names, in its order
+/// (weakest first), because a level it has no name for could not be sent
+/// (`validate_effort`). One rule for every engine:
+/// - an empty published list is a model with no effort control: `Some(empty)`;
+/// - a list with nothing the protocol names (LM Studio's `off` and `on`, which
+///   are another field's values, or only `minimal`) says nothing lulu can use:
+///   `None`, unknown, and the protocol's levels stand;
+/// - a list that is `none` once the rest is dropped is `None` too, since every
+///   chosen level would move to `none`, which turns thinking off.
+fn published_levels(published: &[&str]) -> Option<Vec<&'static str>> {
+    if published.is_empty() {
+        return Some(Vec::new());
+    }
+    let levels: Vec<&'static str> = crate::effort_levels(BackendProtocol::OpenAi)
+        .iter()
+        .copied()
+        .filter(|level| published.contains(level))
+        .collect();
+    let only_none = levels == ["none"] && published.len() > 1;
+    (!levels.is_empty() && !only_none).then_some(levels)
+}
+
+/// The strings of a JSON array, the other kinds left out.
+fn strings(array: &[Value]) -> Vec<&str> {
+    array.iter().filter_map(Value::as_str).collect()
+}
+
+/// The levels one entry of `OpenRouter`'s catalog publishes
+/// (`reasoning.supported_efforts`) by [`published_levels`]; `None` when the
+/// entry has no such list.
+pub(crate) fn openrouter_effort_levels(item: &Value) -> Option<Vec<&'static str>> {
+    let published = item
+        .get("reasoning")?
+        .get("supported_efforts")?
+        .as_array()?;
+    published_levels(&strings(published))
+}
+
+/// The levels one entry of LM Studio's list (`GET /api/v1/models`) publishes
+/// (`capabilities.reasoning.allowed_options`) by [`published_levels`]; `None`
+/// when the entry lists no reasoning options. `off` and `on` are never levels.
+/// Those options belong to the native `/api/v1/chat` `reasoning` field, and
+/// what the OpenAI-compatible endpoint lulu sends `reasoning_effort` to does
+/// with it for a model that lists only them is not recorded (an open question
+/// in `docs/design/engines/lmstudio.md`), so such a model is unknown and its
+/// request is not changed.
+pub(crate) fn lm_studio_effort_levels(item: &Value) -> Option<Vec<&'static str>> {
+    let options = item
+        .get("capabilities")?
+        .get("reasoning")?
+        .get("allowed_options")?
+        .as_array()?;
+    published_levels(&strings(options))
+}
+
+/// Keep the levels each model of LM Studio's list publishes, under the model's
+/// `key` and under the id of each of its loaded instances (a request may name
+/// either). Its list is `models[]`, not `data[]`.
+pub(crate) fn remember_lm_studio_list(protocol: BackendProtocol, endpoint: &str, list: &Value) {
+    let Some(models) = list.get("models").and_then(Value::as_array) else {
+        return;
+    };
+    for item in models {
+        let Some(levels) = lm_studio_effort_levels(item) else {
+            continue;
+        };
+        let instances = item
+            .get("loaded_instances")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|instance| instance.get("id").and_then(Value::as_str));
+        let key = item.get("key").and_then(Value::as_str);
+        for id in key.into_iter().chain(instances) {
+            remember(protocol, endpoint, id, levels.clone());
+        }
+    }
 }
 
 /// The levels one entry of Anthropic's model list publishes
@@ -245,6 +327,68 @@ mod tests {
         );
         remember(proto, endpoint, "none", Vec::new());
         assert_eq!(level_for_wire(proto, endpoint, "none", "high"), None);
+    }
+
+    #[test]
+    fn openrouter_publishes_a_list_kept_to_the_levels_the_protocol_names() {
+        let item = |efforts: Value| json!({"id": "m", "reasoning": {"supported_efforts": efforts}});
+        assert_eq!(
+            openrouter_effort_levels(&item(json!(["high", "low", "medium"]))),
+            Some(vec!["low", "medium", "high"]),
+            "in the protocol's order"
+        );
+        // A level the protocol has no name for is not offered; the rest are.
+        assert_eq!(
+            openrouter_effort_levels(&item(json!(["minimal", "low", "max"]))),
+            Some(vec!["low"])
+        );
+        // Only such levels: unknown, not "none".
+        assert_eq!(openrouter_effort_levels(&item(json!(["minimal"]))), None);
+        // An empty list is a model with no effort control.
+        assert_eq!(openrouter_effort_levels(&item(json!([]))), Some(Vec::new()));
+        // No list, no reasoning object.
+        assert_eq!(
+            openrouter_effort_levels(&json!({"id": "m", "reasoning": {}})),
+            None
+        );
+        assert_eq!(openrouter_effort_levels(&json!({"id": "m"})), None);
+    }
+
+    #[test]
+    fn lm_studio_options_are_levels_except_off_and_on() {
+        let item = |options: Value| json!({"key": "m", "capabilities": {"reasoning": {"allowed_options": options}}});
+        assert_eq!(
+            lm_studio_effort_levels(&item(json!(["low", "medium", "high"]))),
+            Some(vec!["low", "medium", "high"])
+        );
+        // `off` and `on` are another field's values, not an effort: such a
+        // model is unknown (its request is not changed), not "takes none".
+        for options in [json!(["off", "on"]), json!(["on"]), json!(["minimal"])] {
+            assert_eq!(
+                lm_studio_effort_levels(&item(options.clone())),
+                None,
+                "{options}"
+            );
+        }
+        // The shared rule: a list that is only `none` once the rest is dropped
+        // would move every level to `none`, which turns thinking off.
+        assert_eq!(
+            lm_studio_effort_levels(&item(json!(["none", "minimal"]))),
+            None
+        );
+        assert_eq!(
+            lm_studio_effort_levels(&item(json!(["none"]))),
+            Some(vec!["none"])
+        );
+        assert_eq!(
+            lm_studio_effort_levels(&item(json!(["off", "low", "on"]))),
+            Some(vec!["low"])
+        );
+        assert_eq!(
+            lm_studio_effort_levels(&json!({"key": "m", "capabilities": null})),
+            None
+        );
+        assert_eq!(lm_studio_effort_levels(&json!({"key": "m"})), None);
     }
 
     /// A level that is not one of the protocol's (a typo, or another
