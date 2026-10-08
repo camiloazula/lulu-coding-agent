@@ -206,8 +206,8 @@ async fn status_shows_a_learned_memory_limit() {
 }
 
 /// `/status` shows what each part of a request may take under the plan next
-/// to the limits: the room held for the reply, what a reply may spend
-/// thinking, and the length past which a tool result goes to a file. With no
+/// to the limits: the room held for the reply, the room a reasoning request
+/// adds for thinking, and the length past which a tool result goes to a file. With no
 /// window known they are the defaults (reply 8,192 tokens).
 #[tokio::test]
 async fn status_shows_what_each_part_of_a_request_may_take() {
