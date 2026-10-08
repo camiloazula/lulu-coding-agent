@@ -3352,7 +3352,7 @@ async fn settings_shows_no_effort_for_a_provider_without_effort_levels() {
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
     cfg.providers
         .insert(ProviderName::new("Stray").unwrap(), provider);
-    let (_, harness) = run_with(
+    let ((), harness) = run_with(
         cfg,
         "default",
         "allow",
