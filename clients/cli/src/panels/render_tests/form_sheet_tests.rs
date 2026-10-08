@@ -106,8 +106,13 @@ fn press(owner: &mut impl SheetOwner, cfg: &Arc<Config>, key: KeyEvent) -> Panel
 /// `owner`'s sheet drawn `WIDTH` wide at the height it asks for: the buffer,
 /// the rows inside the box (trimmed at the end), and the cursor.
 fn inner(owner: &impl SheetOwner) -> (Buffer, Vec<String>, Option<Position>) {
+    inner_at(owner, WIDTH)
+}
+
+/// [`inner`] `width` wide.
+fn inner_at(owner: &impl SheetOwner, width: u16) -> (Buffer, Vec<String>, Option<Position>) {
     let sheet = owner.sheet();
-    let area = Rect::new(0, 0, WIDTH, sheet.height());
+    let area = Rect::new(0, 0, width, sheet.height());
     let mut buffer = Buffer::empty(area);
     let cursor = {
         let mut frame = Frame::for_test(&mut buffer);
@@ -160,10 +165,10 @@ fn the_providers_tab_asks_before_deleting_and_says_when_it_is_empty() {
     );
     let (_, rows, _) = inner(&settings);
     let (_, ask) = find_row(&rows, "Delete openai?");
+    // The name is not repeated; what stays true is said instead.
     assert_eq!(
         ask.trim_end(),
-        " ⊘ Delete openai?",
-        "the name is not repeated"
+        " ⊘ Delete openai?  Still resolves: cloud default, no saved key.",
     );
     assert!(rows
         .iter()
@@ -183,6 +188,103 @@ fn the_providers_tab_asks_before_deleting_and_says_when_it_is_empty() {
         !rows.iter().any(|row| row.contains("ctrl+d")),
         "nothing to delete: {rows:#?}"
     );
+}
+
+/// The delete question says what deleting does not undo, in full at 80
+/// columns, from the list and from a provider's form: `anthropic` and `openai`
+/// still resolve with no section; a provider the user's config and this
+/// project's both declare is back next start; a plain provider says nothing
+/// but its name. A provider only the project declares is not asked about.
+#[test]
+fn the_delete_question_says_what_stays() {
+    let mut cfg = model_cfg();
+    let section = |in_project_config| agent::ProviderConfig {
+        protocol: Some(agent::BackendProtocol::OpenAi),
+        base_url: Some("http://localhost:8001/v1".to_string()),
+        in_project_config,
+        ..Default::default()
+    };
+    for (name, in_project) in [("Local Ollama", true), ("Mine", false), ("Theirs", true)] {
+        cfg.providers
+            .insert(agent::ProviderName::new(name).unwrap(), section(in_project));
+    }
+    cfg.providers
+        .get_mut(&agent::ProviderName::anthropic())
+        .unwrap()
+        .in_project_config = true;
+    // The user's own config has all but `Theirs`.
+    let mut global = cfg.clone();
+    global
+        .providers
+        .remove(&agent::ProviderName::new("Theirs").unwrap());
+    let (cfg, global) = (Arc::new(cfg), Arc::new(global));
+    let writer = crate::config_writer::ConfigWriter::test_sink();
+    let ctrl_d = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL);
+    let key = |settings: &mut crate::panels::SettingsSheet, key| {
+        SheetOwner::handle_key(
+            settings,
+            key,
+            &mut Arc::clone(&cfg),
+            &mut Arc::clone(&global),
+            &writer,
+        )
+    };
+    // The question as the list asks it, at 80 columns.
+    let ask = |provider: &str| {
+        let mut page = crate::panels::ProvidersSheet::new(&cfg);
+        page.sheet_mut().set_focus(&format!("provider:{provider}"));
+        let mut settings = on_settings(page);
+        key(&mut settings, ctrl_d);
+        let (_, rows, _) = inner_at(&settings, 80);
+        find_row(&rows, "⊘").1
+    };
+    assert_eq!(
+        ask("Local Ollama").trim_end(),
+        " ⊘ Delete Local Ollama?  Back next start: this project declares it."
+    );
+    assert_eq!(
+        ask("openai").trim_end(),
+        " ⊘ Delete openai?  Still resolves: cloud default, no saved key."
+    );
+    assert_eq!(
+        ask("anthropic").trim_end(),
+        " ⊘ Delete anthropic?  Still resolves: this project declares it too."
+    );
+    assert_eq!(ask("Mine").trim_end(), " ⊘ Delete Mine?");
+
+    // The form's own `Delete this provider` says the same, in the room it has.
+    let form_ask = |provider: &str| {
+        let mut page = crate::panels::ProvidersSheet::new(&cfg);
+        page.sheet_mut().set_focus(&format!("provider:{provider}"));
+        let mut settings = on_settings(page);
+        key(&mut settings, KeyEvent::from(KeyCode::Enter));
+        settings.sheet_mut().set_focus("delete");
+        key(&mut settings, KeyEvent::from(KeyCode::Enter));
+        let (_, rows, _) = inner_at(&settings, 80);
+        find_row(&rows, "⊘").1
+    };
+    assert_eq!(
+        form_ask("Local Ollama").trim_end(),
+        " ⊘ Delete provider Local Ollama?  Back next start: this project declares it."
+    );
+    assert_eq!(
+        form_ask("openai").trim_end(),
+        " ⊘ Delete provider openai?  Still resolves: cloud default, no saved key."
+    );
+
+    // A provider only the project declares is refused, not asked about.
+    let mut page = crate::panels::ProvidersSheet::new(&cfg);
+    page.sheet_mut().set_focus("provider:Theirs");
+    let mut settings = on_settings(page);
+    let PanelAction::Message(text) = key(&mut settings, ctrl_d) else {
+        panic!("a refusal");
+    };
+    assert_eq!(
+        text,
+        "Theirs comes from this project's config; remove it there."
+    );
+    let (_, rows, _) = inner_at(&settings, 80);
+    assert!(!rows.iter().any(|row| row.contains('⊘')), "{rows:#?}");
 }
 
 /// The model mockup, on the settings sheet: the settings tabs with Model

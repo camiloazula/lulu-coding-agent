@@ -473,7 +473,8 @@ fn an_unavailable_keyring_does_not_keep_the_provider() {
     assert!(!setup.on_disk().providers.contains_key(&name("Groq")));
 }
 
-/// A provider only the project's config declares is that file's to remove.
+/// A provider only the project's config declares is that file's to remove: the
+/// refusal comes at once, from the list and from its form, with no question.
 #[test]
 fn a_projects_provider_is_not_deleted_from_here() {
     let mut setup = Setup::new(config(None));
@@ -481,17 +482,28 @@ fn a_projects_provider_is_not_deleted_from_here() {
         name("Project Only"),
         agent::config::schema::ProviderConfig {
             protocol: Some(agent::BackendProtocol::OpenAi),
+            in_project_config: true,
             ..Default::default()
         },
     );
     setup.sheet.refresh(&setup.cfg, &setup.global);
     setup.focus("provider:Project Only");
-    setup.press_with(KeyCode::Char('d'), KeyModifiers::CONTROL);
-    let PanelAction::Message(text) = setup.press(KeyCode::Enter) else {
-        panic!("a message");
+    let PanelAction::Message(text) = setup.press_with(KeyCode::Char('d'), KeyModifiers::CONTROL)
+    else {
+        panic!("a message, not a question");
     };
     assert!(text.contains("comes from this project's config"), "{text}");
+    assert!(setup.sheet.sheet().asked().is_none(), "nothing is asked");
     assert!(setup.cfg.providers.contains_key(&name("Project Only")));
+
+    // The form's `Delete this provider` refuses the same way.
+    setup.press(KeyCode::Enter);
+    setup.focus("delete");
+    let PanelAction::Message(text) = setup.press(KeyCode::Enter) else {
+        panic!("a message, not a question");
+    };
+    assert!(text.contains("comes from this project's config"), "{text}");
+    assert!(setup.sheet.sheet().asked().is_none(), "nothing is asked");
 }
 
 /// A list that has changed under it (a reload) is read again.
@@ -2603,7 +2615,7 @@ impl CredentialStore for Wobbly {
 #[test]
 fn a_read_back_that_fails_once_never_leaves_the_keyring_empty_and_silent() {
     for removes_then_fails in [false, true] {
-        let mut setup = Setup::with_store(config(None), Wobbly::new(1, removes_then_fails));
+        let mut setup = Setup::with_store(config(None), Wobbly::new(2, removes_then_fails));
         setup.focus("provider:Groq");
         setup.press(KeyCode::Enter);
         let PanelAction::Message(text) = setup.edit("name", "groq") else {
@@ -2615,6 +2627,253 @@ fn a_read_back_that_fails_once_never_leaves_the_keyring_empty_and_silent() {
             kept.as_deref() == Some("sk-groq") || text.contains("lost its key"),
             "removes_then_fails={removes_then_fails}: entry {kept:?}, message {text}"
         );
+    }
+}
+
+/// A rename onto a name whose keyring account already holds a key that is not
+/// this provider's (an orphan: nothing in the config names it) is refused, and
+/// both entries stay as they were. Once the orphan is gone the same rename goes
+/// through.
+#[test]
+fn a_rename_onto_an_orphaned_keyring_entry_is_refused() {
+    let mut setup = Setup::new(config(None));
+    let orphan = agent::credentials::SecretString::from("orphan-entry".to_string());
+    setup
+        .writer
+        .credentials()
+        .set("provider:Fast Groq", &orphan)
+        .unwrap();
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "Fast Groq") else {
+        panic!("a message");
+    };
+    assert!(
+        text.contains("already holds a key under Fast Groq") && text.contains("was not renamed"),
+        "{text}"
+    );
+    assert_eq!(
+        agent::credentials::ExposeSecret::expose_secret(
+            &setup
+                .writer
+                .credentials()
+                .get("provider:Fast Groq")
+                .unwrap()
+                .expect("the orphan is still there")
+        ),
+        "orphan-entry"
+    );
+    assert_eq!(
+        keyring_key(&setup, "provider:Groq").as_deref(),
+        Some("sk-groq")
+    );
+    let saved = setup.on_disk();
+    assert!(saved.providers.contains_key(&name("Groq")));
+    assert!(!saved.providers.contains_key(&name("Fast Groq")));
+
+    // The control: with the orphan removed the rename moves the key.
+    setup
+        .writer
+        .credentials()
+        .delete("provider:Fast Groq")
+        .unwrap();
+    assert!(matches!(
+        setup.edit("name", "Fast Groq"),
+        PanelAction::ProviderRenamed { .. }
+    ));
+    assert_eq!(
+        keyring_key(&setup, "provider:Fast Groq").as_deref(),
+        Some("sk-groq")
+    );
+    assert!(keyring_key(&setup, "provider:Groq").is_none());
+}
+
+/// How a read of the account a [`CannotRead`] guards goes wrong.
+#[derive(Clone, Copy)]
+enum ReadFails {
+    Errors,
+    Panics,
+}
+
+/// A keyring that cannot read one account while armed.
+struct CannotRead {
+    inner: MemoryStore,
+    account: &'static str,
+    how: ReadFails,
+    armed: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl CannotRead {
+    fn new(account: &'static str, how: ReadFails) -> (Self, Arc<std::sync::atomic::AtomicBool>) {
+        let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let store = Self {
+            inner: MemoryStore::new(),
+            account,
+            how,
+            armed: Arc::clone(&armed),
+        };
+        (store, armed)
+    }
+}
+
+impl CredentialStore for CannotRead {
+    #[allow(
+        clippy::panic,
+        reason = "a backend that panics is what this store is for"
+    )]
+    fn get(
+        &self,
+        account: &str,
+    ) -> Result<Option<agent::credentials::SecretString>, CredentialError> {
+        if account == self.account && self.armed.load(std::sync::atomic::Ordering::SeqCst) {
+            match self.how {
+                ReadFails::Errors => return Err(CredentialError::Backend("flaky".into())),
+                ReadFails::Panics => panic!("the backend blew up in get"),
+            }
+        }
+        self.inner.get(account)
+    }
+    fn set(
+        &self,
+        account: &str,
+        secret: &agent::credentials::SecretString,
+    ) -> Result<(), CredentialError> {
+        self.inner.set(account, secret)
+    }
+    fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        self.inner.delete(account)
+    }
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+/// An entry the keyring cannot read may hold a newer key than the session's
+/// copy (another process stored it): the rename is refused instead of copying
+/// the older key under the new name and deleting the newer one with the old.
+#[test]
+fn a_rename_whose_entry_cannot_be_read_does_not_copy_the_sessions_key() {
+    let (store, armed) = CannotRead::new("provider:Groq", ReadFails::Errors);
+    // The session holds `sk-groq` (the fixture's); another process stored a
+    // newer key in the keyring.
+    let mut setup = Setup::with_store(config(None), store);
+    agent::credentials::store_provider_key(
+        setup.writer.credentials().as_ref(),
+        &config(None),
+        &name("Groq"),
+        "sk-newer".to_string().into(),
+    )
+    .unwrap();
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    armed.store(true, std::sync::atomic::Ordering::SeqCst);
+    let PanelAction::Message(text) = setup.edit("name", "Fast Groq") else {
+        panic!("a message");
+    };
+    armed.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(text.contains("Could not read the key of Groq"), "{text}");
+    assert!(text.contains("was not renamed"), "{text}");
+    assert!(
+        keyring_key(&setup, "provider:Fast Groq").is_none(),
+        "no copy of the older key"
+    );
+    assert_eq!(
+        keyring_key(&setup, "provider:Groq").as_deref(),
+        Some("sk-newer"),
+        "the newer key is where it was"
+    );
+    assert!(setup.on_disk().providers.contains_key(&name("Groq")));
+}
+
+/// A provider marked as having a key whose entry is gone and which no session
+/// holds has nothing to copy, but an entry under the new name is still not its
+/// own: taking the name over would hand the renamed provider an orphan's key.
+#[test]
+fn a_rename_with_no_key_to_copy_does_not_take_over_an_orphan() {
+    let mut fixture = config(None);
+    fixture.set_resolved_key(&name("Groq"), None);
+    let mut setup = Setup::with_store(fixture, MemoryStore::new());
+    setup.writer.credentials().delete("provider:Groq").unwrap();
+    let orphan = agent::credentials::SecretString::from("orphan-entry".to_string());
+    setup
+        .writer
+        .credentials()
+        .set("provider:Fast Groq", &orphan)
+        .unwrap();
+    setup.focus("provider:Groq");
+    setup.press(KeyCode::Enter);
+    let PanelAction::Message(text) = setup.edit("name", "Fast Groq") else {
+        panic!("a message");
+    };
+    assert!(
+        text.contains("already holds a key under Fast Groq") && text.contains("was not renamed"),
+        "{text}"
+    );
+    assert!(setup.on_disk().providers.contains_key(&name("Groq")));
+    assert!(!setup.on_disk().providers.contains_key(&name("Fast Groq")));
+
+    // The control: with no orphan there is nothing to copy and the rename goes on.
+    setup
+        .writer
+        .credentials()
+        .delete("provider:Fast Groq")
+        .unwrap();
+    assert!(matches!(
+        setup.edit("name", "Fast Groq"),
+        PanelAction::ProviderRenamed { .. }
+    ));
+    assert!(keyring_key(&setup, "provider:Fast Groq").is_none());
+}
+
+/// A target account that cannot be looked at (the read fails, or the backend
+/// blows up) refuses the rename: whatever is there is not known to be this
+/// provider's, so nothing is written and both entries stay.
+#[test]
+fn a_rename_whose_target_cannot_be_looked_at_is_refused() {
+    for (how, words) in [
+        (
+            ReadFails::Errors,
+            "Could not check the OS keyring for a key under Fast Groq",
+        ),
+        (
+            ReadFails::Panics,
+            "failed unexpectedly while checking for a key under Fast Groq",
+        ),
+    ] {
+        let (store, armed) = CannotRead::new("provider:Fast Groq", how);
+        let mut setup = Setup::with_store(config(None), store);
+        let orphan = agent::credentials::SecretString::from("orphan-entry".to_string());
+        setup
+            .writer
+            .credentials()
+            .set("provider:Fast Groq", &orphan)
+            .unwrap();
+        setup.focus("provider:Groq");
+        setup.press(KeyCode::Enter);
+        armed.store(true, std::sync::atomic::Ordering::SeqCst);
+        let PanelAction::Message(text) = setup.edit("name", "Fast Groq") else {
+            panic!("a message");
+        };
+        armed.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(text.contains(words), "{text}");
+        assert!(text.contains("Groq was not renamed"), "{text}");
+        assert_eq!(
+            agent::credentials::ExposeSecret::expose_secret(
+                &setup
+                    .writer
+                    .credentials()
+                    .get("provider:Fast Groq")
+                    .unwrap()
+                    .expect("the entry is still there")
+            ),
+            "orphan-entry"
+        );
+        assert_eq!(
+            keyring_key(&setup, "provider:Groq").as_deref(),
+            Some("sk-groq")
+        );
+        assert!(setup.on_disk().providers.contains_key(&name("Groq")));
+        assert!(!setup.on_disk().providers.contains_key(&name("Fast Groq")));
     }
 }
 

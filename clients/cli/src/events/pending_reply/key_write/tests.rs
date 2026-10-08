@@ -1048,6 +1048,49 @@ async fn a_deletion_waits_for_the_keyring_and_the_loop_goes_on() {
     assert!(fixture.errors().is_empty());
 }
 
+/// A deleted provider takes the session's own effort and thinking switch with
+/// it once the agent has rebuilt without it (it forgets its own then); another
+/// provider's stay.
+#[tokio::test]
+async fn a_deletion_forgets_the_sessions_levels_for_the_provider() {
+    let mut fixture = Fixture::keyed(MemoryStore::new());
+    for provider in ["Groq", PROVIDER] {
+        fixture
+            .app
+            .settings
+            .session_effort
+            .insert(name(provider), "high".to_string());
+        fixture
+            .app
+            .settings
+            .session_thinking
+            .insert(name(provider), "off".to_string());
+    }
+    let action = fixture.delete_groq();
+    fixture.dispatch(action).await;
+    fixture.deliver().await;
+
+    assert!(!fixture.configured("Groq"));
+    assert!(
+        fixture
+            .app
+            .settings
+            .session_effort
+            .contains_key(&name("Groq")),
+        "the agent has not rebuilt yet"
+    );
+    let Ok(AgentOp::ReloadConfig { reply, .. }) = fixture.op_rx.try_recv() else {
+        panic!("the agent reloads");
+    };
+    reply.send(Ok(None)).unwrap();
+    fixture.deliver().await;
+    let settings = &fixture.app.settings;
+    assert!(!settings.session_effort.contains_key(&name("Groq")));
+    assert!(!settings.session_thinking.contains_key(&name("Groq")));
+    assert!(settings.session_effort.contains_key(&name(PROVIDER)));
+    assert!(settings.session_thinking.contains_key(&name(PROVIDER)));
+}
+
 /// A keyring that will not give the key up keeps the provider.
 #[tokio::test]
 async fn a_deletion_the_keyring_refuses_keeps_the_provider_and_its_key() {

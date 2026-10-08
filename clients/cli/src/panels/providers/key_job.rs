@@ -103,7 +103,7 @@ enum Op {
     /// provider, but only while it was entered for `from`.
     Rebind { from: KeyAddress, to: KeyAddress },
     /// A rename's first step: copy the entry under the name `new` and read it
-    /// back (`held` stands in for an entry the keyring cannot give).
+    /// back (`held` stands in for an entry the keyring has none of).
     Copy {
         new: ProviderName,
         held: Option<SecretString>,
@@ -296,7 +296,7 @@ impl KeyJob {
     /// Rename `old`, which has a saved key, to `new`: copy the key's entry
     /// under the new name, then write the config. `held` is the key this
     /// session holds, bound to the address the section has, as an entry: it
-    /// stands in for an entry the keyring cannot give.
+    /// stands in for an entry the keyring has none of.
     pub(crate) fn rename(old: ProviderName, new: ProviderName, held: Option<SecretString>) -> Self {
         Self {
             provider: old,

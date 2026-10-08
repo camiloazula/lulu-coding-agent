@@ -63,6 +63,11 @@ impl ProvidersSheet {
     }
 }
 
+/// Said when a provider only this project's config declares is asked to go.
+fn not_yours_words(provider: &ProviderName) -> String {
+    format!("{provider} comes from this project's config; remove it there.")
+}
+
 /// Delete `provider`: its entry in the OS keyring first (a key the keyring
 /// cannot give up keeps the provider, so no secret is left behind with
 /// nothing to find it by), then its section; and the model in use goes
@@ -82,12 +87,7 @@ pub(super) fn delete_provider(
     writer: &ConfigWriter,
 ) -> (PanelAction, bool) {
     let Some(section) = global_cfg.providers.get(provider) else {
-        return (
-            PanelAction::Message(format!(
-                "{provider} comes from this project's config; remove it there."
-            )),
-            false,
-        );
+        return (PanelAction::Message(not_yours_words(provider)), false);
     };
     if section.has_keyring_secret {
         return (
@@ -121,6 +121,27 @@ pub(super) fn delete_provider(
     }
 }
 
+/// What deleting `provider` from the user's own config does not undo, for its
+/// question: `anthropic` and `openai` still resolve with no section (their
+/// cloud, no saved key: the "configured providers" rule), and a provider this
+/// project's config also declares is back the next time the config is read. A
+/// provider only the project declares is not asked about at all
+/// ([`ProvidersSheet::handle_key`]). Empty when nothing stays.
+pub(super) fn delete_consequence(provider: &ProviderName, cfg: &Config) -> String {
+    let legacy = provider.legacy_protocol().is_some();
+    let project = cfg
+        .providers
+        .get(provider)
+        .is_some_and(|section| section.in_project_config);
+    match (legacy, project) {
+        (true, true) => "Still resolves: this project declares it too.",
+        (true, false) => "Still resolves: cloud default, no saved key.",
+        (false, true) => "Back next start: this project declares it.",
+        (false, false) => "",
+    }
+    .to_string()
+}
+
 /// Every provider, a link to its details, then `Add provider`.
 fn rows(cfg: &Config) -> Vec<Row> {
     rows_from(provider_summaries(cfg), cfg)
@@ -138,7 +159,8 @@ fn rows_from(summaries: Vec<agent::present::ProviderSummary>, cfg: &Config) -> V
                     provider.protocol, provider.endpoint
                 ))
                 .detail(&provider_note(&provider.name, cfg))
-                .asking(&format!("Delete {name}"));
+                .asking(&format!("Delete {name}"))
+                .noting(&delete_consequence(&provider.name, cfg));
             match provider.key {
                 ProviderKey::Set | ProviderKey::FromVariable => row,
                 ProviderKey::NotSet => row.quiet(),
@@ -161,6 +183,17 @@ fn rows_from(summaries: Vec<agent::present::ProviderSummary>, cfg: &Config) -> V
 }
 
 impl ProvidersSheet {
+    /// The provider whose deletion the open question asks about, in the list or
+    /// in a provider's form.
+    fn asked_to_delete(&self) -> Option<ProviderName> {
+        let asked = self.sheet().asked()?;
+        match &self.details {
+            Some(form) if asked == form::DELETE => form.provider().cloned(),
+            Some(_) => None,
+            None => ProviderName::new(asked.strip_prefix(PROVIDER)?).ok(),
+        }
+    }
+
     /// The list as `cfg` has it, with the cursor on the action when there is
     /// no provider to rest on.
     fn rebuild(&mut self, cfg: &Config) {
@@ -193,6 +226,17 @@ impl SheetOwner for ProvidersSheet {
         if let Some(details) = &mut self.details {
             details.refresh(cfg);
         }
+    }
+
+    /// A provider only this project's config declares is not the user's to
+    /// delete: say so instead of asking.
+    fn refuse_question(&mut self, global_cfg: &Config) -> Option<PanelAction> {
+        let provider = self.asked_to_delete()?;
+        if global_cfg.providers.contains_key(&provider) {
+            return None;
+        }
+        self.sheet_mut().drop_question();
+        Some(PanelAction::Message(not_yours_words(&provider)))
     }
 
     fn key_write_settled(&mut self, settled: &Settled, cfg: &Config) {

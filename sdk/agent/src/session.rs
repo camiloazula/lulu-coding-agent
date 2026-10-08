@@ -410,7 +410,10 @@ impl Agent {
     /// `RefreshConfig` (fire-and-forget). `renames` are the providers the new
     /// config renames, `(old, new)`: after a successful rebuild each session's
     /// effort and thinking switch move with the name, as the saved defaults do
-    /// (`Config::move_effort`, `Config::move_thinking`). A rebuild that fails moves nothing.
+    /// (`Config::move_effort`, `Config::move_thinking`). A provider the old config
+    /// had, the new one has not and no rename moved was deleted (or renamed by
+    /// hand): its levels are forgotten, so a provider added later under that name
+    /// starts at the saved default. A rebuild that fails moves and forgets nothing.
     async fn reload_from_config(
         &mut self,
         cfg: config::Config,
@@ -421,6 +424,8 @@ impl Agent {
         // and no longer is (the user deleted it): then it goes, and the rebuild
         // lands on the same "no model configured" a fresh install starts in,
         // not on a handle that fails every turn naming a provider that is gone.
+        // A rename whose new name is not configured in `cfg` moved nothing.
+        let renames = &crate::effort::renames_in(&cfg, renames);
         let removed = |model: &ModelRef| {
             self.bundle.config.providers.contains_key(&model.provider)
                 && !cfg.providers.contains_key(&model.provider)
@@ -435,11 +440,13 @@ impl Agent {
             .map(|model| support::follow_renames(model, renames))
             .filter(|model| !removed(model))
             .or_else(|| cfg.model.clone());
+        let gone = crate::effort::removed_providers(&self.bundle.config, &cfg, renames);
         let opts = build_main_agent_options(model, cfg, Some(&self.bundle));
         let result = self
             .rebuild_and_adopt(opts, "failed to apply config change", session_id)
             .await;
         if result.is_ok() {
+            crate::effort::forget_session_reasoning(&self.bundle.session_states(), &gone);
             crate::effort::move_session_reasoning(&self.bundle.session_states(), renames);
         }
         result
@@ -610,6 +617,9 @@ impl Agent {
                         continue;
                     }
                     cfg.model = Some(model.clone());
+                    // The caller's config is the newest one: a provider it no
+                    // longer has is gone here as in a reload.
+                    let gone = crate::effort::removed_providers(&self.bundle.config, &cfg, &[]);
                     let opts = build_main_agent_options(Some(model), cfg, Some(&self.bundle));
                     let result = self
                         .rebuild_and_adopt(
@@ -619,6 +629,10 @@ impl Agent {
                         )
                         .await;
                     if result.is_ok() {
+                        crate::effort::forget_session_reasoning(
+                            &self.bundle.session_states(),
+                            &gone,
+                        );
                         // The model's discovered/configured window may differ
                         // from the previous one. Publish the complete new
                         // request breakdown now so the status meter cannot keep

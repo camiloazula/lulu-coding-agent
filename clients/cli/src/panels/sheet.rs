@@ -132,6 +132,9 @@ pub(crate) struct Row {
     /// What the question asks before the row is deleted or run; its label
     /// when empty.
     pub(crate) question: String,
+    /// What is still true after the action the question asks about, said beside
+    /// it in `muted` (instead of the row's label); empty for nothing.
+    pub(crate) consequence: String,
     /// The label's characters (by index) a query matched: drawn bold, as
     /// the palette and the file picker show what was typed (§9.13).
     pub(crate) hits: Vec<usize>,
@@ -169,6 +172,7 @@ impl Row {
             failed: false,
             unit: String::new(),
             question: String::new(),
+            consequence: String::new(),
             hits: Vec::new(),
             lead: 0,
             completes: false,
@@ -345,6 +349,12 @@ impl Row {
     /// What the question asks before this row is deleted or run.
     pub(crate) fn asking(mut self, question: &str) -> Self {
         self.question = question.to_string();
+        self
+    }
+
+    /// What stays true after the action is confirmed: shown beside the question.
+    pub(crate) fn noting(mut self, consequence: &str) -> Self {
+        self.consequence = consequence.to_string();
         self
     }
 
@@ -831,6 +841,21 @@ impl Sheet {
         &self.rows
     }
 
+    /// The row the open question is about, if one is being asked.
+    pub(crate) fn asked(&self) -> Option<&str> {
+        match &self.step {
+            Step::Confirming { row, .. } => Some(row),
+            _ => None,
+        }
+    }
+
+    /// Drop the open question without answering it (the owner refuses instead).
+    pub(crate) fn drop_question(&mut self) {
+        if matches!(self.step, Step::Confirming { .. }) {
+            self.step = Step::List;
+        }
+    }
+
     /// Focus the row `id`, if the filter shows it.
     pub(crate) fn set_focus(&mut self, id: &str) {
         self.focus = Some(id.to_string());
@@ -1246,6 +1271,17 @@ pub(crate) trait SheetOwner {
         writer: &ConfigWriter,
     ) -> PanelAction {
         let event = self.sheet_mut().handle_key(key);
+        if event == SheetEvent::None {
+            if let Some(refusal) = self.refuse_question(global_cfg) {
+                return refusal;
+            }
+        }
         self.answer(event, cfg, global_cfg, writer)
+    }
+
+    /// A key just opened a question the owner would rather refuse than ask:
+    /// drop the question and say why. Nothing by default.
+    fn refuse_question(&mut self, _global_cfg: &Config) -> Option<PanelAction> {
+        None
     }
 }

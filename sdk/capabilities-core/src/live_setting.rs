@@ -121,13 +121,38 @@ impl SessionState {
     /// none under `old`. For a setting kept per scope (the agent's effort, per
     /// provider) whose scope was renamed.
     pub fn move_live_setting(&self, old: &str, new: &str) {
+        self.move_live_settings(&[(old.to_string(), new.to_string())]);
+    }
+
+    /// [`Self::move_live_setting`] for several `(old, new)` at once: every value
+    /// leaves its old key before any is stored under a new one, so moves that
+    /// chain or swap (`a` to `b` with `b` to `a`) lose nothing.
+    pub fn move_live_settings(&self, moves: &[(String, String)]) {
         let Some(values) = self.get::<LiveValues>(OWNER, KEY) else {
             return;
         };
         let mut values = values.0.write().unwrap_or_else(PoisonError::into_inner);
-        if let Some(value) = values.remove(old) {
-            values.insert(new.to_string(), value);
+        let taken: Vec<_> = moves
+            .iter()
+            .filter_map(|(old, new)| Some((new, values.remove(old)?)))
+            .collect();
+        for (new, value) in taken {
+            values.insert(new.clone(), value);
         }
+    }
+
+    /// Forget this session's value of the live setting kept under `key`, so it
+    /// runs at the declared default again; nothing happens when it chose none.
+    /// For a setting kept per scope whose scope is gone.
+    pub fn forget_live_setting(&self, key: &str) {
+        let Some(values) = self.get::<LiveValues>(OWNER, KEY) else {
+            return;
+        };
+        values
+            .0
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(key);
     }
 }
 

@@ -625,9 +625,18 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   provider; one that cannot be reached does not, and the notice says the key
   may remain there), and clears the model in use when it belonged to that
   provider (the agent is left with no model, the state of a fresh install);
-  the last provider can be deleted too. A provider the project's own config
-  also declares comes back from there. The deleted provider's saved effort and
-  thinking default are removed with it. A fresh config starts with `anthropic` and `openai`; nothing
+  the last provider can be deleted too. The question says what the deletion
+  does not undo, on the same line, in a few words: `anthropic` and `openai` keep
+  resolving with no section (`⊘ Delete openai?  Still resolves: cloud default, no
+  saved key.`); a provider this project's config also declares is listed again
+  from there the next time the config is read, at the next start (`⊘ Delete Groq?
+  Back next start: this project declares it.`, in the session the deletion also
+  leaves the merged view without it); both (`Still resolves: this project
+  declares it too.`). A provider only the project declares is not the user's to
+  delete: `ctrl+d` (and the form's `Delete this provider`) asks nothing and says
+  `<name> comes from this project's config; remove it there.` The deleted
+  provider's saved effort and thinking default are removed with it, and so are the
+  session's own choices for it. A fresh config starts with `anthropic` and `openai`; nothing
   re-adds a provider the user deleted. With no provider the list is `Add
   provider`, focused, and its detail line says `No providers yet. Add one to
   get started.` (the Model tab says `no providers yet: add one in the
@@ -706,15 +715,51 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   failure puts it all back, but a save that times out puts nothing back (the write
   may still land): it says the rename may or may not have happened and leaves
   both keyring entries. A rename is refused while this project's config sets
-  anything about the provider. The effort and thinking switch this session chose for it follow
+  anything about the provider, even a section that only restates the user's own
+  values. A rename onto a name whose keyring account already holds a key that is
+  not this provider's (an orphan of a provider deleted while the keyring was out of
+  reach, or one written by another lulu) is refused, with that entry untouched:
+  `The OS keyring already holds a key under <new> that is not this provider's.
+  <old> was not renamed; remove that entry first (lulu keys forget "<new>").` The
+  same when there is no key to copy: any entry under the new name is another's. An
+  entry that is the very key being copied (a keyring that folds case, in a rename
+  that only changes it) is no obstacle; one that cannot be looked at (the read
+  fails or the backend blows up) is a refusal too. A key whose entry cannot be read is not replaced by
+  the session's copy: the rename is refused (`Could not read the key of <name> from
+  the OS keyring`), since the entry may hold a newer key than this session's; a
+  provider marked as having a key whose keyring holds no entry still carries the
+  session's key over. The effort and thinking switch this session chose for it follow
   the name too: the rename
   rides on the config reload (`AgentOp::ReloadConfig { renames }`), the agent
   moves every session's level once the rebuild succeeds, and the TUI moves its
   own copy (what the status bar shows) when the agent replies that the reload
-  succeeded; a reload
-  that fails, or is skipped because another is pending, moves neither. A
-  provider renamed by editing the YAML by hand carries no such signal: its
-  session effort resets to the saved default, on both sides.
+  succeeded; a reload that fails moves neither. One the TUI makes while another
+  operation is pending (`Still waiting for …; the config reload follows it.`) is
+  not lost: it waits, and goes out with the next reload that starts (its
+  renames and message join that one's, renames of one name composing), from the
+  config as it is at that moment, so the agent hears of renames in the order they
+  happened. A deletion clears the session's effort and thinking switch for the
+  provider on both sides once the agent has rebuilt, so a provider added or
+  renamed later under that name starts at the saved default. Both sides use one
+  rule: a provider the agent's previous config had and the config it is handed
+  now (a reload, a model change, a saved setting) has not is gone, unless a
+  rename names it and its new name is configured; the TUI keeps the provider
+  names of the last config the agent took for it. So a provider removed or
+  renamed by editing the YAML by hand clears its old name too; one renamed by
+  hand carries no signal, so the new name starts at the saved default. Renames
+  apply all at once (two names swapped swap their levels). A known residual: a
+  saved setting (a new default effort, thinking, mode or profile) hands the
+  agent its config with `RefreshConfig`, which has no answer, so the TUI takes
+  the providers that config lost as gone when it sends it; if the agent's
+  rebuild then fails, and the next one too, the agent keeps a level the TUI
+  forgot.
+  Whether the OS keyring (the macOS Keychain in particular) keeps two account
+  names that differ only in case apart has not been checked on a real Keychain.
+  The rename assumes neither answer: it writes the new account and reads it back,
+  deletes the old one, reads the new one again and writes it a second time if the
+  delete took it too (a keyring that holds one entry for both spellings); both
+  kinds of store are tested with doubles. `docs/backlog.md` keeps the one check
+  by hand on a throwaway service.
   Changing the protocol resets an engine that does not serve the new one to
   `auto`. Pickers state their trail (`Settings › Providers › Groq › Engine`).
 - A key is saved WITH the address it is entered for (the provider's `base_url` and

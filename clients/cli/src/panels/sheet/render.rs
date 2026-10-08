@@ -602,7 +602,13 @@ impl Sheet {
             ];
             // A question of its own names the row too (§9.11's card:
             // `⊘ Delete session 3fa2c1?  Turns end early`).
-            if !row.question().ends_with(&row.label) {
+            // A row that says what stays true after the action says that instead.
+            if !row.consequence.is_empty() {
+                spans.push(Span::styled(
+                    format!("  {}", row.consequence),
+                    Style::default().fg(t.muted),
+                ));
+            } else if !row.question().ends_with(&row.label) {
                 spans.push(Span::styled(
                     format!("  {}", row.label),
                     Style::default().fg(t.muted),

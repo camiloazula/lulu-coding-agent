@@ -361,6 +361,10 @@ impl SheetOwner for SettingsSheet {
         self.place();
     }
 
+    fn refuse_question(&mut self, global_cfg: &Config) -> Option<PanelAction> {
+        self.page.owner_mut().refuse_question(global_cfg)
+    }
+
     /// `←` `→` open the tab they moved to; every other event is the page's.
     fn answer(
         &mut self,
