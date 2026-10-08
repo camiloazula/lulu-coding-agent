@@ -1,0 +1,342 @@
+//! The clouds' per-model thinking control (#323): Anthropic's and
+//! `OpenRouter`'s recorded model lists, read through a loopback server the
+//! way a model switch reads them, decide which model is written the
+//! thinking field. A model that lists the capability gets it; one that does
+//! not, one not listed, and one whose list was never read send today's
+//! request. The lists are fixtures built from the providers' published
+//! shapes (`tests/fixtures/engines/`), so no test goes to the network.
+
+use futures::StreamExt;
+use model::{
+    BackendProtocol, CompletionRequest, Engine, EngineChoice, Message, Model, Reasoning, ToolChoice,
+};
+use secrecy::SecretString;
+use serde_json::{json, Value};
+
+use super::tier1_tests::fixture;
+use super::tier2_tests::{serve, Requests};
+use crate::engine::{ensure_detected, read_engine_limits, remember_engine};
+use crate::{AnthropicProvider, OpenAIProvider};
+
+const HAIKU: &str = "claude-haiku-4-5-20251001";
+const OPUS: &str = "claude-opus-5-5";
+
+const OPENAI_SSE: &str = concat!(
+    "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":null}]}\n\n",
+    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+    "data: [DONE]\n\n",
+);
+
+const ANTHROPIC_SSE: &str = concat!(
+    "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n",
+    "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n",
+    "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+    "data: {\"type\":\"message_stop\"}\n\n",
+);
+
+fn request(reasoning: Option<Reasoning>) -> CompletionRequest {
+    CompletionRequest {
+        messages: vec![Message::user("hi")],
+        tools: Vec::new(),
+        reasoning,
+        max_tokens: Some(8_192),
+        tool_choice: ToolChoice::Auto,
+    }
+}
+
+/// The JSON bodies the server received at `path`, in order.
+fn bodies_at(requests: &Requests, path: &str) -> Vec<Value> {
+    requests
+        .lock()
+        .expect("requests")
+        .iter()
+        .filter(|request| request.split_whitespace().nth(1) == Some(path))
+        .map(|request| {
+            let body = request.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+            serde_json::from_str(body).unwrap_or_else(|error| panic!("{path}: {error}"))
+        })
+        .collect()
+}
+
+/// The one body `model` sends for `reasoning` to `path`.
+async fn sent(
+    model: &dyn Model,
+    requests: &Requests,
+    path: &str,
+    reasoning: Option<Reasoning>,
+) -> Value {
+    let before = bodies_at(requests, path).len();
+    let events: Vec<_> = model.stream(request(reasoning)).collect().await;
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+    let mut bodies = bodies_at(requests, path);
+    assert_eq!(bodies.len(), before + 1, "one request, no retry");
+    bodies.remove(before)
+}
+
+fn without_thinking(body: &Value) -> Value {
+    let mut plain = body.clone();
+    if let Some(object) = plain.as_object_mut() {
+        object.remove("thinking");
+        object.remove("reasoning");
+    }
+    plain
+}
+
+/// Anthropic: its model list says Haiku 4.5 takes the `enabled` thinking
+/// type and Opus 5.5 does not (it thinks always, and answers 400 to a
+/// `disabled` or `enabled` field). Once the list is read, Haiku is told to
+/// stop thinking and how much it may use; Opus gets today's request.
+#[tokio::test]
+async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability() {
+    let key = SecretString::from("k");
+    let (base, requests) = serve(
+        vec![
+            ("/v1/models", fixture("anthropic/models.json")),
+            ("/v1/messages", ANTHROPIC_SSE.to_string()),
+        ],
+        "",
+    )
+    .await;
+    ensure_detected(
+        BackendProtocol::Anthropic,
+        &base,
+        &key,
+        EngineChoice::Auto,
+        true,
+    )
+    .await;
+    let model =
+        |id: &str| AnthropicProvider::with_base_url_and_official_cloud(&base, "k", true).model(id);
+
+    // The list has not been read: both models are unknown, today's request.
+    for id in [HAIKU, OPUS] {
+        assert!(
+            !model(id).engine_profile().thinking.has_off_switch(),
+            "{id}"
+        );
+        for reasoning in [Reasoning::Off, Reasoning::Capped(4_096)] {
+            let body = sent(&model(id), &requests, "/v1/messages", Some(reasoning)).await;
+            assert!(
+                body.get("thinking").is_none(),
+                "{id} before the read: {body}"
+            );
+        }
+    }
+
+    for id in [HAIKU, OPUS] {
+        read_engine_limits(BackendProtocol::Anthropic, &base, &key, id)
+            .await
+            .expect("listed on the first page");
+    }
+
+    let haiku = model(HAIKU);
+    let profile = haiku.engine_profile();
+    assert!(profile.thinking.has_off_switch());
+    assert_eq!(profile.thinking.cap.value(), Some(true));
+    assert_eq!(
+        profile.thinking.off.source(),
+        model::FactSource::Documented,
+        "the API's published answer, not a live run"
+    );
+    let off = sent(&haiku, &requests, "/v1/messages", Some(Reasoning::Off)).await;
+    assert_eq!(off["thinking"], json!({"type": "disabled"}));
+    assert!(off.get("output_config").is_none(), "no effort with it");
+    let capped = sent(
+        &haiku,
+        &requests,
+        "/v1/messages",
+        Some(Reasoning::Capped(4_096)),
+    )
+    .await;
+    assert_eq!(
+        capped["thinking"],
+        json!({"type": "enabled", "budget_tokens": 4_096})
+    );
+    // The API's minimum, and never above `max_tokens`.
+    let small = sent(
+        &haiku,
+        &requests,
+        "/v1/messages",
+        Some(Reasoning::Capped(10)),
+    )
+    .await;
+    assert_eq!(small["thinking"]["budget_tokens"], 1_024);
+    let too_big = sent(
+        &haiku,
+        &requests,
+        "/v1/messages",
+        Some(Reasoning::Capped(9_000)),
+    )
+    .await;
+    assert!(too_big.get("thinking").is_none(), "{too_big}");
+    // An effort level is today's `output_config.effort`, and no thinking.
+    let effort = sent(
+        &haiku,
+        &requests,
+        "/v1/messages",
+        Some(Reasoning::Effort("low".into())),
+    )
+    .await;
+    assert!(effort.get("thinking").is_none());
+
+    let opus = model(OPUS);
+    let profile = opus.engine_profile();
+    assert!(!profile.thinking.has_off_switch());
+    assert_eq!(profile.thinking.cap.value(), Some(false));
+    let baseline = sent(&opus, &requests, "/v1/messages", None).await;
+    for reasoning in [Reasoning::Off, Reasoning::Capped(4_096)] {
+        let body = sent(&opus, &requests, "/v1/messages", Some(reasoning.clone())).await;
+        assert_eq!(body, baseline, "{reasoning:?}: today's request");
+    }
+    // A model the list does not name, and one on another endpoint, stay as
+    // they were.
+    let unlisted = model("claude-unlisted");
+    assert!(!unlisted.engine_profile().thinking.has_off_switch());
+    let body = sent(&unlisted, &requests, "/v1/messages", Some(Reasoning::Off)).await;
+    assert!(body.get("thinking").is_none());
+}
+
+/// A rejection of the field naming it is retried once without it (D13), so
+/// a model list that was wrong costs one extra request, not the turn.
+#[tokio::test]
+async fn a_rejected_cloud_thinking_field_is_retried_once_without_it() {
+    let (root, mut seen) = crate::http::serve_scripted(vec![
+        (
+            400,
+            "application/json",
+            json!({"error": {"message": "thinking: disabled is not supported for this model"}})
+                .to_string(),
+        ),
+        (200, "text/event-stream", ANTHROPIC_SSE.to_string()),
+    ])
+    .await;
+    let base = format!("{root}/cloud-thinking-retry");
+    remember_engine(BackendProtocol::Anthropic, &base, Engine::Anthropic);
+    super::listed_thinking::remember_list(
+        BackendProtocol::Anthropic,
+        &base,
+        &serde_json::from_str(&fixture("anthropic/models.json")).expect("the recorded list"),
+        super::listed_thinking::anthropic_thinking,
+    );
+    let model = AnthropicProvider::with_base_url(&base, "k").model(HAIKU);
+    let events: Vec<_> = model
+        .stream(request(Some(Reasoning::Off)))
+        .collect::<Vec<_>>()
+        .await;
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+    let mut bodies = Vec::new();
+    while let Ok(body) = seen.try_recv() {
+        bodies.push(serde_json::from_str::<Value>(&body).expect("a JSON body"));
+    }
+    assert_eq!(bodies.len(), 2, "one retry");
+    assert_eq!(bodies[0]["thinking"], json!({"type": "disabled"}));
+    assert!(bodies[1].get("thinking").is_none());
+}
+
+/// `OpenRouter`: its catalog lists a `reasoning` object per model. A model
+/// whose reasoning is optional is told `reasoning: {enabled: false}`; one
+/// whose reasoning is mandatory, and one with no `reasoning` object, get
+/// today's request. No cap is ever written, the object lists none.
+#[tokio::test]
+async fn openrouter_writes_the_field_only_for_a_model_that_lists_the_capability() {
+    let key = SecretString::from("k");
+    let (root, requests) = serve(
+        vec![
+            (
+                "/api/v1/models",
+                fixture("openrouter/models-reasoning.json"),
+            ),
+            ("/api/v1/chat/completions", OPENAI_SSE.to_string()),
+        ],
+        "",
+    )
+    .await;
+    let base = format!("{root}/api/v1");
+    remember_engine(BackendProtocol::OpenAi, &base, Engine::OpenRouter);
+    let model = |id: &str| OpenAIProvider::with_base_url(&base, "k").model(id);
+    let path = "/api/v1/chat/completions";
+
+    // Before the catalog is read: today's request.
+    let optional = "anthropic/claude-haiku-4.5";
+    assert!(!model(optional).engine_profile().thinking.has_off_switch());
+    let before = sent(&model(optional), &requests, path, Some(Reasoning::Off)).await;
+    assert!(before.get("reasoning").is_none(), "{before}");
+
+    // Reading one model's limits reads the catalog, whether or not the
+    // endpoints answer (they do not here).
+    read_engine_limits(BackendProtocol::OpenAi, &base, &key, optional).await;
+    assert_eq!(
+        requests
+            .lock()
+            .expect("requests")
+            .iter()
+            .filter(|request| request.split_whitespace().nth(1) == Some("/api/v1/models"))
+            .count(),
+        1
+    );
+    assert!(model(optional).engine_profile().thinking.has_off_switch());
+    let off = sent(&model(optional), &requests, path, Some(Reasoning::Off)).await;
+    assert_eq!(off["reasoning"], json!({"enabled": false}));
+    assert!(off.get("reasoning_effort").is_none());
+    for reasoning in [Reasoning::Capped(2_048), Reasoning::Effort("high".into())] {
+        let body = sent(&model(optional), &requests, path, Some(reasoning.clone())).await;
+        assert!(body.get("reasoning").is_none(), "{reasoning:?}: {body}");
+    }
+
+    // The catalog was read for every model in it: the others need no second
+    // read, and none of them takes the field.
+    for id in ["deepseek/deepseek-r1", "openai/gpt-4"] {
+        read_engine_limits(BackendProtocol::OpenAi, &base, &key, id).await;
+        assert!(
+            !model(id).engine_profile().thinking.has_off_switch(),
+            "{id}"
+        );
+        let baseline = sent(&model(id), &requests, path, None).await;
+        let body = sent(&model(id), &requests, path, Some(Reasoning::Off)).await;
+        assert_eq!(body, baseline, "{id}: today's request");
+        assert!(body.get("reasoning").is_none(), "{id}");
+    }
+    assert_eq!(
+        super::listed_thinking::listed(BackendProtocol::OpenAi, &base, "deepseek/deepseek-r1")
+            .map(|control| control.off),
+        Some(model::Fact::Documented(false)),
+        "mandatory reasoning is a documented no"
+    );
+    assert_eq!(
+        requests
+            .lock()
+            .expect("requests")
+            .iter()
+            .filter(|request| request.split_whitespace().nth(1) == Some("/api/v1/models"))
+            .count(),
+        1,
+        "the catalog is read once per endpoint"
+    );
+    assert_eq!(without_thinking(&off), without_thinking(&before));
+}
+
+/// `OpenAI`'s model list publishes no capability, so its models stay unknown
+/// whatever is read: today's request for every instruction.
+#[tokio::test]
+async fn openai_publishes_no_capability_so_its_models_keep_todays_request() {
+    let key = SecretString::from("k");
+    let (base, requests) = serve(
+        vec![
+            ("/v1/models", fixture("openai/models.json")),
+            ("/v1/chat/completions", OPENAI_SSE.to_string()),
+        ],
+        "",
+    )
+    .await;
+    let base = format!("{base}/v1");
+    remember_engine(BackendProtocol::OpenAi, &base, Engine::OpenAi);
+    read_engine_limits(BackendProtocol::OpenAi, &base, &key, "gpt-6-astra").await;
+    let model = OpenAIProvider::with_base_url(&base, "k").model("gpt-6-astra");
+    assert!(!model.engine_profile().thinking.has_off_switch());
+    let path = "/v1/chat/completions";
+    let baseline = sent(&model, &requests, path, None).await;
+    for reasoning in [Reasoning::Off, Reasoning::Capped(2_048)] {
+        let body = sent(&model, &requests, path, Some(reasoning.clone())).await;
+        assert_eq!(body, baseline, "{reasoning:?}");
+    }
+}

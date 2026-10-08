@@ -16,9 +16,12 @@ use secrecy::SecretString;
 pub(crate) mod adapter;
 pub mod check;
 pub(crate) mod cloud;
+#[cfg(test)]
+mod cloud_thinking_tests;
 pub(crate) mod detect;
 pub(crate) mod gateway;
 pub(crate) mod generic;
+pub(crate) mod listed_thinking;
 mod profile;
 mod settings;
 pub(crate) mod thinking;
@@ -32,7 +35,7 @@ pub(crate) mod tier2_tests;
 pub use adapter::Exchange;
 pub use profile::engine_profile;
 pub use settings::{preset_base_url, serves, window_knob};
-pub use thinking::profile_on;
+pub use thinking::{profile_for, profile_on};
 pub(crate) use thinking::{send_failing_soft, write_reasoning, Written};
 
 type EndpointKey = (BackendProtocol, String);
@@ -111,7 +114,8 @@ pub async fn read_engine_limits(
     model: &str,
 ) -> Option<model::ModelLimits> {
     let engine = known_engine(provider, base_url)?;
-    let server = adapter::Server::new(provider, base_url, api_key.into());
+    let server =
+        adapter::Server::new(provider, base_url, api_key.into()).remembering_thinking(base_url);
     let limits = adapter::limits(engine, &server, model, may_probe(base_url)).await?;
     crate::context_window::remember_limits(provider, base_url, model, limits);
     Some(limits)

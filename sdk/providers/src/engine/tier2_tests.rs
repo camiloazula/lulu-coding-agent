@@ -20,7 +20,10 @@ pub(super) type Requests = Arc<Mutex<Vec<String>>>;
 /// A loopback server answering each route (a full path with its query
 /// first, then the bare path) with its body, 404 otherwise; every answer
 /// carries `headers`. Each request it reads is recorded.
-async fn serve(routes: Vec<(&'static str, String)>, headers: &'static str) -> (String, Requests) {
+pub(super) async fn serve(
+    routes: Vec<(&'static str, String)>,
+    headers: &'static str,
+) -> (String, Requests) {
     let routes = routes
         .into_iter()
         .map(|(route, body)| (route, 200, body))

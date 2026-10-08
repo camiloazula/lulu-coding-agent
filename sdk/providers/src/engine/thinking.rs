@@ -55,6 +55,7 @@ impl Written {
 pub(crate) fn write_reasoning(
     protocol: BackendProtocol,
     base_url: &str,
+    model: &str,
     reasoning: Option<&Reasoning>,
     plain: &Value,
 ) -> Option<(Value, Written)> {
@@ -63,12 +64,47 @@ pub(crate) fn write_reasoning(
     let mut with = plain.clone();
     let written = write_for(
         engine,
-        &engine_profile(engine),
+        &profile_of_model(protocol, base_url, engine, model),
         protocol,
         reasoning,
         &mut with,
     );
     (!written.is_empty() && with != *plain).then_some((with, written))
+}
+
+/// The profile of `engine` with the thinking control the endpoint's model
+/// list published for `model`, for the engines whose control is per model
+/// (Anthropic and `OpenRouter`, `listed_thinking`). A model whose entry
+/// listed nothing, or a list not read yet, keeps the engine's own row, which
+/// is unknown for them.
+fn profile_of_model(
+    protocol: BackendProtocol,
+    base_url: &str,
+    engine: Engine,
+    model: &str,
+) -> EngineProfile {
+    let mut profile = engine_profile(engine);
+    if matches!(engine, Engine::Anthropic | Engine::OpenRouter) {
+        if let Some(listed) = super::listed_thinking::listed(protocol, base_url, model) {
+            profile.thinking = listed;
+        }
+    }
+    profile
+}
+
+/// `profile` as seen over `protocol`: a thinking switch is claimed only where
+/// the engine's adapter writes the off instruction on that API.
+fn claimed_on(
+    protocol: BackendProtocol,
+    engine: Engine,
+    mut profile: EngineProfile,
+) -> EngineProfile {
+    let mut probe = json!({});
+    if write_for(engine, &profile, protocol, &Reasoning::Off, &mut probe).is_empty() {
+        profile.thinking.off = model::Fact::Unknown;
+        profile.thinking.toggle = model::Fact::Unknown;
+    }
+    profile
 }
 
 /// The profile of `engine` as seen over `protocol`: a thinking switch is
@@ -80,13 +116,26 @@ pub(crate) fn write_reasoning(
 /// per API: the `effort` fact stays the engine's, as its spec states it for
 /// Chat Completions.
 pub fn profile_on(protocol: BackendProtocol, engine: Engine) -> EngineProfile {
-    let mut profile = engine_profile(engine);
-    let mut probe = json!({});
-    if write_for(engine, &profile, protocol, &Reasoning::Off, &mut probe).is_empty() {
-        profile.thinking.off = model::Fact::Unknown;
-        profile.thinking.toggle = model::Fact::Unknown;
-    }
-    profile
+    claimed_on(protocol, engine, engine_profile(engine))
+}
+
+/// [`profile_on`] for one model of the endpoint `base_url`: the same profile
+/// with the thinking control that endpoint's model list published for
+/// `model`, where the engine's control is per model (Anthropic and
+/// `OpenRouter`). The list is read in the background when the model is
+/// loaded; until then, and for a model whose entry lists nothing, the model
+/// is unknown and sends today's request (D1 of epic #218).
+pub fn profile_for(
+    protocol: BackendProtocol,
+    base_url: &str,
+    engine: Engine,
+    model: &str,
+) -> EngineProfile {
+    claimed_on(
+        protocol,
+        engine,
+        profile_of_model(protocol, base_url, engine, model),
+    )
 }
 
 fn write_for(
@@ -101,12 +150,88 @@ fn write_for(
         // Documented, not measured (epic #230 measures them).
         Engine::MlxLm => template_flag(profile, protocol, reasoning, body),
         Engine::LlamaCpp | Engine::Sglang => effort_none(profile, protocol, reasoning, body),
+        // The two clouds whose model lists publish the control per model: the
+        // profile carries what the list said for this model (#323), and
+        // nothing for a model that is not listed.
+        Engine::Anthropic => anthropic_model(profile, protocol, reasoning, body),
+        Engine::OpenRouter => openrouter_model(profile, protocol, reasoning, body),
         // Every other engine keeps today's request: its spec states no
         // control that holds for every model it serves (Ollama and vLLM have
         // the effort hint only, and what `none` does is not stated for vLLM;
-        // LM Studio's is on its native API; the three clouds' differ per
-        // model, and a profile is per engine), so no fact is recorded. See `docs/design/engines.md`, "The other engines'
-        // thinking rows".
+        // LM Studio's is on its native API; `OpenAI`'s model list publishes no
+        // capability and its `reasoning_effort` values differ by model, and a
+        // profile is per engine), so no fact is recorded. See
+        // `docs/design/engines.md`, "The other engines' thinking rows".
+        _ => Written::default(),
+    }
+}
+
+/// The smallest `budget_tokens` Anthropic accepts.
+const ANTHROPIC_MIN_BUDGET: usize = 1_024;
+
+/// Anthropic, Messages, for a model whose list entry says it takes the
+/// `enabled` thinking type (`capabilities.thinking.types.enabled`): `Off` is
+/// `thinking: {type: disabled}` and `Capped(n)` is `{type: enabled,
+/// budget_tokens: n}` (at least the API's minimum, and below `max_tokens`,
+/// which the budget must stay under: otherwise nothing is written). A model
+/// that does not list it (Opus 5.5 answers 400 to both) gets today's request,
+/// and so does a person's own `thinking` field.
+fn anthropic_model(
+    profile: &EngineProfile,
+    protocol: BackendProtocol,
+    reasoning: &Reasoning,
+    body: &mut Value,
+) -> Written {
+    if protocol != BackendProtocol::Anthropic || body.get("thinking").is_some() {
+        return Written::default();
+    }
+    match reasoning {
+        Reasoning::Off if profile.thinking.off.value() == Some(true) => {
+            body["thinking"] = json!({ "type": "disabled" });
+            Written {
+                names: &["thinking"],
+            }
+        }
+        Reasoning::Capped(tokens) if profile.thinking.cap.value() == Some(true) => {
+            let budget = (*tokens).max(ANTHROPIC_MIN_BUDGET);
+            let fits = body
+                .get("max_tokens")
+                .and_then(Value::as_u64)
+                .is_none_or(|max| usize::try_from(max).is_ok_and(|max| budget < max));
+            if !fits {
+                return Written::default();
+            }
+            body["thinking"] = json!({ "type": "enabled", "budget_tokens": budget });
+            Written {
+                names: &["thinking", "budget_tokens"],
+            }
+        }
+        _ => Written::default(),
+    }
+}
+
+/// `OpenRouter`, Chat Completions, for a model whose list entry says its
+/// reasoning is not mandatory (`data[].reasoning.mandatory`): `Off` is
+/// `reasoning: {enabled: false}`. The entry lists no cap, so `Capped` and an
+/// effort level are left as today's request, and so is a person's own
+/// `reasoning` or `reasoning_effort`.
+fn openrouter_model(
+    profile: &EngineProfile,
+    protocol: BackendProtocol,
+    reasoning: &Reasoning,
+    body: &mut Value,
+) -> Written {
+    match (protocol, reasoning) {
+        (BackendProtocol::OpenAi, Reasoning::Off)
+            if profile.thinking.off.value() == Some(true)
+                && body.get("reasoning").is_none()
+                && body.get("reasoning_effort").is_none() =>
+        {
+            body["reasoning"] = json!({ "enabled": false });
+            Written {
+                names: &["reasoning"],
+            }
+        }
         _ => Written::default(),
     }
 }
@@ -424,6 +549,192 @@ mod tests {
         );
         assert!(written.is_empty());
         assert_eq!(body, chat());
+    }
+
+    fn listed(off: bool, cap: bool) -> EngineProfile {
+        use model::Fact::Documented as D;
+        let mut profile = EngineProfile::UNKNOWN;
+        profile.thinking = model::ThinkingControl {
+            off: D(off),
+            cap: D(cap),
+            effort: D(true),
+            toggle: D(off),
+        };
+        profile
+    }
+
+    /// Anthropic, Messages, for a model whose list entry takes the `enabled`
+    /// type: `disabled` for off, a budget for a cap (at least the API's
+    /// minimum, under `max_tokens`); an effort level, Chat Completions, a
+    /// model that lists neither, and a person's own `thinking` leave the body
+    /// as it is.
+    #[test]
+    fn anthropic_writes_what_the_model_list_says_the_model_takes() {
+        let takes = listed(true, true);
+        let write = |profile: &EngineProfile, protocol, reasoning: &Reasoning| {
+            let mut body = json!({"model": "m", "max_tokens": 8_192});
+            let written = write_for(Engine::Anthropic, profile, protocol, reasoning, &mut body);
+            (written, body)
+        };
+        let (written, body) = write(&takes, BackendProtocol::Anthropic, &Reasoning::Off);
+        assert!(!written.is_empty());
+        assert_eq!(body["thinking"], json!({"type": "disabled"}));
+        let (_, body) = write(
+            &takes,
+            BackendProtocol::Anthropic,
+            &Reasoning::Capped(5_000),
+        );
+        assert_eq!(
+            body["thinking"],
+            json!({"type": "enabled", "budget_tokens": 5_000})
+        );
+        let (_, body) = write(&takes, BackendProtocol::Anthropic, &Reasoning::Capped(1));
+        assert_eq!(
+            body["thinking"]["budget_tokens"], 1_024,
+            "the API's minimum"
+        );
+        let plain = json!({"model": "m", "max_tokens": 8_192});
+        for (profile, protocol, reasoning) in [
+            (&takes, BackendProtocol::Anthropic, Reasoning::Capped(8_192)),
+            (
+                &takes,
+                BackendProtocol::Anthropic,
+                Reasoning::Effort("low".into()),
+            ),
+            (&takes, BackendProtocol::OpenAi, Reasoning::Off),
+            (
+                &listed(false, false),
+                BackendProtocol::Anthropic,
+                Reasoning::Off,
+            ),
+            (
+                &listed(false, false),
+                BackendProtocol::Anthropic,
+                Reasoning::Capped(2_048),
+            ),
+            (
+                &EngineProfile::UNKNOWN,
+                BackendProtocol::Anthropic,
+                Reasoning::Off,
+            ),
+        ] {
+            let (written, body) = write(profile, protocol, &reasoning);
+            assert!(written.is_empty(), "{protocol:?} {reasoning:?}");
+            assert_eq!(body, plain, "{protocol:?} {reasoning:?}");
+        }
+        // A person's own `thinking` is left as they set it.
+        let mut own = json!({"max_tokens": 8_192, "thinking": {"type": "adaptive"}});
+        let before = own.clone();
+        let written = write_for(
+            Engine::Anthropic,
+            &takes,
+            BackendProtocol::Anthropic,
+            &Reasoning::Off,
+            &mut own,
+        );
+        assert!(written.is_empty());
+        assert_eq!(own, before);
+    }
+
+    /// `OpenRouter`, Chat Completions, for a model whose reasoning is not
+    /// mandatory: `reasoning: {enabled: false}`, and only for `Off`; a
+    /// person's own `reasoning` or `reasoning_effort` is left as it is.
+    #[test]
+    fn openrouter_writes_what_the_catalog_says_the_model_takes() {
+        let takes = listed(true, false);
+        let write = |profile: &EngineProfile, reasoning: &Reasoning, mut body: Value| {
+            let written = write_for(
+                Engine::OpenRouter,
+                profile,
+                BackendProtocol::OpenAi,
+                reasoning,
+                &mut body,
+            );
+            (written, body)
+        };
+        let (written, body) = write(&takes, &Reasoning::Off, chat());
+        assert!(!written.is_empty());
+        assert_eq!(body["reasoning"], json!({"enabled": false}));
+        for (profile, reasoning, body) in [
+            (&takes, Reasoning::Capped(512), chat()),
+            (&takes, Reasoning::Effort("high".into()), chat()),
+            (&listed(false, false), Reasoning::Off, chat()),
+            (
+                &takes,
+                Reasoning::Off,
+                json!({"reasoning": {"effort": "low"}}),
+            ),
+            (&takes, Reasoning::Off, json!({"reasoning_effort": "low"})),
+        ] {
+            let (written, after) = write(profile, &reasoning, body.clone());
+            assert!(written.is_empty(), "{reasoning:?} {body}");
+            assert_eq!(after, body, "{reasoning:?}");
+        }
+    }
+
+    /// A model sees its own list entry and nobody else's: the profile for an
+    /// Anthropic model carries the control its list published, claimed as a
+    /// switch only because the adapter writes it, and a model with no entry
+    /// (or a list not read) is the engine's unknown row.
+    #[test]
+    fn a_models_profile_carries_its_own_list_entry() {
+        use model::Fact::Documented as D;
+        let endpoint = "http://profile-for.test/messages";
+        let control = |off| model::ThinkingControl {
+            off: D(off),
+            cap: D(off),
+            effort: D(true),
+            toggle: D(off),
+        };
+        super::super::listed_thinking::remember(
+            BackendProtocol::Anthropic,
+            endpoint,
+            "takes",
+            control(true),
+        );
+        super::super::listed_thinking::remember(
+            BackendProtocol::Anthropic,
+            endpoint,
+            "refuses",
+            control(false),
+        );
+        let profile = |model| {
+            profile_for(
+                BackendProtocol::Anthropic,
+                endpoint,
+                Engine::Anthropic,
+                model,
+            )
+        };
+        assert!(profile("takes").thinking.has_off_switch());
+        assert_eq!(profile("takes").thinking.cap, D(true));
+        assert!(!profile("refuses").thinking.has_off_switch());
+        assert_eq!(profile("refuses").thinking.cap, D(false));
+        assert_eq!(
+            profile("unlisted"),
+            profile_on(BackendProtocol::Anthropic, Engine::Anthropic)
+        );
+        // Over the other API nothing is written, so nothing is claimed.
+        assert!(!profile_for(
+            BackendProtocol::OpenAi,
+            endpoint,
+            Engine::Anthropic,
+            "takes"
+        )
+        .thinking
+        .has_off_switch());
+        // The list entry is read for the two clouds whose control is per
+        // model only.
+        super::super::listed_thinking::remember(
+            BackendProtocol::OpenAi,
+            endpoint,
+            "takes",
+            control(true),
+        );
+        assert_eq!(
+            profile_for(BackendProtocol::OpenAi, endpoint, Engine::OpenAi, "takes"),
+            profile_on(BackendProtocol::OpenAi, Engine::OpenAi)
+        );
     }
 
     /// Only a 400 or 422 that names a written field is the adapter's fault.

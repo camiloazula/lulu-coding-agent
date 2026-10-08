@@ -1,0 +1,3 @@
+provenance: docs
+version: OpenRouter API v1 (openapi.json info.version 1.0.0; docs read 2026-10-02; changelog head 2026-08-19)
+from: https://openrouter.ai/openapi.json#/components/schemas/Model (the `reasoning` object: default_effort, supported_efforts, mandatory), GET /models; ids and values illustrative, confirm live

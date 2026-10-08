@@ -15,7 +15,7 @@ use reqwest::header::HeaderMap;
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::Value;
 
-use super::{cloud, gateway};
+use super::{cloud, gateway, listed_thinking};
 
 /// How long one adapter or detection request may take: both run in the
 /// background and never hold up a turn.
@@ -43,6 +43,9 @@ pub(crate) struct Server<'a> {
     api_key: Option<&'a SecretString>,
     client: reqwest::Client,
     log: Option<Mutex<Vec<Exchange>>>,
+    /// The endpoint to keep the thinking control a cloud model list publishes
+    /// under, when the caller wants it kept ([`Server::remembering_thinking`]).
+    thinking_at: Option<String>,
 }
 
 impl<'a> Server<'a> {
@@ -62,6 +65,45 @@ impl<'a> Server<'a> {
             api_key,
             client: crate::http::build_client(),
             log: None,
+            thinking_at: None,
+        }
+    }
+
+    /// The same server, keeping under `endpoint` (its `base_url`, the key the
+    /// models look it up by) what a cloud's model list publishes about each
+    /// model's thinking (`listed_thinking`) whenever a limits reading fetches it.
+    pub(crate) fn remembering_thinking(mut self, endpoint: &str) -> Self {
+        self.thinking_at = Some(endpoint.to_string());
+        self
+    }
+
+    /// Keep what `list` publishes about each model's thinking, read with
+    /// `read`, when this server was asked to ([`Server::remembering_thinking`]).
+    fn keep_thinking(&self, list: &Value, read: fn(&Value) -> Option<model::ThinkingControl>) {
+        if let Some(endpoint) = &self.thinking_at {
+            listed_thinking::remember_list(self.provider, endpoint, list, read);
+        }
+    }
+
+    /// Read `OpenRouter`'s catalog for the reasoning object of each model, unless
+    /// `model` is already known from an earlier reading (the catalog is large,
+    /// so it is read once per endpoint, not on every model switch). Nothing
+    /// when this server was not asked to keep it, or the catalog does not
+    /// answer in time.
+    async fn keep_openrouter_thinking(&self, model: &str) {
+        let Some(endpoint) = &self.thinking_at else {
+            return;
+        };
+        if listed_thinking::listed(self.provider, endpoint, model).is_some() {
+            return;
+        }
+        if let Some(catalog) = self.get_json("v1/models", &[]).await {
+            listed_thinking::remember_list(
+                self.provider,
+                endpoint,
+                &catalog,
+                listed_thinking::openrouter_thinking,
+            );
         }
     }
 
@@ -380,13 +422,17 @@ pub(crate) async fn limits(
             let info = server.get_json("server_info", &[]).await;
             Some(sglang_limits(limits, info.as_ref()))
         }
-        // Anthropic: the model list names the window and the output cap.
+        // Anthropic: the model list names the window and the output cap, and
+        // each model's thinking types and effort.
         Engine::Anthropic => {
             let models = anthropic_list(server, model).await?;
+            server.keep_thinking(&models, listed_thinking::anthropic_thinking);
             cloud::anthropic_list_limits(&models, model)
         }
-        // OpenRouter: the routed endpoints' own limits.
+        // OpenRouter: the routed endpoints' own limits, and the catalog's
+        // reasoning object per model.
         Engine::OpenRouter => {
+            server.keep_openrouter_thinking(model).await;
             let path = gateway::openrouter_endpoints_path(model)?;
             let endpoints = server.get_json(&path, &[]).await?;
             gateway::openrouter_limits(&endpoints)
