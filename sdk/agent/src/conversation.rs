@@ -481,7 +481,7 @@ impl AgentBundle {
     /// when it exceeds the deliverable budget, unchanged otherwise.
     async fn durable_assistant_response(&self, session_id: &str, response: &str) -> String {
         let threshold = capabilities_core::budget::effective_plan(self.runner.model().as_ref())
-            .deliverable_offload_bytes;
+            .deliverable_offload_chars;
         let Some(layout) = self
             .session_memory()
             .filter(|_| !session_id.is_empty())

@@ -236,3 +236,15 @@ fn shell_output_evidence_strips_line_numbers_and_respects_the_budget() {
     assert!(spill_evidence::shell_output_evidence(&envelope(""), usize::MAX).is_none());
     assert!(spill_evidence::shell_output_evidence("not json", usize::MAX).is_none());
 }
+
+/// The budget is a count of characters, as the spill that sets it counts:
+/// an output of exactly the budget in multi-byte characters is under it.
+#[test]
+fn shell_output_evidence_budget_counts_characters_not_bytes() {
+    let output = "é".repeat(100);
+    let envelope = json!({"code": "ok", "data": {"exit": 0, "output": output}}).to_string();
+    let chars = envelope.chars().count();
+    assert!(envelope.len() > chars);
+    assert!(spill_evidence::shell_output_evidence(&envelope, chars).is_some());
+    assert!(spill_evidence::shell_output_evidence(&envelope, chars - 1).is_none());
+}

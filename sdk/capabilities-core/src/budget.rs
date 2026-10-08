@@ -66,8 +66,9 @@ const REASONING_ALLOWANCE_DIVISOR: usize = 4;
 const MIN_REPLY_TOKENS: usize = 1_024;
 
 /// A single tool result may occupy at most this share of the window (an
-/// eighth), in bytes at the estimator's ratio, between the spill module's
-/// floor and its big-window cap.
+/// eighth), counted in characters at the estimator's bytes-per-token ratio
+/// (an eighth of the window for ASCII text; text of multi-byte characters may
+/// take more of it), between the spill module's floor and its big-window cap.
 const OFFLOAD_WINDOW_SHARE: usize = 8;
 
 /// A final deliverable may run this many times a single tool result's
@@ -169,12 +170,13 @@ pub struct WindowPlan {
     /// cap covers the guide text, truncation marker included; the few lines
     /// of framing around each guide are outside it.
     pub guide_bytes: usize,
-    /// Bytes one tool result may take before it spills to disk: an eighth of
-    /// the window, between `MIN_OFFLOAD_THRESHOLD` and `OFFLOAD_THRESHOLD`; an
-    /// unknown window gets the cap.
-    pub offload_bytes: usize,
+    /// Characters one tool result may hold before it spills to disk (the spill
+    /// compares `chars().count()`, not bytes): an eighth of the window
+    /// for ASCII text, between `MIN_OFFLOAD_THRESHOLD` and `OFFLOAD_THRESHOLD`;
+    /// an unknown window gets the cap.
+    pub offload_chars: usize,
     /// The same for a final deliverable (the assistant's answer).
-    pub deliverable_offload_bytes: usize,
+    pub deliverable_offload_chars: usize,
 }
 
 impl WindowPlan {
@@ -241,8 +243,8 @@ impl WindowPlan {
         let reasoning_reply = wanted.max(reply);
         let reasoning_allowance = reasoning_reply - reply;
         let guide_bytes = guide_bytes(window);
-        let offload_bytes = offload_bytes(window);
-        let deliverable_offload_bytes = offload_bytes.saturating_mul(DELIVERABLE_OFFLOAD_FACTOR);
+        let offload_chars = offload_chars_for(window);
+        let deliverable_offload_chars = offload_chars.saturating_mul(DELIVERABLE_OFFLOAD_FACTOR);
         if window == 0 {
             return Self {
                 window,
@@ -256,8 +258,8 @@ impl WindowPlan {
                 hard_input: usize::MAX,
                 hard_window: usize::MAX,
                 guide_bytes,
-                offload_bytes,
-                deliverable_offload_bytes,
+                offload_chars,
+                deliverable_offload_chars,
             };
         }
 
@@ -298,8 +300,8 @@ impl WindowPlan {
             hard_input,
             hard_window,
             guide_bytes,
-            offload_bytes,
-            deliverable_offload_bytes,
+            offload_chars,
+            deliverable_offload_chars,
         }
     }
 
@@ -360,10 +362,10 @@ fn guide_bytes(window: usize) -> usize {
 }
 
 /// A single tool result's offload budget for a window
-/// (`WindowPlan::offload_bytes`): a small window offloads far sooner than a
+/// (`WindowPlan::offload_chars`): a small window offloads far sooner than a
 /// big one, so one large result cannot swamp it. An unknown window gets the
 /// cap: unknown is not a near-zero window.
-fn offload_bytes(window: usize) -> usize {
+fn offload_chars_for(window: usize) -> usize {
     if window == 0 {
         return OFFLOAD_THRESHOLD;
     }

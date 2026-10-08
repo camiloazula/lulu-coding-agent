@@ -86,3 +86,21 @@ async fn fallback_on_path_with_no_workspace_returns_original() {
     .await;
     assert_eq!(out, huge, "filesystem error must return original unchanged");
 }
+
+/// A deliverable's budget counts characters too: exactly the budget in
+/// multi-byte characters stays whole, one more spills.
+#[tokio::test]
+async fn deliverable_threshold_counts_characters_not_bytes() {
+    let dir = TempDir::new().unwrap();
+    let exactly = "é".repeat(OFFLOAD_THRESHOLD);
+    assert!(exactly.len() > OFFLOAD_THRESHOLD);
+    assert!(
+        spill_deliverable_to(dir.path(), &exactly, OFFLOAD_THRESHOLD)
+            .await
+            .is_none()
+    );
+    let over = "é".repeat(OFFLOAD_THRESHOLD + 1);
+    assert!(spill_deliverable_to(dir.path(), &over, OFFLOAD_THRESHOLD)
+        .await
+        .is_some());
+}

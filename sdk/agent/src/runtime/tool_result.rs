@@ -89,7 +89,7 @@ where
             result
         } else {
             let threshold =
-                capabilities_core::budget::effective_plan(self.model.as_ref()).offload_bytes;
+                capabilities_core::budget::effective_plan(self.model.as_ref()).offload_chars;
             let workspace_dirs = context
                 .as_ref()
                 .map_or_else(Vec::new, |context| context.workspace_dirs.to_vec());
