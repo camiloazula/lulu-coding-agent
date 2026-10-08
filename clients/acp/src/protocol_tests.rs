@@ -1177,7 +1177,10 @@ async fn run_in<R: Send + 'static>(
     scenario: impl AsyncFnOnce(ConnectionTo<Agent>, &Harness) -> Result<R> + Send + 'static,
 ) -> (R, Harness) {
     let mut cfg = Config::default();
-    let mut provider = agent::ProviderConfig::default();
+    let mut provider = agent::ProviderConfig {
+        effort_levels: Some(openai_levels()),
+        ..Default::default()
+    };
     provider
         .models
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
@@ -3881,7 +3884,10 @@ async fn every_named_providers_models_are_offered_and_a_switch_is_saved_without_
 /// are settings there.
 fn llamacpp_config() -> Config {
     let mut cfg = Config::default();
-    let mut provider = agent::ProviderConfig::default();
+    let mut provider = agent::ProviderConfig {
+        effort_levels: Some(openai_levels()),
+        ..Default::default()
+    };
     provider
         .models
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
@@ -4329,6 +4335,72 @@ async fn effort_options_are_the_models_published_levels() {
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
     assert!(text.contains("low, medium, xhigh"), "{text}");
+    assert!(
+        harness
+            .seen
+            .lock()
+            .unwrap()
+            .settings
+            .iter()
+            .all(|setting| !setting.contains("=effort=")),
+        "nothing reaches the agent"
+    );
+}
+
+/// The `OpenAI` protocol's levels, declared by the test providers: lulu offers
+/// and sends an effort only for levels it can back (#356).
+fn openai_levels() -> Vec<String> {
+    agent::providers::effort_level_names(agent::BackendProtocol::OpenAi)
+        .into_iter()
+        .map(String::from)
+        .collect()
+}
+
+/// #356, line 4: an engine that reads the hint but whose levels lulu cannot
+/// tell (nothing published, nothing declared) gets no `effort` option; `/effort`
+/// and a stale request say how to get one; declaring levels lists them.
+#[tokio::test]
+async fn effort_is_not_offered_where_lulu_cannot_back_it() {
+    let mut cfg = llamacpp_config();
+    if let Some(provider) = cfg.providers.get_mut(&ProviderName::openai()) {
+        provider.effort_levels = None;
+    }
+    let (options, harness) = run_with(
+        cfg,
+        "default",
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/effort high").await?;
+            let stale = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    "effort",
+                    "high",
+                ))
+                .block_task()
+                .await;
+            assert!(stale.is_err(), "a level nothing backs is refused");
+            let options = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    "thinking",
+                    "on",
+                ))
+                .block_task()
+                .await?
+                .config_options;
+            Ok(options)
+        },
+    )
+    .await;
+    let ids = option_ids(&options);
+    assert!(ids.iter().any(|id| id == "thinking"), "{ids:?}");
+    assert!(!ids.iter().any(|id| id == "effort"), "{ids:?}");
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(text.contains(agent::present::EFFORT_UNKNOWN), "{text}");
     assert!(
         harness
             .seen

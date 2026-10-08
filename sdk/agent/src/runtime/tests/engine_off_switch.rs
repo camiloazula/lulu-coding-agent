@@ -106,6 +106,12 @@ pub(super) fn unique(root: &str) -> String {
     format!("{root}/off-switch-{}", NEXT.fetch_add(1, Ordering::SeqCst))
 }
 
+/// The levels the person declared for the provider in these tests: lulu sends
+/// an effort only for levels it can back (#356).
+fn declared() -> Vec<String> {
+    ["low", "high"].map(String::from).to_vec()
+}
+
 /// Run one turn at effort `high` against a server on `engine` answering
 /// `replies`, over `protocol`, and the request bodies it saw.
 async fn retry_bodies(
@@ -148,11 +154,13 @@ async fn retry_bodies_with(
         BackendProtocol::OpenAi => Arc::new(
             providers::OpenAIProvider::with_base_url(base_url, "k")
                 .model("m")
+                .with_declared_effort_levels(declared())
                 .with_settings(settings),
         ),
         BackendProtocol::Anthropic => Arc::new(
             providers::AnthropicProvider::with_base_url(base_url, "k")
                 .model("m")
+                .with_declared_effort_levels(declared())
                 .with_settings(settings),
         ),
     };

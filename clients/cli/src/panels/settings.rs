@@ -124,13 +124,14 @@ impl EffortSheet {
         Self { sheet }
     }
 
-    /// This sheet for an engine or model that takes no effort hint: a locked row
-    /// saying so in place of the levels, so a model is known and the thinking
-    /// rows still show. A no-op where `ignored` is false.
-    pub(crate) fn ignoring_effort(mut self, ignored: bool) -> Self {
-        if ignored {
+    /// This sheet for a model with no effort to offer: a locked row saying why
+    /// (`reason.row()`: its engine takes none, or lulu cannot tell which levels
+    /// it takes) in place of the levels, so a model is known and the thinking
+    /// rows still show. A no-op where there is a reason none.
+    pub(crate) fn lacking_effort(mut self, reason: Option<agent::EffortUnavailable>) -> Self {
+        if let Some(reason) = reason {
             self.sheet.set_rows(vec![Row::locked("effort", "effort")
-                .describe("this engine or model takes no effort hint, so lulu sends none")
+                .describe(reason.row())
                 .in_group(EFFORT_GROUP)]);
         }
         self

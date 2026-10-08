@@ -102,10 +102,11 @@ impl AcpState {
         if let Some(reference) = &model {
             let provider = &reference.provider;
             let current = self.shown_effort(conversation, reference);
-            // The levels are the model's (`agent::effort_levels_for`): its
-            // list's where it published some, else the provider's protocol's;
-            // none for a model or engine that takes no effort, or a provider
-            // whose protocol is unresolved, so there is nothing to pick.
+            // The levels are the ones lulu can back for the model
+            // (`agent::effort_levels_for`): its list's where it published some,
+            // else those the person declared; none for a model or engine that
+            // takes no effort, one lulu cannot tell, or a provider whose
+            // protocol is unresolved, so there is nothing to pick.
             let choices = agent::effort_levels_for(&cfg, reference)
                 .into_iter()
                 .map(|level| SessionConfigSelectOption::new(level, level))
@@ -321,8 +322,8 @@ impl AcpState {
                     return Err(Error::invalid_params()
                         .data("assign a model before selecting reasoning effort"));
                 }
-                Err(EffortRefusal::Ignored) => {
-                    return Err(Error::invalid_params().data(present::EFFORT_IGNORED));
+                Err(EffortRefusal::Unavailable(reason)) => {
+                    return Err(Error::invalid_params().data(reason.notice()));
                 }
                 Err(EffortRefusal::Unknown { provider, levels }) => {
                     return Err(Error::invalid_params().data(format!(
@@ -600,8 +601,8 @@ impl AcpState {
         let _settings = self.settings.lock().await;
         let model = self.current_model().ok_or(EffortRefusal::NoModel)?;
         let provider = model.provider.clone();
-        if agent::effort_unavailable(&self.current_config(), &model) {
-            return Err(EffortRefusal::Ignored);
+        if let Some(reason) = agent::effort_unavailable(&self.current_config(), &model) {
+            return Err(EffortRefusal::Unavailable(reason));
         }
         let levels = agent::effort_levels_for(&self.current_config(), &model);
         if !levels.iter().any(|valid| valid.eq_ignore_ascii_case(level)) {
@@ -664,7 +665,7 @@ impl AcpState {
         // itself chose, never the default it does not run at.
         // An engine that ignores effort shows none at all.
         let config = self.current_config();
-        let effort = if agent::effort_unavailable(&config, &model) {
+        let effort = if agent::effort_unavailable(&config, &model).is_some() {
             None
         } else if agent::effort_setting(&config, &model.provider).is_some() {
             Some(self.shown_effort(conversation, &model))
@@ -798,9 +799,9 @@ pub(super) enum ThinkingRefusal {
 pub(super) enum EffortRefusal {
     /// No model is assigned, so no provider's levels apply.
     NoModel,
-    /// The model's engine ignores an effort hint, so there is no level to set
-    /// (`agent::effort_ignored`).
-    Ignored,
+    /// The model has no effort to offer (`agent::effort_unavailable`): its
+    /// engine or list says it takes none, or lulu cannot tell which it takes.
+    Unavailable(agent::EffortUnavailable),
     /// `provider` does not accept the level; `levels` are the ones it does.
     Unknown {
         provider: ProviderName,

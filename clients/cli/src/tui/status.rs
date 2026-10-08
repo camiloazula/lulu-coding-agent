@@ -243,8 +243,8 @@ mod tests {
     fn test_app(model: Option<agent::ModelRef>) -> App {
         App::new(
             model,
-            std::sync::Arc::new(agent::Config::default()),
-            std::sync::Arc::new(agent::Config::default()),
+            std::sync::Arc::new(crate::app::test_config()),
+            std::sync::Arc::new(crate::app::test_config()),
             None,
             Vec::new(),
         )
@@ -333,6 +333,7 @@ mod tests {
                 engine: Some(agent::model::EngineChoice::Named(
                     agent::model::Engine::LlamaCpp,
                 )),
+                effort_levels: Some(crate::app::test_effort_levels()),
                 ..Default::default()
             },
         );
@@ -478,7 +479,7 @@ mod tests {
     /// default: no process static, so no lock.
     #[test]
     fn status_thinking_label_reads_the_sessions_effort() {
-        let mut cfg = agent::Config::default();
+        let mut cfg = crate::app::test_config();
         cfg.set_effort(&agent::ProviderName::openai(), "medium");
         let mut app = App::new(
             Some("openai:gpt-test".parse().unwrap()),
@@ -517,6 +518,7 @@ mod tests {
                 engine: Some(agent::model::EngineChoice::Named(
                     agent::model::Engine::LlamaCpp,
                 )),
+                effort_levels: Some(crate::app::test_effort_levels()),
                 ..Default::default()
             },
         );

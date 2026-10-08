@@ -43,6 +43,29 @@ impl Drop for PendingPermission {
     }
 }
 
+/// The effort levels a test provider declares under `effort_levels` (its
+/// protocol's): lulu offers and sends an effort only for levels it can back
+/// (#356), and a bare provider backs none.
+fn declared_levels(protocol: agent::BackendProtocol) -> Vec<String> {
+    agent::providers::effort_level_names(protocol)
+        .into_iter()
+        .map(String::from)
+        .collect()
+}
+
+/// A config whose `openai` and `anthropic` providers declare their protocols'
+/// levels.
+fn declared_config() -> Config {
+    let mut cfg = Config::default();
+    for (provider, protocol) in [
+        (ProviderName::openai(), agent::BackendProtocol::OpenAi),
+        (ProviderName::anthropic(), agent::BackendProtocol::Anthropic),
+    ] {
+        cfg.providers.entry(provider).or_default().effort_levels = Some(declared_levels(protocol));
+    }
+    cfg
+}
+
 #[test]
 fn bang_shell_command_trims_and_strips_marker() {
     assert_eq!(bang_shell_command("!pwd", false), Some("pwd"));
@@ -582,7 +605,7 @@ async fn local_command_failures_are_marked_without_marking_information() {
         op_tx,
         event_rx,
         None,
-        Arc::new(Config::default()),
+        Arc::new(declared_config()),
         GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
@@ -754,7 +777,7 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
         op_tx,
         event_rx,
         Some("openai:test".parse().unwrap()),
-        Arc::new(Config::default()),
+        Arc::new(declared_config()),
         GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
         test_memory(),
         Arc::new(agent::Registry::new()),
@@ -1163,7 +1186,10 @@ async fn local_shell_marks_nonzero_as_failed() {
 async fn config_options_carry_mode_model_and_effort_with_categories() {
     use crate::SessionConfigOptionCategory as Category;
     let mut cfg = Config::default();
-    let mut provider = agent::ProviderConfig::default();
+    let mut provider = agent::ProviderConfig {
+        effort_levels: Some(declared_levels(agent::BackendProtocol::OpenAi)),
+        ..Default::default()
+    };
     provider
         .models
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
@@ -1423,6 +1449,7 @@ async fn a_provider_name_with_a_space_is_listed_selected_and_has_effort_levels()
     let mut section = agent::config::schema::ProviderConfig {
         protocol: Some(agent::BackendProtocol::OpenAi),
         base_url: Some("http://127.0.0.1:9/v1".to_string()),
+        effort_levels: Some(declared_levels(agent::BackendProtocol::OpenAi)),
         ..Default::default()
     };
     section.models.insert(

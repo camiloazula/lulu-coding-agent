@@ -319,8 +319,8 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
     let cfg = Config::default();
     let mut app = crate::app::App::new(
         Some("openai:gpt".parse().unwrap()),
-        std::sync::Arc::new(Config::default()),
-        std::sync::Arc::new(Config::default()),
+        std::sync::Arc::new(crate::app::test_config()),
+        std::sync::Arc::new(crate::app::test_config()),
         None,
         Vec::new(),
     );
@@ -713,8 +713,8 @@ fn the_mcp_panel_lists_servers_or_says_there_are_none() {
 fn live_app() -> crate::app::App {
     crate::app::App::new(
         Some("openai:gpt".parse().unwrap()),
-        std::sync::Arc::new(Config::default()),
-        std::sync::Arc::new(Config::default()),
+        std::sync::Arc::new(crate::app::test_config()),
+        std::sync::Arc::new(crate::app::test_config()),
         None,
         Vec::new(),
     )
@@ -783,7 +783,7 @@ fn a_panels_hint_row_is_its_keymap() {
     assert_eq!(title_keys.len(), 1);
 
     use crossterm::event::{KeyCode, KeyEvent};
-    let shared = std::sync::Arc::new(Config::default());
+    let shared = std::sync::Arc::new(crate::app::test_config());
     let mut global = std::sync::Arc::clone(&shared);
     let writer = crate::config_writer::ConfigWriter::test_sink();
     let mut panel = telemetry_sheet(&cfg);
@@ -868,8 +868,8 @@ fn the_approval_row_and_the_live_line_show_what_esc_does() {
 fn status_app() -> crate::app::App {
     let mut app = crate::app::App::new(
         Some("openai:nemotron-3.5-lightning".parse().unwrap()),
-        std::sync::Arc::new(Config::default()),
-        std::sync::Arc::new(Config::default()),
+        std::sync::Arc::new(crate::app::test_config()),
+        std::sync::Arc::new(crate::app::test_config()),
         None,
         Vec::new(),
     );

@@ -392,9 +392,9 @@ async fn openrouter_writes_the_field_only_for_a_model_that_lists_the_capability(
 /// LM Studio (#356): its list publishes `capabilities.reasoning.allowed_options`
 /// per model. A model that lists levels takes those; `off` and `on` are another
 /// field's values (the native API's `reasoning`), so a model whose options are
-/// only those is unknown, with its request unchanged (what the
-/// OpenAI-compatible endpoint does with `reasoning_effort` for it is not
-/// recorded); a model with no reasoning options (an embedding) is unknown. The
+/// only those is unknown (what the OpenAI-compatible endpoint does with
+/// `reasoning_effort` for it is not recorded), so it is offered and sent no
+/// effort until the person declares levels; a model with no reasoning options (an embedding) is unknown. The
 /// key is the model's `key`, and each loaded instance's id too.
 #[tokio::test]
 async fn lm_studio_publishes_the_effort_levels_per_model() {
@@ -441,7 +441,7 @@ async fn lm_studio_publishes_the_effort_levels_per_model() {
     assert_eq!(levels("not-listed"), None);
 
     // What is sent: a listed model is moved to a level it takes; the off/on
-    // model's request is untouched, `reasoning_effort` and all.
+    // model is unknown, so it is sent no effort at all (nothing backs one).
     let model = |id: &str| OpenAIProvider::with_base_url(&base, "k").model(id);
     let path = "/v1/chat/completions";
     let moved = sent(
@@ -459,7 +459,7 @@ async fn lm_studio_publishes_the_effort_levels_per_model() {
         Some(Reasoning::Effort("high".into())),
     )
     .await;
-    assert_eq!(untouched["reasoning_effort"], "high");
+    assert!(untouched.get("reasoning_effort").is_none(), "{untouched}");
 }
 
 /// The list as LM Studio's docs print it (`api-v1-models.json`, verbatim): the
@@ -506,4 +506,66 @@ async fn openai_publishes_no_capability_so_its_models_keep_todays_request() {
         let body = sent(&model, &requests, path, Some(reasoning.clone())).await;
         assert_eq!(body, baseline, "{reasoning:?}");
     }
+}
+
+/// #356: Anthropic's list holds dated ids only, so a model typed by its alias
+/// (`claude-sonnet-4-5`) is not in it. The adapter then asks for that one model
+/// (`GET /v1/models/{id}`, which answers an alias with the dated model it
+/// stands for) and keeps the answer under the id that was typed, so the alias
+/// gets its levels and thinking control like a dated id, not none for good.
+#[tokio::test]
+async fn an_anthropic_alias_is_read_from_its_own_model_entry() {
+    let key = SecretString::from("k");
+    let list: Value = serde_json::from_str(&fixture("anthropic/models.json")).expect("list");
+    let mut entry = list["data"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["id"] == "claude-sonnet-4-6"))
+        .cloned()
+        .expect("the Sonnet entry");
+    entry["id"] = json!("claude-sonnet-4-5-20260101");
+    let (base, requests) = serve(
+        vec![
+            ("/v1/models", fixture("anthropic/models.json")),
+            ("/v1/models/claude-sonnet-4-5", entry.to_string()),
+            ("/v1/messages", ANTHROPIC_SSE.to_string()),
+        ],
+        "",
+    )
+    .await;
+    ensure_detected(
+        BackendProtocol::Anthropic,
+        &base,
+        &key,
+        EngineChoice::Auto,
+        true,
+    )
+    .await;
+    let alias = "claude-sonnet-4-5";
+    assert_eq!(
+        crate::engine::listed_effort_levels(BackendProtocol::Anthropic, &base, alias),
+        None,
+        "not read yet"
+    );
+    read_engine_limits(BackendProtocol::Anthropic, &base, &key, alias)
+        .await
+        .expect("the alias resolves to a model with limits");
+    assert_eq!(
+        crate::engine::listed_effort_levels(BackendProtocol::Anthropic, &base, alias),
+        Some(vec!["low", "medium", "high", "xhigh", "max"])
+    );
+    let model = AnthropicProvider::with_base_url_and_official_cloud(&base, "k", true).model(alias);
+    assert!(model.engine_profile().thinking.has_off_switch());
+    assert!(requests
+        .lock()
+        .expect("requests")
+        .iter()
+        .any(|request| request.split_whitespace().nth(1) == Some("/v1/models/claude-sonnet-4-5")));
+
+    // An id that is not a plain model id never goes into a URL path.
+    read_engine_limits(BackendProtocol::Anthropic, &base, &key, "a/b?c").await;
+    assert!(!requests
+        .lock()
+        .expect("requests")
+        .iter()
+        .any(|request| request.contains("a/b")));
 }

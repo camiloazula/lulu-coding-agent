@@ -19,6 +19,12 @@ fn request(reasoning: Option<Reasoning>) -> CompletionRequest {
     }
 }
 
+/// The levels the person declared for the provider in these tests: lulu offers
+/// and sends an effort only for levels it can back (#356).
+fn declared() -> Vec<String> {
+    ["low", "medium", "high"].map(String::from).to_vec()
+}
+
 fn history_with_thinking() -> Vec<Message> {
     vec![
         Message::user("hi"),
@@ -42,7 +48,9 @@ fn history_with_thinking() -> Vec<Message> {
 async fn openai_body_of(messages: Vec<Message>, reasoning: Option<Reasoning>) -> Value {
     let (base_url, body) =
         crate::http::serve_sse_once_capturing_request("data: [DONE]\n\n".to_string()).await;
-    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
+    let model = OpenAIProvider::with_base_url(base_url, "k")
+        .model("m")
+        .with_declared_effort_levels(declared());
     let req = CompletionRequest {
         messages,
         ..request(reasoning)
@@ -61,7 +69,9 @@ async fn anthropic_body(reasoning: Option<Reasoning>) -> Value {
         "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n".to_string(),
     )
     .await;
-    let model = AnthropicProvider::with_base_url(base_url, "k").model("m");
+    let model = AnthropicProvider::with_base_url(base_url, "k")
+        .model("m")
+        .with_declared_effort_levels(declared());
     let _ = model.stream(request(reasoning)).next().await;
     serde_json::from_str(&body.await.expect("the request body")).expect("a JSON body")
 }
@@ -182,4 +192,27 @@ fn an_instruction_says_what_it_carries() {
     assert_eq!(Reasoning::Capped(8).effort(), None);
     assert!(Reasoning::Capped(8).is_on());
     assert_eq!(Reasoning::Capped(8).label(), "capped");
+}
+
+/// #356: with no levels declared for the provider (and none published or known
+/// for the engine), lulu cannot back an effort, so none is written, on either
+/// protocol; a level the protocol does not name is still refused, not dropped.
+#[tokio::test]
+async fn an_effort_level_nothing_backs_is_not_written() {
+    let effort = Some(Reasoning::Effort("high".into()));
+    let (base_url, body) =
+        crate::http::serve_sse_once_capturing_request("data: [DONE]\n\n".to_string()).await;
+    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
+    let _ = model.stream(request(effort.clone())).next().await;
+    let sent: Value = serde_json::from_str(&body.await.expect("body")).expect("json");
+    assert_eq!(sent, openai_expected(None));
+
+    let (base_url, body) = crate::http::serve_sse_once_capturing_request(
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n".to_string(),
+    )
+    .await;
+    let model = AnthropicProvider::with_base_url(base_url, "k").model("m");
+    let _ = model.stream(request(effort)).next().await;
+    let sent: Value = serde_json::from_str(&body.await.expect("body")).expect("json");
+    assert_eq!(sent, anthropic_expected(None));
 }

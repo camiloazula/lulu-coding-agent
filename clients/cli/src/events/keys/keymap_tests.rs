@@ -18,8 +18,8 @@ use crate::panels::{
 fn test_app() -> App {
     App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     )

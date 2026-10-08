@@ -278,7 +278,7 @@ fn the_thinking_group_is_a_locked_row_where_the_engine_has_no_switch() {
 #[test]
 fn the_effort_sheet_for_an_ignoring_engine_has_a_locked_row_and_still_the_thinking_rows() {
     let sheet = EffortSheet::new(&[], "")
-        .ignoring_effort(true)
+        .lacking_effort(Some(agent::EffortUnavailable::Unsupported))
         .with_thinking(Some("on"));
     let groups: Vec<(&str, Option<&str>)> = sheet
         .sheet()
@@ -297,6 +297,13 @@ fn the_effort_sheet_for_an_ignoring_engine_has_a_locked_row_and_still_the_thinki
     assert_eq!(chosen(sheet.sheet()), ["thinking:on"], "no level is chosen");
 
     // Not ignoring: unchanged.
-    let sheet = EffortSheet::new(&["low", "high"], "low").ignoring_effort(false);
+    let sheet = EffortSheet::new(&["low", "high"], "low").lacking_effort(None);
     assert_eq!(sheet.sheet().rows().len(), 2);
+
+    // lulu cannot tell which levels the model takes: a locked row says so and
+    // how to declare them, in place of levels it cannot back.
+    let sheet = EffortSheet::new(&[], "").lacking_effort(Some(agent::EffortUnavailable::Unknown));
+    let rows = sheet.sheet().rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, "effort");
 }

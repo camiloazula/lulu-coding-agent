@@ -22,9 +22,8 @@ use super::adapter::{Exchange, Server};
 use super::check::{EngineReport, Recorded};
 
 /// Every effort level any protocol names, weakest first: what the sweep sends.
-/// Not what lulu offers (that is `providers::effort_level_names`, per protocol
-/// and per model): a probe list, so a level lulu does not offer is still
-/// tried.
+/// Not what lulu offers (that is `providers::engine::effort_levels_of`, per model):
+/// a probe list, so a level lulu does not offer is still tried.
 pub const SWEEP_LEVELS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /// The one prompt every level gets, so the tables of different engines

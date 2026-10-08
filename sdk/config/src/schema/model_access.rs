@@ -277,6 +277,17 @@ impl Config {
             .and_then(|config| config.constrain_tools)
     }
 
+    /// The effort levels the person declared for `provider` (`effort_levels`),
+    /// as written: the protocol decides which of them it names
+    /// (`agent::effort_levels_for`). Empty when none are declared.
+    #[must_use]
+    pub fn provider_effort_levels(&self, provider: &ProviderName) -> Vec<String> {
+        self.providers
+            .get(provider)
+            .and_then(|config| config.effort_levels.clone())
+            .unwrap_or_default()
+    }
+
     #[must_use]
     pub fn provider_extra_body(
         &self,

@@ -19,6 +19,7 @@
 //! | `protocol`, `base_url`, `allow_insecure_http` | yes, but where the key goes is `key_route`'s: a changed route withholds the key |
 //! | `has_keyring_secret`, `api_key_env` | no (the merge's own rule: which key is read) |
 //! | `engine` | no: it picks the adapter that words the request and reads the server's limits |
+//! | `effort_levels` | no: it decides whether a reasoning-effort field is sent at all |
 //! | `constrain_tools` | no: it changes the tool schema on the wire |
 //! | `extra_body` | no: it overrides any body field |
 //! | `models.<m>.temperature`, `top_p`, `top_k`, `seed`, `presence_penalty`, `frequency_penalty` | yes: sampling knobs, bounded by your own caps (they can make replies worse or longer, never past `max_tokens`) |
@@ -39,7 +40,8 @@ const ENTRY: usize = 48;
 
 /// The provider settings only the user's own config sets, as a file spells
 /// them: see the table in the module docs.
-pub(crate) const PROVIDER_GLOBAL_ONLY: &[&str] = &["engine", "constrain_tools", "extra_body"];
+pub(crate) const PROVIDER_GLOBAL_ONLY: &[&str] =
+    &["engine", "constrain_tools", "extra_body", "effort_levels"];
 
 /// The per-model settings only the user's own config sets, as a file spells them.
 pub(crate) const MODEL_GLOBAL_ONLY: &[&str] = &[
@@ -63,6 +65,7 @@ pub(super) fn keep_project_providers(overlay: &mut Config) {
             base_url,
             allow_insecure_http,
             engine: _,
+            effort_levels: _,
             constrain_tools: _,
             extra_body: _,
             models,
@@ -77,6 +80,7 @@ pub(super) fn keep_project_providers(overlay: &mut Config) {
             base_url,
             allow_insecure_http,
             engine: None,
+            effort_levels: None,
             constrain_tools: None,
             extra_body: None,
             models: models

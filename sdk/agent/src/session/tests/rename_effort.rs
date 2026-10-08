@@ -33,6 +33,12 @@ fn config_with(provider: &str, base_url: &str) -> config::Config {
         config::schema::ProviderConfig {
             protocol: Some(BackendProtocol::OpenAi),
             base_url: Some(base_url.to_string()),
+            // Levels lulu can back: it sends no effort otherwise (#356).
+            effort_levels: Some(
+                ["none", "low", "medium", "high", "xhigh"]
+                    .map(String::from)
+                    .to_vec(),
+            ),
             ..Default::default()
         },
     );

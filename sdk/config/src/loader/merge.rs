@@ -195,6 +195,9 @@ fn merge_providers(
         if ov.engine.is_some() {
             entry.engine = ov.engine;
         }
+        if ov.effort_levels.is_some() {
+            entry.effort_levels = ov.effort_levels;
+        }
         if ov.constrain_tools.is_some() {
             entry.constrain_tools = ov.constrain_tools;
         }

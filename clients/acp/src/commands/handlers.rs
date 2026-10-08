@@ -707,8 +707,8 @@ impl AcpState {
         };
         // The selection already carries its provider; nothing to parse.
         let provider = model.provider.clone();
-        if agent::effort_unavailable(&self.current_config(), &model) {
-            return (command_failure(present::EFFORT_IGNORED), false);
+        if let Some(reason) = agent::effort_unavailable(&self.current_config(), &model) {
+            return (command_failure(reason.notice()), false);
         }
         let levels = agent::effort_levels_for(&self.current_config(), &model);
         let (words, save) = split_save_flag(arg);
@@ -762,7 +762,7 @@ impl AcpState {
                 command_failure("Assign a model first with /model before setting an effort."),
                 false,
             ),
-            Err(EffortRefusal::Ignored) => (command_failure(present::EFFORT_IGNORED), false),
+            Err(EffortRefusal::Unavailable(reason)) => (command_failure(reason.notice()), false),
             Err(EffortRefusal::Unknown { provider, levels }) => (
                 command_failure(present::unknown_setting(
                     Setting::Effort,

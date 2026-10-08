@@ -160,8 +160,8 @@ mod tests {
     fn test_app() -> App {
         App::new(
             Some("openai:old".parse().unwrap()),
-            Arc::new(agent::Config::default()),
-            Arc::new(agent::Config::default()),
+            Arc::new(crate::app::test_config()),
+            Arc::new(crate::app::test_config()),
             None,
             Vec::new(),
         )

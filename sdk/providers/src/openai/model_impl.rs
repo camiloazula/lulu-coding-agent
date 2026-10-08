@@ -134,6 +134,7 @@ impl model::Model for OpenAIModel {
                     BackendProtocol::OpenAi,
                     &self.base_url,
                     &self.model_name,
+                    &self.declared_effort_levels,
                     level,
                 )
             });

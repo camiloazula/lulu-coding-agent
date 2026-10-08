@@ -244,11 +244,12 @@ user's `~/.lulu/config.yaml` (the path `lulu acp` hands the server: the folder
 sandbox) and
 waits out a model switch in flight.
 
-Thinking and effort in an editor: the `effort` config option lists the model's
-provider's levels, or the model's own where its list published them (`agent::effort_levels_for`) (its description says it is used while thinking is on, where
+Thinking and effort in an editor: the `effort` config option lists the levels lulu can back for the
+model (`agent::effort_levels_for`: its list's where it published some, else the
+ones the person declared under the provider) (its description says it is used while thinking is on, where
 there is a `thinking` option), and a `thinking` option (id `thinking`, values
 `on` and `off`) is listed **before** it, only where the engine has an
-independent switch recorded (`ModelFacts::has_thinking_switch`). No `effort` option is listed where the engine ignores an effort hint. Both apply
+independent switch recorded (`ModelFacts::has_thinking_switch`). No `effort` option is listed where lulu can back none: the engine ignores an effort hint, the model's list says it takes none, or lulu cannot tell which levels it takes (`/effort` and a stale request then say which, `present::EFFORT_IGNORED`, `present::EFFORT_UNKNOWN`). Both apply
 mid-turn, to that session only, like `mode` and `profile` (no prompt lock);
 the options are static, so effort stays listed while thinking is off and its
 stored level applies again when thinking is on (`/effort <level>` while off

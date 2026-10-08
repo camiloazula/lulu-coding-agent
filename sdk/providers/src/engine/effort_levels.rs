@@ -1,14 +1,16 @@
 //! The effort levels an engine's model list publishes, per model (#356).
 //!
-//! The levels lulu offers come from the wire protocol (`providers::effort_level_names`)
-//! and are a superset: a model takes some of them. Where an engine's model list
-//! says which (Anthropic's `capabilities.effort`, `OpenRouter`'s
-//! `reasoning.supported_efforts`, LM Studio's `capabilities.reasoning.allowed_options`),
-//! that list is kept here, read in the background and fail soft with the
-//! thinking control ([`super::listed_thinking`]) or the window, and is what the
-//! frontends offer for that model. A model that is not listed, or an engine
-//! that lists none, has no entry: the protocol's levels stand. Nothing here is
-//! typed in from a spec.
+//! A model takes some of the levels a protocol names, and lulu offers and sends
+//! only the ones it can back. Where an engine's model list says which
+//! (Anthropic's `capabilities.effort`, `OpenRouter`'s `reasoning.supported_efforts`,
+//! LM Studio's `capabilities.reasoning.allowed_options`), that list is kept
+//! here, read in the background and fail soft with the thinking control
+//! ([`super::listed_thinking`]) or the window, and is what the frontends offer
+//! for that model. A model that is not listed, or an engine that lists none, has
+//! no entry here: [`effort_levels_of`] then goes on to the levels the person
+//! declared, and offers none if there are none. The protocol's own levels are
+//! only the grammar a published or declared level is checked against. Nothing
+//! here is typed in from a spec.
 
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
@@ -45,7 +47,7 @@ pub(crate) fn remember(
 }
 
 /// Keep the levels each entry of `list` publishes, read with `read`; an entry
-/// that publishes none is not kept (the protocol's levels stand for it).
+/// that publishes none is not kept (it is unknown here).
 pub(crate) fn remember_list(
     protocol: BackendProtocol,
     endpoint: &str,
@@ -84,7 +86,7 @@ pub fn listed_effort_levels(
 /// - an empty published list is a model with no effort control: `Some(empty)`;
 /// - a list with nothing the protocol names (LM Studio's `off` and `on`, which
 ///   are another field's values, or only `minimal`) says nothing lulu can use:
-///   `None`, unknown, and the protocol's levels stand;
+///   `None`, unknown (the model has no answer from its list);
 /// - a list that is `none` once the rest is dropped is `None` too, since every
 ///   chosen level would move to `none`, which turns thinking off.
 fn published_levels(published: &[&str]) -> Option<Vec<&'static str>> {
@@ -210,25 +212,95 @@ pub fn clamp(
     below.or(above).map(|(_, name)| name)
 }
 
-/// The effort level to put on the wire for `model`: `level` itself where the
-/// model takes it or its list is not known, the nearest level it takes
-/// otherwise, nothing for a model that takes none. A level that is not one of
-/// `protocol`'s is passed on as it is, so the backend's own validation refuses
-/// it rather than have it moved to a level nobody asked for.
+/// What lulu can say about the effort levels of one model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EffortLevels {
+    /// It takes these (weakest first): offered, and sent.
+    Levels(Vec<&'static str>),
+    /// Known to take none: its engine ignores the hint (a measured or
+    /// documented fact, oMLX and `mlx_lm`), or its list says it has no effort
+    /// control. Nothing is offered or sent.
+    Unsupported,
+    /// lulu cannot tell which it takes: no list was read for it, no engine row
+    /// records it, and the person declared none. Nothing is offered or sent;
+    /// declaring `effort_levels` under the provider turns it on.
+    Unknown,
+}
+
+/// The levels `model` at `endpoint` takes, from the first source that has an
+/// answer (#356):
+/// 1. its `engine` ignores the hint: [`EffortLevels::Unsupported`];
+/// 2. the levels its endpoint's model list published for it (none published:
+///    `Unsupported`);
+/// 3. the levels the person `declared` under the provider, those `protocol`
+///    names;
+/// 4. otherwise [`EffortLevels::Unknown`].
+///
+/// Nothing is typed in from a spec: the protocol's own levels are only the
+/// grammar a declared or published level is checked against.
+#[must_use]
+pub fn effort_levels_of(
+    protocol: BackendProtocol,
+    endpoint: &str,
+    model: &str,
+    engine: Option<model::Engine>,
+    declared: &[String],
+) -> EffortLevels {
+    let ignored = engine.is_some_and(|engine| {
+        super::thinking::profile_on(protocol, engine)
+            .thinking
+            .effort
+            .value()
+            == Some(false)
+    });
+    if ignored {
+        return EffortLevels::Unsupported;
+    }
+    if let Some(published) = listed_effort_levels(protocol, endpoint, model) {
+        return if published.is_empty() {
+            EffortLevels::Unsupported
+        } else {
+            EffortLevels::Levels(published)
+        };
+    }
+    let named: Vec<&'static str> = crate::effort_levels(protocol)
+        .iter()
+        .copied()
+        .filter(|level| {
+            declared
+                .iter()
+                .any(|name| name.trim().eq_ignore_ascii_case(level))
+        })
+        .collect();
+    if named.is_empty() {
+        EffortLevels::Unknown
+    } else {
+        EffortLevels::Levels(named)
+    }
+}
+
+/// The effort level to put on the wire for `model`, for a chosen `level`:
+/// nothing where [`effort_levels_of`] says unsupported or unknown; else `level`
+/// itself where the model takes it and the nearest level it takes otherwise. A
+/// level that is not one of `protocol`'s is passed on as it is, so the backend's
+/// own validation refuses it rather than have it moved to a level nobody asked
+/// for.
 #[must_use]
 pub(crate) fn level_for_wire(
     protocol: BackendProtocol,
     endpoint: &str,
     model: &str,
+    engine: Option<model::Engine>,
+    declared: &[String],
     level: &str,
 ) -> Option<String> {
-    let Some(accepted) = listed_effort_levels(protocol, endpoint, model) else {
-        return Some(level.to_string());
-    };
     if !crate::effort_levels(protocol).contains(&level) {
         return Some(level.to_string());
     }
-    clamp(protocol, level, &accepted).map(str::to_string)
+    match effort_levels_of(protocol, endpoint, model, engine, declared) {
+        EffortLevels::Levels(accepted) => clamp(protocol, level, &accepted).map(str::to_string),
+        EffortLevels::Unsupported | EffortLevels::Unknown => None,
+    }
 }
 
 /// Keep `levels` as what `endpoint`'s list published for `model`, for tests of
@@ -309,24 +381,72 @@ mod tests {
     fn the_wire_level_follows_the_published_list() {
         let endpoint = "http://127.0.0.1:9/effort-levels-test";
         let proto = BackendProtocol::Anthropic;
-        // Not read: as chosen.
-        assert_eq!(
-            level_for_wire(proto, endpoint, "unread", "high").as_deref(),
-            Some("high")
-        );
+        let wire =
+            |model: &str, level: &str| level_for_wire(proto, endpoint, model, None, &[], level);
+        // Not read, nothing declared: lulu cannot back an effort, so none is sent.
+        assert_eq!(wire("unread", "high"), None);
         remember(proto, endpoint, "partial", vec!["low", "medium"]);
-        assert_eq!(
-            level_for_wire(proto, endpoint, "partial", "high").as_deref(),
-            Some("medium")
-        );
+        assert_eq!(wire("partial", "high").as_deref(), Some("medium"));
         // Weaker than everything the model takes: the weakest it takes.
         remember(proto, endpoint, "strong", vec!["high", "max"]);
-        assert_eq!(
-            level_for_wire(proto, endpoint, "strong", "low").as_deref(),
-            Some("high")
-        );
+        assert_eq!(wire("strong", "low").as_deref(), Some("high"));
         remember(proto, endpoint, "none", Vec::new());
-        assert_eq!(level_for_wire(proto, endpoint, "none", "high"), None);
+        assert_eq!(wire("none", "high"), None);
+    }
+
+    /// The three sources, in order (#356): the engine's row, the model's own
+    /// list, then what the person declared; and nothing otherwise.
+    #[test]
+    fn the_levels_come_from_the_engine_then_the_list_then_the_person() {
+        use model::Engine;
+        let endpoint = "http://127.0.0.1:9/effort-levels-of";
+        let proto = BackendProtocol::OpenAi;
+        let of = |model: &str, engine: Option<Engine>, declared: &[&str]| {
+            let declared: Vec<String> = declared.iter().map(|name| (*name).to_string()).collect();
+            effort_levels_of(proto, endpoint, model, engine, &declared)
+        };
+        // Nobody knows, and nothing is declared.
+        assert_eq!(of("m", None, &[]), EffortLevels::Unknown);
+        assert_eq!(of("m", Some(Engine::Ollama), &[]), EffortLevels::Unknown);
+        // The person declares: those the protocol names, in its order, any case.
+        assert_eq!(
+            of("m", None, &["High", " low ", "bogus"]),
+            EffortLevels::Levels(vec!["low", "high"])
+        );
+        assert_eq!(of("m", None, &["bogus"]), EffortLevels::Unknown);
+        // A published list wins over the declaration.
+        remember(proto, endpoint, "listed", vec!["medium"]);
+        assert_eq!(
+            of("listed", None, &["low", "high"]),
+            EffortLevels::Levels(vec!["medium"])
+        );
+        // A model whose list says it takes none is unsupported, whatever is declared.
+        remember(proto, endpoint, "bare", Vec::new());
+        assert_eq!(of("bare", None, &["low"]), EffortLevels::Unsupported);
+        // An engine that ignores the hint wins over everything.
+        assert_eq!(
+            of("listed", Some(Engine::Omlx), &["low"]),
+            EffortLevels::Unsupported
+        );
+        assert_eq!(
+            of("m", Some(Engine::MlxLm), &["low"]),
+            EffortLevels::Unsupported
+        );
+    }
+
+    /// What goes on the wire is the same answer: a declared level is moved to
+    /// one the person declared, and nothing is sent where lulu cannot tell.
+    #[test]
+    fn a_declared_level_is_sent_and_an_unknown_model_is_sent_none() {
+        let endpoint = "http://127.0.0.1:9/effort-levels-declared";
+        let proto = BackendProtocol::OpenAi;
+        let declared = vec!["low".to_string(), "medium".to_string()];
+        let wire = |declared: &[String], level: &str| {
+            level_for_wire(proto, endpoint, "m", None, declared, level)
+        };
+        assert_eq!(wire(&declared, "medium").as_deref(), Some("medium"));
+        assert_eq!(wire(&declared, "xhigh").as_deref(), Some("medium"));
+        assert_eq!(wire(&[], "medium"), None);
     }
 
     #[test]
@@ -401,7 +521,7 @@ mod tests {
         remember(proto, endpoint, "partial", vec!["low", "medium"]);
         for level in ["bogus", "none"] {
             assert_eq!(
-                level_for_wire(proto, endpoint, "partial", level).as_deref(),
+                level_for_wire(proto, endpoint, "partial", None, &[], level).as_deref(),
                 Some(level)
             );
         }

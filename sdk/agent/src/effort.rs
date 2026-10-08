@@ -49,67 +49,88 @@ pub fn thinking_key(provider: &ProviderName) -> String {
     format!("thinking.{provider}")
 }
 
-/// Whether the engine behind `provider`'s endpoint ignores a reasoning-effort
-/// hint, as its profile records it (measured or documented, never unknown):
-/// oMLX and `mlx_lm` read none. There is then no effort to offer or send,
-/// whichever level is chosen. An engine not known yet (detection has not run)
-/// is not ignoring anything: it offers the levels until it is known. A request
-/// is checked against the model it goes to (`reasoning_for`), not this.
-#[must_use]
-pub fn effort_ignored(cfg: &Config, provider: &ProviderName) -> bool {
-    let reference = model::ModelRef {
-        provider: provider.clone(),
-        id: String::new(),
-    };
-    crate::model_facts::ModelFacts::profile_of(&reference, cfg)
-        .thinking
-        .effort
-        .value()
-        == Some(false)
-}
-
-/// The effort levels `provider`'s model accepts: they come from its wire
-/// protocol. Empty when the protocol cannot be resolved, and when the engine
-/// ignores effort ([`effort_ignored`]).
-#[must_use]
-pub fn effort_level_names(cfg: &Config, provider: &ProviderName) -> Vec<&'static str> {
-    if effort_ignored(cfg, provider) {
-        return Vec::new();
-    }
-    cfg.protocol_of(provider)
-        .map(providers::effort_level_names)
-        .unwrap_or_default()
-}
-
-/// The effort levels `model` takes, in display order: none where its engine
-/// ignores effort ([`effort_ignored`]); the levels its endpoint's model list
-/// published for it where it was read and listed some (Anthropic's
-/// `capabilities.effort`), none for a model that lists effort as unsupported;
-/// else its protocol's levels, which stand until the list is read (it is read
-/// in the background, so ask again). Empty too when the protocol cannot be
-/// resolved. A frontend offers exactly these.
-#[must_use]
-pub fn effort_levels_for(cfg: &Config, model: &model::ModelRef) -> Vec<&'static str> {
-    if effort_ignored(cfg, &model.provider) {
-        return Vec::new();
-    }
-    let Some(protocol) = cfg.protocol_of(&model.provider) else {
-        return Vec::new();
-    };
-    providers::engine::listed_effort_levels(
+/// What the agent can say about `model`'s effort levels
+/// (`providers::engine::effort_levels_of`, which the backends send by too): the
+/// engine's row, the model's published list, then the levels the person
+/// declared under the provider. `None` when the provider's protocol cannot be
+/// resolved (there is no model to speak of).
+fn effort_availability(
+    cfg: &Config,
+    model: &model::ModelRef,
+) -> Option<providers::engine::EffortLevels> {
+    let protocol = cfg.protocol_of(&model.provider)?;
+    Some(providers::engine::effort_levels_of(
         protocol,
         &providers::resolver::resolved_base_url(&model.provider, cfg),
         &model.id,
-    )
-    .unwrap_or_else(|| providers::effort_level_names(protocol))
+        crate::model_facts::ModelFacts::engine_of(model, cfg).engine(),
+        &cfg.provider_effort_levels(&model.provider),
+    ))
+}
+
+/// The effort levels `model` takes, in display order: the first source with an
+/// answer, an engine that ignores effort (none), the levels its endpoint's model
+/// list published for it, the levels the person declared under the provider
+/// (`effort_levels`); else none, since lulu offers no effort it cannot back
+/// (#356). The list is read in the background, so ask again. A frontend offers
+/// exactly these.
+#[must_use]
+pub fn effort_levels_for(cfg: &Config, model: &model::ModelRef) -> Vec<&'static str> {
+    match effort_availability(cfg, model) {
+        Some(providers::engine::EffortLevels::Levels(levels)) => levels,
+        _ => Vec::new(),
+    }
+}
+
+/// Why `model` has no effort to offer, which a frontend says in its words (and
+/// not as "no model").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EffortUnavailable {
+    /// Its engine ignores the hint, or its list says it has no effort control:
+    /// no level would change anything.
+    Unsupported,
+    /// lulu cannot tell which levels it takes (no list read for it, no engine
+    /// row, none declared), so it offers and sends none.
+    Unknown,
+}
+
+impl EffortUnavailable {
+    /// What `/effort` says.
+    #[must_use]
+    pub const fn notice(self) -> &'static str {
+        match self {
+            Self::Unsupported => crate::present::EFFORT_IGNORED,
+            Self::Unknown => crate::present::EFFORT_UNKNOWN,
+        }
+    }
+
+    /// The locked row the Effort tab shows in place of the levels.
+    #[must_use]
+    pub const fn row(self) -> &'static str {
+        match self {
+            Self::Unsupported => "this engine or model takes no effort hint, so lulu sends none",
+            Self::Unknown => "unknown for this model: set effort_levels under the provider",
+        }
+    }
+}
+
+/// Why `model` has no effort to offer, `None` when it has some or when its
+/// provider has no protocol (there is no model to speak of).
+#[must_use]
+pub fn effort_unavailable(cfg: &Config, model: &model::ModelRef) -> Option<EffortUnavailable> {
+    match effort_availability(cfg, model)? {
+        providers::engine::EffortLevels::Levels(_) => None,
+        providers::engine::EffortLevels::Unsupported => Some(EffortUnavailable::Unsupported),
+        providers::engine::EffortLevels::Unknown => Some(EffortUnavailable::Unknown),
+    }
 }
 
 /// The level a frontend shows for `model` when the session holds `level`: the
 /// level the backend will send, which is `level` itself where the model takes
 /// it and the nearest one it does take otherwise (a level kept from another
 /// model of the provider, or chosen before the model's list was read). `level`
-/// as it is where the model has no list, takes none, or the level is not one of
-/// its protocol's.
+/// as it is where the model has no levels to move it to, or the level is not
+/// one of its protocol's.
 #[must_use]
 pub fn effort_shown(cfg: &Config, model: &model::ModelRef, level: &str) -> String {
     let Some(protocol) = cfg.protocol_of(&model.provider) else {
@@ -120,19 +141,11 @@ pub fn effort_shown(cfg: &Config, model: &model::ModelRef, level: &str) -> Strin
         .map_or_else(|| level.to_string(), str::to_string)
 }
 
-/// Whether `model` has a protocol but no effort to offer: its engine ignores
-/// it, or its list says it takes none. A frontend then says so rather than
-/// read it as "no model".
-#[must_use]
-pub fn effort_unavailable(cfg: &Config, model: &model::ModelRef) -> bool {
-    cfg.protocol_of(&model.provider).is_some() && effort_levels_for(cfg, model).is_empty()
-}
-
 /// The effort setting for a model of `provider`: its protocol's levels, and the
 /// configured default for that name. A configured level the protocol does not
 /// accept falls back to [`config::DEFAULT_EFFORT`]. `None` when the provider's
 /// protocol cannot be resolved: with no protocol there is no level to send. It
-/// does not look at [`effort_ignored`]: the runner keeps the setting there (a
+/// does not look at what the engine takes ([`effort_levels_for`]): the runner keeps the setting there (a
 /// cap, which an engine that ignores effort may still take, needs it) and
 /// leaves the level itself out of the request.
 #[must_use]
@@ -321,10 +334,6 @@ mod tests {
         a.set(&state, "xhigh");
         assert_eq!(a.current(&state), "xhigh");
         assert_eq!(b.current(&state), config::DEFAULT_EFFORT);
-        assert_eq!(
-            effort_level_names(&cfg, &groq),
-            providers::effort_level_names(BackendProtocol::OpenAi)
-        );
     }
 
     /// A provider whose protocol cannot be resolved has no level to send.
@@ -333,7 +342,6 @@ mod tests {
         let cfg = Config::default();
         let stray = ProviderName::new("Stray").unwrap();
         assert!(effort_setting(&cfg, &stray).is_none());
-        assert!(effort_level_names(&cfg, &stray).is_empty());
     }
 
     /// A provider on `engine` over the `OpenAI` protocol (`None`: no engine
@@ -360,33 +368,87 @@ mod tests {
     fn an_engine_that_ignores_effort_offers_none() {
         for engine in [model::Engine::Omlx, model::Engine::MlxLm] {
             let (cfg, name) = on_engine(Some(engine));
-            assert!(effort_ignored(&cfg, &name), "{engine}");
-            assert!(effort_level_names(&cfg, &name).is_empty(), "{engine}");
+            let reference = model::ModelRef {
+                provider: name.clone(),
+                id: "m".to_string(),
+            };
+            assert!(effort_levels_for(&cfg, &reference).is_empty(), "{engine}");
+            assert_eq!(
+                effort_unavailable(&cfg, &reference),
+                Some(EffortUnavailable::Unsupported),
+                "{engine}"
+            );
             assert!(effort_setting(&cfg, &name).is_some(), "{engine}");
         }
     }
 
     /// An engine that reads the hint, one whose row is unknown (`OpenAI`'s own
     /// endpoint, a model server not detected yet) and one with no engine named
-    /// all keep the protocol's levels.
+    /// are not "ignoring" anything, but lulu cannot back an effort for them: it
+    /// offers none (`Unknown`) until the person declares levels under the
+    /// provider (#356, the config override), and then exactly those the
+    /// protocol names.
     #[test]
-    fn an_engine_that_reads_or_may_read_effort_keeps_its_levels() {
-        let levels = providers::effort_level_names(BackendProtocol::OpenAi);
+    fn an_engine_that_reads_or_may_read_effort_offers_what_the_person_declares() {
         for engine in [
             Some(model::Engine::LlamaCpp),
             Some(model::Engine::Vllm),
             Some(model::Engine::OpenAi),
             None,
         ] {
-            let (cfg, name) = on_engine(engine);
-            assert!(!effort_ignored(&cfg, &name), "{engine:?}");
-            assert_eq!(effort_level_names(&cfg, &name), levels, "{engine:?}");
+            let (mut cfg, name) = on_engine(engine);
+            let reference = model::ModelRef {
+                provider: name.clone(),
+                id: "m".to_string(),
+            };
+            assert!(effort_levels_for(&cfg, &reference).is_empty(), "{engine:?}");
+            assert_eq!(
+                effort_unavailable(&cfg, &reference),
+                Some(EffortUnavailable::Unknown),
+                "{engine:?}"
+            );
+            cfg.providers.get_mut(&name).unwrap().effort_levels =
+                Some(vec!["High".into(), "low".into(), "bogus".into()]);
+            assert_eq!(
+                effort_levels_for(&cfg, &reference),
+                ["low", "high"],
+                "{engine:?}: those the protocol names, in its order"
+            );
+            assert_eq!(effort_unavailable(&cfg, &reference), None, "{engine:?}");
         }
+        // The official clouds are no different: nothing backs an effort until
+        // a list is read for the model or the person declares levels.
         let official = Config::default();
         for provider in [ProviderName::openai(), ProviderName::anthropic()] {
-            assert!(!effort_ignored(&official, &provider), "{provider}");
-            assert!(!effort_level_names(&official, &provider).is_empty());
+            let reference = model::ModelRef {
+                provider: provider.clone(),
+                id: "m".to_string(),
+            };
+            assert!(
+                effort_levels_for(&official, &reference).is_empty(),
+                "{provider}"
+            );
+            assert_eq!(
+                effort_unavailable(&official, &reference),
+                Some(EffortUnavailable::Unknown)
+            );
         }
+    }
+
+    /// Declared levels never reopen an engine that ignores effort.
+    #[test]
+    fn a_declaration_does_not_reopen_an_engine_that_ignores_effort() {
+        let (mut cfg, name) = on_engine(Some(model::Engine::Omlx));
+        cfg.providers.get_mut(&name).unwrap().effort_levels = Some(vec!["low".into()]);
+        let reference = model::ModelRef {
+            provider: name,
+            id: "m".to_string(),
+        };
+        assert!(effort_levels_for(&cfg, &reference).is_empty());
+        assert_eq!(
+            effort_unavailable(&cfg, &reference),
+            Some(EffortUnavailable::Unsupported)
+        );
     }
 
     /// #356, line 2: the levels a frontend offers for a model are the ones its
@@ -470,16 +532,15 @@ mod tests {
             provider: name.clone(),
             id: id.to_string(),
         };
-        let protocol_levels = providers::effort_level_names(BackendProtocol::Anthropic);
 
-        // Before the list is read, every model has the protocol's levels.
+        // Before the list is read, lulu cannot tell for any model.
         for id in ["partial", "plain", "unlisted"] {
+            assert!(effort_levels_for(&cfg, &reference(id)).is_empty(), "{id}");
             assert_eq!(
-                effort_levels_for(&cfg, &reference(id)),
-                protocol_levels,
+                effort_unavailable(&cfg, &reference(id)),
+                Some(EffortUnavailable::Unknown),
                 "{id}"
             );
-            assert!(!effort_unavailable(&cfg, &reference(id)), "{id}");
         }
         for id in ["partial", "plain"] {
             providers::engine::read_engine_limits(BackendProtocol::Anthropic, &endpoint, None, id)
@@ -491,26 +552,46 @@ mod tests {
             ["low", "medium", "xhigh"]
         );
         assert!(effort_levels_for(&cfg, &reference("plain")).is_empty());
-        assert!(effort_unavailable(&cfg, &reference("plain")));
-        assert!(!effort_unavailable(&cfg, &reference("partial")));
+        assert_eq!(
+            effort_unavailable(&cfg, &reference("plain")),
+            Some(EffortUnavailable::Unsupported),
+            "its list says it takes none"
+        );
+        assert_eq!(effort_unavailable(&cfg, &reference("partial")), None);
+        assert_eq!(
+            effort_unavailable(&cfg, &reference("unlisted")),
+            Some(EffortUnavailable::Unknown),
+            "a model the list does not name is unknown"
+        );
+        // The person's declaration fills in only what no list answers: the
+        // unlisted model takes it, the published list still wins, and a model
+        // whose list says it takes none stays so.
+        cfg.providers.get_mut(&name).unwrap().effort_levels =
+            Some(vec!["low".into(), "high".into()]);
         assert_eq!(
             effort_levels_for(&cfg, &reference("unlisted")),
-            protocol_levels,
-            "a model the list does not name keeps the protocol's levels"
+            ["low", "high"]
         );
+        assert_eq!(
+            effort_levels_for(&cfg, &reference("partial")),
+            ["low", "medium", "xhigh"]
+        );
+        assert!(effort_levels_for(&cfg, &reference("plain")).is_empty());
         // The level shown is the one the request sends: the nearest the model
         // takes, and as it is where the model has no list or takes none.
         assert_eq!(effort_shown(&cfg, &reference("partial"), "high"), "medium");
         assert_eq!(effort_shown(&cfg, &reference("partial"), "max"), "xhigh");
         assert_eq!(effort_shown(&cfg, &reference("partial"), "low"), "low");
         assert_eq!(effort_shown(&cfg, &reference("plain"), "high"), "high");
-        assert_eq!(effort_shown(&cfg, &reference("unlisted"), "high"), "high");
+        // The unlisted model shows the nearest of what the person declared.
+        assert_eq!(effort_shown(&cfg, &reference("unlisted"), "medium"), "low");
+        assert_eq!(effort_shown(&cfg, &reference("unlisted"), "xhigh"), "high");
         // No protocol: not "unavailable", there is no model to speak of.
         let stray = model::ModelRef {
             provider: ProviderName::new("Stray").unwrap(),
             id: "m".to_string(),
         };
-        assert!(!effort_unavailable(&cfg, &stray));
+        assert_eq!(effort_unavailable(&cfg, &stray), None);
     }
 
     fn thinking(cfg: &Config, name: &ProviderName) -> LiveSetting {
@@ -523,10 +604,11 @@ mod tests {
     fn off_is_not_an_effort_level() {
         let cfg = Config::default();
         for provider in [ProviderName::anthropic(), ProviderName::openai()] {
-            let levels = effort_level_names(&cfg, &provider);
+            let protocol = cfg.protocol_of(&provider).expect("a legacy provider");
+            let levels = providers::effort_level_names(protocol);
             assert!(!levels.contains(&"off"), "{provider}: {levels:?}");
         }
-        assert!(effort_level_names(&cfg, &ProviderName::openai()).contains(&"none"));
+        assert!(providers::effort_level_names(BackendProtocol::OpenAi).contains(&"none"));
         assert!(setting(&cfg, &ProviderName::openai())
             .canonical("off")
             .is_none());

@@ -162,8 +162,8 @@ fn expand_names_the_keymaps_key_and_never_waits_for_the_turn() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -215,8 +215,8 @@ fn skills_is_a_catalog_command_that_never_waits() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![SlashCommandSpec::new(
             "skills",
@@ -247,8 +247,8 @@ fn aliases_match_their_canonical_palette_row() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -305,8 +305,8 @@ async fn help_slash_dispatch_opens_panel_without_output_block() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -327,8 +327,8 @@ async fn skills_slash_dispatch_opens_panel() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         Vec::new(),
     );
@@ -348,8 +348,8 @@ async fn profile_slash_dispatch_opens_panel() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -394,8 +394,8 @@ fn answer_command_refresh(
 async fn profile_switches_the_session_mid_turn_without_writing_the_config() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -449,8 +449,8 @@ async fn profile_switches_the_session_mid_turn_without_writing_the_config() {
 async fn clear_after_a_profile_change_lists_the_default_profiles_skills() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![SlashCommandSpec::new("claude-skill", "a skill")],
     );
@@ -482,8 +482,8 @@ async fn clear_after_a_profile_change_lists_the_default_profiles_skills() {
 async fn profile_save_writes_the_default_and_refreshes_the_agent() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -519,8 +519,8 @@ async fn invalid_profile_is_an_error_and_does_not_refresh_config() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -548,8 +548,8 @@ async fn invalid_profile_is_an_error_and_does_not_refresh_config() {
 async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -578,8 +578,8 @@ async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
 async fn thinking_switches_the_session_mid_turn_without_writing_the_config() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -616,8 +616,8 @@ async fn an_effort_change_waits_for_a_pending_model_switch() {
     use agent::ProviderName;
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -679,8 +679,8 @@ async fn model_argument_uses_pending_model_change_path_with_tab_separator() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -706,8 +706,8 @@ async fn model_argument_takes_a_provider_name_with_spaces() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -730,8 +730,8 @@ async fn bare_model_still_opens_the_picker() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -754,8 +754,8 @@ async fn session_subcommands_accept_tabs_and_newlines() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -778,8 +778,8 @@ async fn session_subcommands_are_case_insensitive_like_acp() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
         Arc::from([]),
@@ -805,8 +805,8 @@ async fn mcp_slash_dispatch_opens_panel() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -829,8 +829,8 @@ async fn status_slash_dispatch_opens_result_panel() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -875,8 +875,8 @@ async fn unknown_slash_dispatch_is_an_error_row() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -901,8 +901,8 @@ async fn exit_slash_returns_quit_action() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -922,8 +922,8 @@ async fn clear_slash_resets_view_and_requests_screen_clear() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         Some("session-1".to_string()),
         vec![],
     );
@@ -971,8 +971,8 @@ async fn clear_slash_sends_one_atomic_reset_while_streaming() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         Some("old-session".to_string()),
         vec![],
     );
@@ -998,8 +998,8 @@ async fn clear_slash_sends_one_atomic_reset_while_streaming() {
 async fn clear_preserves_authoritative_model_reply_but_invalidates_session_reply() {
     let mut model_app = App::new(
         Some("openai:old".parse().unwrap()),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -1016,8 +1016,8 @@ async fn clear_preserves_authoritative_model_reply_but_invalidates_session_reply
 
     let mut session_app = App::new(
         Some("openai:old".parse().unwrap()),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -1041,8 +1041,8 @@ fn results_are_notices_and_failures_are_errors() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -1070,8 +1070,8 @@ fn results_are_notices_and_failures_are_errors() {
 async fn permissions_change_the_session_and_only_save_writes_the_config() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -1121,8 +1121,8 @@ async fn invalid_permissions_guidance_includes_cycle() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -1144,8 +1144,8 @@ async fn turn_driving_command_send_failure_finishes_with_error() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -1177,8 +1177,8 @@ async fn retry_starts_a_turn_over_the_last_question() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -1202,8 +1202,8 @@ async fn retry_starts_a_turn_over_the_last_question() {
     drop(op_rx);
     let mut app = App::new(
         None,
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -1260,8 +1260,8 @@ async fn websearch_opens_the_web_search_section_on_the_provider_chosen() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -1330,8 +1330,8 @@ async fn skill_slash_invocation_dispatches_as_chat() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![
             SlashCommandSpec::new("manual-test", "Manual smoke-test skill")
@@ -1403,8 +1403,8 @@ fn skill_slash_commands_appear_in_palette_when_capability_active() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         skills_slash_commands(&workspace_dirs),
         Arc::from(workspace_dirs),
@@ -1425,8 +1425,8 @@ fn skill_slash_commands_are_disabled_with_capability() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         Vec::new(),
         Arc::from(vec![workspace.path().to_path_buf()]),
@@ -1473,8 +1473,8 @@ fn copy_hands_the_clipboard_a_scrubbed_last_response() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![],
     );
@@ -1494,8 +1494,8 @@ async fn skills_with_an_argument_opens_the_sheet_and_asks_the_agent_nothing() {
             agent::ProviderName::openai(),
             "test-model",
         )),
-        Arc::new(agent::Config::default()),
-        Arc::new(agent::Config::default()),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
         None,
         vec![SlashCommandSpec::new(
             "skills",
@@ -1511,18 +1511,23 @@ async fn skills_with_an_argument_opens_the_sheet_and_asks_the_agent_nothing() {
 }
 
 /// An app on the `openai` provider, whose config names an engine (a
-/// thinking switch is recorded for it, or not).
+/// thinking switch is recorded for it, or not) and declares the effort levels
+/// lulu can then back (#356: it offers and sends none it cannot back).
 fn thinking_app(engine: Option<agent::model::Engine>) -> App {
+    thinking_app_declaring(engine, Some(["none", "low", "medium", "high", "xhigh"]))
+}
+
+/// [`thinking_app`] with `levels` declared under the provider (`None`: none).
+fn thinking_app_declaring(engine: Option<agent::model::Engine>, levels: Option<[&str; 5]>) -> App {
     let mut cfg = agent::Config::default();
-    if let Some(engine) = engine {
-        cfg.providers.insert(
-            agent::ProviderName::openai(),
-            agent::ProviderConfig {
-                engine: Some(agent::model::EngineChoice::Named(engine)),
-                ..Default::default()
-            },
-        );
-    }
+    cfg.providers.insert(
+        agent::ProviderName::openai(),
+        agent::ProviderConfig {
+            engine: engine.map(agent::model::EngineChoice::Named),
+            effort_levels: levels.map(|levels| levels.map(String::from).to_vec()),
+            ..Default::default()
+        },
+    );
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
         Arc::new(cfg.clone()),
@@ -1660,7 +1665,10 @@ async fn an_engine_that_ignores_effort_has_no_effort_to_set() {
     let (op_tx, mut op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     assert_eq!(app.reasoning_words(), "thinking: on");
-    assert!(app.settings_context().effort_ignored);
+    assert_eq!(
+        app.settings_context().effort_unavailable,
+        Some(agent::EffortUnavailable::Unsupported)
+    );
     assert!(app.settings_context().effort_levels.is_empty());
 
     handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
@@ -1682,7 +1690,7 @@ async fn an_engine_that_ignores_effort_has_no_effort_to_set() {
 #[test]
 fn an_engine_that_reads_effort_offers_its_levels() {
     let app = thinking_app(Some(agent::model::Engine::LlamaCpp));
-    assert!(!app.settings_context().effort_ignored);
+    assert_eq!(app.settings_context().effort_unavailable, None);
     assert!(!app.settings_context().effort_levels.is_empty());
 }
 
@@ -1730,7 +1738,7 @@ async fn the_effort_levels_are_the_models_published_ones() {
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     let context = app.settings_context();
     assert_eq!(context.effort_levels, ["low", "medium", "xhigh"]);
-    assert!(!context.effort_ignored);
+    assert_eq!(context.effort_unavailable, None);
 
     handle_slash(&mut app, &op_tx, &pending_tx, "/effort max").await;
     assert!(
@@ -1764,7 +1772,10 @@ async fn a_model_whose_list_says_it_takes_no_effort_has_none_to_set() {
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     let context = app.settings_context();
     assert!(context.effort_levels.is_empty());
-    assert!(context.effort_ignored);
+    assert_eq!(
+        context.effort_unavailable,
+        Some(agent::EffortUnavailable::Unsupported)
+    );
 
     handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
     assert!(op_rx.try_recv().is_err());
@@ -1772,4 +1783,36 @@ async fn a_model_whose_list_says_it_takes_no_effort_has_none_to_set() {
         system_rows(&app).last().map(String::as_str),
         Some(agent::present::EFFORT_IGNORED)
     );
+}
+
+/// #356, line 4: an engine that reads the hint but whose levels lulu cannot
+/// tell (nothing published, nothing declared) offers no effort and says how to
+/// get one; declaring levels under the provider turns it on.
+#[tokio::test]
+async fn an_undeclared_engine_offers_no_effort_until_the_person_declares_levels() {
+    let mut app = thinking_app_declaring(Some(agent::model::Engine::LlamaCpp), None);
+    let (op_tx, mut op_rx) = mpsc::channel(8);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    let context = app.settings_context();
+    assert!(context.effort_levels.is_empty());
+    assert_eq!(
+        context.effort_unavailable,
+        Some(agent::EffortUnavailable::Unknown)
+    );
+    assert_eq!(app.reasoning_words(), "thinking: on");
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
+    assert!(op_rx.try_recv().is_err(), "nothing is sent");
+    assert_eq!(
+        system_rows(&app).last().map(String::as_str),
+        Some(agent::present::EFFORT_UNKNOWN)
+    );
+
+    let declared = thinking_app(Some(agent::model::Engine::LlamaCpp));
+    let context = declared.settings_context();
+    assert_eq!(
+        context.effort_levels,
+        ["none", "low", "medium", "high", "xhigh"]
+    );
+    assert_eq!(context.effort_unavailable, None);
 }

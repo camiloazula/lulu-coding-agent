@@ -13,7 +13,7 @@ use std::time::Duration;
 use model::{BackendProtocol, Engine, LimitSource, ModelLimits};
 use reqwest::header::HeaderMap;
 use secrecy::{ExposeSecret, SecretString};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::{cloud, gateway, listed_thinking};
 
@@ -470,7 +470,11 @@ pub(crate) async fn limits(
         // Anthropic: the model list names the window and the output cap, and
         // each model's thinking types and effort.
         Engine::Anthropic => {
-            let models = anthropic_list(server, model).await?;
+            let models = match anthropic_list(server, model).await {
+                Some(models) => models,
+                // An alias is not in the list: ask for that one model.
+                None => anthropic_one(server, model).await?,
+            };
             server.keep_thinking(&models, listed_thinking::anthropic_thinking);
             server.keep_effort_levels(&models, super::effort_levels::anthropic_effort_levels);
             cloud::anthropic_list_limits(&models, model)
@@ -559,6 +563,26 @@ async fn anthropic_list(server: &Server<'_>, model: &str) -> Option<Value> {
         after = Some(cloud::next_page(&page)?.to_string());
     }
     None
+}
+
+/// The model list an alias resolves to: `GET /v1/models/{model}` names one
+/// model, and Anthropic answers an alias (`claude-sonnet-4-5`) there with the
+/// dated model it stands for, while the list holds only the dated ids. The
+/// answer is wrapped as a one-entry list under the id that was asked for, so the
+/// readers that match by id find it. `None` when the id is not a plain model id
+/// (it goes into a URL path), the request fails, or the answer is not a model.
+async fn anthropic_one(server: &Server<'_>, model: &str) -> Option<Value> {
+    let plain = !model.is_empty()
+        && model
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if !plain {
+        return None;
+    }
+    let mut item = server.get_json(&format!("v1/models/{model}"), &[]).await?;
+    item.get("capabilities")?;
+    item["id"] = Value::String(model.to_string());
+    Some(json!({ "data": [item] }))
 }
 
 /// `vLLM`'s and `SGLang`'s model list: the model's `max_model_len`, or for a
