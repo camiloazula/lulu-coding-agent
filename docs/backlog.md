@@ -16,15 +16,6 @@ Last updated 2026-10-08, after the prompts roadmap (#165–#188 and its closing 
 Small, testable here with no network. They could make the next roadmap
 on their own.
 
-### Compaction and the budget
-
-- **Under a binding input limit the compaction trigger is the limit
-  itself**, with no headroom fraction as on a plain window. *From:* loose
-  ends PR 3 (#154). *Where:* `WindowPlan::compute`
-  (`sdk/capabilities-core/src/budget.rs`), used by
-  `capabilities/compaction/src/maintainer.rs`. *Done when:* a maintainer
-  test with an input limit below the window trips before the limit.
-
 ### Sessions
 
 - **A saved session's `cwd` is the folder the process runs in** (`save_turn`,

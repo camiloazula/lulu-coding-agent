@@ -1,7 +1,9 @@
 //! The window plan's golden numbers: for every engine and a spread of
 //! windows and limits, the plan equals what the scattered constants gave
 //! before `WindowPlan` (#200). No engine fact changes it yet (D9 of epic
-//! #218), so a row here changes only when a measurement says the plan should.
+//! #218), so a row here changes only when a measurement says the plan
+//! should. The one exception is the input-limit rows: their shares are of the
+//! limit (#304).
 
 use capabilities_core::budget::WindowPlan;
 use model::{Engine, Limit, LimitSource, ModelLimits};
@@ -17,7 +19,8 @@ type Numbers = [usize; 10];
 /// `(window, limits variant, numbers)`, taken from the code before the plan
 /// replaced its constants. The variants: the window alone; with an engine
 /// output cap of 8,192 or 128,000; with a configured output cap of 4,000;
-/// with an input limit of three quarters of the window.
+/// with an input limit of three quarters of the window (whose rows take
+/// their shares of that limit, not of the window: #304).
 const GOLDEN: [(usize, &str, Numbers); 39] = [
     (
         0,
@@ -62,7 +65,7 @@ const GOLDEN: [(usize, &str, Numbers); 39] = [
     (
         2048,
         "input",
-        [512, 1433, 1536, 1536, 1536, 1536, 2048, 4096, 1000, 2000],
+        [512, 1075, 1228, 1382, 1536, 1536, 2048, 4096, 1000, 2000],
     ),
     (
         4096,
@@ -87,7 +90,7 @@ const GOLDEN: [(usize, &str, Numbers); 39] = [
     (
         4096,
         "input",
-        [1024, 2867, 3072, 3072, 3072, 3072, 4096, 4096, 1536, 3072],
+        [1024, 2150, 2457, 2764, 3072, 3072, 4096, 4096, 1536, 3072],
     ),
     (
         8192,
@@ -112,7 +115,7 @@ const GOLDEN: [(usize, &str, Numbers); 39] = [
     (
         8192,
         "input",
-        [2048, 5734, 6144, 6144, 6144, 6144, 8192, 4915, 3072, 6144],
+        [2048, 4300, 4915, 5529, 6144, 6144, 8192, 4915, 3072, 6144],
     ),
     (
         32_768,
@@ -146,7 +149,7 @@ const GOLDEN: [(usize, &str, Numbers); 39] = [
         32_768,
         "input",
         [
-            8192, 22_937, 24_576, 24_576, 24_576, 24_576, 32_768, 19_660, 4000, 8000,
+            8192, 17_203, 19_660, 22_118, 24_576, 24_576, 32_768, 19_660, 4000, 8000,
         ],
     ),
     (
@@ -181,7 +184,7 @@ const GOLDEN: [(usize, &str, Numbers); 39] = [
         131_072,
         "input",
         [
-            26_214, 91_750, 98_304, 98_304, 98_304, 98_304, 131_072, 78_643, 4000, 8000,
+            26_214, 68_812, 78_643, 88_473, 98_304, 98_304, 131_072, 78_643, 4000, 8000,
         ],
     ),
     (
@@ -216,7 +219,7 @@ const GOLDEN: [(usize, &str, Numbers); 39] = [
         262_144,
         "input",
         [
-            32_768, 183_500, 196_608, 196_608, 196_608, 196_608, 262_144, 157_286, 4000, 8000,
+            32_768, 137_625, 157_286, 176_947, 196_608, 196_608, 262_144, 157_286, 4000, 8000,
         ],
     ),
     (
@@ -251,7 +254,7 @@ const GOLDEN: [(usize, &str, Numbers); 39] = [
         1_000_000,
         "input",
         [
-            32_768, 700_000, 750_000, 750_000, 750_000, 750_000, 1_000_000, 600_000, 4000, 8000,
+            32_768, 525_000, 600_000, 675_000, 750_000, 750_000, 1_000_000, 600_000, 4000, 8000,
         ],
     ),
 ];

@@ -30,12 +30,13 @@ pub use request_count::{Observed, RequestCount};
 const POST_HOOK_SOFT_INPUT_FRACTION: f64 = 0.70;
 
 /// Shed proactively once the estimated request crosses this fraction of the
-/// window, leaving headroom for the model's own reply.
+/// prompt ceiling (the window, or a separate input limit below it), leaving
+/// headroom for the model's own reply.
 const PROACTIVE_FRACTION: f64 = 0.80;
 
-/// Fraction of the context window where the agent auto-compacts recorded
-/// history. Above the proactive shed threshold so compaction only trails
-/// request-body shedding.
+/// Fraction of the prompt ceiling (the window, or a separate input limit below
+/// it) where the agent auto-compacts recorded history. Above the proactive
+/// shed threshold so compaction only trails request-body shedding.
 const COMPACT_TRIGGER_FRACTION: f64 = 0.90;
 
 /// How close to a threshold, as a fraction of it, a counted request must be
@@ -284,16 +285,22 @@ impl WindowPlan {
         let usable_input = window
             .saturating_sub(held_back)
             .min(input.unwrap_or(usize::MAX));
+        // The shares are of the ceiling a prompt can reach: the window, or a
+        // separate input limit below it. Under that limit the limit itself is
+        // the ceiling, so shedding and compaction keep their headroom before
+        // it as on a plain window, and do not all collapse onto it.
+        let prompt_ceiling = window.min(input.unwrap_or(usize::MAX));
         let soft_input =
-            ((window as f64 * POST_HOOK_SOFT_INPUT_FRACTION) as usize).min(usable_input);
-        let proactive = ((window as f64 * PROACTIVE_FRACTION) as usize).min(usable_input);
+            ((prompt_ceiling as f64 * POST_HOOK_SOFT_INPUT_FRACTION) as usize).min(usable_input);
+        let proactive = ((prompt_ceiling as f64 * PROACTIVE_FRACTION) as usize).min(usable_input);
         let hard_input = window
             .saturating_sub(reply.min(MIN_REPLY_TOKENS))
             .min(input.unwrap_or(usize::MAX))
             .max(usable_input);
         // Compaction fires before a turn would be refused "context full",
         // even on a small window or under a separate input limit.
-        let compact_trigger = ((window as f64 * COMPACT_TRIGGER_FRACTION) as usize).min(hard_input);
+        let compact_trigger =
+            ((prompt_ceiling as f64 * COMPACT_TRIGGER_FRACTION) as usize).min(hard_input);
         let hard_window = window;
 
         debug_assert!(soft_input <= usable_input);
@@ -718,6 +725,38 @@ mod tests {
         };
         let plan = WindowPlan::compute(&input_limited, &EngineProfile::UNKNOWN);
         assert!(plan.compact_trigger <= 922_000, "{plan:?}");
+    }
+
+    /// Under an input limit below the window the shares are of the limit:
+    /// shedding and compaction keep their headroom before it, in the order a
+    /// plain window gives, instead of all landing on the limit itself (#304).
+    #[test]
+    fn an_input_limit_below_the_window_keeps_the_headroom_before_it() {
+        let limited = ModelLimits {
+            input: Some(Limit::new(60_000, LimitSource::Engine)),
+            ..ModelLimits::with_window(100_000, LimitSource::Engine)
+        };
+        let plan = WindowPlan::compute(&limited, &EngineProfile::UNKNOWN);
+        assert_eq!(plan.soft_input, 42_000);
+        assert_eq!(plan.proactive, 48_000);
+        assert_eq!(plan.compact_trigger, 54_000);
+        assert_eq!(plan.usable_input, 60_000);
+        assert_eq!(plan.hard_input, 60_000);
+        assert_ordering(plan);
+
+        // A limit at or above the window changes nothing: the plan of the
+        // window alone.
+        for tokens in [100_000, 150_000] {
+            let loose = ModelLimits {
+                input: Some(Limit::new(tokens, LimitSource::Engine)),
+                ..ModelLimits::with_window(100_000, LimitSource::Engine)
+            };
+            assert_eq!(
+                WindowPlan::compute(&loose, &EngineProfile::UNKNOWN),
+                WindowPlan::new(100_000),
+                "{tokens}"
+            );
+        }
     }
 
     /// A reasoning request asks for the answer's room plus the thinking

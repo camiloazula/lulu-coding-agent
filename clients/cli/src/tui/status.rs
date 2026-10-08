@@ -301,19 +301,22 @@ mod tests {
 
     /// A limit learned from an out-of-memory refusal moves the meter's
     /// warning, as it moves the budget and the compaction: a conversation far
-    /// below the window's threshold but near the limit reads `warn`.
+    /// below the window's threshold but past 80% of the limit (still under
+    /// the limit itself) reads `warn`.
     #[test]
     fn a_learned_memory_limit_moves_the_meters_warning() {
         let model: agent::ModelRef = "openai:meter-memory".parse().unwrap();
         let mut app = test_app(Some(model.clone()));
         app.turn.context_window_tokens = 100_000;
-        app.turn.context_used_tokens = 18_500;
+        app.turn.context_used_tokens = 15_000;
         assert!(!context_near_full(&app), "far below the window's threshold");
 
         agent::providers::resolve_model(&model, &agent::Config::default())
             .memory_limit(Some(18_000));
-        assert!(context_near_full(&app), "near the learned limit");
-        assert_eq!(app.window_plan(100_000).compact_trigger, 18_000);
+        assert_eq!(app.window_plan(100_000).proactive, 14_400);
+        assert!(context_near_full(&app), "past 80% of the learned limit");
+        app.turn.context_used_tokens = 14_399;
+        assert!(!context_near_full(&app), "just under 80% of the limit");
     }
 
     /// The gauge plans from the profile the agent's model reports (#328):
