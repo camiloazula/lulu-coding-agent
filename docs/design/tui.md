@@ -1074,7 +1074,7 @@ command naming one). An entry may name the key that does the same
 The Effort tab holds two groups (golden `screens/effort.txt`): **Thinking**,
 `on` and `off`, one chosen, only where the engine has an independent switch
 (a locked row, `this engine has no independent switch`, otherwise), and
-**Effort**, the provider's own levels, kept while thinking is off; for an engine that ignores an effort hint (its profile records it: oMLX, `mlx_lm`; `agent::effort_ignored`) a locked row, `this engine ignores an effort hint, so lulu sends none`, stands in place of the levels, and `/effort <level>` says so (`present::EFFORT_IGNORED`) and sends nothing. `enter`
+**Effort**, the provider's own levels (or the model's own where its list published them, `agent::effort_levels_for`), kept while thinking is off; for an engine that ignores an effort hint (its profile records it: oMLX, `mlx_lm`; `agent::effort_ignored`) a locked row, `this engine or model takes no effort hint, so lulu sends none`, stands in place of the levels, and `/effort <level>` says so (`present::EFFORT_IGNORED`) and sends nothing. `enter`
 uses the focused row and `ctrl+s` saves it as the default, for either group;
 `/thinking` opens it on the Thinking row, `/effort` on the level. The note
 under the list says what each is. The status line's reasoning words are cut

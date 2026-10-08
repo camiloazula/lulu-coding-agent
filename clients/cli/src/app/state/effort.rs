@@ -19,17 +19,21 @@ use crate::app::App;
 impl App {
     /// The effort the current session runs at for the selected model's
     /// provider: its own choice, else the configured default. `not set` with
-    /// no model selected, since there is no provider whose level applies.
+    /// no model selected, since there is no provider whose level applies. It is
+    /// the level the model takes (`agent::effort_shown`): one kept from another
+    /// model of the provider shows as the nearest level this model's list has,
+    /// which is what the request sends.
     pub(crate) fn effort_level(&self) -> String {
-        let Some(provider) = self.settings.model.as_ref().map(|model| &model.provider) else {
+        let Some(model) = self.settings.model.as_ref() else {
             return crate::format::Unset::NotSet.render();
         };
-        self.chosen_effort(provider).unwrap_or_else(|| {
-            agent::effort_setting(&self.settings.config, provider).map_or_else(
+        let level = self.chosen_effort(&model.provider).unwrap_or_else(|| {
+            agent::effort_setting(&self.settings.config, &model.provider).map_or_else(
                 || agent::config::DEFAULT_EFFORT.to_string(),
                 |setting| setting.default.to_string(),
             )
-        })
+        });
+        agent::effort_shown(&self.settings.config, model, &level)
     }
 
     /// The effort this session chose for `provider`, if it did. A loading
@@ -215,7 +219,7 @@ impl App {
             return Some(self.effort_level());
         };
         match agent::effort_setting(&self.settings.config, &model.provider) {
-            Some(_) if agent::effort_ignored(&self.settings.config, &model.provider) => None,
+            Some(_) if agent::effort_unavailable(&self.settings.config, model) => None,
             Some(_) => Some(self.effort_level()),
             None => self.chosen_effort(&model.provider),
         }

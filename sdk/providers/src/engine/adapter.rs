@@ -85,6 +85,14 @@ impl<'a> Server<'a> {
         }
     }
 
+    /// Keep the effort levels `list` publishes for each model, read with
+    /// `read`, when this server was asked to ([`Server::remembering_thinking`]).
+    fn keep_effort_levels(&self, list: &Value, read: fn(&Value) -> Option<Vec<&'static str>>) {
+        if let Some(endpoint) = &self.thinking_at {
+            super::effort_levels::remember_list(self.provider, endpoint, list, read);
+        }
+    }
+
     /// Read `OpenRouter`'s catalog for the reasoning object of each model,
     /// once per endpoint (it is large, and a model it does not name would
     /// otherwise fetch it again on every load). Nothing when this server was
@@ -450,6 +458,7 @@ pub(crate) async fn limits(
         Engine::Anthropic => {
             let models = anthropic_list(server, model).await?;
             server.keep_thinking(&models, listed_thinking::anthropic_thinking);
+            server.keep_effort_levels(&models, super::effort_levels::anthropic_effort_levels);
             cloud::anthropic_list_limits(&models, model)
         }
         // OpenRouter: the routed endpoints' own limits, then (so the window

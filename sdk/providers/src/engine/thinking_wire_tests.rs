@@ -513,3 +513,53 @@ async fn the_retry_keeps_a_persons_extra_fields_and_logs_one_line() {
         "{warnings:?}"
     );
 }
+
+/// #356: a model whose list published its effort levels is sent the nearest
+/// one it takes, and none when it takes none; a model not listed is sent the
+/// level as chosen. On both APIs.
+#[tokio::test]
+async fn a_listed_model_is_sent_the_nearest_level_it_takes() {
+    use crate::engine::effort_levels::remember;
+    for protocol in [BackendProtocol::Anthropic, BackendProtocol::OpenAi] {
+        let field = |body: &Value| match protocol {
+            BackendProtocol::Anthropic => body["output_config"]["effort"].clone(),
+            BackendProtocol::OpenAi => body["reasoning_effort"].clone(),
+        };
+        let run = |listed: Option<Vec<&'static str>>| async move {
+            let (root, seen) = match protocol {
+                BackendProtocol::Anthropic => crate::http::serve_scripted(ok_anthropic()).await,
+                BackendProtocol::OpenAi => crate::http::serve_scripted(ok_openai()).await,
+            };
+            let base_url = unique(&root);
+            if let Some(levels) = listed {
+                remember(protocol, &base_url, "m", levels);
+            }
+            let events: Vec<_> = match protocol {
+                BackendProtocol::Anthropic => {
+                    AnthropicProvider::with_base_url(&base_url, "k")
+                        .model("m")
+                        .stream(request(Some(Reasoning::Effort("high".into()))))
+                        .collect()
+                        .await
+                }
+                BackendProtocol::OpenAi => {
+                    OpenAIProvider::with_base_url(&base_url, "k")
+                        .model("m")
+                        .stream(request(Some(Reasoning::Effort("high".into()))))
+                        .collect()
+                        .await
+                }
+            };
+            assert!(events.iter().all(Result::is_ok), "{events:?}");
+            bodies_seen(seen)
+        };
+        let unlisted = run(None).await;
+        assert_eq!(field(&unlisted[0]), "high", "{protocol:?}");
+        let partial = run(Some(vec!["low", "medium"])).await;
+        assert_eq!(field(&partial[0]), "medium", "{protocol:?}");
+        let exact = run(Some(vec!["low", "high"])).await;
+        assert_eq!(field(&exact[0]), "high", "{protocol:?}");
+        let none = run(Some(Vec::new())).await;
+        assert!(field(&none[0]).is_null(), "{protocol:?}: {}", none[0]);
+    }
+}

@@ -124,13 +124,13 @@ impl EffortSheet {
         Self { sheet }
     }
 
-    /// This sheet for an engine that ignores an effort hint: a locked row
+    /// This sheet for an engine or model that takes no effort hint: a locked row
     /// saying so in place of the levels, so a model is known and the thinking
     /// rows still show. A no-op where `ignored` is false.
     pub(crate) fn ignoring_effort(mut self, ignored: bool) -> Self {
         if ignored {
             self.sheet.set_rows(vec![Row::locked("effort", "effort")
-                .describe("this engine ignores an effort hint, so lulu sends none")
+                .describe("this engine or model takes no effort hint, so lulu sends none")
                 .in_group(EFFORT_GROUP)]);
         }
         self

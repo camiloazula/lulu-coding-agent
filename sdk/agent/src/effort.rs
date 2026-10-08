@@ -81,6 +81,53 @@ pub fn effort_level_names(cfg: &Config, provider: &ProviderName) -> Vec<&'static
         .unwrap_or_default()
 }
 
+/// The effort levels `model` takes, in display order: none where its engine
+/// ignores effort ([`effort_ignored`]); the levels its endpoint's model list
+/// published for it where it was read and listed some (Anthropic's
+/// `capabilities.effort`), none for a model that lists effort as unsupported;
+/// else its protocol's levels, which stand until the list is read (it is read
+/// in the background, so ask again). Empty too when the protocol cannot be
+/// resolved. A frontend offers exactly these.
+#[must_use]
+pub fn effort_levels_for(cfg: &Config, model: &model::ModelRef) -> Vec<&'static str> {
+    if effort_ignored(cfg, &model.provider) {
+        return Vec::new();
+    }
+    let Some(protocol) = cfg.protocol_of(&model.provider) else {
+        return Vec::new();
+    };
+    providers::engine::listed_effort_levels(
+        protocol,
+        &providers::resolver::resolved_base_url(&model.provider, cfg),
+        &model.id,
+    )
+    .unwrap_or_else(|| providers::effort_level_names(protocol))
+}
+
+/// The level a frontend shows for `model` when the session holds `level`: the
+/// level the backend will send, which is `level` itself where the model takes
+/// it and the nearest one it does take otherwise (a level kept from another
+/// model of the provider, or chosen before the model's list was read). `level`
+/// as it is where the model has no list, takes none, or the level is not one of
+/// its protocol's.
+#[must_use]
+pub fn effort_shown(cfg: &Config, model: &model::ModelRef, level: &str) -> String {
+    let Some(protocol) = cfg.protocol_of(&model.provider) else {
+        return level.to_string();
+    };
+    let levels = effort_levels_for(cfg, model);
+    providers::engine::clamp(protocol, level, &levels)
+        .map_or_else(|| level.to_string(), str::to_string)
+}
+
+/// Whether `model` has a protocol but no effort to offer: its engine ignores
+/// it, or its list says it takes none. A frontend then says so rather than
+/// read it as "no model".
+#[must_use]
+pub fn effort_unavailable(cfg: &Config, model: &model::ModelRef) -> bool {
+    cfg.protocol_of(&model.provider).is_some() && effort_levels_for(cfg, model).is_empty()
+}
+
 /// The effort setting for a model of `provider`: its protocol's levels, and the
 /// configured default for that name. A configured level the protocol does not
 /// accept falls back to [`config::DEFAULT_EFFORT`]. `None` when the provider's
@@ -340,6 +387,130 @@ mod tests {
             assert!(!effort_ignored(&official, &provider), "{provider}");
             assert!(!effort_level_names(&official, &provider).is_empty());
         }
+    }
+
+    /// #356, line 2: the levels a frontend offers for a model are the ones its
+    /// endpoint's model list published for it, per model: a model that lists
+    /// some takes those, one that lists effort unsupported takes none (so
+    /// effort is unavailable, not "no model"), and one the list does not name
+    /// keeps the protocol's levels. Read through a loopback list, the way the
+    /// agent reads a cloud's.
+    #[tokio::test]
+    async fn the_levels_for_a_model_follow_its_published_list() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let level = |supported: bool| serde_json::json!({ "supported": supported });
+        let list = serde_json::json!({
+            "data": [
+                {
+                    "id": "partial",
+                    "max_input_tokens": 200_000,
+                    "max_tokens": 64_000,
+                    "capabilities": {
+                        "effort": {
+                            "supported": true,
+                            "low": level(true),
+                            "medium": level(true),
+                            "high": level(false),
+                            "xhigh": level(true),
+                            "max": level(false),
+                        },
+                        "thinking": { "supported": true, "types": {
+                            "adaptive": level(true), "enabled": level(false) } }
+                    }
+                },
+                {
+                    "id": "plain",
+                    "max_input_tokens": 200_000,
+                    "max_tokens": 64_000,
+                    "capabilities": {
+                        "effort": { "supported": false },
+                        "thinking": { "supported": true, "types": {
+                            "adaptive": level(false), "enabled": level(true) } }
+                    }
+                }
+            ],
+            "has_more": false
+        })
+        .to_string();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = vec![0_u8; 8192];
+                let _ = socket.read(&mut buf).await;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{list}",
+                    list.len()
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+            }
+        });
+        let mut cfg = Config::default();
+        let name = ProviderName::new("cloud").unwrap();
+        cfg.providers.insert(
+            name.clone(),
+            config::schema::ProviderConfig {
+                protocol: Some(BackendProtocol::Anthropic),
+                base_url: Some(endpoint.clone()),
+                engine: Some(model::EngineChoice::Named(model::Engine::Anthropic)),
+                ..Default::default()
+            },
+        );
+        providers::engine::ensure_detected(
+            BackendProtocol::Anthropic,
+            &endpoint,
+            None,
+            model::EngineChoice::Named(model::Engine::Anthropic),
+            false,
+        )
+        .await;
+        let reference = |id: &str| model::ModelRef {
+            provider: name.clone(),
+            id: id.to_string(),
+        };
+        let protocol_levels = providers::effort_level_names(BackendProtocol::Anthropic);
+
+        // Before the list is read, every model has the protocol's levels.
+        for id in ["partial", "plain", "unlisted"] {
+            assert_eq!(
+                effort_levels_for(&cfg, &reference(id)),
+                protocol_levels,
+                "{id}"
+            );
+            assert!(!effort_unavailable(&cfg, &reference(id)), "{id}");
+        }
+        for id in ["partial", "plain"] {
+            providers::engine::read_engine_limits(BackendProtocol::Anthropic, &endpoint, None, id)
+                .await
+                .expect("listed");
+        }
+        assert_eq!(
+            effort_levels_for(&cfg, &reference("partial")),
+            ["low", "medium", "xhigh"]
+        );
+        assert!(effort_levels_for(&cfg, &reference("plain")).is_empty());
+        assert!(effort_unavailable(&cfg, &reference("plain")));
+        assert!(!effort_unavailable(&cfg, &reference("partial")));
+        assert_eq!(
+            effort_levels_for(&cfg, &reference("unlisted")),
+            protocol_levels,
+            "a model the list does not name keeps the protocol's levels"
+        );
+        // The level shown is the one the request sends: the nearest the model
+        // takes, and as it is where the model has no list or takes none.
+        assert_eq!(effort_shown(&cfg, &reference("partial"), "high"), "medium");
+        assert_eq!(effort_shown(&cfg, &reference("partial"), "max"), "xhigh");
+        assert_eq!(effort_shown(&cfg, &reference("partial"), "low"), "low");
+        assert_eq!(effort_shown(&cfg, &reference("plain"), "high"), "high");
+        assert_eq!(effort_shown(&cfg, &reference("unlisted"), "high"), "high");
+        // No protocol: not "unavailable", there is no model to speak of.
+        let stray = model::ModelRef {
+            provider: ProviderName::new("Stray").unwrap(),
+            id: "m".to_string(),
+        };
+        assert!(!effort_unavailable(&cfg, &stray));
     }
 
     fn thinking(cfg: &Config, name: &ProviderName) -> LiveSetting {

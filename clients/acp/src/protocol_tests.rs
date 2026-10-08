@@ -4269,3 +4269,74 @@ async fn effort_is_not_offered_where_the_engine_ignores_it() {
     );
     assert!(!text.contains("effort:"), "{text}");
 }
+
+/// #356, line 2: the editor's `effort` select lists the model's published
+/// levels; a level kept from another model shows as the nearest it takes (the
+/// select never holds a value that is not an option), and `/effort` refuses
+/// the others naming the ones it has.
+#[tokio::test]
+async fn effort_options_are_the_models_published_levels() {
+    let mut cfg = llamacpp_config();
+    // A default the model lacks: the select must show the nearest it takes.
+    cfg.set_effort(&ProviderName::openai(), "high");
+    if let Some(provider) = cfg.providers.get_mut(&ProviderName::openai()) {
+        provider.base_url = Some("http://127.0.0.1:9/acp-effort-listed".to_string());
+    }
+    agent::providers::engine::seed_listed_effort_levels(
+        agent::BackendProtocol::OpenAi,
+        &agent::providers::resolver::resolved_base_url(&ProviderName::openai(), &cfg),
+        "alpha",
+        vec!["low", "medium", "xhigh"],
+    );
+    let (options, harness) = run_with(
+        cfg,
+        "default",
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/effort max").await?;
+            let options = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    "thinking",
+                    "on",
+                ))
+                .block_task()
+                .await?
+                .config_options;
+            Ok(options)
+        },
+    )
+    .await;
+    let effort = options
+        .iter()
+        .find(|option| option.id.0.as_ref() == "effort")
+        .expect("an effort option");
+    let choices = format!("{:?}", effort.kind);
+    for level in ["low", "medium", "xhigh"] {
+        assert!(choices.contains(level), "{level}: {choices}");
+    }
+    for level in ["none", "high", "max"] {
+        assert!(
+            !choices.contains(&format!("\"{level}\"")),
+            "{level}: {choices}"
+        );
+    }
+    // The configured `high` is not one of them: it shows as `medium`, the level
+    // the request sends.
+    assert_eq!(option_value(&options, "effort"), "medium");
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(text.contains("low, medium, xhigh"), "{text}");
+    assert!(
+        harness
+            .seen
+            .lock()
+            .unwrap()
+            .settings
+            .iter()
+            .all(|setting| !setting.contains("=effort=")),
+        "nothing reaches the agent"
+    );
+}

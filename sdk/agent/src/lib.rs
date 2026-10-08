@@ -139,8 +139,9 @@ pub use conversation::{
     HistoryMaintenancePass, SettledTurn, TurnEnd, TurnError, TurnRecord, TurnRequest,
 };
 pub use effort::{
-    effort_ignored, effort_key, effort_level_names, effort_setting, thinking_key, thinking_setting,
-    EFFORT_SETTING, THINKING_SETTING,
+    effort_ignored, effort_key, effort_level_names, effort_levels_for, effort_setting,
+    effort_shown, effort_unavailable, thinking_key, thinking_setting, EFFORT_SETTING,
+    THINKING_SETTING,
 };
 pub use model::{
     BackendProtocol, LabelTarget, Model, ProviderName, Tool, ToolDef, ToolDisplay, ToolLabel,

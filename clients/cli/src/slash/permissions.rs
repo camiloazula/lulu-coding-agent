@@ -26,28 +26,24 @@ pub(crate) async fn effort(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &s
     }
     // Effort is per provider, and the selection carries its provider: no
     // selection means there is nothing to configure.
-    let Some(provider) = app
-        .settings
-        .model
-        .as_ref()
-        .map(|model| model.provider.clone())
-    else {
+    let Some(model) = app.settings.model.clone() else {
         sys_msg(
             app,
             "Choose a model first with /model: the effort levels are its provider's.",
         );
         return;
     };
+    let provider = model.provider.clone();
     // Checked before validating: while a rebuild is pending, `levels` may be
     // the outgoing provider's, not the one the agent will check against.
     if effort_change_blocked(app) {
         return;
     }
-    if agent::effort_ignored(&app.settings.config, &provider) {
+    if agent::effort_unavailable(&app.settings.config, &model) {
         error_msg(app, present::EFFORT_IGNORED);
         return;
     }
-    let levels: Vec<&'static str> = agent::effort_level_names(&app.settings.config, &provider);
+    let levels: Vec<&'static str> = agent::effort_levels_for(&app.settings.config, &model);
     let current = app.effort_level();
     let requested = match words.as_slice() {
         [] => Some(current.as_str()),
@@ -82,24 +78,20 @@ pub(crate) async fn set_effort(
     level: &str,
     save: bool,
 ) {
-    let Some(provider) = app
-        .settings
-        .model
-        .as_ref()
-        .map(|model| model.provider.clone())
-    else {
+    let Some(model) = app.settings.model.clone() else {
         return;
     };
+    let provider = model.provider.clone();
     if effort_change_blocked(app) {
         return;
     }
-    if agent::effort_ignored(&app.settings.config, &provider) {
+    if agent::effort_unavailable(&app.settings.config, &model) {
         error_msg(app, present::EFFORT_IGNORED);
         return;
     }
     // The tab's levels may be an earlier model's: check against the
     // provider in use, as `/effort <level>` does.
-    let levels = agent::effort_level_names(&app.settings.config, &provider);
+    let levels = agent::effort_levels_for(&app.settings.config, &model);
     if !levels.contains(&level) {
         error_msg(
             app,
