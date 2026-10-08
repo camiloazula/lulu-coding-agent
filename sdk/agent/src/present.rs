@@ -762,7 +762,7 @@ pub fn plan_rows(plan: &capabilities_core::budget::WindowPlan) -> Vec<StatusRow>
             "Tool result cap",
             format!(
                 "{} characters each, more goes to a file",
-                exact_tokens(plan.offload_bytes)
+                exact_tokens(plan.offload_chars)
             ),
         ),
     ]

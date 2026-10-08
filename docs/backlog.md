@@ -427,7 +427,7 @@ leftovers are in the sections named for them: #203, #206, #207, #208, #214):
 
 - **Per-engine thresholds need measurements.** The plan is still the plan of the limits alone (D9): it differs per engine only where a recorded measurement says it should. Ticket #209 moved to epic #230 with the cost facts it needs (`cached_tokens`, prefill speed). *From:* #218. *Done when:* every per-engine difference in `WindowPlan::compute` cites a recorded measurement.
 - **The documented thinking rows are unverified.** See "Left by the other engines' thinking rows (#208)"; the live checks are epic #230.
-- **`WindowPlan::offload_bytes` counts characters, not bytes.** The field and its doc say bytes; the spill compares `chars().count()` (`tool_offload.rs`). Rename the field or the comparison. *From:* #210 review. *Where:* `sdk/capabilities-core/src/budget.rs`, `spill.rs`. *Done when:* the name and the unit agree.
+- **The offload budget is an eighth of the window only for ASCII text.** `WindowPlan::offload_chars` is a character count derived from the estimator's bytes-per-token ratio, so a result of multi-byte characters just under it takes more than an eighth of a small window. *From:* #327 review. *Where:* `sdk/capabilities-core/src/budget.rs` (`offload_chars_for`). *Done when:* the cap follows the estimated tokens of the text, or a measurement says the gap does not matter.
 
 ## Left by the thinking cut-off (#206)
 

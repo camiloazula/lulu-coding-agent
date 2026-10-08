@@ -98,7 +98,7 @@ impl Capability for GroundingCapability {
         let shell_view = (tool == Some(ToolIdentity::Bash))
             .then(|| {
                 let command = args.get("command").and_then(Value::as_str)?;
-                let budget = WindowPlan::compute(&ctx.limits, &ctx.engine_profile).offload_bytes;
+                let budget = WindowPlan::compute(&ctx.limits, &ctx.engine_profile).offload_chars;
                 shell_output_evidence(result, budget).map(|evidence| ShellView {
                     command: command.to_string(),
                     evidence,

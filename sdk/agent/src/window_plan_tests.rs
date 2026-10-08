@@ -9,8 +9,8 @@ use model::{Engine, Limit, LimitSource, ModelLimits};
 const MAX: usize = usize::MAX;
 
 /// One row of the table: `[reply, soft_input, proactive, compact_trigger,
-/// usable_input, hard_input, hard_window, guide_bytes, offload_bytes,
-/// deliverable_offload_bytes]`: the numbers the thinking allowance does not
+/// usable_input, hard_input, hard_window, guide_bytes, offload_chars,
+/// deliverable_offload_chars]`: the numbers the thinking allowance does not
 /// touch, still today's (the reasoning reply has its own table).
 type Numbers = [usize; 10];
 
@@ -283,8 +283,8 @@ fn numbers(plan: &WindowPlan) -> Numbers {
         plan.hard_input,
         plan.hard_window,
         plan.guide_bytes,
-        plan.offload_bytes,
-        plan.deliverable_offload_bytes,
+        plan.offload_chars,
+        plan.deliverable_offload_chars,
     ]
 }
 

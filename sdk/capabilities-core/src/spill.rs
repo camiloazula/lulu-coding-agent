@@ -92,19 +92,19 @@ pub const HEAD_CHARS: usize = OFFLOAD_THRESHOLD / 2;
 /// for outputs that put summary lines at the end (`cargo test` summary, etc.).
 pub const TAIL_CHARS: usize = OFFLOAD_THRESHOLD / 4;
 
-/// The offload budget of a window alone: [`crate::budget::WindowPlan::offload_bytes`],
+/// The offload budget of a window alone: [`crate::budget::WindowPlan::offload_chars`],
 /// which holds the rule. For a caller that knows only a size; one with a
 /// model or a context asks the plan for its limits and engine.
 #[must_use]
 pub fn offload_budget(context_window_tokens: usize) -> usize {
-    crate::budget::WindowPlan::new(context_window_tokens).offload_bytes
+    crate::budget::WindowPlan::new(context_window_tokens).offload_chars
 }
 
 /// The deliverable (the assistant's answer) offload budget of a window alone:
-/// [`crate::budget::WindowPlan::deliverable_offload_bytes`].
+/// [`crate::budget::WindowPlan::deliverable_offload_chars`].
 #[must_use]
 pub fn deliverable_offload_budget(context_window_tokens: usize) -> usize {
-    crate::budget::WindowPlan::new(context_window_tokens).deliverable_offload_bytes
+    crate::budget::WindowPlan::new(context_window_tokens).deliverable_offload_chars
 }
 
 // The marker is assembled from these pieces so format and parse can never

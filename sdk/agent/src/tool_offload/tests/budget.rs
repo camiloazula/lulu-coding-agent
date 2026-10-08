@@ -131,3 +131,33 @@ fn sanitize_call_id_caps_length() {
     let out = sanitize_call_id(&long);
     assert!(out.len() <= 80);
 }
+
+/// The unit of `WindowPlan::offload_chars` is characters: a result of exactly
+/// that many multi-byte characters is over it in bytes and still under it in
+/// characters, so it passes through; one more character spills.
+#[tokio::test]
+async fn threshold_counts_characters_not_bytes() {
+    let dir = TempDir::new().unwrap();
+    let exactly = "é".repeat(OFFLOAD_THRESHOLD);
+    assert!(exactly.len() > OFFLOAD_THRESHOLD);
+    let out = offload_if_large_to(
+        dir.path(),
+        "call-chars-1",
+        "bash",
+        exactly.clone(),
+        OFFLOAD_THRESHOLD,
+    )
+    .await;
+    assert_eq!(out, exactly);
+
+    let over = "é".repeat(OFFLOAD_THRESHOLD + 1);
+    let out = offload_if_large_to(
+        dir.path(),
+        "call-chars-2",
+        "bash",
+        over.clone(),
+        OFFLOAD_THRESHOLD,
+    )
+    .await;
+    assert_ne!(out, over);
+}

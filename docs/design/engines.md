@@ -455,7 +455,7 @@ words in every frontend (`present::plan_rows`, three rows):
 |---|---|---|
 | Reply room | `4,096 tokens` | `reply`: the `max_tokens` a request asks for when the prompt leaves room |
 | Thinking allowance | `2,048 tokens`, or `none beyond the reply room` | `reasoning_allowance`: the room a reasoning request adds to `max_tokens` for thinking, and the bound the client puts on it where the engine has an off switch (#206). `none` when the caps leave no room (for example a configured `max_tokens` with no `reasoning_budget`, or an engine output cap no larger than the reply): thinking still runs, sharing the reply room, and nothing bounds it but `max_tokens` |
-| Tool result cap | `4,000 characters each, more goes to a file` | `offload_bytes`: the length past which a tool result spills to a file; it counts characters, and a `read` is never moved |
+| Tool result cap | `4,000 characters each, more goes to a file` | `offload_chars`: the length past which a tool result spills to a file; it counts characters, and a `read` is never moved |
 
 They follow the limits in `/model`'s `Engine and limits`, `/status` (TUI sheet,
 one-shot and ACP, all from `status_report`) and ACP's `/settings` (all
