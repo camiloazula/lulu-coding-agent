@@ -341,7 +341,7 @@ impl RepeatWatch {
                 }
                 // The smallest block the run is made of.
                 let root = (1..=block)
-                    .filter(|root| block % root == 0)
+                    .filter(|root| block.is_multiple_of(*root))
                     .find(|root| {
                         (first..end - root)
                             .all(|at| self.lines[at].words == self.lines[at + root].words)
@@ -427,7 +427,7 @@ impl RepeatWatch {
                 }
                 // The smallest unit the run is made of.
                 let unit = (1..=period)
-                    .filter(|unit| period % unit == 0)
+                    .filter(|unit| period.is_multiple_of(*unit))
                     .find(|unit| {
                         window.is_char_boundary(start + unit)
                             && (start..end - unit).all(|at| bytes[at] == bytes[at + unit])
