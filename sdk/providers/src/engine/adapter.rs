@@ -85,16 +85,16 @@ impl<'a> Server<'a> {
         }
     }
 
-    /// Read `OpenRouter`'s catalog for the reasoning object of each model, unless
-    /// `model` is already known from an earlier reading (the catalog is large,
-    /// so it is read once per endpoint, not on every model switch). Nothing
-    /// when this server was not asked to keep it, or the catalog does not
-    /// answer in time.
-    async fn keep_openrouter_thinking(&self, model: &str) {
+    /// Read `OpenRouter`'s catalog for the reasoning object of each model,
+    /// once per endpoint (it is large, and a model it does not name would
+    /// otherwise fetch it again on every load). Nothing when this server was
+    /// not asked to keep it, or the catalog does not answer in time (it is
+    /// tried again at the next load).
+    async fn keep_openrouter_thinking(&self) {
         let Some(endpoint) = &self.thinking_at else {
             return;
         };
-        if listed_thinking::listed(self.provider, endpoint, model).is_some() {
+        if listed_thinking::catalog_read(self.provider, endpoint) {
             return;
         }
         if let Some(catalog) = self.get_json("v1/models", &[]).await {
@@ -104,6 +104,7 @@ impl<'a> Server<'a> {
                 &catalog,
                 listed_thinking::openrouter_thinking,
             );
+            listed_thinking::mark_catalog_read(self.provider, endpoint);
         }
     }
 
@@ -429,13 +430,18 @@ pub(crate) async fn limits(
             server.keep_thinking(&models, listed_thinking::anthropic_thinking);
             cloud::anthropic_list_limits(&models, model)
         }
-        // OpenRouter: the routed endpoints' own limits, and the catalog's
-        // reasoning object per model.
+        // OpenRouter: the routed endpoints' own limits, then (so the window
+        // is not held up by it) the catalog's reasoning object per model.
         Engine::OpenRouter => {
-            server.keep_openrouter_thinking(model).await;
-            let path = gateway::openrouter_endpoints_path(model)?;
-            let endpoints = server.get_json(&path, &[]).await?;
-            gateway::openrouter_limits(&endpoints)
+            let limits = match gateway::openrouter_endpoints_path(model) {
+                Some(path) => server
+                    .get_json(&path, &[])
+                    .await
+                    .and_then(|endpoints| gateway::openrouter_limits(&endpoints)),
+                None => None,
+            };
+            server.keep_openrouter_thinking().await;
+            limits
         }
         _ if !local => None,
         // Ollama: the runtime `context_length` of a loaded model; nothing

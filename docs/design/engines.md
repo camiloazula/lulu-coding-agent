@@ -575,7 +575,8 @@ read is fail-soft and never on the path of a turn.
 
 | Cloud | The list says | Off | Cap | Effort | Written |
 |---|---|---|---|---|---|
-| Anthropic | `capabilities.thinking.types.enabled.supported: true` | documented | documented | `capabilities.effort.supported` | Messages: `Off` is `thinking: {type: disabled}`, `Capped(n)` is `{type: enabled, budget_tokens: n}` (at least 1,024 and under `max_tokens`, else nothing) |
+| Anthropic | `enabled` supported, and no effort control (Haiku 4.5) | documented | documented | documented *no* | Messages: `Off` is `thinking: {type: disabled}`, `Capped(n)` is `{type: enabled, budget_tokens: n}` |
+| Anthropic | `enabled` supported, and an effort control (Sonnet 4.6) | documented | documented *no* | documented | Messages: `Off` only; effort stays the knob, so `Capped` is today's request |
 | Anthropic | `enabled` unsupported (Opus 5.5: `adaptive` only) | documented *no* | documented *no* | as listed | nothing: today's request |
 | OpenRouter | `reasoning.mandatory: false` | documented | unknown (the object lists none) | `reasoning.supported_efforts` non-empty | Chat Completions: `Off` is `reasoning: {enabled: false}` |
 | OpenRouter | `reasoning.mandatory: true` | documented *no* | unknown | as listed | nothing: today's request |
@@ -592,18 +593,27 @@ writes only from that fact, keeps a person's own `thinking` (Anthropic) or
 `reasoning` / `reasoning_effort` (OpenRouter) as set, and fails soft like
 every adapter (D13): a 400 that names the field costs one extra request.
 
-Two consequences to know. A model that takes the `enabled` type is asked for a
-capped budget in place of the effort level while thinking is on (the plan's
-allowance, D7): `output_config.effort` is not sent with a `Capped` request, as
-for every engine with a cap. And a Messages request that forces a tool
-(`tool_choice` any or tool) with an `enabled` thinking field is rejected by
-Anthropic; the retry above then sends it once without the field.
+Things to know:
 
-**Ollama, vLLM and LM Studio** stay unknown for off and cap: Ollama's spec
-states how an effort level maps to `think` but not that `none` turns thinking
-off, vLLM's states the values `reasoning_effort` takes and what it sets but
-not what `none` does, and LM Studio's documented control is on a native
-endpoint lulu does not speak. Epic #230 measures them.
+- **Effort stays the knob where the model has one.** A `Capped` request carries
+  no effort level, so a cap is recorded only for a model that lists no effort
+  control (D5): a model with both `enabled` and an effort control takes the off
+  switch and keeps `output_config.effort`.
+- **`Capped(n)` is written only when the API would take it:** `n` at least
+  1,024 and under `max_tokens`, and the body carries no forced `tool_choice`
+  (`any` or `tool`), `temperature` other than 1, `top_k` or `top_p` under 0.95,
+  which Anthropic rejects beside `enabled` thinking. Otherwise the request is
+  today's (no thinking field), so the cut-off of #206, which counts from `n`,
+  never disagrees with a budget the API was sent.
+- **A model that takes the cap thinks by default now.** With `thinking` on (the
+  default) such a model (Haiku 4.5) gets a budget of the plan's allowance on
+  every request, where it had no thinking before. `thinking off` restores that.
+- **The list can arrive mid-turn:** a first `Capped` step after steps sent with
+  an effort level may carry a `tool_use` turn with no leading thinking block,
+  which Anthropic answers with a 400 naming `thinking`; the fail-soft retry
+  absorbs it at one extra request.
+- The cut-off of #206 is armed for these models too, since their profile now
+  records an off switch (`has_off_switch`).
 
 ### Thinking on/off is its own setting (#203)
 
@@ -639,7 +649,8 @@ again and the loop cannot go round forever.
 
 The cut-off is armed only where the engine's profile records an off switch
 (`has_off_switch`, over the API the provider speaks: oMLX, and llama.cpp,
-`mlx_lm` and `SGLang` over Chat Completions). The re-ask is the same request with reasoning
+`mlx_lm` and `SGLang` over Chat Completions, and the Anthropic and OpenRouter
+models whose list entry takes one, #323). The re-ask is the same request with reasoning
 `Off`, and where no adapter writes `Off` that is the request that was cut with
 less room for the reply: another stream of the same thinking, ending in the
 length limit, at twice the cost. D1 (unknown means today's behaviour) leaves

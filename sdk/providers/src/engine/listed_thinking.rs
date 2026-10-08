@@ -78,7 +78,8 @@ fn supported(value: Option<&Value>) -> Option<bool> {
 /// touch `output_config.effort`, so it has a toggle too. One that lists
 /// `enabled` as unsupported (Opus 5.5: thinking is always on, `adaptive`
 /// only) takes neither, and one that does not say is unknown. `effort` is the
-/// model's `capabilities.effort.supported`.
+/// model's `capabilities.effort.supported`, and a model that has one records
+/// no cap (its effort level stays the knob).
 pub(crate) fn anthropic_thinking(item: &Value) -> Option<ThinkingControl> {
     let capabilities = item.get("capabilities")?;
     let thinking = capabilities.get("thinking")?;
@@ -91,10 +92,19 @@ pub(crate) fn anthropic_thinking(item: &Value) -> Option<ThinkingControl> {
         _ => supported(thinking.get("types").and_then(|types| types.get("enabled"))),
     };
     let documented = |value: Option<bool>| value.map_or(Fact::Unknown, Fact::Documented);
+    let effort = supported(capabilities.get("effort"));
+    // A model with an effort control keeps it as its knob: a `Capped` request
+    // carries no effort level, so recording a cap for it would turn its
+    // `output_config.effort` into a fixed thinking budget (D5). The cap is
+    // recorded only where the model has no effort control to give up.
+    let cap = match (takes_enabled, effort) {
+        (Some(true), Some(true)) => Some(false),
+        (taken, _) => taken,
+    };
     Some(ThinkingControl {
         off: documented(takes_enabled),
-        cap: documented(takes_enabled),
-        effort: documented(supported(capabilities.get("effort"))),
+        cap: documented(cap),
+        effort: documented(effort),
         toggle: documented(takes_enabled),
     })
 }
@@ -116,15 +126,15 @@ pub(crate) fn openrouter_thinking(item: &Value) -> Option<ThinkingControl> {
         .get("mandatory")
         .and_then(Value::as_bool)
         .map(|mandatory| !mandatory);
-    let has_efforts = reasoning
+    let efforts = reasoning
         .get("supported_efforts")
         .and_then(Value::as_array)
-        .is_some_and(|efforts| !efforts.is_empty());
+        .map(|efforts| !efforts.is_empty());
     let documented = |value: Option<bool>| value.map_or(Fact::Unknown, Fact::Documented);
     Some(ThinkingControl {
         off: documented(can_turn_off),
         cap: Fact::Unknown,
-        effort: documented(has_efforts.then_some(true)),
+        effort: documented(efforts),
         toggle: documented(can_turn_off),
     })
 }
@@ -142,20 +152,46 @@ pub(crate) fn remember_list(
     let Some(items) = list.get("data").and_then(Value::as_array) else {
         return 0;
     };
-    let mut kept = 0;
-    for item in items {
-        let Some(id) = item.get("id").and_then(Value::as_str) else {
-            continue;
-        };
-        remember(
-            protocol,
-            endpoint,
-            id,
-            read(item).unwrap_or(ThinkingControl::UNKNOWN),
-        );
-        kept += 1;
+    let entries: Vec<(Key, ThinkingControl)> = items
+        .iter()
+        .filter_map(|item| {
+            let id = item.get("id").and_then(Value::as_str)?;
+            Some((
+                key(protocol, endpoint, id),
+                read(item).unwrap_or(ThinkingControl::UNKNOWN),
+            ))
+        })
+        .collect();
+    let kept = entries.len();
+    if let Ok(mut guard) = listed_map().write() {
+        guard.extend(entries);
     }
     kept
+}
+
+/// The endpoints whose whole catalog was read (`OpenRouter`'s is large, so it
+/// is read once per endpoint, whichever models it names).
+static CATALOGS: OnceLock<RwLock<std::collections::HashSet<(BackendProtocol, String)>>> =
+    OnceLock::new();
+
+fn catalogs() -> &'static RwLock<std::collections::HashSet<(BackendProtocol, String)>> {
+    CATALOGS.get_or_init(|| RwLock::new(std::collections::HashSet::new()))
+}
+
+/// Whether `endpoint`'s catalog was read.
+pub(crate) fn catalog_read(protocol: BackendProtocol, endpoint: &str) -> bool {
+    let (protocol, endpoint, _) = key(protocol, endpoint, "");
+    catalogs()
+        .read()
+        .is_ok_and(|guard| guard.contains(&(protocol, endpoint)))
+}
+
+/// Note that `endpoint`'s catalog was read.
+pub(crate) fn mark_catalog_read(protocol: BackendProtocol, endpoint: &str) {
+    let (protocol, endpoint, _) = key(protocol, endpoint, "");
+    if let Ok(mut guard) = catalogs().write() {
+        guard.insert((protocol, endpoint));
+    }
 }
 
 #[cfg(test)]
@@ -197,6 +233,18 @@ mod tests {
                 effort: D(true),
                 toggle: D(false),
             })
+        );
+        // Sonnet 4.6 lists both `enabled` and an effort control: it keeps its
+        // effort as the knob, so it takes the off switch but records no cap.
+        let sonnet = anthropic_thinking(entry(&list, "claude-sonnet-4-6")).expect("listed");
+        assert_eq!(
+            sonnet,
+            ThinkingControl {
+                off: D(true),
+                cap: D(false),
+                effort: D(true),
+                toggle: D(true),
+            }
         );
         let haiku = anthropic_thinking(entry(&list, "claude-haiku-4-5-20251001")).expect("listed");
         assert_eq!(
@@ -283,7 +331,7 @@ mod tests {
                 &list,
                 anthropic_thinking
             ),
-            2
+            3
         );
         let read = |model| {
             listed(

@@ -152,23 +152,17 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
         capped["thinking"],
         json!({"type": "enabled", "budget_tokens": 4_096})
     );
-    // The API's minimum, and never above `max_tokens`.
-    let small = sent(
-        &haiku,
-        &requests,
-        "/v1/messages",
-        Some(Reasoning::Capped(10)),
-    )
-    .await;
-    assert_eq!(small["thinking"]["budget_tokens"], 1_024);
-    let too_big = sent(
-        &haiku,
-        &requests,
-        "/v1/messages",
-        Some(Reasoning::Capped(9_000)),
-    )
-    .await;
-    assert!(too_big.get("thinking").is_none(), "{too_big}");
+    // Never under the API's minimum or at `max_tokens`: today's request.
+    for tokens in [10, 9_000] {
+        let body = sent(
+            &haiku,
+            &requests,
+            "/v1/messages",
+            Some(Reasoning::Capped(tokens)),
+        )
+        .await;
+        assert!(body.get("thinking").is_none(), "{tokens}: {body}");
+    }
     // An effort level is today's `output_config.effort`, and no thinking.
     let effort = sent(
         &haiku,
@@ -177,6 +171,37 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
         Some(Reasoning::Effort("low".into())),
     )
     .await;
+    assert!(effort.get("thinking").is_none());
+
+    // A model that lists an effort control keeps it as its knob: it can be
+    // told to stop thinking, but takes no cap, so a `Capped` request is
+    // today's and its effort level is sent as before.
+    let sonnet = model("claude-sonnet-4-6");
+    read_engine_limits(BackendProtocol::Anthropic, &base, &key, "claude-sonnet-4-6")
+        .await
+        .expect("listed");
+    let profile = sonnet.engine_profile();
+    assert!(profile.thinking.has_off_switch());
+    assert_eq!(profile.thinking.cap.value(), Some(false));
+    let off = sent(&sonnet, &requests, "/v1/messages", Some(Reasoning::Off)).await;
+    assert_eq!(off["thinking"], json!({"type": "disabled"}));
+    let baseline = sent(&sonnet, &requests, "/v1/messages", None).await;
+    let capped = sent(
+        &sonnet,
+        &requests,
+        "/v1/messages",
+        Some(Reasoning::Capped(4_096)),
+    )
+    .await;
+    assert_eq!(capped, baseline);
+    let effort = sent(
+        &sonnet,
+        &requests,
+        "/v1/messages",
+        Some(Reasoning::Effort("high".into())),
+    )
+    .await;
+    assert_eq!(effort["output_config"], json!({"effort": "high"}));
     assert!(effort.get("thinking").is_none());
 
     let opus = model(OPUS);
@@ -302,6 +327,8 @@ async fn openrouter_writes_the_field_only_for_a_model_that_lists_the_capability(
         Some(model::Fact::Documented(false)),
         "mandatory reasoning is a documented no"
     );
+    // A model the catalog does not name does not read it again.
+    read_engine_limits(BackendProtocol::OpenAi, &base, &key, "nobody/unlisted").await;
     assert_eq!(
         requests
             .lock()

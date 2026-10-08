@@ -169,11 +169,28 @@ fn write_for(
 /// The smallest `budget_tokens` Anthropic accepts.
 const ANTHROPIC_MIN_BUDGET: usize = 1_024;
 
+/// Whether a Messages body carries something Anthropic rejects beside
+/// `thinking: {type: enabled}`: a forced tool (`tool_choice` `any` or
+/// `tool`), a `temperature` other than 1, a `top_k`, or a `top_p` under 0.95.
+fn rejects_enabled_thinking(body: &Value) -> bool {
+    let forced_tool = body
+        .get("tool_choice")
+        .and_then(|choice| choice.get("type"))
+        .and_then(Value::as_str)
+        .is_some_and(|kind| matches!(kind, "any" | "tool"));
+    let number = |key: &str| body.get(key).and_then(Value::as_f64);
+    forced_tool
+        || number("temperature").is_some_and(|temperature| (temperature - 1.0).abs() > f64::EPSILON)
+        || body.get("top_k").is_some()
+        || number("top_p").is_some_and(|top_p| top_p < 0.95)
+}
+
 /// Anthropic, Messages, for a model whose list entry says it takes the
 /// `enabled` thinking type (`capabilities.thinking.types.enabled`): `Off` is
 /// `thinking: {type: disabled}` and `Capped(n)` is `{type: enabled,
-/// budget_tokens: n}` (at least the API's minimum, and below `max_tokens`,
-/// which the budget must stay under: otherwise nothing is written). A model
+/// budget_tokens: n}` (when n is at least the API's minimum and below
+/// `max_tokens`, and the body has nothing the API rejects beside it:
+/// otherwise nothing is written). A model
 /// that does not list it (Opus 5.5 answers 400 to both) gets today's request,
 /// and so does a person's own `thinking` field.
 fn anthropic_model(
@@ -193,15 +210,18 @@ fn anthropic_model(
             }
         }
         Reasoning::Capped(tokens) if profile.thinking.cap.value() == Some(true) => {
-            let budget = (*tokens).max(ANTHROPIC_MIN_BUDGET);
+            // The API takes no budget under its minimum or at `max_tokens`,
+            // nor with a setting it rejects beside `enabled` thinking: the
+            // request is then today's, rather than a 400 and a retry on
+            // every step.
             let fits = body
                 .get("max_tokens")
                 .and_then(Value::as_u64)
-                .is_none_or(|max| usize::try_from(max).is_ok_and(|max| budget < max));
-            if !fits {
+                .is_none_or(|max| usize::try_from(max).is_ok_and(|max| *tokens < max));
+            if *tokens < ANTHROPIC_MIN_BUDGET || !fits || rejects_enabled_thinking(body) {
                 return Written::default();
             }
-            body["thinking"] = json!({ "type": "enabled", "budget_tokens": budget });
+            body["thinking"] = json!({ "type": "enabled", "budget_tokens": tokens });
             Written {
                 names: &["thinking", "budget_tokens"],
             }
@@ -588,14 +608,11 @@ mod tests {
             body["thinking"],
             json!({"type": "enabled", "budget_tokens": 5_000})
         );
-        let (_, body) = write(&takes, BackendProtocol::Anthropic, &Reasoning::Capped(1));
-        assert_eq!(
-            body["thinking"]["budget_tokens"], 1_024,
-            "the API's minimum"
-        );
         let plain = json!({"model": "m", "max_tokens": 8_192});
         for (profile, protocol, reasoning) in [
             (&takes, BackendProtocol::Anthropic, Reasoning::Capped(8_192)),
+            // Under the API's minimum budget.
+            (&takes, BackendProtocol::Anthropic, Reasoning::Capped(1_023)),
             (
                 &takes,
                 BackendProtocol::Anthropic,
@@ -621,6 +638,55 @@ mod tests {
             let (written, body) = write(profile, protocol, &reasoning);
             assert!(written.is_empty(), "{protocol:?} {reasoning:?}");
             assert_eq!(body, plain, "{protocol:?} {reasoning:?}");
+        }
+        // Settings Anthropic rejects beside `enabled` thinking: today's
+        // request, not a 400 and a retry; `disabled` has no such limits.
+        for rejected in [
+            json!({"tool_choice": {"type": "any"}}),
+            json!({"tool_choice": {"type": "tool", "name": "x"}}),
+            json!({"temperature": 0.2}),
+            json!({"top_k": 20}),
+            json!({"top_p": 0.5}),
+        ] {
+            let mut body = json!({"max_tokens": 8_192});
+            body.as_object_mut()
+                .unwrap()
+                .extend(rejected.as_object().unwrap().clone());
+            let before = body.clone();
+            let written = write_for(
+                Engine::Anthropic,
+                &takes,
+                BackendProtocol::Anthropic,
+                &Reasoning::Capped(5_000),
+                &mut body,
+            );
+            assert!(written.is_empty(), "{rejected}");
+            assert_eq!(body, before, "{rejected}");
+            let written = write_for(
+                Engine::Anthropic,
+                &takes,
+                BackendProtocol::Anthropic,
+                &Reasoning::Off,
+                &mut body,
+            );
+            assert!(!written.is_empty(), "{rejected}: off is not limited");
+        }
+        for allowed in [
+            json!({"tool_choice": {"type": "auto"}}),
+            json!({"temperature": 1.0, "top_p": 0.95}),
+        ] {
+            let mut body = json!({"max_tokens": 8_192});
+            body.as_object_mut()
+                .unwrap()
+                .extend(allowed.as_object().unwrap().clone());
+            let written = write_for(
+                Engine::Anthropic,
+                &takes,
+                BackendProtocol::Anthropic,
+                &Reasoning::Capped(5_000),
+                &mut body,
+            );
+            assert!(!written.is_empty(), "{allowed}");
         }
         // A person's own `thinking` is left as they set it.
         let mut own = json!({"max_tokens": 8_192, "thinking": {"type": "adaptive"}});
