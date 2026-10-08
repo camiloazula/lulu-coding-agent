@@ -742,10 +742,55 @@ pub const fn limit_source(source: model::LimitSource) -> &'static str {
     }
 }
 
+/// A size in bytes as a plan row says it: `812 B`, `4 KB`, `1.5 MB`. A
+/// kilobyte is 1,000 bytes (the plan's caps are round decimal numbers); one
+/// decimal below ten of a unit, none above.
+#[must_use]
+pub fn byte_size(bytes: usize) -> String {
+    fn scaled(bytes: usize, unit: usize, suffix: &str) -> String {
+        let tenths = bytes * 10 / unit;
+        if tenths < 100 && !tenths.is_multiple_of(10) {
+            format!("{}.{} {suffix}", tenths / 10, tenths % 10)
+        } else {
+            format!("{} {suffix}", bytes / unit)
+        }
+    }
+    match bytes {
+        0..=999 => format!("{bytes} B"),
+        1_000..=999_999 => scaled(bytes, 1_000, "KB"),
+        _ => scaled(bytes, 1_000_000, "MB"),
+    }
+}
+
+/// What each part of a request may take under `plan`, a row each, in the words
+/// every frontend shows them in (`/model`, `/status`, ACP's `/settings`,
+/// `/context`): the room held for the reply, what a reply may spend thinking,
+/// and the size past which a tool result goes to a file.
+#[must_use]
+pub fn plan_rows(plan: &capabilities_core::budget::WindowPlan) -> Vec<StatusRow> {
+    let allowance = if plan.reasoning_allowance == 0 {
+        "none".to_string()
+    } else {
+        format!("{} tokens", exact_tokens(plan.reasoning_allowance))
+    };
+    vec![
+        StatusRow::new("Reply room", format!("{} tokens", exact_tokens(plan.reply))),
+        StatusRow::new("Thinking allowance", allowance),
+        StatusRow::new(
+            "Tool result cap",
+            format!(
+                "{} each, more goes to a file",
+                byte_size(plan.offload_bytes)
+            ),
+        ),
+    ]
+}
+
 /// What is known of a model's server and limits, a row each, in the words
 /// every frontend shows them in (`/model`, `/status`, ACP's `/settings`):
 /// the engine and how it was known, each limit with its source, the input
-/// budget they leave, and the engine's own setting for its window.
+/// budget they leave, what each part of a request may take under the plan
+/// ([`plan_rows`]), and the engine's own setting for its window.
 #[must_use]
 pub fn model_fact_rows(facts: &crate::model_facts::ModelFacts) -> Vec<StatusRow> {
     use crate::model_facts::EngineFound;
@@ -780,6 +825,7 @@ pub fn model_fact_rows(facts: &crate::model_facts::ModelFacts) -> Vec<StatusRow>
             ),
         ),
     ];
+    rows.extend(plan_rows(&facts.plan));
     if let Some(knob) = facts.knob {
         rows.push(StatusRow::new("To raise the window", knob));
     }

@@ -949,7 +949,7 @@ command naming one). An entry may name the key that does the same
 | `/logger`, `/telemetry` | Settings › Logs |
 | `/resume [id]` | Sessions sheet (`enter` load, `ctrl+d` delete); aliases `/session`, `/sessions`. Until the load lands the status bar shows the loading session's mode, effort and profile, and a message sent is queued (`↳`) and sent under it. A load that fails sends none: their text goes back in an empty input, with an error. `/clear` drops them, as it drops messages queued behind a turn |
 | `/skills [text]` | Skills sheet (trust a project skill, reload); `text` fills its filter, so `/skills reload` lands on Reload |
-| `/context`, `/status` | Read-only sheets; `/status` has a `Limits` group, the same facts as `/model`'s `Engine and limits`. One-shot `lulu -1 /status` prints the same report as Markdown |
+| `/context`, `/status` | Read-only sheets; `/status` has a `Limits` group, the same facts as `/model`'s `Engine and limits`, ending with what each part of a request may take (`Reply room`, `Thinking allowance`, `Tool result cap`: `present::plan_rows`); `/context` shows the same three rows in a `Plan` group under its window rows. One-shot `lulu -1 /status` prints the same report as Markdown |
 | `/aside <question>` | A side question on a card (§9.17); not saved |
 | `/keys` | Keys sheet, by context, then every command and skill; `?` on an empty input is its key; alias `/help` |
 | `/expand` | The detail view on the last step (§9.15), as `ctrl+o`; runs at once, even mid-turn. Terminal only: ACP never advertises it |

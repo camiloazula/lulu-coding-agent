@@ -18,14 +18,14 @@
 │    Input limit                                                                                              unknown  │
 │    Output cap                                                                                               unknown  │
 │    Input budget                                                                                      229,376 tokens  │
+│    Reply room                                                                                         32,768 tokens  │
+│    Thinking allowance                                                                                  8,192 tokens  │
+│    Tool result cap                                                                   4 KB each, more goes to a file  │
 │    To raise the window                                            the model's max context window in oMLX's settings  │
 │                                                                                                                      │
 │ ↑↓ move  ·  ←→ section  ·  esc back                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  47%
-
-
-
 
 
 

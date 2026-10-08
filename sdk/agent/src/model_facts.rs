@@ -62,6 +62,9 @@ pub struct ModelFacts {
     /// The input budget the limits leave (`WindowPlan::usable_input`),
     /// `None` while the window is unknown.
     pub input_budget: Option<usize>,
+    /// The plan the limits and the engine make: what each part of a request
+    /// may take ([`crate::present::plan_rows`]).
+    pub plan: WindowPlan,
     /// The engine's own setting for the window it reports, when the window
     /// is the engine's (`providers::engine::window_knob`).
     pub knob: Option<&'static str>,
@@ -86,6 +89,7 @@ impl ModelFacts {
             engine,
             limits,
             input_budget,
+            plan,
             knob,
         }
     }

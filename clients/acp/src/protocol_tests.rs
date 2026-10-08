@@ -2474,6 +2474,10 @@ async fn settings_show_the_engine_and_limits_in_the_shared_words() {
         text.contains("| Engine | OpenAI, the official endpoint |"),
         "{text}"
     );
+    // What each part of a request may take sits among the limits.
+    for field in ["Reply room", "Thinking allowance", "Tool result cap"] {
+        assert!(text.contains(&format!("| {field} |")), "{field} in {text}");
+    }
     for row in rows {
         assert!(
             text.contains(&format!("| {} | {} |", row.field, row.value)),

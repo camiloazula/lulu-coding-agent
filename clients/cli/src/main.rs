@@ -2345,6 +2345,9 @@ mod cli_tests {
         assert!(agent.await.unwrap(), "no turn after the status");
         let out = String::from_utf8(out).unwrap();
         assert!(out.contains("## Limits"), "{out}");
+        for field in ["Reply room", "Thinking allowance", "Tool result cap"] {
+            assert!(out.contains(&format!("| {field} |")), "{field} in {out}");
+        }
         let facts = agent::model_facts::ModelFacts::for_model(&gpt, &cfg);
         for row in agent::present::model_fact_rows(&facts) {
             assert!(

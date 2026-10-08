@@ -48,8 +48,9 @@ impl ContextSheet {
 }
 
 /// The model and its use of the window first, then one row per part of
-/// it: its tokens and its share of the window. Without a known window
-/// (`0`) no share is made up, and there is no buffer or free space to show.
+/// it: its tokens and its share of the window, then what each part of a
+/// request may take under the plan. Without a known window (`0`) no share is
+/// made up, and there is no buffer or free space to show.
 fn rows(
     model: &str,
     used_tokens: usize,
@@ -91,6 +92,11 @@ fn rows(
             )
         };
         Row::fact(&format!("part:{label}"), label, Some(&value)).in_group("Window")
+    }));
+    // What each part of a request may take: the words `/status` and the
+    // editor's `/context` use.
+    rows.extend(agent::present::plan_rows(&plan).into_iter().map(|row| {
+        Row::fact(&format!("plan:{}", row.field), &row.field, Some(&row.value)).in_group("Plan")
     }));
     rows
 }
@@ -180,6 +186,29 @@ mod tests {
         assert!(text.contains("Autocompact buffer"));
         assert!(text.contains("Free space"));
         assert!(rows.iter().all(|row| row.group.as_deref() == Some("Window")
+            || row.group.as_deref() == Some("Plan")
             || ["model", "used"].contains(&row.id.as_str())));
+    }
+
+    /// What each part of a request may take sits under the window, in the
+    /// words `/status` and the editor use.
+    #[test]
+    fn the_plan_is_shown_under_the_window_in_the_shared_words() {
+        let plan = WindowPlan::new(100_000);
+        let rows = rows("openai:gpt", 50_000, &[], 100_000, plan);
+        let shared = agent::present::plan_rows(&plan);
+        assert_eq!(shared.len(), 3);
+        let text = text(&rows);
+        for row in &shared {
+            assert!(
+                text.contains(&format!("{}  {}", row.field, row.value)),
+                "{} in {text}",
+                row.field
+            );
+        }
+        assert!(rows
+            .iter()
+            .filter(|row| row.id.starts_with("plan:"))
+            .all(|row| row.group.as_deref() == Some("Plan")));
     }
 }

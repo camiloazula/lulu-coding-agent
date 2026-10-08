@@ -1,3 +1,4 @@
+use capabilities_core::budget::WindowPlan;
 use capabilities_core::ToolIdentity;
 use serde_json::json;
 
@@ -447,6 +448,19 @@ fn exact_tokens_group_their_thousands() {
     assert_eq!(exact_tokens(1_050_000), "1,050,000");
 }
 
+/// A size reads in decimal units, one decimal below ten of a unit.
+#[test]
+fn a_size_reads_in_decimal_units() {
+    assert_eq!(super::byte_size(0), "0 B");
+    assert_eq!(super::byte_size(999), "999 B");
+    assert_eq!(super::byte_size(1_000), "1 KB");
+    assert_eq!(super::byte_size(4_000), "4 KB");
+    assert_eq!(super::byte_size(4_500), "4.5 KB");
+    assert_eq!(super::byte_size(64_000), "64 KB");
+    assert_eq!(super::byte_size(999_999), "999 KB");
+    assert_eq!(super::byte_size(1_500_000), "1.5 MB");
+}
+
 /// The facts read the same everywhere: the engine and how it was known,
 /// each limit with its source, the budget, and the engine's own knob only
 /// beside a window it reports.
@@ -454,13 +468,15 @@ fn exact_tokens_group_their_thousands() {
 fn model_facts_read_as_rows() {
     use crate::model_facts::{EngineFound, ModelFacts};
     use model::{Engine, Limit, LimitSource, ModelLimits};
+    let limits = ModelLimits {
+        output_cap: Some(Limit::new(4_096, LimitSource::Configured)),
+        ..ModelLimits::with_window(32_768, LimitSource::Engine)
+    };
     let facts = ModelFacts {
         engine: EngineFound::Detected(Engine::Ollama),
-        limits: ModelLimits {
-            output_cap: Some(Limit::new(4_096, LimitSource::Configured)),
-            ..ModelLimits::with_window(32_768, LimitSource::Engine)
-        },
+        limits,
         input_budget: Some(26_214),
+        plan: WindowPlan::compute(&limits, &model::EngineProfile::UNKNOWN),
         knob: Some("num_ctx"),
     };
     let rows: Vec<(String, String)> = model_fact_rows(&facts)
@@ -476,6 +492,9 @@ fn model_facts_read_as_rows() {
             row("Input limit", "unknown"),
             row("Output cap", "4,096 tokens, set in config"),
             row("Input budget", "26,214 tokens"),
+            row("Reply room", "4,096 tokens"),
+            row("Thinking allowance", "none"),
+            row("Tool result cap", "4 KB each, more goes to a file"),
             row("To raise the window", "num_ctx"),
         ]
     );
@@ -483,12 +502,14 @@ fn model_facts_read_as_rows() {
         engine: EngineFound::NotDetected,
         limits: ModelLimits::UNKNOWN,
         input_budget: None,
+        plan: WindowPlan::compute(&ModelLimits::UNKNOWN, &model::EngineProfile::UNKNOWN),
         knob: None,
     };
     let rows = model_fact_rows(&unknown);
-    assert_eq!(rows.len(), 5, "no knob without an engine window");
+    assert_eq!(rows.len(), 8, "no knob without an engine window");
     assert_eq!(rows[0].value, "not detected yet");
     assert_eq!(rows[4].value, "no limit while the window is unknown");
+    assert_eq!(rows[5].field, "Reply room");
     assert_eq!(model_fact_summary(&facts), "Ollama · 32,768 tokens");
     assert_eq!(model_fact_summary(&unknown), "not detected yet · unknown");
 }
@@ -499,13 +520,15 @@ fn model_facts_read_as_rows() {
 fn a_learned_memory_limit_reads_as_the_input_limit() {
     use crate::model_facts::{EngineFound, ModelFacts};
     use model::{Engine, Limit, LimitSource, ModelLimits};
+    let limits = ModelLimits {
+        input: Some(Limit::new(13_000, LimitSource::Memory)),
+        ..ModelLimits::with_window(24_576, LimitSource::Configured)
+    };
     let facts = ModelFacts {
         engine: EngineFound::Detected(Engine::Omlx),
-        limits: ModelLimits {
-            input: Some(Limit::new(13_000, LimitSource::Memory)),
-            ..ModelLimits::with_window(24_576, LimitSource::Configured)
-        },
+        limits,
         input_budget: Some(13_000),
+        plan: WindowPlan::compute(&limits, &model::EngineProfile::UNKNOWN),
         knob: None,
     };
     let input = model_fact_rows(&facts)
