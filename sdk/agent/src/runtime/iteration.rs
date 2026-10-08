@@ -193,6 +193,9 @@ where
                 .send(RunEvent::FinishRejected {
                     capability: RUN_LOOP_NAME.to_string(),
                     reason: "the reply was stopped while the model was still thinking".to_string(),
+                    // This stream's text only: an earlier part of the reply
+                    // (continued after the length limit) is kept.
+                    draft_bytes: Some(drafted.len()),
                 })
                 .await;
         }

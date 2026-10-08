@@ -13,12 +13,13 @@ spec's §9 that ACP shows, what goes over the wire. Words an editor reads
 that the TUI also shows come from `agent::present` (`sdk/agent`); a word
 only ACP says is named here.
 
-ACP holds answer text until its segment ends (a tool call, the end of the
-run, or text that follows a thought): grounding, a draft gate, is loaded by
-default, and ACP cannot take back a chunk it sent. Thoughts stream live,
-except one that arrives behind non-blank held answer text, which waits behind
-that text so a rejected draft (a gate's, or a thinking cut-off) is never sent as a
-message because a thought followed it.
+ACP holds answer text until its segment ends (a tool call or approval, a
+compaction or cut notice with no text held, the end of the run): grounding, a
+draft gate, is loaded by default, and ACP cannot take back a chunk it sent.
+Thoughts stream live, except one that arrives behind non-blank held answer
+text, which waits behind that text, in order, so a rejected draft (a gate's,
+or a thinking cut-off) is never sent as a message because a thought or a
+notice followed its first piece.
 
 ## §9.4 Your message
 
@@ -85,7 +86,13 @@ is not an absolute path, the load request's.
 Answer text is held and sent as one `agent_message_chunk` when its segment
 ends. A draft a capability rejects (`DraftRejected`) goes to the thought
 stream as `↻ <capability> rejected this draft: <reason's first line>`
-followed by the draft itself, never into the message. On `Done` ACP sends
+followed by the draft itself, never into the message. A rejection that names
+`draft_solid_bytes` (the run stopped one stream of a reply it had continued
+after the length limit, or after an announcement it nudged) takes back
+only that end of the held text: what came before it stays held, because the reply it joins may still be rejected whole,
+and goes out with the retry's text once that is settled. Text, thoughts and
+notices are held in the order they came, and a rejection takes back the text
+of every piece, whatever sits between them. On `Done` ACP sends
 the turn footer (`present::footer`: `5.4s · 1.8k in · 312 out`, the time
 since the prompt started) as the turn's last thought chunk, never into the
 message, so a copied answer carries no footer.
@@ -102,7 +109,8 @@ as a thought, since the result follows it. A silent cut
 (`PromptCut`) is relayed the same way, as `→ The server read 4k of 9.1k
 tokens and dropped the rest; old tool output was shed to fit`, after the
 answer text held back so far. A thinking cut-off (`ThinkingCut`) is relayed
-the same way: `→ The model thought for 2.5k tokens, past its 2k limit;
+the same way, and waits behind held text, blank lines around it, when the
+reply goes on after it: `→ The model thought for 2.5k tokens, past its 2k limit;
 asked again without thinking`. A reply stopped for repeating itself
 (`RepeatCut`) is relayed the same way: `→ The reply began to repeat itself; it
 was stopped and about 600 tokens of the loop dropped`. The held text is cut

@@ -405,7 +405,15 @@ drawn in the live area with the same render. Inline code in accent on
 `accent_soft`; list bullets `•` in hint; fenced code in syntax colours.
 After the answer, the turn footer in hint. A rejected draft is never left
 on screen: what it printed is taken back by a reflow and it becomes a `↻`
-row.
+row. When the run stopped only one stream of a reply it had continued after
+the length limit or nudged (every stream the run stops names `draft_solid_bytes`,
+with nothing before it when nothing came first), the row holds that stream's text and the
+earlier part stays where it was shown, as text before the row; paragraphs
+printed before the draft are not reprinted. `/copy` holds the earlier part and
+the retry's text carries on from it. That earlier part is still provisional: a
+rejection of the whole reply reaches back over it and over that row, and
+collapses it with the rest. `/copy` holds the reply so far across a thought or a notice (before, only
+the last piece).
 
 ### 9.9 Notice
 

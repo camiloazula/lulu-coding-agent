@@ -359,6 +359,38 @@ fn the_tail_of_a_held_reply_is_cut_on_a_character_boundary() {
     assert_eq!(text, "");
 }
 
+/// The draft is found by the text that is not whitespace, counted from the
+/// end, so a frontend that trimmed blank lines (or lost none) lands on the
+/// same place; the whitespace between the parts stays with the earlier one.
+#[test]
+fn a_draft_is_taken_off_the_end_by_its_solid_bytes() {
+    assert_eq!(super::solid_bytes(" a\nbé\t"), 4, "é is two bytes");
+    let mut text = String::from("Hello wor ld draft");
+    let draft = super::take_draft(&mut text, super::solid_bytes("ld draft"));
+    assert_eq!((text.as_str(), draft.as_str()), ("Hello wor ", "ld draft"));
+    // The blank lines the frontend trimmed from the draft change nothing.
+    let mut trimmed = String::from("First.\n\nSecond draft");
+    let draft = super::take_draft(&mut trimmed, super::solid_bytes("\n\n\n\nSecond draft"));
+    assert_eq!(
+        (trimmed.as_str(), draft.as_str()),
+        ("First.\n\n", "Second draft")
+    );
+    // A count that falls inside a character takes the whole character.
+    let mut accented = String::from("ab éé");
+    let draft = super::take_draft(&mut accented, 3);
+    assert_eq!((accented.as_str(), draft.as_str()), ("ab ", "éé"));
+}
+
+/// A count the text cannot meet takes all of it; none takes none.
+#[test]
+fn a_draft_count_the_text_cannot_meet_takes_all_of_it() {
+    let mut text = String::from("abc");
+    assert_eq!(super::take_draft(&mut text, 0), "");
+    assert_eq!(text, "abc");
+    assert_eq!(super::take_draft(&mut text, 99), "abc");
+    assert_eq!(text, "");
+}
+
 /// A repeating reply's notice words name how much of the loop was dropped,
 /// in the shared token style.
 #[test]

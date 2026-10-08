@@ -419,6 +419,11 @@ leftovers are in the sections named for them: #203, #206, #207, #208):
 ## Left by the thinking cut-off (#206)
 
 - **A draft split by a thought still shows its first piece as the answer.**
+  (Landed with #319: ACP holds text, thoughts and notices as an ordered list and
+  does not release text on a later thought or notice, the TUI's `reject_draft`
+  looks past a live thought or notice to the printed text before it, and each
+  has a test for text, thought, text, rejection. Left: the one-shot test, and
+  the repeat-cut notice shape in the TUI and ACP.)
   Text, a thought, more text, then a rejection (a gate's, or a cut): ACP sends
   the first piece as a message once the second arrives, and the TUI leaves it
   when the first text is printed but the thought and the second text are still
@@ -432,19 +437,15 @@ leftovers are in the sections named for them: #203, #206, #207, #208):
   (`reject_draft`). *Done when:* a test in each frontend scripts text, thought
   (or a repeat-cut notice), text, rejection and shows no message from the
   draft.
-- **A rejection after a length-limit continuation hides text the run keeps.**
-  The run joins the earlier reply to the retry's text (`continued_text`), but a
-  rejection (a thinking cut, or the broken-stream re-send that came first)
-  collapses everything the frontend holds since the last block, the earlier
-  reply too, so the screen shows only the retry while the recorded answer has
-  both. `FinishRejected`/`DraftRejected` carry no text, so the fix is a choice:
-  scope the rejection to the stream's own text (say how much, or send it), or
-  keep the earlier reply out of what a frontend may collapse. *From:* #206
-  review. *Where:* `sdk/agent/src/runtime/finish.rs`, `iteration.rs`
-  (`cut_thinking`) and the three frontends (`reject_draft` in the TUI, `Held`
-  in `clients/acp/src/turn.rs`, `pending.clear()` in one-shot). *Done when:* a
-  scripted continuation followed by a cut leaves the earlier reply standing in
-  each frontend and in the recorded answer.
+- **A nudged announcement is shown as part of the answer but is not in the
+  recorded one.** A stall's announcement ("Let me read ...:") is kept in the
+  history and stays on screen (and on ACP's and one-shot's text), but the run
+  joins only a length-limit continuation to the answer (`continued_text`), so
+  `FinalOutput` omits it. Either keep the announcement out of what a frontend
+  shows as the answer (a thought/narration) or join it to the answer.
+  *From:* #319 review. *Where:* `sdk/agent/src/runtime/finish.rs`. *Done when:*
+  what a frontend shows as the answer equals the recorded answer for a stall
+  nudge followed by an answer.
 - **A stream that breaks with an error leaves the request's input out of the
   turn's usage too.** A Chat Completions stream that errors mid-reply (the
   "stream broke mid-call: re-sent" path) never reaches its usage chunk, so that

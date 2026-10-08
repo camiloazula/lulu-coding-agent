@@ -71,6 +71,11 @@ pub(crate) struct ConversationState {
     pub(crate) last_pushed_was_blank: bool,
     pub(crate) last_pushed_kind: Option<crate::turn::BlockKind>,
     pub(crate) last_response: String,
+    /// The next text block carries on `last_response` rather than starting it
+    /// over: the reply so far is in it, across a thought or a notice, and across
+    /// a rejected draft that left the earlier part standing (`App::reject_draft`).
+    /// A new turn, a tool call and a whole-reply rejection end it.
+    pub(crate) copy_continues: bool,
     pub(crate) reflow: ReflowState,
 }
 
@@ -368,6 +373,7 @@ impl App {
                 last_pushed_was_blank: true,
                 last_pushed_kind: None,
                 last_response: String::new(),
+                copy_continues: false,
                 reflow: ReflowState::default(),
             },
             composer: ComposerState {

@@ -127,10 +127,14 @@ pub enum Frame {
     /// The answer streamed since the last tool call (a thought in between
     /// does not end it) was a draft and the model is taking another pass: a
     /// capability rejected it, or the run is asking again after a broken
-    /// stream or a thinking cut-off.
+    /// stream or a thinking cut-off. With `draft_bytes`, the draft is only
+    /// the last that many UTF-8 bytes of the text sent: what precedes is the
+    /// earlier part of a reply the run keeps.
     FinishRejected {
         capability: String,
         reason: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        draft_bytes: Option<usize>,
     },
     /// The run finished with the model's answer.
     Output {
@@ -182,9 +186,15 @@ impl Frame {
             }),
             RunEvent::ToolEnd { call_id, result } => Some(Self::ToolEnd { call_id, result }),
             RunEvent::UsageUpdate { input, output } => Some(Self::Usage { input, output }),
-            RunEvent::FinishRejected { capability, reason } => {
-                Some(Self::FinishRejected { capability, reason })
-            }
+            RunEvent::FinishRejected {
+                capability,
+                reason,
+                draft_bytes,
+            } => Some(Self::FinishRejected {
+                capability,
+                reason,
+                draft_bytes,
+            }),
             RunEvent::RequestCounted { tokens, window } => Some(Self::Context { tokens, window }),
             RunEvent::PromptCut { expected, reported } => Some(Self::PromptCut {
                 expected,

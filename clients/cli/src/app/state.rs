@@ -201,6 +201,7 @@ impl App {
         self.detail = None;
         self.aside = None;
         self.conversation.last_response.clear();
+        self.conversation.copy_continues = false;
         self.turn.pending_user_msgs.clear();
     }
 
@@ -275,6 +276,8 @@ impl App {
         self.turn.stream_out_tokens = 0;
         self.turn.started_tools.clear();
         self.turn.settled_calls.clear();
+        // What `/copy` carried on belonged to the last turn.
+        self.conversation.copy_continues = false;
         // A new turn answers the last one's problem, whatever it was.
         self.turn.redo = None;
     }

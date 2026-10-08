@@ -231,6 +231,7 @@ async fn forwarder_flushes_the_draft_before_the_rejection_notice() {
         RunEvent::FinishRejected {
             capability: "grounding".to_string(),
             reason: "unsupported claim\nmore detail".to_string(),
+            draft_bytes: None,
         },
         RunEvent::TextDelta("final".to_string()),
     ] {
@@ -246,7 +247,9 @@ async fn forwarder_flushes_the_draft_before_the_rejection_notice() {
         match event {
             AgentEvent::TextDelta { data } if notice.is_none() => before.push_str(&data),
             AgentEvent::TextDelta { data } => after.push_str(&data),
-            AgentEvent::DraftRejected { capability, reason } => {
+            AgentEvent::DraftRejected {
+                capability, reason, ..
+            } => {
                 notice = Some((capability, reason));
             }
             other => panic!("unexpected event: {other:?}"),
@@ -512,6 +515,112 @@ async fn a_repeat_cut_counts_a_marker_that_was_split_across_pieces() {
     let mut held = text;
     crate::present::drop_tail(&mut held, 5);
     assert!(held.ends_with("read_file]\n"), "{held:?}");
+}
+
+/// Run `events` through the forwarder: the text the frontends got, and the
+/// `draft_solid_bytes` of the one rejection among them.
+async fn forwarded_rejection(events: Vec<RunEvent<String>>) -> (String, Option<usize>) {
+    let (run_tx, run_rx) = mpsc::channel(16);
+    let (event_tx, mut event_rx) = mpsc::channel(16);
+    for event in events {
+        run_tx.send(event).await.expect("forwarder input is open");
+    }
+    drop(run_tx);
+    forward_agent_events(run_rx, event_tx).await;
+    let mut text = String::new();
+    let mut solid = None;
+    while let Some(event) = event_rx.recv().await {
+        match event {
+            AgentEvent::TextDelta { data } => text.push_str(&data),
+            AgentEvent::DraftRejected {
+                draft_solid_bytes, ..
+            } => solid = Some(draft_solid_bytes),
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+    (text, solid.expect("a rejection was forwarded"))
+}
+
+fn stream_rejected(draft_bytes: Option<usize>) -> RunEvent<String> {
+    RunEvent::FinishRejected {
+        capability: "lulu".to_string(),
+        reason: "the reply was stopped while the model was still thinking".to_string(),
+        draft_bytes,
+    }
+}
+
+/// The run counts the stream it stopped in raw bytes, but the frontends hold
+/// the text the leak filter let through and find the draft by the bytes of it
+/// that are not whitespace: the count is translated, so a leaked closing tag
+/// in the draft, or text the filter still holds when the notice comes, does
+/// not make a frontend take back text of the reply the run keeps (#319).
+#[tokio::test]
+async fn a_rejected_streams_count_is_in_the_filtered_text_the_frontends_hold() {
+    // The first stream's text, then the stream the run stopped, with a leaked
+    // closing tag that is stripped: "ld draft" reached the frontends.
+    let draft = "ld </think>draft";
+    let (text, solid) = forwarded_rejection(vec![
+        RunEvent::TextDelta("Hello wor".into()),
+        RunEvent::TextDelta(draft.into()),
+        stream_rejected(Some(draft.len())),
+    ])
+    .await;
+    assert_eq!(text, "Hello world draft");
+    assert_eq!(solid, Some(7));
+    let mut held = text;
+    let taken = crate::present::take_draft(&mut held, solid.unwrap());
+    assert_eq!((held.as_str(), taken.as_str()), ("Hello wor", "ld draft"));
+
+    // The filter holds `[Call` back (it could open a leaked marker) until the
+    // rejection: it is the draft's, and sent before the notice.
+    let draft = "ld draft [Call";
+    let (text, solid) = forwarded_rejection(vec![
+        RunEvent::TextDelta("Hello wor".into()),
+        RunEvent::TextDelta(draft.into()),
+        stream_rejected(Some(draft.len())),
+    ])
+    .await;
+    assert_eq!(text, "Hello world draft [Call");
+    let mut held = text;
+    let taken = crate::present::take_draft(&mut held, solid.unwrap());
+    assert_eq!(
+        (held.as_str(), taken.as_str()),
+        ("Hello wor", "ld draft [Call")
+    );
+}
+
+/// A stopped stream the leak filter let nothing of through (a lone closing tag)
+/// has no draft to set apart: no rejection reaches the frontends.
+#[tokio::test]
+async fn a_stopped_stream_that_showed_nothing_is_not_a_draft() {
+    let (run_tx, run_rx) = mpsc::channel(16);
+    let (event_tx, mut event_rx) = mpsc::channel(16);
+    for event in [
+        RunEvent::TextDelta("</think>".into()),
+        stream_rejected(Some("</think>".len())),
+    ] {
+        run_tx.send(event).await.expect("forwarder input is open");
+    }
+    drop(run_tx);
+    forward_agent_events(run_rx, event_tx).await;
+    assert!(
+        event_rx.recv().await.is_none(),
+        "nothing was shown, so nothing is rejected"
+    );
+}
+
+/// A rejection of the whole answer carries no count: the frontends take back
+/// all of the text they hold.
+#[tokio::test]
+async fn a_rejection_of_the_whole_answer_has_no_count() {
+    let (text, solid) = forwarded_rejection(vec![
+        RunEvent::TextDelta("Hello wor".into()),
+        RunEvent::TextDelta("ld".into()),
+        stream_rejected(None),
+    ])
+    .await;
+    assert_eq!(text, "Hello world");
+    assert_eq!(solid, None);
 }
 
 /// A compaction inside the turn reaches the frontends as a compaction,

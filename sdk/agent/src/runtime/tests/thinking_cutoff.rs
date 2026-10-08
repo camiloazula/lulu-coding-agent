@@ -404,3 +404,71 @@ async fn a_capped_request_is_cut_at_half_as_long_again_and_names_that_limit() {
     assert_eq!(cuts.len(), 1, "{cuts:?}");
     assert_eq!(cuts[0].1, ALLOWANCE_TOKENS + ALLOWANCE_TOKENS / 2);
 }
+
+/// A reply cut at the length limit and continued keeps its first part when
+/// the continuation is stopped for thinking too long (#319): the rejection
+/// says the draft is only the stopped stream's own text, so a frontend that
+/// joined the two leaves the first part standing, and the answer the run
+/// records has both.
+#[tokio::test]
+async fn a_cut_after_a_continuation_rejects_only_the_streams_own_text() {
+    let mut continuation = vec![StreamEvent::TextDelta("ld draft".into())];
+    continuation.extend(thinking(8_192));
+    let run = run(vec![
+        vec![
+            StreamEvent::TextDelta("Hello wor".into()),
+            StreamEvent::Done {
+                usage: Usage::default(),
+                stop: Some(StopReason::MaxTokens),
+            },
+        ],
+        continuation,
+        text_turn("ld!"),
+    ])
+    .await;
+    assert_eq!(run.result.end, RunEnd::Output("Hello world!".into()));
+
+    let mut streamed = String::new();
+    let mut sizes = Vec::new();
+    for event in &run.events {
+        match event {
+            RunEvent::TextDelta(text) if sizes.is_empty() => streamed.push_str(text),
+            RunEvent::FinishRejected { draft_bytes, .. } => sizes.push(*draft_bytes),
+            _ => {}
+        }
+    }
+    assert_eq!(streamed, "Hello world draft");
+    assert_eq!(sizes, [Some("ld draft".len())]);
+    let kept = streamed.len() - sizes[0].expect("the draft is one stream's text");
+    assert_eq!(
+        &streamed[..kept],
+        "Hello wor",
+        "what a frontend keeps is the first part of the recorded answer"
+    );
+}
+
+/// An announcement the run nudged stays in the history and on screen like the
+/// first part of a continued reply, so a cut of the stream after it rejects
+/// only that stream's own text.
+#[tokio::test]
+async fn a_cut_after_a_nudged_announcement_rejects_only_the_streams_own_text() {
+    let mut cut = vec![StreamEvent::TextDelta("partial".into())];
+    cut.extend(thinking(8_192));
+    let announcement = "Let me read the remaining notes:\n\n\n";
+    let run = run(vec![
+        text_turn(announcement),
+        cut,
+        text_turn("alpha-marker"),
+    ])
+    .await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    let sizes: Vec<Option<usize>> = run
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::FinishRejected { draft_bytes, .. } => Some(*draft_bytes),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sizes, [Some("partial".len())]);
+}
