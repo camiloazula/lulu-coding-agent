@@ -9,7 +9,7 @@ Each item says where it came from, why it was left, where it lives, and how
 to know it is fixed. `GUIDELINES.md` and the design docs (`docs/design/`)
 remain the authority for how the code works today.
 
-Last updated 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249).
+Last updated 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
 
 ## 1. Ready to build
 
@@ -419,6 +419,15 @@ Decided against; listed so they are not proposed again.
   loop). *From:* #207. *Where:* `RepeatCut` in
   `clients/cli/src/events/agent_events.rs`. *Done when:* the TUI collapses the
   loop it showed into the notice, as it does a rejected draft.
+
+## Left by the context window per engine epic (#218)
+
+What the epic left that has no section of its own below (each ticket's
+leftovers are in the sections named for them: #203, #206, #207, #208, #214):
+
+- **Per-engine thresholds need measurements.** The plan is still the plan of the limits alone (D9): it differs per engine only where a recorded measurement says it should. Ticket #209 moved to epic #230 with the cost facts it needs (`cached_tokens`, prefill speed). *From:* #218. *Done when:* every per-engine difference in `WindowPlan::compute` cites a recorded measurement.
+- **The documented thinking rows are unverified.** See "Left by the other engines' thinking rows (#208)"; the live checks are epic #230.
+- **`WindowPlan::offload_bytes` counts characters, not bytes.** The field and its doc say bytes; the spill compares `chars().count()` (`tool_offload.rs`). Rename the field or the comparison. *From:* #210 review. *Where:* `sdk/capabilities-core/src/budget.rs`, `spill.rs`. *Done when:* the name and the unit agree.
 
 ## Left by the thinking cut-off (#206)
 

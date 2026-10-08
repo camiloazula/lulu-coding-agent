@@ -12,6 +12,17 @@ the questions only a live server can settle. Every claim there cites a docs
 URL or a source path at the release named at its top. This file is the
 summary and the design built on it.
 
+**As built by the "Context window per engine" epic (#218, finished
+2026-10-08).** The sections "Engine profiles (#199)" to "The plan is shown
+(#210)" are that epic: one `EngineProfile` per engine with the source of every
+fact, one `WindowPlan` for how a window is split, a request that says what it
+means (off, effort, capped) and an adapter per engine that writes it, thinking
+and effort as two settings, a thinking allowance with a client-side cut-off,
+an early stop for a repeating reply, and the plan shown in every frontend.
+What it left is in `docs/backlog.md`; what needs a live server is epic #230
+(the cost facts, the per-engine thresholds that were ticket #209, and every
+documented thinking row).
+
 Researched 2026-10-02 from docs and source. Nothing was installed; the oMLX
 already running here was queried read-only for a few recordings. Each engine
 is supported at its **latest stable release** only; an adapter has no version
@@ -443,7 +454,7 @@ words in every frontend (`present::plan_rows`, three rows):
 | Row | Value | From the plan |
 |---|---|---|
 | Reply room | `4,096 tokens` | `reply`: the `max_tokens` a request asks for when the prompt leaves room |
-| Thinking allowance | `2,048 tokens`, or `none beyond the reply room` | `reasoning_allowance`: the room a reasoning request adds to `max_tokens` for thinking, and the bound the client puts on it where the engine has an off switch (#206). `none` when the caps leave no room (a configured `max_tokens` with no `reasoning_budget`): thinking still runs, sharing the reply room, and nothing bounds it but `max_tokens` |
+| Thinking allowance | `2,048 tokens`, or `none beyond the reply room` | `reasoning_allowance`: the room a reasoning request adds to `max_tokens` for thinking, and the bound the client puts on it where the engine has an off switch (#206). `none` when the caps leave no room (for example a configured `max_tokens` with no `reasoning_budget`, or an engine output cap no larger than the reply): thinking still runs, sharing the reply room, and nothing bounds it but `max_tokens` |
 | Tool result cap | `4,000 characters each, more goes to a file` | `offload_bytes`: the length past which a tool result spills to a file; it counts characters, and a `read` is never moved |
 
 They follow the limits in `/model`'s `Engine and limits`, `/status` (TUI sheet,
@@ -925,5 +936,21 @@ tokens in, and llama.cpp, oMLX and mlx_lm count the whole tokenized prompt
 `prompt_tokens` 3,024 with `prompt_tokens_details.cached_tokens` 3,018); the
 rest are to confirm. lulu reads that cached count into
 `Usage::cache_read_tokens` and writes it to the daily log, one line per
-request. The questions are the checklist for the live checks (milestone "Context window per engine", #208); an
+request. The questions are the checklist for the live checks (epic #230); an
 engine is done when its list is empty and its fixtures are `live`.
+
+The "Context window per engine" epic (#218) added these, for the same checks:
+
+- Each documented thinking row (llama.cpp `reasoning_effort: "none"`, `mlx_lm`'s
+  `chat_template_kwargs`, `SGLang`'s `"none"`) turns thinking off on a loaded
+  model; whether vLLM's and Ollama's `none` does; whether any of them honours
+  a thinking field on Messages; whether any has a cap; and the real error
+  wording of a rejected field, which the fail-soft retry matches on.
+- The prose rate (four bytes a token) the cut-off counts thinking at, against
+  a few real models, and whether the half-again slack on a capped request is
+  right.
+- A real looping reply (the 2026-10-04 one was not kept), to check the repeat
+  rule (a block of 60-character lines coming round a third time) against it.
+- The cost facts (`cached_tokens`, prefill speed) and the per-engine thresholds
+  that need them (D9; ticket #209 moved to epic #230).
+- The clouds' per-model thinking capability (`docs/backlog.md`).
