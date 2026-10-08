@@ -9,6 +9,39 @@ use model::{ToolChoice, Usage};
 use super::work_ledger::WorkLedger;
 use super::GATHERING_BUDGET;
 
+/// Where a turn's one in-turn compaction stands (see `in_turn_compaction`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum InTurnPass {
+    /// Not asked for yet.
+    Open,
+    /// Asked for, with nothing to run: no conversation it could swap safely.
+    Spent,
+    /// A pass ran (its `Compacting` notice was sent) and left the
+    /// conversation as it was: it failed or changed nothing.
+    Failed,
+    /// A pass ran and compacted the conversation.
+    Compacted,
+}
+
+impl InTurnPass {
+    /// Whether the turn may still ask for the pass.
+    pub(super) fn is_open(self) -> bool {
+        self == Self::Open
+    }
+
+    /// What a refusal for size, or an overflow that ends the turn, says of
+    /// the pass when one ran: that it was tried and did not help, or that
+    /// the conversation was compacted and the request is still too large.
+    /// Nothing when no pass ran.
+    pub(super) fn refusal_words(self) -> Option<&'static str> {
+        match self {
+            Self::Open | Self::Spent => None,
+            Self::Failed => Some(crate::present::COMPACTION_TRIED),
+            Self::Compacted => Some(crate::present::COMPACTED_STILL_FULL),
+        }
+    }
+}
+
 /// Mutable bookkeeping for one agent run. Keeping these counters and guards in
 /// one owner makes their run-scoped lifetime explicit and leaves `run_loop`
 /// responsible for orchestration rather than state declaration.
@@ -36,9 +69,9 @@ pub(super) struct RunState {
     /// Used once, by the next free-text reply, and cleared when the model
     /// calls a tool instead.
     pub(super) continued_text: String,
-    /// The saved conversation was compacted inside this turn (or a pass was
-    /// tried): a turn asks at most once.
-    pub(super) compacted_in_turn: bool,
+    /// Where the turn's one in-turn compaction stands: a turn asks at most
+    /// once.
+    pub(super) in_turn_pass: InTurnPass,
     /// The run resumes an unfinished turn (see [`super::run_loop::Recovery`]):
     /// ending incomplete again is the second strike.
     pub(super) recovering: bool,
@@ -77,7 +110,7 @@ impl RunState {
             last_answer_without_reasoning: false,
             answer_without_reasoning: false,
             continued_text: String::new(),
-            compacted_in_turn: false,
+            in_turn_pass: InTurnPass::Open,
             recovering: false,
             recovered_calls: 0,
             valid_tool_names,

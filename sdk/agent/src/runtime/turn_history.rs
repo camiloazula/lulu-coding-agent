@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use model::{Message, Part, Role};
 
-use super::request::request_messages;
+use super::request::{request_messages, shed_for_send};
 
 /// Run-loop history with an immutable caller-supplied prefix and a mutable
 /// current-turn tail.
@@ -72,12 +72,31 @@ impl TurnHistory {
 
     /// Whether the conversation carried into the run is the larger part of
     /// it: then compacting the saved conversation can make room, and the
-    /// turn's own messages cannot. Measured against the turn's messages
-    /// only, not the system prompt and tools: with a large tool catalog the
-    /// pass may not make enough room, and the turn then ends "context full"
-    /// after one summary call, as it would have without it.
+    /// turn's own messages cannot. Measured on the copy the floor measures
+    /// (`shed_for_send`), so old tool output that shedding frees anyway does
+    /// not make the carried conversation look the larger part. Against the
+    /// turn's messages only, not the system prompt and tools: with a large
+    /// tool catalog the pass may not make enough room, and the turn then
+    /// ends "context full" after one summary call, as it would have without
+    /// it.
     pub(super) fn carried_is_larger(&self) -> bool {
-        model::estimate::history_tokens(&self.prefix) > model::estimate::history_tokens(&self.tail)
+        self.carried_outweighs(shed_for_send(self.to_vec()))
+    }
+
+    /// [`Self::carried_is_larger`] on the conversation as it was sent, for a
+    /// server overflow: lulu thought the request fit, so nothing shed the
+    /// carried conversation (a retry sheds only the turn's tail), and the
+    /// shed copy would say a pass is not worth it where the retry is the
+    /// same request again.
+    pub(super) fn carried_is_larger_unshed(&self) -> bool {
+        self.carried_outweighs(self.to_vec())
+    }
+
+    /// Whether the carried part of `messages` (a copy of this history, the
+    /// first `prefix.len()` of them) outweighs the turn's own.
+    fn carried_outweighs(&self, messages: Vec<Message>) -> bool {
+        let (carried, turn) = messages.split_at(self.prefix.len());
+        model::estimate::history_tokens(carried) > model::estimate::history_tokens(turn)
     }
 
     /// The runs the carried conversation leaves out of `saved`: none when

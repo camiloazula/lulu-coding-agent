@@ -260,6 +260,16 @@ where
             // iteration. With nothing left to shed, compact the saved
             // conversation once, as a refusal before sending would, and retry; past
             // that the overflow is irreducible: propagate it rather than spin.
+            // The carried conversation is weighed as it was sent: nothing
+            // shed it, so a shed copy would call a pass not worth it where
+            // the retry is the same request again.
+            // Every retry in this loop (this one, the thinking cut, the
+            // broken-stream re-send) `continue`s to the top, which begins
+            // another iteration: a retry spends one of the turn's
+            // `max_iterations`, so the cap bounds the run loop's requests
+            // (not a transport's own retries, nor the summary call). Only a
+            // request rebuilt before it is sent (the in-turn compaction of a
+            // refusal) shares its iteration.
             if matches!(
                 &stream_result,
                 Err(AgentError::Model(model::ModelError::ContextOverflow { .. }))
@@ -274,8 +284,8 @@ where
                     );
                     continue;
                 }
-                if !state.compacted_in_turn
-                    && history.carried_is_larger()
+                if state.in_turn_pass.is_open()
+                    && history.carried_is_larger_unshed()
                     && self
                         .compact_in_turn(&deps, &mut state, &mut history, &tx)
                         .await
@@ -353,6 +363,14 @@ where
             // error rather than a cancellation. Matches the awaited-guard
             // pattern used at every other exit point in this loop.
             if let Err(e) = stream_result {
+                // An overflow that ends the turn after a pass ran says what
+                // became of the pass, as a refusal before sending does.
+                let e = match (&e, state.in_turn_pass.refusal_words()) {
+                    (AgentError::Model(model::ModelError::ContextOverflow { .. }), Some(pass)) => {
+                        AgentError::Budget(super::request_cycle::overflow_after_pass(pass))
+                    }
+                    _ => e,
+                };
                 if let Some(ctx) =
                     self.hook_ctx(&deps, iteration_n, &state.total_usage, &state.run_id)
                 {

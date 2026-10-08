@@ -3,12 +3,13 @@ use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
 use capabilities_core::{history, RequestEdit, ToolIdentity};
-use model::{CompletionRequest, Message, ToolChoice, ToolDef, Usage};
+use model::{CompletionRequest, ToolChoice, ToolDef, Usage};
 
 use super::request::{
-    append_transient_user_context, fold_system_suffix, post_hook_request_tokens,
+    append_transient_user_context, fold_system_suffix, post_hook_request_tokens, shed_for_send,
     validate_and_repair_request_working_copy,
 };
+use super::run_state::InTurnPass;
 use super::turn_history::TurnHistory;
 use super::work_ledger::WorkLedger;
 use super::{AgentError, RunEvent, Runner, PROACTIVE_KEEP_RECENT};
@@ -77,7 +78,7 @@ where
         answer_without_reasoning: bool,
         gathering_spent: bool,
         request_count: &capabilities_core::budget::RequestCount,
-        may_compact: bool,
+        in_turn_pass: InTurnPass,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) -> Result<CompletionRequest, RequestBuildAbort> {
         let window_plan = capabilities_core::budget::effective_plan(self.model.as_ref());
@@ -93,7 +94,7 @@ where
         // Before refusing for size, compaction of the saved conversation may
         // make room, once, when that conversation is the larger part.
         let compact_first = |history: &TurnHistory| {
-            may_compact
+            in_turn_pass.is_open()
                 && history.carried_is_larger()
                 && request_context
                     .as_ref()
@@ -131,23 +132,7 @@ where
                 // down to every body once there are more than it keeps, and
                 // sheds none of a few, so they are shed here the same way,
                 // the carried conversation's included.
-                let shed = |mut messages: Vec<Message>| {
-                    let results = messages
-                        .iter()
-                        .flat_map(|message| &message.parts)
-                        .filter(|part| matches!(part, model::Part::ToolResult { .. }))
-                        .count();
-                    if results > PROACTIVE_KEEP_RECENT {
-                        capabilities_core::budget::shed_stale_tool_results(
-                            capabilities_core::budget::ToolResultShedTarget::RequestWorkingCopy(
-                                &mut messages,
-                            ),
-                            0,
-                        );
-                    }
-                    messages
-                };
-                let messages = shed(history.to_vec());
+                let messages = shed_for_send(history.to_vec());
                 let estimate = model::estimate::request_tokens_with_tools_cost(
                     &self.system_prompt,
                     &messages,
@@ -161,7 +146,7 @@ where
                     if let Some(exact) = super::exact_count::exact_count(
                         self.model.as_ref(),
                         request_count,
-                        shed(history.request_messages(&self.system_prompt)),
+                        shed_for_send(history.request_messages(&self.system_prompt)),
                         tool_defs.to_vec(),
                         {
                             let fresh = capabilities_core::SessionState::default();
@@ -187,7 +172,12 @@ where
                             compact_first: true,
                         });
                     }
-                    let message = context_full(needed, window_plan, &self.model.limits());
+                    let message = context_full(
+                        needed,
+                        window_plan,
+                        &self.model.limits(),
+                        in_turn_pass.refusal_words(),
+                    );
                     let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
                     return Err(RequestBuildAbort {
                         history_event: None,
@@ -308,7 +298,12 @@ where
                         compact_first: true,
                     });
                 }
-                let message = context_full(needed, window_plan, &self.model.limits());
+                let message = context_full(
+                    needed,
+                    window_plan,
+                    &self.model.limits(),
+                    in_turn_pass.refusal_words(),
+                );
                 let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
                 return Err(RequestBuildAbort {
                     compact_first: false,
@@ -361,31 +356,107 @@ where
     }
 }
 
-/// Why a request cannot be sent: it does not leave room for an answer. The
-/// person can shrink the conversation or give the model a bigger window.
-/// Why a request is refused for size, and what makes room. A limit learned
-/// from the server running out of memory is named when it
-/// is what binds: raising the window would not help, setting it drops that
-/// limit.
+/// Why a request is refused for size, and what makes room: the person can
+/// shrink the conversation or give the model a bigger window. A limit
+/// learned from the server running out of memory is named when it is what
+/// binds: raising the window would not help, setting it drops that limit.
+/// After an in-turn compaction ran, the refusal says what became of it
+/// (`pass`, from `InTurnPass::refusal_words`) and leads with the other ways
+/// out.
 fn context_full(
     needed: usize,
     plan: capabilities_core::budget::WindowPlan,
     limits: &model::ModelLimits,
+    pass: Option<&str>,
 ) -> String {
+    let (tried, run) = pass_words(pass);
     if let Some(learned) = limits.input.filter(|input| {
         input.source == model::LimitSource::Memory && plan.hard_input >= input.tokens
     }) {
         return format!(
             "context full: this request needs ~{needed} tokens, over the ~{} lulu keeps requests \
-             under since the server ran out of memory. Run /compact, or set context_window from \
-             /model settings, which drops that limit.",
+             under since the server ran out of memory.{tried} {run}, or set context_window \
+             from /model settings, which drops that limit.",
             learned.tokens
         );
     }
     format!(
         "context full: this request needs ~{needed} tokens, which leaves too little of the \
-         {window}-token window for an answer. Run /compact, or raise context_window from \
+         {window}-token window for an answer.{tried} {run}, or raise context_window from \
          /model settings.",
         window = plan.window
     )
+}
+
+/// What a refusal adds once a pass ran, and how its way out starts: after a
+/// pass, a new conversation comes first, since compacting is what was just
+/// tried.
+fn pass_words(pass: Option<&str>) -> (String, &'static str) {
+    match pass {
+        Some(words) => (
+            format!(" {words}"),
+            "Run /clear for a new conversation, run /compact",
+        ),
+        None => (String::new(), "Run /compact"),
+    }
+}
+
+/// The turn's end when the server refuses a request as too large after the
+/// in-turn compaction ran (`pass`, from `InTurnPass::refusal_words`): the
+/// words of [`context_full`], for a request whose size the server did not
+/// say.
+pub(super) fn overflow_after_pass(pass: &str) -> String {
+    let (tried, run) = pass_words(Some(pass));
+    format!(
+        "context full: the server refused this request as too large for its context \
+         window.{tried} {run}, or raise context_window from /model settings."
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use model::{Limit, LimitSource, ModelLimits};
+
+    use super::*;
+
+    fn plan(limits: &ModelLimits) -> capabilities_core::budget::WindowPlan {
+        capabilities_core::budget::WindowPlan::compute(limits, &model::EngineProfile::UNKNOWN)
+    }
+
+    /// Both refusals carry what became of a pass that ran, and lead with the
+    /// other ways out; with no pass they read as before.
+    #[test]
+    fn a_refusal_names_the_pass_that_ran() {
+        let tried = crate::present::COMPACTION_TRIED;
+        let window = ModelLimits {
+            window: Some(Limit::new(16_384, LimitSource::Configured)),
+            ..ModelLimits::default()
+        };
+        let plain = context_full(20_000, plan(&window), &window, None);
+        assert!(plain.contains("Run /compact, or raise"), "{plain}");
+        assert!(!plain.contains("/clear"), "{plain}");
+
+        let after = context_full(20_000, plan(&window), &window, Some(tried));
+        assert!(after.contains(tried), "{after}");
+        assert!(
+            after.contains("Run /clear for a new conversation, run /compact"),
+            "{after}"
+        );
+
+        // A limit learned from the server running out of memory binds.
+        let learned = ModelLimits {
+            input: Some(Limit::new(1_000, LimitSource::Memory)),
+            ..window
+        };
+        let after = context_full(20_000, plan(&learned), &learned, Some(tried));
+        assert!(after.contains("ran out of memory"), "{after}");
+        assert!(after.contains(tried), "{after}");
+        assert!(after.contains("drops that limit"), "{after}");
+
+        let overflow = overflow_after_pass(tried);
+        assert!(
+            overflow.contains(tried) && overflow.contains("context full"),
+            "{overflow}"
+        );
+    }
 }

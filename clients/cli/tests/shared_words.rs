@@ -86,6 +86,12 @@ fn copied_word(literal: &str) -> Option<&'static str> {
     if literal.contains(present::COMPACTING) {
         return Some("the in-turn compaction notice (agent::present::COMPACTING)");
     }
+    if [present::COMPACTION_TRIED, present::COMPACTED_STILL_FULL]
+        .iter()
+        .any(|words| literal.contains(words))
+    {
+        return Some("what a refusal says of the in-turn compaction (agent::present)");
+    }
     if literal.contains(". Use one of: ") {
         return Some("an unknown setting's words (agent::present::unknown_setting)");
     }
