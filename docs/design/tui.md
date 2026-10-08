@@ -26,7 +26,7 @@ titles) live in `agent::present`, which `format.rs` re-exports.
 - Finished content (your messages, finished steps, diffs, answers, notices)
   is printed into the terminal's own scrollback with `insert_before`, and
   never redrawn except by the reflow on resize, or to take back a rejected
-  draft (§9.8).
+  draft (§9.8) or a repeating reply's loop (§9.9).
 - The **live area** at the bottom is the inline viewport, redrawn every
   frame: the running step, streaming text, the live line, the input, one
   sheet, palette or file picker, the hint row and the status line. It holds
@@ -428,8 +428,9 @@ past its limit is stopped (`ThinkingCut`, `present::thinking_cut`): `→ The
 model thought for 2.5k tokens, past its 2k limit; asked again without
 thinking`. A reply that begins to repeat itself is stopped (`RepeatCut`,
 `present::repeat_cut`): `→ The reply began to repeat itself; it was stopped
-and about 600 tokens of the loop dropped`; what had streamed of the loop stays
-on screen, and `/copy` and the saved reply end before it. Errors from a command take the problem shape without keys.
+and about 600 tokens of the loop dropped`; the loop that had streamed is taken
+off the screen (printed paragraphs are reprinted without it), so the notice
+stands for it, and `/copy` and the saved reply end before it. Errors from a command take the problem shape without keys.
 
 The boot's key notices (`boot_keys`) are the first notices of the session,
 above the first prompt, in the same muted `→ ` shape (nothing broke, so no

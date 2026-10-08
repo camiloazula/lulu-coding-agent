@@ -595,8 +595,8 @@ pub fn take_draft(text: &mut String, solid: usize) -> String {
 }
 
 /// A repeating reply's notice words (§9.9): `The reply began to repeat itself;
-/// it was stopped and about 600 tokens of the loop dropped`. What streamed of
-/// the loop is still on screen; the saved reply ends where it began.
+/// it was stopped and about 600 tokens of the loop dropped`. The loop is taken
+/// off every frontend's text; the saved reply ends where it began.
 #[must_use]
 pub fn repeat_cut(dropped: usize) -> String {
     format!(
