@@ -121,21 +121,45 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   `sdk/agent/src/stream_filter/scan.rs` (`LEAKED_BLOCKS`, `angle`). *Done when:*
   the parity test's corpus holds a case of each and passes, or the case is
   documented as deliberate.
-- **A prompt trial cannot see a small effect.** Two runs a task cannot tell
-  whether a worked `edit` example helps (PR 6, #171). Counting failed `edit`
-  calls per run from the session journal would be a far steadier signal than
-  pass rate. *Where:* `clients/cli/tests/promptbench/`. *Done when:* the table
-  has a column for failed edit calls, and the example is tried again on it.
-- **A 9B reasoning model is cut off at the reply limit.** On Ornith 1.5 9B at
-  `context_window` 24576, 8 of the 9 failed runs (3 of 4 on the pre-roadmap
-  build, 5 of 5 on the final one) ended "the reply was cut off at the length
-  limit twice": its reasoning outruns the reply budget
-  (`WindowPlan::reply`, a fifth of the window; the reasoning reply is that
-  reply plus a thinking allowance, #205). Nemotron, a 30B-A3B, hits it rarely.
-  *From:* PR 8. *Where:* `sdk/capabilities-core/src/budget.rs`
-  (`reasoning_reply`), the thinking effort setting. *Done when:* the bench's
-  `edit` and `rename` tasks finish on the 9B at a stated window, by a larger
-  reply, a lower reasoning effort, or a documented minimum window.
+- **A 9B reasoning model is slow at `rename`.** The reply cut-off this item
+  was opened for did not happen in 4 runs: on Ornith 1.5 9B at `context_window`
+  24576 `edit` passed 2 of 2 and `rename` 1 of 2, none ended cut off
+  (2026-10-08, `docs/design/engines.md`, "A reasoning model at a small
+  window"), so the reply budget is unchanged. The failed `rename` run hit the
+  bench's 15-minute limit after 16 requests; the passing one took 14 minutes,
+  one request of it 190 s. Whether thinking is what takes the time was not
+  measured. *Where:* the thinking effort setting (`effort`, `thinking`) and
+  `WindowPlan::reasoning_allowance` (`sdk/capabilities-core/src/budget.rs`),
+  which bounds a stream's thinking at a quarter of the reply (1,536 tokens
+  here) only where the engine has an off switch. *Done when:* a bench of
+  `rename` on the 9B (`MODEL=openai:Ornith-1.5-9B-MLX-4bit`,
+  `PROMPTBENCH_TASKS=rename`, at least 4 runs a side) at a lower effort, or
+  with a `reasoning_budget`, finishes in under the bench's limit more often
+  than the default does, recorded in the engines doc; otherwise the item is
+  dropped.
+- **A tool alias goes around grounding's gates.** A weak model's
+  `str_replace_editor` (or another alias in `tool_alias`) is resolved to
+  `edit` only when the tool runs; the gates and the journal get the name the
+  model used. Grounding's `before_tool`
+  (`capabilities/grounding/src/hooks.rs`) runs `gate_write` (`lib.rs`) only
+  for a canonical `edit` or `write`, so both its checks are skipped: the
+  read-before-edit gate and the test-file guard (no edit of a test file after
+  a failing test this turn). Seen in the prompt bench: an aliased
+  `str_replace_editor` call with a matching `old_str` edited a file with no
+  prior `read`, while a plain `edit` of the same file was denied "read
+  `a.txt` before editing it". Permission still asks: the alias is an unknown,
+  so writable, tool, and only bypass mode (which the bench uses) runs it
+  unasked. An aliased `read` or `edit` is not recorded as grounding evidence
+  either (`after_tool`, `hooks.rs` lines 70 and 88, keys on the canonical
+  `read`): a model that reads through `read_file`, `view` or `cat` and then
+  makes a plain `edit` is denied "read … before editing it". The journal
+  also records the alias, not `edit`, so a reader of it has to know the
+  aliases (the prompt bench keeps a list, pinned to the SDK's table).
+  *Where:* `sdk/agent/src/runtime/tool_dispatch.rs` (`dispatch_tool_call`
+  passes `name` to the gates and to `finalize_tool_result`; only `call_tool`
+  calls `resolve_tool_name`). *Done when:* the alias is resolved before the
+  call is gated and journalled, and a test shows an aliased edit denied
+  without a read, and journalled as `edit`.
 - **`text_search` has nine parameters**, the widest core schema. There is no
   evidence of malformed calls; the bench's per-request log would show them.
   *Where:* `capabilities/io/src/lib.rs` (`TextSearchArgs`). *Done when:* a

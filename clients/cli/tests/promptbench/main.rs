@@ -1,9 +1,16 @@
 //! The prompt bench: four small coding tasks, run one-shot by the real `lulu`
 //! on a local model in a throwaway fixture workspace and a throwaway home, and
-//! one table of what they cost: how often the model passed, how many requests
-//! it took, how many prompt tokens the server reused, and how long the first
-//! token took. It is how a change to a prompt, to what a request carries, or to
-//! its tool schemas is shown to help or not to hurt.
+//! one table of what they cost: how often the model passed, how many `edit`
+//! calls failed, how many requests it took, how many prompt tokens the server
+//! reused, and how long the first token took. It is how a change to a prompt,
+//! to what a request carries, or to its tool schemas is shown to help or not to
+//! hurt.
+//!
+//! "Failed edits" is read from the session journal, a steadier signal than a
+//! pass rate over a few runs: the calls to `edit` (or an alias of it) that ran
+//! or were denied and came back an error. A call with unparseable arguments,
+//! and a repeat the run refused, never reach the journal and are not counted;
+//! a denial such as "read it before editing it" is (`journal.rs`).
 //!
 //! It needs a model, so it is `#[ignore]`d and runs by hand; its table goes in
 //! the pull request, not in CI:
@@ -30,6 +37,7 @@
 )]
 
 mod fixture;
+mod journal;
 mod log;
 mod report;
 
@@ -125,22 +133,55 @@ impl Drop for RunGroup {
     }
 }
 
+/// A run's two throwaway directories: the workspace lulu works in (where it
+/// leaves its session journal) and the home it is told to use (where it leaves
+/// its config and logs). What a run left is read through here, so a reader
+/// cannot be handed the wrong one of the two.
+struct Sandbox {
+    _workspace: tempfile::TempDir,
+    root: PathBuf,
+    home: tempfile::TempDir,
+}
+
+impl Sandbox {
+    /// A fresh fixture workspace and a home holding the config.
+    fn new(settings: &Settings) -> Self {
+        let workspace = tempfile::tempdir().expect("a workspace");
+        let root = workspace.path().canonicalize().expect("the workspace");
+        fixture::write_fixture(&root);
+        let home = tempfile::tempdir().expect("a home");
+        let lulu_home = home.path().join(".lulu");
+        std::fs::create_dir_all(&lulu_home).expect("the home's .lulu");
+        std::fs::write(lulu_home.join("config.yaml"), render_config(settings)).expect("the config");
+        Self {
+            _workspace: workspace,
+            root,
+            home,
+        }
+    }
+
+    /// The model requests the run logged, from the home's daily logs.
+    fn requests(&self) -> Vec<log::RequestLine> {
+        log::read_requests(self.home.path())
+    }
+
+    /// The `edit` calls that failed, from the workspace's session journal.
+    fn failed_edits(&self) -> usize {
+        journal::failed_edits(&self.root)
+    }
+}
+
 /// Run one task once, in a fresh workspace and home.
 fn run_once(task: &Task, settings: &Settings) -> RunResult {
-    let workspace = tempfile::tempdir().expect("a workspace");
-    let root = workspace.path().canonicalize().expect("the workspace");
-    fixture::write_fixture(&root);
-    let home = tempfile::tempdir().expect("a home");
-    let lulu_home = home.path().join(".lulu");
-    std::fs::create_dir_all(&lulu_home).expect("the home's .lulu");
-    std::fs::write(lulu_home.join("config.yaml"), render_config(settings)).expect("the config");
+    let sandbox = Sandbox::new(settings);
+    let (root, home) = (&sandbox.root, &sandbox.home);
 
     let stdout = home.path().join("stdout.txt");
     let stderr = home.path().join("stderr.txt");
     let started = Instant::now();
     let child = Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(["--permission-mode", "bypass", "-1", task.prompt])
-        .current_dir(&root)
+        .current_dir(root)
         .process_group(0)
         .env("HOME", home.path())
         // The Keychain is not scoped by HOME: without this the boot would
@@ -176,7 +217,8 @@ fn run_once(task: &Task, settings: &Settings) -> RunResult {
     drop(run);
     let wall_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let answer = std::fs::read_to_string(&stdout).unwrap_or_default();
-    let requests = log::read_requests(home.path());
+    let requests = sandbox.requests();
+    let failed_edits = sandbox.failed_edits();
 
     let failure = match status {
         None => Some("timed out".to_string()),
@@ -185,12 +227,13 @@ fn run_once(task: &Task, settings: &Settings) -> RunResult {
             let last = errors.lines().last().unwrap_or("").to_string();
             Some(format!("lulu exited {status}: {last}"))
         }
-        Some(_) => (task.check)(&root, &answer).err(),
+        Some(_) => (task.check)(root, &answer).err(),
     };
     RunResult {
         task: task.name,
         failure,
         requests,
+        failed_edits,
         wall_ms,
     }
 }
@@ -238,13 +281,14 @@ fn promptbench() {
         for run in 1..=runs {
             let result = run_once(task, &settings);
             println!(
-                "── {} {run}/{runs}: {} ({} requests, {} s)",
+                "── {} {run}/{runs}: {} ({} requests, {} failed edits, {} s)",
                 task.name,
                 result
                     .failure
                     .as_deref()
                     .map_or("PASS".to_string(), |why| format!("FAIL: {why}")),
                 result.requests.len(),
+                result.failed_edits,
                 result.wall_ms / 1000
             );
             for (at, request) in result.requests.iter().enumerate() {
@@ -304,4 +348,24 @@ fn the_four_tasks_have_distinct_names_and_prompts() {
     let names: Vec<&str> = tasks.iter().map(|task| task.name).collect();
     assert_eq!(names, ["edit", "fix", "rename", "question"]);
     assert!(tasks.iter().all(|task| !task.prompt.is_empty()));
+}
+
+#[test]
+fn a_run_is_read_from_the_directory_lulu_leaves_each_thing_in() {
+    let settings = Settings {
+        model_id: "m:1".to_string(),
+        base_url: "http://localhost:1/v1".to_string(),
+        window: 8192,
+        instructions: None,
+    };
+    let sandbox = Sandbox::new(&settings);
+    // The journal goes in the workspace, the request log in the home.
+    journal::record_tool(&sandbox.root, "one", "edit", true);
+    let logs = sandbox.home.path().join(".lulu").join("logs");
+    std::fs::create_dir_all(&logs).expect("logs");
+    let line = r#"{"fields":{"input_tokens":1,"cached_tokens":0,"output_tokens":1,"total_ms":2},"target":"model::request"}"#;
+    std::fs::write(logs.join("lulu.log.2026-10-08"), format!("{line}\n")).expect("a log");
+
+    assert_eq!(sandbox.failed_edits(), 1);
+    assert_eq!(sandbox.requests().len(), 1);
 }
