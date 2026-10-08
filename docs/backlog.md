@@ -387,10 +387,14 @@ Decided against; listed so they are not proposed again.
   length-limit continuation, but the tests pin those shapes with fixtures
   written by hand (`sdk/agent/src/runtime/tests/looping_replies/`), not with a
   reply a model produced; `~/.lulu/sessions` and the logs hold none (checked
-  2026-10-08). The watch is still off once a tool call has begun in the stream
-  (deliberate: the call is the point of the reply, and a stream dropped
-  mid-call leaves it half made), and a call written as text inside inline code
-  is read as a mention. *From:* #207, #321. *Where:*
+  2026-10-08). Left on purpose: the watch is still off once a native tool call
+  has begun in the stream (the call is the point of the reply, and a stream
+  dropped mid-call leaves it half made); a call written as text inside inline
+  code is read as a mention; a loop that straddles a continuation leaves the
+  two copies the rule allows in the carried text (and the turn's record ends in
+  an empty assistant message); and text the person asked to have repeated,
+  said in full five times on one line, twelve times as one short line or three
+  times as a block, is cut like a loop. *From:* #207, #321. *Where:*
   `sdk/agent/src/runtime/repetition.rs`. *Done when:* a recorded reply that
   loops one of those ways exists as a fixture and a test stops it without a
   false positive on the repository's prose. Keep the next one a model loops

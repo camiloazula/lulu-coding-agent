@@ -46,13 +46,11 @@ pub(super) struct StreamOutcome {
     /// The tokens (at the prose rate) and the bytes of the reply that were
     /// dropped when the stream was stopped for repeating itself (see
     /// `RepeatWatch`). The reply is whole as it stands: `text_buf` ends where the loop began and
-    /// the stop is a natural one. `None` for a stream that did not loop.
+    /// the stop is a natural one. `None` for a stream that did not loop. A
+    /// loop that began in the text a length-limit continuation carries cuts
+    /// only the continuation: all of it is dropped and the carried text stays
+    /// as it was (it holds the copies the rule allows before a third).
     pub(super) repeat_cut: Option<(usize, usize)>,
-    /// Set when the stream continued a reply cut off at the length limit and
-    /// the loop began inside that earlier text: the bytes of it to keep (the
-    /// run cuts its carried text back to them). The bytes of `repeat_cut`
-    /// then count from there, the earlier text's dropped tail included.
-    pub(super) prior_keep: Option<usize>,
 }
 
 impl StreamOutcome {
@@ -142,7 +140,6 @@ where
         let mut thought_bytes = 0_usize;
         let mut thinking_cut: Option<(usize, usize)> = None;
         let mut repeat = super::repetition::RepeatWatch::after(prior);
-        let mut prior_keep: Option<usize> = None;
         let mut repeat_cut: Option<(usize, usize)> = None;
         let mut streamed_text = 0_usize;
 
@@ -156,15 +153,16 @@ where
                         streamed_text += d.len();
                         if tc_starts.is_empty() {
                             if let Some(keep) = repeat.feed(&d) {
-                                // Counting from the start of the reply, the
-                                // earlier text a continuation carries included.
-                                let bytes = prior.len() + streamed_text - keep;
+                                // `keep` counts from the start of the reply,
+                                // the text a continuation carries included;
+                                // only this stream's own text is cut (a
+                                // frontend holds it as a block of its own
+                                // when a thought came between).
+                                let keep = keep.saturating_sub(prior.len());
+                                let bytes = streamed_text - keep;
                                 repeat_cut =
                                     Some((bytes / model::estimate::PROSE_BYTES_PER_TOKEN, bytes));
-                                text_buf.truncate(keep.saturating_sub(prior.len()));
-                                if keep < prior.len() {
-                                    prior_keep = Some(keep);
-                                }
+                                text_buf.truncate(keep);
                                 break;
                             }
                         }
@@ -268,7 +266,6 @@ where
             usage_delta,
             thinking_cut,
             repeat_cut,
-            prior_keep,
         }
     }
 }

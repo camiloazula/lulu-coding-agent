@@ -8,6 +8,12 @@ NOTES.md
 <parameter=content>
 # Notes
 
+The loader, as it stands:
+
+```rust
+fn load() {}
+```
+
 Remember to bump the version in the manifest before tagging the release candidate.
 Remember to bump the version in the manifest before tagging the release candidate.
 Remember to bump the version in the manifest before tagging the release candidate.

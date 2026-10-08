@@ -230,10 +230,11 @@ async fn a_loop_of_short_lines_is_stopped() {
 
 /// Copies that straddle a length-limit continuation are one loop: the reply
 /// cut off at the limit holds two, the continuation begins with the third. The
-/// run drops the stream, cuts the carried text back to where the loop began,
-/// and the answer holds the paragraph once.
+/// run drops the continuation at its first piece; the carried text stays as it
+/// was (two copies, as many as the rule allows), so every frontend, whatever
+/// it holds of the first stream, cuts exactly what the continuation said.
 #[tokio::test]
-async fn a_loop_that_straddles_a_continuation_is_stopped_and_cut_back_in_the_carried_text() {
+async fn a_loop_that_straddles_a_continuation_is_stopped_at_the_continuation() {
     let two = STRADDLE.find(COPY).expect("a copy") + 2 * COPY.len();
     let mut first = vec![StreamEvent::TextDelta(STRADDLE[..two].to_string())];
     first.push(StreamEvent::Done {
@@ -252,7 +253,7 @@ async fn a_loop_that_straddles_a_continuation_is_stopped_and_cut_back_in_the_car
     let RunEnd::Output(answer) = &run.result.end else {
         panic!("the reply is the answer: {:?}", run.result.end);
     };
-    assert_eq!(answer.matches(COPY.trim_end()).count(), 1, "{answer}");
+    assert_eq!(answer.matches(COPY.trim_end()).count(), 2, "{answer}");
     assert!(answer.ends_with(COPY), "{answer}");
     assert_eq!(run.requests.len(), 2, "one continuation, no more");
     assert_eq!(
@@ -260,9 +261,8 @@ async fn a_loop_that_straddles_a_continuation_is_stopped_and_cut_back_in_the_car
         2,
         "the continuation was dropped on its first piece"
     );
-    // The loop is the earlier reply's second copy and the continuation's: in
-    // bytes from the start of the reply, as a frontend holds the text.
-    let loop_bytes = 2 * COPY.len();
+    // What the continuation said is the loop to a frontend that holds it.
+    let loop_bytes = COPY.len();
     assert_eq!(
         dropped(&run),
         [(

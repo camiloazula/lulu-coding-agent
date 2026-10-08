@@ -14,15 +14,19 @@
 //!   same lines between its copies (the paragraph loop);
 //! - a block of lines too short to count one by one, whose lines together say
 //!   at least [`MIN_LINE_CHARS`] characters in at least [`MIN_UNIT_WORDS`]
-//!   different words, coming round three times (a loop of short lines);
-//! - one line that never ends, whose tail is a unit of that size said three
-//!   times running (a loop with no newline in it).
+//!   different words, coming round three times (a loop of short lines); where
+//!   the block is one short line said again and again it takes
+//!   [`SINGLE_LINE_COPIES`] of them, since a repeated line is also a log, a
+//!   list or a refrain the person asked for;
+//! - one line that never ends, whose tail is a unit of that size said
+//!   [`UNBROKEN_COPIES`] times running (a loop with no newline in it); a line
+//!   that is encoded data (JSON, with an escape in it) is not searched.
 //!
 //! Inside a fenced code block lines repeat for good reasons (a fixture, a
-//! table of cases), so the same shapes need [`COPIES_IN_FENCE`] copies there.
-//! A fence that holds a tool call written as text (an opener such as
-//! `<function=…>`) is not watched at all: its body is the call's argument,
-//! which the tool recovery reads all the same.
+//! table of cases), so the same shapes need more copies there
+//! ([`COPIES_IN_FENCE`] and the like). A fence that holds a tool call written
+//! as text (an opener such as `<function=…>`) is not watched at all: its body
+//! is the call's argument, which the tool recovery reads all the same.
 //!
 //! A watch can be primed with the text a length-limit continuation carries
 //! ([`RepeatWatch::after`]): a loop whose copies straddle the two streams is
@@ -37,7 +41,8 @@
 //! guard (see the corpus test) so that a change to the rule that makes it
 //! cut real prose fails. A widening that cuts legitimate text is worse than
 //! the blindness it cures: each shape has a test that it leaves its look-alike
-//! alone.
+//! alone. What the rule cannot tell is a loop from text the person asked to
+//! have repeated, said in full that many times.
 
 use std::collections::{HashMap, HashSet};
 
@@ -56,11 +61,22 @@ const COPIES: usize = 3;
 /// Copies that make a loop inside a fenced code block.
 const COPIES_IN_FENCE: usize = 5;
 
+/// Copies of one short line, back to back, that make a loop, and the same
+/// inside a fenced code block.
+const SINGLE_LINE_COPIES: usize = 12;
+const SINGLE_LINE_COPIES_IN_FENCE: usize = 24;
+
+/// Copies of a unit on one unended line that make a loop, and the same inside a
+/// fenced code block. More than for lines: such a loop costs only the tokens
+/// it takes to say them again.
+const UNBROKEN_COPIES: usize = 5;
+const UNBROKEN_COPIES_IN_FENCE: usize = 8;
+
 /// The most lines a block of short lines may have.
 const MAX_BLOCK_LINES: usize = 24;
 
 /// The tail of an unended line that is searched for a repeating unit, in
-/// bytes: a unit of up to a third of it (a fifth in a fence) is found.
+/// bytes: a unit of up to a fifth of it (an eighth in a fence) is found.
 const UNBROKEN_WINDOW: usize = 4096;
 
 /// An unended line is searched each time it has grown this many bytes (the
@@ -87,13 +103,22 @@ pub(super) struct RepeatWatch {
     /// The length at which the line being streamed is next searched for a
     /// repeating unit.
     next_search: usize,
+    /// What the line being streamed holds so far: backticks, a tool call
+    /// opener outside inline code, and an escape (`\n`, `\"`) of the kind only
+    /// encoded data carries.
+    line_ticks: usize,
+    line_opens_call: bool,
+    line_encoded: bool,
     /// Bytes of the reply seen so far.
     seen_bytes: usize,
     /// Inside a fenced code block, where lines repeat for good reasons.
     in_fence: bool,
     /// A tool call written as text has opened inside the fenced block that is
-    /// open: until it closes, the block is a call's argument, not prose.
+    /// open: until the block closes, it is a call's argument, not prose. A
+    /// fence of its own inside (a markdown file being written) is `inner_fence`
+    /// and does not close the block.
     fenced_call: bool,
+    inner_fence: bool,
     /// A tool call written as text has opened (`<function=…>`, `<tool_call>`):
     /// its body is the call's argument, a file's lines say what they say, and
     /// the call is the point of the reply, as a native one is. The watch is
@@ -161,7 +186,7 @@ impl RepeatWatch {
             let cut = if ch == '\n' {
                 self.end_line()
             } else {
-                self.line.push(ch);
+                self.push(ch);
                 self.search_line()
             };
             if cut.is_some() {
@@ -174,7 +199,27 @@ impl RepeatWatch {
         found
     }
 
-    /// Copies that make a loop where the reply is now.
+    /// Add `ch` to the line being streamed and note what it holds.
+    fn push(&mut self, ch: char) {
+        if ch == '`' {
+            self.line_ticks += 1;
+        }
+        if (ch == 'n' || ch == '"') && self.line.ends_with('\\') {
+            self.line_encoded = true;
+        }
+        self.line.push(ch);
+        let tail = self.line.as_bytes();
+        if let Some(tail) = tail.len().checked_sub(10).map(|from| &tail[from..]) {
+            if (tail.eq_ignore_ascii_case(b"<function=")
+                || tail.eq_ignore_ascii_case(b"<tool_call"))
+                && self.line_ticks.is_multiple_of(2)
+            {
+                self.line_opens_call = true;
+            }
+        }
+    }
+
+    /// Copies that make a loop of lines where the reply is now.
     fn copies(&self) -> usize {
         if self.in_fence {
             COPIES_IN_FENCE
@@ -186,6 +231,9 @@ impl RepeatWatch {
     fn end_line(&mut self) -> Option<usize> {
         let line = std::mem::take(&mut self.line);
         self.next_search = 0;
+        self.line_ticks = 0;
+        self.line_opens_call = false;
+        self.line_encoded = false;
         let at = std::mem::replace(&mut self.line_at, self.seen_bytes);
         let line = line.trim();
         let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -195,12 +243,10 @@ impl RepeatWatch {
         }
         let at_fence = line.starts_with("```") || line.starts_with("~~~");
         if at_fence {
-            self.in_fence = !self.in_fence;
-            if !self.in_fence {
-                self.fenced_call = false;
-            }
+            self.toggle_fence(line);
         } else if was_in_fence && opens_call(line) {
             self.fenced_call = true;
+            self.inner_fence = false;
         }
         if self.in_call || self.fenced_call {
             return None;
@@ -228,6 +274,26 @@ impl RepeatWatch {
         self.short_block_loop()
     }
 
+    /// A fence marker line: opens or closes the fenced block. Inside a block
+    /// that holds a tool call, a fence with an info string (```` ```rust ````)
+    /// opens one of the file the call writes and the next bare one closes it;
+    /// only another bare one closes the block itself.
+    fn toggle_fence(&mut self, line: &str) {
+        let bare = line.trim_start_matches(['`', '~']).trim().is_empty();
+        if self.fenced_call {
+            if !bare {
+                self.inner_fence = true;
+            } else if self.inner_fence {
+                self.inner_fence = false;
+            } else {
+                self.fenced_call = false;
+                self.in_fence = false;
+            }
+        } else {
+            self.in_fence = !self.in_fence;
+        }
+    }
+
     /// Where the loop began, when the line said at `first`, `second` and
     /// `third` is a block coming round: the lines between its first and second
     /// copies are the lines between its second and third. The cut is at the
@@ -253,7 +319,9 @@ impl RepeatWatch {
     /// A block of up to [`MAX_BLOCK_LINES`] lines that has just come round for
     /// the copies a loop takes, however short its lines: a block that says
     /// enough, in enough words, and is no table. (A paragraph that has a line
-    /// of its own to count is found before this by its third copy.)
+    /// of its own to count is found before this by its third copy.) The cut is
+    /// at the second copy of the smallest block that repeats, so a short line
+    /// said again and again is not left standing two or three times.
     fn short_block_loop(&self) -> Option<usize> {
         let copies = self.copies();
         let end = self.lines.len();
@@ -271,7 +339,30 @@ impl RepeatWatch {
                 {
                     return None;
                 }
-                self.loop_start(first, first + block, first + 2 * block)
+                // The smallest block the run is made of.
+                let root = (1..=block)
+                    .filter(|root| block % root == 0)
+                    .find(|root| {
+                        (first..end - root)
+                            .all(|at| self.lines[at].words == self.lines[at + root].words)
+                    })
+                    .unwrap_or(block);
+                if root == 1 {
+                    let needed = if self.in_fence {
+                        SINGLE_LINE_COPIES_IN_FENCE
+                    } else {
+                        SINGLE_LINE_COPIES
+                    };
+                    let run = self.lines[..end]
+                        .iter()
+                        .rev()
+                        .take_while(|line| line.words == self.lines[end - 1].words)
+                        .count();
+                    return (run == needed)
+                        .then(|| self.loop_start(end - needed, end - needed + 1, end - needed + 2))
+                        .flatten();
+                }
+                self.loop_start(first, first + root, first + 2 * root)
             })
     }
 
@@ -279,23 +370,26 @@ impl RepeatWatch {
     /// the copies a loop takes running: the loop that never breaks a line.
     /// Where the second copy began is where the reply is cut.
     fn search_line(&mut self) -> Option<usize> {
+        let copies = if self.in_fence {
+            UNBROKEN_COPIES_IN_FENCE
+        } else {
+            UNBROKEN_COPIES
+        };
         let len = self.line.len();
-        if self.in_call || self.fenced_call || len < self.copies() * MIN_LINE_CHARS {
-            return None;
-        }
-        if len < self.next_search {
+        if self.in_call
+            || self.fenced_call
+            || self.line_opens_call
+            || self.line_encoded
+            || len < copies * MIN_LINE_CHARS
+            || len < self.next_search
+        {
             return None;
         }
         self.next_search = len + UNBROKEN_STEP;
         let line = self.line.trim_start();
-        if line.starts_with('|')
-            || line.starts_with("```")
-            || line.starts_with("~~~")
-            || opens_call(line)
-        {
+        if line.starts_with(['|', '{', '[']) || line.starts_with("```") || line.starts_with("~~~") {
             return None;
         }
-        let copies = self.copies();
         let mut from = len.saturating_sub(UNBROKEN_WINDOW);
         while !self.line.is_char_boundary(from) {
             from += 1;
@@ -321,15 +415,36 @@ impl RepeatWatch {
                 while start > 0 && bytes[start - 1] == bytes[start - 1 + period] {
                     start -= 1;
                 }
-                let second = start + period;
+                // (The run may have begun inside a multi-byte character whose
+                // last bytes match another's: it begins at the next boundary.)
+                while !window.is_char_boundary(start) {
+                    start += 1;
+                }
                 if end - start < copies * period
-                    || !window.is_char_boundary(start)
-                    || !window.is_char_boundary(second)
-                    || !is_substantial([&window[start..second]])
+                    || !is_substantial([&window[start..start + period]])
                 {
                     return None;
                 }
-                Some(self.line_at + from + second)
+                // The smallest unit the run is made of.
+                let unit = (1..=period)
+                    .filter(|unit| period % unit == 0)
+                    .find(|unit| {
+                        window.is_char_boundary(start + unit)
+                            && (start..end - unit).all(|at| bytes[at] == bytes[at + unit])
+                    })
+                    .unwrap_or(period);
+                // The run may have begun a few characters early, where the text
+                // before it happens to end as the unit does (a sentence's
+                // full stop and space): the first copy then ends that much
+                // short, so the cut takes in the stops and spaces after it.
+                let mut cut = start + unit;
+                let limit = start + 2 * unit;
+                while cut < limit.min(end)
+                    && matches!(bytes[cut], b' ' | b'\t' | b'.' | b'!' | b'?')
+                {
+                    cut += 1;
+                }
+                Some(self.line_at + from + cut)
             })
     }
 }
@@ -562,6 +677,14 @@ mod tests {
             ("one word", "ab ".repeat(200)),
             ("a few words", "0000 0000 ffff ffff ".repeat(30)),
             ("a table row", format!("| {} |", sentence.repeat(4))),
+            (
+                "a JSON array",
+                format!(
+                    "[{}]",
+                    r#"{{"name": "the same record, repeated here as it was", "kind": "plain"}}, "#
+                        .repeat(8)
+                ),
+            ),
             ("numbered items", numbered),
             ("a fence line", format!("```{}", sentence.repeat(4))),
             (
@@ -573,17 +696,78 @@ mod tests {
         }
     }
 
-    /// A line of a fenced block needs more copies to be a loop than prose does.
+    /// A tool call written as JSON text carries its file as one line of
+    /// escaped text, whose repeated lines are the file's: not a loop. Nor is
+    /// the same text in a JSON fence.
     #[test]
-    fn a_fenced_line_needs_five_copies() {
-        let sentence = "The retry budget is read from the session settings when a turn starts, so changing it mid-turn has no effect. ";
-        let fenced = |copies: usize| format!("```\n{}The retry budget", sentence.repeat(copies));
-        assert_eq!(loops_at(&fenced(4), 16), None);
-        assert!(loops_at(&fenced(5), 16).is_some());
-        assert!(
-            loops_at(&format!("{}The retry budget", sentence.repeat(3)), 16).is_some(),
-            "unfenced"
+    fn a_json_tool_call_with_a_repeated_body_is_not_a_loop() {
+        let card = r#"<div class=\"card\"><h2>Title of the card</h2><p>Some words to fill it out.</p></div>\n"#;
+        let call = format!(
+            r#"{{"name": "write_file", "arguments": {{"path": "a.html", "content": "{}"}}}}"#,
+            card.repeat(8)
         );
+        assert_eq!(loops_at(&call, 16), None, "bare");
+        assert_eq!(
+            loops_at(&format!("```json\n{call}\n```\n"), 16),
+            None,
+            "fenced"
+        );
+        assert_eq!(
+            loops_at(&format!("Writing it:\n\n{}", card.repeat(8)), 16),
+            None,
+            "an escape in the line"
+        );
+    }
+
+    /// An unended line needs five copies of its unit to be a loop, eight in a
+    /// fenced block, and it is found whichever bytes the unit starts with.
+    #[test]
+    fn an_unended_line_needs_more_copies_than_lines_do() {
+        let sentence = "The retry budget is read from the session settings when a turn starts, so changing it mid-turn has no effect. ";
+        let said = |copies: usize| format!("{}The retry budget", sentence.repeat(copies));
+        assert_eq!(loops_at(&said(4), 16), None);
+        assert!(loops_at(&said(5), 16).is_some());
+        let fenced = |copies: usize| format!("```\n{}", said(copies));
+        assert_eq!(loops_at(&fenced(7), 16), None);
+        assert!(loops_at(&fenced(8), 16).is_some());
+    }
+
+    /// A unit that begins with a character whose last byte is also the last
+    /// byte of the character before the run is still found, and cut on a
+    /// character boundary.
+    #[test]
+    fn a_loop_after_a_character_that_shares_a_byte_is_found() {
+        let unit = "¡Cuidado, el valor se lee una sola vez al arrancar el servicio y no se vuelve a leer nunca¡";
+        let reply = format!("á{}", unit.repeat(6));
+        let kept = kept_of(&reply);
+        assert_eq!(kept, format!("á{unit}"));
+    }
+
+    /// A short unit said many times is cut back to one copy of it, not to the
+    /// several that make up the 60 characters a unit needs.
+    #[test]
+    fn a_short_unit_is_cut_back_to_one_copy() {
+        let unit = "The quick brown fox jumps over. ";
+        let reply = format!("Intro. {}", unit.repeat(40));
+        let kept = kept_of(&reply);
+        assert_eq!(kept, format!("Intro. {unit}"));
+        let line = "The quick brown fox jumps over.\n";
+        let lines = format!("Intro.\n{}", line.repeat(40));
+        assert_eq!(kept_of(&lines), format!("Intro.\n{line}"));
+    }
+
+    /// One short line said again and again takes twelve copies to be a loop
+    /// (a log line, a refrain, a list the person asked for), twenty-four in a
+    /// fenced block.
+    #[test]
+    fn one_short_line_needs_many_copies() {
+        let line = "WARN retrying connection to the database in 5 seconds\n";
+        let said = |copies: usize| format!("Intro.\n{}", line.repeat(copies));
+        assert_eq!(loops_at(&said(11), 7), None);
+        assert!(loops_at(&said(12), 7).is_some());
+        let fenced = |copies: usize| format!("```\n{}", line.repeat(copies));
+        assert_eq!(loops_at(&fenced(23), 7), None);
+        assert!(loops_at(&fenced(24), 7).is_some());
     }
 
     /// Short lines that together make a block, said again and again, are a
@@ -610,6 +794,8 @@ mod tests {
         let twice = format!("Intro.\n\n{block}{block}Done.\n");
         let apart = format!("{block}First, a note.\n{block}Second, a note.\n{block}Last.\n");
         let table = "| a | b |\n| the first cell here | the second cell here |\n".repeat(6);
+        // Twelve lines make sixty characters, and three of them are too many
+        // for a block.
         let words = "- item a\n- item b\n- item c\n".repeat(8);
         for (what, reply) in [
             ("a list", list),
@@ -617,7 +803,7 @@ mod tests {
             ("twice", twice),
             ("apart", apart),
             ("a table", table),
-            ("few words", words),
+            ("a block too long to be one", words),
         ] {
             assert_eq!(loops_at(&reply, 7), None, "{what}");
         }
