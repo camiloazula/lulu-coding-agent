@@ -403,7 +403,7 @@ Decided against; listed so they are not proposed again.
 ## Left by the context window per engine epic (#218)
 
 What the epic left that has no section of its own below (each ticket's
-leftovers are in the sections named for them: #203, #206, #207, #208, #214):
+leftovers are in the sections named for them: #203, #206, #207, #208, #326):
 
 - **Per-engine thresholds need measurements.** The plan is still the plan of the limits alone (D9): it differs per engine only where a recorded measurement says it should. Ticket #209 moved to epic #230 with the cost facts it needs (`cached_tokens`, prefill speed). *From:* #218. *Done when:* every per-engine difference in `WindowPlan::compute` cites a recorded measurement.
 - **The documented thinking rows are unverified.** See "Left by the other engines' thinking rows (#208)"; the live checks are epic #230.
