@@ -359,3 +359,117 @@ async fn engine_check_says_when_a_project_took_the_key_and_the_flag_can_give_it_
         "the project's server still got no credential"
     );
 }
+
+// --- The effort sweep (#356) ---------------------------------------------------
+
+/// A loopback oMLX over the Messages protocol that also answers the effort
+/// sweep: the oversized request (`max_tokens: 1`) is refused as in the
+/// recording, `max` is refused with the server's own words, and every other
+/// level gets a thinking block of the same length (an engine that ignores
+/// the hint).
+async fn fake_omlx_with_efforts() -> String {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let request = read_request(&mut socket).await;
+            let path = request.split_whitespace().nth(1).unwrap_or("/");
+            let path = path.split('?').next().unwrap_or("/").to_string();
+            let body = request.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+            let (status, answer) = match path.as_str() {
+                "/v1/models" => (200, fixture("omlx/models.json")),
+                "/v1/messages/count_tokens" => (200, fixture("omlx/count.json")),
+                "/v1/messages" if body.contains("\"max_tokens\":1,") => {
+                    (400, fixture("omlx/error-overflow.json"))
+                }
+                "/v1/messages" if body.contains("\"effort\":\"max\"") => (
+                    400,
+                    r#"{"error":{"message":"Unexpected reasoning effort max"}}"#.to_string(),
+                ),
+                "/v1/messages" => (
+                    200,
+                    r#"{"content":[{"type":"thinking","thinking":"hmm hmm hmm"},{"type":"text","text":"27"}],"usage":{"input_tokens":30,"output_tokens":20}}"#.to_string(),
+                ),
+                _ => (404, String::new()),
+            };
+            let response = format!(
+                "HTTP/1.1 {status} X\r\nserver: uvicorn\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+    });
+    format!("http://{addr}")
+}
+
+/// `--efforts` sends the fixed prompt at every level, prints what each got,
+/// says the reasoning did not change with the level, and with `--record` saves
+/// each answer with a sidecar naming the command. (The flag is off unless
+/// given: `engine_check_parses_its_options_and_the_global_model`.)
+#[tokio::test]
+async fn engine_check_efforts_sweeps_the_levels_and_records_them() {
+    let server = fake_omlx_with_efforts().await;
+    let home = tempfile::tempdir().expect("temp home");
+    std::fs::create_dir_all(home.path().join(".lulu")).expect("config dir");
+    std::fs::write(
+        home.path().join(".lulu/config.yaml"),
+        format!(
+            "model: {{provider: anthropic, id: {MODEL}}}\n\
+             providers: {{anthropic: {{base_url: http://127.0.0.1:9, models: {{}}}}}}\n"
+        ),
+    )
+    .expect("write config");
+    let record = tempfile::tempdir().expect("record dir");
+
+    let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
+        .args([
+            "engine",
+            "check",
+            "--efforts",
+            "--base-url",
+            &server,
+            "--record",
+        ])
+        .arg(record.path())
+        .env("HOME", home.path())
+        .env("LULU_KEYRING", "memory")
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
+        .current_dir(home.path())
+        .kill_on_drop(true)
+        .output();
+    let output = tokio::time::timeout(DEADLINE, run)
+        .await
+        .expect("finished before the deadline")
+        .expect("run lulu");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "stdout: {stdout}\nstderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for expected in [
+        "efforts    one fixed prompt at every level",
+        "none       accepted",
+        "xhigh      accepted",
+        "max        refused   HTTP 400: {\"error\":{\"message\":\"Unexpected reasoning effort max\"}}",
+        "reading    the reasoning did not change with the level: the engine may ignore the hint",
+        "accepted   none, minimal, low, medium, high, xhigh",
+        "refused    max",
+        "recorded   10 files",
+    ] {
+        assert!(stdout.contains(expected), "{expected:?} in\n{stdout}");
+    }
+
+    let dir = record.path().join("omlx");
+    assert!(dir.join("messages-effort-low.json").is_file());
+    assert!(dir.join("error-effort-max.json").is_file());
+    let sidecar =
+        std::fs::read_to_string(dir.join("error-effort-max.json.provenance")).expect("sidecar");
+    assert!(
+        sidecar.starts_with("provenance: live (lulu engine check --efforts)"),
+        "{sidecar}"
+    );
+}

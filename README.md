@@ -321,6 +321,15 @@ provider's key goes only to the address it was saved for, so the same address
 in another spelling keeps it, any other gets none, and a notice on stderr says
 so. `--record DIR` saves every answer in the layout the adapters' tests read.
 
+`--efforts` also sends one fixed prompt at every reasoning-effort level
+(`none` to `max`), straight to the server, and prints what it did with each:
+accepted, with how much it reasoned, or refused, in the server's own words,
+and whether the reasoning changed with the level. That is seven requests of up
+to 4,096 tokens, each allowed five minutes, so it costs tokens on a paid
+endpoint and runs only when asked. With `--record` the answers are saved too.
+It measures one model with one prompt: it is how the verification of an engine
+(#230) finds out which levels it takes, not a setting.
+
 ## Install
 
 LULU is built from source on your machine; there are no prebuilt

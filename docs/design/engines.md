@@ -1222,6 +1222,31 @@ oversized request wait up to two minutes. A first live run against oMLX
 timed out its count at the turn's two seconds while the model loaded. That
 run recorded oMLX's refusal (262,162 tokens over 262,144) in the shape the
 source-built fixture had, and the recording replaces that fixture.
+
+**The effort sweep (#356).** `lulu engine check --efforts` sends one fixed
+prompt (a small sheep puzzle, `SWEEP_PROMPT`) at every level of `SWEEP_LEVELS`
+(`none, minimal, low, medium, high, xhigh, max`) to the model, straight to the
+server through the adapter's `Server`, not through the backends: they would move
+or refuse a level the model does not take, and the point is to see what the
+server does with each. It is `providers::engine::effort_sweep`, after the
+engine check. Each probe is non-streaming, up to 4,096 tokens, and has five
+minutes; one that reaches it is recorded as having had no answer and not
+retried. Each answer is read for the tokens it reports (and the reasoning
+tokens where it reports them), the characters of reasoning and of answer, and
+the time; a refusal is kept with the server's words. A hint compares the
+reasoning of the accepted levels: within 1.5 times of each other is "the
+engine may ignore the hint", none at all is "no reasoning at any accepted level" (the model may not think, or its
+thinking is in a field lulu does not read; if the length of the reply still
+changed with the level, that is said instead: the engine reads it and the
+thinking is not returned), else "the reasoning changed with the level". With `--record` each answer is saved as
+`chat-effort-<level>.json` (`messages-effort-<level>.json` over Messages) or
+`error-effort-<level>.json`, with a `live (lulu engine check --efforts)`
+sidecar. It is one model and one prompt: an engine-level answer is recorded
+(`Unused`, a level list, or still unknown) only after a second model with
+another template agrees, and the sweep never changes what lulu offers by
+itself: the verification of each engine records the answer in its profile and
+doc.
+
 Paths named in an engine's file (`fixtures/<engine>/…`) are relative to that
 folder.
 

@@ -9,6 +9,10 @@ use agent::model::{Limit, ModelError, ModelRef};
 use agent::providers::engine::check::{
     recording_files, CountCheck, EngineFound, EngineReport, OverflowCheck,
 };
+use agent::providers::engine::effort_sweep::{
+    reasoning_reading, sweep_recording_files, EffortOutcome, EffortSweep, ReasoningReading,
+    SWEEP_LEVELS,
+};
 use anyhow::{anyhow, Context, Result};
 
 /// Run the check for `model` (else the configured model), against
@@ -18,6 +22,7 @@ pub(crate) async fn run(
     model: Option<ModelRef>,
     base_url: Option<String>,
     record: Option<PathBuf>,
+    efforts: bool,
 ) -> Result<std::process::ExitCode> {
     let cfg = agent::config::load_config();
     // The user's own config alone: where a held key was given to go.
@@ -61,8 +66,28 @@ pub(crate) async fn run(
         .await
         .map_err(|error| anyhow!(error))?;
     let mut out = report_lines(&reference, protocol, &endpoint, &report);
+    // Seven requests that spend tokens: only when asked.
+    let sweep = if efforts {
+        Some(
+            agent::providers::sweep_model_efforts(&reference, &cfg, &report)
+                .await
+                .map_err(|error| anyhow!(error))?,
+        )
+    } else {
+        None
+    };
+    if let Some(sweep) = &sweep {
+        out.extend(sweep_lines(sweep));
+    }
     if let Some(dir) = record {
-        let written = write_recording(&dir, &report)?;
+        let date = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let mut files = recording_files(&report, &date);
+        if let Some(sweep) = &sweep {
+            files.extend(sweep_recording_files(sweep, &date));
+        }
+        write_recording(&dir, &files)?;
+        // The answers saved (each also has its sidecar), as it always said.
+        let written = report.recorded.len() + sweep.as_ref().map_or(0, |s| s.recorded.len());
         out.push(format!(
             "  recorded   {written} files in {}",
             dir.join(report.engine.as_str()).display()
@@ -167,6 +192,85 @@ fn report_lines(
     ]
 }
 
+/// The effort sweep, one line per level and then what it says. A refusal's
+/// words come from the server (`printable` cleans them), cut to one line.
+fn sweep_lines(sweep: &EffortSweep) -> Vec<String> {
+    let mut lines = vec![
+        "  efforts    one fixed prompt at every level, one model: repeat on a second model \
+         (another template) before recording an engine-level answer"
+            .to_string(),
+        "  level      result    reasoning tokens  reasoning chars  answer chars  time".to_string(),
+    ];
+    let mut accepted = Vec::new();
+    let mut refused = Vec::new();
+    let mut silent = Vec::new();
+    for probe in &sweep.probes {
+        let seconds = probe.elapsed.as_secs_f32();
+        let line = match &probe.outcome {
+            EffortOutcome::Accepted(reading) => {
+                accepted.push(probe.level);
+                let tokens = reading
+                    .reasoning_tokens
+                    .map_or_else(|| "not reported".to_string(), |tokens| tokens.to_string());
+                format!(
+                    "  {:<10} accepted  {tokens:<17} {:<16} {:<13} {seconds:.1}s",
+                    probe.level, reading.reasoning_chars, reading.answer_chars
+                )
+            }
+            EffortOutcome::Rejected { status, body } => {
+                refused.push(probe.level);
+                let words: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
+                let words: String = words.chars().take(160).collect();
+                format!("  {:<10} refused   HTTP {status}: {words}", probe.level)
+            }
+            EffortOutcome::NoAnswer => {
+                silent.push(probe.level);
+                format!(
+                    "  {:<10} no answer  no reply within the probe's time, or the connection failed \
+                     ({seconds:.0}s)",
+                    probe.level
+                )
+            }
+        };
+        lines.push(line);
+    }
+    let reading = match reasoning_reading(&sweep.probes) {
+        ReasoningReading::TooFew => "too few levels accepted to compare",
+        ReasoningReading::NoReasoning => {
+            "no reasoning at any accepted level: the model may not think, or its thinking comes \
+             in a field lulu does not read"
+        }
+        ReasoningReading::Unchanged => {
+            "the reasoning did not change with the level: the engine may ignore the hint"
+        }
+        ReasoningReading::Changed => "the reasoning changed with the level: the engine reads it",
+        ReasoningReading::ReplyChanged => {
+            "no reasoning shows, but the length of the reply changed with the level: the engine \
+             reads it, and its thinking is not returned"
+        }
+    };
+    lines.push(format!("  reading    {reading}"));
+    lines.push(format!("  accepted   {}", or_none(&accepted)));
+    lines.push(format!("  refused    {}", or_none(&refused)));
+    if !silent.is_empty() {
+        lines.push(format!("  no answer  {}", or_none(&silent)));
+    }
+    lines.push(format!(
+        "  probed     {} (the engine's refusals name what it takes; \
+         a level it accepts and ignores shows only in the reading)",
+        SWEEP_LEVELS.join(", ")
+    ));
+    lines
+}
+
+fn or_none(levels: &[&str]) -> String {
+    if levels.is_empty() {
+        "none".to_string()
+    } else {
+        levels.join(", ")
+    }
+}
+
 /// The report as it is printed: the endpoint, the server's version and the
 /// words of its refusal come from the network or a file, so no terminal control
 /// byte of theirs reaches stdout.
@@ -188,10 +292,9 @@ fn refusal(error: &ModelError) -> String {
     }
 }
 
-/// Write the recording under `dir`; the number of answers saved.
-fn write_recording(dir: &Path, report: &EngineReport) -> Result<usize> {
-    let date = chrono::Local::now().format("%Y-%m-%d").to_string();
-    for (relative, contents) in recording_files(report, &date) {
+/// Write the recording `files` (path under `dir`, contents) under `dir`.
+fn write_recording(dir: &Path, files: &[(String, String)]) -> Result<()> {
+    for (relative, contents) in files {
         let path = dir.join(relative);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
@@ -199,7 +302,7 @@ fn write_recording(dir: &Path, report: &EngineReport) -> Result<usize> {
         }
         std::fs::write(&path, contents).with_context(|| format!("write {}", path.display()))?;
     }
-    Ok(report.recorded.len())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -231,6 +334,55 @@ mod tests {
         assert!(!printed.contains(['\x1b', '\x07']), "{printed:?}");
     }
 
+    /// The sweep prints one line per level, the refusal's words on one line
+    /// with no control byte, and a reading with the levels it split into.
+    #[test]
+    fn the_sweep_names_each_level_and_what_it_means() {
+        use agent::providers::engine::effort_sweep::{EffortProbe, Reading};
+        use std::time::Duration;
+        let accepted = |level, reasoning| EffortProbe {
+            level,
+            outcome: EffortOutcome::Accepted(Reading {
+                completion_tokens: Some(reasoning + 4),
+                reasoning_tokens: Some(reasoning),
+                reasoning_chars: 0,
+                answer_chars: 2,
+            }),
+            elapsed: Duration::from_millis(1_500),
+        };
+        let sweep = EffortSweep {
+            endpoint: "http://h/v1".into(),
+            model: "m".into(),
+            engine: Engine::Vllm,
+            version: None,
+            probes: vec![
+                accepted("low", 100),
+                accepted("medium", 400),
+                accepted("xhigh", 1_500),
+                EffortProbe {
+                    level: "high",
+                    outcome: EffortOutcome::Rejected {
+                        status: 400,
+                        body: "Unexpected reasoning effort high.\n  Supported: \x1b[31mxhigh"
+                            .into(),
+                    },
+                    elapsed: Duration::ZERO,
+                },
+            ],
+            recorded: Vec::new(),
+        };
+        let printed = printable(&sweep_lines(&sweep));
+        for expected in [
+            "low        accepted  100",
+            "high       refused   HTTP 400: Unexpected reasoning effort high. Supported: [31mxhigh",
+            "reading    the reasoning changed with the level: the engine reads it",
+            "accepted   low, medium, xhigh",
+            "refused    high",
+        ] {
+            assert!(printed.contains(expected), "{expected:?} in\n{printed}");
+        }
+        assert!(!printed.contains('\x1b'), "{printed:?}");
+    }
     #[test]
     fn the_report_names_each_finding_and_its_source() {
         let reference = ModelRef {

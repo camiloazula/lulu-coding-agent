@@ -156,6 +156,12 @@ enum EngineCommand {
         /// Save every answer under DIR/<engine>/ as live engine fixtures
         #[arg(long, value_name = "DIR")]
         record: Option<std::path::PathBuf>,
+        /// Also send one fixed prompt at every reasoning-effort level and report
+        /// what the server did with each: accepted or refused, and how much it
+        /// reasoned. Seven requests of up to 4,096 tokens, each allowed five
+        /// minutes, so it costs tokens and runs only when asked
+        #[arg(long)]
+        efforts: bool,
     },
 }
 
@@ -301,7 +307,12 @@ async fn main() -> Result<std::process::ExitCode> {
     // on awaited Agent teardown instead of taking the OS default exit path.
     let mut termination = runtime::terminal::TerminationSignals::install();
     // `lulu engine check` needs only the config: no session, no agent.
-    if let Some(Command::Engine(EngineCommand::Check { base_url, record })) = &cli.command {
+    if let Some(Command::Engine(EngineCommand::Check {
+        base_url,
+        record,
+        efforts,
+    })) = &cli.command
+    {
         // Every start announces an `api_key:` line a config file still holds,
         // this one too (it saves nothing, so no line is lost): on stderr, where
         // the report on stdout stays clean.
@@ -311,7 +322,13 @@ async fn main() -> Result<std::process::ExitCode> {
         for notice in boot_keys::ignored_key_notices(&ignored_keys) {
             eprintln!("{notice}");
         }
-        return engine_check::run(cli.model.clone(), base_url.clone(), record.clone()).await;
+        return engine_check::run(
+            cli.model.clone(),
+            base_url.clone(),
+            record.clone(),
+            *efforts,
+        )
+        .await;
     }
 
     // Lulu asks for its own defaults: config, transcripts and logs all live
@@ -1549,7 +1566,7 @@ mod cli_tests {
     }
 
     /// `lulu engine check` takes the global `-m` for its model, its own
-    /// `--base-url` and `--record`.
+    /// `--base-url`, `--record` and `--efforts` (off unless asked).
     #[test]
     fn engine_check_parses_its_options_and_the_global_model() {
         let cli = Cli::try_parse_validated_from([
@@ -1562,14 +1579,26 @@ mod cli_tests {
             "http://127.0.0.1:8080/v1",
             "--record",
             "fixtures",
+            "--efforts",
         ])
         .expect("a full engine check");
         assert_eq!(cli.model.map(|model| model.id), Some("qwen3".to_string()));
-        let Some(Command::Engine(EngineCommand::Check { base_url, record })) = cli.command else {
+        let Some(Command::Engine(EngineCommand::Check {
+            base_url,
+            record,
+            efforts,
+        })) = cli.command
+        else {
             panic!("the engine check command");
         };
         assert_eq!(base_url.as_deref(), Some("http://127.0.0.1:8080/v1"));
         assert_eq!(record, Some(std::path::PathBuf::from("fixtures")));
+        assert!(efforts);
+        let plain = Cli::try_parse_validated_from(["lulu", "engine", "check"]).expect("a check");
+        let Some(Command::Engine(EngineCommand::Check { efforts, .. })) = plain.command else {
+            panic!("the engine check command");
+        };
+        assert!(!efforts, "the sweep costs tokens: only when asked");
         assert!(
             Cli::try_parse_validated_from(["lulu", "--session", "s", "engine", "check"]).is_err()
         );

@@ -397,21 +397,42 @@ fn fixture_name(step: Step, exchange: &Exchange, suffix: &str) -> Option<String>
 /// `date`, the day it was recorded).
 #[must_use]
 pub fn recording_files(report: &EngineReport, date: &str) -> Vec<(String, String)> {
-    let version = report.version.as_deref().unwrap_or("unknown");
-    let dir = report.engine.as_str();
-    let root = report
-        .endpoint
+    recorded_files(
+        &report.recorded,
+        report.engine,
+        &report.endpoint,
+        report.version.as_deref(),
+        &report.model,
+        date,
+        "lulu engine check",
+    )
+}
+
+/// The files a set of `recorded` answers is saved as (see [`recording_files`]):
+/// each under `<engine>/` with its `.provenance` sidecar, which names the
+/// `command` that made it.
+pub(crate) fn recorded_files(
+    recorded: &[Recorded],
+    engine: Engine,
+    endpoint: &str,
+    version: Option<&str>,
+    model: &str,
+    date: &str,
+    command: &str,
+) -> Vec<(String, String)> {
+    let version = version.unwrap_or("unknown");
+    let dir = engine.as_str();
+    let root = endpoint
         .trim_end_matches('/')
         .trim_end_matches("/v1")
         .trim_end_matches('/');
-    report
-        .recorded
+    recorded
         .iter()
         .flat_map(|entry| {
             let exchange = &entry.exchange;
             let sidecar = format!(
-                "provenance: live (lulu engine check)\nversion: {version}\nfrom: {} {root}/{} (HTTP {}), model {}, on {date}\n",
-                exchange.method, exchange.path, exchange.status, report.model
+                "provenance: live ({command})\nversion: {version}\nfrom: {} {root}/{} (HTTP {}), model {model}, on {date}\n",
+                exchange.method, exchange.path, exchange.status
             );
             [
                 (format!("{dir}/{}", entry.name), entry.exchange.body.clone()),
