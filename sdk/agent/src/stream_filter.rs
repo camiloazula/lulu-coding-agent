@@ -5,26 +5,30 @@
 //! marker, or lulu's own turn markers copied from the conversation. The run
 //! loop recovers a call into a real one; the screen should not show the raw
 //! markup. The filter hides it as the text streams, and the sanitizer
-//! capability removes the same markup from the final answer, so both must
-//! agree on what is markup: only prose is. Text in a fenced code block or an
-//! inline code span (a reply working on lulu's own source quotes these tags)
-//! passes through as it is, and a mention of a tag that never closes takes
-//! nothing with it.
+//! capability removes markup from the final answer; the sanitizer is the
+//! authority on what is markup, and the filter follows it for the cases it
+//! knows (`docs/backlog.md` lists the rest): only prose is. Text in a fenced
+//! code block or an inline code span (a reply working on lulu's own source
+//! quotes these tags) passes through as it is, and a mention of a tag that
+//! never closes takes nothing with it.
 //!
 //! That needs a view of the text the stream has not shown yet, so the filter
 //! holds back what it cannot tell yet: the start of a tag, the line of a
 //! possible fence, a block waiting for its closing tag, and, after a lone
 //! backtick, a tag that is hidden only if the span turns out not to close.
-//! What it holds goes out at [`StreamFilter::flush`], with a block that never
-//! closed released minus its opening tag. The output does not depend on how
-//! the stream was cut into pieces.
+//! What it holds goes out at [`StreamFilter::flush`]: a block that never
+//! closed is released minus its opening tag, and what is in it is read again,
+//! so a block that does close inside it is still hidden. The output does not
+//! depend on how the stream was cut into pieces.
 
 use std::mem;
 
 use capabilities_core::CodeFence;
 
+use block::Release;
 use scan::{Angle, FenceLine, Leak, Tag};
 
+mod block;
 mod scan;
 
 /// The most a block waiting for its closing tag, or a tag held after a lone
@@ -37,7 +41,11 @@ const MAX_HELD_LEN: usize = 128 * 1024;
 /// code.
 const MAX_FENCE_LINE_LEN: usize = 4096;
 
+/// The longest run of backticks read as one; a longer one is read as several.
+const MAX_TICKS: usize = 256;
+
 /// Where the text the filter has passed stands.
+#[derive(Clone, Copy)]
 enum Mode {
     /// Prose: markup is hidden.
     Prose,
@@ -58,6 +66,33 @@ struct Held {
     /// Whether it began a line, which decides whether a fence can start in it
     /// when it is read again as prose.
     line_start: bool,
+    /// Of a hidden block: how long its opening tag at the start of `text` is.
+    open_len: usize,
+    /// Of a hidden block: the run of backticks of the inline span now open in
+    /// it. A closing tag met inside a span is code, not the block's end.
+    span: Option<usize>,
+    /// Of a hidden block: where the first closing tag met inside an open span
+    /// ends in `text`. If the span never closes, the block ended there.
+    closer: Option<usize>,
+}
+
+impl Held {
+    fn new(line_start: bool) -> Self {
+        Self {
+            text: String::new(),
+            line_start,
+            open_len: 0,
+            span: None,
+            closer: None,
+        }
+    }
+
+    fn of(text: String, line_start: bool) -> Self {
+        Self {
+            text,
+            ..Self::new(line_start)
+        }
+    }
 }
 
 /// What a step of [`StreamFilter::run`] leaves to do.
@@ -98,6 +133,10 @@ pub struct StreamFilter {
     /// A block ran to [`MAX_HELD_LEN`] without closing: for the rest of the
     /// stream a tag that opens one is hidden alone.
     gave_up_blocks: bool,
+    /// Blocks known to have no closing tag in the text left, in the prose they
+    /// were in (the stream's end or a fence cut it short): a tag that opens
+    /// one is hidden alone, as the text left is read again.
+    unclosed: Vec<&'static Tag>,
     pub had_leaked: bool,
 }
 
@@ -111,6 +150,7 @@ impl StreamFilter {
             fence_line: String::new(),
             fence_line_long: false,
             gave_up_blocks: false,
+            unclosed: Vec::new(),
             had_leaked: false,
         }
     }
@@ -206,7 +246,7 @@ impl StreamFilter {
                 true
             }
             Mode::Suppress(_) => {
-                self.give_up_block(c);
+                self.settle_block(c);
                 true
             }
             _ => false,
@@ -222,16 +262,6 @@ impl StreamFilter {
         }
     }
 
-    /// A block that does not close is a mention: its opening tag is hidden
-    /// alone and the text after it is read again as prose.
-    fn give_up_block(&mut self, c: &mut Cursor) {
-        self.mode = Mode::Prose;
-        self.gave_up_blocks = true;
-        if let Some(held) = self.held.take() {
-            self.reread(c, held);
-        }
-    }
-
     /// Give up on what is held if it has outgrown its cap.
     fn cap_held(&mut self, c: &mut Cursor) -> Step {
         if self
@@ -240,7 +270,7 @@ impl StreamFilter {
             .is_some_and(|h| h.text.len() > MAX_HELD_LEN)
         {
             match self.mode {
-                Mode::Suppress(_) => self.give_up_block(c),
+                Mode::Suppress(_) => self.release_block(c, Release::Cap),
                 _ => self.end_span(c),
             }
         }
@@ -265,6 +295,7 @@ impl StreamFilter {
             Err(step) => return step,
             Ok(Some((len, fence))) => {
                 self.sink(c, len);
+                self.unclosed.clear();
                 self.mode = Mode::Fence(fence);
                 self.fence_line.clear();
                 self.fence_line_long = false;
@@ -282,7 +313,7 @@ impl StreamFilter {
         match rest.as_bytes()[0] {
             b'`' => {
                 let ticks = tick_run(rest);
-                if ticks == rest.len() && !c.last {
+                if ticks == rest.len() && ticks < MAX_TICKS && !c.last {
                     return Step::Stop;
                 }
                 self.sink(c, ticks);
@@ -296,11 +327,15 @@ impl StreamFilter {
                     self.hide(c, len);
                 }
                 Angle::Close(_, len) => self.hide(c, len),
-                Angle::Open(_, len) if self.gave_up_blocks => self.hide(c, len),
+                Angle::Open(tag, len)
+                    if self.gave_up_blocks || self.unclosed.iter().any(|t| t.is(tag)) =>
+                {
+                    self.hide(c, len);
+                }
                 Angle::Open(tag, len) => {
                     self.held = Some(Held {
-                        text: String::new(),
-                        line_start: self.starts_line(c),
+                        open_len: len,
+                        ..Held::new(self.starts_line(c))
                     });
                     self.mode = Mode::Suppress(tag);
                     self.sink(c, len);
@@ -345,7 +380,7 @@ impl StreamFilter {
         match rest.as_bytes()[0] {
             b'`' => {
                 let run = tick_run(rest);
-                if run == rest.len() && !c.last {
+                if run == rest.len() && run < MAX_TICKS && !c.last {
                     return Step::Stop;
                 }
                 self.sink(c, run);
@@ -379,10 +414,7 @@ impl StreamFilter {
                     return Step::Stop;
                 }
                 if marker {
-                    self.held = Some(Held {
-                        text: String::new(),
-                        line_start: self.starts_line(c),
-                    });
+                    self.held = Some(Held::new(self.starts_line(c)));
                 }
                 self.sink(c, 1);
             }
@@ -415,28 +447,6 @@ impl StreamFilter {
             self.fence_line.push_str(piece);
         }
     }
-
-    fn suppress(&mut self, c: &mut Cursor, tag: &'static Tag) -> Step {
-        let rest = c.rest();
-        let Some(event) = rest.find('<') else {
-            self.sink(c, rest.len());
-            return self.cap_held(c);
-        };
-        self.sink(c, event);
-        match scan::angle(c.rest(), c.last) {
-            Angle::Close(closing, len) if closing.is(tag) => {
-                self.held = None;
-                self.mode = Mode::Prose;
-                self.hide(c, len);
-                Step::Again
-            }
-            Angle::Partial => Step::Stop,
-            _ => {
-                self.sink(c, 1);
-                self.cap_held(c)
-            }
-        }
-    }
 }
 
 impl Default for StreamFilter {
@@ -445,9 +455,12 @@ impl Default for StreamFilter {
     }
 }
 
-/// How many backticks the run at the front of `rest` has.
+/// How many backticks the run at the front of `rest` has, up to [`MAX_TICKS`].
 fn tick_run(rest: &str) -> usize {
-    rest.bytes().take_while(|b| *b == b'`').count()
+    rest.bytes()
+        .take(MAX_TICKS)
+        .take_while(|b| *b == b'`')
+        .count()
 }
 
 #[cfg(test)]

@@ -128,4 +128,6 @@ fn strips_orphan_function_closers() {
     assert_eq!(f.push("answer </parameter> </function>").trim(), "answer");
 }
 
+mod bounded;
 mod code_aware;
+mod sanitizer_parity;

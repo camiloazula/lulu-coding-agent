@@ -8,6 +8,8 @@ use std::sync::OnceLock;
 
 use capabilities_core::{CodeFence, TURN_MARKER_TAGS};
 
+use super::MAX_FENCE_LINE_LEN;
+
 /// The marker some models write in place of a tool call.
 const LEAK_MARKER: &str = "[Calling tool";
 
@@ -209,33 +211,55 @@ pub(super) enum FenceLine {
     Opens(usize, CodeFence),
 }
 
+/// How much whitespace may indent a fence, or make a line blank, before the
+/// scan gives up on it: what is held waiting stays small.
+const MAX_BLANK_SCAN: usize = 256;
+
 /// Look at the line that starts `rest`. Only a line that begins with three or
 /// more fence characters needs the whole line (a backtick fence's info string
-/// holds no backtick), so any other line is told apart at once.
+/// holds no backtick), so any other line is told apart at once, and a line
+/// longer than [`MAX_FENCE_LINE_LEN`] is no fence. Each answer depends on the
+/// text alone, never on how much of it has arrived.
 pub(super) fn fence_line(rest: &str, last: bool) -> FenceLine {
-    let indent = rest
-        .find(|c: char| !c.is_whitespace() || c == '\n')
-        .unwrap_or(rest.len());
-    let body = &rest[indent..];
+    let newline = rest
+        .bytes()
+        .take(MAX_FENCE_LINE_LEN + 1)
+        .position(|byte| byte == b'\n');
+    if newline.is_none() && rest.len() > MAX_FENCE_LINE_LEN {
+        return FenceLine::No;
+    }
+    // Without a newline the line may still grow.
+    let waits = newline.is_none() && !last;
+    let line = &rest[..newline.unwrap_or(rest.len())];
+    let indent = line
+        .find(|c: char| !c.is_whitespace())
+        .unwrap_or(line.len());
+    if indent > MAX_BLANK_SCAN {
+        return FenceLine::No;
+    }
+    let body = &line[indent..];
     let Some(marker) = body.chars().next().filter(|c| matches!(c, '`' | '~')) else {
-        return if body.is_empty() && !last {
+        return if body.is_empty() && waits {
             FenceLine::Wait
         } else {
             FenceLine::No
         };
     };
     let run = body.chars().take_while(|c| *c == marker).count();
-    if run == body.len() && !last {
-        return FenceLine::Wait;
-    }
     if run < 3 {
+        return if run == body.len() && waits {
+            FenceLine::Wait
+        } else {
+            FenceLine::No
+        };
+    }
+    if marker == '`' && body[run..].contains('`') {
         return FenceLine::No;
     }
-    let len = match rest.find('\n') {
-        Some(newline) => newline + 1,
-        None if last => rest.len(),
-        None => return FenceLine::Wait,
-    };
+    if waits {
+        return FenceLine::Wait;
+    }
+    let len = newline.map_or(rest.len(), |at| at + 1);
     match CodeFence::opening(&rest[..len]) {
         Some(fence) => FenceLine::Opens(len, fence),
         None => FenceLine::No,
@@ -243,12 +267,18 @@ pub(super) fn fence_line(rest: &str, last: bool) -> FenceLine {
 }
 
 /// Whether the line after a newline is blank, so a paragraph ends there:
-/// `None` when the text ends before the line does.
+/// `None` when the text ends before the line does. A line that is whitespace
+/// past [`MAX_BLANK_SCAN`] is not taken for blank.
 pub(super) fn blank_line_follows(after_newline: &str, last: bool) -> Option<bool> {
-    match after_newline.find(|c: char| !c.is_whitespace() || c == '\n') {
-        Some(at) => Some(after_newline[at..].starts_with('\n')),
-        // Only whitespace to the end: a final blank line is one, otherwise
-        // the line may still grow a character.
-        None => last.then_some(!after_newline.is_empty()),
+    for (at, c) in after_newline.char_indices() {
+        if c == '\n' {
+            return Some(true);
+        }
+        if !c.is_whitespace() || at >= MAX_BLANK_SCAN {
+            return Some(false);
+        }
     }
+    // Only whitespace to the end: a final blank line is one, otherwise the
+    // line may still grow a character.
+    last.then_some(!after_newline.is_empty())
 }

@@ -518,6 +518,39 @@ async fn a_repeat_cut_counts_a_marker_that_was_split_across_pieces() {
     assert_eq!(held, "\n");
 }
 
+/// The reply before a loop stands, and so does the part of it the filter still
+/// held back (a mention of a tag that never closed): it reaches the frontends
+/// before the cut, not with the loop.
+#[tokio::test]
+async fn a_repeat_cut_sends_the_held_text_of_the_reply_it_keeps() {
+    let (run_tx, run_rx) = mpsc::channel(16);
+    let (event_tx, mut event_rx) = mpsc::channel(16);
+    for event in [
+        RunEvent::TextDelta("The <thinking> tag. Answer A.\n".into()),
+        RunEvent::TextDelta("LOOP\n".into()),
+        RunEvent::RepeatCut {
+            dropped: 1,
+            bytes: 5,
+        },
+    ] {
+        run_tx.send(event).await.expect("forwarder input is open");
+    }
+    drop(run_tx);
+    forward_agent_events(run_rx, event_tx).await;
+
+    let mut text = String::new();
+    let mut cut = None;
+    while let Some(event) = event_rx.recv().await {
+        match event {
+            AgentEvent::TextDelta { data } => text.push_str(&data),
+            AgentEvent::RepeatCut { bytes, .. } => cut = Some(bytes),
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+    assert_eq!(text, "The  tag. Answer A.\n");
+    assert_eq!(cut, Some(0), "none of the loop reached the frontends");
+}
+
 /// Events through the forwarder: the text the frontends got, in order with
 /// the other events' names.
 async fn forwarded(events: Vec<RunEvent<String>>) -> Vec<String> {

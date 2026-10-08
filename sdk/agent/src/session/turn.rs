@@ -138,7 +138,10 @@ async fn forward_agent_events(
             // The run counts the loop in the bytes of the raw stream; the
             // frontends hold the filtered text, so the count is translated.
             RunEvent::RepeatCut { dropped, bytes } => {
-                let bytes = filter.cut(bytes);
+                let (unsent, bytes) = filter.cut(bytes);
+                if !unsent.is_empty() {
+                    let _ = tx.send(AgentEvent::TextDelta { data: unsent }).await;
+                }
                 let _ = tx.send(AgentEvent::RepeatCut { dropped, bytes }).await;
             }
             RunEvent::Compacting => {
@@ -204,9 +207,8 @@ async fn forward_agent_events(
 /// filter was last flushed, and how much of it the filter let through.
 struct ShownText {
     filter: StreamFilter,
-    /// The raw pieces since the last flush, as they arrived: the filter's
-    /// output depends on where a marker is split, so they are kept apart.
-    raw: Vec<String>,
+    /// The raw text since the last flush.
+    raw: String,
     /// The filtered text sent on since the last flush.
     sent: String,
 }
@@ -215,14 +217,14 @@ impl ShownText {
     fn new() -> Self {
         Self {
             filter: StreamFilter::new(),
-            raw: Vec::new(),
+            raw: String::new(),
             sent: String::new(),
         }
     }
 
     /// Filter the next piece of the raw stream.
     fn push(&mut self, delta: &str) -> String {
-        self.raw.push(delta.to_string());
+        self.raw.push_str(delta);
         let safe = self.filter.push(delta);
         self.sent.push_str(&safe);
         safe
@@ -236,18 +238,18 @@ impl ShownText {
         remainder
     }
 
-    /// The last `raw_bytes` of the raw stream are a loop the run dropped: how
-    /// many bytes of the filtered text that has reached the frontends are
-    /// that loop. The raw pieces before it are filtered afresh, at the
-    /// boundaries they arrived with, to tell, and the filter starts clean (what
-    /// it held of the loop is dropped with it).
-    fn cut(&mut self, raw_bytes: usize) -> usize {
-        let dropped = self
-            .sent
-            .len()
-            .saturating_sub(self.shown_before_tail(raw_bytes));
+    /// The last `raw_bytes` of the raw stream are a loop the run dropped: the
+    /// text of the reply before it stands, so whatever of it the filter still
+    /// held (a mention of a tag that never closed) is returned to send before
+    /// the cut, and how many bytes of the filtered text that has reached the
+    /// frontends are that loop. The filter starts clean (what it held of the
+    /// loop is dropped with it).
+    fn cut(&mut self, raw_bytes: usize) -> (String, usize) {
+        let kept = self.shown_before_tail(raw_bytes);
+        let dropped = self.sent.len().saturating_sub(kept.len());
+        let unsent = kept.get(self.sent.len()..).unwrap_or_default().to_string();
         *self = Self::new();
-        dropped
+        (unsent, dropped)
     }
 
     /// The last `raw_bytes` of the raw stream are the one stream the run
@@ -258,20 +260,20 @@ impl ShownText {
     /// draft by that count, whatever whitespace they trimmed). The filter
     /// starts clean.
     fn reject(&mut self, raw_bytes: usize) -> (String, usize) {
-        let kept = self.shown_before_tail(raw_bytes);
+        let kept = self.shown_before_tail(raw_bytes).len();
         let remainder = self.filter.flush();
         self.sent.push_str(&remainder);
-        // `kept` is worked out by filtering the earlier streams afresh, so a
-        // leaked marker split across the two streams can put it a few bytes
-        // off (one short of the draft's end, or not on a character boundary:
-        // then the whole text is taken as the draft). Bounded and rare, and
-        // the frontends only ever cut at a character boundary of what they
-        // hold.
+        // `kept` is worked out by filtering the earlier text afresh, so a
+        // leaked marker split across the earlier text and the draft can put it
+        // a few bytes off (one short of the draft's end, or not on a character
+        // boundary: then the whole text is taken as the draft). Bounded and
+        // rare, and the frontends only ever cut at a character boundary of
+        // what they hold.
         let draft = self.sent.get(kept..).unwrap_or_else(|| {
             tracing::debug!(
                 kept,
                 sent = self.sent.len(),
-                "the earlier streams' filtered length is no cut of the text sent"
+                "the earlier text's filtered length is no cut of the text sent"
             );
             &self.sent
         });
@@ -280,26 +282,17 @@ impl ShownText {
         (remainder, solid)
     }
 
-    /// How many bytes of the filtered text come from the raw stream before its
-    /// last `raw_bytes`: the raw pieces before them are filtered afresh, at
-    /// the boundaries they arrived with, to tell.
-    fn shown_before_tail(&self, raw_bytes: usize) -> usize {
-        let total: usize = self.raw.iter().map(String::len).sum();
-        let mut left = total.saturating_sub(raw_bytes);
-        let mut kept = StreamFilter::new();
-        let mut kept_len = 0;
-        for piece in &self.raw {
-            if left == 0 {
-                break;
-            }
-            let mut end = piece.len().min(left);
-            while !piece.is_char_boundary(end) {
-                end -= 1;
-            }
-            kept_len += kept.push(&piece[..end]).len();
-            left -= end;
+    /// The text the filter lets through from the raw stream before its last
+    /// `raw_bytes`: that part is filtered afresh, and flushed, to tell.
+    fn shown_before_tail(&self, raw_bytes: usize) -> String {
+        let mut end = self.raw.len().saturating_sub(raw_bytes);
+        while !self.raw.is_char_boundary(end) {
+            end -= 1;
         }
-        kept_len + kept.flush().len()
+        let mut kept = StreamFilter::new();
+        let mut shown = kept.push(&self.raw[..end]);
+        shown.push_str(&kept.flush());
+        shown
     }
 }
 

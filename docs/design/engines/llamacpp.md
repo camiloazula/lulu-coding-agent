@@ -75,7 +75,7 @@ With `stream: true` the first result is checked before headers are sent, so this
 3. Does `/v1/messages/count_tokens` count `tools` and `system` the same way inference does (it goes through the same converter, so expected yes)?
 4. Is `finish_reason: "length"` from a full window distinguishable in any OpenAI-route field (e.g. `timings`)?
 5. Confirm the object-form `tool_choice` fallback is silent (200) rather than 400.
-6. Does a real build send `timings.cache_n` in the last streamed chunk beside `usage`, and does `usage.prompt_tokens` count the cached prefix (the fixture assumes both)?
+6. Does a real build send `timings.cache_n` in the last streamed chunk beside `usage` (lulu reads `timings` only from a chunk that also carries `usage`), and does `usage.prompt_tokens` count the cached prefix (the fixture assumes it does; a build might report only the part it processed, which would make `cache_n` larger than `prompt_tokens` and the cache count clamp to it)?
 
 ## Draft fixtures
 In `fixtures/llamacpp/`:

@@ -173,9 +173,50 @@ fn an_unclosed_mention_takes_nothing_with_it() {
     assert_eq!(shown("a < b and a <thinking"), "a < b and a ");
 }
 
+/// The sanitizer reads the prose on each side of a fence apart: a block that
+/// is still open at a fence is a mention, and its closing tag after the fence
+/// is a stray one.
 #[test]
-fn a_closing_tag_that_comes_late_still_hides_its_block() {
-    assert_eq!(shown("a <thinking>x\n\n```\ny\n```\n</thinking>b"), "a b");
+fn a_block_does_not_cross_a_fence() {
+    assert_eq!(
+        shown("a <thinking>x\n\n```\ny\n```\n</thinking>b"),
+        "a x\n\n```\ny\n```\nb"
+    );
+    assert_eq!(
+        shown("<thinking>\n```\n</thinking>\n```\nafter <thinking>y</thinking>z"),
+        "\n```\n</thinking>\n```\nafter z"
+    );
+}
+
+/// A mention that never closes still lets a block inside it go, and a later
+/// block of another kind is a block, not a mention: the cap (and nothing
+/// else) makes blocks mentions for the rest of the stream.
+#[test]
+fn a_block_inside_an_unclosed_mention_is_hidden() {
+    assert_eq!(
+        shown("The <thinking> tag. Then `code` and <reasoning>r</reasoning> done"),
+        "The  tag. Then `code` and  done"
+    );
+    // A recovered call whose outer tag never closed, as the sanitizer reads it.
+    assert_eq!(
+        shown("<tool_call>\n<function=read>\n<parameter=path>\nx\n</parameter>\n</function>\n"),
+        "\n\n"
+    );
+    // Many openers of one tag with no closer: each is a mention.
+    let text = "<thinking>a ".repeat(50);
+    assert_eq!(shown(&text[..text.len().min(60)]), "a ".repeat(5));
+}
+
+/// A closing tag in an inline span inside a block is code: the block goes on
+/// to its real end. A span that never closes protects nothing.
+#[test]
+fn a_closing_tag_in_a_span_inside_a_block_does_not_end_it() {
+    assert_eq!(shown("A<thinking>see `</thinking>` here</thinking>B"), "AB");
+    assert_eq!(
+        shown("A<thinking>a ` b</thinking> c\n\nd</thinking>B"),
+        "A c\n\ndB"
+    );
+    assert_eq!(shown("A<thinking>a ` b</thinking> c"), "A c");
 }
 
 #[test]

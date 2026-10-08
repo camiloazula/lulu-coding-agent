@@ -1,9 +1,10 @@
-//! Loading a tool in the middle of a turn leaves the system text alone: a
-//! local engine reuses the evaluated start of the last request, and a system
-//! prompt that changes drops all of it. The tool-search note lists the tools
-//! not loaded yet; it is fixed at the turn's first request, so the model that
-//! calls `search_tools` is sent the same system message after it as before.
+//! Loading a tool in the middle of a turn leaves the start of the system text
+//! alone: a local engine reuses the evaluated start of the last request, and a
+//! system prompt that changes drops all of it. The tool-search note, the list
+//! of the tools not loaded yet, comes after everything else a capability adds,
+//! so when `search_tools` loads a tool only the note's own bytes move.
 
+use super::dispatch_order::OrderCap;
 use super::*;
 
 fn web_fetch() -> Tool<CapabilityContext> {
@@ -32,11 +33,10 @@ fn advertised(request: &CompletionRequest) -> Vec<&str> {
 }
 
 #[tokio::test]
-async fn a_tool_loaded_mid_turn_does_not_change_the_system_message() {
+async fn a_tool_loaded_mid_turn_leaves_the_system_message_before_the_note_unchanged() {
     let model = ScriptedModel::new(vec![
         call_turn("c1", "search_tools", r#"{"query":"fetch a url"}"#),
         text_turn("done"),
-        text_turn("again"),
     ]);
     let requests = model.requests.clone();
     let search = capability_tool_search::register();
@@ -47,36 +47,36 @@ async fn a_tool_loaded_mid_turn_does_not_change_the_system_message() {
     for tool in search.tools() {
         builder = builder.tool(tool);
     }
+    let log = Arc::default();
     let agent = Arc::new(
         builder
-            .capabilities(vec![search])
+            .capabilities(vec![OrderCap::arc("stable", &log), search])
             .build()
             .expect("test agent has a model"),
     );
-    let ctx = CapabilityContext::detached();
 
     agent
-        .run(ctx.clone(), "go", &[])
+        .run(CapabilityContext::detached(), "go", &[])
         .await
         .expect("the turn ends");
-    {
-        let sent = requests.lock().expect("requests lock");
-        assert_eq!(sent.len(), 2, "the call, then the answer");
-        let (before, after) = (system_of(&sent[0]), system_of(&sent[1]));
-        assert!(before.starts_with("sys"), "{before}");
-        assert!(
-            before.contains("- web_fetch"),
-            "the note lists it: {before}"
-        );
-        assert!(!advertised(&sent[0]).contains(&"web_fetch"));
-        assert!(advertised(&sent[1]).contains(&"web_fetch"), "now loaded");
-        assert_eq!(after, before, "the system message did not move");
-    }
-
-    // The next turn starts from what is loaded: nothing is left to list.
-    agent.run(ctx, "go on", &[]).await.expect("the turn ends");
     let sent = requests.lock().expect("requests lock");
-    let next = system_of(&sent[2]);
-    assert!(!next.contains("web_fetch"), "{next}");
-    assert!(advertised(&sent[2]).contains(&"web_fetch"));
+    assert_eq!(sent.len(), 2, "the call, then the answer");
+    let (before, after) = (system_of(&sent[0]), system_of(&sent[1]));
+
+    let note = before
+        .find("Additional tools are available")
+        .expect("the note comes after the rest");
+    let head = before[..note].trim_end();
+    assert!(
+        head.starts_with("sys") && head.contains("[stable]"),
+        "{before}"
+    );
+    assert!(before[note..].contains("- web_fetch"), "{before}");
+    assert!(!advertised(&sent[0]).contains(&"web_fetch"));
+
+    // The tool is loaded: its line leaves the note (the whole note, as it was
+    // the only tool), and not one byte before it changes.
+    assert!(advertised(&sent[1]).contains(&"web_fetch"), "now loaded");
+    assert!(after.starts_with(head), "the system start moved: {after}");
+    assert!(!after.contains("Additional tools are available"), "{after}");
 }

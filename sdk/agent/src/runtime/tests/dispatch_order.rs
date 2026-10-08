@@ -9,17 +9,17 @@ use capabilities_core::{SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow};
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
 
-type Log = Arc<HookMutex<Vec<String>>>;
+pub(super) type Log = Arc<HookMutex<Vec<String>>>;
 
 /// A capability named by `tag` that logs `"{tag}:{hook}"` for every turn hook
 /// and appends `[tag]` to the request's system suffix.
-struct OrderCap {
+pub(super) struct OrderCap {
     tag: &'static str,
     log: Log,
 }
 
 impl OrderCap {
-    fn arc(tag: &'static str, log: &Log) -> Arc<dyn Capability> {
+    pub(super) fn arc(tag: &'static str, log: &Log) -> Arc<dyn Capability> {
         Arc::new(Self {
             tag,
             log: log.clone(),

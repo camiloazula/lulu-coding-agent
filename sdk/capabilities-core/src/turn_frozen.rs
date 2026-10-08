@@ -2,20 +2,21 @@
 //!
 //! A local engine reuses the evaluated start of the last request, and a system
 //! prompt that changes drops all of it. A capability whose system text can
-//! change while a turn runs (tool-search's note of the tools not loaded yet,
-//! the skills index, when a tool is loaded or a skill is discovered)
+//! change while a turn runs (the skills index, when a skill is discovered)
 //! freezes it at the turn's first request instead: the text the model sees
 //! then moves between turns, never inside one. The capability thaws it in
 //! [`crate::Capability::after_turn`], which runs on every way a turn ends.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::CapabilityContext;
 
 /// The text frozen for the turn in progress, in a session's state.
 #[derive(Default)]
 pub struct TurnFrozen {
-    text: Mutex<Option<String>>,
+    /// The run the text was frozen in, and the text: a text frozen in another
+    /// run is stale (a thaw that never came), whatever turn it was.
+    text: Mutex<Option<(Arc<str>, String)>>,
 }
 
 impl TurnFrozen {
@@ -35,11 +36,13 @@ impl TurnFrozen {
             .session_state
             .get_or_insert_with(owner, name, TurnFrozen::default);
         let mut text = frozen.text.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(text) = text.as_ref() {
-            return text.clone();
+        if let Some((run, text)) = text.as_ref() {
+            if *run == ctx.run_id {
+                return text.clone();
+            }
         }
         let made = make();
-        *text = Some(made.clone());
+        *text = Some((ctx.run_id.clone(), made.clone()));
         made
     }
 
@@ -80,6 +83,16 @@ mod tests {
         assert_eq!(text(&ctx, "preview"), "preview", "not the turn's text");
         ctx.dry_run = false;
         assert_eq!(text(&ctx, "later"), "live");
+    }
+
+    #[test]
+    fn a_text_frozen_in_another_run_is_stale_even_if_never_thawed() {
+        let mut ctx = CapabilityContext::detached();
+        ctx.run_id = Arc::from("run-1");
+        assert_eq!(text(&ctx, "first"), "first");
+        assert_eq!(text(&ctx, "changed"), "first");
+        ctx.run_id = Arc::from("run-2");
+        assert_eq!(text(&ctx, "second"), "second");
     }
 
     #[test]
