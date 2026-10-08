@@ -168,6 +168,15 @@ pub fn capability_statuses_from(
         }
     }
     for (slot, candidates) in by_slot {
+        // A project switched this slot off as a whole: no candidate fills it,
+        // whichever are registered and whatever the user picked.
+        if cfg.project_forbidden_slots.contains(slot) {
+            tracing::info!(
+                slot = slot,
+                "slot switched off by the project; left unfilled"
+            );
+            continue;
+        }
         if let Some(configured) = configured_slot_pick(slot_pick, slot) {
             match candidates.iter().find(|cap| cap.name() == configured) {
                 Some(cap) if capability_enabled(cfg, cap.as_ref()) => {

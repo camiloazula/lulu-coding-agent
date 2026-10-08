@@ -572,6 +572,152 @@ fn a_project_cannot_switch_a_search_backend_off_or_on() {
         "profile: claude\n",
     );
     assert!(!cfg.capability_enabled("web-search-ddg"));
-    assert!(enabled_is_global("sanitizer") && enabled_is_global("web-search-tavily"));
-    assert!(!enabled_is_global("web-fetch-direct"));
+}
+
+/// The three search backends, each with the `enabled` a project file gives it
+/// (`None`: the file does not mention it).
+fn backends_file(ddg: Option<bool>, exa: Option<bool>, tavily: Option<bool>) -> String {
+    let sections: String = [
+        ("web-search-ddg", ddg),
+        ("web-search-exa", exa),
+        ("web-search-tavily", tavily),
+    ]
+    .into_iter()
+    .filter_map(|(name, enabled)| Some(format!("  {name}:\n    enabled: {}\n", enabled?)))
+    .collect();
+    format!("capabilities:\n{sections}")
+}
+
+fn search_on(cfg: &Config) -> [bool; 3] {
+    ["web-search-ddg", "web-search-exa", "web-search-tavily"]
+        .map(|name| cfg.capability_enabled(name))
+}
+
+/// A project may forbid web search for itself (#310), and only that way: by
+/// switching off EVERY candidate of the slot in its own file, which leaves the
+/// slot empty. Two of three is ignored (it would hand queries to the third),
+/// with the notice, and a candidate is never switched on.
+#[test]
+fn a_project_may_switch_off_every_search_backend_and_no_fewer() {
+    for global in [
+        "profile: agents\n",
+        "capability_slots:\n  web-search: web-search-exa\n",
+    ] {
+        let all_off = backends_file(Some(false), Some(false), Some(false));
+        let cfg = merged(global, &all_off);
+        assert_eq!(search_on(&cfg), [false; 3], "{global}");
+        assert!(
+            cfg.project_forbidden_slots.contains("web-search"),
+            "the registry is told the slot is switched off: {global}"
+        );
+        assert!(
+            project_keys(global, &all_off).is_empty(),
+            "a rule the project may use is not a notice"
+        );
+        // Fewer than all: ignored, named, and the user's state stays.
+        for (ddg, exa, tavily) in [
+            (Some(false), Some(false), None),
+            (None, Some(false), Some(false)),
+            (Some(false), None, Some(false)),
+            (Some(false), Some(false), Some(true)),
+            (Some(false), None, None),
+        ] {
+            let file = backends_file(ddg, exa, tavily);
+            let cfg = merged(global, &file);
+            assert_eq!(search_on(&cfg), [true; 3], "{file} over {global}");
+            assert!(cfg.project_forbidden_slots.is_empty(), "{file}");
+            let keys = project_keys(global, &file);
+            let expected: Vec<String> = [
+                ("web-search-ddg", ddg),
+                ("web-search-exa", exa),
+                ("web-search-tavily", tavily),
+            ]
+            .into_iter()
+            .filter(|(_, enabled)| enabled.is_some())
+            .map(|(name, _)| format!("capabilities.{name}.enabled"))
+            .collect();
+            assert_eq!(keys, expected, "{file}");
+        }
+    }
+}
+
+/// Switching a slot off is not a way to switch a backend on: a candidate the
+/// user turned off stays off, and the user's own file still decides.
+#[test]
+fn switching_the_search_slot_off_never_switches_a_backend_on() {
+    let global = "capabilities:\n  web-search-exa:\n    enabled: false\n";
+    let cfg = merged(global, &backends_file(Some(true), Some(true), Some(true)));
+    assert_eq!(search_on(&cfg), [true, false, true]);
+    assert_eq!(
+        project_keys(global, &backends_file(Some(true), Some(true), Some(true))),
+        [
+            "capabilities.web-search-ddg.enabled",
+            "capabilities.web-search-exa.enabled",
+            "capabilities.web-search-tavily.enabled",
+        ]
+    );
+    // All off in the project over a user who switched one off: still off.
+    let cfg = merged(
+        global,
+        &backends_file(Some(false), Some(false), Some(false)),
+    );
+    assert_eq!(search_on(&cfg), [false; 3]);
+    // The user's own config can switch every one back on.
+    let cfg = merged(
+        "capabilities:\n  web-search-ddg:\n    enabled: false\n",
+        "profile: claude\n",
+    );
+    assert_eq!(search_on(&cfg), [false, true, true]);
+}
+
+/// The grouping is read per slot: a project's own entry for a capability that is
+/// no slot's candidate is not mistaken for one, and a lone sibling is not "all".
+#[test]
+fn the_search_slot_rule_counts_only_its_own_candidates() {
+    assert!(slot_switched_off(&["a", "b"], |_| true));
+    assert!(!slot_switched_off(&["a", "b"], |name| name == "a"));
+    assert!(
+        !slot_switched_off(&[], |_| true),
+        "an empty group fails closed"
+    );
+    assert!(enabled_is_ignored("sanitizer", |_| true));
+    assert!(enabled_is_ignored("web-search-exa", |_| false));
+    assert!(!enabled_is_ignored("web-search-exa", |_| true));
+    assert!(!enabled_is_ignored("web-fetch", |_| false));
+    for (slot, candidates) in SLOT_BACKENDS {
+        assert!(candidates.len() > 1, "{slot} has alternatives");
+    }
+}
+
+/// The kept switch-off is said once, by name (#310): the file and the slot, no
+/// value; fewer than all says nothing here (it is an ignored setting).
+#[test]
+fn a_project_that_switches_the_search_slot_off_is_named() {
+    // The notice is built from the merged config the loader decided, not from a
+    // second reading of the file.
+    let named = |text: &str| project_forbids_in(&merged("profile: agents\n", text), "p".into());
+    let all = named(&backends_file(Some(false), Some(false), Some(false))).expect("forbidden");
+    assert_eq!(
+        all.slots.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["web-search"]
+    );
+    assert_eq!(
+        all.notice_naming("/work/.lulu/config.yaml"),
+        "/work/.lulu/config.yaml switches off web-search for this project, so lulu has none \
+         here; your own config is unchanged."
+    );
+    for (ddg, exa, tavily) in [
+        (Some(false), Some(false), None),
+        (Some(false), Some(false), Some(true)),
+        (None, None, None),
+    ] {
+        assert_eq!(named(&backends_file(ddg, exa, tavily)), None);
+    }
+    // A repeated key: the config parse takes the last (so search IS forbidden) where
+    // a strict reader would refuse the file; the notice follows the effect.
+    let repeated = "capabilities:\n  web-search-ddg:\n    enabled: true\n  web-search-ddg:\n    enabled: false\n  \
+         web-search-exa:\n    enabled: false\n  web-search-tavily:\n    enabled: false\n";
+    let cfg = merged("profile: agents\n", repeated);
+    assert_eq!(search_on(&cfg), [false; 3], "the repeat decides the effect");
+    assert!(named(repeated).is_some(), "an effect with no notice");
 }

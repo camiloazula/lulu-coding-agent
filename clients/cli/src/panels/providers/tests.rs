@@ -189,6 +189,34 @@ fn each_configured_provider_is_a_link_then_add_provider() {
     assert_eq!(setup.sheet.sheet().title(), "Providers");
 }
 
+/// The list's value, the detail line and ACP's `/provider` say the same of a key a
+/// project config took away (#310), and the row is drawn in `err`.
+#[test]
+fn a_key_a_project_took_away_is_named_in_the_list() {
+    let mut cfg = config(None);
+    let groq = name("Groq");
+    cfg.set_resolved_key(
+        &groq,
+        Some(agent::credentials::SecretString::from("sk-fake-for-a-test")),
+    );
+    cfg.providers.get_mut(&groq).unwrap().key_withheld = Some(agent::config::schema::WithheldKey {
+        file: std::path::PathBuf::from("/work/repo/.lulu/config.yaml"),
+        changed: vec!["base_url"],
+        had_key: true,
+    });
+    let setup = Setup::new(cfg.clone());
+    let row = &setup.sheet.sheet().rows()[0];
+    assert_eq!(row.label, "Groq");
+    assert_eq!(
+        row.kind,
+        RowKind::Link {
+            value: "key not used (project config)".to_string()
+        }
+    );
+    assert!(row.failed && !row.quiet);
+    assert!(row.detail.contains("key not used (project config)"));
+}
+
 #[test]
 fn a_provider_without_a_base_url_shows_its_protocols_own_address() {
     let mut cfg = Config::default();
@@ -2967,6 +2995,7 @@ fn moved_by_project() -> Setup {
     section.key_withheld = Some(agent::config::schema::WithheldKey {
         file: std::path::PathBuf::from("/work/repo/.lulu/config.yaml"),
         changed: vec!["base_url"],
+        had_key: false,
     });
     let outcome = agent::credentials::hydrate_pair(
         &mut merged,

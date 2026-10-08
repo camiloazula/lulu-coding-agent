@@ -34,21 +34,54 @@ use std::path::PathBuf;
 /// other capability a project may switch off, never on.)
 pub const GLOBAL_ENABLED: &[&str] = &["sanitizer"];
 
-/// The candidates of a slot with alternatives: whether each is `enabled` is the
-/// user's alone, switched either way. With no slot pick the registry takes the
-/// FIRST enabled candidate, so a project that switched `web-search-ddg` off would
-/// hand every query to `web-search-exa` or `-tavily`, on the user's key from the
-/// config or `EXA_API_KEY` / `TAVILY_API_KEY`. A test in the CLI keeps this list equal to
-/// the candidates of every slot with more than one, so a new alternative is
-/// classified when it is added. (Single-candidate capabilities a project may still
-/// switch off.)
-pub const SLOT_BACKENDS: &[&str] = &["web-search-ddg", "web-search-exa", "web-search-tavily"];
+/// The candidates of every slot with alternatives, as `(slot, candidates)`:
+/// whether each is `enabled` is the user's alone, with one exception (below). With
+/// no slot pick the registry takes the FIRST enabled candidate, so a project that
+/// switched `web-search-ddg` off would hand every query to `web-search-exa` or
+/// `-tavily`, on the user's key from the config or `EXA_API_KEY` /
+/// `TAVILY_API_KEY`; one that switched on a candidate the user turned off would do
+/// the same. A project may switch a slot OFF as a whole, by switching off EVERY
+/// candidate in its own file ([`slot_switched_off`]): the slot is then left empty
+/// and no query goes anywhere. It may never switch a candidate on. A test in the
+/// CLI keeps this grouping equal to the slots with more than one candidate, so a
+/// new alternative is classified when it is added. (Single-candidate capabilities
+/// a project may still switch off.)
+pub const SLOT_BACKENDS: &[(&str, &[&str])] = &[(
+    "web-search",
+    &["web-search-ddg", "web-search-exa", "web-search-tavily"],
+)];
 
-/// Whether the `enabled` switch of `capability` is read from the user's own config
-/// only ([`GLOBAL_ENABLED`] and [`SLOT_BACKENDS`]).
-#[must_use]
-pub fn enabled_is_global(capability: &str) -> bool {
-    GLOBAL_ENABLED.contains(&capability) || SLOT_BACKENDS.contains(&capability)
+/// The candidates of the [`SLOT_BACKENDS`] slot `capability` belongs to.
+fn backend_group(capability: &str) -> Option<&'static [&'static str]> {
+    SLOT_BACKENDS
+        .iter()
+        .map(|(_, candidates)| *candidates)
+        .find(|candidates| candidates.contains(&capability))
+}
+
+/// Whether the project file turns off EVERY one of a slot's `candidates`
+/// (`switched_off` says whether it turns one off). Fails closed: an empty group,
+/// or any candidate the file leaves alone, is not a slot switched off.
+fn slot_switched_off(candidates: &[&str], switched_off: impl Fn(&str) -> bool) -> bool {
+    !candidates.is_empty() && candidates.iter().all(|name| switched_off(name))
+}
+
+/// The slots of [`SLOT_BACKENDS`] the project file switches off as a whole.
+fn forbidden_slots(switched_off: impl Fn(&str) -> bool) -> BTreeSet<String> {
+    SLOT_BACKENDS
+        .iter()
+        .filter(|(_, candidates)| slot_switched_off(candidates, &switched_off))
+        .map(|(slot, _)| (*slot).to_string())
+        .collect()
+}
+
+/// Whether a project's `enabled` on `capability` is ignored: it is the user's
+/// alone ([`GLOBAL_ENABLED`]), or a [`SLOT_BACKENDS`] candidate whose slot the
+/// project does not switch off as a whole. The merge (on the parsed `Config`) and
+/// the notice (on the file's text) both ask this, so they agree.
+fn enabled_is_ignored(capability: &str, switched_off: impl Fn(&str) -> bool) -> bool {
+    GLOBAL_ENABLED.contains(&capability)
+        || backend_group(capability).is_some_and(|group| !slot_switched_off(group, switched_off))
 }
 
 /// How many settings, and how many characters of each name, a notice shows: the
@@ -123,14 +156,38 @@ pub fn project_may_set(capability: &str, key: &str) -> bool {
 /// Reduce a project's `overlay` to what a project may set, before it is merged:
 /// of every capability's settings only those in [`PROJECT_MAY_SET`] stay, the
 /// `enabled` of a [`GLOBAL_ENABLED`] capability or a [`SLOT_BACKENDS`] one is not the
-/// project's (either value), and
+/// project's (either value; a project that switches off EVERY candidate of a slot
+/// keeps that), and
 /// neither is the master switch `capabilities_active`.
 pub(super) fn keep_project_settings(overlay: &mut Config) {
+    // Decided on the whole overlay first: whether a candidate's `off` stays
+    // depends on its siblings. A capability the file does not mention is not off.
+    let ignored: BTreeSet<String> = overlay
+        .capabilities
+        .keys()
+        .filter(|name| {
+            enabled_is_ignored(name, |other| {
+                overlay
+                    .capabilities
+                    .get(other)
+                    .is_some_and(|entry| !entry.enabled)
+            })
+        })
+        .cloned()
+        .collect();
+    // Remembered on the config, so the registry leaves the slot empty whatever
+    // candidates a host registered beyond the ones listed here.
+    overlay.project_forbidden_slots = forbidden_slots(|other| {
+        overlay
+            .capabilities
+            .get(other)
+            .is_some_and(|entry| !entry.enabled)
+    });
     for (name, entry) in &mut overlay.capabilities {
         entry
             .configurations
             .retain(|key, _| project_may_set(name, key));
-        if enabled_is_global(name) {
+        if ignored.contains(name) {
             entry.enabled = true;
         }
     }
@@ -256,9 +313,20 @@ pub(super) fn project_settings_in(
     (!keys.is_empty()).then_some(IgnoredProjectSettings { path, keys })
 }
 
+/// Whether the project file `doc` sets `enabled: false` on `capability`.
+fn file_turns_off(doc: &serde_yaml::Value, capability: &str) -> bool {
+    doc.get("capabilities")
+        .and_then(serde_yaml::Value::as_mapping)
+        .and_then(|capabilities| capabilities.get(capability))
+        .and_then(|entry| entry.get("enabled"))
+        .and_then(serde_yaml::Value::as_bool)
+        == Some(false)
+}
+
 /// The ignored settings `doc` (a project file) sets, by capability name then
 /// key: each configuration key with a value that is not in [`PROJECT_MAY_SET`];
-/// the `enabled` of a [`GLOBAL_ENABLED`] or [`SLOT_BACKENDS`] capability, however set; a capability
+/// the `enabled` of a [`GLOBAL_ENABLED`] capability or a [`SLOT_BACKENDS`] candidate (unless the
+/// file switches off the whole slot), however set; a capability
 /// it switches on although the user's config has it off; and `capabilities_active`,
 /// however set.
 fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
@@ -267,6 +335,9 @@ fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
     let capabilities = doc
         .get("capabilities")
         .and_then(serde_yaml::Value::as_mapping);
+    // What the file turns off, the same test `keep_project_settings` makes on the
+    // parsed config.
+    let turns_off = |name: &str| file_turns_off(doc, name);
     for (name, entry) in capabilities.into_iter().flatten() {
         let Some(name) = name.as_str() else { continue };
         let found = by_capability.entry(name.to_string()).or_default();
@@ -285,7 +356,8 @@ fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
             .capabilities
             .get(name)
             .is_some_and(|globally| !globally.enabled);
-        if (enabled.is_some() && enabled_is_global(name)) || (enabled == Some(true) && off_globally)
+        if (enabled.is_some() && enabled_is_ignored(name, turns_off))
+            || (enabled == Some(true) && off_globally)
         {
             found.insert("enabled".to_string());
         }
@@ -315,6 +387,48 @@ fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
     keys.extend(ignored_logger_keys(doc));
     keys.extend(ignored_provider_keys(doc));
     keys
+}
+
+/// A slot the project config switched off as a whole (it switched off every
+/// candidate, see [`SLOT_BACKENDS`]): web search is off in this project. Not an
+/// ignored setting but a kept one, said once so a user who picked a backend is not
+/// left to wonder why there is no search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectForbids {
+    pub path: PathBuf,
+    /// The slots, as `SLOT_BACKENDS` names them.
+    pub slots: BTreeSet<String>,
+}
+
+impl ProjectForbids {
+    /// The one-line notice: which file and which slots, never a value. The path
+    /// is from the file system, so a client passes the text through its sanitiser.
+    #[must_use]
+    pub fn notice_naming(&self, path: &str) -> String {
+        let slots: Vec<&str> = self.slots.iter().map(String::as_str).collect();
+        format!(
+            "{path} switches off {} for this project, so lulu has none here; your own config \
+             is unchanged.",
+            slots.join(", ")
+        )
+    }
+}
+
+/// The slots the project config of the working directory switched off as a whole,
+/// or `None`. `merged` is the config the loader built: the answer is the effect it
+/// already decided ([`Config::project_forbidden_slots`]), not a second reading of
+/// the file, so the notice and the effect cannot disagree (a file the two parsers
+/// read differently, such as a repeated key, still gets its notice).
+#[must_use]
+pub fn project_forbids(merged: &Config) -> Option<ProjectForbids> {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    project_forbids_in(merged, find_project_config(&cwd)?)
+}
+
+/// [`project_forbids`] naming the project config file at `path`.
+pub(super) fn project_forbids_in(merged: &Config, path: PathBuf) -> Option<ProjectForbids> {
+    let slots = merged.project_forbidden_slots.clone();
+    (!slots.is_empty()).then_some(ProjectForbids { path, slots })
 }
 
 /// The slot picks `doc` (a project file) sets, as `capability_slots.<slot>`, by

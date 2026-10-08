@@ -396,11 +396,11 @@ async fn the_api_key_row_says_a_key_is_withheld_before_it_blames_the_variable() 
         ProviderName::new("Groq").unwrap(),
         config::schema::ProviderConfig {
             protocol: Some(BackendProtocol::OpenAi),
-            base_url: Some("http://127.0.0.1:1/v1".to_string()),
             api_key_env: Some("LULU_TEST_VARIABLE_THAT_IS_NEVER_SET".to_string()),
             key_withheld: Some(config::schema::WithheldKey {
                 file: "/work/.lulu/config.yaml".into(),
                 changed: vec!["base_url"],
+                had_key: true,
             }),
             ..config::schema::ProviderConfig::default()
         },
@@ -411,8 +411,61 @@ async fn the_api_key_row_says_a_key_is_withheld_before_it_blames_the_variable() 
         .iter()
         .find(|row| row.field == "api key")
         .map(|row| row.value.clone());
+    assert_eq!(row.as_deref(), Some("key not used (project config)"));
+    let warning = report
+        .warnings
+        .iter()
+        .find(|warning| warning.contains("No API key"))
+        .expect("a warning");
+    assert!(
+        warning.contains("A project config changed where its key goes"),
+        "{warning}"
+    );
+
+    // A withheld mark on a provider with no key to lose (a keyless server) is
+    // no reason: the row says what it always did.
+    cfg.providers
+        .get_mut(&ProviderName::new("Groq").unwrap())
+        .unwrap()
+        .key_withheld
+        .as_mut()
+        .unwrap()
+        .had_key = false;
+    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, None).await;
+    let row = report.model.iter().find(|row| row.field == "api key");
     assert_eq!(
-        row.as_deref(),
-        Some("not set (withheld: a project config changed this provider)")
+        row.map(|row| row.value.as_str()),
+        Some("not set ($LULU_TEST_VARIABLE_THAT_IS_NEVER_SET is not set)")
+    );
+}
+
+/// A key the keyring's entry refuses is named the same way (and a warning says
+/// what to do), not as a key that was never there.
+#[tokio::test]
+async fn the_api_key_row_names_a_key_the_keyring_entry_refuses() {
+    let reference: ModelRef = "Groq:m".parse().unwrap();
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        ProviderName::new("Groq").unwrap(),
+        config::schema::ProviderConfig {
+            protocol: Some(BackendProtocol::OpenAi),
+            ..config::schema::ProviderConfig::default()
+        },
+    );
+    cfg.refused_keys.insert(
+        ProviderName::new("Groq").unwrap(),
+        config::credentials::KeyRefusal::OtherAddress,
+    );
+    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, None).await;
+    let row = report.model.iter().find(|row| row.field == "api key");
+    assert_eq!(
+        row.map(|row| row.value.as_str()),
+        Some("key not used (entered for another address)")
+    );
+    assert!(
+        report.warnings.iter().any(|warning| warning
+            .contains("The saved key was entered for another address; enter it again in /model.")),
+        "{:?}",
+        report.warnings
     );
 }

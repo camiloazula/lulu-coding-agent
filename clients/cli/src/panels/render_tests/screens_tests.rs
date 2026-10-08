@@ -55,6 +55,9 @@ enum Screen {
     Aside,
     Palette,
     Model,
+    /// The same tab with keys lulu holds and will not use (a project config
+    /// moved the address they were given for).
+    ModelNoKey,
     Providers,
     /// A new provider's form, its API key being typed.
     ProviderNew,
@@ -101,7 +104,7 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 28] = [
+    const ALL: [Screen; 29] = [
         Screen::Welcome,
         Screen::Working,
         Screen::Done,
@@ -110,6 +113,7 @@ impl Screen {
         Screen::Aside,
         Screen::Palette,
         Screen::Model,
+        Screen::ModelNoKey,
         Screen::Providers,
         Screen::ProviderNew,
         Screen::ProviderEdit,
@@ -142,6 +146,7 @@ impl Screen {
             Screen::Aside => "aside",
             Screen::Palette => "palette",
             Screen::Model => "model",
+            Screen::ModelNoKey => "model-no-key",
             Screen::Providers => "providers",
             Screen::ProviderNew => "provider-new",
             Screen::ProviderEdit => "provider-edit",
@@ -169,6 +174,7 @@ impl Screen {
         match self {
             Screen::Narrow => NARROW,
             Screen::Model
+            | Screen::ModelNoKey
             | Screen::Providers
             | Screen::ProviderNew
             | Screen::ProviderEdit
@@ -313,6 +319,16 @@ impl Screen {
                 ("●", Fg(Accent)),
                 ("○", Fg(Hint)),
                 ("›", Fg(Accent)),
+                ("in use", Fg(Muted)),
+            ],
+            Screen::ModelNoKey => &[
+                ("╭", Fg(Rule)),
+                ("Settings", Bold(Text)),
+                ("Model", Fg(Accent)),
+                ("anthropic", Fg(Hint)),
+                // The reason a key is not used, in `err`; the fact on the detail
+                // line is `hint`, like `no API key`.
+                ("No API key used", Fg(Err)),
                 ("in use", Fg(Muted)),
             ],
             Screen::Providers => &[
@@ -467,6 +483,46 @@ impl Screen {
                 let mut app = after_a_turn(model_cfg());
                 app.panel = crate::panels::ActivePanel::settings(model_sheet());
                 // The mockup's focus: the model after the one in use.
+                press(&mut app, KeyCode::Down);
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::ModelNoKey => {
+                // A project config moved both providers' addresses: the keys held
+                // for them are not used. `anthropic` is the protocol's own cloud, so
+                // its list is not asked for and says why; `openai` is a local
+                // address and is asked like any keyless server.
+                let mut cfg = model_cfg();
+                for (provider, changed) in [
+                    (agent::ProviderName::anthropic(), "protocol"),
+                    (agent::ProviderName::openai(), "base_url"),
+                ] {
+                    cfg.set_resolved_key(
+                        &provider,
+                        Some(agent::credentials::SecretString::from(
+                            "sk-fake-for-a-golden",
+                        )),
+                    );
+                    cfg.providers.entry(provider).or_default().key_withheld =
+                        Some(agent::config::schema::WithheldKey {
+                            file: PathBuf::from("/work/repo/.lulu/config.yaml"),
+                            changed: vec![changed],
+                            had_key: true,
+                        });
+                }
+                let mut app = after_a_turn(cfg.clone());
+                app.panel = crate::panels::ActivePanel::settings(
+                    crate::panels::model::ModelSheet::with_unasked_lists(
+                        &cfg,
+                        &[(
+                            agent::ProviderName::openai(),
+                            vec![
+                                "nemotron-3.5-lightning".to_string(),
+                                "qwen2.5-coder:14b".to_string(),
+                                "gemma3:12b".to_string(),
+                            ],
+                        )],
+                    ),
+                );
                 press(&mut app, KeyCode::Down);
                 terminal(&mut app, Vec::new(), size)
             }

@@ -212,3 +212,49 @@ async fn the_users_own_logger_captures_and_a_harmless_project_says_nothing() {
         "the user's own capture setting captured nothing; stderr: {stderr}"
     );
 }
+
+/// A project may forbid web search for itself, and lulu says so once (#310): the
+/// file and the slot are named, never a value, and nothing is said of a project
+/// that switches off fewer backends than all (that one is an ignored setting).
+#[tokio::test]
+async fn a_project_that_switches_web_search_off_is_told_so_once() {
+    let fake = FakeOpenAi::start("true").await;
+    let home = home(
+        &fake.base_url,
+        "capability_slots:\n  web-search: web-search-exa\n",
+    );
+    let root = hostile_workspace(
+        "capabilities:\n  web-search-ddg:\n    enabled: false\n  \
+         web-search-exa:\n    enabled: false\n  web-search-tavily:\n    enabled: false\n",
+    );
+    let workspace = root.path().join("repo\u{1b}[31mred");
+
+    let stderr = one_shot(home.path(), &workspace).await;
+
+    assert!(
+        !fake.requests().is_empty(),
+        "the turn ran, or this test proves nothing; stderr: {stderr}"
+    );
+    assert_eq!(
+        stderr
+            .matches("switches off web-search for this project")
+            .count(),
+        1,
+        "{stderr}"
+    );
+    assert!(stderr.contains(".lulu/config.yaml"), "{stderr}");
+    assert!(
+        !stderr.contains("which lulu ignores"),
+        "kept, not ignored: {stderr}"
+    );
+    assert!(!stderr.contains('\u{1b}'), "an escape byte: {stderr:?}");
+
+    // Two of three is an ignored setting, not a forbidden slot.
+    let root = hostile_workspace(
+        "capabilities:\n  web-search-ddg:\n    enabled: false\n  web-search-exa:\n    enabled: false\n",
+    );
+    let workspace = root.path().join("repo\u{1b}[31mred");
+    let stderr = one_shot(home.path(), &workspace).await;
+    assert!(!stderr.contains("switches off web-search"), "{stderr}");
+    assert!(stderr.contains("which lulu ignores"), "{stderr}");
+}

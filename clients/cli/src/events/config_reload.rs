@@ -405,6 +405,7 @@ mod tests {
             .key_withheld = Some(agent::config::schema::WithheldKey {
             file: std::path::PathBuf::from("/work/repo/.lulu/config.yaml"),
             changed: vec!["base_url", "protocol"],
+            had_key: false,
         });
         assert!(
             held_runtime.api_key(&groq_name).is_none(),
@@ -457,6 +458,7 @@ mod tests {
             .key_withheld = Some(agent::config::schema::WithheldKey {
             file: std::path::PathBuf::from("/work/repo/.lulu/config.yaml"),
             changed: vec!["base_url"],
+            had_key: false,
         });
         // The keyring cannot give the key now (locked): the session's copy is
         // what is carried, through the global document.
@@ -486,6 +488,7 @@ mod tests {
             .key_withheld = Some(agent::config::schema::WithheldKey {
             file: std::path::PathBuf::from("/work/repo/.lulu/config.yaml"),
             changed: vec!["base_url"],
+            had_key: false,
         });
     }
 

@@ -444,13 +444,22 @@ async fn main() -> Result<std::process::ExitCode> {
     // Nor can it name a program, an address, a credential or a permission for a
     // capability, or switch one on that the user turned off: say so too.
     let global_for_notice = global_cfg.clone();
-    let ignored_settings =
-        tokio::task::spawn_blocking(move || agent::config::project_settings(&global_for_notice))
-            .await
-            .map_err(|error| anyhow!("reading the project config failed unexpectedly: {error}"))?;
+    let merged_for_notice = cfg.clone();
+    let (ignored_settings, forbids) = tokio::task::spawn_blocking(move || {
+        (
+            agent::config::project_settings(&global_for_notice),
+            agent::config::project_forbids(&merged_for_notice),
+        )
+    })
+    .await
+    .map_err(|error| anyhow!("reading the project config failed unexpectedly: {error}"))?;
     key_notices.extend(
         ignored_settings.map(|ignored| ignored.notice_naming(&sanitize::path_text(&ignored.path))),
     );
+    // A project may switch a whole slot (web search) off for itself; that is kept,
+    // and said once.
+    key_notices
+        .extend(forbids.map(|forbids| forbids.notice_naming(&sanitize::path_text(&forbids.path))));
     // Every notice holds a path or a name read from disk. They all leave from
     // here (the one-shot print, the ACP hand-off and the TUI), so this is the
     // one place that strips what a terminal would obey.

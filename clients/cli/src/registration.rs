@@ -552,8 +552,9 @@ mod tests {
     /// the first ENABLED candidate, so a project that switches `web-search-ddg` off
     /// would hand the user's queries to a paid backend. Every candidate of a slot
     /// with alternatives has its `enabled` read from the user's config only
-    /// (`SLOT_BACKENDS`); a project may still switch a lone candidate off, which
-    /// empties its slot and never fills it with another. `profile` and
+    /// (`SLOT_BACKENDS`), bar a project that switches off EVERY candidate of a slot,
+    /// which leaves it empty (#310); a project may also switch a lone candidate off,
+    /// which empties its slot and never fills it with another. `profile` and
     /// `capabilities_active` do not reach the winners either.
     #[test]
     fn a_project_cannot_choose_a_slot_winner_by_switching_candidates_off() {
@@ -565,15 +566,23 @@ mod tests {
                 candidates.entry(slot).or_default().push(cap.name());
             }
         }
-        // A new alternative must be classified in `project_overrides::SLOT_BACKENDS`.
-        let mut alternatives: Vec<&str> = candidates
-            .values()
-            .filter(|names| names.len() > 1)
-            .flatten()
-            .copied()
+        // A new alternative must be classified in `project_overrides::SLOT_BACKENDS`,
+        // grouped by the slot it fills.
+        fn sorted<'a>(slot: &'static str, names: &[&'a str]) -> (&'static str, Vec<&'a str>) {
+            let mut names = names.to_vec();
+            names.sort_unstable();
+            (slot, names)
+        }
+        let mut alternatives: Vec<_> = candidates
+            .iter()
+            .filter(|(_, names)| names.len() > 1)
+            .map(|(slot, names)| sorted(slot, names))
             .collect();
         alternatives.sort_unstable();
-        let mut listed = agent::config::SLOT_BACKENDS.to_vec();
+        let mut listed: Vec<_> = agent::config::SLOT_BACKENDS
+            .iter()
+            .map(|(slot, names)| sorted(slot, names))
+            .collect();
         listed.sort_unstable();
         assert_eq!(alternatives, listed);
 
@@ -606,13 +615,23 @@ mod tests {
                     let after = slot_winners(&cfg, &caps);
                     for (slot, names) in &candidates {
                         let same = after.get(slot) == before.get(slot);
-                        let emptied = names.len() == 1 && !after.contains_key(slot);
+                        // A lone candidate switched off empties its slot; so does a
+                        // project that switches off EVERY candidate of one (#310).
+                        let all_off =
+                            state == "false" && names.iter().all(|name| off.contains(name));
+                        let emptied = (names.len() == 1 || all_off) && !after.contains_key(slot);
                         assert!(
                             same || emptied,
                             "{off:?} enabled: {state} moved {slot} to {:?} (was {:?}) over: {global_text}",
                             after.get(slot),
                             before.get(slot)
                         );
+                        if all_off && names.len() > 1 {
+                            assert!(
+                                !after.contains_key(slot),
+                                "{off:?} off left {slot} filled over: {global_text}"
+                            );
+                        }
                     }
                 }
             }

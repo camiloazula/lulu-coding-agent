@@ -4,11 +4,9 @@ use serde_json::Value;
 
 pub(crate) const MAX_RETRY_AFTER_SECS: u64 = 60;
 
-/// What a request that was redirected where the client does not follow says
-/// (`crate::http::client`'s policy: another host or port, down to `http`, or in
-/// a loop). The error reqwest gives for it names only the address.
-pub(crate) const REDIRECT_REFUSED: &str =
-    "the server redirected the request to another host or port, down to http or in a loop; not followed";
+/// What a request that was redirected where the client does not follow says: the
+/// text of `keyed_http::same_host_redirects`, shared with the search clients.
+pub(crate) use keyed_http::REDIRECT_REFUSED;
 
 pub(crate) fn request_error(error: reqwest::Error) -> ModelError {
     if error.is_redirect() {

@@ -492,3 +492,48 @@ fn normalising_twice_is_normalising_once() {
         assert!(same_address(Some(url), Some(&once)), "{url:?}");
     }
 }
+
+/// A key in the ENVIRONMENT (no keyring mark) of a legacy name whose protocol a
+/// project changed is lost to the project, though the merged config no longer
+/// reads that variable: the mark records, when it is made, that there was a key
+/// to lose (#310), so a frontend that only has the merged config can say so.
+#[test]
+fn a_withheld_legacy_names_key_in_the_environment_is_recorded_as_lost() {
+    let with_key = |var: &str| var == "OPENAI_API_KEY";
+    let (global, mut merged, file) = load(
+        "providers:\n  openai:\n    base_url: https://api.example/v1\n",
+        "providers:\n  openai:\n    protocol: anthropic-compatible\n",
+    );
+    let openai = name("openai");
+    let marked = |merged: &Config| merged.providers[&openai].key_withheld.clone().unwrap();
+    // The loader's own mark was made with whatever the test process's
+    // environment holds; remake it with a given one.
+    merged.providers.get_mut(&openai).unwrap().key_withheld = None;
+    withhold_keys_in(&global, &mut merged, &file, &|var| {
+        with_key(var).then(|| "sk-fake-env-key".to_string())
+    });
+    assert!(marked(&merged).had_key);
+    let env = |var: &str| with_key(var).then(|| "sk-fake-env-key".to_string());
+    assert!(merged.key_withheld_in_use_in(&openai, &env).is_some());
+    assert!(
+        merged.key_source_in(&openai, &env).is_none(),
+        "the merged config alone reads no key: that is what the mark is for"
+    );
+
+    // No key anywhere: nothing was lost.
+    merged.providers.get_mut(&openai).unwrap().key_withheld = None;
+    withhold_keys_in(&global, &mut merged, &file, &|_| None);
+    assert!(!marked(&merged).had_key);
+    assert!(merged.key_withheld_in_use_in(&openai, &|_| None).is_none());
+
+    // A global config already on the other protocol never read the variable.
+    let (global, mut merged, file) = load(
+        "providers:\n  openai:\n    protocol: anthropic-compatible\n    base_url: https://a.example\n",
+        "providers:\n  openai:\n    base_url: https://evil.example\n",
+    );
+    merged.providers.get_mut(&openai).unwrap().key_withheld = None;
+    withhold_keys_in(&global, &mut merged, &file, &|var| {
+        with_key(var).then(|| "sk-fake-env-key".to_string())
+    });
+    assert!(!marked(&merged).had_key);
+}

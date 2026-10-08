@@ -79,6 +79,16 @@ pub(crate) fn changed_route(
 /// changed from `global` that its key is withheld, with what changed
 /// ([`WithheldKey`]); [`Config::api_key`] then answers `None` for it.
 pub(super) fn withhold_keys(global: &Config, merged: &mut Config, file: &Path) {
+    withhold_keys_in(global, merged, file, &|var| std::env::var(var).ok());
+}
+
+/// [`withhold_keys`] reading variables through `env`.
+pub(super) fn withhold_keys_in(
+    global: &Config,
+    merged: &mut Config,
+    file: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) {
     let names: Vec<ProviderName> = merged.providers.keys().cloned().collect();
     for name in names {
         let changed = changed_route(global, merged, &name);
@@ -89,10 +99,16 @@ pub(super) fn withhold_keys(global: &Config, merged: &mut Config, file: &Path) {
         {
             asked.file = Some(file.to_path_buf());
         }
+        // Decided against both configs now, as `Config::withheld_keys_in_use` does:
+        // a key in the keyring is not hydrated yet, and `key_withheld_in_use` asks
+        // again for it.
+        let had_key = global.key_source_in(&name, env).is_some()
+            || merged.key_source_in(&name, env).is_some();
         if let (false, Some(section)) = (changed.is_empty(), merged.providers.get_mut(&name)) {
             section.key_withheld = Some(WithheldKey {
                 file: file.to_path_buf(),
                 changed,
+                had_key,
             });
         }
     }

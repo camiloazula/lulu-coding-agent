@@ -82,6 +82,7 @@ impl Config {
         section.key_withheld = Some(WithheldKey {
             file: std::path::PathBuf::new(),
             changed: vec!["base_url"],
+            had_key: true,
         });
         true
     }
@@ -148,6 +149,7 @@ mod tests {
         cfg.providers.get_mut(&name).unwrap().key_withheld = Some(WithheldKey {
             file: "/work/.lulu/config.yaml".into(),
             changed: vec!["base_url"],
+            had_key: false,
         });
         assert!(cfg
             .key_for_route(
@@ -204,6 +206,7 @@ mod tests {
             section.key_withheld = Some(WithheldKey {
                 file: "/work/.lulu/config.yaml".into(),
                 changed,
+                had_key: false,
             });
             run
         };

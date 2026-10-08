@@ -84,6 +84,9 @@ keyring.
   empty for Chrome (MCP stdio servers start with only a short allow-list of variables). A `!`
   command is the user's own: it runs with lulu's full environment.
 - **Search keys** are still kept in the config file, owner-only.
+- **A key follows a redirect only within the host it was sent to.** A keyed
+  request (a provider's, Exa's, Tavily's) is followed to the same host and port
+  only, never down to plain `http`; any other redirect is refused with an error.
 
 ## What leaves your machine
 
@@ -126,7 +129,9 @@ and `redaction.phone`, the search backends' `max_results`, a provider's default
   backend of a slot: a paid search service would be billed to your key, and
   `approval` and `io` decide who gates writes and where commands run); the
   `enabled` switch of the web search backends (with no pick, the first one that
-  is on wins, so switching DuckDuckGo off would hand your queries to the next);
+  is on wins, so switching DuckDuckGo off would hand your queries to the next;
+  a project that switches off all three forbids web search for itself, which is
+  kept and said once at start, and one that switches off fewer is ignored);
   `logger` (`capture_raw_streams`, whose replies can hold code and secrets,
   `retention_days`, `enabled`, `level`).
 - What lulu may do: the `sanitizer`'s `enabled` and `capabilities_active`;

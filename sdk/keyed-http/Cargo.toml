@@ -1,0 +1,16 @@
+[package]
+publish = false
+name = "keyed-http"
+description = "The one redirect policy every HTTP client that sends a key in a header uses: a redirect stays with the host that was asked."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+reqwest = { workspace = true }

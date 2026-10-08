@@ -186,7 +186,10 @@ pub enum Auth<'a> {
 /// POST a JSON body to `url` and parse the JSON response, enforcing the shared
 /// timeout and body-size cap. Non-2xx responses surface `service` + HTTP
 /// status + a body snippet so the model (and user) can see quota/auth errors
-/// verbatim.
+/// verbatim. A redirect is followed only within the host asked
+/// ([`keyed_http::same_host_redirects`]): the key is a header that reqwest's default
+/// policy would keep across hosts, so the server must not be able to pass it on.
+/// A refused redirect is an error that says so.
 pub async fn post_json<B: Serialize, T: DeserializeOwned>(
     service: &str,
     url: &str,
@@ -196,6 +199,7 @@ pub async fn post_json<B: Serialize, T: DeserializeOwned>(
     let client = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(REQUEST_TIMEOUT)
+        .redirect(keyed_http::same_host_redirects())
         .build()
         .map_err(|e| format!("could not build HTTP client: {e}"))?;
     let request = client.post(url);
@@ -203,7 +207,13 @@ pub async fn post_json<B: Serialize, T: DeserializeOwned>(
         Auth::XApiKey(key) => request.header("x-api-key", key),
         Auth::Bearer(key) => request.bearer_auth(key),
     };
-    let resp = request.json(body).send().await.map_err(|e| e.to_string())?;
+    let resp = request.json(body).send().await.map_err(|e| {
+        if e.is_redirect() {
+            format!("{service}: {}", keyed_http::REDIRECT_REFUSED)
+        } else {
+            e.to_string()
+        }
+    })?;
     let status = resp.status();
     let bytes = read_body_capped(resp).await?;
     if !status.is_success() {
@@ -233,6 +243,9 @@ async fn read_body_capped(mut resp: reqwest::Response) -> Result<Vec<u8>, String
     }
     Ok(body)
 }
+
+#[cfg(test)]
+mod redirect_tests;
 
 #[cfg(test)]
 mod tests {

@@ -54,11 +54,14 @@ fn api_key_label(cfg: &Config, provider: Option<&ProviderName>, has_key: bool) -
     let Some(provider) = provider else {
         return "n/a".to_string();
     };
-    // A key a project config took away is not used, whether it sits in the
-    // keyring or in a variable that IS set: say that before anything about the
-    // variable ("is not set" would be untrue).
-    if cfg.key_withheld(provider).is_some() {
-        return "not set (withheld: a project config changed this provider)".to_string();
+    // A key lulu holds or the keyring has and will not use (a project config moved
+    // where it goes, the entry is for another address) says so in the words every
+    // frontend shares (`present::KeyNotUsed`), before anything about a variable
+    // ("is not set" would be untrue). A key that IS in use (a set variable) wins.
+    if !has_key {
+        if let Some(why) = crate::present::KeyNotUsed::of(cfg, provider) {
+            return why.fact().to_string();
+        }
     }
     api_key_words(
         cfg.key_from_variable(provider),
@@ -373,6 +376,8 @@ fn warnings(
     if !has_key && !is_local {
         let fix = if cfg.keyring_unavailable() {
             cfg.keyring_unavailable_note(provider)
+        } else if let Some(why) = crate::present::KeyNotUsed::of(cfg, provider) {
+            why.advice().to_string()
         } else {
             "Set it in /model.".to_string()
         };

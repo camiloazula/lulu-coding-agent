@@ -232,7 +232,7 @@ fn rows_from(summaries: Vec<agent::present::ProviderSummary>, cfg: &Config) -> V
             match provider.key {
                 ProviderKey::Set | ProviderKey::FromVariable => row,
                 ProviderKey::NotSet => row.quiet(),
-                ProviderKey::KeyringUnavailable => row.failing(),
+                ProviderKey::KeyringUnavailable | ProviderKey::NotUsed(_) => row.failing(),
             }
         })
         .collect();
