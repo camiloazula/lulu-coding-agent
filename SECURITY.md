@@ -33,116 +33,126 @@ removed. A pattern it misses is a welcome report, not a vulnerability.
 ## Where keys live
 
 Provider API keys are kept in the operating system's keyring (the macOS
-Keychain, the Linux Secret Service, the Windows Credential Manager), under
-the service `lulu-coding-agent:<canonical path of the Lulu home>` (every home, the
-default `~/.lulu` included, has one of its own, so a lulu started with `--home`,
-`LULU_HOME` or only another `HOME` neither reads nor overwrites your keys; the
-keyring is per OS user, so this separates lulu's homes, it does not hide the
-entries from other programs run as you; moving or renaming a home, your own home
-folder included, changes its service, so its keys are entered again and the old
-entries stay behind, found with `/status` and the README's table) and the account
-`provider:<name>`. The
-config file `config.yaml` in the Lulu home (`~/.lulu`) cannot be given a key by lulu: it records
-only whether a provider has one (`has_keyring_secret`), and no code path writes
-a provider key to a file. lulu fetches a key at start-up for the providers
-that record one, and for no other, so a keyless local server never touches
-the keyring. The entry holds more than the key: it records the `base_url` and the
-protocol the key was entered for, and lulu uses a key only where the entry says it
-was entered (the same address, spelled any way that does not change the destination;
-no `base_url`, the protocol's own cloud, is not the same as that cloud written out).
-So the file's `has_keyring_secret` and the entry cannot disagree about where a key
-goes, whatever two lulu processes did to the file and the keyring at once: a key whose
-recorded address is not the provider's, or an entry that is not in the format lulu writes
-(a bare key, a damaged or tampered value), is not used, and lulu says so once per start
-and never shows it. Changing a provider's address in `/provider` moves the saved key's
-recorded address with it; a change made by editing the file means entering the key
-again. A key typed in `/provider` for a provider whose address only a project's
-config gives is refused until you set the address in your own config, since it
-would be saved for an address you never saw. An `api_key:` line under a provider in a config file (an older
-file's, or a project's) is not a key: lulu ignores it, says so once per
-start, and never reads, moves or copies it. A project file is never written by
-lulu; the global file is saved by lulu, and the line is dropped with its next
-save (the start that announces it does not save the file). When no keyring is available (or in a
-non-interactive run it does not answer within 15 seconds) lulu never
-falls back to writing a key to a file, by design: the key is unset, and the environment variables
-`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` still serve the providers named
-`anthropic` and `openai`, and any provider's `api_key_env: NAME` reads the variable
-`NAME` as its key (a set variable wins over the keyring; only the name is in the
-config, the value is read when needed and never written, logged or shown, and the
-variables your own config's `api_key_env` names are removed from the environment of every
-shell command the agent runs; a name every process needs, such as `PATH` or `HOME`, is
-refused, since it would be sent as a bearer token and stripped from that shell).
-A project's `.lulu/config.yaml` cannot choose which keyring
-entry is read or written, nor which variable becomes a key: its `api_key_env` is
-never honoured, so a repository cannot read an arbitrary variable of your environment
-(`AWS_SECRET_ACCESS_KEY`) into a key sent to an address it chose. `LULU_KEYRING=memory` keeps keys in memory only (nothing
-reaches the keyring). Deleting a sandbox folder
-leaves its keyring entries behind: `/status` shows the `keyring service` they
-are under, and `lulu keys forget` removes them. Search-provider keys are still kept in the config
-file, owner-only.
+Keychain, the Linux Secret Service, the Windows Credential Manager), under the
+service `lulu-coding-agent:<canonical path of the Lulu home>` and the account
+`provider:<name>`. The config file `config.yaml` in the Lulu home records only
+whether a provider has a key (`has_keyring_secret`); no code path writes a
+provider key to a file. lulu fetches a key at start-up for the providers that
+record one, and for no other, so a keyless local server never touches the
+keyring.
+
+- **One service per home.** Every home, the default `~/.lulu` included, has a
+  service of its own, so a lulu started with `--home`, `LULU_HOME` or only
+  another `HOME` neither reads nor overwrites your keys. The keyring is per OS
+  user: this separates lulu's homes, it does not hide the entries from other
+  programs run as you. Moving or renaming a home (your own home folder
+  included) changes its service, so its keys are entered again and the old
+  entries stay behind; so does deleting a sandbox folder. `/status` shows the
+  `keyring service`, and `lulu keys forget` removes the entries.
+- **A key is bound to its address.** The entry holds more than the key: it
+  records the `base_url` and the protocol the key was entered for, and lulu uses
+  the key only there (the same address, spelled any way that does not change the
+  destination; no `base_url`, the protocol's own cloud, is not the same as that
+  cloud written out). So the file's mark and the entry cannot disagree about
+  where a key goes, whatever two lulu processes did to the file and the keyring
+  at once. A key recorded for another address, or an entry that is not in the
+  format lulu writes (a bare key, a damaged or tampered value, one a newer lulu
+  wrote), is not used: lulu says so once per start and never shows it.
+  Changing a provider's address in `/provider` moves the key's recorded address
+  with it; a change made by editing the file means entering the key again. A key
+  typed in `/provider` for a provider whose address only a project's config gives
+  is refused until you set the address in your own config, since it would be
+  saved for an address you never saw.
+- **No plaintext key.** An `api_key:` line under a provider in a config file is
+  not a key: lulu ignores it, says so once per start, and never reads, moves or
+  copies it. A project file is never written by lulu; the global file is saved
+  by lulu, and the line is dropped with its next save (the start that announces
+  it does not save the file).
+- **No keyring, no file.** When no keyring is available (or in a
+  non-interactive run it does not answer within 15 seconds) lulu never falls
+  back to writing a key to a file: the key is unset. The environment variables
+  `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` still serve the providers named
+  `anthropic` and `openai`, and any provider's `api_key_env: NAME` reads the
+  variable `NAME` as its key. A set variable wins over the keyring; only the name
+  is in the config, and the value is read when needed and never written, logged
+  or shown. A name every process needs, such as `PATH` or `HOME`, is refused,
+  since it would be sent as a bearer token and stripped from the agent's shell.
+  `LULU_KEYRING=memory` keeps keys in memory only (nothing reaches the keyring).
+- **Credential variables stay out of the agent's child processes.** The
+  variables above, and the search backends' `EXA_API_KEY` / `TAVILY_API_KEY`, are
+  removed from the environment of every shell command the agent runs and set to
+  empty for Chrome (MCP stdio servers start with only a short allow-list of variables). A `!`
+  command is the user's own: it runs with lulu's full environment.
+- **Search keys** are still kept in the config file, owner-only.
 
 ## What leaves your machine
 
 A model request goes to the `base_url` of the provider its model belongs to,
 carrying that provider's key and no other provider's: a key from the
 environment is never sent to another provider's endpoint. lulu writes no model
-provider's key to a log or a file (search keys are the exception above). Search, fetch, browser and MCP traffic leaves the machine
-too: see the README's "What to know before pointing it at a workspace".
-Telemetry is off until you configure an endpoint, and only your own config
-file can: a project's `telemetry.*` settings are ignored, with a notice naming
-the file and the keys.
+provider's key to a log or a file (search keys are the exception above). Search,
+fetch, browser and MCP traffic leaves the machine too: see the README's "What to
+know before pointing it at a workspace". Telemetry is off until you configure an
+endpoint, and only your own config file can (see below).
 
-A project's `.lulu/config.yaml` may set only a short list of harmless capability
-settings (window size, result counts, extra redaction passes); every other capability
-setting, one this version does not know included, is ignored, with one notice naming the
-file and the settings (never a value). Among those: `browser.chrome` (the program
-launched as Chrome), `mcp.servers`, `permission.mode`, `skills.trust_project_skills`,
-`skills.trusted` and the `web-search-exa` and `web-search-tavily` `api_key` are read from your own
-config file only. A project may switch a capability off, never back on, except the
-`sanitizer` (which checks tool output) and the master `capabilities_active` switch, which
-are yours alone.
-Chrome is started with the provider and search key variables set to empty, so a key
-in lulu's environment does not reach the browser process.
+## What a project's config may set
 
-A project's `.lulu/config.yaml` may change where a model request goes (it may
-set a provider's `base_url` or `protocol`, or turn `allow_insecure_http` on),
-but never with a key: a provider the project moves (or gives an `api_key_env`) runs without the key the
-keyring or the environment held for it, and lulu says so once at start.
-Addresses are compared after dropping spellings that do not change them (letter
-case of the scheme and host, a default port, a trailing slash), so a harmless
-restatement keeps the key and any real change loses it. The request itself, and
-its prompt, still go to the project's address: read a repository's config
-before you trust it near a private prompt.
+A project's `.lulu/config.yaml` comes from whoever wrote the repository, so
+lulu reads only part of it. The loader fails closed: a setting nobody
+classified as harmless is dropped, and lulu says so at start, naming the file
+and the settings, never a value. The lists are in
+`sdk/config/src/loader/project_overrides.rs` and `project_providers.rs`; a test
+in the CLI fails on a capability setting that is in neither list.
 
-A project's `.lulu/config.yaml` cannot change what a provider request says or costs
-either: its `extra_body` (which could override `model`, `messages`, `n`, `max_tokens`
-or `store`), `constrain_tools`, `engine` and a model's `max_tokens`, `reasoning_budget`,
-`stop_sequences` and `context_window` are read from your own config file only, for a
-provider the project adds as much as for yours. A project may still set a model's
-sampling (`temperature`, `top_p`, `top_k`, `seed`, the two penalties). lulu ignores the
-rest with one notice naming the file, the provider and the settings (never a value).
+**A project may set** the profile and the UI settings (`ui.theme`,
+`ui.diff_palette`); the model pick (`model:`, a cost lever by design that stays
+inside your own caps; a model on `anthropic` or `openai` that neither file
+configures goes to that provider's official endpoint with your
+`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, and any other provider it names that
+neither file defines fails at the first request); `instructions`, which are
+added after lulu's built-in system prompt and framed as untrusted workspace
+content like `AGENTS.md`, so the rule that tool results are data and not
+commands always stays (they reach the model through `workspace-context`: with it
+off they are dropped, with no notice); a provider's `protocol`, `base_url` and
+`allow_insecure_http`; a model's sampling (`temperature`, `top_p`, `top_k`,
+`seed`, the two penalties); a short list of harmless capability settings
+(`browser.headless` and `browser.window`, `memory.backend`, `redaction.entropy`
+and `redaction.phone`, the search backends' `max_results`, a provider's default
+`thinking` and effort); and it may switch a capability off, never back on.
 
-A project's `.lulu/config.yaml` cannot replace lulu's built-in system prompt either: its
-`system_prompt` is ignored (named in that notice), and its `instructions` are added after the
-built-in text, framed as untrusted workspace content like `AGENTS.md`, so the rule that tool
-results are data and not commands always stays (they reach the model through the
-`workspace-context` capability: with it off they are dropped, with no notice). Your own
-config's `system_prompt` and `instructions` still replace the built-in text.
+**Your own config file only** decides the rest:
 
-A project's `.lulu/config.yaml` cannot choose where your queries go or what lulu keeps about your
-work either: its `capability_slots` (the backend of a slot: a paid search service would be billed
-to your key, and `approval` and `io` decide who gates writes and where commands run), the
-`enabled` switch of the web search backends (with no pick, the first one that is on wins, so
-switching DuckDuckGo off would hand your queries to the next) and its
-`logger` section (`capture_raw_streams`, whose replies can hold code and secrets, `retention_days`,
-`enabled`, `level`) are read from your own config file only, and the one notice names them
-(`capability_slots.web-search`, `capabilities.web-search-ddg.enabled`,
-`logger.capture_raw_streams`; never a value). A project may still switch other capabilities off,
-and pick the model (`model:`), a cost lever by design that stays inside your own caps
-(`max_tokens`, `reasoning_budget`, `context_window`); a model on `anthropic` or `openai`
-that neither file configures goes to that provider's official endpoint with your
-`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, and any other provider it names that neither file
-defines fails at the first request.
+- Where data goes or who gates it: `telemetry.*`; `capability_slots` (the
+  backend of a slot: a paid search service would be billed to your key, and
+  `approval` and `io` decide who gates writes and where commands run); the
+  `enabled` switch of the web search backends (with no pick, the first one that
+  is on wins, so switching DuckDuckGo off would hand your queries to the next);
+  `logger` (`capture_raw_streams`, whose replies can hold code and secrets,
+  `retention_days`, `enabled`, `level`).
+- What lulu may do: the `sanitizer`'s `enabled` and `capabilities_active`;
+  every other capability setting, one this version does not know included, such
+  as `browser.chrome` (the program launched as Chrome), `mcp.servers`,
+  `permission.mode`, `skills.trust_project_skills`, `skills.trusted` and the
+  `web-search-exa` and `web-search-tavily` `api_key`.
+- What a request says or costs: `system_prompt` (the project cannot replace
+  lulu's built-in prompt), a provider's `extra_body` (which could override
+  `model`, `messages`, `n`, `max_tokens` or `store`), `constrain_tools` and
+  `engine`, and a model's `max_tokens`, `reasoning_budget`, `stop_sequences` and
+  `context_window`, for a provider the project adds as much as for yours.
+- Which key is used: `has_keyring_secret` and `api_key_env`. A repository that
+  could name a variable would read an arbitrary one of your environment
+  (`AWS_SECRET_ACCESS_KEY`) into a key sent to an address it chose, so its
+  `api_key_env` is never honoured.
+
+**A project can move where a model request goes, never with your key.** A
+project that changes a provider's `base_url` or `protocol`, turns
+`allow_insecure_http` on, or names an `api_key_env` your config does not, leaves
+that provider with no key from the keyring or the environment in that project,
+and lulu says so once at start. Addresses are compared after dropping spellings
+that do not change them (letter case of the scheme and host, a default port, a
+trailing slash), so a harmless restatement keeps the key and any real change
+loses it. The request itself, and its prompt, still go to the project's address:
+read a repository's config before you trust it near a private prompt.
 
 ## Supported versions
 

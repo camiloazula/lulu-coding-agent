@@ -9,7 +9,7 @@ Each item says where it came from, why it was left, where it lives, and how
 to know it is fixed. `GUIDELINES.md` and the design docs (`docs/design/`)
 remain the authority for how the code works today.
 
-Last updated 2026-10-06, after the prompts roadmap (#165–#188 and its closing PR) and the providers epic (#172).
+Last updated 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249).
 
 ## 1. Ready to build
 
@@ -98,34 +98,26 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
 *From:* the named-providers and keyring work (#172).
 
 - **A stale writer puts back another process's deletion.** A provider another
-  process deleted or renamed away comes back (with its `base_url`) when the
-  saving document still holds it, most likely in a long-running `lulu acp`.
-  Additions are not recorded, so a deletion elsewhere cannot be told from a
-  provider this process simply has; the real fix records additions too
-  (`save_config_to_path` documents what is guaranteed; what remains is
-  last-writer-wins settings and the residuals listed there: a write that times
-  out in the client (2 s) may still land later against a newer file and refill
-  the settlement slot, which a generation counter would guard). A
-  provider whose address another process changed loses its mark when the older
-  document is saved (entering the key again). A key can no longer reach an
-  address it was not entered for: the keyring entry records it (#281). What
-  is left of the two-step writes costs a key that is not used, never one sent
-  elsewhere: quitting between a re-pointing's keyring write and its config save,
-  or a re-pointing save that times out, leave the entry and the file at
-  different addresses, and the next start refuses the key and says so.
-  A reload no longer carries a held key to a provider whose address another
-  process changed or that it deleted and re-created (#275). The TUI's own
-  save no longer takes another process's write for its own: the watcher's
-  baseline stays when the file had changed since it was last seen, and a key
-  that wrote nothing leaves it alone. What is left: the watcher still does
-  not run while a turn streams (the edit is seen after it), and the save
-  that found the edit already wrote its settings over it.
+  process deleted or renamed away comes back (with its `base_url`, and no mark)
+  when the saving document still holds it, most likely in a long-running `lulu
+  acp`: additions are not recorded, so a deletion elsewhere cannot be told from
+  a provider this process simply has. Every other setting is last-writer-wins (a
+  model or a mode another process changed meanwhile is overwritten by the next
+  save), and the TUI's watcher does not run while a turn streams, so an outside
+  edit is seen after it. None of this can send a key anywhere: the keyring entry
+  records the address the key was entered for (#281), so what is left costs a key
+  that is not used until it is entered again. *From:* the writer's review rounds
+  (#254, #275). *Where:* `save_config_to_path` documents what is and is not
+  guaranteed (`sdk/config/src/loader/writer.rs`). *Done when:* the writer
+  records additions too (or merges three ways, against the document it started
+  from) and a two-writer test shows a deletion elsewhere stay deleted.
 - **The external-edit reload reads the keyring on the event loop's await:**
   `events/config_reload.rs` hydrates keys (`hydrate_pair`) in `spawn_blocking`
   and awaits it, the freeze and the quit-hang the off-loop key write avoids.
   While a key write waits for a Keychain prompt the watcher is suspended, and
-  the finish writes the full in-memory global document, so an external edit made
-  during a long prompt is overwritten (the same before, with a shorter window).
+  the finish writes the in-memory global document over the settings an external
+  edit made during a long prompt (the writer keeps the providers and marks
+  another process saved, not its other settings).
 - **A caught keyring panic restores the terminal:** the TUI's panic hook runs
   `restore_terminal()` before unwinding even for a panic a `catch_unwind` then
   handles (a key store that panics counts as a refusal, but raw mode goes off
@@ -136,8 +128,8 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   The key write and a creation's are off the loop (`KeyJob`); the same shape
   would carry these two.
 - **Deleting a provider named `anthropic` or `openai`** removes its section,
-  but the name still resolves afterwards (the legacy names keep working with
-  no section), and a provider a project's `.lulu/config.yaml` declares comes
+  but the name still resolves afterwards (`anthropic` and `openai` keep working
+  with no section), and a provider a project's `.lulu/config.yaml` declares comes
   back after it is deleted from the global file. Both follow from the
   "configured providers" rule; the delete question could say so.
 - **A session's effort and thinking switch for a deleted provider** are not cleared: a provider
@@ -294,47 +286,64 @@ nothing. Re-add each piece to its file in the release PR.
   running the same command again."
 - **CHANGELOG:** the first entry, drafted below, dated on the release day.
 
-  The draft (written 2026-09-18, before many later changes, so rewrite it
+  The draft (written 2026-10-08, after the providers hardening; rewrite it
   from `git log` before using it):
 
   ```markdown
-  ## 0.1.0 — 2026-09-18
+  ## 0.1.0 — <release day>
 
   First public release.
 
   - One flat tool-using agent loop with a terminal UI, and every feature a
     pluggable capability: permission gating, workspace IO and shell, code
     maps and AST search, web search (DuckDuckGo, Exa, Tavily) and fetch
-    behind an SSRF gate, browser control, thinking effort, context
-    compaction, secret redaction, vision, session context, grounding, Agent
-    Skills, MCP servers and deferred tool loading.
+    behind an SSRF gate, browser control, thinking and reasoning effort,
+    context compaction, secret redaction, vision, session context,
+    grounding, Agent Skills, MCP servers and deferred tool loading.
   - Providers are named by you (any number, over the `anthropic-compatible`
     and `openai-compatible` protocols, each with its own `base_url`), so
     local servers such as Ollama, llama.cpp and vLLM are a provider you add
     in `/provider`; a model is `<provider>:<model>`, and `anthropic` and
-    `openai` still work with no `protocol`. Their API keys live in the OS
-    keyring (macOS Keychain, Linux Secret Service, Windows Credential
-    Manager), never in `config.yaml`: breaking for anyone who kept a key
-    there (the line is ignored, with a notice at every start, and lulu never
-    reads or moves it), and a
-    machine with no keyring takes keys from `ANTHROPIC_API_KEY` /
-    `OPENAI_API_KEY` for the providers named `anthropic` / `openai` only.
-    `ctrl+r` shows a key while it is typed.
-  - `--home <PATH>` / `LULU_HOME` move the config, sessions and logs, with
-    their own keyring service, so an agent runs in a sandbox.
+    `openai` still work with no `protocol`. `Test connection` in the
+    provider form asks the server for its models with the typed key before
+    anything is saved.
+  - Provider keys live in the OS keyring (macOS Keychain, Linux Secret
+    Service, Windows Credential Manager), never in `config.yaml`, and each
+    key is bound to the address it was entered for: lulu sends it only
+    there, so a changed address means entering it again. An `api_key:` line
+    in a config file is ignored, with a notice at every start (lulu never
+    reads or moves it). `api_key_env: NAME` makes a provider read its key
+    from a variable, the headless way to run a custom provider; a machine
+    with no keyring takes keys from that variable, or from
+    `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` for the providers named
+    `anthropic` / `openai`. `ctrl+r` shows a key while it is typed.
+  - `--home <PATH>` / `LULU_HOME` move the config, sessions and logs so an
+    agent runs in a sandbox. Every home, the default one included, has a
+    keyring service of its own, and `lulu keys forget` removes the entries
+    of a home that is gone.
+  - A project's `.lulu/config.yaml` is a cloned repository's file: it can
+    set the model pick, instructions (framed as untrusted content), a
+    provider's address and a few harmless settings, and nothing that names
+    a program, a credential, a permission, a backend, the logger, telemetry or
+    what a request says or costs; a project can move a provider's address, but
+    never get your key sent to it. Lulu says what
+    it ignored at start (SECURITY.md).
   - Breaking for SDK users: `AgentBuilder::provider` takes a provider's
     name and settings (`ProviderName`, `ProviderConfig`), `model::Provider`
     is now `BackendProtocol`, `ModelRef.provider` and the keys of
     `Config.providers` are `ProviderName`s, `ProviderConfig::api_key` is
-    gone (give a key with `.provider_key`), and the builder never reads the OS keyring on its own
+    gone (give a key with `.provider_key`, or name a variable with
+    `api_key_env`), the builder never reads the OS keyring on its own
     (`.credentials(store)` fetches the keys of the providers the config
-    marks).
+    marks, each used only at its recorded address), `KeyringStore::new`
+    takes the service it keeps keys under, and `AgentOp::ReloadConfig`
+    carries the provider renames.
   - Three modes of one binary: the TUI, `--one-shot`, and `acp` for editors
     that speak the Agent Client Protocol, with saved sessions reopened from
     the editor.
   - Telemetry is inert by default: nothing leaves the machine until an OTLP
-    endpoint is configured, and payloads are exported only when
-    `capture_payloads` is on.
+    endpoint is configured in your own config, and payloads are exported
+    only when `capture_payloads` is on.
   - Everything the agent writes under the home directory and the workspace
     is owner-only.
   ```
@@ -470,3 +479,82 @@ Decided against; listed so they are not proposed again.
 - **A provider with no effort levels still shows `effort: low` in the status
   line and welcome**, where `/status` shows no row; the D10 wording says
   nothing there. Pass no effort when `agent::effort_setting` is `None`.
+
+## Left by the providers hardening (epic #249)
+
+*From:* the epic's tickets (#250–#261, #265, #275, #278, #281, #284, #285, #287)
+and their reviews. The security items stayed small on purpose: each is a
+refinement, and none lets a repository or a stale process send a key anywhere.
+
+- **A project cannot forbid web search for itself.** The `enabled` switch of the
+  three search backends is yours alone, in either value, so a repository whose
+  owner does not want search gets a notice and search stays on. Keeping a
+  project's `enabled: false` only when it switches off EVERY candidate of the
+  slot would empty the slot and never select another. *From:* #287 review.
+  *Where:* `keep_project_settings` and `SLOT_BACKENDS`
+  (`sdk/config/src/loader/project_overrides.rs`), which needs the candidates
+  grouped by slot. *Done when:* a project that switches off all three gets no
+  search, one that switches off two is ignored with the notice, and the
+  registration audit still keeps the grouping equal to the slots'.
+- **The Exa client follows a redirect to any host.** `post_json` builds its own
+  client with reqwest's default redirect policy and sends `x-api-key`, which
+  reqwest keeps across hosts. It asks one fixed official URL, so the risk is
+  low; the provider client refuses every redirect off the host (#283). *From:*
+  #258 review. *Where:* `capabilities/web-search-core/src/lib.rs` (`post_json`),
+  `same_host_redirects` in `sdk/providers/src/http/client.rs`. *Done when:* a
+  loopback test with a cross-host redirect shows the key not sent, with the
+  policy reused or moved to a shared place.
+- **The Model tab says `No API key: ctrl+e to add one` for a key lulu will not
+  use.** A key a project config took away, or one whose entry records another
+  address, gets that generic line (and a keyless custom address a project
+  changed has no note at all); the provider form's key row says why, and so does
+  the notice at start. *From:* #265. *Where:* `spawn_models_fetch_within` in
+  `clients/cli/src/panels/model.rs`, after `docs/design/tui.md`. *Done when:* the
+  line names the reason, with a golden screen.
+- **A rename onto a name that already holds a keyring entry overwrites it.** A
+  stale or orphan entry under the new name is replaced by the copied key, which
+  the model of #281 showed as a lost key (never a key sent anywhere). *From:*
+  #281 review. *Where:* `clients/cli/src/panels/providers/form/rename.rs`.
+  *Done when:* the rename refuses, or asks, when the target account holds an
+  entry that is not this provider's, with a test over a store holding an orphan.
+- **Rename's keyring handling has residuals.** The macOS Keychain's real
+  behaviour for two names that differ only in case was not checked (the sequence
+  is right for a case-folding and a case-sensitive store, tested with doubles);
+  if the read of the old entry fails once after another process stored a newer
+  key, the older session key is copied; and a project that restates a provider
+  with the same values cannot be told from one that does not, so a rename is
+  allowed and leaves the project's old-name section without a protocol (the
+  project config then fails to load; no key leaks). *From:* #260 review.
+  *Where:* the same file and `project_sets_provider` in
+  `clients/cli/src/panels/providers/form/rename.rs`. *Done when:* the Keychain case is
+  checked by hand on a throwaway service and recorded in `docs/design/tui.md`.
+- **A save that times out may still land.** The writer's flush waits 2 s; a
+  rename or a re-pointing whose save takes longer takes nothing back and says it
+  may or may not have happened, because undoing a write that can still land would
+  race it. The late write can also refill the client's settlement slot. #281
+  makes the worst case a key that is refused, not one sent. *From:* #254, #260
+  reviews. *Where:* `ConfigWriter` (`clients/cli/src/config_writer.rs`), the
+  rustdoc of `save_config_to_path`. *Done when:* a settlement is guarded by a
+  generation (or the flush answers with the write's own outcome), with a test
+  over `ConfigWriter::stalled`.
+- **The reload baseline has windows left.** Each is microseconds wide and only
+  for a writer that does not take the lock. *From:* #275 review. (1) The save
+  takes the file's time (`merged_over`) before it parses the file and `written()`
+  after the rename, not from the temp file before it, so another writer's save in
+  between looks like ours (`sdk/config/src/loader/writer.rs`). (2) Comparing
+  `(mtime, inode)` instead of the time alone would tell a write in the same clock
+  tick from ours (`Writes` in `clients/cli/src/config_writer.rs`). (3) A save whose
+  time could not be read (`written()` is `None`) sets the baseline to `None`
+  instead of keeping the old one (`record_config_mtime`,
+  `clients/cli/src/app/state.rs`). *Done when:* a test for each with fixed times.
+- **`persist_config` can run while a watcher-started reload is pending**, and the
+  reload's commit then replaces the live documents with ones read before our save
+  (it was so before #275). *Where:* `clients/cli/src/events/config_reload.rs` and
+  `App::persist_config`. *Done when:* a test saves between a reload's start and
+  its commit and the setting survives.
+- **The `settled` field's doc is stale.** `ConfigWriter::settled` is documented
+  as the keyring marks of the last write (`None` after a failed one), but it also
+  carries the writes record the watcher's baseline takes, each taken once. *From:*
+  #275 review. *Where:* `clients/cli/src/config_writer.rs`. *Done when:* the doc
+  says what the struct holds.
+

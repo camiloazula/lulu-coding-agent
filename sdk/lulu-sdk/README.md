@@ -55,12 +55,26 @@ exactly those paths into scope.
 
 - `lulu_sdk::builder()` is `Agent::builder()` with the capabilities this
   build enables. `Agent::builder()` starts from none.
-- Nothing is read from or written to the Lulu home (`~/.lulu`, or the folder a client's `--home` / `LULU_HOME` names): give the builder a model, a
-  provider's settings (`.provider(ProviderName::new("Local")?, ProviderConfig { protocol:
-  Some(BackendProtocol::OpenAi), base_url, .. })` for a local server; any
-  number of named providers coexist, and `protocol` may be left out for the
-  names `anthropic` and `openai` alone; `build()` refuses any other provider that has none) and its API key (`.provider_key(name, key)`, held in memory and never written; the providers named `anthropic` and `openai` also take `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from the environment, and any provider's `api_key_env` names the variable its key is read from (a set, non-empty variable is the key in use and wins over a key held in memory or given with `.provider_key(..)`; an unset one falls back to them); or `.credentials(store)` to fetch the keys of the providers the config marks `has_keyring_secret` from a `credentials::CredentialStore` you pick: the SDK never opens the OS keyring on its own) and, if you want sessions kept, a storage directory
-  (`.storage_dir(dir)`).
+- Nothing is read from or written to the Lulu home (`~/.lulu`, or the folder a
+  client's `--home` / `LULU_HOME` names): the builder gets what it needs in code.
+  - **A model:** `.model("Local:my-model".parse()?)`, resolved against the
+    providers below.
+  - **Providers:** `.provider(ProviderName::new("Local")?, ProviderConfig {
+    protocol: Some(BackendProtocol::OpenAi), base_url, .. })` for a local
+    server. Any number of named providers coexist; `protocol` may be left out
+    for the names `anthropic` and `openai` alone, and `build()` refuses any
+    other provider that has none.
+  - **Keys:** `.provider_key(name, key)` holds a key in memory, never written.
+    The providers named `anthropic` and `openai` also take
+    `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from the environment, and any
+    provider's `api_key_env` names the variable its key is read from (a set,
+    non-empty variable is the key in use and wins over a key held in memory or
+    given with `.provider_key(..)`; an unset one falls back to them).
+    `.credentials(store)` fetches the keys of the providers the config marks
+    `has_keyring_secret` from a `credentials::CredentialStore` you pick, each
+    used only at the address it was entered for. The SDK never opens the OS
+    keyring on its own.
+  - **Sessions:** `.storage_dir(dir)`, if you want them kept.
 - Run turns on `bundle.runner` (you keep the conversation), or put the bundle
   behind the op queue with `Agent::new` (ops in, events out).
 
