@@ -112,7 +112,21 @@ impl<'a> Server<'a> {
                 &catalog,
                 listed_thinking::openrouter_thinking,
             );
+            super::effort_levels::remember_list(
+                self.provider,
+                endpoint,
+                &catalog,
+                super::effort_levels::openrouter_effort_levels,
+            );
             listed_thinking::mark_catalog_read(self.provider, endpoint);
+        }
+    }
+
+    /// Keep the effort levels LM Studio's `list` publishes for each model,
+    /// when this server was asked to ([`Server::remembering_thinking`]).
+    fn keep_lm_studio_effort_levels(&self, list: &Value) {
+        if let Some(endpoint) = &self.thinking_at {
+            super::effort_levels::remember_lm_studio_list(self.provider, endpoint, list);
         }
     }
 
@@ -494,6 +508,7 @@ pub(crate) async fn limits(
         // training maximum while nothing is loaded, labelled as such.
         Engine::LmStudio => {
             let models = server.get_json("api/v1/models", &[]).await?;
+            server.keep_lm_studio_effort_levels(&models);
             lm_studio_limits(&models, model)
         }
         // llama.cpp: a slot's `n_ctx` from `/props`; in router mode only
