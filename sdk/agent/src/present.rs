@@ -712,6 +712,11 @@ pub fn reasoning(thinking: Option<&str>, effort: Option<&str>) -> String {
 /// level (D5 of epic #218).
 pub const THINKING_UNSUPPORTED: &str = "This engine has no independent thinking switch: lulu has not detected it yet or has no recorded off switch for it. Use /effort to set how much it reasons.";
 
+/// What `/effort` says where the engine ignores a reasoning-effort hint (its
+/// profile records it, measured or documented): there is no level to set, and
+/// lulu sends none. `/thinking` still works where the engine has a switch.
+pub const EFFORT_IGNORED: &str = "This engine ignores a reasoning-effort hint, so there is no effort to set and lulu sends none. Use /thinking to turn its thinking on or off where it has a switch.";
+
 /// An effort notice said while thinking is off (D5 of epic #218): the level
 /// is stored, and applies once thinking is turned on.
 #[must_use]

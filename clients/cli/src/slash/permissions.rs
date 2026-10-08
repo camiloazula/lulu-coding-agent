@@ -38,12 +38,16 @@ pub(crate) async fn effort(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &s
         );
         return;
     };
-    let levels: Vec<&'static str> = agent::effort_level_names(&app.settings.config, &provider);
     // Checked before validating: while a rebuild is pending, `levels` may be
     // the outgoing provider's, not the one the agent will check against.
     if effort_change_blocked(app) {
         return;
     }
+    if agent::effort_ignored(&app.settings.config, &provider) {
+        error_msg(app, present::EFFORT_IGNORED);
+        return;
+    }
+    let levels: Vec<&'static str> = agent::effort_level_names(&app.settings.config, &provider);
     let current = app.effort_level();
     let requested = match words.as_slice() {
         [] => Some(current.as_str()),
@@ -87,6 +91,10 @@ pub(crate) async fn set_effort(
         return;
     };
     if effort_change_blocked(app) {
+        return;
+    }
+    if agent::effort_ignored(&app.settings.config, &provider) {
+        error_msg(app, present::EFFORT_IGNORED);
         return;
     }
     // The tab's levels may be an earlier model's: check against the

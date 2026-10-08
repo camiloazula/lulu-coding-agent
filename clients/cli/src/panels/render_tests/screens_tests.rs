@@ -623,14 +623,14 @@ impl Screen {
                 terminal(&mut app, Vec::new(), size)
             }
             Screen::Effort => {
-                // An oMLX provider, which has a thinking switch recorded:
+                // A llama.cpp provider, which has a thinking switch recorded and reads an effort level:
                 // `off` chosen, the effort level `low` kept below it.
                 let mut cfg = Config::default();
                 cfg.providers.insert(
                     agent::ProviderName::openai(),
                     agent::ProviderConfig {
                         engine: Some(agent::model::EngineChoice::Named(
-                            agent::model::Engine::Omlx,
+                            agent::model::Engine::LlamaCpp,
                         )),
                         ..Default::default()
                     },

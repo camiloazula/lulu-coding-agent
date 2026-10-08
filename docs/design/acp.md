@@ -213,7 +213,7 @@ under the canonical names with the old ones as aliases, as the TUI does:
 |---|---|
 | `/mode [mode\|cycle] [--save]` (`/permissions`) | Shows the thread's mode, or sets it for the session (`Permission mode is auto for this session`); `--save` also saves the default (`Saved as default: permission mode auto`) and hands the agent the new config |
 | `/thinking [on\|off] [--save]` | Whether the thread thinks, for the model's provider, by its configured name (`Saved as default: thinking off for Groq`); the effort level is kept while it is off. Only where the engine has an independent switch: elsewhere it says so (`present::THINKING_UNSUPPORTED`). |
-| `/effort [level] [--save]` | The same for the reasoning effort of the model's provider, by its configured name (`Saved as default: effort high for Groq`); the levels are its protocol's, and a provider whose protocol is unresolved has none (the `effort` config option is then not offered) |
+| `/effort [level] [--save]` | The same for the reasoning effort of the model's provider, by its configured name (`Saved as default: effort high for Groq`); the levels are its protocol's, and a provider whose protocol is unresolved, or whose engine ignores an effort hint (`agent::effort_ignored`: oMLX, `mlx_lm`), has none (the `effort` config option is then not offered, and the command says `present::EFFORT_IGNORED`) |
 | `/profile [name] [--save]` | The same for the convention profile |
 | `/resume` (`/session`, `/sessions`) | `list` (or nothing) lists the saved sessions; `load <id>` (or the id alone) loads one; `delete <id>` asks first (below) |
 | `/settings` | The thread's settings as a table: model, permission mode, reasoning (`thinking: on · effort: low`, `thinking: off`, or `effort: low` where the engine has no switch: `present::reasoning`; no row for a provider with no effort levels), profile; then the model's engine and limits in the words `/model` and `/status` use (`present::model_fact_rows`), then what each part of a request may take (`Reply room`, `Thinking allowance`, `Tool result cap`), before the model's training maximum (`N tokens, named by the engine`, where the engine names one) and the engine's own window setting |
@@ -248,7 +248,7 @@ Thinking and effort in an editor: the `effort` config option lists the model's
 provider's levels (its description says it is used while thinking is on, where
 there is a `thinking` option), and a `thinking` option (id `thinking`, values
 `on` and `off`) is listed **before** it, only where the engine has an
-independent switch recorded (`ModelFacts::has_thinking_switch`). Both apply
+independent switch recorded (`ModelFacts::has_thinking_switch`). No `effort` option is listed where the engine ignores an effort hint. Both apply
 mid-turn, to that session only, like `mode` and `profile` (no prompt lock);
 the options are static, so effort stays listed while thinking is off and its
 stored level applies again when thinking is on (`/effort <level>` while off

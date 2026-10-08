@@ -302,9 +302,9 @@ async fn a_configured_reasoning_budget_reaches_the_engines_cap_and_max_tokens() 
 }
 
 /// A configured `max_tokens` is the whole reply: with no `reasoning_budget`
-/// the plan leaves no allowance, so nothing is capped and today's effort hint
-/// goes out (no `budget_tokens: 0`); with a budget the allowance comes on top
-/// of it.
+/// the plan leaves no allowance, so nothing is capped (no `budget_tokens: 0`)
+/// and, oMLX ignoring the effort hint, no level goes out either (#356); with a
+/// budget the allowance comes on top of it.
 #[tokio::test]
 async fn a_configured_max_tokens_is_the_whole_reply_unless_a_budget_comes_on_top() {
     let answers = vec![MESSAGES_REASONING_ONLY, MESSAGES_ANSWER];
@@ -321,7 +321,7 @@ async fn a_configured_max_tokens_is_the_whole_reply_unless_a_budget_comes_on_top
     )
     .await;
     assert!(bodies[0].get("thinking").is_none(), "{}", bodies[0]);
-    assert_eq!(bodies[0]["output_config"]["effort"], "high");
+    assert!(bodies[0].get("output_config").is_none(), "{}", bodies[0]);
     assert_eq!(bodies[0]["max_tokens"], 4_000);
     let with_budget = model::ModelSettings {
         reasoning_budget: Some(1_000),
@@ -378,4 +378,29 @@ async fn near_the_windows_end_the_cap_stays_under_max_tokens() {
         max_tokens - budget >= 1_024,
         "the answer keeps its room: {budget} of {max_tokens}"
     );
+}
+
+/// #356: an engine whose profile says it ignores the effort hint (`mlx_lm`,
+/// documented) is sent no level, whatever the session holds; one that reads it
+/// (llama.cpp) is sent the level as ever.
+#[tokio::test]
+async fn an_engine_that_ignores_effort_is_sent_no_level() {
+    let ignoring = retry_bodies(BackendProtocol::OpenAi, Some(Engine::MlxLm), vec![ANSWER]).await;
+    assert_eq!(ignoring.len(), 1, "{ignoring:?}");
+    assert!(
+        ignoring[0].get("reasoning_effort").is_none(),
+        "{}",
+        ignoring[0]
+    );
+
+    let reading = retry_bodies(
+        BackendProtocol::OpenAi,
+        Some(Engine::LlamaCpp),
+        vec![ANSWER],
+    )
+    .await;
+    assert_eq!(reading[0]["reasoning_effort"], "high", "{}", reading[0]);
+    // The request still thinks: its reply room is what the engine that reads
+    // the level gets, so only the level is left out.
+    assert_eq!(ignoring[0]["max_tokens"], reading[0]["max_tokens"]);
 }

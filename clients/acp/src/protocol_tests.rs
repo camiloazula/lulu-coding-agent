@@ -3876,16 +3876,17 @@ async fn every_named_providers_models_are_offered_and_a_switch_is_saved_without_
     );
 }
 
-/// A server config whose `openai` provider names the oMLX engine, which has
-/// an independent thinking switch recorded, so thinking is a setting there.
-fn omlx_config() -> Config {
+/// A server config whose `openai` provider names the llama.cpp engine, which has
+/// an independent thinking switch recorded and reads an effort level, so both
+/// are settings there.
+fn llamacpp_config() -> Config {
     let mut cfg = Config::default();
     let mut provider = agent::ProviderConfig::default();
     provider
         .models
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
     provider.engine = Some(agent::model::EngineChoice::Named(
-        agent::model::Engine::Omlx,
+        agent::model::Engine::LlamaCpp,
     ));
     cfg.providers.insert(ProviderName::openai(), provider);
     cfg
@@ -3903,7 +3904,7 @@ fn option_ids(options: &[SessionConfigOption]) -> Vec<String> {
 #[tokio::test]
 async fn thinking_is_its_own_option_where_the_engine_has_a_switch() {
     let (options, harness) = run_with(
-        omlx_config(),
+        llamacpp_config(),
         "default",
         "allow",
         Some("openai:alpha"),
@@ -4126,7 +4127,7 @@ async fn the_thinking_option_is_announced_when_a_detected_engine_lands() {
 #[tokio::test]
 async fn thinking_takes_save() {
     let (config_file, harness) = run_with(
-        omlx_config(),
+        llamacpp_config(),
         "default",
         "allow",
         Some("openai:alpha"),
@@ -4199,4 +4200,72 @@ async fn a_save_waiting_for_the_config_lock_does_not_stall_the_runtime() {
         gap < 400,
         "the runtime stood still for {gap} ms while a save waited for the lock"
     );
+}
+
+/// A server config whose `openai` provider names the oMLX engine, which has a
+/// thinking switch and ignores an effort hint (measured, #356).
+fn omlx_config() -> Config {
+    let mut cfg = llamacpp_config();
+    if let Some(provider) = cfg.providers.get_mut(&ProviderName::openai()) {
+        provider.engine = Some(agent::model::EngineChoice::Named(
+            agent::model::Engine::Omlx,
+        ));
+    }
+    cfg
+}
+
+/// #356: on an engine that ignores the effort hint the editor gets no `effort`
+/// option (only `thinking`), `/effort` says why and changes nothing, and
+/// `/settings` shows only the thinking.
+#[tokio::test]
+async fn effort_is_not_offered_where_the_engine_ignores_it() {
+    let (options, harness) = run_with(
+        omlx_config(),
+        "default",
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/effort high").await?;
+            prompt(&cx, &sid, "/settings").await?;
+            // A stale editor list may still send the option: refused with the reason.
+            let stale = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    "effort",
+                    "high",
+                ))
+                .block_task()
+                .await;
+            assert!(stale.is_err(), "an effort is refused where it is ignored");
+            let options = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    "thinking",
+                    "off",
+                ))
+                .block_task()
+                .await?
+                .config_options;
+            Ok(options)
+        },
+    )
+    .await;
+    let ids = option_ids(&options);
+    assert!(ids.iter().any(|id| id == "thinking"), "{ids:?}");
+    assert!(!ids.iter().any(|id| id == "effort"), "{ids:?}");
+    assert!(!harness
+        .seen
+        .lock()
+        .unwrap()
+        .settings
+        .iter()
+        .any(|setting| setting.contains("=effort=")));
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(
+        text.contains(agent::present::EFFORT_IGNORED),
+        "the command says why: {text}"
+    );
+    assert!(!text.contains("effort:"), "{text}");
 }

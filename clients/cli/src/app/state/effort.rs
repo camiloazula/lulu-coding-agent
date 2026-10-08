@@ -207,12 +207,15 @@ impl App {
     /// The effort to show: [`Self::effort_level`], but for a provider with no
     /// effort levels (`agent::effort_setting` is `None`: its protocol cannot
     /// be resolved) only what the session itself chose, never the default it
-    /// does not run at. `not set` with no model, as ever.
+    /// does not run at, and for an engine that ignores effort
+    /// (`agent::effort_ignored`) nothing at all. `not set` with no model, as
+    /// ever.
     fn shown_effort(&self) -> Option<String> {
         let Some(model) = self.settings.model.as_ref() else {
             return Some(self.effort_level());
         };
         match agent::effort_setting(&self.settings.config, &model.provider) {
+            Some(_) if agent::effort_ignored(&self.settings.config, &model.provider) => None,
             Some(_) => Some(self.effort_level()),
             None => self.chosen_effort(&model.provider),
         }
@@ -277,14 +280,14 @@ impl App {
 mod tests {
     use super::*;
 
-    /// An app on an oMLX `openai` provider: an independent thinking switch.
+    /// An app on an llama.cpp `openai` provider: an independent thinking switch.
     fn switch_app() -> App {
         let mut cfg = agent::Config::default();
         cfg.providers.insert(
             ProviderName::openai(),
             agent::ProviderConfig {
                 engine: Some(agent::model::EngineChoice::Named(
-                    agent::model::Engine::Omlx,
+                    agent::model::Engine::LlamaCpp,
                 )),
                 ..Default::default()
             },

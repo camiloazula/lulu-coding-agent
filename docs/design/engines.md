@@ -529,7 +529,7 @@ request. oMLX is the first (its thinking row, measured 2026-10-05):
 | Chat Completions | `Capped(n)` | nothing: the cap fact covers the engine but only Messages was measured with a cap (`thinking_budget` is documented, not measured), so the client-side cut-off (#206) bounds it |
 | Messages | `Off` | `thinking: {type: disabled}` |
 | Messages | `Capped(n)` | `thinking: {type: enabled, budget_tokens: n}` |
-| either | effort level | today's `reasoning_effort` / `output_config.effort` (oMLX ignores them) |
+| either | effort level | nothing: oMLX ignores `reasoning_effort` and `output_config.effort`, so a request to it carries no level (the backends leave it out where the engine's profile records the hint as ignored; the request keeps its reasoning, so the reply room and the thinking cut-off still follow it), and its frontends offer no effort (#356) |
 
 The adapter writes on top of the body a configured `extra_body` leaves: its
 flag joins a person's own `chat_template_kwargs`, and a person who sets the

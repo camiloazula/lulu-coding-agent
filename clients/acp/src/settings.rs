@@ -319,6 +319,9 @@ impl AcpState {
                     return Err(Error::invalid_params()
                         .data("assign a model before selecting reasoning effort"));
                 }
+                Err(EffortRefusal::Ignored) => {
+                    return Err(Error::invalid_params().data(present::EFFORT_IGNORED));
+                }
                 Err(EffortRefusal::Unknown { provider, levels }) => {
                     return Err(Error::invalid_params().data(format!(
                         "unknown reasoning effort `{value}` for {}; use one of: {}",
@@ -583,6 +586,9 @@ impl AcpState {
     ) -> std::result::Result<(ProviderName, String), EffortRefusal> {
         let _settings = self.settings.lock().await;
         let provider = self.current_model().ok_or(EffortRefusal::NoModel)?.provider;
+        if agent::effort_ignored(&self.current_config(), &provider) {
+            return Err(EffortRefusal::Ignored);
+        }
         let levels = agent::effort_level_names(&self.current_config(), &provider);
         if !levels.iter().any(|valid| valid.eq_ignore_ascii_case(level)) {
             return Err(EffortRefusal::Unknown { provider, levels });
@@ -642,7 +648,11 @@ impl AcpState {
         let model = self.current_model()?;
         // A provider with no effort levels shows only an effort the session
         // itself chose, never the default it does not run at.
-        let effort = if agent::effort_setting(&self.current_config(), &model.provider).is_some() {
+        // An engine that ignores effort shows none at all.
+        let config = self.current_config();
+        let effort = if agent::effort_ignored(&config, &model.provider) {
+            None
+        } else if agent::effort_setting(&config, &model.provider).is_some() {
             Some(self.session_effort(conversation, &model.provider))
         } else {
             self.session_settings.effort(conversation, &model.provider)
@@ -774,6 +784,9 @@ pub(super) enum ThinkingRefusal {
 pub(super) enum EffortRefusal {
     /// No model is assigned, so no provider's levels apply.
     NoModel,
+    /// The model's engine ignores an effort hint, so there is no level to set
+    /// (`agent::effort_ignored`).
+    Ignored,
     /// `provider` does not accept the level; `levels` are the ones it does.
     Unknown {
         provider: ProviderName,

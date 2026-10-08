@@ -707,6 +707,9 @@ impl AcpState {
         };
         // The selection already carries its provider; nothing to parse.
         let provider = model.provider;
+        if agent::effort_ignored(&self.current_config(), &provider) {
+            return (command_failure(present::EFFORT_IGNORED), false);
+        }
         let levels = agent::effort_level_names(&self.current_config(), &provider);
         let (words, save) = split_save_flag(arg);
         let current = self.session_effort(conversation, &provider);
@@ -759,6 +762,7 @@ impl AcpState {
                 command_failure("Assign a model first with /model before setting an effort."),
                 false,
             ),
+            Err(EffortRefusal::Ignored) => (command_failure(present::EFFORT_IGNORED), false),
             Err(EffortRefusal::Unknown { provider, levels }) => (
                 command_failure(present::unknown_setting(
                     Setting::Effort,

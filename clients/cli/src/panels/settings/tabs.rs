@@ -80,6 +80,9 @@ pub(crate) struct SettingsContext {
     /// The model in use's provider's effort levels (none without a model),
     /// and the session's.
     pub(crate) effort_levels: Vec<&'static str>,
+    /// The model in use's engine ignores an effort hint, so the levels are
+    /// empty although there is a model (`agent::effort_ignored`).
+    pub(crate) effort_ignored: bool,
     pub(crate) effort: String,
     /// The session's thinking state (`on` or `off`) where the engine has an
     /// independent switch, `None` where it has none.
@@ -98,6 +101,7 @@ impl SettingsContext {
             mode: Mode::Default,
             profile: Profile::default(),
             effort_levels: agent::providers::effort_level_names(agent::BackendProtocol::OpenAi),
+            effort_ignored: false,
             effort: "medium".to_string(),
             thinking: None,
         }
@@ -154,6 +158,7 @@ impl Page {
             SettingsTab::Permissions => Page::Permissions(PermissionsSheet::new(context.mode)),
             SettingsTab::Effort => Page::Effort(
                 EffortSheet::new(&context.effort_levels, &context.effort)
+                    .ignoring_effort(context.effort_ignored)
                     .with_thinking(context.thinking.as_deref()),
             ),
             SettingsTab::Profile => Page::Profile(ProfileSheet::new(context.profile)),
@@ -305,6 +310,7 @@ impl SettingsSheet {
             Page::Permissions(_) => old.mode != context.mode,
             Page::Effort(_) => {
                 old.effort_levels != context.effort_levels
+                    || old.effort_ignored != context.effort_ignored
                     || old.effort != context.effort
                     || old.thinking != context.thinking
             }

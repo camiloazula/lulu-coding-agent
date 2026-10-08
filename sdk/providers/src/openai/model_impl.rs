@@ -125,7 +125,11 @@ impl model::Model for OpenAIModel {
             .reasoning
             .as_ref()
             .and_then(model::Reasoning::effort)
-            .map(str::to_owned);
+            .map(str::to_owned)
+            // An engine that ignores the hint is sent no level; the request
+            // keeps its reasoning, so the reply room and the thinking cut-off
+            // still follow it.
+            .filter(|_| !crate::engine::ignores_effort(BackendProtocol::OpenAi, &self.base_url));
         let reasoning = req.reasoning;
         let tool_choice = req.tool_choice;
         let model_name = self.model_name.clone();
