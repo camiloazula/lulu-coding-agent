@@ -57,24 +57,39 @@ fn publish_stamped(
 /// Read the file at `path` as text together with the stamp of the very file
 /// that was read: taken from the open handle, so a replacement between the
 /// stamp and the read (a stat of `path`, then a read of it) cannot give the text
-/// of one version the stamp of another.
-pub fn read_stamped(path: &Path) -> std::io::Result<(String, FileStamp)> {
+/// of one version the stamp of another. A writer that changes the file in place
+/// (an editor) can still write between the stamp and the end of the read, so the
+/// handle is stamped again after the read and the read repeated (a few times)
+/// when the stamp moved. `None` for the stamp: the file kept changing while it
+/// was read, and the text is of no version in particular. (A change within one
+/// clock tick of the same file is out of reach of a stamp.)
+pub fn read_stamped(path: &Path) -> std::io::Result<(String, Option<FileStamp>)> {
     read_stamped_with(path, || ())
 }
 
-/// The body of [`read_stamped`], with `after_open` run once the file is open
-/// (a test replaces it there, as another process would).
+/// How often a read that is changed under it is repeated.
+const READ_ATTEMPTS: usize = 3;
+
+/// The body of [`read_stamped`], with `between` run once the file is open and
+/// stamped, before it is read (a test changes it there, as another process
+/// would).
 fn read_stamped_with(
     path: &Path,
-    after_open: impl FnOnce(),
-) -> std::io::Result<(String, FileStamp)> {
+    mut between: impl FnMut(),
+) -> std::io::Result<(String, Option<FileStamp>)> {
     use std::io::Read;
-    let mut file = std::fs::File::open(path)?;
-    let stamp = FileStamp::of_metadata(&file.metadata()?);
-    after_open();
     let mut text = String::new();
-    file.read_to_string(&mut text)?;
-    Ok((text, stamp))
+    for _ in 0..READ_ATTEMPTS {
+        let mut file = std::fs::File::open(path)?;
+        let before = FileStamp::of_metadata(&file.metadata()?);
+        between();
+        text.clear();
+        file.read_to_string(&mut text)?;
+        if FileStamp::of_metadata(&file.metadata()?) == before {
+            return Ok((text, Some(before)));
+        }
+    }
+    Ok((text, None))
 }
 
 /// One version of a file, as far as the file system says: when it was last
@@ -357,9 +372,50 @@ mod tests {
             write_private_atomic(&path, b"second").unwrap();
         })
         .unwrap();
-        assert_eq!((text.as_str(), stamp), ("first", first));
+        assert_eq!((text.as_str(), stamp), ("first", Some(first)));
         assert_eq!(read_stamped(&path).unwrap().0, "second");
         assert!(read_stamped(&directory.path().join("missing")).is_err());
+    }
+
+    /// An editor writes the file in place while it is being read: the stamp
+    /// taken before the read no longer describes the text, so the read is
+    /// repeated, and the second one is stable. A file that keeps changing gives
+    /// no stamp at all.
+    #[test]
+    fn a_file_changed_in_place_during_the_read_is_read_again() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("private.json");
+        write_private_atomic(&path, b"first").unwrap();
+        let edit = |text: &[u8], secs: u64| {
+            std::fs::write(&path, text).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(UNIX_EPOCH + std::time::Duration::from_secs(secs))
+                .unwrap();
+        };
+        edit(b"first", 100);
+
+        let mut calls = 0;
+        let (text, stamp) = read_stamped_with(&path, || {
+            calls += 1;
+            if calls == 1 {
+                edit(b"second", 200);
+            }
+        })
+        .unwrap();
+        assert_eq!((text.as_str(), calls), ("second", 2));
+        assert_eq!(stamp, FileStamp::of_path(&path));
+
+        let mut seconds = 300;
+        let (text, stamp) = read_stamped_with(&path, || {
+            seconds += 100;
+            edit(format!("edit {seconds}").as_bytes(), seconds);
+        })
+        .unwrap();
+        assert!(text.starts_with("edit "));
+        assert_eq!(stamp, None, "never the same twice");
     }
 
     /// Two atomic writes that land in one clock tick have equal modification

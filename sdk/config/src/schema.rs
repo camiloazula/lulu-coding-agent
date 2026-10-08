@@ -128,6 +128,13 @@ pub struct Config {
     /// `resolved_keys`.
     #[serde(skip)]
     pub providers_in_file: Option<BTreeSet<ProviderName>>,
+    /// The providers the last save kept out of the file because another process
+    /// had deleted them, which this document still holds (until it is reloaded):
+    /// one of them that the file has again (created anew elsewhere) is the
+    /// file's, whole, at the next save, never this document's old section. Not
+    /// saved. Public for the same reason as `resolved_keys`.
+    #[serde(skip)]
+    pub providers_deleted_elsewhere: BTreeSet<ProviderName>,
     /// A PROJECT config file sets `model` (even to the user's own value again).
     /// Lets a panel see that renaming the model's provider in the user's file
     /// alone would leave the project's `model` naming one that no longer exists.

@@ -2,7 +2,7 @@
 //! other's changes (see `save_config_to_path`, "Another process's writes").
 //! Each "process" is a document loaded from the same file at its own time.
 
-use super::writer::{lock_path, save_waiting_for_the_lock};
+use super::writer::{lock_path, save_reading, save_waiting_for_the_lock};
 use super::*;
 use crate::schema::{ProviderConfig, SessionChanges};
 use model::ProviderName;
@@ -1027,6 +1027,7 @@ fn a_provider_this_process_changed_stays_though_another_deleted_it() {
     deleter.remove_provider(&named("Fast"));
     deleter.remove_provider(&named("Groq"));
     deleter.add_provider(named("Other"), section_at(9));
+    deleter.model = Some("Other:m".parse().unwrap());
     persist(&home, &mut deleter);
 
     let mut mine = {
@@ -1198,4 +1199,180 @@ fn a_provider_deleted_and_made_again_here_is_kept_though_another_deleted_it() {
         home.load().provider_base_url(&named("Slow")).as_deref(),
         Some("http://localhost:8/v1")
     );
+}
+
+/// A file with `providers` (each in a section of its own) and `model`.
+fn seeded_with(providers: &[&str], model: &str) -> Home {
+    let home = Home::new();
+    let mut cfg = Config {
+        model: Some(model.parse().unwrap()),
+        ..Config::default()
+    };
+    for (i, name) in providers.iter().enumerate() {
+        cfg.providers
+            .insert(named(name), section_at(2 + u16::try_from(i).unwrap()));
+    }
+    persist(&home, &mut cfg);
+    home
+}
+
+/// What every saved file has: a provider for its model (one that resolves by
+/// its legacy name needs no section), and a provider at all.
+fn assert_loads_back(home: &Home) {
+    let saved = home.load();
+    assert!(!saved.providers.is_empty(), "no provider is left");
+    if let Some(model) = saved.model {
+        assert!(
+            saved.providers.contains_key(&model.provider)
+                || model.provider.legacy_protocol().is_some(),
+            "the model {model} has no provider"
+        );
+    }
+}
+
+/// The fail-safes look at the document before the merge: two processes deleting
+/// one provider each, from their own views, must not empty the file between
+/// them. The deletion by the other is not applied then, and the provider the
+/// model names stays (this is what a save did before deletions were merged).
+#[test]
+fn deletions_by_two_processes_never_empty_the_file() {
+    let home = seeded_with(&["P", "Q"], "P:m");
+    let mut a = home.load();
+    let mut b = home.load();
+
+    b.remove_provider(&named("P"));
+    b.model = Some("Q:m".parse().unwrap());
+    persist(&home, &mut b);
+    assert_eq!(provider_names(&home), ["Q"]);
+
+    // From A's view this is an ordinary deletion of a provider that is not the
+    // model's.
+    a.remove_provider(&named("Q"));
+    persist(&home, &mut a);
+    assert_loads_back(&home);
+    assert_eq!(provider_names(&home), ["P"]);
+    assert_eq!(home.load().model, Some("P:m".parse().unwrap()));
+}
+
+/// The file's model gives way only to a provider that will exist: A picks `P`,
+/// B deletes `P` and picks `Q`, A deletes `Q`. `P` stays with A's pick.
+#[test]
+fn a_selection_is_not_replaced_by_a_model_whose_provider_this_save_deletes() {
+    let home = seeded_with(&["Groq", "P", "Q"], "Groq:m");
+    let mut a = home.load();
+    let mut b = home.load();
+
+    a.model = Some("P:m".parse().unwrap());
+    persist(&home, &mut a);
+    b.remove_provider(&named("P"));
+    b.model = Some("Q:m".parse().unwrap());
+    persist(&home, &mut b);
+    a.remove_provider(&named("Q"));
+    persist(&home, &mut a);
+
+    assert_loads_back(&home);
+    assert_eq!(provider_names(&home), ["Groq", "P"]);
+    assert_eq!(home.load().model, Some("P:m".parse().unwrap()));
+}
+
+/// A provider that resolves without a section (`anthropic`) is still there
+/// when another process deletes its section: this process's pick of it is kept.
+#[test]
+fn a_selection_of_a_provider_that_needs_no_section_is_kept() {
+    let home = Home::new();
+    let mut cfg = Config {
+        model: Some("Groq:m".parse().unwrap()),
+        ..Config::default()
+    };
+    cfg.providers.insert(named("Groq"), section());
+    cfg.providers.insert(
+        named("anthropic"),
+        ProviderConfig {
+            protocol: Some(model::BackendProtocol::Anthropic),
+            ..ProviderConfig::default()
+        },
+    );
+    persist(&home, &mut cfg);
+    let mut a = home.load();
+    let mut b = home.load();
+
+    a.model = Some("anthropic:x".parse().unwrap());
+    b.remove_provider(&named("anthropic"));
+    persist(&home, &mut b);
+    persist(&home, &mut a);
+
+    assert_loads_back(&home);
+    assert_eq!(home.load().model, Some("anthropic:x".parse().unwrap()));
+}
+
+/// A file that changed in place while it was read (an editor saving) may be
+/// torn: a version with fewer providers is no deletion, and the save reports no
+/// version it merged over, so a watcher reloads.
+#[test]
+fn nothing_is_deleted_from_a_file_that_changed_while_it_was_read() {
+    let home = seeded_with_three();
+    let mut stale = home.load();
+    let mut deleter = home.load();
+    deleter.remove_provider(&named("Slow"));
+    persist(&home, &mut deleter);
+
+    stale.profile = Some("claude".to_string());
+    let settled = save_reading(
+        &home.file(),
+        &stale,
+        Removal::NONE,
+        Duration::from_secs(1),
+        |path| Ok((std::fs::read_to_string(path)?, None)),
+    )
+    .unwrap();
+    assert_eq!(provider_names(&home), ["Fast", "Groq", "Slow"]);
+    assert_eq!(settled.merged_over(), None);
+}
+
+/// A document that never reloads (a long-running `lulu acp`) holds a provider
+/// another process deleted; when that process makes the name anew, at another
+/// address and with a key, the next save keeps the file's provider whole: the
+/// document's old section does not replace it.
+#[test]
+fn a_provider_made_anew_elsewhere_is_the_files_not_the_old_section() {
+    let home = seeded_with_three();
+    let mut long_running = home.load();
+    let mut other = home.load();
+
+    other.remove_provider(&named("Slow"));
+    persist(&home, &mut other);
+    long_running.profile = Some("a".to_string());
+    persist(&home, &mut long_running);
+    assert_eq!(provider_names(&home), ["Fast", "Groq"]);
+
+    other.add_provider(named("Slow"), section_at(5));
+    other.apply_key_change(&named("Slow"), Some(key()));
+    persist(&home, &mut other);
+
+    long_running.profile = Some("b".to_string());
+    persist(&home, &mut long_running);
+    let saved = home.load();
+    assert_eq!(
+        saved.provider_base_url(&named("Slow")).as_deref(),
+        Some("http://localhost:5/v1")
+    );
+    assert!(saved.providers[&named("Slow")].has_keyring_secret);
+    assert_eq!(saved.profile.as_deref(), Some("b"));
+}
+
+/// The same with a model that needs no provider section: nothing but the
+/// fail-safe keeps the two deletions from emptying the file.
+#[test]
+fn deletions_by_two_processes_never_empty_the_file_whatever_the_model() {
+    let home = seeded_with(&["P", "Q"], "anthropic:x");
+    let mut a = home.load();
+    let mut b = home.load();
+
+    b.remove_provider(&named("P"));
+    persist(&home, &mut b);
+    a.remove_provider(&named("Q"));
+    persist(&home, &mut a);
+
+    assert_loads_back(&home);
+    assert_eq!(provider_names(&home), ["P"]);
 }

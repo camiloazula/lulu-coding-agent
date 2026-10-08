@@ -209,7 +209,7 @@ fn approval_ops(approval_id: u64, answer: agent::ApprovalAnswer) -> Vec<AgentOp>
 }
 
 /// Carry out a panel-driven op. `route_panel_key` already handled the panel
-/// state machine (`Close`) and the post-save mtime re-seed;
+/// state machine (`Close`) and the post-save baseline re-seed;
 /// the variants forwarded here all need run-loop work (an agent round-trip, a
 /// browser-control await, or a live config apply). Single source of truth for
 /// what each [`PanelAction`] *does*.

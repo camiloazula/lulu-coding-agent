@@ -119,7 +119,7 @@ pub(super) async fn maybe_reload_config(
         return;
     }
     let fresh = loaded.merged;
-    let commit = pending_reply::ConfigCommit::new(fresh.clone(), loaded.global).read_after(saves);
+    let commit = pending_reply::ConfigCommit::new(fresh.clone(), loaded.global, saves);
     // Keep App/live state on the old config until the agent accepts the exact
     // candidate. This makes an external edit transactional: a busy/refused or
     // failed rebuild cannot leave the TUI ahead of the agent.

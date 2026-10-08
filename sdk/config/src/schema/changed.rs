@@ -147,5 +147,7 @@ impl Config {
                 .cloned()
                 .collect(),
         );
+        self.providers_deleted_elsewhere
+            .clone_from(&settlement.deleted_elsewhere);
     }
 }

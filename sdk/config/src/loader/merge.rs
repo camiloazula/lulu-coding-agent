@@ -88,6 +88,8 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         // The providers the overlay's FILE had: the global document's base for a
         // save; a project's overlay is never saved.
         providers_in_file,
+        // What a save of this process left out: never read from a file.
+        providers_deleted_elsewhere: _,
         // Set below, from the overlay's own `model`.
         model_in_project_config: _,
     } = overlay;

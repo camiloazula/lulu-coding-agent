@@ -89,7 +89,10 @@ pub(crate) async fn handle_pending_reply(
                         // the reload read). Replacing them would take the saved
                         // settings out of memory, and out of the next save. They
                         // stay, and the watcher reads the file once more (the
-                        // agent has the config this reload read until then).
+                        // agent has the config this reload read until then). It
+                        // waits for the watcher, which does not run while a turn
+                        // streams (a reload mid-turn is not this handler's to
+                        // start); `docs/backlog.md` lists it.
                         app.settings.config_reload_wanted = true;
                         success_message = None;
                     } else {

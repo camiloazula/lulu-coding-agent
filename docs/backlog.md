@@ -48,16 +48,20 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
 
 *From:* the named-providers and keyring work (#172).
 
-- **Every other setting is last-writer-wins.** The writer keeps the providers
-  and marks another process saved (and, since #307, keeps out a provider another
-  process deleted), not its other settings: a model or a mode another process
-  changed meanwhile is overwritten by the next save, and the TUI's watcher does
-  not run while a turn streams, so an outside edit is seen after it. None of this
-  can send a key anywhere: the keyring entry records the address the key was
-  entered for (#281). *Where:* `save_config_to_path` documents what is and is not
-  guaranteed (`sdk/config/src/loader/writer.rs`). *Done when:* the writer merges
-  the settings three ways too (against the document it started from), with a
-  two-writer test for a setting changed elsewhere.
+- **The writer merges the providers, not the other settings.** A provider
+  another process added or deleted is kept or kept out (#307), and a mark follows
+  the file's; every other setting of the document is last-writer-wins: a model or
+  a mode another process changed meanwhile is overwritten by the next save, and
+  so is an untouched provider's section (a base URL, a strict-tools switch)
+  another process changed, since the stale document's section is written. The
+  TUI's watcher does not run while a turn streams, so an outside edit is seen
+  after it, and a reload owed because this process saved while one was under way
+  waits for it too. None of this can send a key anywhere: the keyring entry
+  records the address the key was entered for (#281). *Where:* `save_config_to_path`
+  documents what is and is not guaranteed (`sdk/config/src/loader/writer.rs`).
+  *Done when:* the writer merges the settings and the untouched sections three
+  ways too (against the document it started from), with a two-writer test for a
+  setting changed elsewhere.
 - **The external-edit reload reads the keyring on the event loop's await:**
   `events/config_reload.rs` hydrates keys (`hydrate_pair`) in `spawn_blocking`
   and awaits it, the freeze and the quit-hang the off-loop key write avoids.

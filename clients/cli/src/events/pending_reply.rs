@@ -78,19 +78,14 @@ pub(crate) struct ConfigCommit {
 }
 
 impl ConfigCommit {
-    pub(crate) fn new(runtime: agent::Config, global: agent::Config) -> Self {
+    /// Documents read from disk when the config writer had been handed
+    /// `saves_at_read` saves (`ConfigWriter::saves`).
+    pub(crate) fn new(runtime: agent::Config, global: agent::Config, saves_at_read: u64) -> Self {
         Self {
             runtime,
             global,
-            saves_at_read: 0,
+            saves_at_read,
         }
-    }
-
-    /// These documents were read from disk when the config writer had been
-    /// handed `saves` saves.
-    pub(crate) fn read_after(mut self, saves: u64) -> Self {
-        self.saves_at_read = saves;
-        self
     }
 
     /// Whether this process saved its config after these documents were read:
@@ -896,7 +891,7 @@ mod tests {
                 generation,
                 PendingReplyPayload::ConfigReload {
                     success_message: None,
-                    commit: Some(Box::new(ConfigCommit::new(runtime, global))),
+                    commit: Some(Box::new(ConfigCommit::new(runtime, global, 0))),
                     renames: Vec::new(),
                     result: Ok(Err("bad provider".to_string())),
                 },
@@ -921,7 +916,7 @@ mod tests {
                 generation,
                 PendingReplyPayload::ConfigReload {
                     success_message: None,
-                    commit: Some(Box::new(ConfigCommit::new(runtime, global))),
+                    commit: Some(Box::new(ConfigCommit::new(runtime, global, 0))),
                     renames: Vec::new(),
                     result: Ok(Ok(Some("openai:old".parse().unwrap()))),
                 },
@@ -954,8 +949,7 @@ mod tests {
         };
 
         // The files are read; the user changes a setting; the agent answers.
-        let commit =
-            ConfigCommit::new(read(), read()).read_after(app.settings.config_writer.saves());
+        let commit = ConfigCommit::new(read(), read(), app.settings.config_writer.saves());
         let generation = app
             .begin_agent_reply(PendingAgentReplyKind::ConfigReload)
             .unwrap();
@@ -970,8 +964,7 @@ mod tests {
 
         // Nothing saved between the read and the answer: it commits.
         app.settings.config_reload_wanted = false;
-        let commit =
-            ConfigCommit::new(read(), read()).read_after(app.settings.config_writer.saves());
+        let commit = ConfigCommit::new(read(), read(), app.settings.config_writer.saves());
         let generation = app
             .begin_agent_reply(PendingAgentReplyKind::ConfigReload)
             .unwrap();
@@ -1029,7 +1022,7 @@ mod tests {
                     generation,
                     PendingReplyPayload::ConfigReload {
                         success_message: None,
-                        commit: Some(Box::new(ConfigCommit::new(redirected(), redirected()))),
+                        commit: Some(Box::new(ConfigCommit::new(redirected(), redirected(), 0))),
                         renames: Vec::new(),
                         result,
                     },
@@ -1071,7 +1064,7 @@ mod tests {
                 generation,
                 PendingReplyPayload::ConfigReload {
                     success_message: None,
-                    commit: Some(Box::new(ConfigCommit::new(runtime, global))),
+                    commit: Some(Box::new(ConfigCommit::new(runtime, global, 0))),
                     renames: Vec::new(),
                     result: Ok(Ok(Some("openai:old".parse().unwrap()))),
                 },

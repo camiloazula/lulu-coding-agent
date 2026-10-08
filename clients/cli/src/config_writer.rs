@@ -268,7 +268,7 @@ impl ConfigWriter {
 
     /// Forget what the last write settled: the documents were replaced by ones
     /// read from disk (a reload), which already say what the file says, and
-    /// the baseline is the file's time the reload read.
+    /// the baseline is the file's stamp the reload read.
     pub(crate) fn discard_settlement(&self) {
         let _ = self.take_settlement();
         let _ = self.take_writes();

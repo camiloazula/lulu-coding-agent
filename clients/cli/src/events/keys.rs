@@ -447,7 +447,7 @@ fn only_moves(app: &App, key: KeyEvent) -> bool {
 
 /// Route a key to the open panel and translate its [`PanelAction`] reply into
 /// a [`KeyAction`]. Owns the whole panel keypath: the panel state machine
-/// (`Close` handled inline), the post-save mtime re-seed, and the `PanelAction
+/// (`Close` handled inline), the post-save baseline re-seed, and the `PanelAction
 /// -> KeyAction::Panel` forwarding for ops that need run-loop work.
 /// Precondition: `app.panel.is_open()`.
 fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
@@ -490,7 +490,7 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
         app.settings_tab = tab;
     }
     // Panels that mutate config enqueue a global-doc write. Flush and re-seed
-    // our mtime baseline so the external-edit watcher doesn't treat this
+    // our stamp baseline so the external-edit watcher doesn't treat this
     // TUI-initiated save as an external reload.
     app.record_config_stamp();
     match action {

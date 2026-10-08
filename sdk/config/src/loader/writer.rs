@@ -87,11 +87,20 @@ fn lock_for_save(path: &Path, wait: Duration) -> Option<File> {
 ///   deleted or renamed it away: `cfg` had it when it was read from the file or
 ///   last saved to it ([`Config::providers_in_file`], the base of a three-way
 ///   merge by name), the file lacks it now, and this process has not changed it
-///   since (created, renamed onto, re-pointed or keyed: a claim). A provider
-///   that is not in the base was added by this process and is written. The base
-///   is the document's own record, so an addition needs none of its own, and a
-///   path that adds a section without claiming it still keeps it. A selection
-///   (`model`) in a provider left out gives way to the file's;
+///   since. Only a CLAIM counts as a change (created, renamed onto, re-pointed
+///   or keyed; every key change is one): an edit of a section that claims
+///   nothing (the strict-tools toggle, a model's settings, an engine pick that
+///   leaves the address alone) gives way to the deletion. A provider that is not
+///   in the base was added by this process and is written. The base is the
+///   document's own record, so an addition needs none of its own, and a path
+///   that adds a section without claiming it still keeps it. A provider the
+///   file has again after it was left out (made anew elsewhere) is the file's,
+///   whole. A deletion is read only from a version of the file that was read
+///   whole, and never empties the file or leaves its model without a provider
+///   (the deletions are then not applied, and the providers stay, as before). A
+///   selection (`model`) in a provider left out gives way to the file's, when
+///   that provider will exist; a provider that resolves without a section
+///   (`anthropic`, `openai`) keeps this process's pick;
 /// - a provider's `has_keyring_secret` follows the table below.
 ///
 /// A key belongs to the address it was entered for (`base_url` spelled as
@@ -144,9 +153,11 @@ fn lock_for_save(path: &Path, wait: Duration) -> Option<File> {
 ///   this process changed it since it last read or saved the file (a deletion
 ///   is not weighed against an edit: the change is the process's own), when the
 ///   document was not read from a file (no base), and when the file has no
-///   provider at all (an emptied or torn file is lost state, not a deletion).
-///   Until the document is reloaded it keeps holding the provider, only the
-///   file stays free of it.
+///   provider at all (an emptied file is lost state, not a deletion; a file
+///   torn into fewer providers but not none, by a writer that changes it in
+///   place, is guarded only by the repeated read: it can still be read as a
+///   deletion). Until the document is reloaded it keeps holding the provider,
+///   only the file stays free of it.
 /// - The keyring write and the config save are two steps, and a config save
 ///   that fails after the keyring write is not rolled back by this writer (the
 ///   form takes a creation's key out again, and puts a re-pointing's old address
@@ -164,7 +175,12 @@ fn lock_for_save(path: &Path, wait: Duration) -> Option<File> {
 ///   outcome is reported to nobody (it travels with the flush's own answer, and
 ///   the flush gave up), so it settles no document and moves no baseline. It can
 ///   mark a provider at an address other than the one the keyring's key was
-///   entered for; the key is then refused, not sent.
+///   entered for; the key is then refused, not sent. The documents' record of
+///   the file ([`Config::providers_in_file`]) stays what it was before that
+///   write (a failed or timed-out flush ends the claims and settles nothing, and
+///   widening the record to cover a write that may not have landed could hide a
+///   provider the file still has): a provider this process added in it, deleted
+///   by another process afterwards, is written back by the next save.
 /// - The lock is advisory, taken only here, and a save that cannot get it within
 ///   [`LOCK_WAIT`] goes ahead without it, so two saves in the same instant can
 ///   lose one's mark or mark a provider at the wrong address (a stalled write
@@ -209,15 +225,32 @@ pub(super) fn save_waiting_for_the_lock(
     removal: Removal,
     lock_wait: Duration,
 ) -> Result<Settlement, ConfigError> {
+    save_reading(path, cfg, removal, lock_wait, secure_storage::read_stamped)
+}
+
+/// The text of a file with its stamp (`None`: it changed while it was read).
+type Read = std::io::Result<(String, Option<secure_storage::FileStamp>)>;
+
+/// The save, with the way it reads the file a parameter (a test gives it a file
+/// that changes under the read).
+pub(super) fn save_reading(
+    path: &Path,
+    cfg: &Config,
+    removal: Removal,
+    lock_wait: Duration,
+    read: impl FnOnce(&Path) -> Read,
+) -> Result<Settlement, ConfigError> {
     // Held until the function returns: from the read of the file to its
     // replacement.
     let _lock = lock_for_save(path, lock_wait);
     // The stamp is the one of the version read, taken from the handle it was
     // read through: a file another process replaces meanwhile is not the one
-    // this save merged over.
-    let (disk, merged_over, disk_exists) = match secure_storage::read_stamped(path) {
+    // this save merged over. `None` for a file that kept changing in place
+    // while it was read: the text may be torn, and no deletion is read from it.
+    // The stamp is `None` for no file too, so the two are told apart below.
+    let (disk, merged_over, disk_exists) = match read(path) {
         Ok((text, stamp)) => match parse_text(path, &text) {
-            Ok(disk) => (disk, Some(stamp), true),
+            Ok(disk) => (disk, stamp, true),
             Err(e) => {
                 tracing::error!(
                     path = %path.display(),
@@ -270,7 +303,11 @@ pub(super) fn save_waiting_for_the_lock(
     let mut out = cfg.clone();
     out.instructions.clone_from(&disk.instructions);
     out.system_prompt.clone_from(&disk.system_prompt);
-    let deleted_elsewhere = keep_other_writers_changes(&mut out, &disk, disk_exists);
+    // A deletion is read from a version of the file that was read whole and
+    // stable only.
+    let read_whole = merged_over.is_some();
+    let deleted_elsewhere =
+        keep_other_writers_changes(&mut out, &disk, disk_exists, read_whole, removal);
 
     // A file that would not load back is never written.
     check_protocols(path, &out)?;
@@ -302,9 +339,9 @@ pub(super) fn save_waiting_for_the_lock(
 /// record of its own (a provider that is not in the base was added here).
 ///
 /// Nothing is deleted when the document has no base (it was built in code), when
-/// there is no file, or when the file has no provider at all: an emptied or torn
-/// file is lost state, not a deletion (a save restores the providers, as the
-/// fail-safes above do for a wipe), and an unknown base never costs a section.
+/// there is no file, or when the file has no provider at all: an emptied file is
+/// lost state, not a deletion (a save restores the providers, as the fail-safes
+/// above do for a wipe), and an unknown base never costs a section.
 fn deleted_elsewhere(out: &Config, disk: &Config, disk_exists: bool) -> Vec<ProviderName> {
     let Some(read) = &out.providers_in_file else {
         return Vec::new();
@@ -327,6 +364,25 @@ fn deleted_elsewhere(out: &Config, disk: &Config, disk_exists: bool) -> Vec<Prov
         .collect()
 }
 
+/// A provider that a save of this process kept out of the file (another
+/// process had deleted it) and that the file has again was created anew
+/// elsewhere: its section is the file's, whole, unless this process has changed
+/// it since (a claim). The document's own is the old one, and the mark rules
+/// below would otherwise write it over the new one.
+fn take_recreated(out: &mut Config, disk: &Config, changes: &crate::schema::SessionChanges) {
+    for name in &out.providers_deleted_elsewhere.clone() {
+        if let (Some(section), true) = (
+            disk.providers.get(name),
+            out.providers.contains_key(name)
+                && !changes.key_marks.contains_key(name)
+                && !changes.entered.contains(name)
+                && !changes.removed_providers.contains(name),
+        ) {
+            out.providers.insert(name.clone(), section.clone());
+        }
+    }
+}
+
 /// Take from `disk` what another process wrote that `out` (a copy of the
 /// caller's document) does not say this process changed; see
 /// [`save_config_to_path`], "Another process's writes". Returns the providers
@@ -335,21 +391,65 @@ fn keep_other_writers_changes(
     out: &mut Config,
     disk: &Config,
     disk_exists: bool,
+    read_whole: bool,
+    removal: Removal,
+) -> Vec<ProviderName> {
+    let mut merged = out.clone();
+    let deleted = merge_over(&mut merged, disk, disk_exists, read_whole);
+    // The fail-safes above looked at the document BEFORE the merge. A deletion
+    // by another process is not the user's leave to empty the file: where it
+    // (with this process's own deletions) would, none of them is applied, and
+    // the providers come back as they did before the merge knew deletions.
+    if !removal.every_provider && !disk.providers.is_empty() && merged.providers.is_empty() {
+        return merge_over(out, disk, disk_exists, false);
+    }
+    *out = merged;
+    deleted
+}
+
+/// [`keep_other_writers_changes`] with the deletions by other processes applied
+/// or not (`apply_deletions`).
+fn merge_over(
+    out: &mut Config,
+    disk: &Config,
+    disk_exists: bool,
+    apply_deletions: bool,
 ) -> Vec<ProviderName> {
     let changes = out.changed_this_session.clone();
-    let deleted = deleted_elsewhere(out, disk, disk_exists);
+    let mut deleted = if apply_deletions {
+        deleted_elsewhere(out, disk, disk_exists)
+    } else {
+        Vec::new()
+    };
+    // A selection in a provider that is left out: the file's stands (the
+    // process that deleted the provider took its model with it), when the
+    // file's provider will exist. A provider that resolves without a section
+    // (`anthropic`, `openai`) keeps the selection. Otherwise the selection is
+    // this process's own change and the provider stays.
+    if let Some(model) = out.model.clone() {
+        if deleted.contains(&model.provider) && model.provider.legacy_protocol().is_none() {
+            let exists_after = |name: &ProviderName| {
+                name.legacy_protocol().is_some()
+                    || (out.providers.contains_key(name) && !deleted.contains(name))
+                    || (disk.providers.contains_key(name)
+                        && !changes.removed_providers.contains(name))
+            };
+            if disk
+                .model
+                .as_ref()
+                .is_some_and(|m| exists_after(&m.provider))
+            {
+                out.model.clone_from(&disk.model);
+            } else {
+                deleted.retain(|name| *name != model.provider);
+            }
+        }
+    }
     for name in &deleted {
         out.providers.remove(name);
-        // A selection in a provider that no longer exists is no selection: the
-        // file's stands (the process that deleted the provider took its model
-        // with it).
-        if out
-            .model
-            .as_ref()
-            .is_some_and(|model| model.provider == *name)
-        {
-            out.model.clone_from(&disk.model);
-        }
+    }
+    if apply_deletions {
+        take_recreated(out, disk, &changes);
     }
     let names: Vec<_> = out.providers.keys().cloned().collect();
     for name in names {
