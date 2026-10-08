@@ -327,3 +327,40 @@ async fn a_loop_that_straddles_a_continuation_mid_copy_leaves_the_carried_text_a
     );
     assert_eq!(streamed(&run), 2, "dropped on its first piece");
 }
+
+/// A continuation dropped whole leaves the run an empty assistant message; when
+/// the carried text then looks like a tool call that cannot be recovered, the
+/// retry that asks for a real call backfills that message, so the request
+/// that follows has no assistant turn without parts (some providers reject it).
+#[tokio::test]
+async fn a_continuation_dropped_whole_is_backfilled_before_the_malformed_call_retry() {
+    let prior = format!("<invoke name=\"frobnicate\">\n\n{COPY}{COPY}");
+    let first = vec![
+        StreamEvent::TextDelta(prior.clone()),
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::MaxTokens),
+        },
+    ];
+    let mut second: Vec<StreamEvent> = (0..200)
+        .map(|_| StreamEvent::TextDelta(COPY.to_string()))
+        .collect();
+    second.push(StreamEvent::Done {
+        usage: Usage::default(),
+        stop: Some(StopReason::EndTurn),
+    });
+    let run = run(vec![first, second, text_turn("All done.")]).await;
+    assert_eq!(run.result.end, RunEnd::Output("All done.".into()));
+    assert_eq!(dropped(&run).len(), 1, "the continuation was cut");
+    assert_eq!(run.requests.len(), 3, "the retry for a real call was made");
+    let retry = &run.requests[2].messages;
+    let [.., dropped_reply, nudge] = retry.as_slice() else {
+        panic!("the retry has history: {retry:?}");
+    };
+    assert_eq!(nudge.role, Role::User);
+    assert_eq!(dropped_reply.role, Role::Assistant);
+    assert!(
+        !dropped_reply.parts.is_empty(),
+        "an assistant turn with no parts is rejected by some providers: {retry:?}"
+    );
+}

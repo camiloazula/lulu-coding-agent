@@ -734,16 +734,46 @@ least five different words, no table row) three times running when it says 60
 characters; a lighter block, a log line, or a line and a blank, takes twelve
 copies, since it is also a log, a list or a refrain. And a line that never
 ends, whose tail is a unit of that size said five times (searched every 16
-bytes in its last 4 KB, so the verdict does not depend on how the stream is cut
+bytes in its last 8 KB, a unit of up to a fifth of it (a fiftieth in a fence), so the verdict does not depend on how the stream is cut
 into pieces; a line that is encoded data, one that starts with `{`, `[` or `|`
 or has a `\n` or `\"` escape in it, is not searched, since a tool call written
-as JSON text carries its file as one such line). Inside a fenced block the
-shapes need many more copies (twelve for a block or an unended line, twenty-four
-for a lighter block), since a fixture, placeholder markup or a quoted traceback
-repeats there for good reasons; a fence that holds a tool call written as text
-is not watched, whatever fences the file it writes holds, until the call has
-closed (`</function>`, `</tool_call>`) and a bare fence closes the block (a call
-that never closes keeps the watch off for the rest of the stream). The same
+as JSON text carries its file as one such line). Inside a fenced block every
+shape needs fifty copies, and so does a block with a line of fenced code in it
+and no line of prose long enough to count of its own (three identical short
+code blocks in a row are not a loop; a block with such a line is found by it at
+three copies, a code block in it or not), since a fixture,
+placeholder markup, a quoted traceback, a requested log or a list of identical
+entries repeats there for good reasons, and a cut there costs the rest of the
+answer (the fence is read as open to the cut) where a loop let run is only
+stopped by the length limit, hundreds of copies on (fifty copies of the
+smallest unit is about 3 KB against a reply budget of 2048 tokens on an 8K
+window and up to 32,768; the price is that a block of more than about a
+fiftieth of the budget, 160 bytes to 2.6 KB (twice that with the one
+continuation), looped inside a fence is never cut, and a unit of more than
+about 160 bytes on one unended line is not found). A fence is opened (on a
+list item's or a quote's line too; a backtick line with a backtick in its info
+string is inline code, not a fence, and a list item's line that mentions
+fences in prose, `- ``` starts a code block`, opens none) and closed as
+CommonMark has it: it closes only on a bare line of the same character with a
+run at least as long as the opener's, so a `~~~` fence holds a backtick one
+and a four-backtick fence a three-backtick one, and an info-string line
+(```` ```rust ````) is content; the lines inside a fence are not read for list
+or quote markers (a quoted fence reads its quote's). A block that repeats one
+short line twice is sized by its different lines, so it takes the twelve
+copies a light block does. A quoted fence also ends where its quote does (a
+line that is not quoted, bar a bare marker, which is read as its close). A
+continuation whose first line is a bare marker, with the carried text ending
+inside a fence, may be a model restarting its code block or closing it (the
+nudge says to continue exactly where it stopped): it cannot be told, so the
+rest of that stream takes the copies of a fence whichever it was (the limit
+falls anywhere, so the carried text may end in the middle of a line: the
+continuation's first line is then the one that ends it, and its own first line
+the next). A fence that
+holds a tool call written as text is not watched, whatever fences the file it
+writes holds, until the call has closed (`</function>`, `</tool_call>`) and a
+bare fence of the opener's kind closes the block, or the closing tag has a run
+of the fence's character as long as its opener glued to it (a call that never
+closes keeps the watch off for the rest of the stream). The same
 line said again elsewhere in a reply (a log line in unfenced test output, a
 bullet shared by three entries) is not a loop, and nothing between the copies
 is dropped. What the rule cannot tell is a loop from text the person asked to

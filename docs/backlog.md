@@ -396,7 +396,25 @@ Decided against; listed so they are not proposed again.
   answer is the carried text); a fenced tool call that never closes keeps the
   watch off for the stream; and text the person asked to have repeated,
   said in full five times on one line, twelve times as a short line or a line
-  and a blank, or three times as a block of prose, is cut like a loop. *From:* #207, #321. *Where:*
+  and a blank, or three times as a block of prose (fifty times in a fenced
+  block, or as a block of short lines with a fence in it), is cut like a loop.
+  Missed on purpose for the same reason (a loop that needs fifty copies, or
+  more than the length limit holds): short prose around a code block (`Let me
+  fix that.` and a fence, over and over); on one unended line inside a fence,
+  a unit of more than about 160 bytes; a block of more than a fiftieth of the
+  reply budget (160 bytes at 2048 tokens, 2.6 KB at 32,768) looped inside a
+  fence; everything after a continuation whose first line is a bare fence
+  marker, with the carried text ending inside a fence (it may restart the
+  block or close it, which cannot be told); a fence that a shorter run or the
+  other character closed (it stays open, as in CommonMark); and a fence opened
+  on a list item (it ends with the item in CommonMark; here at its bare
+  marker, or the end of the reply). Not handled, so read as prose (a possible
+  false cut): code indented four spaces or in a `<pre>` rather than fenced; a
+  list item whose fence has an info string of two words (`- ```bash
+  title=run.sh`, read as a mention of fences, so no fence opens); a log in a
+  blockquote with no fence; a quoted fence whose content lines lack the `>`
+  (cut at three copies, as before #340).
+  *From:* #207, #321. *Where:*
   `sdk/agent/src/runtime/repetition.rs`. *Done when:* a recorded reply that
   loops one of those ways exists as a fixture and a test stops it without a
   false positive on the repository's prose. Keep the next one a model loops
