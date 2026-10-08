@@ -37,7 +37,9 @@
 //! the fence glued to it closes the fence that held the call, and a
 //! continuation that opens with a bare marker may reopen the fence the carried
 //! text ends in or close it: it cannot be told, so the rest of the stream takes
-//! the copies of a fence. A list item's line that mentions fences in prose
+//! the copies of a fence (when the carried text ends mid-line, the first line
+//! it ends is that line, and the continuation's own first line is the next).
+//! A list item's line that mentions fences in prose
 //! (`- ``` starts a code block`) opens none.
 //! A fence that holds a tool call written as text (an opener such as
 //! `<function=…>`) is not watched at all: its body is the call's argument,
@@ -147,10 +149,14 @@ pub(super) struct RepeatWatch {
     /// the quote ends (a blank line that is not quoted).
     fence_quoted: bool,
     /// The text a continuation carries ended inside a fence, and the
-    /// continuation has not said a line yet: a bare marker that is its first
-    /// line reopens that fence (a model told to continue restarts its code
-    /// block) rather than closing it.
+    /// continuation has not said a line of its own yet: a bare marker that is
+    /// its first line reopens that fence (a model told to continue restarts
+    /// its code block) rather than closing it. The carried text may end in
+    /// the middle of a line (the limit falls anywhere): the continuation's
+    /// first line then ends that one (`completes`), and its own first line is
+    /// the next.
     reopens: bool,
+    completes: bool,
     /// That marker was read as a reopening, and may have been a close: what
     /// follows, in or out of a fence, takes the copies of a fence.
     unsure: bool,
@@ -266,7 +272,8 @@ impl RepeatWatch {
     pub(super) fn after(prior: &str) -> Self {
         let mut watch = Self::default();
         watch.take(prior, false);
-        watch.reopens = watch.fence.is_some() && watch.line.trim().is_empty();
+        watch.reopens = watch.fence.is_some();
+        watch.completes = !watch.line.trim().is_empty();
         watch
     }
 
@@ -379,8 +386,9 @@ impl RepeatWatch {
             self.call_closed = false;
             self.fence = None;
         }
-        let reopen = self.reopens && !line.is_empty();
-        self.reopens &= line.is_empty();
+        let completing = std::mem::take(&mut self.completes);
+        let reopen = self.reopens && !completing && !line.is_empty();
+        self.reopens &= completing || line.is_empty();
         if reopen && at_fence && self.closes_fence(marked) {
             // Read as the carried fence reopening, but it may be its close:
             // the fence is then not known, so the rest of the stream takes the
@@ -1237,6 +1245,61 @@ mod tests {
         assert!(loops_at(&equal, 7).is_some(), "an equal one does");
         let quoted = format!("> ```\n> <tool_call>\n\n> </tool_call>\n> ```\n\n{looping}");
         assert!(loops_at(&quoted, 7).is_some());
+    }
+
+    /// The length limit falls anywhere, a log line's end as likely as its
+    /// start: a continuation that restarts the fence on its next line is read
+    /// the same whether the carried text ended on a line or in the middle of
+    /// one (and whether the continuation adds to that line or only ends it).
+    #[test]
+    fn a_continuation_that_restarts_the_fence_after_a_partial_line_is_not_cut() {
+        let head = "Here is the full log:\n\n```\n";
+        let tail = format!(
+            "```\n{}```\n\nThe database never came up.\n",
+            WAIT.repeat(15)
+        );
+        let whole = format!("{head}{}", WAIT.repeat(30));
+        // Cut before the newline of the last line; the continuation only ends it.
+        let prior = whole.strip_suffix('\n').unwrap();
+        let mut ends = RepeatWatch::after(prior);
+        assert_eq!(ends.feed(&format!("\n{tail}")), None, "ends the line");
+        // Cut inside the last line; the continuation finishes it.
+        let (prior, finish) = whole.split_at(whole.len() - 12);
+        let mut finishes = RepeatWatch::after(prior);
+        assert_eq!(
+            finishes.feed(&format!("{finish}{tail}")),
+            None,
+            "finishes it"
+        );
+        // The same, a line of the log between the carried text and the marker
+        // is the model going on with the log, and the marker closes the fence.
+        let mut goes_on = RepeatWatch::after(prior);
+        let more = format!("{finish}{WAIT}{tail}");
+        assert!(goes_on.feed(&more).is_some(), "a line in between");
+    }
+
+    /// Once a continuation'"'"'s first marker could have been a close, the rest of
+    /// the stream is not read as prose in or out of a fence: not a loop of
+    /// copies of a unit on one unended line either.
+    #[test]
+    fn after_an_ambiguous_marker_an_unended_line_takes_a_fences_copies() {
+        let sentence = "The retry budget is read from the session settings when a turn starts, so changing it mid-turn has no effect. ";
+        let mut watch = RepeatWatch::after("```sh\nrun it\n");
+        assert_eq!(watch.feed("```\n\nThe log:\n\n```\n"), None);
+        assert_eq!(watch.feed(&sentence.repeat(10)), None);
+        let mut plain = RepeatWatch::after("Intro.\n");
+        assert!(plain.feed(&sentence.repeat(10)).is_some());
+    }
+
+    /// A quoted fence whose info string has a space opens: only a list item's
+    /// line that says prose after its marker does not.
+    #[test]
+    fn a_quoted_fence_with_an_info_string_of_two_words_is_a_fence() {
+        let quote = format!(
+            "> ```text title=run.log\n{}> ```\n\nDone.\n",
+            WAIT.repeat(30).replace("Waiting", "> Waiting")
+        );
+        assert_eq!(loops_at(&quote, 7), None);
     }
 
     /// A tool call written as text inside a fence carries a file's lines,

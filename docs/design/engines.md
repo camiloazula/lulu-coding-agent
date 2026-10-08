@@ -765,12 +765,15 @@ line that is not quoted, bar a bare marker, which is read as its close). A
 continuation whose first line is a bare marker, with the carried text ending
 inside a fence, may be a model restarting its code block or closing it (the
 nudge says to continue exactly where it stopped): it cannot be told, so the
-rest of that stream takes the copies of a fence whichever it was. A fence that
+rest of that stream takes the copies of a fence whichever it was (the limit
+falls anywhere, so the carried text may end in the middle of a line: the
+continuation's first line is then the one that ends it, and its own first line
+the next). A fence that
 holds a tool call written as text is not watched, whatever fences the file it
 writes holds, until the call has closed (`</function>`, `</tool_call>`) and a
 bare fence of the opener's kind closes the block, or the closing tag has a run
 of the fence's character as long as its opener glued to it (a call that never
-closes keeps the watch off for the rest of the stream).
+closes keeps the watch off for the rest of the stream). The same
 line said again elsewhere in a reply (a log line in unfenced test output, a
 bullet shared by three entries) is not a loop, and nothing between the copies
 is dropped. What the rule cannot tell is a loop from text the person asked to

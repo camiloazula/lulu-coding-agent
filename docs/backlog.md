@@ -409,7 +409,11 @@ Decided against; listed so they are not proposed again.
   other character closed (it stays open, as in CommonMark); and a fence opened
   on a list item (it ends with the item in CommonMark; here at its bare
   marker, or the end of the reply). Not handled, so read as prose (a possible
-  false cut): code indented four spaces or in a `<pre>` rather than fenced.
+  false cut): code indented four spaces or in a `<pre>` rather than fenced; a
+  list item whose fence has an info string of two words (`- ```bash
+  title=run.sh`, read as a mention of fences, so no fence opens); a log in a
+  blockquote with no fence; a quoted fence whose content lines lack the `>`
+  (cut at three copies, as before #340).
   *From:* #207, #321. *Where:*
   `sdk/agent/src/runtime/repetition.rs`. *Done when:* a recorded reply that
   loops one of those ways exists as a fixture and a test stops it without a
