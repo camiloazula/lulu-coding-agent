@@ -527,6 +527,7 @@ mod lifecycle_order;
 mod memory_limit;
 mod new_messages;
 mod project_prompt;
+mod recorded_loop;
 mod recover;
 mod redaction_order;
 mod repeat_cutoff;

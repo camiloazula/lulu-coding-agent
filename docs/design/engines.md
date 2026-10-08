@@ -732,9 +732,10 @@ repeat cut folds the same way.
 ### Stopping a repeating reply (#207)
 
 A weak local model sometimes says one paragraph again and again until the
-length limit ends it (the 2026-10-04 session; the session itself was not kept,
-and the sessions lulu still keeps hold no loop, so the tests script a reply of
-that shape). The same stream check that counts thinking also watches the text
+length limit ends it (the 2026-10-04 session; it was not kept, and the tests
+script replies of the shapes below; one real loop, recorded on 2026-10-08, is a
+shape the watch does not read, also below). The same stream check that counts
+thinking also watches the text
 (`runtime::repetition::RepeatWatch`). The unit is a block of lines
 coming round, back to back, with the same lines between its copies each time.
 Three shapes are read. A line of prose of at least 60 non-space characters,
@@ -796,11 +797,24 @@ prose to hand) is fed through the watch in a test and must never trip it; for
 #207 the replies kept in a developer's session store were run through it once
 with the same result (that store is not committed), and the repository's
 sources, config files and fixtures (783 files, once, by hand, on the final
-rule) none trips it but the loop fixtures. No looping reply has been kept, so
-the shapes above are pinned by fixtures written by hand to the shapes the
-ticket names (`runtime/tests/looping_replies/`), none of them a recorded
-reply. A watch that cuts a legitimate reply is worse than a blind one, so each
+rule) none trips it but the loop fixtures. The shapes above are pinned by
+fixtures written by hand to the shapes the ticket names
+(`runtime/tests/looping_replies/`). A watch that cuts a legitimate reply is
+worse than a blind one, so each
 shape has a test that its look-alike is left alone.
+
+The one real looping reply kept (#321; recorded on 2026-10-08, Nemotron 3.5
+Lightning asked for 400 rare words, numbered; the two streams and the prompt in
+`looping_replies/recorded_nemotron_list_restart_req{1,5}.txt` and its README) is
+a blind spot, pinned as one in `runtime/tests/recorded_loop.rs`. The list is
+restarted from 1 four times with prose that differs each time between the
+restarts (the lists themselves are the same from the second restart on), so no
+block of lines comes round three times; and its continuation is two lines
+taking turns under a rising number, so no line is said twice. A rule that
+read it (numbered items compared without their numbers) was tried and dropped: it cut a rota, an answer key, a checklist said
+under several headings, the same tickets in four orders; its fixes met a new
+class of legitimate reply each review round (see `docs/backlog.md`). The
+recording stays if someone revisits.
 
 A loop whose copies straddle a length-limit continuation is seen: the stream
 that continues a cut-off reply is watched as one reply with the text before it
@@ -1133,8 +1147,9 @@ The "Context window per engine" epic (#218) added these, for the same checks:
 - The prose rate (four bytes a token) the cut-off counts thinking at, against
   a few real models, and whether the half-again slack on a capped request is
   right.
-- A real looping reply (the 2026-10-04 one was not kept), to check the repeat
-  rule (a block of 60-character lines coming round a third time) against it.
+- A real looping reply of the shapes the watch reads (an unbroken line, short
+  lines, a fenced block, a paragraph), to check the repeat rule against it; the
+  one recorded so far (#321) is a shape it does not read.
 - The cost facts (`cached_tokens`, prefill speed) and the per-engine thresholds
   that need them (D9; ticket #209 moved to epic #230).
 - The clouds' per-model thinking (#323): that a model whose list entry takes `enabled` (Anthropic) or whose reasoning is not mandatory (OpenRouter) really honours `disabled` / `{enabled: false}` and the budget; whether OpenRouter's catalog should list a cap; whether OpenAI should be read from a model page table.

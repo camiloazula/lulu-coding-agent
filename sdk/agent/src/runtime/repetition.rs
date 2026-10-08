@@ -60,6 +60,14 @@
 //! the blindness it cures: each shape has a test that it leaves its look-alike
 //! alone. What the rule cannot tell is a loop from text the person asked to
 //! have repeated, said in full that many times.
+//!
+//! One shape of a real looping reply is deliberately not read: a numbered list
+//! restarted from 1 again and again, with different prose between the restarts,
+//! and two lines taking turns under a rising number
+//! (see `tests/looping_replies/README.md` and the backlog). Widening the rule
+//! to it cut legitimate replies (rotas, answer keys, a checklist said under
+//! several headings), so the recording is kept as a fixture and the blind spot
+//! is pinned by a test (`tests/recorded_loop.rs`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -809,10 +817,11 @@ mod tests {
         }
     }
 
-    // The loop shapes of #321. The fixtures in `tests/looping_replies/` are
-    // written by hand to the shapes the ticket names, in the voice of a weak
-    // local model; none is a recorded reply (no looping reply has been kept:
-    // `~/.lulu/sessions` holds only the last days).
+    // The loop shapes of #321. The fixtures used here, in
+    // `tests/looping_replies/`, are written by hand to the shapes the ticket
+    // names, in the voice of a weak local model. The one recorded reply (a
+    // real one, kept on 2026-10-08) is a shape the watch does not read; it is
+    // pinned as a blind spot in `tests/recorded_loop.rs`.
     const UNBROKEN: &str = include_str!("tests/looping_replies/unbroken_line.txt");
     const SHORT_LINES: &str = include_str!("tests/looping_replies/short_lines.txt");
     const FENCED_BLOCK: &str = include_str!("tests/looping_replies/fenced_block.txt");

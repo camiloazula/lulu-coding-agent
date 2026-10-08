@@ -336,15 +336,37 @@ Decided against; listed so they are not proposed again.
 
 ## Left by stopping a repeating reply (#207)
 
-- **No real looping reply is kept (#321).** The watch reads a loop on one
-  unbroken line, on short lines, inside a fenced block and across a
-  length-limit continuation, but the tests pin those shapes with fixtures
-  written by hand (`sdk/agent/src/runtime/tests/looping_replies/`), not with a
-  reply a model produced; `~/.lulu/sessions` and the logs hold none (checked
-  2026-10-08). Left on purpose: the watch is still off once a native tool call
-  has begun in the stream (the call is the point of the reply, and a stream
-  dropped mid-call leaves it half made); a call written as text inside inline
-  code is read as a mention; a loop that straddles a continuation leaves the
+- **The one real looping reply is a blind spot (#321).** The watch reads a loop
+  on one unbroken line, on short lines, inside a fenced block and across a
+  length-limit continuation; those shapes are pinned by fixtures written by
+  hand (`sdk/agent/src/runtime/tests/looping_replies/`). A real loop was
+  recorded on 2026-10-08 (Nemotron 3.5 Lightning, asked for 400 rare words,
+  numbered; `recorded_nemotron_list_restart_req{1,5}.txt` and the README there)
+  and the watch reads none of it: the list is restarted from 1 four times with
+  prose between the restarts that differs each time (the lists themselves are
+  word for word the same from the second restart on), so the copies do not have
+  the same lines between them and no block of lines comes round three times,
+  and the continuation is two lines taking turns under a rising number, so no
+  line is said twice. `tests/recorded_loop.rs` pins this as a known blind spot
+  (it fails if the watch starts to cut it, so that someone decides on purpose).
+  A rule that read it was written in the PR that kept the recording (numbered
+  items compared without their numbers: thirty in a row, said as items at least
+  three times already under the same number, in twenty different texts) and
+  dropped after four review rounds, each finding a new class of legitimate
+  reply it cut: lists drawn from a few texts or going round counted on (answer
+  keys, status lists, rotas, plans); a list said three times under other words;
+  a checklist said under four headings (the heading exemption was checked only
+  where the stale run started, so one differing item in the fourth section
+  defeated it); bare-title, italic and rule headings; lazy numbering, `1.` on
+  every item, which defeated the same-number guard; and a threshold (the least
+  number of different texts in a run) that no test pinned. A false cut drops
+  the rest of the answer; a blind watch spends tokens until the length limit.
+  The recording is in the fixtures if someone revisits (with a look-alike test
+  for each case above). Left on purpose: the watch is still off once a native
+  tool call has begun in the stream (the call is the point of the reply, and a
+  stream dropped mid-call leaves it half made); a call written as text inside
+  inline code is read as a mention; a loop that straddles a continuation
+  leaves the
   copies the shape allows in the carried text, ending where the length limit
   did (and the run's own history ends in an empty assistant message; the saved
   answer is the carried text); a fenced tool call that never closes keeps the
@@ -370,9 +392,10 @@ Decided against; listed so they are not proposed again.
   (cut at three copies, as before #340).
   *From:* #207, #321. *Where:*
   `sdk/agent/src/runtime/repetition.rs`. *Done when:* a recorded reply that
-  loops one of those ways exists as a fixture and a test stops it without a
-  false positive on the repository's prose. Keep the next one a model loops
-  (the fixtures are the shapes; swap in the reply).
+  loops one of those ways (an unbroken line, short lines, a fenced block, a
+  straddle) exists as a fixture and a test stops it without a false positive on
+  the repository's prose. Keep the next one a model loops (the fixtures are the
+  shapes; swap in the reply).
 
 ## Left by the context window per engine epic (#218)
 
