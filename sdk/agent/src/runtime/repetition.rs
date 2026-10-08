@@ -397,9 +397,9 @@ impl RepeatWatch {
         }
         self.next_search = len + UNBROKEN_STEP;
         // (A line of nothing but spaces has no first character: not searched.)
-        if !self
+        if self
             .line_first
-            .is_some_and(|first| !matches!(first, '|' | '{' | '[' | '`' | '~'))
+            .is_none_or(|first| matches!(first, '|' | '{' | '[' | '`' | '~'))
         {
             return None;
         }
