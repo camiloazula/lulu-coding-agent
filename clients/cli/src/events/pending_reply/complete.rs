@@ -194,27 +194,23 @@ pub(crate) async fn handle_pending_reply(
 /// longer named. Their text goes back in an empty input, each image under
 /// its chip again, so nothing typed or attached is lost; the transcript says
 /// they were not sent. With text in the input they stay in its history
-/// (`↑`), and their images are dropped, which the error says.
-fn return_queued_messages(app: &mut App) {
+/// (`↑`), and their images stay with them: `↑` to the entry brings them back
+/// under their chips (see `App::keep_images_in_history`).
+pub(super) fn return_queued_messages(app: &mut App) {
     let queued: Vec<_> = app.turn.pending_user_msgs.drain(..).collect();
     if queued.is_empty() {
         return;
     }
     let restored = app.composer.input_buf.is_empty();
-    let mut dropped = false;
+    // Images that could not be put under a chip.
+    let mut lost = 0;
     if restored {
         // An empty input shows no chip, so no attachment left is reachable.
         app.composer.attachments.clear();
         for msg in &queued {
-            let ids = chip_ids(&msg.text);
-            if ids.len() == msg.images.len() {
-                // A submit keeps the images whose chip it shows, in
-                // attachment order, and ids only grow.
-                for (id, part) in ids.into_iter().zip(msg.images.iter().cloned()) {
-                    app.composer.attachments.push(Attachment { id, part });
-                }
-            } else {
-                dropped = true;
+            match chip_attachments(msg) {
+                Some(attachments) => app.composer.attachments.extend(attachments),
+                None => lost += msg.images.len(),
             }
         }
         let text = queued
@@ -225,19 +221,39 @@ fn return_queued_messages(app: &mut App) {
         app.composer.cursor_pos = text.chars().count();
         app.composer.input_buf = text;
     } else {
-        dropped = queued.iter().any(|msg| !msg.images.is_empty());
+        for msg in &queued {
+            match chip_attachments(msg) {
+                Some(attachments) => app.keep_images_in_history(&msg.text, attachments),
+                None => lost += msg.images.len(),
+            }
+        }
     }
-    let (messages, back, its) = match queued.len() {
-        1 => ("The queued message was".to_string(), "it is", "its"),
-        n => (format!("The {n} queued messages were"), "they are", "their"),
+    let total: usize = queued.iter().map(|msg| msg.images.len()).sum();
+    let (messages, back, its, entries) = match queued.len() {
+        1 => (
+            "The queued message was".to_string(),
+            "it is",
+            "its",
+            "history entry",
+        ),
+        n => (
+            format!("The {n} queued messages were"),
+            "they are",
+            "their",
+            "history entries",
+        ),
     };
     let input = if restored {
         format!("; {back} back in the input")
     } else {
         String::new()
     };
-    let images = if dropped {
+    let images = if lost == total && lost > 0 {
         format!(", without {its} images")
+    } else if lost > 0 {
+        format!(", and some of {its} images were lost")
+    } else if !restored && total > 0 {
+        format!(", and {its} images are kept with {its} {entries} (↑)")
     } else {
         String::new()
     };
@@ -245,6 +261,19 @@ fn return_queued_messages(app: &mut App) {
         app,
         format!("{messages} not sent: the session did not load{input}{images}."),
     );
+}
+
+/// A queued message's images under the chips its text shows. A submit keeps
+/// the images whose chip it shows, in attachment order, and ids only grow;
+/// `None` when the chips and the images do not pair up.
+fn chip_attachments(msg: &crate::app::PendingMsg) -> Option<Vec<Attachment>> {
+    let ids = chip_ids(&msg.text);
+    (ids.len() == msg.images.len()).then(|| {
+        ids.into_iter()
+            .zip(msg.images.iter().cloned())
+            .map(|(id, part)| Attachment { id, part })
+            .collect()
+    })
 }
 
 /// The ids of the `[Image #id]` chips in `text`, ascending, each once.

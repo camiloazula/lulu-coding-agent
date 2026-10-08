@@ -418,6 +418,109 @@ mod tests {
         ));
     }
 
+    /// With other text in the input, a failed load's queued message goes to
+    /// the input history, and its image stays with it: `↑` brings the text
+    /// back with its chip, and the next submit sends the image.
+    #[tokio::test]
+    async fn a_failed_loads_image_stays_with_its_history_entry() {
+        let (op_tx, mut op_rx) = mpsc::channel(8);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        let mut app = loading_from_a_bypass_session(&op_tx, &pending_tx).await;
+        let _load = op_rx.recv().await;
+        let image = agent::Part::Image {
+            media_type: "image/png".into(),
+            data: "AAAA".into(),
+        };
+        app.turn
+            .pending_user_msgs
+            .push_back(crate::app::PendingMsg {
+                text: "what is wrong here [Image #3]".to_string(),
+                images: vec![image],
+            });
+        app.composer.input_buf = "something else".to_string();
+
+        deliver_load(&mut app, Err("no such session".to_string())).await;
+        assert_eq!(app.composer.input_buf, "something else", "the draft stays");
+        assert!(app.composer.attachments.is_empty());
+        let error = last_error(&app);
+        assert_eq!(
+            error,
+            "The queued message was not sent: the session did not load, and its images are kept with its history entry (↑)."
+        );
+
+        app.history_up();
+        assert_eq!(app.composer.input_buf, "what is wrong here [Image #3]");
+        let text = app.composer.input_buf.clone();
+        assert!(matches!(
+            app.take_attachments_for(&text).as_slice(),
+            [agent::Part::Image { data, .. }] if &**data == "AAAA"
+        ));
+    }
+
+    /// Several queued messages with text in the input: the error says
+    /// "entries", and "some of their images" when only some could not be kept.
+    #[tokio::test]
+    async fn a_failed_load_says_which_images_it_kept() {
+        let (op_tx, mut op_rx) = mpsc::channel(8);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        let mut app = loading_from_a_bypass_session(&op_tx, &pending_tx).await;
+        let _load = op_rx.recv().await;
+        let image = || agent::Part::Image {
+            media_type: "image/png".into(),
+            data: "AAAA".into(),
+        };
+        app.turn
+            .pending_user_msgs
+            .push_back(crate::app::PendingMsg {
+                text: "first [Image #1]".to_string(),
+                images: vec![image()],
+            });
+        app.turn
+            .pending_user_msgs
+            .push_back(crate::app::PendingMsg {
+                text: "second [Image #2]".to_string(),
+                images: vec![image()],
+            });
+        app.composer.input_buf = "something else".to_string();
+        deliver_load(&mut app, Err("no such session".to_string())).await;
+        let error = last_error(&app);
+        assert_eq!(
+            error,
+            "The 2 queued messages were not sent: the session did not load, and their images are kept with their history entries (↑)."
+        );
+
+        // One message whose chips and images do not pair up loses its images.
+        app.turn
+            .pending_user_msgs
+            .push_back(crate::app::PendingMsg {
+                text: "third [Image #3]".to_string(),
+                images: vec![image()],
+            });
+        app.turn
+            .pending_user_msgs
+            .push_back(crate::app::PendingMsg {
+                text: "fourth, two images [Image #4]".to_string(),
+                images: vec![image(), image()],
+            });
+        complete::return_queued_messages(&mut app);
+        assert_eq!(
+            last_error(&app),
+            "The 2 queued messages were not sent: the session did not load, and some of their images were lost."
+        );
+    }
+
+    fn last_error(app: &App) -> String {
+        app.conversation
+            .pending_blocks
+            .iter()
+            .rev()
+            .find_map(|block| match block {
+                crate::turn::TurnBlock::Error { text } => Some(text.clone()),
+                _ => None,
+            })
+            .expect("an error was said")
+    }
+
     /// A load the screen let go of (`/clear` while it was pending) holds
     /// nothing: a message waits for its reply as for any other operation.
     #[tokio::test]

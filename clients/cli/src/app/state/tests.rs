@@ -111,6 +111,31 @@ fn take_attachments_keeps_only_surviving_chips_and_clears() {
 }
 
 #[test]
+fn recalling_a_history_entry_brings_its_images_back_once() {
+    let mut app = test_app();
+    app.keep_images_in_history("look [Image #4]", vec![img(4)]);
+    assert_eq!(app.composer.input_history, ["look [Image #4]"]);
+
+    app.history_up();
+    app.history_up();
+    assert_eq!(app.composer.input_buf, "look [Image #4]");
+    assert_eq!(app.composer.attachments.len(), 1, "once, not per recall");
+    assert_eq!(app.take_attachments_for("look [Image #4]").len(), 1);
+}
+
+#[test]
+fn the_history_cap_forgets_the_images_of_the_entries_it_drops() {
+    let mut app = test_app();
+    app.keep_images_in_history("look [Image #4]", vec![img(4)]);
+    app.seed_input_history((0..2_000).map(|n| format!("prompt {n}")).collect());
+    assert!(!app
+        .composer
+        .input_history
+        .contains(&"look [Image #4]".to_string()));
+    assert!(app.composer.history_images.is_empty());
+}
+
+#[test]
 fn chip_one_is_not_matched_inside_chip_ten() {
     // The `]` anchors the chip: `[Image #1]` must not match in `[Image #10]`.
     let mut app = test_app();

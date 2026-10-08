@@ -27,24 +27,10 @@ on their own.
 
 ### Sessions
 
-- **A loaded session saved again records the folder `lulu acp` runs in**,
-  so a later `session/load` replays its old diffs under that folder.
-  *From:* loose ends PR 8 (#159). *Where:* `save_turn`
-  (`sdk/agent/src/conversation.rs`) saves one `cwd` per session. *Done
-  when:* each saved turn keeps the folder it ran in (a folder per message),
-  and the ACP load test with two folders shows each diff under its own.
-- **`/resume`'s `ctrl+d` can delete the session being loaded.** Only the
-  current session counts as in use. It was so before #160. *From:* loose
-  ends PR 9's review. *Where:* `delete_session` in
-  `clients/cli/src/slash/session.rs` and `App::session_in_use`. *Done
-  when:* deleting the loading session is refused like the active one, with
-  a TUI test.
-- **A failed load's queued messages lose their images when the input has
-  text.** The text stays in the input's history (`↑`); the error says the
-  images were dropped. *From:* loose ends PR 9 (#160). *Where:*
-  `return_queued_messages` in `clients/cli/src/events/pending_reply/complete.rs`.
-  *Done when:* the images survive, for example by keeping them with the
-  history entry.
+- **A saved session's `cwd` is the folder the process runs in** (`save_turn`,
+  rewritten on every save), so `lulu acp`'s `session/list` folder filter and a
+  load's path base follow the process, not the editor's folder. *From:* #305.
+  *Done when:* a decision is recorded (the thread's folder, or the process's).
 
 ### `/model` and the settings sheets
 

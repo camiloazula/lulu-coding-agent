@@ -176,8 +176,17 @@ async fn ask_to_delete(app: &mut App, session_id: &str) {
 /// session is therefore refused while a turn or a session-scoped reply is in
 /// flight (its save would bring it back), and deleting it when idle starts a
 /// new session exactly as `/clear` does (the next message would recreate it).
+/// The session a `/resume` is loading is refused the same way: the load would
+/// find it gone, or the next turn would bring it back.
 pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, session_id: &str) {
     let active = app.session_id.as_deref() == Some(session_id);
+    if app.session_being_loaded(session_id) {
+        sys_msg(
+            app,
+            format!("Session {session_id} is being loaded; delete it once it has loaded."),
+        );
+        return;
+    }
     if active && app.session_in_use() {
         sys_msg(
             app,

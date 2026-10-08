@@ -200,10 +200,7 @@ impl App {
         if !text.is_empty() && self.composer.input_history.last().map(String::as_str) != Some(&text)
         {
             self.composer.input_history.push(text.clone());
-            if self.composer.input_history.len() > INPUT_HISTORY_CAP {
-                let excess = self.composer.input_history.len() - INPUT_HISTORY_CAP;
-                self.composer.input_history.drain(0..excess);
-            }
+            self.cap_input_history();
         }
         self.composer.input_buf.clear();
         self.composer.cursor_pos = 0;
@@ -225,11 +222,61 @@ impl App {
             }
             self.composer.input_history.push(p);
         }
+        self.cap_input_history();
+        self.composer.history_idx = -1;
+    }
+
+    /// Drop the oldest history entries past the cap, and the images kept with
+    /// them.
+    fn cap_input_history(&mut self) {
         if self.composer.input_history.len() > INPUT_HISTORY_CAP {
             let excess = self.composer.input_history.len() - INPUT_HISTORY_CAP;
             self.composer.input_history.drain(0..excess);
+            let history = &self.composer.input_history;
+            self.composer
+                .history_images
+                .retain(|text, _| history.contains(text));
         }
-        self.composer.history_idx = -1;
+    }
+
+    /// Keep `attachments` with the history entry `text` (added when it is not
+    /// there), so recalling it with `↑` puts the images back under their chips.
+    /// Entries are found by their exact text: an identical older entry (one
+    /// seeded from a saved session can repeat a chip) would bring these images
+    /// back too.
+    pub(crate) fn keep_images_in_history(&mut self, text: &str, attachments: Vec<Attachment>) {
+        if attachments.is_empty() {
+            return;
+        }
+        if !self
+            .composer
+            .input_history
+            .iter()
+            .any(|entry| entry == text)
+        {
+            self.composer.input_history.push(text.to_string());
+            self.cap_input_history();
+        }
+        self.composer
+            .history_images
+            .insert(text.to_string(), attachments);
+    }
+
+    /// Show history entry `idx` in the input, with the images kept for it.
+    fn recall_history_entry(&mut self, idx: usize) {
+        self.composer.input_buf = self.composer.input_history[idx].clone();
+        self.composer.cursor_pos = self.composer.input_buf.chars().count();
+        let kept = self.composer.history_images.get(&self.composer.input_buf);
+        for attachment in kept.into_iter().flatten() {
+            let held = self
+                .composer
+                .attachments
+                .iter()
+                .any(|held| held.id == attachment.id);
+            if !held {
+                self.composer.attachments.push(attachment.clone());
+            }
+        }
     }
 
     /// If `pasted` is a single dropped image file, capture it as an
@@ -276,8 +323,7 @@ impl App {
         }
         let idx =
             (self.composer.input_history.len() as i32 - 1 - self.composer.history_idx) as usize;
-        self.composer.input_buf = self.composer.input_history[idx].clone();
-        self.composer.cursor_pos = self.composer.input_buf.chars().count();
+        self.recall_history_entry(idx);
     }
 
     pub(crate) fn history_down(&mut self) {
@@ -290,7 +336,6 @@ impl App {
         self.composer.history_idx -= 1;
         let idx =
             (self.composer.input_history.len() as i32 - 1 - self.composer.history_idx) as usize;
-        self.composer.input_buf = self.composer.input_history[idx].clone();
-        self.composer.cursor_pos = self.composer.input_buf.chars().count();
+        self.recall_history_entry(idx);
     }
 }
