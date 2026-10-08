@@ -199,7 +199,7 @@ impl AcpState {
                         // An earlier part stays held: the draft's notice and
                         // the thoughts that came inside it wait behind it, in
                         // the order they came, as the TUI shows them.
-                        pending.parts.push(Part::Draft(notice));
+                        pending.parts.push(Part::Apart(notice));
                         pending.parts.extend(aside);
                     }
                 }
@@ -441,8 +441,15 @@ impl AcpState {
                     after,
                     in_turn,
                 } if output_done || in_turn => {
-                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     let notice = present::notice(&present::compacted(before, after));
+                    if !output_done && pending.has_text() {
+                        // The run goes on after compacting, with the held text
+                        // possibly the start of a reply a gate may yet reject:
+                        // the notice waits behind it.
+                        pending.push_notice(notice);
+                        continue;
+                    }
+                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     self.chunk_or_cancel_turn(
                         cx,
                         sid,
@@ -454,8 +461,12 @@ impl AcpState {
                 // The turn compacts to make room: the TUI's notice (§9.9) as a
                 // thought, since the `Compacted` notice follows it.
                 AgentEvent::Compacting => {
-                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     let notice = present::notice(present::COMPACTING);
+                    if pending.has_text() {
+                        pending.parts.push(Part::Apart(notice));
+                        continue;
+                    }
+                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     self.chunk_or_cancel_turn(
                         cx,
                         sid,
@@ -467,8 +478,15 @@ impl AcpState {
                 // A silent cut, mid-turn: the TUI's notice (§9.9), after the
                 // text held back so far.
                 AgentEvent::PromptCut { expected, reported } => {
-                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     let notice = present::notice(&present::prompt_cut(expected, reported));
+                    if pending.has_text() {
+                        // The text is held until a gate has seen it (the cut is
+                        // reported before the gate runs): the notice waits
+                        // behind it, set apart from a reply that goes on.
+                        pending.push_notice(notice);
+                        continue;
+                    }
+                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     self.chunk_or_cancel_turn(
                         cx,
                         sid,
@@ -823,10 +841,10 @@ enum Part {
     Text(String),
     /// A thought that arrived behind held text.
     Thought(String),
-    /// A rejected draft's notice, with the draft: a thought, kept apart from
-    /// the thoughts that follow it.
-    Draft(String),
-    /// A notice (a cut's) that came while the text was held.
+    /// A thought that stands apart (a rejected draft's notice with the draft, a
+    /// compaction's notice): kept from merging with the thoughts that follow.
+    Apart(String),
+    /// A notice (a cut's, an in-turn compaction's) that came while the text was held.
     Notice(String),
 }
 
@@ -838,7 +856,7 @@ impl Part {
             Self::Text(text) | Self::Notice(text) if !text.is_empty() => {
                 Some(SessionUpdate::AgentMessageChunk(text_chunk(text)))
             }
-            Self::Thought(text) | Self::Draft(text) if !text.is_empty() => {
+            Self::Thought(text) | Self::Apart(text) if !text.is_empty() => {
                 Some(SessionUpdate::AgentThoughtChunk(text_chunk(text)))
             }
             _ => None,

@@ -703,9 +703,11 @@ shape). The TUI's rejected-draft row collects the draft back past the thought
 that follows it (the thought stays, behind the row; the draft may already be
 printed), and ACP holds a thought that arrives behind non-blank held text until
 the text is settled (a message, or a draft that goes to the thoughts), so a
-draft is never sent as a message because a thought came after it. The case of
-text, a thought, then more text in one rejected reply is not covered (see the
-backlog).
+draft is never sent as a message because a thought came after it. Text, a
+thought, then more text in one rejected reply is one draft: ACP holds text,
+thoughts and notices in the order they came and a rejection takes back the text
+of every piece; the TUI looks past a live thought (or a repeat-cut notice) to
+the printed text before it; one-shot never prints held text a rejection takes.
 
 The cut stream never reaches its `Done`. Its thinking and any text streamed
 before the cut are counted in the turn's usage as output at the prose rate when

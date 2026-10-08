@@ -1490,6 +1490,79 @@ mod tests {
         );
     }
 
+    /// Text cut for repeating itself, new text after its notice, then a
+    /// rejection (#318): the cut text is part of the draft, whether all of it
+    /// is live or the first text is printed and only the notice and the new
+    /// text are live, and the notice stays behind the row. What streamed of
+    /// the loop is still in the row's draft.
+    #[tokio::test]
+    async fn a_draft_split_by_a_repeat_cut_notice_is_rejected_whole() {
+        for printed in [false, true] {
+            let mut app = test_app();
+            app.start_stream();
+            let (first, loop_bytes) = if printed {
+                ("First.\n\nLOOP\n\n", 6)
+            } else {
+                ("First.\n\nLOOP", 4)
+            };
+            handle_agent_event(&mut app, text_delta(first)).await;
+            if printed {
+                let _ = crate::scrollback::pending_lines(&mut app, 80);
+            }
+            handle_agent_event(
+                &mut app,
+                AgentEvent::RepeatCut {
+                    dropped: 600,
+                    bytes: loop_bytes,
+                },
+            )
+            .await;
+            handle_agent_event(&mut app, text_delta("Then.")).await;
+
+            handle_agent_event(&mut app, draft_rejected()).await;
+
+            let shown = shown_blocks(&app);
+            assert!(
+                matches!(
+                    shown.as_slice(),
+                    [TurnBlock::RejectedDraft { text, .. }, TurnBlock::System { .. }]
+                        if *text == format!("{first}Then.")
+                ),
+                "printed {printed}: {shown:?}"
+            );
+        }
+    }
+
+    /// A silent prompt cut between a draft and its rejection is a notice the
+    /// draft's row leaves behind it (printed text, live notice).
+    #[tokio::test]
+    async fn a_notice_before_a_rejection_does_not_keep_the_printed_draft() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("Draft.\n\n")).await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+        handle_agent_event(
+            &mut app,
+            AgentEvent::PromptCut {
+                expected: 9_100,
+                reported: 4_000,
+            },
+        )
+        .await;
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let shown = shown_blocks(&app);
+        assert!(
+            matches!(
+                shown.as_slice(),
+                [TurnBlock::RejectedDraft { text, .. }, TurnBlock::System { .. }]
+                    if text.trim_end() == "Draft."
+            ),
+            "{shown:?}"
+        );
+    }
+
     /// A repeating reply that was stopped is a notice (§9.9) in the turn.
     #[tokio::test]
     async fn a_repeat_cut_is_a_notice() {
