@@ -135,7 +135,7 @@ pub(super) struct RepeatWatch {
     /// The open fenced code block, where lines repeat for good reasons: its
     /// fence character and the length of its opening run.
     fence: Option<(char, usize)>,
-    /// That block was opened on a quoted line (`> ```), so it closes on one.
+    /// That block was opened on a quoted line, so it closes on one.
     fence_quoted: bool,
     /// A tool call written as text has opened inside the fenced block that is
     /// open: until the block closes, it is a call's argument, not prose. The
@@ -173,7 +173,7 @@ fn opens_call(line: &str) -> bool {
 /// `line` without the quote marks (`>`) and, with `lists`, the bullets and
 /// numbers of list items (`- `, `* `, `+ `, `1. `, `2) `) it starts with,
 /// however deeply nested; and whether a quote mark was among them. A fence may
-/// open there (`1. ```sh`, `> ```), and a quoted fence closes on a quoted line.
+/// open there, and a quoted fence closes on a quoted line.
 fn without_containers(mut line: &str, lists: bool) -> (&str, bool) {
     let mut quoted = false;
     loop {
