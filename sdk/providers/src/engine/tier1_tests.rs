@@ -113,6 +113,7 @@ async fn ollama() {
         vec![
             ("/v1/models", fixture("ollama/models.json")),
             ("/api/ps", fixture("ollama/api-ps.json")),
+            ("/api/show", fixture("ollama/api-show.json")),
         ],
         "",
     )
@@ -132,6 +133,11 @@ async fn ollama() {
         .await
         .expect("a loaded model reports its num_ctx");
     assert_eq!(limits.window, Some(engine_window(32_768)));
+    assert_eq!(
+        limits.training_max,
+        Some(262_144),
+        "the GGUF's context_length from /api/show, beside the window"
+    );
     assert_eq!(
         count_request_tokens(BackendProtocol::OpenAi, &base, &key, &serde_json::json!({})).await,
         None,
@@ -185,6 +191,7 @@ async fn lm_studio() {
         Some(engine_window(4_096)),
         "not the 262k training maximum"
     );
+    assert_eq!(limits.training_max, Some(262_144), "carried beside it");
     // LM Studio's overflow is an error event inside a 200 stream.
     let event = fixture("lmstudio/error-overflow.txt");
     let data = event
@@ -252,6 +259,7 @@ async fn llama_cpp() {
         Some(engine_window(65_536)),
         "not n_ctx_train"
     );
+    assert_eq!(limits.training_max, Some(262_144), "n_ctx_train, beside it");
     assert_eq!(
         crate::context_window::cached_limits(
             BackendProtocol::OpenAi,

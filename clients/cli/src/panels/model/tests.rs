@@ -577,6 +577,76 @@ async fn the_engine_picker_leaves_a_project_base_url_alone() {
     );
 }
 
+/// A named engine with no base URL is flagged on the provider's `Engine`
+/// row: the provider still talks to its protocol's own cloud, not to the
+/// engine. `auto`, a set base URL and the cloud's own engine are not.
+#[test]
+fn a_named_engine_with_no_base_url_is_flagged() {
+    let engine_row = |provider: ProviderName, engine: EngineChoice, base_url: Option<&str>| {
+        let mut cfg = in_use("openai:gpt-test");
+        let section = cfg.providers.entry(provider.clone()).or_default();
+        section.engine = Some(engine);
+        section.base_url = base_url.map(str::to_string);
+        form::rows_for(&provider, &cfg)
+            .into_iter()
+            .find(|row| row.id == ENGINE)
+            .expect("the form has an Engine row")
+    };
+    let openai = ProviderName::openai;
+    let anthropic = ProviderName::anthropic;
+    let flagged = engine_row(openai(), EngineChoice::Named(Engine::Vllm), None);
+    assert!(flagged.failed);
+    assert_eq!(
+        flagged.detail,
+        "No base URL, so requests go to OpenAI's own cloud, not to vLLM. Set the Base URL."
+    );
+    // The Anthropic protocol's cloud is Anthropic's.
+    let flagged = engine_row(anthropic(), EngineChoice::Named(Engine::Ollama), None);
+    assert!(flagged.failed);
+    assert_eq!(
+        flagged.detail,
+        "No base URL, so requests go to Anthropic's own cloud, not to Ollama. Set the Base URL."
+    );
+    // The generic engine is no server to name.
+    let flagged = engine_row(openai(), EngineChoice::Named(Engine::Generic), None);
+    assert!(flagged.failed);
+    assert_eq!(
+        flagged.detail,
+        "No base URL, so requests go to OpenAI's own cloud, not to a server of your own. Set the Base URL."
+    );
+    for (provider, engine, base_url) in [
+        (openai(), EngineChoice::Auto, None),
+        (
+            openai(),
+            EngineChoice::Named(Engine::Vllm),
+            Some("http://127.0.0.1:9/v1"),
+        ),
+        (openai(), EngineChoice::Named(Engine::OpenAi), None),
+        (anthropic(), EngineChoice::Named(Engine::Anthropic), None),
+    ] {
+        let row = engine_row(provider, engine, base_url);
+        assert!(!row.failed, "{engine:?} {base_url:?}");
+        assert!(row.detail.starts_with("The server behind the base URL"));
+    }
+}
+
+/// An open `Engine and limits` sheet names the model in use: a config reload
+/// that changes the model changes the title with the facts.
+#[test]
+fn the_limits_sheet_takes_the_title_of_the_model_in_use_after_a_reload() {
+    let mut cfg = Arc::new(in_use("openai:gpt-test"));
+    let mut global = Arc::clone(&cfg);
+    let writer = ConfigWriter::test_sink();
+    let mut sheet = sheet(&cfg);
+    sheet.sheet_mut().set_focus(LIMITS);
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert_eq!(sheet.sheet().title(), "gpt-test engine and limits");
+
+    let reloaded = in_use("anthropic:claude-test");
+    sheet.refresh(&reloaded, &reloaded);
+    assert_eq!(sheet.sheet().title(), "claude-test engine and limits");
+}
+
 /// The `Engine and limits` link opens a read-only sheet of what is known
 /// of the model in use, in the words `/status` and ACP's `/settings` use.
 #[test]

@@ -69,11 +69,28 @@ pub struct ModelFacts {
     /// may take ([`crate::present::plan_rows`]).
     pub plan: WindowPlan,
     /// The engine's own setting for the window it reports, when the window
-    /// is the engine's (`providers::engine::window_knob`).
+    /// is the engine's and below the model's training maximum, if that is
+    /// known (`providers::engine::window_knob`).
     pub knob: Option<&'static str>,
 }
 
 impl ModelFacts {
+    /// The engine's own setting for the window it reports, offered while that
+    /// window is the engine's and can still grow: not once it sits at the
+    /// model's training maximum, where that is known.
+    fn knob_for(engine: EngineFound, limits: &ModelLimits) -> Option<&'static str> {
+        let raisable = limits.window.is_some_and(|window| {
+            window.source == LimitSource::Engine
+                && limits
+                    .training_max
+                    .is_none_or(|training_max| window.tokens < training_max)
+        });
+        engine
+            .engine()
+            .and_then(providers::engine::window_knob)
+            .filter(|_| raisable)
+    }
+
     /// The facts for `reference` under `cfg`.
     #[must_use]
     pub fn for_model(reference: &ModelRef, cfg: &Config) -> Self {
@@ -81,13 +98,7 @@ impl ModelFacts {
         let limits = providers::model_limits(reference, cfg);
         let plan = WindowPlan::compute(&limits, &Self::profile_of(reference, cfg));
         let input_budget = plan.is_bounded().then_some(plan.usable_input);
-        let engine_window = limits
-            .window
-            .is_some_and(|window| window.source == LimitSource::Engine);
-        let knob = engine
-            .engine()
-            .and_then(providers::engine::window_knob)
-            .filter(|_| engine_window);
+        let knob = Self::knob_for(engine, &limits);
         Self {
             engine,
             limits,
@@ -192,6 +203,27 @@ mod tests {
             facts.knob, None,
             "the knob goes with a window the engine reports"
         );
+    }
+
+    /// The knob is offered for a window the engine reports, below the model's
+    /// training maximum where that is known, and not for one at it; a window
+    /// from anywhere else has none.
+    #[test]
+    fn the_knob_follows_the_window_below_the_training_maximum() {
+        let ollama = EngineFound::Detected(Engine::Ollama);
+        let with = |window: usize, source, training_max| ModelLimits {
+            training_max,
+            ..ModelLimits::with_window(window, source)
+        };
+        let knob = |limits: ModelLimits| ModelFacts::knob_for(ollama, &limits).is_some();
+        assert!(
+            knob(with(32_768, LimitSource::Engine, None)),
+            "unknown maximum"
+        );
+        assert!(knob(with(32_768, LimitSource::Engine, Some(262_144))));
+        assert!(!knob(with(262_144, LimitSource::Engine, Some(262_144))));
+        assert!(!knob(with(32_768, LimitSource::Configured, Some(262_144))));
+        assert!(!knob(ModelLimits::UNKNOWN));
     }
 
     /// An engine's thinking switch is the one its adapter writes on the API

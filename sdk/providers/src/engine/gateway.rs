@@ -50,6 +50,7 @@ pub(crate) fn openrouter_limits(endpoints: &Value) -> Option<ModelLimits> {
             .filter(|input| window.is_none_or(|window| input.tokens < window.tokens)),
         output_cap: smallest("max_completion_tokens"),
         reasoning_budget: None,
+        training_max: None,
     };
     (limits != ModelLimits::UNKNOWN).then_some(limits)
 }

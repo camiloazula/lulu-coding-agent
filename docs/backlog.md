@@ -36,13 +36,13 @@ on their own.
 
 Small; best done next to any `/model` work. *From:* engines PR 11.
 
-- **A named engine with no base URL is not flagged** in the provider's
-  details.
-- **An open `Engine and limits` sheet keeps its title** after a config
-  reload.
-- **The knob row cannot say the window is below the training maximum.**
-  No training maximum is carried beside an engine's window, so this needs
-  that carried first.
+- **No training maximum for oMLX, vLLM, SGLang or `mlx_lm.server`.** The knob
+  row now says the window is below the model's training maximum where the
+  engine's answer names it (LM Studio, llama.cpp, Ollama); these four do not
+  serve it over HTTP, except oMLX's `/v1/models/status`, which wants the admin
+  key. Their knob row shows as before. *Done when:* a source for one of them
+  exists (oMLX with a key it may use) and its adapter carries
+  `ModelLimits::training_max`.
 
 ### Provider keys (epic #172)
 

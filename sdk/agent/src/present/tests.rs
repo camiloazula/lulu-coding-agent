@@ -527,6 +527,25 @@ fn model_facts_read_as_rows() {
         plan: WindowPlan::compute(&ModelLimits::UNKNOWN, &model::EngineProfile::UNKNOWN),
         knob: None,
     };
+    // Where the engine names the model's training maximum it has a row of
+    // its own, before the knob, which keeps its words.
+    let below = ModelLimits {
+        training_max: Some(262_144),
+        ..ModelLimits::with_window(32_768, LimitSource::Engine)
+    };
+    let facts_below = ModelFacts {
+        limits: below,
+        plan: WindowPlan::compute(&below, &model::EngineProfile::UNKNOWN),
+        ..facts
+    };
+    let rows = model_fact_rows(&facts_below);
+    let at = rows
+        .iter()
+        .position(|row| row.field == "Training maximum")
+        .expect("a training maximum row");
+    assert_eq!(rows[at].value, "262,144 tokens, named by the engine");
+    assert_eq!(rows[at + 1].field, "To raise the window");
+    assert_eq!(rows[at + 1].value, "num_ctx");
     let rows = model_fact_rows(&unknown);
     assert_eq!(rows.len(), 8, "no knob without an engine window");
     assert_eq!(rows[0].value, "not detected yet");

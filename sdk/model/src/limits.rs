@@ -98,6 +98,11 @@ pub struct ModelLimits {
     /// (`reasoning_budget`); unknown means the plan's default, a quarter of
     /// the model's output cap.
     pub reasoning_budget: Option<Limit>,
+    /// The most the model itself could take, in tokens: carried beside the
+    /// window only to say how far it sits below it (never a limit lulu
+    /// enforces, and not in the precedence order of [`LimitSource`]). Known
+    /// only where an engine's answer names it.
+    pub training_max: Option<usize>,
 }
 
 impl ModelLimits {
@@ -107,6 +112,7 @@ impl ModelLimits {
         input: None,
         output_cap: None,
         reasoning_budget: None,
+        training_max: None,
     };
 
     /// Only a window, from `source`; a window of `0` is unknown.
@@ -120,6 +126,7 @@ impl ModelLimits {
             input: None,
             output_cap: None,
             reasoning_budget: None,
+            training_max: None,
         }
     }
 
@@ -145,6 +152,7 @@ impl ModelLimits {
             input: pick(self.input, other.input),
             output_cap: pick(self.output_cap, other.output_cap),
             reasoning_budget: pick(self.reasoning_budget, other.reasoning_budget),
+            training_max: self.training_max.or(other.training_max),
         }
     }
 }
@@ -176,6 +184,31 @@ mod tests {
                 assert_eq!(winner.source, *better, "{better:?} over {worse:?}");
             }
         }
+    }
+
+    /// The training maximum is no limit and has no source to rank: a newer
+    /// reading's wins, and one reading's alone is kept.
+    #[test]
+    fn merging_carries_the_training_maximum() {
+        let maximum = |tokens| ModelLimits {
+            training_max: tokens,
+            ..ModelLimits::UNKNOWN
+        };
+        assert_eq!(
+            maximum(Some(8_192))
+                .merged(maximum(Some(4_096)))
+                .training_max,
+            Some(8_192)
+        );
+        assert_eq!(
+            maximum(None).merged(maximum(Some(4_096))).training_max,
+            Some(4_096)
+        );
+        assert_eq!(
+            maximum(Some(8_192)).merged(maximum(None)).training_max,
+            Some(8_192)
+        );
+        assert_ne!(maximum(Some(1)), ModelLimits::UNKNOWN);
     }
 
     #[test]

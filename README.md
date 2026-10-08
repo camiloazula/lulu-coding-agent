@@ -296,7 +296,8 @@ maximum, and it is what LULU budgets against.
 with it.
 `/model` › `Engine and limits` (and `/status`) shows the engine, the window,
 input limit and output cap, each with where it came from, and the engine's
-own setting for its window.
+own setting for its window, with the model's training maximum on a row of its
+own where the engine names one (LM Studio, llama.cpp and Ollama).
 
 To cap the window by hand, for a machine that runs out of memory before the
 window does, set `context_window` in `/model` › `Model settings`. A

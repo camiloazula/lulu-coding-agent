@@ -1,0 +1,40 @@
+  Added a line for --json to lulu status --help.
+
+  1.1s · 2k in · 64 out
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Settings  ›  Providers  ›  Local Ollama   saved to ~/.lulu/config.yaml                                      esc back │
+│                                                                                                                      │
+│ Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs                              │
+│                                                                                                                      │
+│ filter  type to narrow the list                                                                                      │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│                                                                                                                      │
+│    Name                                                                                                Local Ollama  │
+│    Protocol                                                                                     openai-compatible ▸  │
+│    Base URL                                                                                                 not set  │
+│    API key                                                                                                  not set  │
+│    API key variable                                                                                         not set  │
+│    Strict tool calls                                                                                             on  │
+│  › Engine                                                                                                  Ollama ▸  │
+│    Test connection                                                                                                   │
+│                                                                                                                      │
+│    Delete this provider                                                                                              │
+│                                                                                                                      │
+│ No base URL, so requests go to OpenAI's own cloud, not to Ollama. Set the Base URL.                                  │
+│                                                                                                                      │
+│ ↑↓ move  ·  ←→ section  ·  enter open  ·  esc back                                                                   │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  47%
+
+
+
+
+
+
+
+
+

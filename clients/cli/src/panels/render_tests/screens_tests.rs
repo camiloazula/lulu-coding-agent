@@ -70,6 +70,8 @@ enum Screen {
     ProviderUnreachable,
     /// The engine picker over a provider.
     ProviderEngine,
+    /// A provider's form with an engine named and no base URL.
+    ProviderEngineUnset,
     Settings,
     /// The Effort tab on an engine with a thinking switch: `off` chosen,
     /// the effort level kept below it.
@@ -81,6 +83,8 @@ enum Screen {
     Narrow,
     /// `/model` › Engine and limits: an engine detected, with its own window.
     LimitsDetected,
+    /// The same with a window below the training maximum the engine names.
+    LimitsBelowTraining,
     /// The same with an engine named in config and a configured window.
     LimitsConfigured,
     /// The same before anything is known.
@@ -97,7 +101,7 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 26] = [
+    const ALL: [Screen; 28] = [
         Screen::Welcome,
         Screen::Working,
         Screen::Done,
@@ -114,6 +118,7 @@ impl Screen {
         Screen::ProviderReachable,
         Screen::ProviderUnreachable,
         Screen::ProviderEngine,
+        Screen::ProviderEngineUnset,
         Screen::Settings,
         Screen::Effort,
         Screen::Form,
@@ -122,6 +127,7 @@ impl Screen {
         Screen::States,
         Screen::Narrow,
         Screen::LimitsDetected,
+        Screen::LimitsBelowTraining,
         Screen::LimitsConfigured,
         Screen::LimitsUnknown,
     ];
@@ -151,7 +157,9 @@ impl Screen {
             Screen::Detail => "detail",
             Screen::States => "states",
             Screen::Narrow => "narrow",
+            Screen::ProviderEngineUnset => "provider-engine-unset",
             Screen::LimitsDetected => "limits-detected",
+            Screen::LimitsBelowTraining => "limits-below-training",
             Screen::LimitsConfigured => "limits-configured",
             Screen::LimitsUnknown => "limits-unknown",
         }
@@ -169,10 +177,12 @@ impl Screen {
             | Screen::ProviderReachable
             | Screen::ProviderUnreachable
             | Screen::ProviderEngine
+            | Screen::ProviderEngineUnset
             | Screen::Settings
             | Screen::Effort
             | Screen::Form
             | Screen::LimitsDetected
+            | Screen::LimitsBelowTraining
             | Screen::LimitsConfigured
             | Screen::LimitsUnknown => TALL,
             _ => FULL,
@@ -411,7 +421,18 @@ impl Screen {
                 ("Working", Fg(Accent)),
                 ("● default", Fg(ModeDefault)),
             ],
-            Screen::LimitsDetected | Screen::LimitsConfigured | Screen::LimitsUnknown => &[
+            Screen::ProviderEngineUnset => &[
+                ("╭", Fg(Rule)),
+                ("Settings", Bold(Text)),
+                ("saved to", Fg(Hint)),
+                ("Delete this provider", Fg(Err)),
+                ("Ollama ▸", Fg(Err)),
+                ("No base URL", Fg(Hint)),
+            ],
+            Screen::LimitsDetected
+            | Screen::LimitsBelowTraining
+            | Screen::LimitsConfigured
+            | Screen::LimitsUnknown => &[
                 ("╭", Fg(Rule)),
                 ("engine and limits", Bold(Text)),
                 ("read-only", Fg(Hint)),
@@ -584,7 +605,28 @@ impl Screen {
             }
             Screen::States => terminal(&mut states(), Vec::new(), size),
             Screen::Narrow => terminal(&mut working(NARROW), Vec::new(), size),
-            Screen::LimitsDetected | Screen::LimitsConfigured | Screen::LimitsUnknown => {
+            Screen::ProviderEngineUnset => {
+                let mut cfg = providers_cfg();
+                let section = cfg
+                    .providers
+                    .get_mut(&agent::ProviderName::new("Local Ollama").expect("a provider name"))
+                    .expect("the provider is there");
+                section.base_url = None;
+                section.engine = Some(agent::model::EngineChoice::Named(
+                    agent::model::Engine::Ollama,
+                ));
+                let mut app = after_a_turn(cfg.clone());
+                let mut page = crate::panels::ProvidersSheet::new(&cfg);
+                SheetOwner::sheet_mut(&mut page).set_focus("provider:Local Ollama");
+                app.panel = crate::panels::ActivePanel::settings(page);
+                press(&mut app, KeyCode::Enter);
+                focus(&mut app, "engine");
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::LimitsDetected
+            | Screen::LimitsBelowTraining
+            | Screen::LimitsConfigured
+            | Screen::LimitsUnknown => {
                 let cfg = model_cfg();
                 let mut app = after_a_turn(cfg.clone());
                 let sheet = crate::panels::ModelSheet::showing_limits(&cfg, &limits_facts(self));
@@ -1178,6 +1220,14 @@ fn limits_facts(screen: Screen) -> agent::model_facts::ModelFacts {
             EngineFound::Detected(Engine::Omlx),
             ModelLimits::with_window(262_144, LimitSource::Engine),
             agent::providers::engine::window_knob(Engine::Omlx),
+        ),
+        Screen::LimitsBelowTraining => facts(
+            EngineFound::Detected(Engine::Ollama),
+            ModelLimits {
+                training_max: Some(262_144),
+                ..ModelLimits::with_window(32_768, LimitSource::Engine)
+            },
+            agent::providers::engine::window_knob(Engine::Ollama),
         ),
         Screen::LimitsConfigured => facts(
             EngineFound::Configured(Engine::Ollama),
