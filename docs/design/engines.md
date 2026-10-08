@@ -746,9 +746,12 @@ placeholder markup, a quoted traceback, a requested log or a list of identical
 entries repeats there for good reasons, and a cut there costs the rest of the
 answer (the fence is read as open to the cut) where a loop let run is only
 stopped by the length limit, hundreds of copies on (fifty copies of the
-smallest unit is about 3 KB; on one unended line that leaves a unit of up to
-about 160 bytes found). A fence is opened (on a list item's line too) and closed as CommonMark has it:
-it closes only on a bare line of the same character with a run at least as long
+smallest unit is about 3 KB against a length limit of at least 8192 tokens; the
+price is that a block of more than about 650 bytes looped inside a fence is
+never cut, and a unit of more than about 160 bytes on one unended line is not
+found). A fence is opened (on a list item's or a quote's line too; a backtick line with
+a backtick in its info string is inline code, not a fence) and closed as
+CommonMark has it: it closes only on a bare line of the same character with a run at least as long
 as the opener's, so a `~~~` fence holds a backtick one and a four-backtick
 fence a three-backtick one, and an info-string line (```` ```rust ````) is
 content. A block that repeats one short line twice is sized by its different

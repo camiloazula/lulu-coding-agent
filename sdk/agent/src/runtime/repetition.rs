@@ -28,10 +28,12 @@
 //! line of prose long enough to count of its own (three identical short code
 //! blocks in a row are not a loop; a block with such a line is found by it at
 //! three copies, a code block in it or not). A fence is opened (on a list item's
-//! line too) and closed as `CommonMark` has it: it closes only on a bare line
-//! of the same character with a run at least as long as the opener's, so a
-//! `~~~` fence can hold a backtick one, and a four-backtick fence a
-//! three-backtick one. A fence that holds a tool call written as text (an opener such as
+//! or a quote's line too; a backtick line with a backtick in its info string
+//! is inline code) and closed as `CommonMark` has it: it closes only on a bare
+//! line of the same character with a run at least as long as the opener's, so
+//! a `~~~` fence can hold a backtick one, and a four-backtick fence a
+//! three-backtick one; the lines inside a fence are not read for list items.
+//! A fence that holds a tool call written as text (an opener such as
 //! `<function=…>`) is not watched at all: its body is the call's argument,
 //! which the tool recovery reads all the same.
 //!
@@ -67,15 +69,17 @@ const COPIES: usize = 3;
 
 /// Copies that make a loop inside a fenced code block, whatever the shape (a
 /// block, a line, a unit on one unended line), and of a block with a line of
-/// fenced code in it (its closing marker is one) and no prose line of its own
-/// long enough to count. Far more than outside one, because a cut there costs the rest
-/// of the answer (the fence reads as open to the end of the cut, and what
+/// fenced code in it (a fence marker is one) and no prose line of its own long
+/// enough to count. Far more than outside one, because a cut there costs the
+/// rest of the answer (the fence reads as open to the end of the cut, and what
 /// follows it, an analysis of the output, is lost) while a loop is not hurt by
-/// being let run: it goes on to the length limit, which is hundreds of copies
-/// (a 60-character line is about 15 tokens, so a limit of a few thousand tokens
-/// holds a couple of hundred); fifty copies of even the smallest unit is about
-/// 3 KB, a tenth of a typical limit, and it is more than a fixture, a requested
-/// log, a list of identical entries or a table of cases has.
+/// being let run: it goes on to the length limit, which is at least 8192 tokens
+/// (about 32 KB) and may be continued once. Fifty copies of the smallest unit
+/// (a 60-character line, about 15 tokens) is about 3 KB, a tenth of that, and
+/// it is more than a fixture, a requested log, a list of identical entries or
+/// a table of cases has. The price is that a block of more than about 650 bytes
+/// looped inside a fence never reaches fifty copies before the limit and is
+/// not cut.
 const COPIES_IN_FENCE: usize = 50;
 
 /// Copies of one short line, back to back, that make a loop outside a fenced
@@ -102,7 +106,7 @@ const UNBROKEN_STEP: usize = 16;
 const MAX_CANDIDATES: usize = 8;
 
 /// A finished line: its words, spaced singly, where it began in the reply, and
-/// whether it is in a fenced code block (its closing marker is, its opener not).
+/// whether it is in a fenced code block or is a fence marker.
 struct Line {
     words: String,
     at: usize,
@@ -131,6 +135,8 @@ pub(super) struct RepeatWatch {
     /// The open fenced code block, where lines repeat for good reasons: its
     /// fence character and the length of its opening run.
     fence: Option<(char, usize)>,
+    /// That block was opened on a quoted line (`> ```), so it closes on one.
+    fence_quoted: bool,
     /// A tool call written as text has opened inside the fenced block that is
     /// open: until the block closes, it is a call's argument, not prose. The
     /// fences inside it (a markdown file being written) do not close the
@@ -164,21 +170,31 @@ fn opens_call(line: &str) -> bool {
     })
 }
 
-/// `line` without the bullet or number of a list item it starts with (`- `,
-/// `* `, `+ `, `1. `, `2) `), however deeply nested.
-fn without_list_marker(mut line: &str) -> &str {
+/// `line` without the quote marks (`>`) and, with `lists`, the bullets and
+/// numbers of list items (`- `, `* `, `+ `, `1. `, `2) `) it starts with,
+/// however deeply nested; and whether a quote mark was among them. A fence may
+/// open there (`1. ```sh`, `> ```), and a quoted fence closes on a quoted line.
+fn without_containers(mut line: &str, lists: bool) -> (&str, bool) {
+    let mut quoted = false;
     loop {
-        let rest = if let Some(rest) = line.strip_prefix(['-', '*', '+']) {
+        if let Some(rest) = line.strip_prefix('>') {
+            quoted = true;
+            line = rest.trim_start();
+            continue;
+        }
+        let rest = if !lists {
+            return (line, quoted);
+        } else if let Some(rest) = line.strip_prefix(['-', '*', '+']) {
             rest
         } else {
             let digits = line.bytes().take_while(u8::is_ascii_digit).count();
             match line[digits..].strip_prefix(['.', ')']) {
                 Some(rest) if (1..=9).contains(&digits) => rest,
-                _ => return line,
+                _ => return (line, quoted),
             }
         };
         if !rest.starts_with(char::is_whitespace) {
-            return line;
+            return (line, quoted);
         }
         line = rest.trim_start();
     }
@@ -302,8 +318,14 @@ impl RepeatWatch {
         if !self.in_call && !was_in_fence {
             self.in_call = opens_call(line);
         }
-        // (A fence may open on a list item's line, `1. ```sh`.)
-        let marked = without_list_marker(line);
+        // A fence is opened on a list item or quote, but a content line of an
+        // open fence is not read as one (`- ```` in markdown shown in a fence
+        // is content), except a quoted fence's own lines, which are quoted.
+        let (marked, quoted) = match self.fence {
+            None => without_containers(line, true),
+            Some(_) if self.fence_quoted => without_containers(line, false),
+            Some(_) => (line, false),
+        };
         let at_fence = marked.starts_with("```") || marked.starts_with("~~~");
         if was_in_fence && !at_fence && !self.fenced_call && opens_call(line) {
             self.fenced_call = true;
@@ -314,7 +336,7 @@ impl RepeatWatch {
             self.call_closed |= lower.contains("</function>") || lower.contains("</tool_call>");
         }
         if at_fence {
-            self.toggle_fence(marked);
+            self.toggle_fence(marked, quoted);
         }
         if self.in_call || self.fenced_call {
             return None;
@@ -327,7 +349,7 @@ impl RepeatWatch {
         self.lines.push(Line {
             words: words.clone(),
             at,
-            fenced: was_in_fence,
+            fenced: was_in_fence || at_fence,
         });
         if counts {
             let places = self.said.entry(words).or_default();
@@ -351,12 +373,13 @@ impl RepeatWatch {
     /// three-backtick one. In a block that holds a tool call written as text
     /// the markers are the file's own until the call has closed
     /// (`</function>`): then the next marker that closes the block does.
-    fn toggle_fence(&mut self, line: &str) {
+    fn toggle_fence(&mut self, line: &str, quoted: bool) {
         let Some((mark, run, bare)) = fence_mark(line) else {
             return;
         };
         let Some((open_mark, open_run)) = self.fence else {
             self.fence = Some((mark, run));
+            self.fence_quoted = quoted;
             return;
         };
         if !(bare && mark == open_mark && run >= open_run) {
@@ -422,8 +445,9 @@ impl RepeatWatch {
             if words < MIN_UNIT_WORDS || last.iter().any(|line| line.words.starts_with('|')) {
                 return None;
             }
-            // A block with a line of fenced code in it (the closing marker is one)
-            // is fenced code, whole or in part: three identical short code blocks
+            // A block with a line of fenced code in it (a fence marker is one,
+            // whichever way the fence is open when this copy of it comes) is
+            // fenced code, whole or in part: three identical short code blocks
             // in a row are not three copies of prose.
             let needed = if last.iter().any(|line| line.fenced) {
                 COPIES_IN_FENCE
@@ -941,10 +965,16 @@ mod tests {
             assert_eq!(loops_at(&reply, 7), None, "{item}");
         }
         // A rule, a bold run or a number are not list items.
-        assert_eq!(without_list_marker("---"), "---");
-        assert_eq!(without_list_marker("**bold** ```x"), "**bold** ```x");
-        assert_eq!(without_list_marker("2024. ```x"), "```x");
-        assert_eq!(without_list_marker("1234567890. ```"), "1234567890. ```");
+        assert_eq!(without_containers("---", true), ("---", false));
+        assert_eq!(
+            without_containers("**bold** ```x", true),
+            ("**bold** ```x", false)
+        );
+        assert_eq!(without_containers("2024. ```x", true), ("```x", false));
+        assert_eq!(
+            without_containers("1234567890. ```", true),
+            ("1234567890. ```", false)
+        );
     }
 
     /// A block with a line of prose long enough to count is found by that
@@ -954,6 +984,46 @@ mod tests {
         let block = format!("{PARAGRAPH}\n```sh\ncargo build\n```\n");
         assert!(loops_at(&block.repeat(3), 7).is_some());
         assert_eq!(loops_at(&block.repeat(2), 7), None);
+    }
+
+    /// A list marker or a quote mark opens a fence, but a content line of an
+    /// open fence is not read as one: markdown or a diff shown in a fence has
+    /// lines such as `- ``` ` that must not close it.
+    #[test]
+    fn a_container_marker_in_an_open_fence_is_content() {
+        let wait = "Waiting for the database to be ready to accept connections on port 5432\n";
+        let diff = format!(
+            "Here is the change:\n\n```diff\n 1. Start the stack:\n \n-   ```\n{}-   ```\n```\n\nThat tags the log block as text.\n",
+            wait.repeat(20)
+        );
+        let shown = format!("```markdown\n- ```\n{}```\n\nDone.\n", wait.repeat(20));
+        // A quoted fence is a fence, closed by a quoted marker.
+        let quote = format!(
+            "> ```\n{}> ```\n\nThe database never came up.\n",
+            wait.repeat(30).replace("Waiting", "> Waiting")
+        );
+        for (what, reply) in [("a diff", diff), ("markdown", shown), ("a quote", quote)] {
+            for step in [7, 1_000] {
+                assert_eq!(loops_at(&reply, step), None, "{what}, pieces of {step}");
+            }
+            // The fence is closed where it should be: a loop after it is cut.
+            let looping = format!("{PARAGRAPH}\n").repeat(4);
+            let closed = format!("{reply}\n{looping}");
+            assert!(loops_at(&closed, 7).is_some(), "{what}, closed");
+        }
+    }
+
+    /// A unit with one fence marker (an odd number of them) opens the fence
+    /// one copy and closes it the next; it takes the copies of a fence every
+    /// time, not every other.
+    #[test]
+    fn a_unit_with_one_fence_marker_takes_the_copies_of_a_fence_every_time() {
+        let unit = "Let me try a different approach to this.\n```\n";
+        let said = |copies: usize| format!("Intro.\n{}", unit.repeat(copies));
+        for copies in [12, 13, 49] {
+            assert_eq!(loops_at(&said(copies), 7), None, "{copies} copies");
+        }
+        assert!(loops_at(&said(60), 7).is_some());
     }
 
     /// A tool call written as text inside a fence carries a file's lines,
