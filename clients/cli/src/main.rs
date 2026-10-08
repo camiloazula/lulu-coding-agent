@@ -470,7 +470,15 @@ async fn main() -> Result<std::process::ExitCode> {
     let keeps_global_file = ignored_keys.iter().any(|file| file.global);
     let materialized = agent::capabilities_core::materialize_defaults(&mut global_cfg, &registry);
     if (materialized || defaults_added) && !keeps_global_file {
-        let _ = agent::config::save_user_config(&global_cfg);
+        // The document takes what the save wrote, which also gives a first start
+        // (no file to read) the record of the file that later saves merge by.
+        if let Ok(settled) = agent::config::save_config_to_path_settling(
+            &agent::config::user_config_path(),
+            &global_cfg,
+            agent::config::Removal::NONE,
+        ) {
+            global_cfg.settle(&settled);
+        }
     }
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());

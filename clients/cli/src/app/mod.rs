@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 
 use agent::Config;
 use agent::Part;
@@ -205,7 +205,13 @@ pub(crate) struct ConfigState {
     pub(crate) capabilities: CapabilityHandles,
     pub(crate) config_writer: ConfigWriter,
     pub(crate) slash_commands: Vec<SlashCommandSpec>,
-    pub(crate) config_mtime: Option<SystemTime>,
+    /// The stamp (modification time and inode) of the user-global config file
+    /// as this process last saw it: the external-edit watcher reloads when the
+    /// file has another.
+    pub(crate) config_stamp: Option<agent::config::FileStamp>,
+    /// A reload from disk is wanted whatever the stamp says: the one that was
+    /// under way was dropped because this process saved meanwhile.
+    pub(crate) config_reload_wanted: bool,
     /// The permission mode the current session chose, as the agent confirmed
     /// it (`SessionSettingChanged`); `None` runs at the configured default.
     /// Reset at every session boundary, as the agent resets it.
@@ -367,7 +373,7 @@ impl App {
         std::thread::spawn(move || {
             let _ = file_index_tx.send(file_picker::scan_files(&scan_root));
         });
-        let config_mtime = file_mtime(&watched_config_file());
+        let config_stamp = file_stamp(&watched_config_file());
 
         Self {
             conversation: ConversationState {
@@ -427,7 +433,8 @@ impl App {
                 #[cfg(test)]
                 config_writer: ConfigWriter::test_sink(),
                 slash_commands,
-                config_mtime,
+                config_stamp,
+                config_reload_wanted: false,
                 session_permission_mode: None,
                 session_effort: HashMap::new(),
                 session_thinking: HashMap::new(),
@@ -466,10 +473,9 @@ pub(crate) fn watched_config_file() -> PathBuf {
     }
 }
 
-/// Read the mtime of a config file, swallowing any IO errors (missing
-/// file, permission denied, …) by returning None. The polling loop
-/// treats None as "not yet sampled" and uses the next successful read
-/// as the new baseline.
-pub(crate) fn file_mtime(path: &std::path::Path) -> Option<SystemTime> {
-    std::fs::metadata(path).ok().and_then(|m| m.modified().ok())
+/// The stamp of a config file, swallowing any IO errors (missing file,
+/// permission denied, …) by returning None. The polling loop treats None as
+/// "not yet sampled" and uses the next successful read as the new baseline.
+pub(crate) fn file_stamp(path: &std::path::Path) -> Option<agent::config::FileStamp> {
+    agent::config::FileStamp::of_path(path)
 }

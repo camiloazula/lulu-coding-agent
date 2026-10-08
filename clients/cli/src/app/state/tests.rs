@@ -248,7 +248,7 @@ fn y_at(port: u16) -> agent::config::schema::ProviderConfig {
 }
 
 /// A reload replaces the live documents with what the file says; the panel key
-/// that follows (`record_config_mtime`, which runs after every key, a write or
+/// that follows (`record_config_stamp`, which runs after every key, a write or
 /// not) must not put the previous write's marks over them.
 #[test]
 fn a_reload_is_not_overwritten_by_an_old_settlement() {
@@ -271,7 +271,7 @@ fn a_reload_is_not_overwritten_by_an_old_settlement() {
     app.settings.config = fresh;
 
     // A key in a panel: a flush that wrote nothing.
-    app.record_config_mtime();
+    app.record_config_stamp();
     assert!(app.settings.global_config.providers[&y].has_keyring_secret);
     assert!(app.settings.config.providers[&y].has_keyring_secret);
     std::fs::remove_file(path).ok();
@@ -326,8 +326,9 @@ fn a_failed_save_leaves_no_claim_to_license_a_mark_later() {
     std::fs::remove_file(good).ok();
 }
 
-/// Sets the modification time of `path` to `secs` after the epoch.
-fn stamp(path: &std::path::Path, secs: u64) -> std::time::SystemTime {
+/// Sets the modification time of `path` to `secs` after the epoch, and gives
+/// the stamp the file has then.
+fn stamp(path: &std::path::Path, secs: u64) -> agent::config::FileStamp {
     let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
     std::fs::File::options()
         .write(true)
@@ -335,11 +336,11 @@ fn stamp(path: &std::path::Path, secs: u64) -> std::time::SystemTime {
         .unwrap()
         .set_modified(time)
         .unwrap();
-    time
+    crate::app::file_stamp(path).unwrap()
 }
 
 /// The file as the watcher last saw it: saved, at a time of its own.
-fn seen_file(app_secs: u64) -> (std::path::PathBuf, App, std::time::SystemTime) {
+fn seen_file(app_secs: u64) -> (std::path::PathBuf, App, agent::config::FileStamp) {
     let path = unique_tmp_path();
     let mut seed = agent::Config::default();
     seed.providers
@@ -347,7 +348,7 @@ fn seen_file(app_secs: u64) -> (std::path::PathBuf, App, std::time::SystemTime) 
     agent::config::save_config_to_path(&path, &seed).unwrap();
     let seen = stamp(&path, app_secs);
     let mut app = app_over(&path, agent::config::read_config_file(&path).unwrap());
-    app.settings.config_mtime = Some(seen);
+    app.settings.config_stamp = Some(seen);
     (path, app, seen)
 }
 
@@ -363,7 +364,7 @@ fn external_edit(path: &std::path::Path, secs: u64) {
 
 /// The watcher's own test: the file's time is not the baseline.
 fn watcher_would_reload(app: &App, path: &std::path::Path) -> bool {
-    crate::app::file_mtime(path) != app.settings.config_mtime
+    crate::app::file_stamp(path) != app.settings.config_stamp
 }
 
 /// The process's own save moves the baseline to the time it left the file
@@ -372,7 +373,7 @@ fn watcher_would_reload(app: &App, path: &std::path::Path) -> bool {
 fn our_own_save_is_not_taken_for_an_external_edit() {
     let (path, mut app, seen) = seen_file(500);
     app.persist_config("mode", |cfg| cfg.set_permission_mode("bypass"));
-    assert_ne!(app.settings.config_mtime, Some(seen), "moved");
+    assert_ne!(app.settings.config_stamp, Some(seen), "moved");
     assert!(!watcher_would_reload(&app, &path));
     // And again: each save follows the last.
     app.persist_config("mode", |cfg| cfg.set_permission_mode("default"));
@@ -391,7 +392,7 @@ fn an_edit_by_another_process_before_our_save_is_not_swallowed() {
     app.turn.is_streaming = true;
     external_edit(&path, 900);
     app.persist_config("mode", |cfg| cfg.set_permission_mode("bypass"));
-    assert_eq!(app.settings.config_mtime, Some(seen), "the baseline stays");
+    assert_eq!(app.settings.config_stamp, Some(seen), "the baseline stays");
     assert!(watcher_would_reload(&app, &path));
     // What the reload reads: the provider the other process added is kept.
     let on_disk = agent::config::read_config_file(&path).unwrap();
@@ -409,19 +410,19 @@ fn a_later_save_of_ours_does_not_hide_an_edit_either() {
     external_edit(&path, 900);
     app.persist_config("mode", |cfg| cfg.set_permission_mode("bypass"));
     app.persist_config("mode", |cfg| cfg.set_permission_mode("default"));
-    assert_eq!(app.settings.config_mtime, Some(seen));
+    assert_eq!(app.settings.config_stamp, Some(seen));
     assert!(watcher_would_reload(&app, &path));
     std::fs::remove_file(path).ok();
 }
 
-/// Every panel key calls `record_config_mtime`, a write or not: a key that
+/// Every panel key calls `record_config_stamp`, a write or not: a key that
 /// wrote nothing must not take the file's time as the baseline.
 #[test]
 fn a_key_that_wrote_nothing_does_not_swallow_an_edit() {
     let (path, mut app, seen) = seen_file(500);
     external_edit(&path, 900);
-    app.record_config_mtime();
-    assert_eq!(app.settings.config_mtime, Some(seen));
+    app.record_config_stamp();
+    assert_eq!(app.settings.config_stamp, Some(seen));
     assert!(watcher_would_reload(&app, &path));
     std::fs::remove_file(path).ok();
 }

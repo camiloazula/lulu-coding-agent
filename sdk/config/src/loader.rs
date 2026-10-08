@@ -17,6 +17,7 @@ pub use project_overrides::{
     GLOBAL_ENABLED, GLOBAL_ONLY, PROJECT_MAY_SET, SLOT_BACKENDS,
 };
 pub use project_telemetry::{project_telemetry, IgnoredProjectTelemetry};
+pub(crate) use writer::Merged;
 pub use writer::{
     lock_path, save_config_to_path, save_config_to_path_removing, save_config_to_path_settling,
     Removal,
@@ -190,8 +191,16 @@ fn find_project_config_excluding(start: &Path, global: &[PathBuf]) -> Option<Pat
 
 fn parse_file(path: &Path) -> Result<Config, ConfigError> {
     let text = std::fs::read_to_string(path).map_err(|e| ConfigError::io(path, e))?;
-    let mut cfg: Config = serde_yaml::from_str(&text).map_err(|e| ConfigError::yaml(path, e))?;
+    parse_text(path, &text)
+}
+
+/// The config in `text`, read from the file at `path` (named in an error). The
+/// document remembers which providers the file had
+/// ([`Config::providers_in_file`]).
+fn parse_text(path: &Path, text: &str) -> Result<Config, ConfigError> {
+    let mut cfg: Config = serde_yaml::from_str(text).map_err(|e| ConfigError::yaml(path, e))?;
     migrate_capability_keys(&mut cfg);
+    cfg.providers_in_file = Some(cfg.providers.keys().cloned().collect());
     Ok(cfg)
 }
 

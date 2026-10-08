@@ -6,13 +6,16 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::{mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc, Arc, Mutex,
+    },
     thread,
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 
 use agent::config::schema::{SessionChanges, Settlement};
-use agent::config::Removal;
+use agent::config::{FileStamp, Removal};
 use agent::credentials::{CredentialStore, MemoryStore};
 use agent::Config;
 
@@ -34,25 +37,29 @@ impl std::fmt::Display for FlushError {
     }
 }
 
-/// What the worker leaves for the client after a write.
+/// What the client keeps between a flush and the calls that take the outcome of
+/// the writes it flushed: [`ConfigWriter::settle_documents`] and
+/// [`ConfigWriter::take_writes`]. Filled only from a flush's own answer (see
+/// [`Answer`]), on the client's thread: a write that lands after its flush gave
+/// up has no answer to arrive in, so it can fill nothing.
 #[derive(Default)]
 struct Settled {
     /// The marks the last write put on disk (taken once, by the live documents).
     marks: Mutex<Option<Settlement>>,
-    /// What the writes since the client last looked did to the file's
-    /// modification time (taken once, by the watcher's baseline).
+    /// What the writes since the client last looked did to the file's stamp
+    /// (taken once, by the watcher's baseline).
     writes: Mutex<Option<Writes>>,
 }
 
 /// The saves of this writer since the client last took stock, against the
-/// file's modification time: the external-edit watcher's baseline moves to
-/// what they left only when nothing else wrote in between.
+/// file's stamp (modification time and inode): the external-edit watcher's
+/// baseline moves to what they left only when nothing else wrote in between.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Writes {
-    /// The file's time when the first of them read it (`None`: no file).
-    first_read: Option<SystemTime>,
-    /// The file's time after the last of them.
-    last_written: Option<SystemTime>,
+    /// The file's stamp when the first of them read it (`None`: no file).
+    first_read: Option<FileStamp>,
+    /// The file's stamp after the last of them.
+    last_written: Option<FileStamp>,
     /// Another process wrote between two of them.
     interleaved: bool,
 }
@@ -67,29 +74,60 @@ impl Writes {
     }
 
     fn then(self, settlement: &Settlement) -> Self {
+        Self::first(settlement).after(self)
+    }
+
+    /// `self` followed by `later`, which started where `earlier` left the file.
+    fn after(self, earlier: Self) -> Self {
         Self {
-            last_written: settlement.written(),
-            interleaved: self.interleaved || settlement.merged_over() != self.last_written,
-            ..self
+            first_read: earlier.first_read,
+            last_written: self.last_written,
+            interleaved: earlier.interleaved
+                || self.interleaved
+                || self.first_read != earlier.last_written,
         }
     }
 
     /// Whether these saves found the file as the client last saw it (`seen`),
-    /// so that the file's time is theirs and no edit from outside went by. A
+    /// so that the file's stamp is theirs and no edit from outside went by. A
     /// client that has not seen the file yet has nothing to protect.
-    pub(crate) fn follow(&self, seen: Option<SystemTime>) -> bool {
+    fn follow(&self, seen: Option<FileStamp>) -> bool {
         !self.interleaved && (seen.is_none() || seen == self.first_read)
     }
 
-    /// The file's time after the last of them.
-    pub(crate) fn left(&self) -> Option<SystemTime> {
-        self.last_written
+    /// The watcher's baseline once these saves are done, given the `seen` one:
+    /// the stamp they left the file with while they found it as `seen`; `seen`
+    /// itself otherwise. Also `seen` when their stamp could not be read: a
+    /// baseline of `None` is "not sampled yet", which the watcher seeds from
+    /// the file as it is, an edit by another process included, where `seen`
+    /// makes it look again (at worst once, for our own write).
+    pub(crate) fn baseline_after(&self, seen: Option<FileStamp>) -> Option<FileStamp> {
+        match self.last_written {
+            Some(left) if self.follow(seen) => Some(left),
+            _ => seen,
+        }
     }
+}
+
+/// What the worker has written and not yet reported: the answer to the next
+/// flush carries it, and with that flush's reply it is gone.
+#[derive(Default)]
+struct Unreported {
+    /// The marks of the last write (`None` after a failed one).
+    marks: Option<Settlement>,
+    writes: Option<Writes>,
+}
+
+/// A flush's answer: how the writes went, and what they left (the outcome of
+/// those very writes, delivered with the reply the client waits for).
+struct Answer {
+    result: Result<(), String>,
+    left: Unreported,
 }
 
 enum Cmd {
     Save(Box<Config>, Removal),
-    Flush(mpsc::Sender<Result<(), String>>),
+    Flush(mpsc::Sender<Answer>),
     Shutdown(mpsc::Sender<Result<(), String>>),
 }
 
@@ -99,10 +137,18 @@ pub(crate) struct ConfigWriter {
     /// Where provider keys are kept: a key is config the YAML cannot hold, so
     /// the handle that persists config also reaches the keyring.
     credentials: Arc<dyn CredentialStore>,
-    /// What the last write put on disk (the keyring marks), for the live
-    /// documents that were saved to take after a flush ([`Self::settle`]).
-    /// `None` before the first write and after a write that failed.
-    settled: Arc<Settled>,
+    /// What the flushes reported of the writes: the keyring marks of the last
+    /// one (`None` before the first write and after a write that failed), for
+    /// the live documents that were saved to take ([`Self::settle_documents`]),
+    /// and the record of the writes against the file's stamp, for the
+    /// watcher's baseline ([`Self::take_writes`]). Only an answer a flush
+    /// received fills it.
+    settled: Settled,
+    /// How long a flush waits for its answer.
+    response_timeout: Duration,
+    /// How many saves were handed to this writer: a client that sees the count
+    /// move knows its documents were saved since it last looked.
+    saves: AtomicU64,
 }
 
 impl ConfigWriter {
@@ -126,7 +172,7 @@ impl ConfigWriter {
         static CTR: AtomicU64 = AtomicU64::new(0);
         let n = CTR.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
-        let nanos = SystemTime::now()
+        let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         Self::new(std::env::temp_dir().join(format!("lulu-test-sink-{pid}-{nanos}-{n}.yaml")))
@@ -134,16 +180,14 @@ impl ConfigWriter {
 
     pub(crate) fn new(path: PathBuf) -> Self {
         let (tx, rx) = mpsc::channel();
-        let settled = Arc::new(Settled::default());
-        let handle = thread::spawn({
-            let settled = Arc::clone(&settled);
-            move || worker_loop(path, rx, &settled)
-        });
+        let handle = thread::spawn(move || worker_loop(path, rx));
         Self {
             tx,
             handle: Some(handle),
             credentials: Self::placeholder_credentials(),
-            settled,
+            settled: Settled::default(),
+            response_timeout: WRITER_RESPONSE_TIMEOUT,
+            saves: AtomicU64::new(0),
         }
     }
 
@@ -175,13 +219,20 @@ impl ConfigWriter {
     }
 
     pub(crate) fn save(&self, cfg: Config) {
+        self.saves.fetch_add(1, Ordering::Relaxed);
         let _ = self.tx.send(Cmd::Save(Box::new(cfg), Removal::NONE));
+    }
+
+    /// How many saves were handed to this writer so far.
+    pub(crate) fn saves(&self) -> u64 {
+        self.saves.load(Ordering::Relaxed)
     }
 
     /// [`Self::save`] for a document the user asked to leave without its last
     /// provider or its model (deleting a provider): the write's fail-safes
     /// allow what `removal` says, and nothing else.
     pub(crate) fn save_removing(&self, cfg: Config, removal: Removal) {
+        self.saves.fetch_add(1, Ordering::Relaxed);
         let _ = self.tx.send(Cmd::Save(Box::new(cfg), removal));
     }
 
@@ -217,7 +268,7 @@ impl ConfigWriter {
 
     /// Forget what the last write settled: the documents were replaced by ones
     /// read from disk (a reload), which already say what the file says, and
-    /// the baseline is the file's time the reload read.
+    /// the baseline is the file's stamp the reload read.
     pub(crate) fn discard_settlement(&self) {
         let _ = self.take_settlement();
         let _ = self.take_writes();
@@ -231,7 +282,7 @@ impl ConfigWriter {
             .and_then(|mut settled| settled.take())
     }
 
-    /// What the saves since the last call did to the file's time (single use:
+    /// What the saves since the last call did to the file's stamp (single use:
     /// the watcher's baseline takes it), `None` when none was written.
     pub(crate) fn take_writes(&self) -> Option<Writes> {
         self.settled
@@ -246,22 +297,48 @@ impl ConfigWriter {
     }
 
     /// [`Self::flush`] telling a flush that FAILED from one that did not
-    /// finish in time: the write of the latter may still land.
+    /// finish in time: the write of the latter may still land, and then
+    /// reports nothing (its answer has nobody to go to), so the documents and
+    /// the baseline never take what a flush that gave up would have left.
     pub(crate) fn flush_checked(&self) -> Result<(), FlushError> {
+        self.flush_within(self.response_timeout)
+    }
+
+    fn flush_within(&self, wait: Duration) -> Result<(), FlushError> {
         let (tx, rx) = mpsc::channel();
         self.tx
             .send(Cmd::Flush(tx))
             .map_err(|_| FlushError::Failed("config writer stopped".to_string()))?;
-        match rx.recv_timeout(WRITER_RESPONSE_TIMEOUT) {
-            Ok(result) => result.map_err(FlushError::Failed),
+        match rx.recv_timeout(wait) {
+            Ok(answer) => self.receive(answer).map_err(FlushError::Failed),
             Err(mpsc::RecvTimeoutError::Timeout) => Err(FlushError::TimedOut(format!(
                 "config writer flush timed out after {}s",
-                WRITER_RESPONSE_TIMEOUT.as_secs()
+                wait.as_secs()
             ))),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(FlushError::Failed(
                 "config writer stopped before flushing".to_string(),
             )),
         }
+    }
+
+    /// Keep what a flush's answer says the writes left, for the calls that take
+    /// it, and give back how they went.
+    fn receive(&self, answer: Answer) -> Result<(), String> {
+        let Answer { result, left } = answer;
+        if let Ok(mut marks) = self.settled.marks.lock() {
+            match (&result, left.marks) {
+                // A failed write has no marks to settle.
+                (Err(_), _) => *marks = None,
+                (Ok(()), Some(settled)) => *marks = Some(settled),
+                // Nothing was written since the last answer: what an earlier one
+                // left and nobody has taken yet stands.
+                (Ok(()), None) => {}
+            }
+        }
+        if let (Some(later), Ok(mut writes)) = (left.writes, self.settled.writes.lock()) {
+            *writes = Some(writes.map_or(later, |earlier| later.after(earlier)));
+        }
+        result
     }
 
     /// A writer whose worker takes every command and answers none, so a flush
@@ -279,8 +356,18 @@ impl ConfigWriter {
             tx,
             handle: Some(handle),
             credentials: Self::placeholder_credentials(),
-            settled: Arc::new(Settled::default()),
+            settled: Settled::default(),
+            response_timeout: WRITER_RESPONSE_TIMEOUT,
+            saves: AtomicU64::new(0),
         }
+    }
+
+    /// This writer with a flush that gives up after `wait` (for a test of a
+    /// write that outlasts it).
+    #[cfg(test)]
+    pub(crate) fn with_response_timeout(mut self, wait: Duration) -> Self {
+        self.response_timeout = wait;
+        self
     }
 }
 
@@ -308,18 +395,20 @@ impl Drop for ConfigWriter {
     }
 }
 
-fn worker_loop(path: PathBuf, rx: mpsc::Receiver<Cmd>, settled: &Settled) {
-    serve_saves(&path, &rx, settled);
+fn worker_loop(path: PathBuf, rx: mpsc::Receiver<Cmd>) {
+    serve_saves(&path, &rx);
     // A test writer leaves nothing in the temp directory: production keeps its
     // lock file in the home (unlinking one races another process's lock).
     #[cfg(test)]
     let _ = std::fs::remove_file(agent::config::lock_path(&path));
 }
 
-fn serve_saves(path: &Path, rx: &mpsc::Receiver<Cmd>, settled: &Settled) {
+fn serve_saves(path: &Path, rx: &mpsc::Receiver<Cmd>) {
     // The latest document, and what the saves coalesced into it may remove.
     let mut pending: Option<(Config, Removal)> = None;
     let mut last_result: Result<(), String> = Ok(());
+    // What the writes left, until a flush's answer takes it.
+    let mut unreported = Unreported::default();
 
     loop {
         let cmd = if pending.is_some() {
@@ -328,7 +417,7 @@ fn serve_saves(path: &Path, rx: &mpsc::Receiver<Cmd>, settled: &Settled) {
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     if let Some((cfg, removal)) = pending.take() {
-                        let _ = write_config(path, &cfg, removal, settled);
+                        let _ = write_config(path, &cfg, removal, &mut unreported);
                     }
                     break;
                 }
@@ -350,20 +439,25 @@ fn serve_saves(path: &Path, rx: &mpsc::Receiver<Cmd>, settled: &Settled) {
             }
             Some(Cmd::Flush(reply)) => {
                 if let Some((cfg, removal)) = pending.take() {
-                    last_result = write_config(path, &cfg, removal, settled);
+                    last_result = write_config(path, &cfg, removal, &mut unreported);
                 }
-                let _ = reply.send(last_result.clone());
+                // Taken whether or not anybody still waits: a flush that gave up
+                // leaves the outcome it would have reported to nobody.
+                let _ = reply.send(Answer {
+                    result: last_result.clone(),
+                    left: std::mem::take(&mut unreported),
+                });
             }
             Some(Cmd::Shutdown(reply)) => {
                 if let Some((cfg, removal)) = pending.take() {
-                    last_result = write_config(path, &cfg, removal, settled);
+                    last_result = write_config(path, &cfg, removal, &mut unreported);
                 }
                 let _ = reply.send(last_result);
                 break;
             }
             None => {
                 if let Some((cfg, removal)) = pending.take() {
-                    last_result = write_config(path, &cfg, removal, settled);
+                    last_result = write_config(path, &cfg, removal, &mut unreported);
                 }
             }
         }
@@ -374,16 +468,14 @@ fn write_config(
     path: &Path,
     cfg: &Config,
     removal: Removal,
-    settled: &Settled,
+    unreported: &mut Unreported,
 ) -> Result<(), String> {
     let result = agent::config::save_config_to_path_settling(path, cfg, removal);
-    if let Ok(mut slot) = settled.marks.lock() {
-        *slot = result.as_ref().ok().cloned();
-    }
+    unreported.marks = result.as_ref().ok().cloned();
     // A failed save left the file alone: it adds nothing to what the watcher's
     // baseline is told.
-    if let (Ok(settlement), Ok(mut writes)) = (&result, settled.writes.lock()) {
-        *writes = Some(writes.map_or_else(
+    if let Ok(settlement) = &result {
+        unreported.writes = Some(unreported.writes.map_or_else(
             || Writes::first(settlement),
             |earlier| earlier.then(settlement),
         ));
@@ -401,7 +493,7 @@ mod tests {
         static CTR: AtomicU64 = AtomicU64::new(0);
         let n = CTR.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
-        let nanos = SystemTime::now()
+        let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         std::env::temp_dir().join(format!("lulu-writer-{pid}-{nanos}-{n}.yaml"))
@@ -612,8 +704,9 @@ mod tests {
         std::fs::remove_file(path).ok();
     }
 
-    /// Sets the modification time of `path` to `secs` after the epoch.
-    fn stamp(path: &Path, secs: u64) -> SystemTime {
+    /// Sets the modification time of `path` to `secs` after the epoch, and
+    /// gives the stamp the file has then.
+    fn stamp(path: &Path, secs: u64) -> FileStamp {
         let time = std::time::UNIX_EPOCH + Duration::from_secs(secs);
         std::fs::File::options()
             .write(true)
@@ -621,11 +714,11 @@ mod tests {
             .unwrap()
             .set_modified(time)
             .unwrap();
-        time
+        stamp_of(path).unwrap()
     }
 
-    fn modified(path: &Path) -> Option<SystemTime> {
-        std::fs::metadata(path).ok()?.modified().ok()
+    fn stamp_of(path: &Path) -> Option<FileStamp> {
+        FileStamp::of_path(path)
     }
 
     /// The saves since the baseline was taken follow it only while the file was
@@ -651,7 +744,7 @@ mod tests {
         writer.flush().unwrap();
         let ours = writer.take_writes().expect("two writes");
         assert!(ours.follow(Some(seen)));
-        assert_eq!(ours.left(), modified(&path));
+        assert_eq!(ours.last_written, stamp_of(&path));
         assert!(writer.take_writes().is_none(), "taken once");
 
         // Another process writes between two of ours.
@@ -700,6 +793,143 @@ mod tests {
         for document in [&global, &runtime] {
             assert_eq!(document.changed_this_session, SessionChanges::default());
         }
+        drop(writer);
+        std::fs::remove_file(path).ok();
+    }
+
+    /// A stamp with a fixed time (`secs` after the epoch) and inode.
+    fn at(secs: u64, inode: u64) -> FileStamp {
+        FileStamp::new(
+            Some(std::time::UNIX_EPOCH + Duration::from_secs(secs)),
+            Some(inode),
+        )
+    }
+
+    fn writes(first_read: FileStamp, last_written: FileStamp) -> Writes {
+        Writes {
+            first_read: Some(first_read),
+            last_written: Some(last_written),
+            interleaved: false,
+        }
+    }
+
+    /// A write by another process in the clock tick of ours has our time and
+    /// another inode: the stamps tell it from ours where the times alone could
+    /// not, between two of our saves and between the baseline and the first.
+    #[test]
+    fn a_write_in_the_same_tick_by_another_file_is_not_ours() {
+        let first = writes(at(500, 1), at(600, 2));
+        // The next save found the file we left (time and inode): ours.
+        assert!(!writes(at(600, 2), at(700, 3)).after(first).interleaved);
+        // It found the time we left, on another file: another writer's.
+        assert!(writes(at(600, 9), at(700, 3)).after(first).interleaved);
+        assert!(first.follow(Some(at(500, 1))));
+        assert!(
+            !first.follow(Some(at(500, 9))),
+            "the baseline saw another file of that time"
+        );
+    }
+
+    /// A save whose stamp could not be read leaves the baseline as it was: it
+    /// never becomes `None`, which the watcher seeds from the file as it is.
+    #[test]
+    fn a_save_whose_stamp_cannot_be_read_keeps_the_baseline() {
+        let seen = at(500, 1);
+        let unreadable = Writes {
+            last_written: None,
+            ..writes(seen, seen)
+        };
+        assert_eq!(unreadable.baseline_after(Some(seen)), Some(seen));
+        // One that was read moves it; one that found another file does not.
+        assert_eq!(
+            writes(seen, at(600, 2)).baseline_after(Some(seen)),
+            Some(at(600, 2))
+        );
+        assert_eq!(
+            writes(at(500, 9), at(600, 2)).baseline_after(Some(seen)),
+            Some(seen)
+        );
+        // No baseline yet: nothing to guard, the save's stamp is the first.
+        assert_eq!(
+            writes(seen, at(600, 2)).baseline_after(None),
+            Some(at(600, 2))
+        );
+        assert_eq!(unreadable.baseline_after(None), None);
+    }
+
+    /// A flush that gave up (its write held up by another process's save) does
+    /// not leave its write's outcome for a later flush to report: the write
+    /// lands after the documents were told to forget its claims, and what it
+    /// settled must not go over a document read from the file since.
+    #[test]
+    fn a_write_that_lands_after_its_flush_gave_up_settles_nothing() {
+        let path = unique_tmp_path();
+        let y = agent::ProviderName::new("Y").unwrap();
+        let mut seed = Config::default();
+        seed.providers.insert(
+            y.clone(),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(agent::BackendProtocol::OpenAi),
+                ..Default::default()
+            },
+        );
+        agent::config::save_config_to_path(&path, &seed).unwrap();
+        // The document believes in a mark the file does not confirm: its write
+        // drops it, and settles that.
+        let mut doc = seed.clone();
+        doc.providers.get_mut(&y).unwrap().has_keyring_secret = true;
+        doc.claim_key_mark(&y);
+
+        let writer =
+            ConfigWriter::new(path.clone()).with_response_timeout(Duration::from_millis(50));
+        // Another process is saving: the write waits for its lock.
+        let lock = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(agent::config::lock_path(&path))
+            .unwrap();
+        lock.lock().unwrap();
+        writer.save(doc.clone());
+        assert!(matches!(
+            writer.flush_checked(),
+            Err(FlushError::TimedOut(_))
+        ));
+        let (mut stale_global, mut stale_runtime) = (Arc::new(doc.clone()), Arc::new(doc.clone()));
+        writer.abandon_claims(&mut stale_global, &mut stale_runtime);
+
+        // The write lands now; a flush after it is answered once it has.
+        drop(lock);
+        writer.flush_within(Duration::from_secs(30)).unwrap();
+        assert!(
+            !read_config(&path).providers[&y].has_keyring_secret,
+            "the late write landed"
+        );
+
+        // A document read from the file since is not settled by it, and the
+        // baseline is not told of it either.
+        let (mut global, mut runtime) = (Arc::new(doc.clone()), Arc::new(doc));
+        writer.settle_documents(&mut global, &mut runtime);
+        for document in [&global, &runtime] {
+            assert!(document.providers[&y].has_keyring_secret);
+        }
+        assert!(writer.take_writes().is_none());
+        drop(writer);
+        std::fs::remove_file(path).ok();
+    }
+
+    /// The control: a flush that is answered reports its write.
+    #[test]
+    fn a_flush_that_is_answered_reports_its_write() {
+        let path = unique_tmp_path();
+        let writer = ConfigWriter::new(path.clone());
+        let mut cfg = Config::default();
+        cfg.set_permission_mode("bypass");
+        writer.save(cfg);
+        writer.flush().unwrap();
+        assert!(writer.take_writes().is_some());
+        assert_eq!(writer.saves(), 1);
         drop(writer);
         std::fs::remove_file(path).ok();
     }
