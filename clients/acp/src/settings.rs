@@ -589,12 +589,20 @@ impl AcpState {
     }
 
     /// The reasoning `conversation` runs at, in the words every frontend
-    /// shows (`present::reasoning`); `None` with no model.
+    /// shows (`present::reasoning`); `None` with no model, or with neither
+    /// setting (a provider with no effort levels and no switch).
     pub(super) fn reasoning_words(&self, conversation: &str) -> Option<String> {
         let model = self.current_model()?;
-        let effort = self.session_effort(conversation, &model.provider);
+        // A provider with no effort levels shows only an effort the session
+        // itself chose, never the default it does not run at.
+        let effort = if agent::effort_setting(&self.current_config(), &model.provider).is_some() {
+            Some(self.session_effort(conversation, &model.provider))
+        } else {
+            self.session_settings.effort(conversation, &model.provider)
+        };
         let thinking = self.session_thinking(conversation, &model.provider);
-        Some(present::reasoning(thinking.as_deref(), Some(&effort)))
+        let words = present::reasoning(thinking.as_deref(), effort.as_deref());
+        (!words.is_empty()).then_some(words)
     }
 
     /// Turn `conversation`'s thinking `on` or `off` for the active model's

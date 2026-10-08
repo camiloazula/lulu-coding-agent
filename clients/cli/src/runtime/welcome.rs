@@ -359,7 +359,10 @@ impl Welcome {
     }
 
     fn reasoning(&self) -> Vec<Span<'static>> {
-        setting("Reason", Some(self.reasoning.clone()))
+        setting(
+            "Reason",
+            Some(self.reasoning.clone()).filter(|words| !words.is_empty()),
+        )
     }
 
     fn guide(&self) -> Vec<Span<'static>> {

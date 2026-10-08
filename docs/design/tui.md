@@ -309,7 +309,7 @@ typing from 82).
 
 `● mode  ·  model  ·  reasoning  ·  profile name` on the left (the model
 without its provider), the meter `▰▰▰▰▰▰▰▰▰▰  42%` on the right: 10 cells,
-the used share in accent, the rest in `line`. The reasoning is the words every frontend uses (`present::reasoning`): `thinking: on · effort: low`, `thinking: off` (the effort is kept, with none to show), or `effort: low` where the engine has no independent thinking switch. The mode is its icon and its
+the used share in accent, the rest in `line`. The reasoning is the words every frontend uses (`present::reasoning`): `thinking: on · effort: low`, `thinking: off` (the effort is kept, with none to show), or `effort: low` where the engine has no independent thinking switch; a provider with no effort levels (its protocol cannot be resolved) shows no effort it does not run at, so the status line leaves the reasoning out and the welcome's Reason row says `not set`. The mode is its icon and its
 word, both in the mode's own token: `● default` in `mode_default`, `◆ auto`
 in `mode_auto`, `▲ bypass` in `mode_bypass`; every width tier keeps them,
 and under `NO_COLOR` the shapes still tell the modes apart. The welcome's
