@@ -746,16 +746,22 @@ placeholder markup, a quoted traceback, a requested log or a list of identical
 entries repeats there for good reasons, and a cut there costs the rest of the
 answer (the fence is read as open to the cut) where a loop let run is only
 stopped by the length limit, hundreds of copies on (fifty copies of the
-smallest unit is about 3 KB against a length limit of at least 8192 tokens; the
-price is that a block of more than about 650 bytes looped inside a fence is
-never cut, and a unit of more than about 160 bytes on one unended line is not
-found). A fence is opened (on a list item's or a quote's line too; a backtick line with
-a backtick in its info string is inline code, not a fence) and closed as
+smallest unit is about 3 KB against a reply budget of 2048 tokens on an 8K window
+and 8192 at most; the price is that a block of more than about a fiftieth of
+the budget, 160 to 650 bytes (twice that with the one continuation), looped
+inside a fence is never cut, and a unit of more than about 160 bytes on one
+unended line is not found). A fence is opened (on a list item's or a quote's
+line too; a backtick line with a backtick in its info string is inline code,
+not a fence) and closed as
 CommonMark has it: it closes only on a bare line of the same character with a run at least as long
 as the opener's, so a `~~~` fence holds a backtick one and a four-backtick
 fence a three-backtick one, and an info-string line (```` ```rust ````) is
 content. A block that repeats one short line twice is sized by its different
-lines, so it takes the twelve copies a light block does. A fence that holds a tool call written as text
+lines, so it takes the twelve copies a light block does. A quoted fence also ends where its quote does
+(a blank line that is not quoted). A continuation whose first line is a bare
+marker, with the carried text ending inside a fence, reopens that fence
+instead of closing it (a model told to continue restarts its code block). A
+fence that holds a tool call written as text
 is not watched, whatever fences the file it writes holds, until the call has
 closed (`</function>`, `</tool_call>`) and a bare fence of the opener's kind closes the block (a call
 that never closes keeps the watch off for the rest of the stream). The same

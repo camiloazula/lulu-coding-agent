@@ -401,10 +401,15 @@ Decided against; listed so they are not proposed again.
   Missed on purpose for the same reason: a loop of short prose around a code
   block (`Let me fix that.` and a fence, over and over) until fifty copies, and,
   on one unended line inside a fence, a unit of more than about 160 bytes; a
-  block of more than about 650 bytes looped inside a fence (the length limit,
-  8192 tokens at least, comes before fifty copies of it); a continuation that
-  reopens the fence the carried text ends in with a bare marker (it reads as
-  closing it, and a log after it is read as unfenced). *From:* #207, #321. *Where:*
+  block of more than a fiftieth of the reply budget (160 bytes at 2048 tokens,
+  650 at 8192) looped inside a fence, since the length limit comes before fifty
+  copies of it; a continuation that, after the carried text ended inside a fence,
+  starts with the bare marker that really closes it (it is read as a reopening,
+  so what follows it is read as fenced). Not handled, so read as prose
+  (a possible false cut): code indented four spaces or in a `<pre>` rather
+  than fenced. A fence opened on a list item and never closed stays open to
+  the end of the reply (a log after it is then fenced, and a loop needs fifty
+  copies). *From:* #207, #321. *Where:*
   `sdk/agent/src/runtime/repetition.rs`. *Done when:* a recorded reply that
   loops one of those ways exists as a fixture and a test stops it without a
   false positive on the repository's prose. Keep the next one a model loops
