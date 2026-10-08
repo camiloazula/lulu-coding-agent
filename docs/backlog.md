@@ -478,6 +478,18 @@ leftovers are in the sections named for them: #203, #206, #207, #208, #214):
   detection finishes (the TUI picks it up on its next draw). Announce the
   options when the agent reports the engine (or `ModelMetadataReady`).
 
+## Left by a provider with no effort levels (#326)
+
+- **`/effort` and the Effort tab still treat such a provider as having a
+  default.** ACP's `/effort` with no argument prints `current | low` and an
+  empty list of levels; the TUI's validates the default against no levels
+  (`Unknown effort ''`); the Effort tab says "no model yet" when a model is
+  chosen but its provider has no levels, and hides the thinking group with it.
+  Each should say the provider has no effort levels. *From:* #326. *Where:*
+  `clients/acp/src/commands/handlers.rs`, `clients/cli/src/slash/permissions.rs`,
+  `clients/cli/src/panels/settings.rs`. *Done when:* the three say it, with a
+  test each.
+
 ## Left by the providers hardening (epic #249)
 
 *From:* the epic's tickets (#250–#261, #265, #275, #278, #281, #284, #285, #287)

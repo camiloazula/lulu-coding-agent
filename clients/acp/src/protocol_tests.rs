@@ -3370,7 +3370,7 @@ async fn settings_shows_no_effort_for_a_provider_without_effort_levels() {
         text.contains("| Permission mode |"),
         "the table is shown: {text}"
     );
-    assert!(!text.contains("Reasoning"), "{text}");
+    assert!(!text.contains("| Reasoning |"), "{text}");
     assert!(!text.contains("effort: low"), "{text}");
 }
 

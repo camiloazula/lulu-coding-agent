@@ -74,7 +74,8 @@ fn context_percentage(app: &App) -> String {
 
 /// The reasoning the status line shows, in the words every frontend uses:
 /// `thinking: on · effort: low`, `thinking: off`, or `effort: low` where the
-/// engine has no independent switch.
+/// engine has no independent switch; empty for a provider with no effort
+/// levels.
 pub(crate) fn status_reasoning_label(app: &App) -> String {
     app.reasoning_words()
 }
@@ -180,11 +181,9 @@ fn facts_line(app: &App, tier: WidthTier, budget: usize) -> Line<'static> {
 
     let mut tail = Vec::new();
     if tier != WidthTier::Minimal {
-        // Nothing for a provider with no effort levels.
-        let reasoning = status_reasoning_label(app);
-        if !reasoning.is_empty() {
-            tail.push(reasoning);
-        }
+        // Empty for a provider with no effort levels: the slot stays (the
+        // cut below is of the reasoning) and draws nothing.
+        tail.push(status_reasoning_label(app));
     }
     if tier == WidthTier::Full {
         tail.push(format!("profile {}", app.profile().as_str()));
@@ -203,6 +202,7 @@ fn facts_line(app: &App, tier: WidthTier, budget: usize) -> Line<'static> {
             + separator
             + tail
                 .iter()
+                .filter(|fact| !fact.is_empty())
                 .map(|fact| separator + crate::ui_text::display_width(fact))
                 .sum::<usize>()
     };
@@ -284,6 +284,10 @@ mod tests {
             );
             assert!(line.contains("model-x"), "{tier:?}: {line}");
         }
+        // The profile is the fact cut last, not the empty reasoning slot: a
+        // line over its budget keeps it.
+        let line = text(&facts_line(&app, WidthTier::Full, 40));
+        assert!(line.contains("profile"), "{line}");
     }
 
     #[test]

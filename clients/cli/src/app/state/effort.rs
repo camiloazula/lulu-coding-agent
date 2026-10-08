@@ -148,7 +148,8 @@ impl App {
 
     /// The reasoning the session runs at, in the words every frontend shows
     /// (`agent::present::reasoning`): `thinking: on · effort: low`,
-    /// `thinking: off`, or `effort: low` where the engine has no switch.
+    /// `thinking: off`, or `effort: low` where the engine has no switch;
+    /// empty for a provider with no effort levels.
     pub(crate) fn reasoning_words(&self) -> String {
         agent::present::reasoning(
             self.thinking_state().as_deref(),
