@@ -632,9 +632,9 @@ draft is never sent as a message because a thought came after it. The case of
 text, a thought, then more text in one rejected reply is not covered (see the
 backlog).
 
-The cut stream never reaches its `Done`. Its thinking is counted in the turn's
-usage as output at the prose rate when the engine reported less (text or call
-arguments streamed before the cut are not). Its input is the stream's own when
+The cut stream never reaches its `Done`. Its thinking and any text streamed before the cut
+are counted in the turn's usage as output at the prose rate when the engine
+reported less (call arguments are not). Its input is the stream's own when
 it reported it before the cut (a Messages `message_start` does, and is counted
 once); a Chat Completions stream typically reports usage only at the end, so
 the turn's usage takes the corrected estimate of the request that was sent

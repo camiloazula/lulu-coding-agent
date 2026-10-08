@@ -199,30 +199,34 @@ async fn a_cut_with_no_reported_input_counts_the_estimate_of_the_request() {
 }
 
 /// The estimate is the corrected one: once a response has reported a size
-/// the run scales what it sent by the ratio learned, and the cut request's
-/// estimate, which is no report, teaches nothing back.
+/// the run scales what it sent by the ratio learned.
 #[tokio::test]
 async fn the_estimate_a_cut_adds_is_corrected_by_what_the_server_reported() {
     let model = ScriptedModel::new(vec![
         call_turn("c1", "read_big", "{}"),
         thinking(8_192),
+        call_turn("c2", "read_big", "{}"),
         text_turn("alpha-marker"),
     ])
     .with_context_window(WINDOW)
     .with_engine_profile(off_switch_profile())
-    .reporting(&[(0, 2.0)]);
+    .reporting(&[(0, 1.15)]);
     let run = run_model(model).await;
     assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
-    assert_eq!(run.requests.len(), 3);
-    let first = (estimate(&run.requests[0]) as f64 * 2.0).ceil() as u32;
-    let cut = (estimate(&run.requests[1]) as f64 * 2.0).ceil() as u32;
+    assert_eq!(run.requests.len(), 4);
+    let first_estimate = estimate(&run.requests[0]);
+    let first = (first_estimate as f64 * 1.15).ceil() as u32;
+    // What the server reported of the first request, over what lulu thought.
+    let ratio = f64::from(first) / first_estimate as f64;
+    let cut = (estimate(&run.requests[1]) as f64 * ratio).ceil() as u32;
     assert_eq!(
         run.result.usage.input_tokens,
         first + cut,
-        "the first reported, the cut one estimated at twice (the ratio learned), the re-ask reported none"
+        "the first reported, the cut one estimated at the ratio learned, the re-asks reported none"
     );
-    // The ratio is still the one the server taught: the re-ask's count is
-    // twice its estimate, not what the folded estimate of the cut would teach.
+    // The estimate is no report: the ratio stays the one the server taught,
+    // so a later, larger request is counted by it (taken for a report, the cut request
+    // would have taught its own rounding back).
     let counted: Vec<usize> = run
         .events
         .iter()
@@ -231,7 +235,7 @@ async fn the_estimate_a_cut_adds_is_corrected_by_what_the_server_reported() {
             _ => None,
         })
         .collect();
-    let reask = (estimate(&run.requests[2]) as f64 * 2.0).ceil() as usize;
+    let reask = (estimate(&run.requests[3]) as f64 * ratio).ceil() as usize;
     assert_eq!(counted.last(), Some(&reask), "{counted:?}");
 }
 

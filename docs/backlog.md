@@ -458,6 +458,15 @@ leftovers are in the sections named for them: #203, #206, #207, #208, #214):
   in `clients/acp/src/turn.rs`, `pending.clear()` in one-shot). *Done when:* a
   scripted continuation followed by a cut leaves the earlier reply standing in
   each frontend and in the recorded answer.
+- **A stream that breaks with an error leaves the request's input out of the
+  turn's usage too.** A Chat Completions stream that errors mid-reply (the
+  "stream broke mid-call: re-sent" path) never reaches its usage chunk, so that
+  request's input is not counted; the fold #320 added for a cut (the corrected
+  estimate when nothing reported the input) could cover an error after the
+  first frame. *From:* #320 review. *Where:*
+  `sdk/agent/src/runtime/iteration.rs`, `stream.rs`. *Done when:* a Chat
+  Completions stream broken mid-reply adds the estimated input to the turn's
+  usage once, and the re-send's own is counted as before.
 
 ## Left by the thinking setting (#203)
 
