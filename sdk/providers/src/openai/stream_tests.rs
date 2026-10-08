@@ -26,8 +26,8 @@ async fn unknown_pieces_are_logged_and_the_rest_still_decodes() {
         "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Reading:\",\"refusal\":null}}]}\n\n",
         "data: {oops\n\n",
         "data: {\"choices\":[]}\n\n",
-        "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning\":\"hidden\"}}]}\n\n",
-        "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning\":\"more\"}}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"thoughts\":\"hidden\"}}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"thoughts\":\"more\"}}]}\n\n",
         "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"a\\\"}\"}}]}}]}\n\n",
         "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
         "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":7}}\n\n",
@@ -52,7 +52,7 @@ async fn unknown_pieces_are_logged_and_the_rest_still_decodes() {
         "the usage-only chunk is not a skip, the empty one is"
     );
     assert_eq!(
-        captured.skip_count("delta:reasoning").as_deref(),
+        captured.skip_count("delta:thoughts").as_deref(),
         Some("2"),
         "the count is per response and per kind"
     );
@@ -281,4 +281,129 @@ async fn the_standard_and_llama_cpps_cache_counts_are_combined_and_clamped() {
         response.usage.cache_read_tokens, 0,
         "no cache_n, none cached"
     );
+}
+
+/// The stream of a reply whose deltas are `deltas` (each the inside of a
+/// `delta` object), collected, with the warnings the decoder logged.
+async fn stream_of(deltas: &[&str]) -> (Vec<StreamEvent>, Captured, impl Drop) {
+    let (captured, guard) = Captured::install();
+    let chunks = deltas
+        .iter()
+        .map(|delta| format!("data: {{\"choices\":[{{\"index\":0,\"delta\":{{{delta}}}}}]}}\n\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let body = format!(
+        "{chunks}data: {{\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}]}}\n\n\
+         data: [DONE]\n\n"
+    );
+    let base_url = crate::http::serve_sse_once(body).await;
+    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
+    let events = model
+        .stream(request())
+        .map(|event| event.expect("stream event"))
+        .collect()
+        .await;
+    (events, captured, guard)
+}
+
+fn thinking_of(events: &[StreamEvent]) -> String {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            StreamEvent::ThinkingDelta(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// #358: vLLM (0.31.0 observed), Ollama and LM Studio stream their thinking in
+/// `delta.reasoning`, not `delta.reasoning_content`.
+#[tokio::test]
+async fn thinking_in_delta_reasoning_is_read_not_skipped() {
+    let (events, captured, _guard) = stream_of(&[
+        r#""role":"assistant","content":"""#,
+        r#""reasoning":"Let me ""#,
+        r#""reasoning":"think.""#,
+        r#""content":"391""#,
+    ])
+    .await;
+
+    assert_eq!(thinking_of(&events), "Let me think.");
+    assert!(events
+        .iter()
+        .any(|event| matches!(event, StreamEvent::TextDelta(text) if text == "391")));
+    assert!(
+        captured.warnings().is_empty(),
+        "no skip warning: {:?}",
+        captured.warnings()
+    );
+}
+
+#[tokio::test]
+async fn thinking_in_delta_reasoning_content_is_still_read() {
+    let (events, captured, _guard) = stream_of(&[
+        r#""reasoning_content":"Let me ""#,
+        r#""reasoning_content":"think.""#,
+        r#""content":"391""#,
+    ])
+    .await;
+
+    assert_eq!(thinking_of(&events), "Let me think.");
+    assert!(captured.warnings().is_empty(), "{:?}", captured.warnings());
+}
+
+/// A server that sends the old and the new name with the same text (a
+/// deprecated alias) must not show its thinking twice.
+#[tokio::test]
+async fn a_delta_carrying_both_reasoning_names_is_read_once() {
+    let (events, captured, _guard) = stream_of(&[
+        r#""reasoning":"Let me think.","reasoning_content":"Let me think.""#,
+        r#""content":"391""#,
+    ])
+    .await;
+
+    assert_eq!(thinking_of(&events), "Let me think.");
+    assert!(captured.warnings().is_empty(), "{:?}", captured.warnings());
+}
+
+/// When one delta carries both names the first of `REASONING_FIELDS`
+/// (`reasoning_content`) is the one read, whatever order the server wrote them.
+#[tokio::test]
+async fn a_delta_carrying_both_names_reads_reasoning_content() {
+    let (events, _captured, _guard) = stream_of(&[
+        r#""reasoning":"new","reasoning_content":"old""#,
+        r#""reasoning_content":"old","reasoning":"new""#,
+    ])
+    .await;
+
+    assert_eq!(thinking_of(&events), "oldold");
+}
+
+/// Each chunk is judged on its own, so a server may use one name in one chunk
+/// and the other in the next.
+#[tokio::test]
+async fn the_two_reasoning_names_may_alternate_between_chunks() {
+    let (events, captured, _guard) = stream_of(&[
+        r#""reasoning_content":"a""#,
+        r#""reasoning":"b""#,
+        r#""reasoning_content":"c""#,
+    ])
+    .await;
+
+    assert_eq!(thinking_of(&events), "abc");
+    assert!(captured.warnings().is_empty(), "{:?}", captured.warnings());
+}
+
+/// An empty reasoning field (a server opening its stream with one) is not
+/// thinking and not a skip, and does not hide the other name's text.
+#[tokio::test]
+async fn an_empty_reasoning_field_yields_nothing_and_does_not_mask_the_other() {
+    let (events, captured, _guard) = stream_of(&[
+        r#""reasoning_content":"","reasoning":"idea""#,
+        r#""reasoning":"""#,
+    ])
+    .await;
+
+    assert_eq!(thinking_of(&events), "idea");
+    assert!(captured.warnings().is_empty(), "{:?}", captured.warnings());
 }
