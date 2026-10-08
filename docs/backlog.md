@@ -62,22 +62,14 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   *Done when:* the writer merges the settings and the untouched sections three
   ways too (against the document it started from), with a two-writer test for a
   setting changed elsewhere.
-- **The external-edit reload reads the keyring on the event loop's await:**
-  `events/config_reload.rs` hydrates keys (`hydrate_pair`) in `spawn_blocking`
-  and awaits it, the freeze and the quit-hang the off-loop key write avoids.
-  While a key write waits for a Keychain prompt the watcher is suspended, and
-  the finish writes the in-memory global document over the settings an external
-  edit made during a long prompt (the writer keeps the providers and marks
-  another process saved, not its other settings).
-- **A caught keyring panic restores the terminal:** the TUI's panic hook runs
-  `restore_terminal()` before unwinding even for a panic a `catch_unwind` then
-  handles (a key store that panics counts as a refusal, but raw mode goes off
-  while the TUI keeps running). The tool-dispatch catch behaves the same.
-- **Renaming and deleting a provider still call the OS keyring on the event
-  loop** (the rename copies the key and reads it back, the deletion removes
-  it): a Keychain prompt can block the UI there as it used to for a typed key.
-  The key write and a creation's are off the loop (`KeyJob`); the same shape
-  would carry these two.
+- **A key write that waits for a prompt keeps the settings it started from:**
+  the external-edit watcher is suspended while one waits (the pending slot; the
+  reload itself, the rename and the deletion run off the event loop since #308),
+  and the finish writes the in-memory global document over the settings an
+  external edit made during a long prompt (the writer keeps the providers and
+  marks another process saved, not its other settings). *Done when:* the
+  three-way writer of the item above lands: a finish then merges against the
+  document it started from, with a test of a setting changed during the wait.
 - **Deleting a provider named `anthropic` or `openai`** removes its section,
   but the name still resolves afterwards (`anthropic` and `openai` keep working
   with no section), and a provider a project's `.lulu/config.yaml` declares comes

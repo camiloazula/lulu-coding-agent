@@ -287,6 +287,9 @@ pub(crate) enum PendingAgentReplyKind {
     ContextReport,
     /// A provider's API key being written to the OS keyring, off the event loop.
     ProviderKey,
+    /// The config files read, and the keys fetched, for an external edit, off the
+    /// event loop.
+    ConfigRead,
 }
 
 impl PendingAgentReplyKind {
@@ -299,6 +302,7 @@ impl PendingAgentReplyKind {
             Self::Compact => "compaction",
             Self::ContextReport => "context report",
             Self::ProviderKey => "API key save",
+            Self::ConfigRead => "config reload",
         }
     }
 }

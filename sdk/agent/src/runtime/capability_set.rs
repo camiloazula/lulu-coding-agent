@@ -12,7 +12,6 @@ use capabilities_core::{
     Capability, CapabilityContext, LiveSetting, OutputVerdict, RequestEdit, SlashCmd,
     SlashCommandSpec, SlashOutcome, StatusRow, ToolGate,
 };
-use futures::FutureExt as _;
 
 /// Deadline each capability gets for [`Capability::reset_session`] and
 /// [`Capability::shutdown`]. A hook that overruns it is cancelled and logged,
@@ -268,7 +267,7 @@ impl CapabilitySet {
     pub(crate) async fn reset_session_with_timeout(&self, timeout: Duration) {
         futures::future::join_all(self.caps.iter().cloned().map(|capability| async move {
             let name = capability.name();
-            let reset = std::panic::AssertUnwindSafe(capability.reset_session()).catch_unwind();
+            let reset = crate::panics::catch_async(capability.reset_session());
             match tokio::time::timeout(timeout, reset).await {
                 Err(_) => tracing::warn!(
                     capability = name,
@@ -319,16 +318,15 @@ impl CapabilitySet {
         self.caps
             .iter()
             .flat_map(|cap| {
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cap.status_rows(ctx)))
-                    .unwrap_or_else(|payload| {
-                        tracing::warn!(
-                            capability = cap.name(),
-                            hook = "status_rows",
-                            panic = %panic_message(payload.as_ref()),
-                            "capability status hook panicked; dropping its rows"
-                        );
-                        Vec::new()
-                    })
+                crate::panics::catch(|| cap.status_rows(ctx)).unwrap_or_else(|payload| {
+                    tracing::warn!(
+                        capability = cap.name(),
+                        hook = "status_rows",
+                        panic = %panic_message(payload.as_ref()),
+                        "capability status hook panicked; dropping its rows"
+                    );
+                    Vec::new()
+                })
             })
             .collect()
     }
@@ -340,17 +338,15 @@ impl CapabilitySet {
     pub fn live_settings(&self) -> Vec<LiveSetting> {
         let mut out: Vec<LiveSetting> = Vec::new();
         for cap in self.caps.iter() {
-            let declared =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cap.live_settings()))
-                    .unwrap_or_else(|payload| {
-                        tracing::warn!(
-                            capability = cap.name(),
-                            hook = "live_settings",
-                            panic = %panic_message(payload.as_ref()),
-                            "capability live-settings listing panicked; dropping its settings"
-                        );
-                        Vec::new()
-                    });
+            let declared = crate::panics::catch(|| cap.live_settings()).unwrap_or_else(|payload| {
+                tracing::warn!(
+                    capability = cap.name(),
+                    hook = "live_settings",
+                    panic = %panic_message(payload.as_ref()),
+                    "capability live-settings listing panicked; dropping its settings"
+                );
+                Vec::new()
+            });
             for setting in declared {
                 if out.iter().any(|known| known.name == setting.name) {
                     tracing::warn!(
@@ -457,21 +453,16 @@ impl CapabilitySet {
 
 /// `cap`'s [`Capability::slash_commands`], or none if the call panics.
 fn static_slash_commands(cap: &dyn Capability) -> &[SlashCmd] {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cap.slash_commands())).unwrap_or_else(
-        |payload| {
-            warn_listing_panic(cap, "slash_commands", payload.as_ref());
-            &[]
-        },
-    )
+    crate::panics::catch(|| cap.slash_commands()).unwrap_or_else(|payload| {
+        warn_listing_panic(cap, "slash_commands", payload.as_ref());
+        &[]
+    })
 }
 
 /// `cap`'s [`Capability::dynamic_slash_commands`], or none if the call
 /// panics.
 fn dynamic_slash_commands(cap: &dyn Capability, ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        cap.dynamic_slash_commands(ctx)
-    }))
-    .unwrap_or_else(|payload| {
+    crate::panics::catch(|| cap.dynamic_slash_commands(ctx)).unwrap_or_else(|payload| {
         warn_listing_panic(cap, "dynamic_slash_commands", payload.as_ref());
         Vec::new()
     })
@@ -496,7 +487,7 @@ async fn shutdown_all(
 ) {
     futures::future::join_all(caps.map(|capability| async move {
         let name = capability.name();
-        let shutdown = std::panic::AssertUnwindSafe(capability.shutdown()).catch_unwind();
+        let shutdown = crate::panics::catch_async(capability.shutdown());
         match tokio::time::timeout(timeout, shutdown).await {
             Err(_) => tracing::warn!(
                 capability = name,
@@ -542,7 +533,7 @@ pub(super) async fn catch_hook<T>(
     cap_name: &str,
     hook: &str,
 ) -> Option<T> {
-    match std::panic::AssertUnwindSafe(fut).catch_unwind().await {
+    match crate::panics::catch_async(fut).await {
         Ok(v) => Some(v),
         Err(p) => {
             tracing::warn!(

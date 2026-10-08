@@ -489,8 +489,11 @@ impl SheetOwner for ModelSheet {
     }
 
     fn key_write_settled(&mut self, settled: &Settled, cfg: &Config) {
+        // A provider deleted from its form leaves it, as `esc` does.
         if let Some(Sub::Provider(form)) = &mut self.sub {
-            form.settle(settled);
+            if form.settle(settled) == form::Outcome::Deleted {
+                self.sub = None;
+            }
         }
         // A new key can change which models are listed.
         if settled.saved {

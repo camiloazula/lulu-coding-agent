@@ -6,9 +6,7 @@
 //! could never be released: it would sit in the store until the store's own
 //! deadline and fail the test.
 
-use std::sync::mpsc as std_mpsc;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::sync::Arc;
 
 use agent::credentials::{
     CredentialError, CredentialStore, ExposeSecret, MemoryStore, SecretString,
@@ -23,86 +21,13 @@ use crate::config_writer::ConfigWriter;
 use crate::events::key_action::dispatch_panel_action;
 use crate::events::keys::{handle_key, KeyAction};
 use crate::events::pending_reply::handle_pending_reply;
+use crate::events::pending_reply::off_loop::tests::{BlockingStore, Waits, WAIT};
 use crate::panels::{ActivePanel, PanelAction, ProvidersSheet};
 use crate::runtime::terminal::Frame;
 use crate::turn::TurnBlock;
 
 const KEY: &str = "sk-waiting-CANARY-0123456789";
 const PROVIDER: &str = "Local Ollama";
-/// Longer than any loaded run needs, short enough to end a test that hangs.
-const WAIT: Duration = Duration::from_secs(10);
-
-/// A keyring whose `set` waits to be released, saying when it was reached.
-struct BlockingStore {
-    inner: MemoryStore,
-    entered: Mutex<std_mpsc::Sender<()>>,
-    release: Mutex<std_mpsc::Receiver<()>>,
-}
-
-/// The test's end of a [`BlockingStore`].
-struct Gate {
-    entered: std_mpsc::Receiver<()>,
-    release: std_mpsc::Sender<()>,
-}
-
-impl BlockingStore {
-    fn new() -> (Self, Gate) {
-        let (entered_tx, entered) = std_mpsc::channel();
-        let (release, release_rx) = std_mpsc::channel();
-        let store = Self {
-            inner: MemoryStore::new(),
-            entered: Mutex::new(entered_tx),
-            release: Mutex::new(release_rx),
-        };
-        (store, Gate { entered, release })
-    }
-}
-
-impl Gate {
-    /// Wait until the store's `set` has been called.
-    fn reached(&self) {
-        self.entered
-            .recv_timeout(WAIT)
-            .expect("the write reached the keyring");
-    }
-
-    fn release(&self) {
-        self.release.send(()).expect("the store waits");
-    }
-}
-
-impl CredentialStore for BlockingStore {
-    fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
-        self.inner.get(account)
-    }
-
-    fn set(&self, account: &str, secret: &SecretString) -> Result<(), CredentialError> {
-        let _ = self
-            .entered
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .send(());
-        let released = self
-            .release
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .recv_timeout(WAIT);
-        match released {
-            Ok(()) => self.inner.set(account, secret),
-            Err(_) => Err(CredentialError::Backend(
-                "the test never released the keyring".to_string(),
-            )),
-        }
-    }
-
-    fn delete(&self, account: &str) -> Result<(), CredentialError> {
-        self.inner.delete(account)
-    }
-
-    fn is_available(&self) -> bool {
-        true
-    }
-}
 
 /// A keyring that says no.
 struct DenyingStore;
@@ -168,17 +93,59 @@ fn name(value: &str) -> agent::ProviderName {
     agent::ProviderName::new(value).unwrap()
 }
 
+/// Groq, with a saved key, and the keyless provider.
+fn keyed_config() -> agent::Config {
+    let mut cfg = keyless_config();
+    cfg.providers.insert(
+        name("Groq"),
+        agent::config::schema::ProviderConfig {
+            protocol: Some(agent::BackendProtocol::OpenAi),
+            base_url: Some("https://api.groq.com/openai/v1".to_string()),
+            has_keyring_secret: true,
+            ..Default::default()
+        },
+    );
+    cfg.set_resolved_key(&name("Groq"), Some(SecretString::from(KEY.to_string())));
+    cfg
+}
+
+/// Put Groq's key in `store` as an entry bound to the address its section has.
+fn seed_the_key(store: &dyn CredentialStore) {
+    agent::credentials::store_provider_key(
+        store,
+        &keyed_config(),
+        &name("Groq"),
+        SecretString::from(KEY.to_string()),
+    )
+    .expect("the fixture's key is stored");
+}
+
+fn keyless_config() -> agent::Config {
+    let mut cfg = agent::Config::default();
+    cfg.providers.insert(
+        name(PROVIDER),
+        agent::config::schema::ProviderConfig {
+            protocol: Some(agent::BackendProtocol::OpenAi),
+            base_url: Some("http://localhost:11434/v1".to_string()),
+            ..Default::default()
+        },
+    );
+    cfg
+}
+
 impl Fixture {
     fn new(store: impl CredentialStore + 'static) -> Self {
-        let mut cfg = agent::Config::default();
-        cfg.providers.insert(
-            name(PROVIDER),
-            agent::config::schema::ProviderConfig {
-                protocol: Some(agent::BackendProtocol::OpenAi),
-                base_url: Some("http://localhost:11434/v1".to_string()),
-                ..Default::default()
-            },
-        );
+        Self::over(keyless_config(), store)
+    }
+
+    /// Groq's key is in the keyring (see [`seed_the_key`]) and its section says
+    /// so.
+    fn keyed(store: impl CredentialStore + 'static) -> Self {
+        seed_the_key(&store);
+        Self::over(keyed_config(), store)
+    }
+
+    fn over(cfg: agent::Config, store: impl CredentialStore + 'static) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.yaml");
         agent::config::save_config_to_path(&path, &cfg).expect("the fixture config saves");
@@ -618,4 +585,583 @@ async fn a_creation_with_a_key_ends_on_the_list_and_reloads_the_agent() {
         screen.contains("Groq") && !screen.contains("New provider"),
         "{screen}"
     );
+}
+
+// ─── Rename and delete: the same wait, the same order ─────────────────────
+
+/// A keyring that refuses to remove an entry.
+struct DeleteDenied(MemoryStore);
+
+impl CredentialStore for DeleteDenied {
+    fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
+        self.0.get(account)
+    }
+
+    fn set(&self, account: &str, secret: &SecretString) -> Result<(), CredentialError> {
+        self.0.set(account, secret)
+    }
+
+    fn delete(&self, _account: &str) -> Result<(), CredentialError> {
+        Err(CredentialError::Denied("the person said no".to_string()))
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+/// A keyring that holds a key and panics when asked to write one, saying first
+/// whether the code that panics runs inside a catch (what a panic hook asks).
+struct PanicsOnSet {
+    inner: MemoryStore,
+    handled: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl CredentialStore for PanicsOnSet {
+    fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
+        self.inner.get(account)
+    }
+
+    #[allow(
+        clippy::panic,
+        reason = "a backend that panics is what this store is for"
+    )]
+    fn set(&self, _account: &str, _secret: &SecretString) -> Result<(), CredentialError> {
+        self.handled.store(
+            agent::panics::is_handled(),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        panic!("the rename backend blew up");
+    }
+
+    fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        self.inner.delete(account)
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+/// A keyring that does the work of one call and then panics, as a backend that
+/// blows up after its side effect has taken hold would.
+struct PanicsAfter {
+    inner: MemoryStore,
+    call: Waits,
+}
+
+impl PanicsAfter {
+    #[allow(
+        clippy::panic,
+        reason = "a backend that panics is what this store is for"
+    )]
+    fn blow_up() -> ! {
+        panic!("the backend blew up after the call")
+    }
+}
+
+impl CredentialStore for PanicsAfter {
+    fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
+        self.inner.get(account)
+    }
+
+    fn set(&self, account: &str, secret: &SecretString) -> Result<(), CredentialError> {
+        self.inner.set(account, secret)?;
+        if self.call == Waits::Set {
+            Self::blow_up();
+        }
+        Ok(())
+    }
+
+    fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        self.inner.delete(account)?;
+        if self.call == Waits::Delete {
+            Self::blow_up();
+        }
+        Ok(())
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+/// The corrupt file the writer refuses to merge over: every save fails.
+fn break_the_file(fixture: &Fixture) {
+    std::fs::write(&fixture.path, "providers: [not: valid").unwrap();
+}
+
+impl Fixture {
+    /// The Providers tab on Groq's form.
+    fn open_groq(&mut self) {
+        self.app.panel = ActivePanel::settings(ProvidersSheet::new(&self.app.settings.config));
+        self.focus("provider:Groq");
+        self.press(KeyCode::Enter);
+    }
+
+    /// Groq's form: rename it to `to`.
+    fn rename_groq(&mut self, to: &str) -> PanelAction {
+        self.open_groq();
+        self.focus("name");
+        self.press(KeyCode::Enter);
+        let clear = KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL);
+        handle_key(&mut self.app, clear);
+        for ch in to.chars() {
+            self.press(KeyCode::Char(ch));
+        }
+        match self.press(KeyCode::Enter) {
+            KeyAction::Panel(action @ PanelAction::WriteKey(_)) => action,
+            other => panic!("a key write, got {other:?}"),
+        }
+    }
+
+    /// Groq's form: delete it, asked and confirmed.
+    fn delete_groq(&mut self) -> PanelAction {
+        self.open_groq();
+        self.focus("delete");
+        self.press(KeyCode::Enter);
+        match self.press(KeyCode::Enter) {
+            KeyAction::Panel(action @ PanelAction::WriteKey(_)) => action,
+            other => panic!("a key write, got {other:?}"),
+        }
+    }
+
+    /// The agent reload, when one was sent, with the renames it carries.
+    fn reload_with_renames(&mut self) -> Option<Vec<(agent::ProviderName, agent::ProviderName)>> {
+        match self.op_rx.try_recv() {
+            Ok(AgentOp::ReloadConfig { renames, .. }) => Some(renames),
+            _ => None,
+        }
+    }
+
+    fn entry(&self, account: &str) -> Option<SecretString> {
+        self.store.get(account).expect("the store answers")
+    }
+
+    fn configured(&self, provider: &str) -> bool {
+        self.app
+            .settings
+            .config
+            .providers
+            .contains_key(&name(provider))
+    }
+
+    fn on_disk(&self) -> agent::Config {
+        self.app.settings.config_writer.flush().expect("flushes");
+        agent::config::read_config_file(&self.path).expect("the file reads")
+    }
+}
+
+/// A rename keeps its order (the entry copied, the file written, the old entry
+/// out last) with the keyring off the loop at each step: the screen goes on
+/// drawing, the form follows the new name as soon as the file has it, and the
+/// agent hears of the rename once, at the end.
+#[tokio::test]
+async fn a_rename_waits_for_the_keyring_step_by_step_and_the_loop_goes_on() {
+    let (store, gate) = BlockingStore::new();
+    seed_the_key(&store.inner);
+    let mut fixture = Fixture::over(keyed_config(), store);
+    let action = fixture.rename_groq("Fast Groq");
+    fixture.dispatch(action).await;
+
+    // 1. The copy under the new name waits in the keyring.
+    gate.reached();
+    assert_eq!(
+        fixture.app.config_change_blocker(),
+        Some("API key save"),
+        "no other setting is saved meanwhile"
+    );
+    let screen = fixture.screen();
+    assert!(
+        screen.contains("saving…") && !screen.contains(KEY),
+        "{screen}"
+    );
+    assert!(matches!(
+        fixture.press(KeyCode::Char('x')),
+        KeyAction::Notice { text, failed: false } if text.contains("Still waiting for API key save")
+    ));
+    let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert!(matches!(
+        handle_key(&mut fixture.app, ctrl_c),
+        KeyAction::None
+    ));
+    assert!(fixture.configured("Groq") && !fixture.configured("Fast Groq"));
+    assert!(fixture.pending_rx.try_recv().is_err(), "no answer yet");
+    gate.release();
+    fixture.deliver().await;
+
+    // 2. The file has the new name; the old entry is still there, and goes last.
+    assert!(fixture.configured("Fast Groq") && !fixture.configured("Groq"));
+    assert!(fixture.on_disk().providers.contains_key(&name("Fast Groq")));
+    assert!(
+        fixture.entry("provider:Groq").is_some(),
+        "the old entry goes last"
+    );
+    assert!(fixture.entry("provider:Fast Groq").is_some());
+    assert!(
+        fixture.reload_with_renames().is_none(),
+        "the agent is told at the end"
+    );
+    gate.reached();
+    let screen = fixture.screen();
+    assert!(
+        screen.contains("Fast Groq") && screen.contains("saving…"),
+        "the form follows the name and waits: {screen}"
+    );
+    gate.release();
+    fixture.deliver().await;
+
+    // 3. Done: one entry, under the new name, and the agent reloads with the rename.
+    assert!(fixture.entry("provider:Groq").is_none());
+    assert!(fixture.the_key_is_in_the_keyring("provider:Fast Groq"));
+    assert_eq!(
+        fixture.reload_with_renames(),
+        Some(vec![(name("Groq"), name("Fast Groq"))])
+    );
+    assert!(fixture
+        .app
+        .pending_reply
+        .pending
+        .is_some_and(|reply| { reply.kind == PendingAgentReplyKind::ConfigReload }));
+    assert!(
+        fixture.pending_rx.try_recv().is_err(),
+        "the result landed once"
+    );
+    let screen = fixture.screen();
+    assert!(
+        screen.contains("Fast Groq") && !screen.contains("saving…"),
+        "{screen}"
+    );
+    assert!(fixture.errors().is_empty());
+}
+
+/// A rename the file cannot take puts the keyring back as it was (the new entry
+/// out again, a job of its own), says so once, and leaves the form on the old
+/// name.
+#[tokio::test]
+async fn a_rename_that_cannot_be_saved_takes_the_new_entry_out_again() {
+    let mut fixture = Fixture::keyed(MemoryStore::new());
+    let action = fixture.rename_groq("Fast Groq");
+    break_the_file(&fixture);
+    fixture.dispatch(action).await;
+
+    // The copy was made, the file refused, and the undo is under way.
+    fixture.deliver().await;
+    assert!(fixture.errors().is_empty(), "nothing is said until it ends");
+    assert!(fixture.app.pending_reply.pending.is_some());
+    fixture.deliver().await;
+
+    let errors = fixture.errors();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("Could not save the rename of Groq:")
+            && errors[0].ends_with("It was not renamed."),
+        "{}",
+        errors[0]
+    );
+    assert!(
+        fixture.the_key_is_in_the_keyring("provider:Groq"),
+        "the key stays"
+    );
+    assert!(
+        fixture.entry("provider:Fast Groq").is_none(),
+        "the copy is gone"
+    );
+    assert!(fixture.configured("Groq") && !fixture.configured("Fast Groq"));
+    assert!(fixture.reload_with_renames().is_none());
+    assert!(fixture.app.pending_reply.pending.is_none());
+    let screen = fixture.screen();
+    assert!(
+        screen.contains("Groq") && !screen.contains("Fast Groq") && !screen.contains("saving…"),
+        "{screen}"
+    );
+}
+
+/// A keyring that blows up in the middle of a rename is a refusal: nothing is
+/// renamed, the slot is free, and the panic ran inside a catch (a terminal's
+/// panic hook leaves the terminal alone for it).
+#[tokio::test]
+async fn a_keyring_that_panics_during_a_rename_changes_nothing() {
+    let handled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let store = PanicsOnSet {
+        inner: MemoryStore::new(),
+        handled: Arc::clone(&handled),
+    };
+    seed_the_key(&store.inner);
+    let mut fixture = Fixture::over(keyed_config(), store);
+    let action = fixture.rename_groq("Fast Groq");
+    fixture.dispatch(action).await;
+    fixture.deliver().await;
+
+    assert!(
+        handled.load(std::sync::atomic::Ordering::SeqCst),
+        "a caught panic is no reason to restore the terminal"
+    );
+    let errors = fixture.errors();
+    assert!(errors[0].contains("failed unexpectedly"), "{errors:?}");
+    assert!(
+        errors[0].ends_with("Groq was not renamed."),
+        "{}",
+        errors[0]
+    );
+    assert!(fixture.configured("Groq") && !fixture.configured("Fast Groq"));
+    assert!(fixture.app.pending_reply.pending.is_none());
+    assert!(!fixture.screen().contains("saving…"));
+}
+
+/// A keyring that writes the copy and then blows up has the copy taken out
+/// again: the refusal is true, and no entry is left under the new name.
+#[tokio::test]
+async fn a_keyring_that_panics_after_the_copy_leaves_no_copy_behind() {
+    let store = PanicsAfter {
+        inner: MemoryStore::new(),
+        call: Waits::Set,
+    };
+    seed_the_key(&store.inner);
+    let mut fixture = Fixture::over(keyed_config(), store);
+    let action = fixture.rename_groq("Fast Groq");
+    fixture.dispatch(action).await;
+    fixture.deliver().await;
+
+    let errors = fixture.errors();
+    assert!(errors[0].ends_with("Groq was not renamed."), "{errors:?}");
+    assert!(
+        fixture.entry("provider:Fast Groq").is_none(),
+        "no stray copy"
+    );
+    assert!(fixture.the_key_is_in_the_keyring("provider:Groq"));
+    assert!(fixture.configured("Groq") && !fixture.configured("Fast Groq"));
+    assert!(fixture.app.pending_reply.pending.is_none());
+}
+
+/// A keyring that removes the old entry and then blows up: the rename is done,
+/// the key is under the new name, and nothing claims the old entry is still there.
+#[tokio::test]
+async fn a_keyring_that_panics_after_removing_the_old_entry_is_a_finished_rename() {
+    let store = PanicsAfter {
+        inner: MemoryStore::new(),
+        call: Waits::Delete,
+    };
+    seed_the_key(&store.inner);
+    let mut fixture = Fixture::over(keyed_config(), store);
+    let action = fixture.rename_groq("Fast Groq");
+    fixture.dispatch(action).await;
+    fixture.deliver().await;
+    fixture.deliver().await;
+
+    assert!(fixture.errors().is_empty(), "{:?}", fixture.errors());
+    assert!(fixture.entry("provider:Groq").is_none());
+    assert!(fixture.the_key_is_in_the_keyring("provider:Fast Groq"));
+    assert!(fixture.configured("Fast Groq") && !fixture.configured("Groq"));
+    assert_eq!(
+        fixture.reload_with_renames(),
+        Some(vec![(name("Groq"), name("Fast Groq"))])
+    );
+    assert!(fixture
+        .app
+        .pending_reply
+        .pending
+        .is_some_and(|reply| { reply.kind == PendingAgentReplyKind::ConfigReload }));
+}
+
+/// A keyring that removes the entry of a deleted provider and then blows up:
+/// the deletion is refused, and the key it removed is back.
+#[tokio::test]
+async fn a_keyring_that_panics_after_removing_the_key_gets_it_back() {
+    let store = PanicsAfter {
+        inner: MemoryStore::new(),
+        call: Waits::Delete,
+    };
+    seed_the_key(&store.inner);
+    let mut fixture = Fixture::over(keyed_config(), store);
+    let before = fixture.entry("provider:Groq").expect("the key is saved");
+    let action = fixture.delete_groq();
+    fixture.dispatch(action).await;
+    fixture.deliver().await;
+
+    let errors = fixture.errors();
+    assert!(
+        errors[0].contains("failed unexpectedly") && errors[0].ends_with("It was not deleted."),
+        "{errors:?}"
+    );
+    let after = fixture.entry("provider:Groq").expect("the key is back");
+    assert_eq!(after.expose_secret(), before.expose_secret());
+    assert!(fixture.configured("Groq"));
+    assert!(fixture.on_disk().providers.contains_key(&name("Groq")));
+    assert!(fixture.app.pending_reply.pending.is_none());
+}
+
+/// A rename handed over while another operation holds the slot is not made.
+#[tokio::test]
+async fn a_rename_refused_for_a_busy_slot_changes_nothing() {
+    let mut fixture = Fixture::keyed(MemoryStore::new());
+    let action = fixture.rename_groq("Fast Groq");
+    assert!(fixture
+        .app
+        .begin_agent_reply(PendingAgentReplyKind::ModelChange)
+        .is_some());
+    fixture.dispatch(action).await;
+
+    assert!(fixture.configured("Groq") && !fixture.configured("Fast Groq"));
+    assert!(fixture.entry("provider:Fast Groq").is_none());
+    assert!(matches!(
+        fixture.app.conversation.pending_blocks.as_slice(),
+        [TurnBlock::System { text }] if text.contains("nothing was changed")
+    ));
+    assert!(!fixture.screen().contains("saving…"));
+}
+
+/// Deleting a provider with a key: the entry leaves the keyring off the loop,
+/// the section after it; the form ends with the list, and the agent reloads.
+#[tokio::test]
+async fn a_deletion_waits_for_the_keyring_and_the_loop_goes_on() {
+    let (store, gate) = BlockingStore::waiting(Waits::Delete);
+    seed_the_key(&store.inner);
+    let mut fixture = Fixture::over(keyed_config(), store);
+    let action = fixture.delete_groq();
+    fixture.dispatch(action).await;
+
+    gate.reached();
+    let screen = fixture.screen();
+    assert!(screen.contains("saving…"), "{screen}");
+    assert!(matches!(
+        fixture.press(KeyCode::Char('x')),
+        KeyAction::Notice { text, failed: false } if text.contains("Still waiting for API key save")
+    ));
+    assert!(
+        fixture.configured("Groq"),
+        "not deleted before the keyring answers"
+    );
+    assert!(fixture.on_disk().providers.contains_key(&name("Groq")));
+    gate.release();
+    fixture.deliver().await;
+
+    assert!(!fixture.configured("Groq"));
+    assert!(!fixture.on_disk().providers.contains_key(&name("Groq")));
+    assert!(fixture.entry("provider:Groq").is_none());
+    assert!(fixture.reload_with_renames().is_some(), "the agent reloads");
+    let screen = fixture.screen();
+    assert!(
+        screen.contains("Providers") && !screen.contains("saving…"),
+        "the form is done: {screen}"
+    );
+    assert!(fixture.errors().is_empty());
+}
+
+/// A keyring that will not give the key up keeps the provider.
+#[tokio::test]
+async fn a_deletion_the_keyring_refuses_keeps_the_provider_and_its_key() {
+    let mut fixture = Fixture::keyed(DeleteDenied(MemoryStore::new()));
+    let action = fixture.delete_groq();
+    fixture.dispatch(action).await;
+    fixture.deliver().await;
+
+    let errors = fixture.errors();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("Could not remove the key of Groq from the OS keyring:")
+            && errors[0].ends_with("It was not deleted."),
+        "{}",
+        errors[0]
+    );
+    assert!(fixture.configured("Groq"));
+    assert!(fixture.on_disk().providers.contains_key(&name("Groq")));
+    assert!(fixture.the_key_is_in_the_keyring("provider:Groq"));
+    assert!(fixture.reload_with_renames().is_none());
+    assert!(fixture.app.pending_reply.pending.is_none());
+    assert!(!fixture.screen().contains("saving…"));
+}
+
+/// A deletion the file cannot take puts the entry back exactly as it was (a
+/// job of its own, off the loop) and keeps the provider.
+#[tokio::test]
+async fn a_deletion_that_cannot_be_saved_puts_the_key_back() {
+    let mut fixture = Fixture::keyed(MemoryStore::new());
+    let before = fixture.entry("provider:Groq").expect("the key is saved");
+    let action = fixture.delete_groq();
+    break_the_file(&fixture);
+    fixture.dispatch(action).await;
+
+    // The entry went, the file refused, and the key is going back.
+    fixture.deliver().await;
+    assert!(fixture.errors().is_empty(), "nothing is said until it ends");
+    assert!(fixture.app.pending_reply.pending.is_some());
+    fixture.deliver().await;
+
+    let errors = fixture.errors();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("Could not save the deletion of Groq:")
+            && errors[0].ends_with("It was not deleted."),
+        "{}",
+        errors[0]
+    );
+    let after = fixture.entry("provider:Groq").expect("the key is back");
+    assert_eq!(after.expose_secret(), before.expose_secret(), "as it was");
+    assert!(fixture.configured("Groq"));
+    assert!(fixture.reload_with_renames().is_none());
+    assert!(fixture.app.pending_reply.pending.is_none());
+    assert!(!fixture.screen().contains("saving…"));
+}
+
+/// A keyring that removes the entry and then fails, and cannot be read after:
+/// nothing can be asked of it, so what was read before comes back unasked.
+struct ReadsFailAfterDelete {
+    inner: Arc<MemoryStore>,
+    deleted: std::sync::atomic::AtomicBool,
+}
+
+impl CredentialStore for ReadsFailAfterDelete {
+    fn get(&self, account: &str) -> Result<Option<SecretString>, CredentialError> {
+        if self.deleted.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(CredentialError::Backend("it cannot be read".to_string()));
+        }
+        self.inner.get(account)
+    }
+
+    fn set(&self, account: &str, secret: &SecretString) -> Result<(), CredentialError> {
+        self.inner.set(account, secret)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), CredentialError> {
+        self.inner.delete(account)?;
+        self.deleted
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        Err(CredentialError::Backend(
+            "it failed after removing".to_string(),
+        ))
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+/// A removal that took the entry and then failed, with reads failing too, still
+/// ends with the entry back: "it was not deleted" is then true.
+#[tokio::test]
+async fn a_removal_that_failed_after_taking_the_entry_puts_it_back_unread() {
+    let inner = Arc::new(MemoryStore::new());
+    seed_the_key(inner.as_ref());
+    let before = inner
+        .get("provider:Groq")
+        .unwrap()
+        .expect("the key is saved");
+    let store = ReadsFailAfterDelete {
+        inner: Arc::clone(&inner),
+        deleted: std::sync::atomic::AtomicBool::new(false),
+    };
+    let mut fixture = Fixture::over(keyed_config(), store);
+    let action = fixture.delete_groq();
+    fixture.dispatch(action).await;
+    fixture.deliver().await;
+
+    let errors = fixture.errors();
+    assert!(errors[0].ends_with("It was not deleted."), "{errors:?}");
+    let after = inner
+        .get("provider:Groq")
+        .unwrap()
+        .expect("the key is back");
+    assert_eq!(after.expose_secret(), before.expose_secret());
+    assert!(fixture.configured("Groq"));
 }

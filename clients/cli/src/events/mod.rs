@@ -303,7 +303,7 @@ pub(crate) async fn run_loop(
             // bundle out from under the active provider call.
             () = &mut tick => {
                 if !app.turn.is_streaming {
-                    maybe_reload_config(app, op_tx, &pending_tx).await;
+                    maybe_reload_config(app, &pending_tx);
                 }
             }
 

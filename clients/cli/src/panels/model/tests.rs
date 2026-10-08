@@ -1487,3 +1487,62 @@ fn a_provider_with_no_key_to_lose_keeps_the_generic_line() {
         offline.keyring_unavailable_note(&ProviderName::openai())
     );
 }
+
+/// A provider with a saved key is deleted from its form here as a key write
+/// (off the event loop); when the keyring has answered, the form is gone, as it
+/// is after `esc`, and the provider with it.
+#[test]
+fn a_provider_deleted_from_its_form_on_this_tab_closes_the_form() {
+    let anthropic = ProviderName::anthropic();
+    let mut base = in_use("openai:gpt-test");
+    base.providers
+        .entry(anthropic.clone())
+        .or_default()
+        .has_keyring_secret = true;
+    let writer = ConfigWriter::test_sink();
+    agent::credentials::store_provider_key(
+        writer.credentials().as_ref(),
+        &base,
+        &anthropic,
+        "sk-1".to_string().into(),
+    )
+    .unwrap();
+    let mut cfg = Arc::new(base);
+    let mut global = Arc::clone(&cfg);
+    let mut sheet = sheet(&cfg);
+    sheet.sheet_mut().set_focus("model:anthropic:claude-test");
+    press_with(
+        &mut sheet,
+        KeyCode::Char('e'),
+        KeyModifiers::CONTROL,
+        &mut cfg,
+        &mut global,
+        &writer,
+    );
+    assert!(matches!(sheet.sub, Some(Sub::Provider(..))));
+
+    sheet.sheet_mut().set_focus("delete");
+    press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
+    assert!(cfg.providers.contains_key(&anthropic), "it asked first");
+    // The form hands the deletion over; it has not happened yet.
+    let job = match press_raw(
+        &mut sheet,
+        KeyCode::Enter,
+        KeyModifiers::NONE,
+        &mut cfg,
+        &mut global,
+        &writer,
+    ) {
+        PanelAction::WriteKey(job) => job,
+        other => panic!("a key write, got {other:?}"),
+    };
+    assert!(cfg.providers.contains_key(&anthropic));
+    assert!(matches!(sheet.sub, Some(Sub::Provider(..))));
+
+    let store = Arc::clone(writer.credentials());
+    let (settled, _) = job.run_to_end(store.as_ref(), &mut cfg, &mut global, &writer);
+    sheet.key_write_settled(&settled, &cfg);
+    assert!(!cfg.providers.contains_key(&anthropic));
+    assert!(store.get("provider:anthropic").unwrap().is_none());
+    assert!(sheet.sub.is_none(), "the form is gone with its provider");
+}

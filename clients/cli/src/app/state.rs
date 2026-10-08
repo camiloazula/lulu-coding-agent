@@ -61,6 +61,7 @@ impl App {
                 PendingAgentReplyKind::ModelChange
                 | PendingAgentReplyKind::ConfigReload
                 | PendingAgentReplyKind::McpReload
+                | PendingAgentReplyKind::ConfigRead
                 | PendingAgentReplyKind::ProviderKey => Some(pending.kind.label()),
                 PendingAgentReplyKind::SessionLoad
                 | PendingAgentReplyKind::Compact

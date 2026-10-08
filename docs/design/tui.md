@@ -747,6 +747,36 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   while a write runs changes none of that: it ends, or is undone, whole (quitting
   mid-write or mid-undo can leave the key in the keyring with no mark on the
   provider; entering it again, or `lulu keys forget`, cleans that up).
+  Renaming and deleting a provider that has a saved key are the same wait, with
+  the same order as ever, each keyring step a thread of its own: a rename copies
+  the entry under the new name (read back), writes the file, then takes the old
+  entry out, and the form follows the new name as soon as the file has it; a
+  deletion removes the entry, then the section. A file that cannot be written
+  takes the copy out again, or puts the removed entry back exactly as it was, and
+  the words come once the keyring is as it was; a save that does not finish in
+  time takes nothing back (it may still land), for a deletion too, and says the
+  outcome is unknown. A keyring that blows up after doing part of a step is
+  asked again what it holds, and the step is taken back or finished from that.
+  A provider with no key touches no keyring, and is renamed or deleted at once.
+  Quitting mid-way can leave: after a deletion's removal answered, a provider
+  still marked with no key (enter it again); after a rename's copy, a stray
+  entry under the new name; between the rename's file write and the removal of
+  the old entry, a stray entry under the old name (`lulu keys forget "<name>"`
+  removes one; not after a rename that only changed case, where the name is the
+  one entry).
+- The external-edit reload (the config file changed under a running
+  `lulu`) reads the files and fetches the keys on a thread of its own as well,
+  holding the same slot (`Still waiting for config reload`) so no other setting
+  changes meanwhile; what it read is applied when it lands, and read again when
+  the wait was stopped (`ctrl+c`), the session changed or a turn started
+  meanwhile. A keyring that panics under any of these (the key store is a
+  third-party backend) is a refusal, and the terminal stays in raw mode: a panic
+  that lulu's own catches handle (`agent::panics`: these threads, a tool, a
+  capability hook) is not one the panic hook restores for, and its message goes
+  to the log, not onto the screen. A second panic raised while that one unwinds
+  (a destructor), which aborts the process, is restored for like any other.
+  A panic a task's join handle catches (tokio's `spawn`) is not lulu's catch, and
+  still restores the terminal while the TUI goes on.
 - `Test connection` (an action row after `Engine`, before `Create provider`
   or the end of an existing provider's form; `panels/providers/form/connection_test.rs`)
   asks the server for its models, the request `/model` makes, and says what

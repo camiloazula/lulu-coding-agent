@@ -488,3 +488,117 @@ fn the_cursor_is_given_back_once_and_only_when_it_was_set() {
     terminal.reset_cursor_style().unwrap();
     assert_eq!(terminal.backend().written().matches(&restored).count(), 1);
 }
+
+/// The threads the panic hook under test restored the terminal for.
+static RESTORED_FOR: std::sync::Mutex<Vec<std::thread::ThreadId>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// The panic hook is the process's: a test that swaps it holds this for as long
+/// as it does, so no two swaps overlap and lose each other's panics.
+static HOOK_IN_USE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Run `body` with [`lifecycle::panic_hook`] installed (recording the threads it
+/// restored the terminal for, forwarding every panic to the hook in place).
+fn with_the_panic_hook(body: impl FnOnce()) {
+    let _held = HOOK_IN_USE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    hooked(body);
+}
+
+/// [`with_the_panic_hook`] for a caller that holds [`HOOK_IN_USE`] already.
+fn hooked(body: impl FnOnce()) {
+    let original: std::sync::Arc<lifecycle::PanicHook> =
+        std::sync::Arc::new(std::panic::take_hook());
+    let forward = std::sync::Arc::clone(&original);
+    std::panic::set_hook(lifecycle::panic_hook(
+        || {
+            RESTORED_FOR
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(std::thread::current().id());
+        },
+        Box::new(move |info| forward(info)),
+    ));
+    // The hook goes back whatever `body` does, a failed assertion included (the
+    // next test would otherwise run under this one's), and the failure goes on.
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
+    std::panic::set_hook(Box::new(move |info| original(info)));
+    if let Err(failure) = outcome {
+        std::panic::resume_unwind(failure);
+    }
+}
+
+/// How many times the hook restored the terminal for this thread.
+fn restores_here() -> usize {
+    let me = std::thread::current().id();
+    RESTORED_FOR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .filter(|id| **id == me)
+        .count()
+}
+
+/// A panic nothing catches puts the terminal back; one a `catch_unwind`
+/// handles (a keyring that blows up) leaves raw mode on, as the program goes on.
+#[test]
+fn the_panic_hook_restores_the_terminal_only_for_a_panic_nobody_catches() {
+    with_the_panic_hook(|| {
+        let handled = agent::panics::catch(|| panic!("a keyring that panics"));
+        assert!(handled.is_err());
+        assert_eq!(
+            restores_here(),
+            0,
+            "a handled panic leaves the terminal alone"
+        );
+        let unhandled = std::panic::catch_unwind(|| panic!("a bug nothing catches"));
+        assert!(unhandled.is_err());
+        assert_eq!(restores_here(), 1, "an unhandled one restores it");
+    });
+}
+
+/// A handled panic that turns fatal (a destructor panics while it unwinds, which
+/// aborts the process once the hook has run) is not left without a trace: the
+/// second hook call restores the terminal and runs the previous hook.
+#[test]
+fn a_second_panic_in_the_unwind_of_a_handled_one_restores_the_terminal() {
+    struct Second;
+    impl Drop for Second {
+        fn drop(&mut self) {
+            // Caught by a plain catch: the hook still runs for it.
+            let _ = std::panic::catch_unwind(|| panic!("a destructor that panics"));
+        }
+    }
+    with_the_panic_hook(|| {
+        let handled = agent::panics::catch(|| {
+            let _second = Second;
+            panic!("the first panic, handled");
+        });
+        assert!(handled.is_err());
+        assert_eq!(
+            restores_here(),
+            1,
+            "the second call restored, the first did not"
+        );
+    });
+}
+
+/// A body that fails an assertion still gives the hook back: the test after it
+/// does not run under this one's.
+#[test]
+fn the_panic_hook_is_put_back_when_the_body_fails() {
+    let _held = HOOK_IN_USE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let failed = std::panic::catch_unwind(|| hooked(|| panic!("a failing assertion")));
+    assert!(failed.is_err(), "the failure goes on");
+    let before = restores_here();
+    let after = std::panic::catch_unwind(|| panic!("a panic under the hook put back"));
+    assert!(after.is_err());
+    assert_eq!(
+        restores_here(),
+        before,
+        "this test's hook is no longer in place"
+    );
+}

@@ -341,6 +341,7 @@ pub fn try_load_config() -> Result<Config, ConfigError> {
 
 /// Both views a live reload needs — the merged runtime config and the
 /// global-only doc — from ONE strict pass over the config files.
+#[derive(Debug)]
 pub struct LoadedConfig {
     /// Global ⊕ project config: what the agent runs on.
     pub merged: Config,
