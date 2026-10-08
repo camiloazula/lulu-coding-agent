@@ -25,7 +25,7 @@ pub(crate) struct ContextSheet {
 impl ContextSheet {
     /// `model_label` is display-only, never parsed back (see
     /// `agent::ModelRef` for why a model id is not a decidable string).
-    pub(crate) fn new(model_label: String, breakdown: &ContextBreakdown, plan: WindowPlan) -> Self {
+    pub(crate) fn new(model_label: String, breakdown: &ContextBreakdown) -> Self {
         let used: Vec<(String, usize)> = breakdown
             .segments
             .iter()
@@ -36,7 +36,7 @@ impl ContextSheet {
             breakdown.used_tokens,
             &used,
             breakdown.window_tokens,
-            plan,
+            breakdown.plan,
         );
         Self {
             sheet: Sheet::new("Context", Scope::ReadOnly, rows)

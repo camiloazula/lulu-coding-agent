@@ -742,34 +742,16 @@ pub const fn limit_source(source: model::LimitSource) -> &'static str {
     }
 }
 
-/// A size in bytes as a plan row says it: `812 B`, `4 KB`, `1.5 MB`. A
-/// kilobyte is 1,000 bytes (the plan's caps are round decimal numbers); one
-/// decimal below ten of a unit, none above.
-#[must_use]
-pub fn byte_size(bytes: usize) -> String {
-    fn scaled(bytes: usize, unit: usize, suffix: &str) -> String {
-        let tenths = bytes * 10 / unit;
-        if tenths < 100 && !tenths.is_multiple_of(10) {
-            format!("{}.{} {suffix}", tenths / 10, tenths % 10)
-        } else {
-            format!("{} {suffix}", bytes / unit)
-        }
-    }
-    match bytes {
-        0..=999 => format!("{bytes} B"),
-        1_000..=999_999 => scaled(bytes, 1_000, "KB"),
-        _ => scaled(bytes, 1_000_000, "MB"),
-    }
-}
-
 /// What each part of a request may take under `plan`, a row each, in the words
 /// every frontend shows them in (`/model`, `/status`, ACP's `/settings`,
-/// `/context`): the room held for the reply, what a reply may spend thinking,
-/// and the size past which a tool result goes to a file.
+/// `/context`): the room held for the reply, the room a reasoning request adds
+/// for thinking (none when the caps leave no room: the thinking then shares the
+/// reply room, unbounded by the client), and the length past which a tool
+/// result goes to a file (counted in characters; a `read` is never moved).
 #[must_use]
 pub fn plan_rows(plan: &capabilities_core::budget::WindowPlan) -> Vec<StatusRow> {
     let allowance = if plan.reasoning_allowance == 0 {
-        "none".to_string()
+        "none beyond the reply room".to_string()
     } else {
         format!("{} tokens", exact_tokens(plan.reasoning_allowance))
     };
@@ -779,8 +761,8 @@ pub fn plan_rows(plan: &capabilities_core::budget::WindowPlan) -> Vec<StatusRow>
         StatusRow::new(
             "Tool result cap",
             format!(
-                "{} each, more goes to a file",
-                byte_size(plan.offload_bytes)
+                "{} characters each, more goes to a file",
+                exact_tokens(plan.offload_bytes)
             ),
         ),
     ]

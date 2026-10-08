@@ -207,8 +207,8 @@ async fn status_shows_a_learned_memory_limit() {
 
 /// `/status` shows what each part of a request may take under the plan next
 /// to the limits: the room held for the reply, what a reply may spend
-/// thinking, and the size past which a tool result goes to a file. A window
-/// the config sets shapes them.
+/// thinking, and the length past which a tool result goes to a file. With no
+/// window known they are the defaults (reply 8,192 tokens).
 #[tokio::test]
 async fn status_shows_what_each_part_of_a_request_may_take() {
     let model: ModelRef = "openai:plan-status".parse().unwrap();
@@ -233,7 +233,7 @@ async fn status_shows_what_each_part_of_a_request_may_take() {
         "{markdown}"
     );
     assert!(
-        markdown.contains("| Tool result cap | 4 KB each, more goes to a file |"),
+        markdown.contains("| Tool result cap | 4,000 characters each, more goes to a file |"),
         "{markdown}"
     );
 }

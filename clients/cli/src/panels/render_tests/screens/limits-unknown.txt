@@ -20,7 +20,7 @@
 │    Input budget                                                                no limit while the window is unknown  │
 │    Reply room                                                                                          8,192 tokens  │
 │    Thinking allowance                                                                                  2,048 tokens  │
-│    Tool result cap                                                                   4 KB each, more goes to a file  │
+│    Tool result cap                                                       4,000 characters each, more goes to a file  │
 │                                                                                                                      │
 │ ↑↓ move  ·  ←→ section  ·  esc back                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

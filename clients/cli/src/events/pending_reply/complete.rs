@@ -174,11 +174,8 @@ pub(crate) async fn handle_pending_reply(
         PendingReplyPayload::ContextReport { result } => match result {
             Ok(breakdown) => {
                 if matches!(resolution, PendingReplyResolution::Active) {
-                    app.panel = ActivePanel::Context(ContextSheet::new(
-                        app.model_label(),
-                        &breakdown,
-                        app.window_plan(breakdown.window_tokens),
-                    ));
+                    app.panel =
+                        ActivePanel::Context(ContextSheet::new(app.model_label(), &breakdown));
                 } else {
                     sys_msg(app, "Context report arrived after the wait was abandoned.");
                 }

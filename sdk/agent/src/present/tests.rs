@@ -448,19 +448,6 @@ fn exact_tokens_group_their_thousands() {
     assert_eq!(exact_tokens(1_050_000), "1,050,000");
 }
 
-/// A size reads in decimal units, one decimal below ten of a unit.
-#[test]
-fn a_size_reads_in_decimal_units() {
-    assert_eq!(super::byte_size(0), "0 B");
-    assert_eq!(super::byte_size(999), "999 B");
-    assert_eq!(super::byte_size(1_000), "1 KB");
-    assert_eq!(super::byte_size(4_000), "4 KB");
-    assert_eq!(super::byte_size(4_500), "4.5 KB");
-    assert_eq!(super::byte_size(64_000), "64 KB");
-    assert_eq!(super::byte_size(999_999), "999 KB");
-    assert_eq!(super::byte_size(1_500_000), "1.5 MB");
-}
-
 /// The facts read the same everywhere: the engine and how it was known,
 /// each limit with its source, the budget, and the engine's own knob only
 /// beside a window it reports.
@@ -493,8 +480,11 @@ fn model_facts_read_as_rows() {
             row("Output cap", "4,096 tokens, set in config"),
             row("Input budget", "26,214 tokens"),
             row("Reply room", "4,096 tokens"),
-            row("Thinking allowance", "none"),
-            row("Tool result cap", "4 KB each, more goes to a file"),
+            row("Thinking allowance", "none beyond the reply room"),
+            row(
+                "Tool result cap",
+                "4,000 characters each, more goes to a file"
+            ),
             row("To raise the window", "num_ctx"),
         ]
     );
