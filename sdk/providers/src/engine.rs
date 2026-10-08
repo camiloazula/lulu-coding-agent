@@ -20,6 +20,7 @@ pub(crate) mod cloud;
 mod cloud_thinking_tests;
 pub(crate) mod detect;
 pub(crate) mod effort_levels;
+pub mod effort_sweep;
 pub(crate) mod gateway;
 pub(crate) mod generic;
 pub(crate) mod listed_thinking;

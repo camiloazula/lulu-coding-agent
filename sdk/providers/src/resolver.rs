@@ -352,6 +352,41 @@ pub async fn check_model_engine(
     .await)
 }
 
+/// The effort-level sweep (`lulu engine check --efforts`) of the server behind
+/// `reference`'s provider, after the engine check `report`: one fixed prompt at
+/// every level, sent straight to the server with the provider section's
+/// `base_url` and key, checked as for a turn.
+///
+/// # Errors
+///
+/// The same as [`check_model_engine`].
+pub async fn sweep_model_efforts(
+    reference: &ModelRef,
+    cfg: &Config,
+    report: &crate::engine::check::EngineReport,
+) -> Result<crate::engine::effort_sweep::EffortSweep, String> {
+    let provider = &reference.provider;
+    let protocol = protocol_for(provider, cfg)?;
+    check_configured_transport(provider, cfg)?;
+    if api_key_missing(provider, cfg) {
+        return Err(crate::missing_key_message(
+            provider.as_str(),
+            cfg.keyring_unavailable(),
+        ));
+    }
+    let api_key = cfg.api_key(provider);
+    let base_url = resolved_base_url(provider, cfg);
+    Ok(crate::engine::effort_sweep::sweep_effort_levels(
+        protocol,
+        &base_url,
+        api_key.as_ref(),
+        &reference.id,
+        cfg.provider_base_url(provider).is_none(),
+        report,
+    )
+    .await)
+}
+
 /// The endpoint a provider's requests go to: the configured `base_url`
 /// (normalised for `OpenAI`, which needs its `/v1`), else the vendor's own.
 #[must_use]

@@ -41,7 +41,8 @@ pub use openai::OpenAIProvider;
 pub use probe::{probe_models, ProbeError, ProbeTarget};
 pub use resolver::{
     check_model_engine, detect_model_engine, model_limits, preload_model_metadata,
-    read_model_engine_limits, resolve_model, strict_tools_default, UNSET_MAX_TOKENS,
+    read_model_engine_limits, resolve_model, strict_tools_default, sweep_model_efforts,
+    UNSET_MAX_TOKENS,
 };
 pub use unconfigured::unconfigured_model;
 
