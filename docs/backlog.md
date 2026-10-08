@@ -401,11 +401,6 @@ Decided against; listed so they are not proposed again.
   loops one of those ways exists as a fixture and a test stops it without a
   false positive on the repository's prose. Keep the next one a model loops
   (the fixtures are the shapes; swap in the reply).
-- **The TUI's screen keeps the loop it showed.** The copies already drawn stay
-  (the saved reply, `/copy`, one-shot's stdout and ACP's message end before the
-  loop). *From:* #207. *Where:* `RepeatCut` in
-  `clients/cli/src/events/agent_events.rs`. *Done when:* the TUI collapses the
-  loop it showed into the notice, as it does a rejected draft.
 
 ## Left by the context window per engine epic (#218)
 

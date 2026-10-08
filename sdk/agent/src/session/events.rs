@@ -117,9 +117,9 @@ pub enum AgentEvent {
     /// The reply started repeating itself and the run stopped the stream:
     /// the saved reply ends where the loop began, and the last `bytes` of the
     /// text streamed (`dropped` tokens, estimated) are the loop. A frontend
-    /// that still holds the text cuts it back ([`crate::present::drop_tail`]);
-    /// what it already showed stays shown. Every frontend shows
-    /// [`crate::present::repeat_cut`] as a notice.
+    /// that still holds the text cuts it back ([`crate::present::drop_tail`]),
+    /// and one that already showed it takes it off the screen (the TUI). Every
+    /// frontend shows [`crate::present::repeat_cut`] as a notice.
     RepeatCut {
         dropped: usize,
         bytes: usize,

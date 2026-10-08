@@ -260,11 +260,20 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             crate::slash::sys_msg(app, agent::present::thinking_cut(thought, limit));
         }
         // The reply began repeating itself and was stopped: a notice (§9.9).
-        // What streamed of the loop stays on screen; the saved reply ends
-        // before it, and so does what `/copy` holds.
+        // What streamed of the loop is taken off the screen (the notice says it
+        // was dropped, as a rejected draft's row stands for its text); the saved
+        // reply ends before it, and so does what `/copy` holds.
         AgentEvent::RepeatCut { dropped, bytes } => {
-            agent::present::drop_tail(&mut app.conversation.last_response, bytes);
-            app.flush_active();
+            let held = &mut app.conversation.last_response;
+            let mut kept = held.clone();
+            agent::present::drop_tail(&mut kept, bytes);
+            let looped = agent::present::solid_bytes(&held[kept.len()..]);
+            *held = kept;
+            if looped > 0 {
+                app.collapse_tail(Some(looped), None);
+            } else {
+                app.flush_active();
+            }
             crate::slash::sys_msg(app, agent::present::repeat_cut(dropped));
         }
         AgentEvent::ContextUsage {
@@ -1494,7 +1503,7 @@ mod tests {
     /// rejection (#318): the cut text is part of the draft, whether all of it
     /// is live or the first text is printed and only the notice and the new
     /// text are live, and the notice stays behind the row. What streamed of
-    /// the loop is still in the row's draft.
+    /// the loop is not in the row.
     #[tokio::test]
     async fn a_draft_split_by_a_repeat_cut_notice_is_rejected_whole() {
         for printed in [false, true] {
@@ -1526,7 +1535,7 @@ mod tests {
                 matches!(
                     shown.as_slice(),
                     [TurnBlock::RejectedDraft { text, .. }, TurnBlock::System { .. }]
-                        if *text == format!("{first}Then.")
+                        if text == "First.\n\nThen."
                 ),
                 "printed {printed}: {shown:?}"
             );
@@ -1563,6 +1572,82 @@ mod tests {
         );
     }
 
+    /// A loop already printed to scrollback is taken off it (#322): the
+    /// paragraphs before it stay, a reflow reprints without the loop, and the
+    /// notice stands for it. A reply that was all loop leaves only the notice.
+    #[tokio::test]
+    async fn a_printed_loop_is_taken_off_the_screen() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("answer\n\nLOOP\n\n")).await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+        assert_eq!(app.conversation.transcript_cells.len(), 1);
+
+        handle_agent_event(
+            &mut app,
+            AgentEvent::RepeatCut {
+                dropped: 600,
+                bytes: 6,
+            },
+        )
+        .await;
+
+        let shown = shown_blocks(&app);
+        assert!(
+            matches!(
+                shown.as_slice(),
+                [TurnBlock::Text { text }, TurnBlock::System { .. }] if text == "answer\n\n"
+            ),
+            "{shown:?}"
+        );
+        assert!(app.conversation.reflow.pending_until().is_some());
+        assert_eq!(app.conversation.last_response, "answer\n\n");
+
+        let mut all_loop = test_app();
+        all_loop.start_stream();
+        handle_agent_event(&mut all_loop, text_delta("LOOP\n\n")).await;
+        let _ = crate::scrollback::pending_lines(&mut all_loop, 80);
+        handle_agent_event(
+            &mut all_loop,
+            AgentEvent::RepeatCut {
+                dropped: 600,
+                bytes: 6,
+            },
+        )
+        .await;
+        let shown = shown_blocks(&all_loop);
+        assert!(
+            matches!(shown.as_slice(), [TurnBlock::System { .. }]),
+            "{shown:?}"
+        );
+        assert!(all_loop.conversation.last_response.is_empty());
+        assert!(all_loop.conversation.reflow.pending_until().is_some());
+
+        // A loop that spans the printed cell and the live block.
+        let mut spanning = test_app();
+        spanning.start_stream();
+        handle_agent_event(&mut spanning, text_delta("answer\n\nLOOP\n\n")).await;
+        let _ = crate::scrollback::pending_lines(&mut spanning, 80);
+        handle_agent_event(&mut spanning, text_delta("LOOP")).await;
+        handle_agent_event(
+            &mut spanning,
+            AgentEvent::RepeatCut {
+                dropped: 600,
+                bytes: 10,
+            },
+        )
+        .await;
+        let shown = shown_blocks(&spanning);
+        assert!(
+            matches!(
+                shown.as_slice(),
+                [TurnBlock::Text { text }, TurnBlock::System { .. }] if text == "answer\n\n"
+            ),
+            "{shown:?}"
+        );
+        assert!(spanning.conversation.reflow.pending_until().is_some());
+    }
+
     /// A repeating reply that was stopped is a notice (§9.9) in the turn.
     #[tokio::test]
     async fn a_repeat_cut_is_a_notice() {
@@ -1581,12 +1666,12 @@ mod tests {
             app.conversation.last_response, "answer",
             "`/copy` has no loop"
         );
-        // What streamed of the loop stays on screen, then the notice.
+        // The loop is off the screen; the notice stands for it.
         assert!(
             matches!(
                 app.conversation.pending_blocks.as_slice(),
                 [TurnBlock::Text { text: shown }, TurnBlock::System { text }]
-                    if shown == "answerLOOP"
+                    if shown == "answer"
                         && text == "The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped"
             ),
             "{:?}",
@@ -1668,7 +1753,7 @@ mod tests {
             matches!(
                 cells.as_slice(),
                 [TurnBlock::RejectedDraft { text, .. }, TurnBlock::System { .. }]
-                    if text == "answerLOOP"
+                    if text == "answer"
             ),
             "{cells:?}"
         );

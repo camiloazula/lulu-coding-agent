@@ -250,6 +250,33 @@ impl App {
         reason: String,
         draft_solid_bytes: Option<usize>,
     ) {
+        self.collapse_tail(draft_solid_bytes, Some((capability, reason)));
+        // `/copy` holds the reply the run keeps: nothing when it was all
+        // draft, else what it held before the draft (printed paragraphs
+        // included), which the retry's text carries on.
+        if let Some(solid) = draft_solid_bytes {
+            drop(agent::present::take_draft(
+                &mut self.conversation.last_response,
+                solid,
+            ));
+        } else {
+            self.conversation.last_response.clear();
+        }
+        self.conversation.copy_continues = !self.conversation.last_response.trim().is_empty();
+    }
+
+    /// Take off the screen the end of the text held since the last block that
+    /// is none of text, a thought or a notice: all of it (`None`) or from
+    /// where `draft_solid_bytes` bytes that are not whitespace remain. With a
+    /// `row` (a rejected draft's capability and reason) the taken text becomes
+    /// that [`TurnBlock::RejectedDraft`]; without one it is dropped, as a
+    /// reply's loop is (the notice that follows says it was). See
+    /// [`Self::reject_draft`] for where the text may sit.
+    pub(crate) fn collapse_tail(
+        &mut self,
+        draft_solid_bytes: Option<usize>,
+        row: Option<(String, String)>,
+    ) {
         self.flush_active();
         // A row that kept an earlier part of the reply before it does not end
         // the run for a rejection of the whole text.
@@ -373,12 +400,12 @@ impl App {
                 other => before_row.push((other, printed)),
             }
         }
-        let block = TurnBlock::RejectedDraft {
+        let block = row.map(|(capability, reason)| TurnBlock::RejectedDraft {
             text,
             capability,
             reason,
             continues: draft_solid_bytes.is_some(),
-        };
+        });
         if reprint {
             // Everything before the row goes where the printed text was, so the
             // row belongs right after it; the reflow prints it in place of
@@ -386,7 +413,9 @@ impl App {
             for (block, _) in before_row {
                 self.push_transcript_cell(block);
             }
-            self.push_transcript_cell(block);
+            if let Some(block) = block {
+                self.push_transcript_cell(block);
+            }
             for (aside, printed) in aside {
                 if printed {
                     self.push_transcript_cell(aside);
@@ -398,21 +427,9 @@ impl App {
         } else {
             let pending = &mut self.conversation.pending_blocks;
             pending.extend(before_row.into_iter().map(|(block, _)| block));
-            pending.push(block);
+            pending.extend(block);
             pending.extend(aside.into_iter().map(|(block, _)| block));
         }
-        // `/copy` holds the reply the run keeps: nothing when it was all
-        // draft, else what it held before the draft (printed paragraphs
-        // included), which the retry's text carries on.
-        if let Some(solid) = draft_solid_bytes {
-            drop(agent::present::take_draft(
-                &mut self.conversation.last_response,
-                solid,
-            ));
-        } else {
-            self.conversation.last_response.clear();
-        }
-        self.conversation.copy_continues = !self.conversation.last_response.trim().is_empty();
     }
 
     /// Same shape as `append_text`, for Thinking deltas. A settled thought is

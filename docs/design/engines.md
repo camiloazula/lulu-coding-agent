@@ -791,8 +791,10 @@ stream bytes into the text its leak filter let through, so a loop that carried
 leaked markup does not make a frontend cut into the reply it keeps), so a
 frontend that still holds the text cuts it back (`present::drop_tail`):
 one-shot's stdout and ACP's message end where the loop began, and the TUI's
-`/copy` too. The TUI's screen keeps what had already streamed of the loop,
-since a frontend cannot take back what it showed. ACP queues the notice behind
+`/copy` too. The TUI takes the loop off its screen as it does a rejected
+draft's text (the loop's bytes that are not whitespace are found from the end
+of the held text; printed paragraphs are reprinted without it), so the notice
+stands for it. ACP queues the notice behind
 the held text so that a gate rejecting the text afterwards still finds it to
 reject (the notice follows the draft); the TUI's rejected-draft row sees past
 a trailing notice for the same reason. The watch stops once a tool call has
