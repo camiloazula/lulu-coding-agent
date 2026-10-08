@@ -147,6 +147,17 @@ const REPEAT_CUT_REJECTED_PROMPT: &str = "the model repeats itself and is vetoed
 /// cut text (a stall nudge, say).
 const REPEAT_CUT_THEN_TEXT_PROMPT: &str = "the model repeats itself and goes on";
 
+/// Text, then a notice the run raises before its gate (a silent prompt cut, an
+/// in-turn compaction), then the gate rejects the text.
+const NOTICE_THEN_REJECTED_PROMPTS: [(&str, &str); 2] = [
+    ("the server cuts a draft", "cut"),
+    ("compaction then a rejected draft", "compaction"),
+];
+
+/// The same, and a gate then rejects the cut text and the new text together.
+const REPEAT_CUT_THEN_TEXT_REJECTED_PROMPT: &str =
+    "the model repeats itself, goes on and is rejected";
+
 /// The same, and the new response starts with a thought.
 const REPEAT_CUT_THEN_THOUGHT_PROMPT: &str = "the model repeats itself and thinks";
 
@@ -342,6 +353,12 @@ fn scripted_agent(
                     let repeat_cut_rejected = text == REPEAT_CUT_REJECTED_PROMPT;
                     let repeat_cut_then_text = text == REPEAT_CUT_THEN_TEXT_PROMPT;
                     let repeat_cut_then_thought = text == REPEAT_CUT_THEN_THOUGHT_PROMPT;
+                    let repeat_cut_then_text_rejected =
+                        text == REPEAT_CUT_THEN_TEXT_REJECTED_PROMPT;
+                    let notice_then_rejected = NOTICE_THEN_REJECTED_PROMPTS
+                        .iter()
+                        .find(|(prompt, _)| *prompt == text)
+                        .map(|(_, which)| *which);
                     let command = if text == COMPOUND_PROMPT {
                         "echo hi && echo there"
                     } else {
@@ -476,6 +493,81 @@ fn scripted_agent(
                             },
                             AgentEvent::TextDelta {
                                 data: "Answered.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
+                    if let Some(which) = notice_then_rejected {
+                        let notices = if which == "cut" {
+                            vec![AgentEvent::PromptCut {
+                                expected: 9_100,
+                                reported: 4_000,
+                            }]
+                        } else {
+                            vec![
+                                AgentEvent::Compacting,
+                                AgentEvent::Compacted {
+                                    before: 30,
+                                    after: 2,
+                                    in_turn: true,
+                                },
+                            ]
+                        };
+                        let mut events = vec![AgentEvent::TextDelta {
+                            data: "Draft.".to_string(),
+                        }];
+                        events.extend(notices);
+                        // Text streams after the notice, as a run that compacts
+                        // before a request goes on.
+                        events.push(AgentEvent::TextDelta {
+                            data: "More.".to_string(),
+                        });
+                        events.extend([
+                            AgentEvent::DraftRejected {
+                                capability: "grounding".to_string(),
+                                reason: "unsupported claim".to_string(),
+                                draft_solid_bytes: None,
+                            },
+                            AgentEvent::TextDelta {
+                                data: "Final.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ]);
+                        for event in events {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
+                    if repeat_cut_then_text_rejected {
+                        for event in [
+                            AgentEvent::TextDelta {
+                                data: "First.LOOP".to_string(),
+                            },
+                            AgentEvent::RepeatCut {
+                                dropped: 600,
+                                bytes: 4,
+                            },
+                            AgentEvent::TextDelta {
+                                data: "Then.".to_string(),
+                            },
+                            AgentEvent::DraftRejected {
+                                capability: "grounding".to_string(),
+                                reason: "unsupported claim".to_string(),
+                                draft_solid_bytes: None,
+                            },
+                            AgentEvent::TextDelta {
+                                data: "Final.".to_string(),
                             },
                             AgentEvent::Done {
                                 input_tokens: 1,
@@ -2993,6 +3085,63 @@ async fn text_after_a_repeat_cut_follows_its_notice() {
             "→ The reply began to repeat itself; it was stopped and about 600 tokens of the loop dropped",
             "Then."
         ]
+    );
+}
+
+/// A notice the run raises between a draft and its rejection (a prompt cut, a
+/// compaction) does not send the draft as the answer: the editor reads the
+/// draft in the thoughts, the notice, then the accepted answer.
+#[tokio::test]
+async fn a_notice_before_a_rejection_never_sends_the_draft_as_a_message() {
+    for (prompt, _) in NOTICE_THEN_REJECTED_PROMPTS {
+        let updates = editor_updates_for(prompt).await;
+        let messages = message_texts(&updates);
+        assert!(
+            messages.iter().all(|message| !message.contains("Draft.")),
+            "{prompt}: {messages:?}"
+        );
+        if prompt.contains("compaction") {
+            assert!(
+                thought_texts(&updates)
+                    .iter()
+                    .any(|thought| thought.contains("Compacting")),
+                "the compacting notice is a thought: {prompt}"
+            );
+            assert!(
+                messages
+                    .iter()
+                    .all(|message| !message.contains("Compacting")),
+                "{prompt}: {messages:?}"
+            );
+        }
+        assert_eq!(
+            messages.last().map(String::as_str),
+            Some("Final."),
+            "{prompt}"
+        );
+        assert!(
+            thought_texts(&updates).iter().any(
+                |thought| thought.contains("rejected this draft") && thought.contains("Draft.")
+            ),
+            "{prompt}"
+        );
+    }
+}
+
+/// Text cut for repeating itself, new text after its notice, then a rejection
+/// of both (#318): the editor reads neither piece as a message, only the draft
+/// in the thoughts (without the loop), the notice, then the accepted answer.
+#[tokio::test]
+async fn a_draft_split_by_a_repeat_cut_notice_is_never_a_message() {
+    let updates = editor_updates_for(REPEAT_CUT_THEN_TEXT_REJECTED_PROMPT).await;
+    let messages = message_texts(&updates);
+    assert_eq!(messages.len(), 2, "{messages:?}");
+    assert!(messages[0].contains("The reply began to repeat itself"));
+    assert_eq!(messages[1], "Final.");
+    let thoughts = thought_texts(&updates);
+    assert!(
+        thoughts[0].contains("First.Then.") && !thoughts[0].contains("LOOP"),
+        "{thoughts:?}"
     );
 }
 

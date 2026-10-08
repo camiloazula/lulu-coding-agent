@@ -418,25 +418,6 @@ leftovers are in the sections named for them: #203, #206, #207, #208):
 
 ## Left by the thinking cut-off (#206)
 
-- **A draft split by a thought still shows its first piece as the answer.**
-  (Landed with #319: ACP holds text, thoughts and notices as an ordered list and
-  does not release text on a later thought or notice, the TUI's `reject_draft`
-  looks past a live thought or notice to the printed text before it, and each
-  has a test for text, thought, text, rejection. Left: the one-shot test, and
-  the repeat-cut notice shape in the TUI and ACP.)
-  Text, a thought, more text, then a rejection (a gate's, or a cut): ACP sends
-  the first piece as a message once the second arrives, and the TUI leaves it
-  when the first text is printed but the thought and the second text are still
-  live (a reply with all of it printed, or none, is taken back whole);
-  one-shot drops both. Hold an ordered list of segments in ACP and let the TUI
-  see past a live thought to the printed text before it. The same goes for a
-  repeat-cut notice with new text after it (a stall nudge after a cut reply)
-  and then a rejection: ACP sends the first text as the answer, the TUI may
-  take it back with the draft. *From:* #206 review. *Where:*
-  `clients/acp/src/turn.rs` (`Held`), `clients/cli/src/app/state/stream.rs`
-  (`reject_draft`). *Done when:* a test in each frontend scripts text, thought
-  (or a repeat-cut notice), text, rejection and shows no message from the
-  draft.
 - **A nudged announcement is shown as part of the answer but is not in the
   recorded one.** A stall's announcement ("Let me read ...:") is kept in the
   history and stays on screen (and on ACP's and one-shot's text), but the run
