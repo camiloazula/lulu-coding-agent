@@ -34,15 +34,6 @@ impl EngineFound {
         }
     }
 
-    /// What lulu records about the engine, `UNKNOWN` while it is not known.
-    #[must_use]
-    pub fn profile(self) -> model::EngineProfile {
-        self.engine().map_or(
-            model::EngineProfile::UNKNOWN,
-            providers::engine::engine_profile,
-        )
-    }
-
     /// The same, as seen over `protocol` for `reference`: a thinking switch
     /// only where the engine's adapter writes the off instruction on that
     /// API, and for the clouds whose control is per model, the control the
@@ -88,7 +79,7 @@ impl ModelFacts {
     pub fn for_model(reference: &ModelRef, cfg: &Config) -> Self {
         let engine = Self::engine_of(reference, cfg);
         let limits = providers::model_limits(reference, cfg);
-        let plan = WindowPlan::compute(&limits, &engine.profile());
+        let plan = WindowPlan::compute(&limits, &Self::profile_of(reference, cfg));
         let input_budget = plan.is_bounded().then_some(plan.usable_input);
         let engine_window = limits
             .window
@@ -106,19 +97,29 @@ impl ModelFacts {
         }
     }
 
+    /// The profile of the engine behind `reference`, as the model the agent
+    /// runs reports it (`Model::engine_profile`): the engine as seen over the
+    /// API the provider speaks, `UNKNOWN` while the engine is not known. The
+    /// one place the gauge, the plan and the thinking switch read the profile
+    /// from (the TUI gauge, `App::engine_profile`, and ACP too), so a frontend
+    /// and the agent plan from the same one (#328): the
+    /// model reads the endpoint cache, and building it settles in that cache
+    /// what config names (`providers::resolver::resolve_model`).
+    #[must_use]
+    pub fn profile_of(reference: &ModelRef, cfg: &Config) -> model::EngineProfile {
+        cfg.protocol_of(&reference.provider)
+            .map_or(model::EngineProfile::UNKNOWN, |protocol| {
+                Self::engine_of(reference, cfg).profile_for(protocol, reference, cfg)
+            })
+    }
+
     /// Whether the engine behind `reference` has an independent thinking
     /// switch its profile records (an off switch beside the effort), so that
     /// thinking can be turned on and off apart from the effort level. Unknown
     /// is not a switch.
     #[must_use]
     pub fn has_thinking_switch(reference: &ModelRef, cfg: &Config) -> bool {
-        cfg.protocol_of(&reference.provider)
-            .is_some_and(|protocol| {
-                Self::engine_of(reference, cfg)
-                    .profile_for(protocol, reference, cfg)
-                    .thinking
-                    .has_off_switch()
-            })
+        Self::profile_of(reference, cfg).thinking.has_off_switch()
     }
 
     /// How the engine behind `reference`'s endpoint is known.
@@ -304,6 +305,60 @@ mod tests {
         }
         assert!(ModelFacts::has_thinking_switch(&switchable, &cfg));
         assert!(!ModelFacts::has_thinking_switch(&always_on, &cfg));
+    }
+
+    /// What the gauge shows and what the agent plans from are one profile
+    /// (#328): before any detection has run, an engine config names (or the
+    /// official cloud's own) is already the model's, whatever the API it
+    /// speaks, and an endpoint left to detection is unknown to both. Building
+    /// the model is all it takes; nothing awaits the background detection.
+    #[test]
+    fn the_gauge_and_the_agent_plan_from_the_same_engine_profile() {
+        fn both(reference: &ModelRef, cfg: &Config) -> (model::EngineProfile, WindowPlan) {
+            let facts = ModelFacts::for_model(reference, cfg);
+            let agent = providers::resolve_model(reference, cfg);
+            let agent_profile = agent.engine_profile();
+            assert_eq!(
+                ModelFacts::profile_of(reference, cfg),
+                agent_profile,
+                "the gauge and the agent read one profile"
+            );
+            let agent_plan = capabilities_core::budget::effective_plan(agent.as_ref());
+            assert_eq!(facts.plan, agent_plan, "and so plan alike");
+            (agent_profile, agent_plan)
+        }
+
+        let reference: ModelRef = "openai:m".parse().unwrap();
+        // Named in config, nothing detected: Chat Completions.
+        let endpoint = "http://model-facts-same-profile.localhost/v1";
+        let named = Some(model::EngineChoice::Named(Engine::LlamaCpp));
+        let (profile, _) = both(&reference, &local(endpoint, named));
+        assert_ne!(profile, model::EngineProfile::UNKNOWN);
+        assert!(profile.thinking.has_off_switch());
+
+        // Config now leaves it to detection, which has not run: unknown to both.
+        let (profile, _) = both(&reference, &local(endpoint, None));
+        assert_eq!(profile, model::EngineProfile::UNKNOWN);
+
+        // Named, over Messages: the engine has no off switch there, for both.
+        let lab: ModelRef = "lab:m".parse().unwrap();
+        let mut messages = Config::default();
+        messages.providers.insert(
+            ProviderName::new("lab").unwrap(),
+            config::schema::ProviderConfig {
+                protocol: Some(BackendProtocol::Anthropic),
+                base_url: Some("http://model-facts-same-profile-messages.localhost".into()),
+                engine: named,
+                ..Default::default()
+            },
+        );
+        let (profile, _) = both(&lab, &messages);
+        assert_ne!(profile, model::EngineProfile::UNKNOWN);
+        assert!(!profile.thinking.has_off_switch());
+
+        // The official cloud: its own engine, with no config naming it.
+        let (profile, _) = both(&reference, &Config::default());
+        assert_ne!(profile, model::EngineProfile::UNKNOWN);
     }
 
     #[test]

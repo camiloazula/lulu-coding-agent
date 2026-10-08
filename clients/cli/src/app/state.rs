@@ -127,6 +127,18 @@ impl App {
         }
     }
 
+    /// The profile of the engine behind the selected model, the one the agent
+    /// plans from (`ModelFacts::profile_of`): the gauge and the agent never
+    /// read different ones (#328).
+    pub(crate) fn engine_profile(&self) -> agent::model::EngineProfile {
+        self.settings
+            .model
+            .as_ref()
+            .map_or(agent::model::EngineProfile::UNKNOWN, |model| {
+                agent::model_facts::ModelFacts::profile_of(model, &self.settings.config)
+            })
+    }
+
     /// The plan the gauge draws against a `window` the agent reported: the
     /// selected model's other limits (an engine's input limit, one learned
     /// from an out-of-memory refusal) shape it as they shape the budget, so
@@ -136,9 +148,6 @@ impl App {
         window: usize,
     ) -> agent::capabilities_core::budget::WindowPlan {
         let model = self.settings.model.as_ref();
-        let profile = model.map_or(agent::model::EngineProfile::UNKNOWN, |model| {
-            agent::model_facts::ModelFacts::engine_of(model, &self.settings.config).profile()
-        });
         let mut limits = model.map_or(agent::model::ModelLimits::UNKNOWN, |model| {
             agent::providers::model_limits(model, &self.settings.config)
         });
@@ -148,7 +157,7 @@ impl App {
                 .map_or(agent::model::LimitSource::Engine, |limit| limit.source);
             agent::model::Limit::new(window, source)
         });
-        agent::capabilities_core::budget::WindowPlan::compute(&limits, &profile)
+        agent::capabilities_core::budget::WindowPlan::compute(&limits, &self.engine_profile())
     }
 
     /// The selection rendered for display — `not set` when nothing is

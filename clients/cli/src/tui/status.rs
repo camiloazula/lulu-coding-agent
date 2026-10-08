@@ -316,6 +316,37 @@ mod tests {
         assert_eq!(app.window_plan(100_000).compact_trigger, 18_000);
     }
 
+    /// The gauge plans from the profile the agent's model reports (#328):
+    /// with an engine named in config and nothing detected yet, and over the
+    /// Messages API where llama.cpp records no thinking switch.
+    #[test]
+    fn the_gauge_reads_the_profile_the_agent_reads() {
+        let mut cfg = agent::Config::default();
+        cfg.providers.insert(
+            agent::ProviderName::new("lab").unwrap(),
+            agent::ProviderConfig {
+                protocol: Some(agent::model::BackendProtocol::Anthropic),
+                base_url: Some("http://gauge-profile.localhost".into()),
+                engine: Some(agent::model::EngineChoice::Named(
+                    agent::model::Engine::LlamaCpp,
+                )),
+                ..Default::default()
+            },
+        );
+        let model: agent::ModelRef = "lab:m".parse().unwrap();
+        let mut app = test_app(Some(model.clone()));
+        app.settings.config = std::sync::Arc::new(cfg.clone());
+
+        let live = agent::providers::resolve_model(&model, &cfg);
+        assert_eq!(app.engine_profile(), live.engine_profile());
+        assert_ne!(app.engine_profile(), agent::model::EngineProfile::UNKNOWN);
+        assert!(!app.engine_profile().thinking.has_off_switch());
+        assert_eq!(
+            app.window_plan(0),
+            agent::capabilities_core::budget::effective_plan(live.as_ref())
+        );
+    }
+
     #[test]
     fn the_short_model_name_is_the_ids_first_word() {
         assert_eq!(short_model_name("nemotron-3.5-lightning"), "nemotron");
