@@ -507,4 +507,74 @@ mod tests {
             "held key carried into a withheld view"
         );
     }
+
+    /// #275: this process (A) holds `K1` for `Y`, entered at `:2`; another
+    /// process (B) deleted `Y` and made it again at `:3`. A reloads the file:
+    /// the key is carried to neither document, whether B marked the new `Y`
+    /// (the keyring's entry is bound to `:2`, so hydration refuses it) or left
+    /// it keyless.
+    fn y_reloaded_at_3(marked: bool) {
+        let y = ProviderName::new("Y").unwrap();
+        let at = |port: u16, marked: bool| {
+            let mut cfg = groq(
+                &format!("http://localhost:{port}/v1"),
+                agent::BackendProtocol::OpenAi,
+            );
+            let section = cfg.providers.remove(&ProviderName::new("Groq").unwrap());
+            cfg.providers.insert(y.clone(), section.unwrap());
+            cfg.providers.get_mut(&y).unwrap().has_keyring_secret = marked;
+            cfg
+        };
+        let store = MemoryStore::new();
+        let was = at(2, true);
+        agent::credentials::store_provider_key(&store, &was, &y, key("sk-K1")).unwrap();
+        let mut held = was;
+        held.set_resolved_key(&y, Some(key("sk-K1")));
+
+        let disk = at(3, marked);
+        let mut loaded = agent::config::LoadedConfig {
+            merged: disk.clone(),
+            global: disk,
+        };
+        rehydrate(&mut loaded, &store, &held, &held);
+        for config in [&loaded.merged, &loaded.global] {
+            assert!(config.api_key(&y).is_none(), "K1 reached :3");
+            assert!(config.resolved_keys.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_reload_does_not_carry_a_held_key_to_a_provider_re_created_marked_elsewhere() {
+        y_reloaded_at_3(true);
+    }
+
+    #[test]
+    fn a_reload_does_not_carry_a_held_key_to_a_provider_re_created_keyless_elsewhere() {
+        y_reloaded_at_3(false);
+    }
+
+    /// The same reload with `Y` untouched on disk: the keyring gives the key
+    /// back, and a keyring that cannot give it leaves the held one in place.
+    #[test]
+    fn a_reload_keeps_the_key_of_a_provider_whose_address_did_not_change() {
+        let y = ProviderName::new("Y").unwrap();
+        let mut disk = groq("http://localhost:2/v1", agent::BackendProtocol::OpenAi);
+        let section = disk
+            .providers
+            .remove(&ProviderName::new("Groq").unwrap())
+            .unwrap();
+        disk.providers.insert(y.clone(), section);
+        let mut held = disk.clone();
+        held.set_resolved_key(&y, Some(key("sk-K1")));
+        for store in [MemoryStore::new(), MemoryStore::unavailable()] {
+            let mut loaded = agent::config::LoadedConfig {
+                merged: disk.clone(),
+                global: disk.clone(),
+            };
+            rehydrate(&mut loaded, &store, &held, &held);
+            for config in [&loaded.merged, &loaded.global] {
+                assert_eq!(config.api_key(&y).unwrap().expose_secret(), "sk-K1");
+            }
+        }
+    }
 }

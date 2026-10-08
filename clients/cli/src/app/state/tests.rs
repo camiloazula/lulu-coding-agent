@@ -300,3 +300,103 @@ fn a_failed_save_leaves_no_claim_to_license_a_mark_later() {
     );
     std::fs::remove_file(good).ok();
 }
+
+/// Sets the modification time of `path` to `secs` after the epoch.
+fn stamp(path: &std::path::Path, secs: u64) -> std::time::SystemTime {
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+    time
+}
+
+/// The file as the watcher last saw it: saved, at a time of its own.
+fn seen_file(app_secs: u64) -> (std::path::PathBuf, App, std::time::SystemTime) {
+    let path = unique_tmp_path();
+    let mut seed = agent::Config::default();
+    seed.providers
+        .insert(ProviderName::new("Y").unwrap(), y_at(2));
+    agent::config::save_config_to_path(&path, &seed).unwrap();
+    let seen = stamp(&path, app_secs);
+    let mut app = app_over(&path, agent::config::read_config_file(&path).unwrap());
+    app.settings.config_mtime = Some(seen);
+    (path, app, seen)
+}
+
+/// Another process adds a provider to the file, at a time of its own.
+fn external_edit(path: &std::path::Path, secs: u64) {
+    let mut other = agent::config::read_config_file(path).unwrap();
+    other
+        .providers
+        .insert(ProviderName::new("Z").unwrap(), y_at(9));
+    agent::config::save_config_to_path(path, &other).unwrap();
+    stamp(path, secs);
+}
+
+/// The watcher's own test: the file's time is not the baseline.
+fn watcher_would_reload(app: &App, path: &std::path::Path) -> bool {
+    crate::app::file_mtime(path) != app.settings.config_mtime
+}
+
+/// The process's own save moves the baseline to the time it left the file
+/// at, so the watcher does not reload what we wrote (single-process use).
+#[test]
+fn our_own_save_is_not_taken_for_an_external_edit() {
+    let (path, mut app, seen) = seen_file(500);
+    app.persist_config("mode", |cfg| cfg.set_permission_mode("bypass"));
+    assert_ne!(app.settings.config_mtime, Some(seen), "moved");
+    assert!(!watcher_would_reload(&app, &path));
+    // And again: each save follows the last.
+    app.persist_config("mode", |cfg| cfg.set_permission_mode("default"));
+    assert!(!watcher_would_reload(&app, &path));
+    std::fs::remove_file(path).ok();
+}
+
+/// Another process wrote between the last time the file was seen and our save
+/// (it can be a whole turn: the watcher does not run while one streams): the
+/// save must not take the edit for its own, or this process never reloads it.
+/// The baseline stays, and the watcher, once the turn is over, sees a file that
+/// is not the one it saw.
+#[test]
+fn an_edit_by_another_process_before_our_save_is_not_swallowed() {
+    let (path, mut app, seen) = seen_file(500);
+    app.turn.is_streaming = true;
+    external_edit(&path, 900);
+    app.persist_config("mode", |cfg| cfg.set_permission_mode("bypass"));
+    assert_eq!(app.settings.config_mtime, Some(seen), "the baseline stays");
+    assert!(watcher_would_reload(&app, &path));
+    // What the reload reads: the provider the other process added is kept.
+    let on_disk = agent::config::read_config_file(&path).unwrap();
+    assert!(on_disk
+        .providers
+        .contains_key(&ProviderName::new("Z").unwrap()));
+    std::fs::remove_file(path).ok();
+}
+
+/// The same edit, then a second save of ours: the second finds the file as the
+/// first left it, but the baseline is still the old one, and stays.
+#[test]
+fn a_later_save_of_ours_does_not_hide_an_edit_either() {
+    let (path, mut app, seen) = seen_file(500);
+    external_edit(&path, 900);
+    app.persist_config("mode", |cfg| cfg.set_permission_mode("bypass"));
+    app.persist_config("mode", |cfg| cfg.set_permission_mode("default"));
+    assert_eq!(app.settings.config_mtime, Some(seen));
+    assert!(watcher_would_reload(&app, &path));
+    std::fs::remove_file(path).ok();
+}
+
+/// Every panel key calls `record_config_mtime`, a write or not: a key that
+/// wrote nothing must not take the file's time as the baseline.
+#[test]
+fn a_key_that_wrote_nothing_does_not_swallow_an_edit() {
+    let (path, mut app, seen) = seen_file(500);
+    external_edit(&path, 900);
+    app.record_config_mtime();
+    assert_eq!(app.settings.config_mtime, Some(seen));
+    assert!(watcher_would_reload(&app, &path));
+    std::fs::remove_file(path).ok();
+}

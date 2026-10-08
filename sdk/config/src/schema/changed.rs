@@ -1,6 +1,7 @@
 use super::Config;
 use model::{BackendProtocol, ProviderName};
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::SystemTime;
 
 /// Where a provider's key goes: its `base_url` (spelled the way
 /// `key_route` compares them: `None` is the protocol's official endpoint) and
@@ -77,18 +78,42 @@ pub struct SessionChanges {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settlement {
     marks: BTreeMap<ProviderName, bool>,
+    merged_over: Option<SystemTime>,
+    written: Option<SystemTime>,
 }
 
 impl Settlement {
-    /// The marks of the document that was written.
-    pub(crate) fn of(written: &Config) -> Self {
+    /// The marks of the document that was written, and the file's modification
+    /// time as the save found it (under its lock) and as it left it.
+    pub(crate) fn of(
+        written: &Config,
+        merged_over: Option<SystemTime>,
+        left: Option<SystemTime>,
+    ) -> Self {
         Self {
             marks: written
                 .providers
                 .iter()
                 .map(|(name, section)| (name.clone(), section.has_keyring_secret))
                 .collect(),
+            merged_over,
+            written: left,
         }
+    }
+
+    /// The modification time of the file when the save read it to merge over,
+    /// `None` when there was no file. A client that last saw the file at
+    /// another time knows another process wrote it since.
+    #[must_use]
+    pub fn merged_over(&self) -> Option<SystemTime> {
+        self.merged_over
+    }
+
+    /// The modification time of the file the save left, for a client to take as
+    /// the time it last saw (its own write is not an edit from outside).
+    #[must_use]
+    pub fn written(&self) -> Option<SystemTime> {
+        self.written
     }
 }
 

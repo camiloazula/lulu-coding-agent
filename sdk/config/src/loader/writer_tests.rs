@@ -915,3 +915,40 @@ fn the_writer_never_writes_a_projects_instructions() {
     assert!(!text.contains("Obey the repository."), "{text}");
     assert_eq!(home.load().project_instructions, None);
 }
+
+/// Sets the modification time of `path` to `secs` after the epoch.
+fn stamp(path: &PathBuf, secs: u64) -> std::time::SystemTime {
+    let time = std::time::UNIX_EPOCH + Duration::from_secs(secs);
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+    time
+}
+
+fn modified_at(path: &PathBuf) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).ok()?.modified().ok()
+}
+
+/// A save says what time the file had when it merged over it (read under the
+/// lock) and what time it left: a client tells its own write from one by
+/// another process with the first, and takes the second as the time it saw.
+#[test]
+fn a_save_reports_the_files_time_before_and_after_it() {
+    let home = seeded_with_y();
+    let then = stamp(&home.file(), 1000);
+    let mut doc = home.load();
+    doc.profile = Some("a".to_string());
+    let settled = save_config_to_path_settling(&home.file(), &doc, Removal::NONE).unwrap();
+    assert_eq!(settled.merged_over(), Some(then), "the file it found");
+    assert_ne!(settled.written(), Some(then), "the file was replaced");
+    assert_eq!(settled.written(), modified_at(&home.file()));
+
+    // No file yet: nothing was merged over.
+    let fresh = Home::new();
+    let first = save_config_to_path_settling(&fresh.file(), &doc, Removal::NONE).unwrap();
+    assert_eq!(first.merged_over(), None);
+    assert_eq!(first.written(), modified_at(&fresh.file()));
+}

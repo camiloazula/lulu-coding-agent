@@ -210,10 +210,21 @@ impl App {
         self.record_config_mtime();
     }
 
-    /// Re-seed the external-edit watcher's mtime baseline from the on-disk
-    /// config file. Call this after any TUI-initiated writer enqueue so the
-    /// run-loop's mtime watcher (`maybe_reload_config`) doesn't see our own
-    /// write and fire a redundant `ReloadConfig` on the next tick.
+    /// Move the external-edit watcher's mtime baseline past this process's own
+    /// saves. Call this after any TUI-initiated writer enqueue so the run-loop's
+    /// mtime watcher (`maybe_reload_config`) doesn't see our own write and fire
+    /// a redundant `ReloadConfig` on the next tick.
+    ///
+    /// The baseline takes the time our saves LEFT the file at, and only when
+    /// they found it at the time the watcher last saw: if the file had another
+    /// time when a save read it, another process wrote in between, and the
+    /// baseline stays so the next tick reloads (a baseline read back from disk
+    /// after the save would take that edit for ours for good, and the watcher
+    /// does not run while a turn streams, so the edit could wait a whole
+    /// session). A flush that wrote nothing (every panel key calls this) leaves
+    /// the baseline alone for the same reason. The reload reads what the save
+    /// merged over the edit; settings the edit changed that this save carried
+    /// are still the save's (the writer's "Not guaranteed").
     pub(crate) fn record_config_mtime(&mut self) {
         match self.settings.config_writer.flush() {
             // The write is done: the live documents take what it put on disk.
@@ -228,7 +239,11 @@ impl App {
                     .abandon_claims(&mut self.settings.global_config, &mut self.settings.config);
             }
         }
-        self.settings.config_mtime = crate::app::file_mtime(&crate::app::watched_config_file());
+        if let Some(writes) = self.settings.config_writer.take_writes() {
+            if writes.follow(self.settings.config_mtime) {
+                self.settings.config_mtime = writes.left();
+            }
+        }
     }
 
     /// Persist the active model to `~/.lulu/config.yaml` and update the
