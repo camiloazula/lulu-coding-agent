@@ -117,6 +117,21 @@ const CUT_PROMPT: &str = "the server cuts the prompt";
 /// A prompt the scripted agent answers with a thinking cut-off in the middle.
 const THINKING_CUT_PROMPT: &str = "the model thinks too long";
 
+/// A prompt the scripted agent answers with a reply cut at the length limit and
+/// continued, whose continuation is then stopped for thinking too long.
+const CONTINUED_THEN_CUT_PROMPT: &str = "the continuation thinks too long";
+/// The same, and the whole reply (the retry's text joined to the first part) is
+/// then rejected by a gate.
+/// The continuation opens with thinking, thinks again inside the stopped
+/// stream, and is cut.
+const CONTINUED_THOUGHTS_PROMPT: &str = "the continuation thinks before and during";
+/// Text, a thought, more text, then a gate rejects all of it.
+const TEXT_THOUGHT_TEXT_REJECTED_PROMPT: &str = "text, a thought, text, rejected";
+const CONTINUED_THEN_CUT_VETOED_PROMPT: &str = "the continuation thinks too long and is vetoed";
+/// The same, and the retry is cut off at the length limit again: the turn ends
+/// incomplete.
+const CONTINUED_THEN_CUT_INCOMPLETE_PROMPT: &str = "the continuation thinks too long and runs out";
+
 /// A prompt the scripted agent answers with blank text, then a thought, then
 /// the answer.
 const BLANK_THEN_THOUGHT_PROMPT: &str = "the model starts with a blank line";
@@ -312,6 +327,16 @@ fn scripted_agent(
                     let stops_mid_call = text == STOPPED_MID_CALL_PROMPT;
                     let cut = text == CUT_PROMPT;
                     let thinking_cut = text == THINKING_CUT_PROMPT;
+                    let continued_then_cut = [
+                        CONTINUED_THEN_CUT_PROMPT,
+                        CONTINUED_THEN_CUT_VETOED_PROMPT,
+                        CONTINUED_THEN_CUT_INCOMPLETE_PROMPT,
+                    ]
+                    .contains(&text.as_str());
+                    let continued_thoughts = text == CONTINUED_THOUGHTS_PROMPT;
+                    let text_thought_text = text == TEXT_THOUGHT_TEXT_REJECTED_PROMPT;
+                    let continued_vetoed = text == CONTINUED_THEN_CUT_VETOED_PROMPT;
+                    let continued_incomplete = text == CONTINUED_THEN_CUT_INCOMPLETE_PROMPT;
                     let blank_then_thought = text == BLANK_THEN_THOUGHT_PROMPT;
                     let repeat_cut = text == REPEAT_CUT_PROMPT;
                     let repeat_cut_rejected = text == REPEAT_CUT_REJECTED_PROMPT;
@@ -407,6 +432,7 @@ fn scripted_agent(
                             AgentEvent::DraftRejected {
                                 capability: "grounding".to_string(),
                                 reason: "unsupported claim".to_string(),
+                                draft_solid_bytes: None,
                             },
                             AgentEvent::TextDelta {
                                 data: "Final.".to_string(),
@@ -461,6 +487,115 @@ fn scripted_agent(
                         }
                         continue;
                     }
+                    if continued_thoughts || text_thought_text {
+                        let delta = |data: &str| AgentEvent::TextDelta {
+                            data: data.to_string(),
+                        };
+                        let thought = |data: &str| AgentEvent::ThinkingDelta {
+                            data: data.to_string(),
+                        };
+                        let mut events = if continued_thoughts {
+                            vec![
+                                delta("Hello wor"),
+                                thought("t1"),
+                                delta("ld draft"),
+                                thought("t2"),
+                                AgentEvent::DraftRejected {
+                                    capability: "lulu".to_string(),
+                                    reason: "the reply was stopped".to_string(),
+                                    draft_solid_bytes: Some(7),
+                                },
+                                AgentEvent::ThinkingCut {
+                                    thought: 2_500,
+                                    limit: 2_000,
+                                },
+                                delta("ld!"),
+                            ]
+                        } else {
+                            vec![
+                                delta("First."),
+                                thought("hmm"),
+                                delta("Second."),
+                                AgentEvent::DraftRejected {
+                                    capability: "grounding".to_string(),
+                                    reason: "unsupported claim".to_string(),
+                                    draft_solid_bytes: None,
+                                },
+                                delta("Final."),
+                            ]
+                        };
+                        events.extend([
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ]);
+                        for event in events {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
+                    if continued_then_cut {
+                        // The reply was cut at the length limit and continued:
+                        // the text of both streams reaches the frontend as
+                        // one, and the second stream's is the draft.
+                        let mut events = vec![
+                            AgentEvent::TextDelta {
+                                data: "Hello wor".to_string(),
+                            },
+                            AgentEvent::TextDelta {
+                                data: "ld draft".to_string(),
+                            },
+                            AgentEvent::DraftRejected {
+                                capability: "lulu".to_string(),
+                                reason: "the reply was stopped while the model was still thinking"
+                                    .to_string(),
+                                draft_solid_bytes: Some(7),
+                            },
+                            AgentEvent::ThinkingCut {
+                                thought: 2_500,
+                                limit: 2_000,
+                            },
+                            AgentEvent::TextDelta {
+                                data: "ld!".to_string(),
+                            },
+                        ];
+                        if continued_vetoed {
+                            // The gate judges the reply whole: the first part
+                            // is taken back with the rest, and a rewrite stands.
+                            events.extend([
+                                AgentEvent::DraftRejected {
+                                    capability: "grounding".to_string(),
+                                    reason: "unsupported claim".to_string(),
+                                    draft_solid_bytes: None,
+                                },
+                                AgentEvent::TextDelta {
+                                    data: "Rewritten.".to_string(),
+                                },
+                            ]);
+                        }
+                        if continued_incomplete {
+                            events.push(AgentEvent::TurnIncomplete {
+                                ending: agent::TurnIncomplete {
+                                    reason: agent::IncompleteReason::MaxTokens,
+                                    promised: String::new(),
+                                    recovery_spent: false,
+                                },
+                            });
+                        }
+                        events.extend([
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ]);
+                        for event in events {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
                     if thinking_cut {
                         for event in [
                             AgentEvent::TextDelta {
@@ -473,6 +608,7 @@ fn scripted_agent(
                                 capability: "lulu".to_string(),
                                 reason: "the reply was stopped while the model was still thinking"
                                     .to_string(),
+                                draft_solid_bytes: Some(11),
                             },
                             AgentEvent::ThinkingCut {
                                 thought: 2_500,
@@ -761,6 +897,7 @@ fn scripted_agent(
                         .send(AgentEvent::DraftRejected {
                             capability: "grounding".to_string(),
                             reason: "say what it printed\nquote the output".to_string(),
+                            draft_solid_bytes: None,
                         })
                         .await;
                     let _ = event_tx
@@ -2930,6 +3067,146 @@ async fn a_thinking_cut_off_reaches_the_editor_as_its_notice() {
         "{thoughts:?}"
     );
     assert_eq!(thoughts[1], "hmm", "the held thought follows its draft");
+}
+
+/// Run `prompt` against the scripted agent; what the editor was sent.
+async fn editor_updates_for(prompt: &'static str) -> Vec<SessionUpdate> {
+    let ((), harness) = run("allow", Some("openai:alpha"), async move |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(prompt))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    client.updates.clone()
+}
+
+fn thought_texts(updates: &[SessionUpdate]) -> Vec<String> {
+    updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::AgentThoughtChunk(chunk) => match &chunk.content {
+                ContentBlock::Text(text) => Some(text.text.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+fn message_texts(updates: &[SessionUpdate]) -> Vec<String> {
+    updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::AgentMessageChunk(chunk) => match &chunk.content {
+                ContentBlock::Text(text) => Some(text.text.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+const CUT_NOTICE: &str =
+    "\n\n→ The model thought for 2.5k tokens, past its 2k limit; asked again without thinking\n\n";
+
+/// A reply cut at the length limit and continued keeps its first part when the
+/// continuation is stopped for thinking too long (#319): only the stream that
+/// was stopped is a draft, so the editor reads the first part as a message,
+/// the draft in the thoughts, the notice, then the rest of the reply.
+#[tokio::test]
+async fn a_cut_after_a_continuation_leaves_the_earlier_reply_a_message() {
+    let updates = editor_updates_for(CONTINUED_THEN_CUT_PROMPT).await;
+    assert_eq!(message_texts(&updates), ["Hello wor", CUT_NOTICE, "ld!"]);
+    let thoughts = thought_texts(&updates);
+    assert!(
+        thoughts[0].contains("rejected this draft")
+            && thoughts[0].contains("ld draft")
+            && !thoughts[0].contains("Hello wor"),
+        "only the stopped stream is the draft: {thoughts:?}"
+    );
+    let order: Vec<&str> = update_kinds(&updates)
+        .into_iter()
+        .filter(|kind| matches!(*kind, "thought" | "agent"))
+        .collect();
+    assert_eq!(
+        order[..4],
+        ["agent", "thought", "agent", "agent"],
+        "first part, draft, notice, rest: {order:?}"
+    );
+}
+
+/// The first part of a continued reply is still held after a cut, because the
+/// reply it joins may yet be rejected whole (a gate judges the joined text, and
+/// ACP cannot take a message chunk back): the veto takes back the first part
+/// with the rest, and the editor reads only the rewrite as the answer.
+#[tokio::test]
+async fn a_veto_after_a_cut_continuation_takes_back_the_whole_reply() {
+    let updates = editor_updates_for(CONTINUED_THEN_CUT_VETOED_PROMPT).await;
+    assert_eq!(message_texts(&updates), [CUT_NOTICE, "Rewritten."]);
+    let thoughts = thought_texts(&updates);
+    assert!(
+        thoughts[0].contains("grounding rejected this draft")
+            && thoughts[0].contains("Hello world!"),
+        "the vetoed reply is the first part joined to the rest: {thoughts:?}"
+    );
+    assert!(
+        thoughts[1].contains("lulu rejected this draft") && thoughts[1].contains("ld draft"),
+        "the stopped stream's draft follows, as the TUI orders its rows: {thoughts:?}"
+    );
+}
+
+/// The same when the retry is cut off at the length limit again and the turn
+/// ends incomplete: the first part was never the answer, so it is narration,
+/// in the thoughts, as the TUI and one-shot show it.
+#[tokio::test]
+async fn an_incomplete_turn_after_a_cut_continuation_has_no_answer_text() {
+    let updates = editor_updates_for(CONTINUED_THEN_CUT_INCOMPLETE_PROMPT).await;
+    let messages = message_texts(&updates);
+    assert!(
+        messages
+            .iter()
+            .all(|message| !message.contains("Hello wor")),
+        "{messages:?}"
+    );
+    let thoughts = thought_texts(&updates);
+    assert!(
+        thoughts.iter().any(|thought| thought.contains("Hello wor")),
+        "{thoughts:?}"
+    );
+}
+
+/// Thoughts around the stopped stream's text (#319), in the order the TUI shows
+/// them: the one before its text stays with the first part of the reply, then
+/// the draft's notice, then the one inside the draft.
+#[tokio::test]
+async fn thoughts_around_a_cut_streams_text_stay_with_the_part_they_follow() {
+    let updates = editor_updates_for(CONTINUED_THOUGHTS_PROMPT).await;
+    assert_eq!(message_texts(&updates), ["Hello wor", CUT_NOTICE, "ld!"]);
+    let thoughts = thought_texts(&updates);
+    assert_eq!(thoughts[0], "t1");
+    assert!(thoughts[1].contains("ld draft"), "{thoughts:?}");
+    assert_eq!(
+        thoughts[2], "t2",
+        "the thought inside the draft follows its notice"
+    );
+}
+
+/// Text, a thought, more text, then a rejection (#318): all of the text is the
+/// draft, though a thought came between its pieces, and none of it is sent as
+/// a message.
+#[tokio::test]
+async fn a_draft_split_by_a_thought_is_never_a_message() {
+    let updates = editor_updates_for(TEXT_THOUGHT_TEXT_REJECTED_PROMPT).await;
+    assert_eq!(message_texts(&updates), ["Final."]);
+    let thoughts = thought_texts(&updates);
+    assert!(thoughts[0].contains("First.Second."), "{thoughts:?}");
+    assert_eq!(thoughts[1], "hmm");
 }
 
 /// A limit learned from a refusal for memory shows in `/settings` as the

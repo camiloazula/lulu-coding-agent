@@ -1107,6 +1107,7 @@ fn a_rejected_draft_notice_belongs_to_the_turn() {
     let rejected = AgentEvent::DraftRejected {
         capability: "grounding".to_string(),
         reason: "unsupported".to_string(),
+        draft_solid_bytes: None,
     };
     assert!(
         is_turn_event(&rejected),
@@ -1573,6 +1574,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
         AgentEvent::DraftRejected {
             capability: "grounding".into(),
             reason: "unsupported".into(),
+            draft_solid_bytes: None,
         },
         AgentEvent::TurnIncomplete {
             ending: agent::TurnIncomplete {

@@ -110,10 +110,11 @@ impl AcpState {
         // Answer text held back until we know what it is. ACP cannot take a
         // message chunk back, and a capability's `before_finish` may still
         // reject the answer being streamed, so text is sent only at the end
-        // of its segment: as a message when a tool call, more text after a
-        // thought, or the end of the run follows it, or as a thought when it
-        // was a rejected draft. A thought that follows held text waits behind
-        // it (`Held`). Editors see each segment whole instead of token by token.
+        // of its segment: as a message when a tool call or the end of the run
+        // follows it, or as a thought when it was a rejected draft. Thoughts and
+        // notices that follow held text wait behind it, in order (`Held`), and
+        // a rejection takes back the text of every piece. Editors see each
+        // segment whole instead of token by token.
         let mut pending = Held::default();
         let mut stop_reason = StopReason::EndTurn;
         // Each call as it started, by call id: its permission request shows
@@ -139,28 +140,23 @@ impl AcpState {
                 event
             };
             match event {
-                AgentEvent::TextDelta { data } => {
-                    // Text after a held thought or notice: they go out in the
-                    // order they came before this text is held. A notice with
-                    // new text after it means no gate rejected the text it
-                    // followed.
-                    if !pending.thought.is_empty() || !pending.notices.is_empty() {
-                        self.release_message(cx, sid, &mut pending, &mut rx).await?;
-                    }
-                    pending.text.push_str(&data);
-                }
+                // Text, thoughts and notices are held in the order they came
+                // and go out together once the text is settled: a later
+                // rejection takes back all the text, whatever came between
+                // its pieces.
+                AgentEvent::TextDelta { data } => pending.push_text(&data),
                 // A thought that follows held text waits behind it: the text
                 // may be a draft a capability, or a thinking cut-off, rejects,
                 // and ACP cannot take a message chunk back.
                 AgentEvent::ThinkingDelta { data } => {
-                    // A thought after a queued notice belongs to a new
-                    // response (the cut stream ended at the notice, and a
-                    // rejection of its text would have come first): text and
-                    // notice go out before it.
-                    if !pending.notices.is_empty() {
-                        self.release_message(cx, sid, &mut pending, &mut rx).await?;
-                    }
-                    if pending.text.trim().is_empty() {
+                    if pending.has_text() {
+                        pending.push_thought(&data);
+                    } else {
+                        // Nothing to wait behind: a notice held with no text
+                        // goes out first, then the thought.
+                        if pending.has_notice() {
+                            self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                        }
                         self.chunk_or_cancel_turn(
                             cx,
                             sid,
@@ -168,35 +164,51 @@ impl AcpState {
                             &mut rx,
                         )
                         .await?;
-                    } else {
-                        pending.thought.push_str(&data);
                     }
                 }
                 // The held-back text was a draft a capability rejected: it
                 // goes to the thought stream, under the reason, so the only
                 // message the editor shows is the answer that was accepted.
-                AgentEvent::DraftRejected { capability, reason } => {
-                    let draft = std::mem::take(&mut pending.text);
+                // When the draft is only the last stream's text
+                // (`draft_solid_bytes`), what was held before it is an earlier
+                // part of a reply the run keeps (cut at the length limit and
+                // continued): it stays held, not sent, because the reply it is
+                // joined to may still be rejected whole, and goes out with
+                // the retry's text once that is settled.
+                AgentEvent::DraftRejected {
+                    capability,
+                    reason,
+                    draft_solid_bytes,
+                } => {
+                    let (draft, aside) = pending.take_draft(draft_solid_bytes);
                     let notice = format!(
                         "\n{} {capability} rejected this draft: {}\n\n{draft}\n",
                         present::glyph::RETRIED,
                         first_line(&reason)
                     );
-                    self.chunk_or_cancel_turn(
-                        cx,
-                        sid,
-                        SessionUpdate::AgentThoughtChunk(text_chunk(notice)),
-                        &mut rx,
-                    )
-                    .await?;
-                    self.release_thought(cx, sid, &mut pending, &mut rx).await?;
+                    if pending.parts.is_empty() {
+                        self.chunk_or_cancel_turn(
+                            cx,
+                            sid,
+                            SessionUpdate::AgentThoughtChunk(text_chunk(notice)),
+                            &mut rx,
+                        )
+                        .await?;
+                        self.release_parts(cx, sid, aside, &mut rx).await?;
+                    } else {
+                        // An earlier part stays held: the draft's notice and
+                        // the thoughts that came inside it wait behind it, in
+                        // the order they came, as the TUI shows them.
+                        pending.parts.push(Part::Draft(notice));
+                        pending.parts.extend(aside);
+                    }
                 }
                 // The model stopped before finishing: the held-back text is
                 // its narration, so it goes to the thought stream, and the
                 // one message the editor shows is the notice. A reply cut off
                 // at the length limit ends the turn `max_tokens`.
                 AgentEvent::TurnIncomplete { ending } => {
-                    let narration = std::mem::take(&mut pending.text);
+                    let (narration, aside) = pending.take_draft(None);
                     if !narration.is_empty() {
                         self.chunk_or_cancel_turn(
                             cx,
@@ -206,7 +218,7 @@ impl AcpState {
                         )
                         .await?;
                     }
-                    self.release_thought(cx, sid, &mut pending, &mut rx).await?;
+                    self.release_parts(cx, sid, aside, &mut rx).await?;
                     // The TUI's problem block (§9.10): glyph and title, the
                     // cause, the way forward; no resume on a second strike.
                     let problem = present::Problem::incomplete(&ending);
@@ -468,15 +480,24 @@ impl AcpState {
                 // The model thought past its limit: the TUI's notice,
                 // after the text held back so far.
                 AgentEvent::ThinkingCut { thought, limit } => {
-                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
                     let notice = present::notice(&present::thinking_cut(thought, limit));
-                    self.chunk_or_cancel_turn(
-                        cx,
-                        sid,
-                        SessionUpdate::AgentMessageChunk(text_chunk(notice)),
-                        &mut rx,
-                    )
-                    .await?;
+                    if pending.has_text() {
+                        // Text of the reply the run keeps (continued after
+                        // the length limit) is still held, and a gate may
+                        // yet reject the whole reply: the notice waits
+                        // behind it, as a repeat cut's does, and the retry's text
+                        // follows it (maybe mid-word): set apart by blank lines.
+                        pending.push_notice(format!("\n\n{notice}\n\n"));
+                    } else {
+                        self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                        self.chunk_or_cancel_turn(
+                            cx,
+                            sid,
+                            SessionUpdate::AgentMessageChunk(text_chunk(notice)),
+                            &mut rx,
+                        )
+                        .await?;
+                    }
                 }
                 // The reply repeated itself and was stopped: the TUI's notice,
                 // after the text held back so far.
@@ -484,10 +505,8 @@ impl AcpState {
                     // The held text ends where the loop began. The notice
                     // waits behind it: a gate may still reject the text,
                     // and it must not have been sent already.
-                    present::drop_tail(&mut pending.text, bytes);
-                    pending
-                        .notices
-                        .push(present::notice(&present::repeat_cut(dropped)));
+                    pending.drop_tail(bytes);
+                    pending.push_notice(present::notice(&present::repeat_cut(dropped)));
                 }
                 AgentEvent::TurnIdle => {
                     if !output_done {
@@ -536,7 +555,8 @@ impl AcpState {
         Ok(StopReason::EndTurn)
     }
 
-    /// Send the held-back answer text as one message chunk, mid-turn.
+    /// Send everything held, in the order it came, mid-turn: the text once it
+    /// is settled, with the thoughts and notices that came between.
     async fn release_message(
         &self,
         cx: &ConnectionTo<Client>,
@@ -544,75 +564,37 @@ impl AcpState {
         pending: &mut Held,
         rx: &mut mpsc::Receiver<AgentEvent>,
     ) -> Result<()> {
-        if !pending.text.is_empty() {
-            let text = std::mem::take(&mut pending.text);
-            self.chunk_or_cancel_turn(
-                cx,
-                sid,
-                SessionUpdate::AgentMessageChunk(text_chunk(text)),
-                rx,
-            )
-            .await?;
-        }
-        self.release_thought(cx, sid, pending, rx).await
+        let parts = std::mem::take(&mut pending.parts);
+        self.release_parts(cx, sid, parts, rx).await
     }
 
-    /// Send the thought held behind the text, then the notices held behind
-    /// both, once the text is settled.
-    async fn release_thought(
+    /// Send `parts` in order.
+    async fn release_parts(
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
-        pending: &mut Held,
+        parts: Vec<Part>,
         rx: &mut mpsc::Receiver<AgentEvent>,
     ) -> Result<()> {
-        if !pending.thought.is_empty() {
-            let thought = std::mem::take(&mut pending.thought);
-            self.chunk_or_cancel_turn(
-                cx,
-                sid,
-                SessionUpdate::AgentThoughtChunk(text_chunk(thought)),
-                rx,
-            )
-            .await?;
-        }
-        for notice in std::mem::take(&mut pending.notices) {
-            self.chunk_or_cancel_turn(
-                cx,
-                sid,
-                SessionUpdate::AgentMessageChunk(text_chunk(notice)),
-                rx,
-            )
-            .await?;
+        for part in parts {
+            if let Some(update) = part.update() {
+                self.chunk_or_cancel_turn(cx, sid, update, rx).await?;
+            }
         }
         Ok(())
     }
 
-    /// Send the held-back answer text once the turn has ended.
+    /// Send what is held once the turn has ended.
     fn send_message(
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
         pending: &mut Held,
     ) -> Result<()> {
-        if !pending.text.is_empty() {
-            let text = std::mem::take(&mut pending.text);
-            self.chunk(cx, sid, SessionUpdate::AgentMessageChunk(text_chunk(text)))?;
-        }
-        if !pending.thought.is_empty() {
-            let thought = std::mem::take(&mut pending.thought);
-            self.chunk(
-                cx,
-                sid,
-                SessionUpdate::AgentThoughtChunk(text_chunk(thought)),
-            )?;
-        }
-        for notice in std::mem::take(&mut pending.notices) {
-            self.chunk(
-                cx,
-                sid,
-                SessionUpdate::AgentMessageChunk(text_chunk(notice)),
-            )?;
+        for part in std::mem::take(&mut pending.parts) {
+            if let Some(update) = part.update() {
+                self.chunk(cx, sid, update)?;
+            }
         }
         Ok(())
     }
@@ -835,16 +817,141 @@ impl AcpState {
 /// the editor starts the agent, so it is where to restart it.
 const AGENT_GONE_CAUSE: &str = "Restart the agent from your editor.";
 
-/// What a turn holds back until it knows what it is: answer text, and a
-/// thought that arrived behind that text (the text may be a rejected draft, and
-/// a message chunk cannot be taken back).
+/// One piece of what a turn holds back, in the order it came.
+enum Part {
+    /// Answer text.
+    Text(String),
+    /// A thought that arrived behind held text.
+    Thought(String),
+    /// A rejected draft's notice, with the draft: a thought, kept apart from
+    /// the thoughts that follow it.
+    Draft(String),
+    /// A notice (a cut's) that came while the text was held.
+    Notice(String),
+}
+
+impl Part {
+    /// The update that sends it: text and notices are messages, a thought a
+    /// thought. Nothing for an empty piece.
+    fn update(self) -> Option<SessionUpdate> {
+        match self {
+            Self::Text(text) | Self::Notice(text) if !text.is_empty() => {
+                Some(SessionUpdate::AgentMessageChunk(text_chunk(text)))
+            }
+            Self::Thought(text) | Self::Draft(text) if !text.is_empty() => {
+                Some(SessionUpdate::AgentThoughtChunk(text_chunk(text)))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// What a turn holds back until it knows what it is: answer text, and the
+/// thoughts and notices that came after it, in order. The text may be a
+/// rejected draft, and a message chunk cannot be taken back, so all of it
+/// waits for the end of its segment; a rejection takes back the text of every
+/// piece, whatever came between them.
 #[derive(Default)]
 struct Held {
-    text: String,
-    thought: String,
-    /// Notices that came while the text was held: they follow it, wherever
-    /// it goes (a message, or the thoughts when it was a rejected draft).
-    notices: Vec<String>,
+    parts: Vec<Part>,
+}
+
+impl Held {
+    fn push_text(&mut self, data: &str) {
+        match self.parts.last_mut() {
+            Some(Part::Text(text)) => text.push_str(data),
+            _ => self.parts.push(Part::Text(data.to_string())),
+        }
+    }
+
+    fn push_thought(&mut self, data: &str) {
+        match self.parts.last_mut() {
+            Some(Part::Thought(thought)) => thought.push_str(data),
+            _ => self.parts.push(Part::Thought(data.to_string())),
+        }
+    }
+
+    fn push_notice(&mut self, notice: String) {
+        self.parts.push(Part::Notice(notice));
+    }
+
+    /// Answer text that is more than whitespace is held.
+    fn has_text(&self) -> bool {
+        self.parts
+            .iter()
+            .any(|part| matches!(part, Part::Text(text) if !text.trim().is_empty()))
+    }
+
+    fn has_notice(&self) -> bool {
+        self.parts
+            .iter()
+            .any(|part| matches!(part, Part::Notice(_)))
+    }
+
+    /// The held text ends where a loop began: `bytes` come off the end of the
+    /// text, whatever thoughts or notices sit between its pieces.
+    fn drop_tail(&mut self, bytes: usize) {
+        let mut left = bytes;
+        for part in self.parts.iter_mut().rev() {
+            if left == 0 {
+                break;
+            }
+            if let Part::Text(text) = part {
+                let before = text.len();
+                present::drop_tail(text, left);
+                left = left.saturating_sub(before - text.len());
+            }
+        }
+    }
+
+    /// The draft the held text holds, and the thoughts and notices that came
+    /// with it, in order, to go out after its notice. `None`: all the text
+    /// (every piece joined). `Some(solid)`: only its end
+    /// ([`present::take_draft`]); the earlier part of the reply stays held,
+    /// and so do the thoughts and notices that sit before the draft began.
+    fn take_draft(&mut self, solid: Option<usize>) -> (String, Vec<Part>) {
+        let mut all: String = self
+            .parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        let Some(solid) = solid else {
+            let aside = self
+                .parts
+                .drain(..)
+                .filter(|part| !matches!(part, Part::Text(_)))
+                .collect();
+            return (all, aside);
+        };
+        let draft = present::take_draft(&mut all, solid);
+        // Whitespace alone is no earlier reply.
+        let mut left = if all.trim().is_empty() { 0 } else { all.len() };
+        let (mut kept, mut aside) = (Vec::new(), Vec::new());
+        let mut drafting = false;
+        for part in self.parts.drain(..) {
+            match part {
+                Part::Text(text) if left >= text.len() => {
+                    left -= text.len();
+                    kept.push(Part::Text(text));
+                }
+                Part::Text(mut text) => {
+                    if left > 0 {
+                        text.truncate(left);
+                        kept.push(Part::Text(text));
+                        left = 0;
+                    }
+                    drafting = true;
+                }
+                other if drafting => aside.push(other),
+                other => kept.push(other),
+            }
+        }
+        self.parts = kept;
+        (draft, aside)
+    }
 }
 
 /// A call as it started: its tool, its label and when.

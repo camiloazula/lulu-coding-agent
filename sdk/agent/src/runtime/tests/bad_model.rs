@@ -815,12 +815,60 @@ async fn a_tool_call_whose_stream_breaks_is_sent_again_once() {
     assert_eq!(requests[1].tool_choice, requests[0].tool_choice);
 
     let mut drafts = Vec::new();
+    let mut sizes = Vec::new();
     while let Ok(event) = events_rx.try_recv() {
-        if let RunEvent::FinishRejected { capability, .. } = event {
+        if let RunEvent::FinishRejected {
+            capability,
+            draft_bytes,
+            ..
+        } = event
+        {
             drafts.push(capability);
+            sizes.push(draft_bytes);
         }
     }
     assert_eq!(drafts, [RUN_LOOP_NAME], "the streamed text was a draft");
+    assert_eq!(
+        sizes,
+        [Some("Let me read notes.md.".len())],
+        "the draft is the stream's own text"
+    );
+}
+
+/// A reply cut at the length limit and continued keeps its first part when the
+/// continuation's stream breaks during a call and is sent again (#319): the
+/// draft is the broken stream's own text, not the reply before it.
+#[tokio::test]
+async fn a_broken_stream_after_a_continuation_rejects_only_its_own_text() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let model = ScriptedModel::new(vec![
+        stop_turn("Let me ", StopReason::MaxTokens),
+        broken_call_turn("read notes.md.", "r1", "read"),
+        call_turn("r2", "read", &read_args("notes.md")),
+        text_turn("It says alpha-marker."),
+    ])
+    .truncating(&[1]);
+    let (events_tx, mut events_rx) = mpsc::channel(64);
+
+    let result = runner(model, &dir)
+        .run_with_events(ctx, "what is in notes.md?", &[], Some(events_tx))
+        .await
+        .expect("the run ends");
+
+    assert_eq!(result.end, RunEnd::Output("It says alpha-marker.".into()));
+    let mut streamed = String::new();
+    let mut sizes = Vec::new();
+    while let Ok(event) = events_rx.try_recv() {
+        match event {
+            RunEvent::TextDelta(text) if sizes.is_empty() => streamed.push_str(&text),
+            RunEvent::FinishRejected { draft_bytes, .. } => sizes.push(draft_bytes),
+            _ => {}
+        }
+    }
+    assert_eq!(streamed, "Let me read notes.md.");
+    assert_eq!(sizes, [Some("read notes.md.".len())]);
+    let kept = streamed.len() - sizes[0].unwrap();
+    assert_eq!(&streamed[..kept], "Let me ", "the first part stands");
 }
 
 /// A stream that breaks again after its re-send ends the turn incomplete, not

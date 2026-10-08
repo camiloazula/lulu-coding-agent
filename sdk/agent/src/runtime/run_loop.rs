@@ -316,6 +316,9 @@ where
                                 reason:
                                     "the stream broke during a tool call; sending the request again"
                                         .to_string(),
+                                // This stream's text only, as a thinking
+                                // cut's is.
+                                draft_bytes: Some(text_buf.len()),
                             })
                             .await;
                     }

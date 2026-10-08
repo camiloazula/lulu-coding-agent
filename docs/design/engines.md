@@ -684,8 +684,14 @@ which the length-limit retry also uses, so it survives a rebuild or re-send of
 the request) and the same tool choice. A model that ignores Off is not cut
 again; the length limit still bounds it. Text streamed before the cut is marked
 a draft (`FinishRejected`, "the reply was stopped while the model was still
-thinking") like any rejected reply, and the run names the cut itself
-(`ThinkingCut`, `present::thinking_cut`: *The model thought for 2.5k tokens,
+thinking") like any rejected reply, but only the stopped stream's own text
+(`draft_bytes`): a first part of the reply cut at the length limit and continued
+(or text the run asked again after: a nudged announcement, a re-issued
+malformed call, a structured-output repair) stands on every frontend, provisionally
+until the answer is accepted, while a `before_finish` veto, which judges the
+whole answer, names no part and takes it all back, the first part included
+(every frontend holds it revocably). The run names the
+cut itself (`ThinkingCut`, `present::thinking_cut`: *The model thought for 2.5k tokens,
 past its 2k limit; asked again without thinking*, with the limit that was
 applied): a notice in the TUI, an agent message in ACP, a line on stderr in
 one-shot and a `thinking_cut` frame in the HTTP host. A cut is per step, not

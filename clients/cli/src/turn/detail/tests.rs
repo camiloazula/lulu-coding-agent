@@ -213,6 +213,7 @@ fn the_steps_are_every_tool_call_thought_and_draft() {
             text: "draft".to_string(),
             capability: "grounding".to_string(),
             reason: "no".to_string(),
+            continues: false,
         },
         TurnBlock::System {
             text: "→".to_string(),

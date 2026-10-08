@@ -46,7 +46,11 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         AgentEvent::ThinkingDelta { data } => app.append_thinking(&data),
         // The answer streamed so far was a draft a capability sent back:
         // fold it into one collapsed row before the retry streams.
-        AgentEvent::DraftRejected { capability, reason } => app.reject_draft(capability, reason),
+        AgentEvent::DraftRejected {
+            capability,
+            reason,
+            draft_solid_bytes,
+        } => app.reject_draft(capability, reason, draft_solid_bytes),
         // The model stopped before finishing: the narration stays where it
         // streamed, and a `▲` problem state closes it where an answer would
         // be. Its `enter resume` works until the next turn starts, unless
@@ -56,6 +60,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             app.release_running_steps();
             // `/copy` takes the last answer; the narration is not one.
             app.conversation.last_response.clear();
+            app.conversation.copy_continues = false;
             app.turn.redo = (!ending.recovery_spent).then_some(Redo::Resume);
             app.conversation
                 .pending_blocks
@@ -79,6 +84,8 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             // A step still running (calls in parallel) stays live.
             app.park_running_step();
             app.flush_active();
+            // The text before a call is no longer the start of an answer.
+            app.conversation.copy_continues = false;
             app.turn.started_tools.insert(
                 call_id.clone(),
                 StartedTool {
@@ -981,7 +988,506 @@ mod tests {
         AgentEvent::DraftRejected {
             capability: "grounding".to_string(),
             reason: "unsupported claim\nquote the search".to_string(),
+            draft_solid_bytes: None,
         }
+    }
+
+    /// The run's rejection of the one stream it stopped for thinking too long:
+    /// `draft`, the end of the text held, is the draft.
+    fn stream_rejected(draft: &str) -> AgentEvent {
+        AgentEvent::DraftRejected {
+            capability: "lulu".to_string(),
+            reason: "the reply was stopped while the model was still thinking".to_string(),
+            draft_solid_bytes: Some(agent::present::solid_bytes(draft)),
+        }
+    }
+
+    fn shown_blocks(app: &App) -> Vec<&TurnBlock> {
+        app.conversation
+            .transcript_cells
+            .iter()
+            .map(|cell| &cell.block)
+            .chain(app.conversation.pending_blocks.iter())
+            .collect()
+    }
+
+    /// A reply cut at the length limit and continued keeps its first part when
+    /// the continuation is stopped for thinking too long (#319): the row
+    /// holds only the stopped stream's text, the first part stays shown as
+    /// text before it, and `/copy` carries on from it into the rest.
+    #[tokio::test]
+    async fn a_cut_after_a_continuation_leaves_the_earlier_reply_standing() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("Hello wor")).await;
+        handle_agent_event(&mut app, text_delta("ld draft")).await;
+
+        handle_agent_event(&mut app, stream_rejected("ld draft")).await;
+
+        let shown = shown_blocks(&app);
+        assert!(
+            matches!(
+                shown.as_slice(),
+                [TurnBlock::Text { text: earlier }, TurnBlock::RejectedDraft { text: draft, .. }]
+                    if earlier == "Hello wor" && draft == "ld draft"
+            ),
+            "{shown:?}"
+        );
+        assert_eq!(app.conversation.last_response, "Hello wor");
+
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ThinkingCut {
+                thought: 2_500,
+                limit: 2_000,
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, text_delta("ld!")).await;
+        assert_eq!(
+            app.conversation.last_response, "Hello world!",
+            "`/copy` holds the reply the run kept, whole"
+        );
+    }
+
+    /// A rejection of the whole text still takes back all of it, a reply
+    /// continued after the length limit included: the rewrite starts clean.
+    #[tokio::test]
+    async fn a_veto_after_a_continuation_takes_back_the_whole_reply() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("Hello wor")).await;
+        handle_agent_event(&mut app, text_delta("ld")).await;
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let shown = shown_blocks(&app);
+        assert!(
+            matches!(
+                shown.as_slice(),
+                [TurnBlock::RejectedDraft { text, .. }] if text == "Hello world"
+            ),
+            "{shown:?}"
+        );
+        assert!(app.conversation.last_response.is_empty());
+    }
+
+    /// Paragraphs of the earlier reply already printed are left alone when the
+    /// draft is all in the tail: nothing is reprinted.
+    #[tokio::test]
+    async fn a_cut_after_a_continuation_leaves_printed_paragraphs_alone() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("First paragraph.\n\nSecond wor")).await;
+        handle_agent_event(&mut app, text_delta("ld draft")).await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+        assert!(
+            app.conversation.transcript_cells.iter().any(
+                |cell| matches!(&cell.block, TurnBlock::Text { text } if text.starts_with("First"))
+            ),
+            "the first paragraph is on screen"
+        );
+
+        handle_agent_event(&mut app, stream_rejected("ld draft")).await;
+
+        assert!(
+            matches!(
+                shown_blocks(&app).as_slice(),
+                [TurnBlock::Text { text: printed }, TurnBlock::Text { text: earlier }, TurnBlock::RejectedDraft { text: draft, .. }]
+                    if printed.starts_with("First paragraph.")
+                        && earlier == "Second wor"
+                        && draft == "ld draft"
+            ),
+            "{:?}",
+            shown_blocks(&app)
+        );
+        assert!(
+            app.conversation.reflow.pending_until().is_none(),
+            "nothing printed was taken back"
+        );
+        assert_eq!(
+            app.conversation.last_response,
+            "First paragraph.\n\nSecond wor"
+        );
+    }
+
+    /// A draft that reaches back into printed paragraphs takes those back and
+    /// leaves the earlier reply before them, printed again by the reflow.
+    #[tokio::test]
+    async fn a_cut_draft_that_was_printed_leaves_the_earlier_reply_before_its_row() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("Earlier reply.\n\n")).await;
+        handle_agent_event(&mut app, text_delta("Draft one.\n\nDraft two")).await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+        assert!(app.conversation.pending_blocks.is_empty());
+
+        handle_agent_event(&mut app, stream_rejected("Draft one.\n\nDraft two")).await;
+
+        let cells: Vec<&TurnBlock> = app
+            .conversation
+            .transcript_cells
+            .iter()
+            .map(|cell| &cell.block)
+            .collect();
+        assert!(
+            matches!(
+                cells.as_slice(),
+                [TurnBlock::Text { text: earlier }, TurnBlock::RejectedDraft { text: draft, .. }]
+                    if earlier.trim_end() == "Earlier reply."
+                        && draft == "Draft one.\n\nDraft two"
+            ),
+            "{cells:?}"
+        );
+        assert!(app.conversation.reflow.pending_until().is_some());
+    }
+
+    /// The TUI trims the blank lines between its blocks, so a count that
+    /// included them would land short: the draft is found by the text that is
+    /// not whitespace.
+    #[tokio::test]
+    async fn the_draft_is_found_though_blank_lines_were_trimmed() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("First.\n\n")).await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+        // Four blank lines open the stream the run stops: the TUI drops them
+        // once it peels the block.
+        handle_agent_event(&mut app, text_delta("\n\n\n\nSecond draft")).await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+
+        handle_agent_event(&mut app, stream_rejected("\n\n\n\nSecond draft")).await;
+
+        let shown = shown_blocks(&app);
+        assert!(
+            matches!(
+                shown.as_slice(),
+                [TurnBlock::Text { text: earlier }, TurnBlock::RejectedDraft { text: draft, .. }]
+                    if earlier.trim() == "First." && draft == "Second draft"
+            ),
+            "{shown:?}"
+        );
+    }
+
+    /// A call after the rejection ends the reply the `/copy` carried on: the
+    /// text after the call starts over.
+    #[tokio::test]
+    async fn a_call_after_the_rejection_ends_the_reply_copy_carries_on() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("Hello wor")).await;
+        handle_agent_event(&mut app, text_delta("ld draft")).await;
+        handle_agent_event(&mut app, stream_rejected("ld draft")).await;
+        let args = serde_json::json!({"path": "a.rs"});
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ToolStart {
+                label: crate::registration::label_of("read", &args),
+                name: "read".to_string(),
+                args,
+                call_id: "c1".to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, text_delta("Done.")).await;
+        assert_eq!(app.conversation.last_response, "Done.");
+    }
+
+    /// The first part a cut left standing is provisional: a gate that then
+    /// rejects the whole reply (no count) takes it back with the rest, past
+    /// the row that kept it, and the stopped stream's row and the notice stay
+    /// behind the new row. The recorded answer is the rewrite alone.
+    #[tokio::test]
+    async fn a_veto_after_a_cut_continuation_takes_back_the_whole_reply() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("Hello wor")).await;
+        handle_agent_event(&mut app, text_delta("ld draft")).await;
+        handle_agent_event(&mut app, stream_rejected("ld draft")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ThinkingCut {
+                thought: 2_500,
+                limit: 2_000,
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, text_delta("ld!")).await;
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let shown = shown_blocks(&app);
+        assert!(
+            matches!(
+                shown.as_slice(),
+                [
+                    TurnBlock::RejectedDraft { text: whole, continues: false, .. },
+                    TurnBlock::RejectedDraft { text: stream, continues: true, .. },
+                    TurnBlock::System { .. },
+                ] if whole == "Hello world!" && stream == "ld draft"
+            ),
+            "{shown:?}"
+        );
+        assert!(app.conversation.last_response.is_empty());
+        assert!(!app.conversation.copy_continues);
+    }
+
+    /// The same when the first part, its row and the notice are printed, and
+    /// when a live notice and the retry's text are still waiting after them:
+    /// the veto reaches back over the printed text, and the reflow reprints.
+    #[tokio::test]
+    async fn a_veto_after_a_cut_continuation_reaches_printed_text() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("First paragraph.\n\nSecond wor")).await;
+        handle_agent_event(&mut app, text_delta("ld draft")).await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+        handle_agent_event(&mut app, stream_rejected("ld draft")).await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+        // The notice and the retry's text are live when the veto comes.
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ThinkingCut {
+                thought: 2_500,
+                limit: 2_000,
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, text_delta("ld!")).await;
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let cells: Vec<&TurnBlock> = app
+            .conversation
+            .transcript_cells
+            .iter()
+            .map(|cell| &cell.block)
+            .collect();
+        assert!(
+            matches!(
+                cells.as_slice(),
+                [
+                    TurnBlock::RejectedDraft { text: whole, .. },
+                    TurnBlock::RejectedDraft { text: stream, continues: true, .. },
+                ] if whole == "First paragraph.\n\nSecond world!" && stream == "ld draft"
+            ),
+            "{cells:?}"
+        );
+        assert!(
+            matches!(
+                app.conversation.pending_blocks.as_slice(),
+                [TurnBlock::System { .. }]
+            ),
+            "the notice stays behind the rows: {:?}",
+            app.conversation.pending_blocks
+        );
+        assert!(app.conversation.reflow.pending_until().is_some());
+    }
+
+    /// A text, a live thought, more text, then a rejection (#318): the printed
+    /// first text is part of the draft though the thought and the second text
+    /// are still live; the thought stays, behind the row.
+    #[tokio::test]
+    async fn a_rejection_reaches_printed_text_past_a_live_thought() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("First part.")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ThinkingDelta {
+                data: "hmm".to_string(),
+            },
+        )
+        .await;
+        // The first text settled with the thought's start and is printed; the
+        // thought is live until the second text opens.
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+        handle_agent_event(&mut app, text_delta("Second part.")).await;
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let shown = shown_blocks(&app);
+        assert!(
+            matches!(
+                shown.as_slice(),
+                [TurnBlock::RejectedDraft { text, .. }, TurnBlock::Thinking { .. }]
+                    if text == "First part.Second part."
+            ),
+            "{shown:?}"
+        );
+    }
+
+    /// `/copy` does not carry a cut's first part into the next turn.
+    #[tokio::test]
+    async fn the_copy_a_cut_carried_on_ends_with_its_turn() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("Hello wor")).await;
+        handle_agent_event(&mut app, text_delta("ld draft")).await;
+        handle_agent_event(&mut app, stream_rejected("ld draft")).await;
+        assert_eq!(app.conversation.last_response, "Hello wor");
+
+        // The turn ends (stopped, say) before the retry's text streams.
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("Next.")).await;
+        assert_eq!(app.conversation.last_response, "Next.");
+    }
+
+    /// The first part was printed before the cut, so the stopped stream's row
+    /// has no text of its own to hold it: a veto of the whole reply still
+    /// reaches back over the row to the printed first part.
+    #[tokio::test]
+    async fn a_veto_reaches_a_first_part_that_was_printed_before_the_cut() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("First.\n\n")).await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+        handle_agent_event(&mut app, text_delta("Second draft")).await;
+        handle_agent_event(&mut app, stream_rejected("Second draft")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ThinkingCut {
+                thought: 2_500,
+                limit: 2_000,
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, text_delta("Rest.")).await;
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let shown = shown_blocks(&app);
+        assert!(
+            matches!(
+                shown.as_slice(),
+                [
+                    TurnBlock::RejectedDraft { text: whole, .. },
+                    TurnBlock::RejectedDraft { text: stream, .. },
+                    TurnBlock::System { .. },
+                ] if whole.trim_end() == "First.\n\nRest." && stream == "Second draft"
+            ),
+            "{shown:?}"
+        );
+    }
+
+    /// Two streams of one reply stopped in turn (a broken stream sent again,
+    /// then a cut): a veto of the whole reply reaches back over both rows.
+    #[tokio::test]
+    async fn a_veto_reaches_back_over_two_stopped_streams() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("Hello wor")).await;
+        handle_agent_event(&mut app, text_delta("ld draft")).await;
+        handle_agent_event(&mut app, stream_rejected("ld draft")).await;
+        handle_agent_event(&mut app, text_delta("ld again")).await;
+        handle_agent_event(&mut app, stream_rejected("ld again")).await;
+        handle_agent_event(&mut app, text_delta("ld!")).await;
+
+        handle_agent_event(&mut app, draft_rejected()).await;
+
+        let shown = shown_blocks(&app);
+        assert!(
+            matches!(
+                shown.as_slice(),
+                [
+                    TurnBlock::RejectedDraft { text: whole, .. },
+                    TurnBlock::RejectedDraft { .. },
+                    TurnBlock::RejectedDraft { .. },
+                ] if whole == "Hello world!"
+            ),
+            "{shown:?}"
+        );
+    }
+
+    /// A cut stream usually opens with thinking, so a thought sits between the
+    /// first part and the stopped stream's text: `/copy` still carries the
+    /// first part into the rest, as the reply the run records.
+    #[tokio::test]
+    async fn the_copy_of_a_cut_reply_survives_a_thought_between_its_parts() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("Hello wor")).await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ThinkingDelta {
+                data: "hmm".to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, text_delta("ld draft")).await;
+        handle_agent_event(&mut app, stream_rejected("ld draft")).await;
+        assert_eq!(app.conversation.last_response, "Hello wor");
+
+        handle_agent_event(&mut app, text_delta("ld!")).await;
+
+        assert_eq!(app.conversation.last_response, "Hello world!");
+    }
+
+    /// A cut stream usually opens with thinking, so a thought sits between the
+    /// reply's first part and the stopped stream's text: it stays before the
+    /// row, with the first part, whether that is still live or printed, and a
+    /// thought inside the draft goes behind the row.
+    #[tokio::test]
+    async fn a_thought_before_the_stopped_streams_text_stays_before_its_row() {
+        for printed in [false, true] {
+            let mut app = test_app();
+            app.start_stream();
+            let first = if printed { "Earlier.\n\n" } else { "Hello wor" };
+            handle_agent_event(&mut app, text_delta(first)).await;
+            handle_agent_event(
+                &mut app,
+                AgentEvent::ThinkingDelta {
+                    data: "hmm".to_string(),
+                },
+            )
+            .await;
+            if printed {
+                let _ = crate::scrollback::pending_lines(&mut app, 80);
+            }
+            handle_agent_event(&mut app, text_delta("ld draft")).await;
+
+            handle_agent_event(&mut app, stream_rejected("ld draft")).await;
+
+            let shown = shown_blocks(&app);
+            assert!(
+                matches!(
+                    shown.as_slice(),
+                    [TurnBlock::Text { .. }, TurnBlock::Thinking { .. }, TurnBlock::RejectedDraft { text, .. }]
+                        if text == "ld draft"
+                ),
+                "printed {printed}: {shown:?}"
+            );
+        }
+    }
+
+    /// A draft that reaches into printed text, with a live thought inside it:
+    /// the thought goes behind the row, the earlier text stays before it.
+    #[tokio::test]
+    async fn a_thought_inside_a_printed_draft_goes_behind_its_row() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, text_delta("Earlier.\n\nDraft one.\n\n")).await;
+        let _ = crate::scrollback::pending_lines(&mut app, 80);
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ThinkingDelta {
+                data: "hmm".to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, text_delta("Draft two.")).await;
+
+        handle_agent_event(&mut app, stream_rejected("Draft one.\n\nDraft two.")).await;
+
+        let shown = shown_blocks(&app);
+        assert!(
+            matches!(
+                shown.as_slice(),
+                [TurnBlock::Text { text: earlier }, TurnBlock::RejectedDraft { text: draft, .. }, TurnBlock::Thinking { .. }]
+                    if earlier.trim_end() == "Earlier." && draft == "Draft one.\n\nDraft two."
+            ),
+            "{shown:?}"
+        );
     }
 
     /// A repeating reply that was stopped is a notice (§9.9) in the turn.
@@ -1263,7 +1769,7 @@ mod tests {
                 [
                     TurnBlock::Text { text: earlier },
                     TurnBlock::UserBar { .. },
-                    TurnBlock::RejectedDraft { text, capability, reason },
+                    TurnBlock::RejectedDraft { text, capability, reason, .. },
                 ] if earlier == "An earlier answer."
                     && text == "There are 12.\n\nAll in src."
                     && capability == "grounding"

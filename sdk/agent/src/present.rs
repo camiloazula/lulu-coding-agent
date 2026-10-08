@@ -556,6 +556,44 @@ pub fn drop_tail(text: &mut String, bytes: usize) {
     text.truncate(keep);
 }
 
+/// The bytes of `text` that are not whitespace: the unit
+/// `AgentEvent::DraftRejected::draft_solid_bytes` counts in, because a
+/// frontend may have trimmed whitespace from the text it holds (the TUI drops
+/// the blank lines between its blocks) and a count that includes it would
+/// land short.
+#[must_use]
+pub fn solid_bytes(text: &str) -> usize {
+    text.chars()
+        .filter(|c| !c.is_whitespace())
+        .map(char::len_utf8)
+        .sum()
+}
+
+/// Take the draft off the end of `text` and return it: the stream of a reply
+/// the run stopped (`AgentEvent::DraftRejected::draft_solid_bytes`), the
+/// earlier part of the reply staying in `text`. The draft begins at its first
+/// character that is not whitespace, found by counting `solid` bytes of
+/// [`solid_bytes`] back from the end, so the whitespace between the two parts
+/// stays with the earlier one. A count the text cannot meet takes all of it,
+/// and none takes none.
+pub fn take_draft(text: &mut String, solid: usize) -> String {
+    if solid == 0 {
+        return String::new();
+    }
+    let mut counted = 0;
+    let mut start = 0;
+    for (at, c) in text.char_indices().rev() {
+        if !c.is_whitespace() {
+            counted += c.len_utf8();
+            if counted >= solid {
+                start = at;
+                break;
+            }
+        }
+    }
+    text.split_off(start)
+}
+
 /// A repeating reply's notice words (§9.9): `The reply began to repeat itself;
 /// it was stopped and about 600 tokens of the loop dropped`. What streamed of
 /// the loop is still on screen; the saved reply ends where it began.

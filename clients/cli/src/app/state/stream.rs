@@ -209,13 +209,18 @@ impl App {
             self.conversation.active_block = Some(TurnBlock::Text {
                 text: String::new(),
             });
-            // Reset the /copy buffer so it captures just this Text block's
-            // content, not whatever was in a previous turn.
-            self.conversation.last_response.clear();
+            // Reset the /copy buffer so it captures this answer, not whatever
+            // was in a previous turn or before a tool call; unless this text
+            // carries on the reply so far (after a thought or a notice, or
+            // after a rejected draft left the earlier part standing).
+            if !self.conversation.copy_continues {
+                self.conversation.last_response.clear();
+            }
         }
         if let Some(TurnBlock::Text { text }) = &mut self.conversation.active_block {
             text.push_str(data);
             self.conversation.last_response.push_str(data);
+            self.conversation.copy_continues = true;
         }
     }
 
@@ -228,94 +233,186 @@ impl App {
     /// finalized into `pending_blocks`, and the active block's tail. When
     /// printed cells are replaced, a reflow reprints scrollback without them.
     /// The retry's text opens a new `Text` block (nothing is left active), and
-    /// `/copy` starts over so it holds only the final answer.
-    pub(crate) fn reject_draft(&mut self, capability: String, reason: String) {
+    /// `/copy` starts over so it holds only the final answer (but see below).
+    ///
+    /// With `draft_solid_bytes` the draft is only the end of that text
+    /// ([`agent::present::take_draft`]): what comes before it is an earlier
+    /// part of a reply the run keeps (cut at the length limit and continued).
+    /// It stays shown, as text, and the row (`continues`) follows it;
+    /// paragraphs already printed are touched only when the draft reaches back
+    /// into them. `/copy` holds that earlier text, and the retry's carries on
+    /// from it. The earlier part is still provisional: a rejection of the
+    /// whole text (no count) reaches back over it and over such a row, and
+    /// collapses it with the rest.
+    pub(crate) fn reject_draft(
+        &mut self,
+        capability: String,
+        reason: String,
+        draft_solid_bytes: Option<usize>,
+    ) {
         self.flush_active();
-        // The run of text, thoughts and notices at the end, oldest first. A
-        // notice (a cut's, say) is set aside like a thought. A thought
-        // before the draft's first text stays before the row; one between or
-        // after its pieces is not part of it and is put back behind the row.
+        // A row that kept an earlier part of the reply before it does not end
+        // the run for a rejection of the whole text.
+        let passes_rows = draft_solid_bytes.is_none();
+        let ends_run = |block: &TurnBlock| match block {
+            TurnBlock::Text { .. } | TurnBlock::Thinking { .. } | TurnBlock::System { .. } => false,
+            TurnBlock::RejectedDraft {
+                continues: true, ..
+            } => !passes_rows,
+            _ => true,
+        };
+        // The run of text, thoughts and notices at the end, oldest first, as
+        // `(block, printed)`: it may sit in the printed cells and in the
+        // blocks waiting to be printed (the active block was just finalized
+        // into them).
         let pending = &mut self.conversation.pending_blocks;
-        let run_start = pending
-            .iter()
-            .rposition(|block| {
-                !matches!(
-                    block,
-                    TurnBlock::Text { .. } | TurnBlock::Thinking { .. } | TurnBlock::System { .. }
-                )
-            })
-            .map_or(0, |at| at + 1);
-        let mut run = pending.split_off(run_start);
-        let draft_start = run
-            .iter()
-            .position(|block| matches!(block, TurnBlock::Text { .. }))
-            .unwrap_or(0);
-        let drafted = run.split_off(draft_start);
-        pending.extend(run);
-        let mut pieces = Vec::new();
-        let mut thoughts = Vec::new();
-        for block in drafted {
-            match block {
-                TurnBlock::Text { text } => pieces.push(text),
-                thought => thoughts.push(thought),
-            }
-        }
-        // Newest first, as the printed cells below are collected.
-        pieces.reverse();
+        let run_start = pending.iter().rposition(ends_run).map_or(0, |at| at + 1);
+        let mut items: Vec<(TurnBlock, bool)> = pending
+            .split_off(run_start)
+            .into_iter()
+            .map(|block| (block, false))
+            .collect();
         // Printed cells are part of the draft only when nothing else is
-        // waiting between them and the tail.
+        // waiting between them and the tail, and the draft reaches them.
+        let unprinted: usize = items
+            .iter()
+            .map(|(block, _)| match block {
+                TurnBlock::Text { text } => agent::present::solid_bytes(text),
+                _ => 0,
+            })
+            .sum();
+        let reaches_printed = draft_solid_bytes.is_none_or(|solid| solid > unprinted);
         let mut reprint = false;
-        // Printed thoughts and notices after the draft's first printed text
-        // are set aside the same way, and put back behind the row.
-        let mut printed_aside = Vec::new();
-        if pending.is_empty() {
+        if pending.is_empty() && reaches_printed {
             let cells = &mut self.conversation.transcript_cells;
             let run_start = cells
                 .iter()
-                .rposition(|cell| {
-                    !matches!(
-                        cell.block,
-                        TurnBlock::Text { .. }
-                            | TurnBlock::Thinking { .. }
-                            | TurnBlock::System { .. }
-                    )
-                })
+                .rposition(|cell| ends_run(&cell.block))
                 .map_or(0, |at| at + 1);
             let first_text = cells[run_start..]
                 .iter()
                 .position(|cell| matches!(cell.block, TurnBlock::Text { .. }));
             if let Some(offset) = first_text {
                 reprint = true;
-                let mut printed = Vec::new();
-                for cell in cells.split_off(run_start + offset) {
-                    match cell.block {
-                        TurnBlock::Text { text } => printed.push(text),
-                        block => printed_aside.push(block),
-                    }
-                }
-                // Newest first, as the unprinted pieces are.
-                pieces.extend(printed.into_iter().rev());
+                let mut printed: Vec<(TurnBlock, bool)> = cells
+                    .split_off(run_start + offset)
+                    .into_iter()
+                    .map(|cell| (cell.block, true))
+                    .collect();
+                printed.append(&mut items);
+                items = printed;
             }
         }
-        pieces.reverse();
+        // What comes before the run's first text (a thought, a notice) is not
+        // part of the draft: it stays before the row.
+        let first_text = items
+            .iter()
+            .position(|(block, _)| matches!(block, TurnBlock::Text { .. }))
+            .unwrap_or(0);
+        let body = items.split_off(first_text);
+        self.conversation
+            .pending_blocks
+            .extend(items.into_iter().map(|(block, _)| block));
+        let mut text: String = body
+            .iter()
+            .filter_map(|(block, _)| match block {
+                TurnBlock::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        // The reply's earlier part, when only the end of the text is the draft
+        // (whitespace alone is none), and what sits before and after the
+        // draft's start: a thought or notice before it stays with the earlier
+        // part, one after it is put back behind the row.
+        let mut kept: Vec<(TurnBlock, bool)> = Vec::new();
+        let mut aside: Vec<(TurnBlock, bool)> = Vec::new();
+        if let Some(solid) = draft_solid_bytes {
+            let draft = agent::present::take_draft(&mut text, solid);
+            let mut left = if text.trim().is_empty() {
+                0
+            } else {
+                text.len()
+            };
+            text = draft;
+            let mut drafting = false;
+            for (block, printed) in body {
+                match block {
+                    TurnBlock::Text { text: piece } if left >= piece.len() => {
+                        left -= piece.len();
+                        kept.push((TurnBlock::Text { text: piece }, printed));
+                    }
+                    TurnBlock::Text { text: mut piece } => {
+                        if left > 0 {
+                            piece.truncate(left);
+                            kept.push((TurnBlock::Text { text: piece }, printed));
+                            left = 0;
+                        }
+                        drafting = true;
+                    }
+                    other if drafting => aside.push((other, printed)),
+                    other => kept.push((other, printed)),
+                }
+            }
+        } else {
+            aside.extend(
+                body.into_iter()
+                    .filter(|(block, _)| !matches!(block, TurnBlock::Text { .. })),
+            );
+        }
+        // One block for each run of the earlier text.
+        let mut before_row: Vec<(TurnBlock, bool)> = Vec::new();
+        for (block, printed) in kept {
+            match block {
+                TurnBlock::Text { text: piece } => match before_row.last_mut() {
+                    Some((TurnBlock::Text { text: run }, was)) => {
+                        run.push_str(&piece);
+                        *was |= printed;
+                    }
+                    _ => before_row.push((TurnBlock::Text { text: piece }, printed)),
+                },
+                other => before_row.push((other, printed)),
+            }
+        }
         let block = TurnBlock::RejectedDraft {
-            text: pieces.concat(),
+            text,
             capability,
             reason,
+            continues: draft_solid_bytes.is_some(),
         };
         if reprint {
-            // `pending_blocks` is empty, so the row belongs right after the
-            // remaining cells; the reflow prints it in place of the draft.
+            // Everything before the row goes where the printed text was, so the
+            // row belongs right after it; the reflow prints it in place of
+            // the draft. What was waiting stays waiting, behind the row.
+            for (block, _) in before_row {
+                self.push_transcript_cell(block);
+            }
             self.push_transcript_cell(block);
-            for aside in printed_aside {
-                self.push_transcript_cell(aside);
+            for (aside, printed) in aside {
+                if printed {
+                    self.push_transcript_cell(aside);
+                } else {
+                    self.conversation.pending_blocks.push(aside);
+                }
             }
             self.conversation.reflow.schedule(None);
         } else {
-            self.conversation.pending_blocks.push(block);
+            let pending = &mut self.conversation.pending_blocks;
+            pending.extend(before_row.into_iter().map(|(block, _)| block));
+            pending.push(block);
+            pending.extend(aside.into_iter().map(|(block, _)| block));
         }
-        self.conversation.pending_blocks.extend(thoughts);
-        self.conversation.last_response.clear();
+        // `/copy` holds the reply the run keeps: nothing when it was all
+        // draft, else what it held before the draft (printed paragraphs
+        // included), which the retry's text carries on.
+        if let Some(solid) = draft_solid_bytes {
+            drop(agent::present::take_draft(
+                &mut self.conversation.last_response,
+                solid,
+            ));
+        } else {
+            self.conversation.last_response.clear();
+        }
+        self.conversation.copy_continues = !self.conversation.last_response.trim().is_empty();
     }
 
     /// Same shape as `append_text`, for Thinking deltas. A settled thought is

@@ -128,9 +128,21 @@ pub enum RunEvent<O> {
     /// during a tool call, or was stopped for thinking too long, and the run
     /// is sending the request again (`capability` is [`RUN_LOOP_NAME`]). A
     /// thought after the text does not end the draft.
+    ///
+    /// `draft_bytes` says how much of the text streamed the draft is. `None`:
+    /// all of it since the last tool call (a `before_finish` rejection judges
+    /// the whole answer, a reply continued after the length limit included,
+    /// and the rewrite starts clean). `Some(n)`: only the last `n` bytes, the
+    /// text of the one stream the run stopped; what came before it is an
+    /// earlier part of a reply the run keeps, and stands: a reply cut at the
+    /// length limit and continued (it is in the recorded answer), or text the
+    /// run asked again after and kept in the history only (an announcement it
+    /// nudged, a malformed tool call it had re-issued, a structured-output
+    /// repair).
     FinishRejected {
         capability: String,
         reason: String,
+        draft_bytes: Option<usize>,
     },
     /// The run ended without finishing (see [`RunEnd::Incomplete`]); `Done`
     /// follows, and no `FinalOutput` is sent. Text streamed since the last
