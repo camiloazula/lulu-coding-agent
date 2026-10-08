@@ -9,9 +9,16 @@ use crate::http::Skipped;
 
 const PROVIDER: &str = "openai";
 
+/// The delta fields a server streams its thinking in: `reasoning_content` (the
+/// original name) and `reasoning` (what vLLM, Ollama, LM Studio and `mlx_lm`
+/// send now). Which one a server sends is its own; a delta that carries both
+/// with text is read once, from the first (`reasoning_content`).
+const REASONING_FIELDS: &[&str] = &["reasoning_content", "reasoning"];
+
 /// Delta fields this reader turns into stream events, or knows carry nothing
-/// (`role`). Any other field with a value is skipped with a warning.
-const DELTA_FIELDS: &[&str] = &["content", "reasoning_content", "tool_calls", "role"];
+/// (`role`), besides [`REASONING_FIELDS`]. Any other field with a value is
+/// skipped with a warning.
+const DELTA_FIELDS: &[&str] = &["content", "tool_calls", "role"];
 
 /// Map an `OpenAI` `finish_reason`, and say whether the value is one this
 /// mapping knows exactly (anything else is logged with its raw value).
@@ -31,7 +38,9 @@ fn skip_unused_delta_fields(delta: &Value, skipped: &mut Skipped) {
     };
     for (field, value) in fields {
         let empty = value.is_null() || value.as_str().is_some_and(str::is_empty);
-        if !empty && !DELTA_FIELDS.contains(&field.as_str()) {
+        let known =
+            DELTA_FIELDS.contains(&field.as_str()) || REASONING_FIELDS.contains(&field.as_str());
+        if !empty && !known {
             skipped.skip(
                 format!("delta:{field}"),
                 "a delta field this reader does not use",
@@ -156,10 +165,14 @@ pub(super) fn decode(
                 }
             }
 
-            if let Some(thinking) = delta.get("reasoning_content").and_then(Value::as_str) {
-                if !thinking.is_empty() {
-                    yield StreamEvent::ThinkingDelta(thinking.to_string());
-                }
+            let thinking = REASONING_FIELDS.iter().find_map(|field| {
+                delta
+                    .get(*field)
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.is_empty())
+            });
+            if let Some(thinking) = thinking {
+                yield StreamEvent::ThinkingDelta(thinking.to_string());
             }
 
             if let Some(deltas) = delta.get("tool_calls").and_then(Value::as_array) {
