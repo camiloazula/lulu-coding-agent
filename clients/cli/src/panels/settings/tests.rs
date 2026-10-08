@@ -271,3 +271,32 @@ fn the_thinking_group_is_a_locked_row_where_the_engine_has_no_switch() {
     let none = EffortSheet::new(&[], "").with_thinking(Some("on"));
     assert!(none.sheet().rows().is_empty());
 }
+
+/// #356: for an engine that ignores an effort hint the tab shows a locked
+/// effort row in place of the levels, and the thinking rows still show (a model
+/// is known); nothing in it can be chosen as a level.
+#[test]
+fn the_effort_sheet_for_an_ignoring_engine_has_a_locked_row_and_still_the_thinking_rows() {
+    let sheet = EffortSheet::new(&[], "")
+        .ignoring_effort(true)
+        .with_thinking(Some("on"));
+    let groups: Vec<(&str, Option<&str>)> = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .map(|row| (row.id.as_str(), row.group.as_deref()))
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            ("thinking:on", Some("Thinking")),
+            ("thinking:off", Some("Thinking")),
+            ("effort", Some("Effort")),
+        ]
+    );
+    assert_eq!(chosen(sheet.sheet()), ["thinking:on"], "no level is chosen");
+
+    // Not ignoring: unchanged.
+    let sheet = EffortSheet::new(&["low", "high"], "low").ignoring_effort(false);
+    assert_eq!(sheet.sheet().rows().len(), 2);
+}

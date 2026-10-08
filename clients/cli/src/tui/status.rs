@@ -508,14 +508,14 @@ mod tests {
         assert_eq!(status_reasoning_label(&app), "effort: medium");
     }
 
-    /// An app on an oMLX provider (an independent thinking switch recorded).
+    /// An app on an llama.cpp provider (an independent thinking switch recorded).
     fn switch_app(model: &str) -> App {
         let mut cfg = agent::Config::default();
         cfg.providers.insert(
             agent::ProviderName::openai(),
             agent::ProviderConfig {
                 engine: Some(agent::model::EngineChoice::Named(
-                    agent::model::Engine::Omlx,
+                    agent::model::Engine::LlamaCpp,
                 )),
                 ..Default::default()
             },

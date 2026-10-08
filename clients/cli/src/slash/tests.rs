@@ -1510,7 +1510,7 @@ async fn skills_with_an_argument_opens_the_sheet_and_asks_the_agent_nothing() {
     assert!(op_rx.try_recv().is_err(), "no op is sent to the agent");
 }
 
-/// An app on the `openai` provider, whose config names the oMLX engine (a
+/// An app on the `openai` provider, whose config names an engine (a
 /// thinking switch is recorded for it, or not).
 fn thinking_app(engine: Option<agent::model::Engine>) -> App {
     let mut cfg = agent::Config::default();
@@ -1552,7 +1552,7 @@ fn system_rows(app: &App) -> Vec<String> {
 /// every frontend uses.
 #[tokio::test]
 async fn thinking_turns_off_and_on_apart_from_the_effort() {
-    let mut app = thinking_app(Some(agent::model::Engine::Omlx));
+    let mut app = thinking_app(Some(agent::model::Engine::LlamaCpp));
     let (op_tx, mut op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     assert_eq!(app.reasoning_words(), "thinking: on · effort: low");
@@ -1608,7 +1608,7 @@ async fn thinking_turns_off_and_on_apart_from_the_effort() {
 /// effort, without touching the saved effort.
 #[tokio::test]
 async fn thinking_takes_save_and_leaves_the_saved_effort() {
-    let mut app = thinking_app(Some(agent::model::Engine::Omlx));
+    let mut app = thinking_app(Some(agent::model::Engine::LlamaCpp));
     let (op_tx, mut op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     handle_slash(&mut app, &op_tx, &pending_tx, "/effort high --save").await;
@@ -1649,4 +1649,39 @@ async fn thinking_reports_that_an_engine_has_no_switch() {
         agent::config::DEFAULT_THINKING,
         "nothing is saved"
     );
+}
+
+/// #356: an engine that ignores the effort hint (oMLX, measured) has no effort
+/// to show or set: its words are only the thinking switch, `/effort <level>`
+/// says why and sends nothing, and the settings tab's levels are a locked row.
+#[tokio::test]
+async fn an_engine_that_ignores_effort_has_no_effort_to_set() {
+    let mut app = thinking_app(Some(agent::model::Engine::Omlx));
+    let (op_tx, mut op_rx) = mpsc::channel(8);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    assert_eq!(app.reasoning_words(), "thinking: on");
+    assert!(app.settings_context().effort_ignored);
+    assert!(app.settings_context().effort_levels.is_empty());
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
+    assert!(op_rx.try_recv().is_err(), "no level is sent");
+    assert_eq!(
+        system_rows(&app).last().map(String::as_str),
+        Some(agent::present::EFFORT_IGNORED)
+    );
+
+    // Thinking still works there.
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking off").await;
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::SetSessionSetting { name, value, .. }) if name == "thinking" && value == "off"
+    ));
+}
+
+/// An engine that reads effort keeps its levels in the context.
+#[test]
+fn an_engine_that_reads_effort_offers_its_levels() {
+    let app = thinking_app(Some(agent::model::Engine::LlamaCpp));
+    assert!(!app.settings_context().effort_ignored);
+    assert!(!app.settings_context().effort_levels.is_empty());
 }

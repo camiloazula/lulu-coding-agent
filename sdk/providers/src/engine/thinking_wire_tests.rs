@@ -123,18 +123,35 @@ async fn omlx_chat_completions_is_told_thinking_is_off_with_the_template_flag() 
     assert!(events.iter().all(Result::is_ok), "{events:?}");
 }
 
-/// oMLX ignores the effort hint, so an effort level is sent as today: the
-/// hint and no template flag.
+/// oMLX ignores the effort hint (measured), so an effort level is not sent
+/// (#356), on either API, and no template flag is written; a person's own
+/// `reasoning_effort` in `extra_body` is still theirs.
 #[tokio::test]
-async fn omlx_chat_completions_keeps_todays_effort_request() {
+async fn omlx_is_sent_no_effort_level() {
     let (bodies, _) = openai_run(
         Some(Engine::Omlx),
         ok_openai(),
         Some(Reasoning::Effort("high".into())),
     )
     .await;
-    assert_eq!(bodies[0]["reasoning_effort"], "high");
+    assert!(bodies[0].get("reasoning_effort").is_none(), "{}", bodies[0]);
     assert!(bodies[0].get("chat_template_kwargs").is_none());
+    let (bodies, _) = anthropic_run(
+        Some(Engine::Omlx),
+        ok_anthropic(),
+        Some(Reasoning::Effort("high".into())),
+    )
+    .await;
+    assert!(bodies[0].get("output_config").is_none(), "{}", bodies[0]);
+    assert!(bodies[0].get("thinking").is_none(), "{}", bodies[0]);
+    // An engine that reads it still gets the level.
+    let (bodies, _) = openai_run(
+        Some(Engine::LlamaCpp),
+        ok_openai(),
+        Some(Reasoning::Effort("high".into())),
+    )
+    .await;
+    assert_eq!(bodies[0]["reasoning_effort"], "high");
 }
 
 /// oMLX, Messages: `thinking: {type: disabled}` and `{type: enabled,

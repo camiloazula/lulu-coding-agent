@@ -49,10 +49,33 @@ pub fn thinking_key(provider: &ProviderName) -> String {
     format!("thinking.{provider}")
 }
 
+/// Whether the engine behind `provider`'s endpoint ignores a reasoning-effort
+/// hint, as its profile records it (measured or documented, never unknown):
+/// oMLX and `mlx_lm` read none. There is then no effort to offer or send,
+/// whichever level is chosen. An engine not known yet (detection has not run)
+/// is not ignoring anything: it offers the levels until it is known. A request
+/// is checked against the model it goes to (`reasoning_for`), not this.
+#[must_use]
+pub fn effort_ignored(cfg: &Config, provider: &ProviderName) -> bool {
+    let reference = model::ModelRef {
+        provider: provider.clone(),
+        id: String::new(),
+    };
+    crate::model_facts::ModelFacts::profile_of(&reference, cfg)
+        .thinking
+        .effort
+        .value()
+        == Some(false)
+}
+
 /// The effort levels `provider`'s model accepts: they come from its wire
-/// protocol. Empty when the protocol cannot be resolved.
+/// protocol. Empty when the protocol cannot be resolved, and when the engine
+/// ignores effort ([`effort_ignored`]).
 #[must_use]
 pub fn effort_level_names(cfg: &Config, provider: &ProviderName) -> Vec<&'static str> {
+    if effort_ignored(cfg, provider) {
+        return Vec::new();
+    }
     cfg.protocol_of(provider)
         .map(providers::effort_level_names)
         .unwrap_or_default()
@@ -61,7 +84,10 @@ pub fn effort_level_names(cfg: &Config, provider: &ProviderName) -> Vec<&'static
 /// The effort setting for a model of `provider`: its protocol's levels, and the
 /// configured default for that name. A configured level the protocol does not
 /// accept falls back to [`config::DEFAULT_EFFORT`]. `None` when the provider's
-/// protocol cannot be resolved: with no protocol there is no level to send.
+/// protocol cannot be resolved: with no protocol there is no level to send. It
+/// does not look at [`effort_ignored`]: the runner keeps the setting there (a
+/// cap, which an engine that ignores effort may still take, needs it) and
+/// leaves the level itself out of the request.
 #[must_use]
 pub fn effort_setting(cfg: &Config, provider: &ProviderName) -> Option<LiveSetting> {
     let protocol = cfg.protocol_of(provider)?;
@@ -261,6 +287,59 @@ mod tests {
         let stray = ProviderName::new("Stray").unwrap();
         assert!(effort_setting(&cfg, &stray).is_none());
         assert!(effort_level_names(&cfg, &stray).is_empty());
+    }
+
+    /// A provider on `engine` over the `OpenAI` protocol (`None`: no engine
+    /// named, so none known until detection runs).
+    fn on_engine(engine: Option<model::Engine>) -> (Config, ProviderName) {
+        let mut cfg = Config::default();
+        let name = ProviderName::new("Local").unwrap();
+        cfg.providers.insert(
+            name.clone(),
+            config::schema::ProviderConfig {
+                protocol: Some(BackendProtocol::OpenAi),
+                base_url: Some("http://127.0.0.1:9/effort-ignored".into()),
+                engine: engine.map(model::EngineChoice::Named),
+                ..Default::default()
+            },
+        );
+        (cfg, name)
+    }
+
+    /// #356, line 1: an engine whose profile says it ignores the effort hint
+    /// (oMLX measured, `mlx_lm` documented) has no effort to offer: ignored, no levels; the
+    /// setting itself stays for the runner.
+    #[test]
+    fn an_engine_that_ignores_effort_offers_none() {
+        for engine in [model::Engine::Omlx, model::Engine::MlxLm] {
+            let (cfg, name) = on_engine(Some(engine));
+            assert!(effort_ignored(&cfg, &name), "{engine}");
+            assert!(effort_level_names(&cfg, &name).is_empty(), "{engine}");
+            assert!(effort_setting(&cfg, &name).is_some(), "{engine}");
+        }
+    }
+
+    /// An engine that reads the hint, one whose row is unknown (`OpenAI`'s own
+    /// endpoint, a model server not detected yet) and one with no engine named
+    /// all keep the protocol's levels.
+    #[test]
+    fn an_engine_that_reads_or_may_read_effort_keeps_its_levels() {
+        let levels = providers::effort_level_names(BackendProtocol::OpenAi);
+        for engine in [
+            Some(model::Engine::LlamaCpp),
+            Some(model::Engine::Vllm),
+            Some(model::Engine::OpenAi),
+            None,
+        ] {
+            let (cfg, name) = on_engine(engine);
+            assert!(!effort_ignored(&cfg, &name), "{engine:?}");
+            assert_eq!(effort_level_names(&cfg, &name), levels, "{engine:?}");
+        }
+        let official = Config::default();
+        for provider in [ProviderName::openai(), ProviderName::anthropic()] {
+            assert!(!effort_ignored(&official, &provider), "{provider}");
+            assert!(!effort_level_names(&official, &provider).is_empty());
+        }
     }
 
     fn thinking(cfg: &Config, name: &ProviderName) -> LiveSetting {

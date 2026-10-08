@@ -128,7 +128,7 @@ async fn every_name_and_alias_opens_its_tab_with_its_row_focused() {
         agent::ProviderName::openai(),
         agent::ProviderConfig {
             engine: Some(agent::model::EngineChoice::Named(
-                agent::model::Engine::Omlx,
+                agent::model::Engine::LlamaCpp,
             )),
             ..Default::default()
         },

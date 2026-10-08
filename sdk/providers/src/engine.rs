@@ -74,6 +74,16 @@ pub(crate) fn known_engine(provider: BackendProtocol, endpoint: &str) -> Option<
         .map(|(engine, _)| engine)
 }
 
+/// Whether the engine behind `endpoint` ignores a reasoning-effort hint, as its
+/// own profile row records it (measured or documented, never unknown): oMLX and
+/// `mlx_lm`. A request to it is sent no level. The engine's row, as seen over
+/// `provider`, not a model's own list; the frontends offer no effort on the same
+/// row (`agent::effort_ignored`).
+pub(crate) fn ignores_effort(provider: BackendProtocol, endpoint: &str) -> bool {
+    known_engine(provider, endpoint)
+        .is_some_and(|engine| profile_on(provider, engine).thinking.effort.value() == Some(false))
+}
+
 /// Remember the engine an endpoint runs as named in config or the official
 /// cloud's ([`remember_detected`] for one detected).
 pub(crate) fn remember_engine(provider: BackendProtocol, endpoint: &str, engine: Engine) {
