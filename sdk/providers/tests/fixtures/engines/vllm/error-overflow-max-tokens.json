@@ -1,1 +1,1 @@
-{"error":{"message":"max_tokens=50000 cannot be greater than max_model_len=max_total_tokens=40960. Please request fewer output tokens. (parameter=max_tokens, value=50000)","type":"BadRequestError","param":"max_tokens","code":400}}
+{"error":{"message":"max_tokens=50000 cannot be greater than max_model_len=32768. Please request fewer output tokens. (parameter=max_tokens, value=50000)","type":"BadRequestError","param":"max_tokens","code":400}}

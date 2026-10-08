@@ -1,6 +1,6 @@
 //! What an engine's thinking adapter writes on the wire, per API, and the
-//! fail-soft retry (D4 and D13 of epic #218): oMLX's measured rows are
-//! written, an engine with no recorded fact gets today's request, and an
+//! fail-soft retry (D4 and D13 of epic #218): oMLX's and vLLM's measured rows
+//! are written, an engine with no recorded fact gets today's request, and an
 //! engine that rejects the field gets the request once more without it.
 
 use futures::StreamExt;
@@ -166,7 +166,6 @@ async fn an_engine_with_no_recorded_fact_sends_todays_request() {
         None,
         Some(Engine::Generic),
         Some(Engine::Ollama),
-        Some(Engine::Vllm),
         Some(Engine::LmStudio),
         Some(Engine::Anthropic),
         Some(Engine::OpenAi),
@@ -278,6 +277,98 @@ async fn llamacpp_and_sglang_are_told_thinking_is_off_with_reasoning_effort_none
         let (bodies, _) = anthropic_run(Some(engine), ok_anthropic(), Some(Reasoning::Off)).await;
         assert_eq!(bodies, baseline_anthropic, "{engine}");
     }
+}
+
+/// vLLM (measured 2026-10-08): thinking off is `reasoning_effort: "none"` on
+/// Chat Completions and `thinking: {type: disabled}` on Messages; a cap is
+/// `thinking_token_budget` on Chat Completions, left to the client-side
+/// cut-off on Messages while `max_tokens` is too small for a budget (vLLM
+/// takes 1,024 up, below `max_tokens`). A person's own setting is kept, and an
+/// effort level is sent as it is.
+#[tokio::test]
+async fn vllm_is_told_thinking_is_off_and_how_much_it_may_use() {
+    let (bodies, events) = openai_run(Some(Engine::Vllm), ok_openai(), Some(Reasoning::Off)).await;
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["reasoning_effort"], json!("none"));
+    assert!(bodies[0].get("chat_template_kwargs").is_none());
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+
+    let (bodies, _) = openai_run(
+        Some(Engine::Vllm),
+        ok_openai(),
+        Some(Reasoning::Capped(512)),
+    )
+    .await;
+    assert_eq!(bodies[0]["thinking_token_budget"], json!(512));
+    assert!(bodies[0].get("reasoning_effort").is_none());
+
+    let (bodies, _) = openai_run(
+        Some(Engine::Vllm),
+        ok_openai(),
+        Some(Reasoning::Effort("low".into())),
+    )
+    .await;
+    assert_eq!(bodies[0]["reasoning_effort"], json!("low"));
+    assert!(bodies[0].get("thinking_token_budget").is_none());
+
+    for (own, instruction, key, value) in [
+        (
+            json!({"reasoning_effort": "low"}),
+            Reasoning::Off,
+            "reasoning_effort",
+            json!("low"),
+        ),
+        (
+            json!({"thinking_token_budget": 99}),
+            Reasoning::Capped(512),
+            "thinking_token_budget",
+            json!(99),
+        ),
+    ] {
+        let (bodies, _) = openai_run_with(
+            Some(Engine::Vllm),
+            ok_openai(),
+            Some(instruction),
+            extra(own),
+        )
+        .await;
+        assert_eq!(bodies[0][key], value);
+    }
+
+    let (bodies, _) = anthropic_run(Some(Engine::Vllm), ok_anthropic(), Some(Reasoning::Off)).await;
+    assert_eq!(bodies[0]["thinking"], json!({"type": "disabled"}));
+    let (bodies, _) = anthropic_run(
+        Some(Engine::Vllm),
+        ok_anthropic(),
+        Some(Reasoning::Capped(1_024)),
+    )
+    .await;
+    assert!(
+        bodies[0].get("thinking").is_none(),
+        "a budget at or above max_tokens (256) is a 400: {}",
+        bodies[0]
+    );
+}
+
+/// vLLM's fail-soft retry: a server launched without `--reasoning-parser`
+/// refuses `thinking_token_budget` by name (the wording is vLLM's source,
+/// `v1/engine/input_processor.py`; that launch was not measured), and the
+/// request goes once more without it.
+#[tokio::test]
+async fn vllm_without_a_reasoning_parser_is_retried_without_the_cap() {
+    let rejection = (
+        400,
+        "application/json",
+        json!({"error": {"message": "thinking_token_budget is set but reasoning_config is not enabled. Please set --reasoning-parser and/or --reasoning-config to use thinking_token_budget.", "type": "BadRequestError", "param": null, "code": 400}}).to_string(),
+    );
+    let mut responses = vec![rejection];
+    responses.extend(ok_openai());
+    let (bodies, events) =
+        openai_run(Some(Engine::Vllm), responses, Some(Reasoning::Capped(512))).await;
+    assert_eq!(bodies.len(), 2, "one retry");
+    assert_eq!(bodies[0]["thinking_token_budget"], json!(512));
+    assert_eq!(bodies[1], openai_run(None, ok_openai(), None).await.0[0]);
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
 }
 
 /// The fail-soft retry works the same for each documented row: a 400 that

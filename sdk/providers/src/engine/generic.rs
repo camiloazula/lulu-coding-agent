@@ -395,7 +395,7 @@ mod tests {
         };
         for (path, window) in [
             ("llamacpp/error-overflow.json", 8_192),
-            ("vllm/error-overflow.json", 40_960),
+            ("vllm/error-overflow.json", 32_768),
             ("omlx/error-overflow.json", 262_144),
             ("generic/localai-error-overflow.json", 8_192),
             ("sglang/error-overflow.json", 40_960),

@@ -2,7 +2,7 @@
 //! where it came from (`docs/design/engines.md`, "Engine profiles").
 //!
 //! A fact is **measured** only where a `live` fixture or the design doc's
-//! measurements record it (oMLX's rows); **documented** where the engine's
+//! measurements record it (oMLX's and vLLM's rows); **documented** where the engine's
 //! file in `docs/design/engines/` states it from docs or source; **unknown**
 //! otherwise, and unknown means today's behaviour: nothing here changes a
 //! request. Turning documented into measured is epic #230.
@@ -129,22 +129,31 @@ const fn mlx_lm() -> EngineProfile {
     }
 }
 
-/// vLLM v0.30.0: rejects prompt plus `max_tokens` over the window; it cuts
-/// only when a request opts in with `truncate_prompt_tokens`. Thinking,
-/// documented (`docs/design/engines/vllm.md`, `chat_completion/protocol.py`
-/// 245-259, 597-598): `reasoning_effort` accepts `none`, and it sets
-/// `chat_template_kwargs.enable_thinking`, the switch under it. No cap is
-/// documented.
+/// vLLM 0.31.0, measured live on 2026-10-08 (`docs/design/engines/vllm.md`,
+/// "Measured"; `tests/fixtures/engines/vllm/`). It rejects prompt plus
+/// `max_tokens` over the window, ends a reply at the window, cuts a prompt
+/// only when a request opts in with `truncate_prompt_tokens`, and counts a
+/// whole request at `/tokenize`. Its reply carries no `cached_tokens` unless
+/// the server is launched with `--enable-prompt-tokens-details`, and its
+/// prompt count includes a cached prefix. Thinking: `reasoning_effort:
+/// "none"` turns it off, `thinking_token_budget` caps it (needs a launch with
+/// `--reasoning-parser`), and the effort levels the model's chat template
+/// lists shorten it.
 const fn vllm() -> EngineProfile {
     EngineProfile {
-        enforcement: Fact::Documented(Enforcement::RejectsPromptAndReply),
-        stops_at_window: Fact::Unknown,
-        silent_cut: Fact::Documented(SilentCut::Never),
-        counts_requests: Fact::Documented(true),
-        cost: TokenCost::UNKNOWN,
+        enforcement: Fact::Measured(Enforcement::RejectsPromptAndReply),
+        stops_at_window: Fact::Measured(true),
+        silent_cut: Fact::Measured(SilentCut::Never),
+        counts_requests: Fact::Measured(true),
+        cost: TokenCost {
+            reports_cached_tokens: Fact::Measured(false),
+            prompt_count_includes_cache: Fact::Measured(true),
+        },
         thinking: ThinkingControl {
-            effort: Fact::Documented(true),
-            ..ThinkingControl::UNKNOWN
+            off: Fact::Measured(true),
+            cap: Fact::Measured(true),
+            effort: Fact::Measured(true),
+            toggle: Fact::Measured(true),
         },
     }
 }
@@ -264,12 +273,14 @@ mod tests {
     }
 
     /// The cost facts are known only for oMLX (cached tokens confirmed live on
-    /// 2026-10-03); the rest wait for epic #230.
+    /// 2026-10-03) and vLLM (2026-10-08: no `cached_tokens` unless the server
+    /// is launched with `--enable-prompt-tokens-details`, and a prompt count
+    /// that includes the cached prefix); the rest wait for epic #230.
     #[test]
-    fn cost_is_known_only_for_omlx() {
+    fn cost_is_known_only_for_omlx_and_vllm() {
         for engine in Engine::ALL {
             let cost = engine_profile(engine).cost;
-            let expected = if engine == Engine::Omlx {
+            let expected = if matches!(engine, Engine::Omlx | Engine::Vllm) {
                 FactSource::Measured
             } else {
                 FactSource::Unknown
@@ -281,13 +292,17 @@ mod tests {
                 "{engine}"
             );
         }
+        let vllm = engine_profile(Engine::Vllm).cost;
+        assert_eq!(vllm.reports_cached_tokens.value(), Some(false));
+        assert_eq!(vllm.prompt_count_includes_cache.value(), Some(true));
     }
 
     /// Each engine's thinking row, as its spec states it (`docs/design/engines/`)
-    /// or as it was measured: oMLX measured on 2026-10-05; llama.cpp, `mlx_lm`
-    /// and `SGLang` documented (an off switch, no cap); Ollama and vLLM only
-    /// the effort hint; LM Studio and the three clouds nothing a profile per engine
-    /// can hold (their controls differ per model). Everything else unknown.
+    /// or as it was measured: oMLX measured on 2026-10-05 and vLLM on
+    /// 2026-10-08; llama.cpp, `mlx_lm` and `SGLang` documented (an off switch,
+    /// no cap); Ollama only the effort hint; LM Studio and the three clouds
+    /// nothing a profile per engine can hold (their controls differ per
+    /// model). Everything else unknown.
     #[test]
     fn each_engines_thinking_row_is_what_its_spec_states() {
         use model::Fact::{Documented as D, Measured as M, Unknown as U};
@@ -297,7 +312,8 @@ mod tests {
             Engine::LlamaCpp => (D(true), U, D(true), D(true)),
             Engine::MlxLm => (D(true), U, D(false), D(true)),
             Engine::Sglang => (D(true), U, D(true), D(true)),
-            Engine::Ollama | Engine::Vllm => (U, U, D(true), U),
+            Engine::Vllm => (M(true), M(true), M(true), M(true)),
+            Engine::Ollama => (U, U, D(true), U),
             _ => (U, U, U, U),
         };
         for engine in Engine::ALL {
@@ -308,12 +324,12 @@ mod tests {
                 "{engine}"
             );
         }
-        // An off switch needs the toggle too: oMLX and the three documented
-        // local engines have one, Ollama and vLLM (effort only) do not.
+        // An off switch needs the toggle too: oMLX, vLLM and the three
+        // documented local engines have one, Ollama (effort only) does not.
         for engine in Engine::ALL {
             let expected = matches!(
                 engine,
-                Engine::Omlx | Engine::LlamaCpp | Engine::MlxLm | Engine::Sglang
+                Engine::Omlx | Engine::Vllm | Engine::LlamaCpp | Engine::MlxLm | Engine::Sglang
             );
             assert_eq!(
                 engine_profile(engine).thinking.has_off_switch(),
@@ -355,15 +371,15 @@ mod tests {
     }
 
     /// A profile claims an off switch over an API only where the adapter writes
-    /// the off instruction on it: oMLX on both, the three documented local
-    /// engines on Chat Completions only, nobody else.
+    /// the off instruction on it: oMLX and vLLM on both, the three documented
+    /// local engines on Chat Completions only, nobody else.
     #[test]
     fn an_off_switch_is_claimed_only_where_the_adapter_writes_it() {
         for engine in Engine::ALL {
             for protocol in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
                 let expected = matches!(
                     (engine, protocol),
-                    (Engine::Omlx, _)
+                    (Engine::Omlx | Engine::Vllm, _)
                         | (
                             Engine::LlamaCpp | Engine::MlxLm | Engine::Sglang,
                             BackendProtocol::OpenAi
@@ -380,14 +396,19 @@ mod tests {
         }
     }
 
-    /// Only oMLX has a measured fact.
+    /// Only oMLX and vLLM have a measured fact: the two live checks done so
+    /// far (epic #230).
     #[test]
-    fn only_omlx_has_measured_facts() {
+    fn only_the_checked_engines_have_measured_facts() {
         for engine in Engine::ALL {
             let measured = engine_profile(engine)
                 .sources()
                 .contains(&FactSource::Measured);
-            assert_eq!(measured, engine == Engine::Omlx, "{engine}");
+            assert_eq!(
+                measured,
+                matches!(engine, Engine::Omlx | Engine::Vllm),
+                "{engine}"
+            );
         }
     }
 

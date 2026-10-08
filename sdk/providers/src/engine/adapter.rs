@@ -863,7 +863,7 @@ mod tests {
             counted(&json("llamacpp/count-anthropic.json"), "input_tokens"),
             Some(1_874)
         );
-        assert_eq!(counted(&json("vllm/tokenize.json"), "count"), Some(12));
+        assert_eq!(counted(&json("vllm/tokenize.json"), "count"), Some(55));
         assert_eq!(counted(&json("sglang/tokenize.json"), "count"), Some(10));
         assert_eq!(
             counted(&json("anthropic/count.json"), "input_tokens"),
@@ -908,8 +908,8 @@ mod tests {
     #[test]
     fn served_engines_report_max_model_len() {
         assert_eq!(
-            served_limits(&json("vllm/models.json"), "Qwen/Qwen3-8B"),
-            Some(engine(40_960))
+            served_limits(&json("vllm/models.json"), "RedHatAI/Qwen3.8-27B-INT4"),
+            Some(engine(32_768))
         );
         assert_eq!(
             served_limits(&json("sglang/models.json"), "Qwen/Qwen3-8B"),

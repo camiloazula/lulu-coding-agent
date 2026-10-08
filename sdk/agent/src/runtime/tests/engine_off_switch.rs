@@ -256,7 +256,7 @@ async fn a_resent_retry_keeps_the_off_switch() {
 }
 
 /// An engine with no recorded off switch gets today's retry: no effort hint
-/// and nothing else. (An engine whose adapter lands later, vLLM's with #208,
+/// and nothing else. (An engine whose adapter lands later
 /// changes its own row, not this one: `None` is a server lulu does not know.)
 #[tokio::test]
 async fn an_engine_with_no_off_switch_gets_todays_retry() {

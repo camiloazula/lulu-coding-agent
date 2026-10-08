@@ -1,0 +1,3 @@
+provenance: live (lulu engine check)
+version: 0.31.0
+from: GET http://localhost:8000/version (HTTP 200), model RedHatAI/Qwen3.8-27B-INT4, on 2026-10-08

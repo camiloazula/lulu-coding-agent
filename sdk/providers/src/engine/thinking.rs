@@ -150,15 +150,15 @@ fn write_for(
         // Documented, not measured (epic #230 measures them).
         Engine::MlxLm => template_flag(profile, protocol, reasoning, body),
         Engine::LlamaCpp | Engine::Sglang => effort_none(profile, protocol, reasoning, body),
+        Engine::Vllm => vllm(profile, protocol, reasoning, body),
         // The two clouds whose model lists publish the control per model: the
         // profile carries what the list said for this model (#323), and
         // nothing for a model that is not listed.
         Engine::Anthropic => anthropic_model(profile, protocol, reasoning, body),
         Engine::OpenRouter => openrouter_model(profile, protocol, reasoning, body),
         // Every other engine keeps today's request: its spec states no
-        // control that holds for every model it serves (Ollama and vLLM have
-        // the effort hint only, and what `none` does is not stated for vLLM;
-        // LM Studio's is on its native API; `OpenAI`'s model list publishes no
+        // control that holds for every model it serves (Ollama has the effort
+        // hint only; LM Studio's is on its native API; `OpenAI`'s model list publishes no
         // capability and its `reasoning_effort` values differ by model, and a
         // profile is per engine), so no fact is recorded. See
         // `docs/design/engines.md`, "The other engines' thinking rows".
@@ -166,7 +166,8 @@ fn write_for(
     }
 }
 
-/// The smallest `budget_tokens` Anthropic accepts.
+/// The smallest `budget_tokens` Anthropic accepts, and vLLM's Messages route
+/// (`budget_tokens: int = Field(ge=1024)`).
 const ANTHROPIC_MIN_BUDGET: usize = 1_024;
 
 /// Whether a Messages body carries something Anthropic rejects beside
@@ -367,6 +368,71 @@ fn omlx(
     }
 }
 
+/// vLLM 0.31.0, measured 2026-10-08 on `RedHatAI/Qwen3.8-27B-INT4`
+/// (`docs/design/engines/vllm.md`, "Measured"):
+///
+/// - Chat Completions `Off` is `reasoning_effort: "none"` (no reasoning
+///   tokens; vLLM sets `enable_thinking` false for it, so a person's own
+///   `chat_template_kwargs.enable_thinking` is left as they set it).
+///   `Capped(n)` is `thinking_token_budget: n`, which stopped the reasoning at
+///   exactly n tokens (99 for 100, 399 for 400, none for 0). It needs a server
+///   launched with `--reasoning-parser`; one without answers 400 naming the
+///   field, which the fail-soft retry takes. `thinking_budget` is ignored.
+/// - Messages `Off` is `thinking: {type: disabled}` and `Capped(n)` is
+///   `{type: enabled, budget_tokens: n}`, which vLLM turns into the same
+///   `thinking_token_budget`. It takes a budget from 1,024 up and below
+///   `max_tokens` (otherwise 400, so nothing is written).
+///
+/// An effort level is left as it is: which levels a model takes is its chat
+/// template's (this one lists `none`, `low`, `medium` and `xhigh`, and
+/// answers 400 to `high` and `max`).
+fn vllm(
+    profile: &EngineProfile,
+    protocol: BackendProtocol,
+    reasoning: &Reasoning,
+    body: &mut Value,
+) -> Written {
+    let can_turn_off = profile.thinking.off.value() == Some(true);
+    let can_cap = profile.thinking.cap.value() == Some(true);
+    match (protocol, reasoning) {
+        (BackendProtocol::OpenAi, Reasoning::Off) if can_turn_off => {
+            effort_none(profile, protocol, reasoning, body)
+        }
+        (BackendProtocol::OpenAi, Reasoning::Capped(tokens))
+            if can_cap && body.get("thinking_token_budget").is_none() =>
+        {
+            body["thinking_token_budget"] = json!(tokens);
+            Written {
+                names: &["thinking_token_budget"],
+            }
+        }
+        (BackendProtocol::Anthropic, Reasoning::Off)
+            if can_turn_off && body.get("thinking").is_none() =>
+        {
+            body["thinking"] = json!({ "type": "disabled" });
+            Written {
+                names: &["thinking"],
+            }
+        }
+        (BackendProtocol::Anthropic, Reasoning::Capped(tokens))
+            if can_cap && body.get("thinking").is_none() =>
+        {
+            let fits = body
+                .get("max_tokens")
+                .and_then(Value::as_u64)
+                .is_none_or(|max| usize::try_from(max).is_ok_and(|max| *tokens < max));
+            if *tokens < ANTHROPIC_MIN_BUDGET || !fits {
+                return Written::default();
+            }
+            body["thinking"] = json!({ "type": "enabled", "budget_tokens": tokens });
+            Written {
+                names: &["thinking", "budget_tokens"],
+            }
+        }
+        _ => Written::default(),
+    }
+}
+
 /// Send a request, and when the engine rejects a field `written` names, send
 /// it once more as `without` builds it and log one line saying which
 /// endpoint's adapter was wrong. `attempt` makes one full send (with the
@@ -540,6 +606,76 @@ mod tests {
                 assert_eq!(body, before, "{engine} {own}");
             }
         }
+    }
+
+    /// vLLM (measured 2026-10-08): Chat Completions turns thinking off with
+    /// `reasoning_effort: "none"` and caps it with `thinking_token_budget`;
+    /// Messages takes `thinking` with a budget from 1,024 up and below
+    /// `max_tokens`. An effort level and a person's own settings are left alone.
+    #[test]
+    fn vllm_turns_thinking_off_and_caps_it() {
+        let (written, body) = write_one(Engine::Vllm, BackendProtocol::OpenAi, &Reasoning::Off);
+        assert!(!written.is_empty());
+        assert_eq!(body["reasoning_effort"], json!("none"));
+        assert!(body.get("chat_template_kwargs").is_none());
+
+        let (written, body) = write_one(
+            Engine::Vllm,
+            BackendProtocol::OpenAi,
+            &Reasoning::Capped(300),
+        );
+        assert!(!written.is_empty());
+        assert_eq!(body["thinking_token_budget"], json!(300));
+        assert!(body.get("reasoning_effort").is_none());
+
+        let (_, body) = write_one(Engine::Vllm, BackendProtocol::Anthropic, &Reasoning::Off);
+        assert_eq!(body["thinking"], json!({"type": "disabled"}));
+
+        let messages = |reasoning: &Reasoning, max_tokens: Option<u64>| {
+            let mut body = chat();
+            if let Some(max) = max_tokens {
+                body["max_tokens"] = json!(max);
+            }
+            let written = write_for(
+                Engine::Vllm,
+                &engine_profile(Engine::Vllm),
+                BackendProtocol::Anthropic,
+                reasoning,
+                &mut body,
+            );
+            (written, body)
+        };
+        let (written, body) = messages(&Reasoning::Capped(2_048), Some(4_096));
+        assert!(!written.is_empty());
+        assert_eq!(
+            body["thinking"],
+            json!({"type": "enabled", "budget_tokens": 2_048})
+        );
+        assert!(messages(&Reasoning::Capped(2_048), None).0.rejected_by(
+            &ModelError::InvalidRequest {
+                status: 400,
+                body: "thinking.budget_tokens must be less than max_tokens".into(),
+            }
+        ));
+        // Under the minimum, or not below `max_tokens`: vLLM answers 400, so
+        // nothing is written.
+        for (tokens, max) in [
+            (512, Some(4_096)),
+            (4_096, Some(4_096)),
+            (2_048, Some(1_024)),
+        ] {
+            let (written, body) = messages(&Reasoning::Capped(tokens), max);
+            assert!(written.is_empty(), "{tokens} {max:?}");
+            assert!(body.get("thinking").is_none(), "{tokens} {max:?}");
+        }
+
+        let (written, body) = write_one(
+            Engine::Vllm,
+            BackendProtocol::OpenAi,
+            &Reasoning::Effort("low".into()),
+        );
+        assert!(written.is_empty());
+        assert_eq!(body, chat());
     }
 
     /// An engine with no recorded thinking fact keeps today's request, and

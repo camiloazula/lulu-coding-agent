@@ -603,7 +603,7 @@ fn an_input_check_is_an_overflow_and_an_overflow_names_its_window() {
     assert!(matches!(
         classify_http_error(400, &h, &fixture("vllm/error-overflow.json")),
         ModelError::ContextOverflow {
-            window: Some(40_960)
+            window: Some(32_768)
         }
     ));
 }

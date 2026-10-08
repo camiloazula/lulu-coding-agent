@@ -155,14 +155,19 @@ async fn vllm() {
         .await,
         Engine::Vllm
     );
-    let limits = read_engine_limits(BackendProtocol::OpenAi, &base, &key, "Qwen/Qwen3-8B")
-        .await
-        .expect("vLLM lists its window");
-    assert_eq!(limits.window, Some(engine_window(40_960)));
+    let limits = read_engine_limits(
+        BackendProtocol::OpenAi,
+        &base,
+        &key,
+        "RedHatAI/Qwen3.8-27B-INT4",
+    )
+    .await
+    .expect("vLLM lists its window");
+    assert_eq!(limits.window, Some(engine_window(32_768)));
     // The chat form of `/tokenize`, with the reply's fields left out.
     assert_eq!(
         count_request_tokens(BackendProtocol::OpenAi, &base, &key, &chat_request()).await,
-        Some(12)
+        Some(55)
     );
     let sent = body_sent_to(&requests, "/tokenize");
     assert!(sent.get("messages").is_some(), "{sent}");
@@ -189,13 +194,13 @@ async fn vllm() {
     assert!(matches!(
         http_error(400, "vllm/error-overflow.json"),
         ModelError::ContextOverflow {
-            window: Some(40_960)
+            window: Some(32_768)
         }
     ));
     assert!(matches!(
         http_error(400, "vllm/error-overflow-anthropic.json"),
         ModelError::ContextOverflow {
-            window: Some(40_960)
+            window: Some(32_768)
         }
     ));
     // A reply asked for beyond the window is the request's fault, not the
@@ -204,6 +209,23 @@ async fn vllm() {
         http_error(400, "vllm/error-overflow-max-tokens.json"),
         ModelError::InvalidRequest { status: 400, .. }
     ));
+    // A prompt that fills the window exactly, with no `max_tokens`, is
+    // refused for having no room to reply, not for its size.
+    assert!(matches!(
+        http_error(400, "vllm/error-no-room.json"),
+        ModelError::InvalidRequest { status: 400, .. }
+    ));
+    // A model's chat template names the effort levels it takes: a level it
+    // does not list is the request's fault, not the conversation's.
+    for fixture in [
+        "vllm/error-effort-unlisted.json",
+        "vllm/error-effort-invalid.json",
+    ] {
+        assert!(matches!(
+            http_error(400, fixture),
+            ModelError::InvalidRequest { status: 400, .. }
+        ));
+    }
     // A dead engine and a full queue are plain failures, not memory ones.
     assert!(matches!(
         http_error(500, "vllm/error-oom.json"),
@@ -809,11 +831,11 @@ async fn a_model_counts_through_its_engine() {
     )
     .await;
     let vllm = crate::InstrumentedModel::new(
-        crate::OpenAIProvider::with_base_url(&base, "k").model("Qwen/Qwen3-8B"),
+        crate::OpenAIProvider::with_base_url(&base, "k").model("RedHatAI/Qwen3.8-27B-INT4"),
     );
-    assert_eq!(vllm.count_tokens(&request).await, Some(12));
+    assert_eq!(vllm.count_tokens(&request).await, Some(55));
     let sent = body_sent_to(&requests, "/tokenize");
-    assert_eq!(sent["model"], "Qwen/Qwen3-8B");
+    assert_eq!(sent["model"], "RedHatAI/Qwen3.8-27B-INT4");
     assert_eq!(sent["messages"][1]["content"], "hi");
 
     let (omlx, requests) = serve(
