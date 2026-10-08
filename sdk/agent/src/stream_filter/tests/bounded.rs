@@ -6,6 +6,10 @@
 use super::*;
 use std::time::{Duration, Instant};
 
+/// Longer than this, and a filter that reads a held line again from its start
+/// for each piece is at work.
+const LIMIT: Duration = Duration::from_secs(5);
+
 /// `text` streamed in pieces of `size` bytes: what the screen got, and how
 /// long the filter took.
 fn timed(text: &str, size: usize) -> (String, Duration) {
@@ -16,6 +20,12 @@ fn timed(text: &str, size: usize) -> (String, Duration) {
     while at < text.len() {
         let end = (at + size).min(text.len());
         shown.push_str(&filter.push(&text[at..end]));
+        assert!(
+            start.elapsed() < LIMIT,
+            "{} of {} bytes took over {LIMIT:?}",
+            end,
+            text.len()
+        );
         at = end;
     }
     shown.push_str(&filter.flush());
@@ -40,7 +50,7 @@ fn a_long_candidate_is_not_read_again_from_its_start_for_each_piece() {
     for input in &inputs {
         let (shown, took) = timed(input, 4);
         assert!(
-            took < Duration::from_secs(5),
+            took < LIMIT,
             "{} bytes took {took:?}: {:?}",
             input.len(),
             &input[..12]
