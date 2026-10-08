@@ -112,6 +112,33 @@ const COMPACTING_PROMPT: &str = "answer, then compact";
 const COMPACTING_IN_TURN_PROMPT: &str = "compact, then answer";
 /// A prompt whose call is still running when the turn stops.
 const STOPPED_MID_CALL_PROMPT: &str = "stop while it runs";
+/// A prompt whose call is announced by its permission request, and starts
+/// [`SLOW_APPROVAL_WAIT`] later.
+const SLOW_APPROVAL_PROMPT: &str = "ask, then start late";
+const SLOW_APPROVAL_WAIT: Duration = Duration::from_millis(400);
+
+/// How long a `<choice>_late` decision waits before the editor answers.
+const LATE_ANSWER_WAIT: Duration = Duration::from_millis(400);
+
+/// A prompt whose call starts before its permission request is raised.
+const START_FIRST_PROMPT: &str = "start, then ask";
+
+/// How the turn of [`LOST_END_PROMPTS`] ends when it ends incomplete.
+fn lost_end_ending() -> agent::TurnIncomplete {
+    agent::TurnIncomplete {
+        reason: agent::IncompleteReason::Stalled,
+        promised: "Let me read the rest:".to_string(),
+        recovery_spent: false,
+    }
+}
+
+/// Prompts whose call never ends: the turn finishes (`false`) or ends
+/// incomplete (`true`) with it still running.
+const LOST_END_PROMPTS: [(&str, bool); 2] = [
+    ("finish with a call running", false),
+    ("stall with a call running", true),
+];
+
 const CUT_PROMPT: &str = "the server cuts the prompt";
 
 /// A prompt the scripted agent answers with a thinking cut-off in the middle.
@@ -336,6 +363,12 @@ fn scripted_agent(
                     let compacts = text == COMPACTING_PROMPT;
                     let compacts_in_turn = text == COMPACTING_IN_TURN_PROMPT;
                     let stops_mid_call = text == STOPPED_MID_CALL_PROMPT;
+                    let slow_approval = text == SLOW_APPROVAL_PROMPT;
+                    let start_first = text == START_FIRST_PROMPT;
+                    let lost_end = LOST_END_PROMPTS
+                        .iter()
+                        .find(|(prompt, _)| *prompt == text)
+                        .map(|(_, incomplete)| *incomplete);
                     let cut = text == CUT_PROMPT;
                     let thinking_cut = text == THINKING_CUT_PROMPT;
                     let continued_then_cut = [
@@ -741,6 +774,67 @@ fn scripted_agent(
                         }
                         continue;
                     }
+                    if slow_approval {
+                        // The request is announced first, the start follows
+                        // it a while later (the answer is awaited), and the
+                        // call ends at once.
+                        let args = json!({ "command": "echo hi" });
+                        let _ = event_tx
+                            .send(AgentEvent::ApprovalRequest {
+                                approval_id: 7,
+                                tool_name: "bash".to_string(),
+                                session_rule: None,
+                                args: args.clone(),
+                                call_id: "call_slow".to_string(),
+                            })
+                            .await;
+                        tokio::time::sleep(SLOW_APPROVAL_WAIT).await;
+                        for event in [
+                            AgentEvent::ToolStart {
+                                label: agent::capabilities_core::tool_label("bash", &args),
+                                name: "bash".to_string(),
+                                args,
+                                call_id: "call_slow".to_string(),
+                            },
+                            AgentEvent::ToolEnd {
+                                call_id: "call_slow".to_string(),
+                                result: r#"{"summary":"exit=0: hi"}"#.to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
+                    if let Some(incomplete) = lost_end {
+                        // A call that starts and never ends, then the turn
+                        // finishes (or stops before finishing).
+                        let args = json!({ "command": "sleep 60" });
+                        let mut events = vec![AgentEvent::ToolStart {
+                            label: agent::capabilities_core::tool_label("bash", &args),
+                            name: "bash".to_string(),
+                            args,
+                            call_id: "call_lost".to_string(),
+                        }];
+                        if incomplete {
+                            events.push(AgentEvent::TurnIncomplete {
+                                ending: lost_end_ending(),
+                            });
+                        }
+                        events.push(AgentEvent::Done {
+                            input_tokens: 1,
+                            output_tokens: 1,
+                        });
+                        events.push(AgentEvent::TurnIdle);
+                        for event in events {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
                     if stops_mid_call {
                         let args = json!({ "command": "sleep 60" });
                         for event in [
@@ -901,6 +995,22 @@ fn scripted_agent(
                     }
                     let allow = bypass || {
                         let args = json!({ "command": command });
+                        let start = AgentEvent::ToolStart {
+                            label: agent::capabilities_core::tool_label(
+                                "bash",
+                                &json!({ "command": "echo hi" }),
+                            ),
+                            name: "bash".to_string(),
+                            args: json!({ "command": "echo hi" }),
+                            call_id: "call_1".to_string(),
+                        };
+                        // The start can win the race against the request.
+                        let start = if start_first {
+                            let _ = event_tx.send(start).await;
+                            None
+                        } else {
+                            Some(start)
+                        };
                         let _ = event_tx
                             .send(AgentEvent::ApprovalRequest {
                                 approval_id: 7,
@@ -914,17 +1024,9 @@ fn scripted_agent(
                         // The call's start comes through the run's relay,
                         // the request straight from the gate: as with the
                         // real agent, the start follows the request.
-                        let _ = event_tx
-                            .send(AgentEvent::ToolStart {
-                                label: agent::capabilities_core::tool_label(
-                                    "bash",
-                                    &json!({ "command": "echo hi" }),
-                                ),
-                                name: "bash".to_string(),
-                                args: json!({ "command": "echo hi" }),
-                                call_id: "call_1".to_string(),
-                            })
-                            .await;
+                        if let Some(start) = start {
+                            let _ = event_tx.send(start).await;
+                        }
                         let answer = loop {
                             match op_rx.recv().await {
                                 Some(AgentOp::ApprovalResponse { answer, .. }) => break answer,
@@ -1142,6 +1244,14 @@ async fn run_with<R: Send + 'static>(
             .on_receive_request(
                 async move |req: RequestPermissionRequest, responder, _cx: ConnectionTo<Agent>| {
                     requests_sink.lock().unwrap().permission_requests.push(req);
+                    // `<choice>_late` is the editor taking its time to answer.
+                    let decision = match decision.strip_suffix("_late") {
+                        Some(choice) => {
+                            tokio::time::sleep(LATE_ANSWER_WAIT).await;
+                            choice
+                        }
+                        None => decision,
+                    };
                     // `cancelled` is the editor closing the question unanswered.
                     let outcome = if decision == "cancelled" {
                         RequestPermissionOutcome::Cancelled
@@ -3409,6 +3519,118 @@ async fn a_stop_settles_the_call_still_running() {
                     .is_ok_and(|fields| fields.contains(agent::present::STEP_STOPPED)))
     });
     assert!(stopped, "the stop says why: {:?}", client.updates);
+}
+
+/// The milliseconds a settled call's title (`Run echo hi · 3ms`) reports.
+fn title_ms(client: &ClientSide, call_id: &str) -> u128 {
+    let ends = call_ends(client);
+    let (_, fields) = ends
+        .iter()
+        .rfind(|(id, _)| id == call_id)
+        .expect("the call ended");
+    let title = fields.title.as_deref().expect("a title");
+    title
+        .rsplit(" · ")
+        .next()
+        .and_then(|time| time.strip_suffix("ms"))
+        .and_then(|time| time.parse().ok())
+        .unwrap_or_else(|| panic!("a time in ms: {title}"))
+}
+
+/// Run one `prompt` as the editor, answering permission requests with `decision`.
+async fn prompted(prompt: &'static str, decision: &'static str) -> Harness {
+    let ((), harness) = run(decision, Some("openai:alpha"), async move |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(prompt))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    harness
+}
+
+/// A call announced by its permission request counts its time from when its
+/// `ToolStart` arrives, as the TUI's does, not from the request: a start that
+/// comes `SLOW_APPROVAL_WAIT` after the request leaves that wait out.
+#[tokio::test]
+async fn a_calls_time_counts_from_its_start_not_from_its_request() {
+    let harness = prompted(SLOW_APPROVAL_PROMPT, "allow").await;
+    let client = harness.client.lock().unwrap();
+    let ms = title_ms(&client, "call_slow");
+    assert!(
+        ms < SLOW_APPROVAL_WAIT.as_millis() / 2,
+        "counted from the start, not the request: {ms}ms"
+    );
+}
+
+/// The start usually reaches the editor's side during the wait for the
+/// answer (the run sends it before the gate asks), and the call's time then
+/// includes the rest of that wait, as the TUI's does: whether the start came
+/// after the request (held behind it) or won the race against it.
+#[tokio::test]
+async fn a_start_that_arrives_during_the_wait_counts_the_wait() {
+    for prompt in ["run echo hi", START_FIRST_PROMPT] {
+        let harness = prompted(prompt, "allow_late").await;
+        let client = harness.client.lock().unwrap();
+        let ms = title_ms(&client, "call_1");
+        assert!(
+            ms >= LATE_ANSWER_WAIT.as_millis() * 3 / 4,
+            "{prompt}: the wait is part of the call's time: {ms}ms"
+        );
+    }
+}
+
+/// A turn that finishes, or ends incomplete, with a call that never reported
+/// a result settles it in the editor, as the TUI's step does: failed, saying
+/// why, ahead of the problem (an incomplete turn) or the footer (a finished
+/// one).
+#[tokio::test]
+async fn a_turn_that_ends_settles_the_call_that_lost_its_end() {
+    for (prompt, incomplete) in LOST_END_PROMPTS {
+        let harness = prompted(prompt, "allow").await;
+        let client = harness.client.lock().unwrap();
+        assert_eq!(
+            call_statuses(&client.updates, "call_lost"),
+            [json!("in_progress"), json!("failed")],
+            "{prompt}"
+        );
+        let settled = client.updates.iter().position(|update| {
+            matches!(update, SessionUpdate::ToolCallUpdate(update)
+                if update.tool_call_id.0.as_ref() == "call_lost"
+                    && serde_json::to_string(&update.fields)
+                        .is_ok_and(|fields| fields.contains(agent::present::STEP_NO_RESULT)))
+        });
+        let settled =
+            settled.unwrap_or_else(|| panic!("{prompt}: it says why: {:?}", client.updates));
+        let after = if incomplete {
+            // The problem the turn ends on.
+            let ending = lost_end_ending();
+            let problem = agent::present::Problem::incomplete(&ending).text(&ending.detail(), true);
+            client.updates.iter().position(|update| match update {
+                SessionUpdate::AgentMessageChunk(chunk) => {
+                    matches!(&chunk.content, ContentBlock::Text(text) if text.text == problem)
+                }
+                _ => false,
+            })
+        } else {
+            // The footer, the turn's last thought.
+            client
+                .updates
+                .iter()
+                .rposition(|update| matches!(update, SessionUpdate::AgentThoughtChunk(_)))
+        };
+        let after =
+            after.unwrap_or_else(|| panic!("{prompt}: its last words: {:?}", client.updates));
+        assert!(
+            settled < after,
+            "{prompt}: the step settles first: {:?}",
+            update_kinds(&client.updates)
+        );
+    }
 }
 
 /// The agent gone with a call running settles the call, as a stop does:

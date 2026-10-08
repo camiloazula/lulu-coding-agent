@@ -44,7 +44,16 @@ run's relay) and usually lands after it: a gated call is announced with its
 request (`pending`), and the answer settles it (`in_progress`, or `failed`
 on a deny). A turn that stops (a cancel, a deny's stop, a failed run) with
 a call still running settles it `failed`, `└ Stopped before it finished`
-(`present::STEP_STOPPED`), so no call stays in progress after the turn.
+(`present::STEP_STOPPED`); a turn that finishes (`Done`) or ends incomplete
+(`TurnIncomplete`) with a call that never reported a result settles it
+`failed`, `└ Ended without a result` (`present::STEP_NO_RESULT`), ahead of the
+footer or the problem. No call stays in progress after the turn.
+
+A call's time counts from when its `ToolStart` reaches ACP, as the TUI's does.
+The run sends the start before the gate asks, so it often arrives during the
+wait for the answer (held until the answer, with the instant it arrived): the
+wait is then part of the call's time. A call announced by its request counts
+from that arrival, not from the request.
 
 `ToolEnd` is a `tool_call_update` (`step::settled`): `completed` or
 `failed`, the parsed result as raw output, and a title that is the step's

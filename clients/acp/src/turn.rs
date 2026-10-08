@@ -121,23 +121,23 @@ impl AcpState {
         // the same words as the `tool_call` the editor already has, and its
         // end adds its meta to them.
         let mut started: HashMap<String, Started> = HashMap::new();
-        // Events that arrived while a permission request was open, handled
-        // after its answer in the order they came.
-        let mut held: VecDeque<AgentEvent> = VecDeque::new();
+        // Events that arrived while a permission request was open, with when
+        // each arrived, handled after its answer in the order they came.
+        let mut held: VecDeque<(AgentEvent, Instant)> = VecDeque::new();
         // The calls settled without their own end (a deny): a start or an
         // end that arrives for one later changes nothing.
         let mut settled: HashSet<String> = HashSet::new();
         let cwd = self.active_cwd();
         loop {
-            let event = if let Some(event) = held.pop_front() {
-                event
+            let (event, arrived) = if let Some(item) = held.pop_front() {
+                item
             } else {
                 let Some(event) = rx.recv().await else {
                     // Nothing will end the calls still running.
                     self.settle_stopped(cx, sid, &mut started, cwd.as_deref())?;
                     return self.agent_gone_turn(cx, sid);
                 };
-                event
+                (event, Instant::now())
             };
             match event {
                 // Text, thoughts and notices are held in the order they came
@@ -219,6 +219,10 @@ impl AcpState {
                         .await?;
                     }
                     self.release_parts(cx, sid, aside, &mut rx).await?;
+                    // A call that lost its end settles before the problem, as
+                    // the TUI's step does.
+                    self.settle_ended(cx, sid, &mut started, cwd.as_deref(), &mut rx)
+                        .await?;
                     // The TUI's problem block (§9.10): glyph and title, the
                     // cause, the way forward; no resume on a second strike.
                     let problem = present::Problem::incomplete(&ending);
@@ -241,10 +245,20 @@ impl AcpState {
                     args,
                     call_id,
                 } => {
+                    // A call that was settled already (denied) starts nothing.
+                    if settled.contains(&call_id) {
+                        continue;
+                    }
                     // A call that asked for permission was announced with its
-                    // request; its start, before or after the answer, adds
-                    // nothing (see `ApprovalRequest`).
-                    if started.contains_key(&call_id) || settled.contains(&call_id) {
+                    // request (see `ApprovalRequest`); its start adds nothing but
+                    // its time, which counts from when the start arrived, as the
+                    // TUI's does (held behind the request, it arrived during the
+                    // wait, which is part of the call's time).
+                    if let Some(call) = started.get_mut(&call_id) {
+                        if call.from_request {
+                            call.from_request = false;
+                            call.at = arrived;
+                        }
                         continue;
                     }
                     self.release_message(cx, sid, &mut pending, &mut rx).await?;
@@ -256,7 +270,8 @@ impl AcpState {
                         Started {
                             name: name.clone(),
                             label,
-                            at: Instant::now(),
+                            at: arrived,
+                            from_request: false,
                         },
                     );
                     let call = ToolCall::new(call_id, title)
@@ -321,6 +336,7 @@ impl AcpState {
                                 name: tool_name.clone(),
                                 label,
                                 at: Instant::now(),
+                                from_request: true,
                             },
                         );
                         self.chunk_or_cancel_turn(cx, sid, SessionUpdate::ToolCall(call), &mut rx)
@@ -412,6 +428,9 @@ impl AcpState {
                     output_tokens,
                 } => {
                     self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                    // A call that lost its end settles above the footer.
+                    self.settle_ended(cx, sid, &mut started, cwd.as_deref(), &mut rx)
+                        .await?;
                     // The turn footer (§9.8) as the turn's last thought, never
                     // in the message, so a copied answer carries none.
                     let elapsed = elapsed_ms(prompt_start);
@@ -638,8 +657,8 @@ impl AcpState {
     }
 
     /// The turn stopped (a cancel, a deny's stop, a failed run) with calls
-    /// still running: each settles as stopped, in the TUI's words (§9.6), so
-    /// the editor shows none in progress after the turn.
+    /// still running: each settles as stopped ([`unfinished_updates`]). The
+    /// turn is over, so a send that fails ends it as any other.
     fn settle_stopped(
         &self,
         cx: &ConnectionTo<Client>,
@@ -647,21 +666,26 @@ impl AcpState {
         started: &mut HashMap<String, Started>,
         cwd: Option<&std::path::Path>,
     ) -> Result<()> {
-        let mut running: Vec<(String, Started)> = started.drain().collect();
-        running.sort_by_key(|(_, call)| call.at);
-        for (call_id, call) in running {
-            let fields = step::settled(
-                &call.name,
-                &call.label,
-                &present::unfinished_step(present::STEP_STOPPED),
-                Some(elapsed_ms(call.at)),
-                cwd,
-            );
-            self.chunk(
-                cx,
-                sid,
-                SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call_id, fields)),
-            )?;
+        for update in unfinished_updates(started, present::STEP_STOPPED, cwd) {
+            self.chunk(cx, sid, update)?;
+        }
+        Ok(())
+    }
+
+    /// The model's turn finished (`Done`, or `TurnIncomplete`) with calls that
+    /// never reported a result: each settles as ended without one. The turn
+    /// goes on to its last events, so a send that fails cancels and drains it
+    /// as the other sends of the turn do.
+    async fn settle_ended(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        started: &mut HashMap<String, Started>,
+        cwd: Option<&std::path::Path>,
+        rx: &mut mpsc::Receiver<AgentEvent>,
+    ) -> Result<()> {
+        for update in unfinished_updates(started, present::STEP_NO_RESULT, cwd) {
+            self.chunk_or_cancel_turn(cx, sid, update, rx).await?;
         }
         Ok(())
     }
@@ -972,11 +996,40 @@ impl Held {
     }
 }
 
-/// A call as it started: its tool, its label and when.
+/// A call as it started: its tool, its label and when its `ToolStart` arrived
+/// (a call announced by its permission request counts from there once that
+/// arrives, as the TUI's does; until then, from the request).
 struct Started {
     name: String,
     label: agent::ToolLabel,
     at: Instant,
+    /// Announced by its permission request, its own start not yet seen.
+    from_request: bool,
+}
+
+/// The updates that settle every call in `started` (drained, in the order they
+/// started) as failed saying `why`, in the TUI's words (§9.6), so the editor
+/// shows none in progress after the turn.
+fn unfinished_updates(
+    started: &mut HashMap<String, Started>,
+    why: &str,
+    cwd: Option<&std::path::Path>,
+) -> Vec<SessionUpdate> {
+    let mut running: Vec<(String, Started)> = started.drain().collect();
+    running.sort_by_key(|(_, call)| call.at);
+    running
+        .into_iter()
+        .map(|(call_id, call)| {
+            let fields = step::settled(
+                &call.name,
+                &call.label,
+                &present::unfinished_step(why),
+                Some(elapsed_ms(call.at)),
+                cwd,
+            );
+            SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call_id, fields))
+        })
+        .collect()
 }
 
 /// The milliseconds since `at`.
@@ -1019,7 +1072,7 @@ pub(super) enum PermissionResolution {
 pub(super) async fn wait_for_permission_or_terminal(
     permission: impl std::future::Future<Output = Result<ApprovalAnswer>>,
     rx: &mut mpsc::Receiver<AgentEvent>,
-    held: &mut VecDeque<AgentEvent>,
+    held: &mut VecDeque<(AgentEvent, Instant)>,
 ) -> PermissionResolution {
     tokio::pin!(permission);
     loop {
@@ -1030,8 +1083,9 @@ pub(super) async fn wait_for_permission_or_terminal(
                     return PermissionResolution::Terminal(event);
                 }
                 // The call's own start can still arrive (it travels apart
-                // from the request): kept for after the answer, never lost.
-                Some(event) => held.push_back(event),
+                // from the request): kept for after the answer, never lost,
+                // with when it arrived.
+                Some(event) => held.push_back((event, Instant::now())),
                 None => return PermissionResolution::ChannelClosed,
             }
         }

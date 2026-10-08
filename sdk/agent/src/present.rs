@@ -177,9 +177,13 @@ pub const STEP_DENIED: &str = "Denied by you";
 /// stop, a failed run) while it ran.
 pub const STEP_STOPPED: &str = "Stopped before it finished";
 
+/// Why a step settled without its own end: the turn finished (or ended
+/// incomplete) and the step never reported a result.
+pub const STEP_NO_RESULT: &str = "Ended without a result";
+
 /// The result a step settled without its own end carries: a failure whose
-/// error is `why` ([`STEP_DENIED`], [`STEP_STOPPED`]), so its `└` row reads
-/// it the way a failed call's does, in every frontend.
+/// error is `why` ([`STEP_DENIED`], [`STEP_STOPPED`], [`STEP_NO_RESULT`]), so
+/// its `└` row reads it the way a failed call's does, in every frontend.
 #[must_use]
 pub fn unfinished_step(why: &str) -> String {
     serde_json::json!({ "error": why }).to_string()

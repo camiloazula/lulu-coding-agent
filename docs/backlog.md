@@ -16,24 +16,6 @@ Last updated 2026-10-08, after the prompts roadmap (#165–#188 and its closing 
 Small, testable here with no network. They could make the next roadmap
 on their own.
 
-### Steps and their rows
-
-- **After a deny with calls in parallel, rows read in the order they
-  settled**, not the order they started. *From:* loose ends PR 1 (#152).
-  *Where:* the TUI's step settling (`clients/cli/src/app/state/stream.rs`,
-  `settled_calls`). *Done when:* a TUI test with two parallel calls and a
-  deny draws them in start order.
-- **ACP's meta for a call announced from its permission request counts
-  from the announcement**, not from the call's start. *From:* loose ends
-  PR 1 (#152). *Where:* `clients/acp/src/step.rs`. *Done when:* a protocol
-  test shows the elapsed time from the `ToolStart`.
-- **A `Done` or `TurnIncomplete` that lost a `ToolEnd` leaves a frozen
-  `running` row.** Only an error, a stop or a disconnect settles running
-  steps today. *From:* loose ends PR 1 (#152). *Where:*
-  `clients/cli/src/events/agent_events.rs`; ACP's turn end in
-  `clients/acp/src/turn.rs`. *Done when:* a test ending a turn with a step
-  still running shows it settled, in both frontends.
-
 ### Compaction and the budget
 
 - **A failed or unchanged in-turn summary is only a log line.** The person

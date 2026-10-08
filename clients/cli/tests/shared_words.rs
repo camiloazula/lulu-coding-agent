@@ -89,9 +89,13 @@ fn copied_word(literal: &str) -> Option<&'static str> {
     if literal.contains(". Use one of: ") {
         return Some("an unknown setting's words (agent::present::unknown_setting)");
     }
-    if [present::STEP_DENIED, present::STEP_STOPPED]
-        .iter()
-        .any(|why| literal.contains(why))
+    if [
+        present::STEP_DENIED,
+        present::STEP_STOPPED,
+        present::STEP_NO_RESULT,
+    ]
+    .iter()
+    .any(|why| literal.contains(why))
     {
         return Some("why a step settled (agent::present::unfinished_step)");
     }
