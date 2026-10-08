@@ -199,6 +199,15 @@ impl<'a> Server<'a> {
         self.exchange("POST", path.to_string(), request).await
     }
 
+    /// `POST {root}/{path}` with `body` as JSON, when it answers 200 with JSON.
+    pub(crate) async fn post_json(&self, path: &str, body: &Value) -> Option<Value> {
+        let (status, _, answer) = self.post(path, body, ADAPTER_TIMEOUT).await?;
+        if status != 200 {
+            return None;
+        }
+        serde_json::from_str(&answer).ok()
+    }
+
     /// `POST {root}/{path}` with `body`; the count the answer names.
     pub(crate) async fn count(&self, endpoint: CountEndpoint, body: &Value) -> Option<usize> {
         let (status, _, answer) = self.post(endpoint.path, body, ADAPTER_TIMEOUT).await?;
@@ -380,11 +389,24 @@ mod auth_tests {
     }
 }
 
+/// A token count, none for a missing, zero or unreadable one.
+fn token_count(value: Option<&Value>) -> Option<usize> {
+    usize::try_from(value?.as_u64()?)
+        .ok()
+        .filter(|tokens| *tokens > 0)
+}
+
+/// `limits` with the model's training maximum beside its window.
+fn with_training_max(limits: ModelLimits, training_max: Option<usize>) -> ModelLimits {
+    ModelLimits {
+        training_max,
+        ..limits
+    }
+}
+
 /// A window of `tokens` from `source`; none for a missing or zero count.
 fn window(tokens: Option<&Value>, source: LimitSource) -> Option<ModelLimits> {
-    let tokens = usize::try_from(tokens?.as_u64()?).ok()?;
-    let limits = ModelLimits::with_window(tokens, source);
-    limits.window.is_some().then_some(limits)
+    token_count(tokens).map(|tokens| ModelLimits::with_window(tokens, source))
 }
 
 /// The limits `engine` reports for `model`, read from its own endpoint, if
@@ -445,10 +467,19 @@ pub(crate) async fn limits(
         }
         _ if !local => None,
         // Ollama: the runtime `context_length` of a loaded model; nothing
-        // before it is loaded (the training maximum is not the window).
+        // before it is loaded (the training maximum is not the window). The
+        // training maximum sits in `/api/show`, asked for only once the model
+        // is known to be loaded.
         Engine::Ollama => {
             let ps = server.get_json("api/ps", &[]).await?;
-            ollama_limits(&ps, model)
+            let limits = ollama_limits(&ps, model)?;
+            let shown = server
+                .post_json("api/show", &serde_json::json!({ "model": model }))
+                .await;
+            Some(with_training_max(
+                limits,
+                shown.as_ref().and_then(ollama_training_max),
+            ))
         }
         // LM Studio: a loaded instance's `context_length`; only the
         // training maximum while nothing is loaded, labelled as such.
@@ -458,12 +489,20 @@ pub(crate) async fn limits(
         }
         // llama.cpp: a slot's `n_ctx` from `/props`; in router mode only
         // `/props?model=` names it (a bare `/props` reads 0).
+        // The training maximum is `n_ctx_train` in its model list.
         Engine::LlamaCpp => {
             let routed = server.get_json("props", &[("model", model)]).await;
-            match routed.as_ref().and_then(llama_cpp_limits) {
-                Some(limits) => Some(limits),
-                None => llama_cpp_limits(&server.get_json("props", &[]).await?),
-            }
+            let limits = match routed.as_ref().and_then(llama_cpp_limits) {
+                Some(limits) => limits,
+                None => llama_cpp_limits(&server.get_json("props", &[]).await?)?,
+            };
+            let models = server.get_json("v1/models", &[]).await;
+            Some(with_training_max(
+                limits,
+                models
+                    .as_ref()
+                    .and_then(|models| llama_cpp_training_max(models, model)),
+            ))
         }
         // mlx_lm.server enforces no window and reports none; the OpenAI
         // cloud names none in its API (its facts table is the providers'
@@ -554,7 +593,9 @@ pub(crate) fn ollama_limits(ps: &Value, model: &str) -> Option<ModelLimits> {
 }
 
 /// The instance the model id names (an `id` of any model's loaded instances),
-/// else the model whose `key` it is and its first loaded instance.
+/// else the model whose `key` it is and its first loaded instance. The
+/// model's `max_context_length` rides beside a loaded window as its training
+/// maximum.
 pub(crate) fn lm_studio_limits(models: &Value, model: &str) -> Option<ModelLimits> {
     let models = models.get("models")?.as_array()?;
     let instances = |item: &Value| {
@@ -567,11 +608,18 @@ pub(crate) fn lm_studio_limits(models: &Value, model: &str) -> Option<ModelLimit
         instances(item)
             .into_iter()
             .find(|instance| instance.get("id").and_then(Value::as_str) == Some(model))
+            .map(|instance| (item, instance))
     });
     let keyed = models
         .iter()
         .find(|item| item.get("key").and_then(Value::as_str) == Some(model));
-    let instance = named.or_else(|| keyed.and_then(|item| instances(item).into_iter().next()));
+    let (owner, instance) = match named {
+        Some((item, instance)) => (Some(item), Some(instance)),
+        None => (
+            keyed,
+            keyed.and_then(|item| instances(item).into_iter().next()),
+        ),
+    };
     if let Some(limits) = instance.and_then(|instance| {
         window(
             instance
@@ -580,9 +628,38 @@ pub(crate) fn lm_studio_limits(models: &Value, model: &str) -> Option<ModelLimit
             LimitSource::Engine,
         )
     }) {
-        return Some(limits);
+        return Some(with_training_max(
+            limits,
+            owner.and_then(|item| token_count(item.get("max_context_length"))),
+        ));
     }
     window(keyed?.get("max_context_length"), LimitSource::TrainingMax)
+}
+
+/// llama.cpp's `n_ctx_train` in the model list's item for `model` (by id or
+/// alias), or in its only item when it lists one.
+pub(crate) fn llama_cpp_training_max(models: &Value, model: &str) -> Option<usize> {
+    let items = models.get("data")?.as_array()?;
+    let names = |item: &Value| {
+        item.get("id").and_then(Value::as_str) == Some(model)
+            || item
+                .get("aliases")
+                .and_then(Value::as_array)
+                .is_some_and(|aliases| aliases.iter().any(|alias| alias.as_str() == Some(model)))
+    };
+    let item = items
+        .iter()
+        .find(|item| names(item))
+        .or_else(|| (items.len() == 1).then(|| &items[0]))?;
+    token_count(item.get("meta")?.get("n_ctx_train"))
+}
+
+/// Ollama's training maximum from `/api/show`: the `context_length` the
+/// model's GGUF names under its architecture (`qwen3moe.context_length`).
+pub(crate) fn ollama_training_max(show: &Value) -> Option<usize> {
+    let info = show.get("model_info")?;
+    let architecture = info.get("general.architecture")?.as_str()?;
+    token_count(info.get(format!("{architecture}.context_length")))
 }
 
 pub(crate) fn llama_cpp_limits(props: &Value) -> Option<ModelLimits> {
@@ -670,8 +747,9 @@ mod tests {
             lm_studio_limits(
                 &json("lmstudio/api-v1-models.json"),
                 "google/gemma-4-26b-a4b"
-            ),
-            Some(engine(4_096)),
+            )
+            .and_then(|limits| limits.window),
+            engine(4_096).window,
             "the loaded length, not max_context_length"
         );
         assert_eq!(
@@ -727,8 +805,50 @@ mod tests {
                 { "id": "qwen:2", "config": { "context_length": 32_768 } }
             ]
         }]});
-        assert_eq!(lm_studio_limits(&models, "qwen:2"), Some(engine(32_768)));
-        assert_eq!(lm_studio_limits(&models, "qwen"), Some(engine(4_096)));
+        let window = |model| lm_studio_limits(&models, model).and_then(|limits| limits.window);
+        assert_eq!(window("qwen:2"), engine(32_768).window);
+        assert_eq!(window("qwen"), engine(4_096).window);
+    }
+
+    /// The training maximum rides beside a loaded window where the engine's
+    /// answer names it: LM Studio's `max_context_length`, llama.cpp's
+    /// `meta.n_ctx_train` for the model asked for (by id or alias, or the only
+    /// one listed), Ollama's `<architecture>.context_length`. Never a made-up
+    /// number: a model the list does not name, or an answer without one, has none.
+    #[test]
+    fn the_training_maximum_is_carried_where_the_engine_names_it() {
+        let loaded = lm_studio_limits(
+            &json("lmstudio/api-v1-models.json"),
+            "google/gemma-4-26b-a4b",
+        )
+        .expect("a loaded instance");
+        assert_eq!(loaded.window, engine(4_096).window);
+        assert_eq!(loaded.training_max, Some(262_144));
+
+        let models = json("llamacpp/models.json");
+        let gguf = "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
+        assert_eq!(llama_cpp_training_max(&models, gguf), Some(262_144));
+        assert_eq!(
+            llama_cpp_training_max(&models, "unlisted"),
+            Some(262_144),
+            "the only model listed is the one served"
+        );
+        let router = serde_json::json!({ "data": [
+            { "id": "a", "aliases": ["alpha"], "meta": { "n_ctx_train": 8_192 } },
+            { "id": "b", "meta": { "n_ctx_train": 32_768 } }
+        ]});
+        assert_eq!(llama_cpp_training_max(&router, "alpha"), Some(8_192));
+        assert_eq!(llama_cpp_training_max(&router, "b"), Some(32_768));
+        assert_eq!(
+            llama_cpp_training_max(&router, "c"),
+            None,
+            "several models, none the one asked for"
+        );
+
+        let show = json("ollama/api-show.json");
+        assert_eq!(ollama_training_max(&show), Some(262_144));
+        let no_architecture = serde_json::json!({ "model_info": { "qwen3moe.context_length": 1 } });
+        assert_eq!(ollama_training_max(&no_architecture), None);
     }
 
     #[test]

@@ -864,6 +864,15 @@ pub fn model_fact_rows(facts: &crate::model_facts::ModelFacts) -> Vec<StatusRow>
         ),
     ];
     rows.extend(plan_rows(&facts.plan));
+    // The model's own maximum, where the engine names one: the number the
+    // window can be raised to, on a row of its own so a long setting beside
+    // it cannot cut it off.
+    if let Some(training_max) = facts.limits.training_max {
+        rows.push(StatusRow::new(
+            "Training maximum",
+            format!("{} tokens, named by the engine", exact_tokens(training_max)),
+        ));
+    }
     if let Some(knob) = facts.knob {
         rows.push(StatusRow::new("To raise the window", knob));
     }

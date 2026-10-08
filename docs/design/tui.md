@@ -667,7 +667,11 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   (toggle, OpenAI protocol only) and Engine
   (link: a picker of `auto`, `generic` and the engines that serve the
   protocol, each with its usual address; one chosen with an empty base URL
-  fills it), then the action `Test connection` (below). A new provider holds
+  fills it; a named engine left with no base URL, as the picker leaves it for
+  an engine with no usual address on the protocol, is flagged: the row is in
+  `err` and its detail line says requests still go to the protocol's own
+  cloud, not to the engine; `auto` and the cloud's own engine are not
+  flagged), then the action `Test connection` (below). A new provider holds
   its fields until `Create provider` (a blank row above it) validates and
   writes them: a name that is valid and not taken,
   a protocol, a base URL unless the name is `anthropic` or `openai` on its own protocol
@@ -953,7 +957,7 @@ command naming one). An entry may name the key that does the same
 
 | Command | Opens or does |
 |---|---|
-| `/model [provider:id]` | Settings › Model; with an argument, sets it (notice). A provider's details (`ctrl+e`) end with `Engine`: a picker of `auto` and each engine, saved to the provider section of the Lulu home's `config.yaml`; naming one fills an empty base URL with its usual address. The model in use has `Model settings` and `Engine and limits` (read-only: the engine and how it was known, the window, input limit and output cap each with its source, the input budget, what each part of a request may take (`Reply room`, `Thinking allowance`, `Tool result cap`), and the engine's own setting for a window it reports, in `agent::present::model_fact_rows`'s words) |
+| `/model [provider:id]` | Settings › Model; with an argument, sets it (notice). A provider's details (`ctrl+e`) end with `Engine`: a picker of `auto` and each engine, saved to the provider section of the Lulu home's `config.yaml`; naming one fills an empty base URL with its usual address. The model in use has `Model settings` and `Engine and limits` (read-only: the engine and how it was known, the window, input limit and output cap each with its source, the input budget, what each part of a request may take (`Reply room`, `Thinking allowance`, `Tool result cap`), and the engine's own setting for a window it reports, in `agent::present::model_fact_rows`'s words; where the engine names the model's training maximum it has a `Training maximum` row of its own (`N tokens, named by the engine`) before that setting, which is left out once the window is at or above the maximum; the sheet's title follows the model in use through a config reload) |
 | `/provider` (`/providers`) | Settings › Providers: the configured providers as links (name, protocol · base URL, whether it has a key), `Add provider`, and `ctrl+d` to delete one (§9.12). In ACP a read-only table |
 | `/mode [default\|auto\|bypass\|cycle] [--save]` | Settings › Permissions; alias `/permissions` |
 | `/effort [level] [--save]` | Settings › Effort: the reasoning effort level, the provider's own levels (no `off`) |
@@ -1025,6 +1029,7 @@ when the redesign landed (they, the spec they illustrated and its
 | `provider-reachable` | The same form after a test the server answered: `reachable · 12 models` on the detail line |
 | `provider-unreachable` | The same form after a test that failed: the answer in `err` on the detail line |
 | `provider-engine` | The engine picker over a provider, each engine with its usual address |
+| `provider-engine-unset` | A provider's form with an engine named and no base URL: the Engine row flagged |
 | `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, web search one toggle, a scrolled list with its cues |
 | `form` | An MCP server's form, a field being edited, a scrolled list with its cue |
 | `files` | The `@` file picker |
@@ -1032,6 +1037,7 @@ when the redesign landed (they, the spec they illustrated and its
 | `states` | Problem states, notices, a delete confirmation, bypass |
 | `narrow` | 80 × 24 |
 | `limits-detected` | Model › Engine and limits: an engine that reported its window, its own setting for it |
+| `limits-below-training` | The same with a window below the training maximum the engine names: its own `Training maximum` row beside the setting |
 | `limits-configured` | The same with an engine named in config and a configured window and cap |
 | `limits-unknown` | The same before anything is known |
 

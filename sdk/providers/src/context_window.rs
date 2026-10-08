@@ -213,6 +213,7 @@ pub(crate) fn resolve_limits(
             .reasoning_budget
             .filter(|tokens| *tokens > 0)
             .map(|tokens| Limit::new(tokens, LimitSource::Configured)),
+        training_max: None,
     };
     let discovered = cached_limits(provider, endpoint, model_id).unwrap_or(ModelLimits::UNKNOWN);
     with_memory_limit(

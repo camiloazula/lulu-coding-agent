@@ -413,10 +413,14 @@ fn limits_rows(model: &ModelRef, cfg: &Config) -> Vec<Row> {
 
 /// The read-only sheet of `facts` about `model`.
 fn limits_sheet(model: &ModelRef, facts: &agent::model_facts::ModelFacts) -> Sheet {
-    let title = format!("{} engine and limits", model.id);
-    Sheet::new(&title, Scope::ReadOnly, fact_rows(facts))
+    Sheet::new(&limits_title(model), Scope::ReadOnly, fact_rows(facts))
         .read_only()
         .going_back()
+}
+
+/// The title of `model`'s `Engine and limits` sheet.
+fn limits_title(model: &ModelRef) -> String {
+    format!("{} engine and limits", model.id)
 }
 
 /// `facts`, a row each, in the shared words.
@@ -464,8 +468,10 @@ impl SheetOwner for ModelSheet {
         match &mut self.sub {
             Some(Sub::Provider(form)) => form.refresh(cfg),
             Some(Sub::Settings(model, sheet)) => sheet.set_rows(settings::rows(model, cfg)),
+            // The facts are the model in use's now, so the title names it too.
             Some(Sub::Limits(sheet, None)) => {
                 if let Some(model) = &cfg.model {
+                    sheet.set_title(&limits_title(model));
                     sheet.set_rows(limits_rows(model, cfg));
                 }
             }

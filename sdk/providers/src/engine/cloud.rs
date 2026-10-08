@@ -64,6 +64,7 @@ pub(crate) fn openai_facts(model: &str) -> ModelLimits {
         input: input.map(fact),
         output_cap: Some(fact(output)),
         reasoning_budget: None,
+        training_max: None,
     }
 }
 
@@ -91,6 +92,7 @@ pub(crate) fn anthropic_list_limits(models: &Value, model: &str) -> Option<Model
         input: None,
         output_cap: limit("max_tokens"),
         reasoning_budget: None,
+        training_max: None,
     };
     (limits != ModelLimits::UNKNOWN).then_some(limits)
 }

@@ -1054,6 +1054,33 @@ fn cloud_guard(
     ))
 }
 
+/// Why a named engine is not the server requests reach: with no base URL a
+/// provider talks to its protocol's own cloud, which no engine but that
+/// cloud's is. `None` when the engine is `auto`, a base URL is set, or the
+/// engine is that cloud's.
+fn engine_without_address(
+    engine: EngineChoice,
+    protocol: Option<BackendProtocol>,
+    base_url: Option<&str>,
+) -> Option<String> {
+    let engine = engine.named()?;
+    let (vendor, cloud) = match protocol? {
+        BackendProtocol::OpenAi => ("OpenAI", Engine::OpenAi),
+        BackendProtocol::Anthropic => ("Anthropic", Engine::Anthropic),
+    };
+    if base_url.is_some() || engine == cloud {
+        return None;
+    }
+    let named = if engine == Engine::Generic {
+        "a server of your own".to_string()
+    } else {
+        engine.label().to_string()
+    };
+    Some(format!(
+        "No base URL, so requests go to {vendor}'s own cloud, not to {named}. Set the Base URL."
+    ))
+}
+
 /// The form's title: the provider's name, or `New provider`.
 fn title(mode: &Mode) -> String {
     match mode {
@@ -1263,10 +1290,14 @@ fn rows_in(mode: &Mode, cfg: &Config, saving: bool, env: EnvReader) -> Vec<Row> 
                 .detail("Constrain each tool call to its schema; off sends native tool calls."),
         );
     }
+    let engine_row = Row::link(ENGINE, "Engine", &engine_words(view.engine)).detail(
+        "The server behind the base URL: auto detects it from its answers; naming one skips detection.",
+    );
     rows.push(
-        Row::link(ENGINE, "Engine", &engine_words(view.engine)).detail(
-            "The server behind the base URL: auto detects it from its answers; naming one skips detection.",
-        ),
+        match engine_without_address(view.engine, view.protocol, view.base_url.as_deref()) {
+            Some(words) => engine_row.detail(&words).failing(),
+            None => engine_row,
+        },
     );
     rows.push(
         Row::action(TEST_CONNECTION, "Test connection", false)

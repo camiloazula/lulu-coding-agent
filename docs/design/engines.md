@@ -188,14 +188,19 @@ Markdown report. A provider's details end with an `Engine` picker (`auto`
 plus every engine), saved to the global config. Naming an engine fills an
 empty base URL with its usual address (`providers::engine::preset_base_url`).
 Lulu never changes an engine's settings: the knob row only says where the
-window is set. It shows whenever the window is the engine's own: the row
-asked for it only below the model's training maximum, but no training
-maximum is carried beside an engine's window. The picker lists the engines
+window is set. It shows while the window is the engine's own and below the
+model's training maximum, which `ModelLimits::training_max` carries beside
+the window where the engine's answer names it (below) and which has a
+`Training maximum` row of its own before the knob (a long setting beside it
+would cut the number off); where no engine answer names a maximum the knob
+shows as before, and it is left out for a window at or above the maximum.
+The picker lists the engines
 that serve the provider's protocol (`providers::engine::serves`). An
 engine named in config is used but never shown as detected, and back on
-`auto` the endpoint is detected again. An open `Engine and limits` sheet
-rereads its facts on each key, but keeps the title of the model it opened
-for.
+`auto` the endpoint is detected again. A provider's details flag a named
+engine with no base URL (the provider then still talks to its protocol's own
+cloud). An open `Engine and limits` sheet rereads its facts on each key and
+takes the title of the model in use then.
 
 ### `model::Engine` and the adapters (PR 6–8)
 
@@ -238,12 +243,15 @@ PR 6). Tier 1:
 - **oMLX**: `/v1/models` → `max_model_len`; counts on the Anthropic path
   (`/v1/messages/count_tokens`).
 - **Ollama**: `/api/ps` → a loaded model's `context_length`; unknown until
-  loaded. No count endpoint.
+  loaded, and then `POST /api/show` → `model_info["<architecture>.context_length"]`
+  is carried as its training maximum. No count endpoint.
 - **LM Studio**: `/api/v1/models` → a loaded instance's `context_length`;
   only `max_context_length`, labelled `TrainingMax`, while nothing is loaded.
+  Loaded, the model's `max_context_length` is carried as its training maximum.
 - **llama.cpp**: `/props?model=` (router mode), else `/props` → a slot's
   `n_ctx`; counts on both paths (`/v1/messages/count_tokens`,
-  `/v1/chat/completions/input_tokens`).
+  `/v1/chat/completions/input_tokens`). `/v1/models` → the model's
+  `meta.n_ctx_train` is carried as its training maximum.
 - **mlx_lm.server**: nothing to read; the window is what config says.
 
 Their errors read through the shared wording: Ollama's Metal "failed to
@@ -252,6 +260,8 @@ are out of memory, LM Studio's "does not fit in context length" an overflow.
 mlx_lm's "generation thread died" stays a plain HTTP failure. oMLX is read
 from `/v1/models`, not `/v1/models/status`, which wants the admin key.
 Beyond the model list, adapters read only from hosts detection may probe.
+No training maximum is carried for oMLX (only `/v1/models/status`, which wants
+the admin key), vLLM, `SGLang` (neither serves it over HTTP) or `mlx_lm.server`.
 Two things wait for PR 10: `count_request_tokens` has no caller until
 `Model::count_tokens` wires it, and Ollama's margin is not a fixed fraction
 but PR 3's comparison of what was sent with `usage.prompt_tokens`.
