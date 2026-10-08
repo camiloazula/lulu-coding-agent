@@ -508,6 +508,13 @@ pub fn sentence(text: &str) -> String {
 /// for its next request (§9.9); `Compacted …` follows.
 pub const COMPACTING: &str = "Compacting the conversation to make room";
 
+/// What a "context full" refusal says once the turn's one in-turn
+/// compaction (`COMPACTING`) ran and the request was still too large: the
+/// summary was tried, so the person does not read the refusal as if nothing
+/// had been done. Every frontend prints the refusal's words as they come.
+pub const COMPACTION_TRIED: &str =
+    "Compacting the conversation inside this turn was tried and did not make enough room.";
+
 /// What `/mode`, `/effort` and `/profile` say to a value they do not know,
 /// in every client: `Unknown effort 'max' for openai. Use one of: low,
 /// medium, high (add --save to make it the default)`. `scope` names what the

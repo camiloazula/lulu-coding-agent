@@ -40,6 +40,26 @@ pub(super) fn post_hook_request_tokens(messages: &[Message], tools: &[ToolDef]) 
     model::estimate::history_tokens(messages) + model::estimate::tooldefs_tokens(tools)
 }
 
+/// `messages` as a request can be sent: the shedding of the request cycle
+/// goes down to every tool-result body once there are more than
+/// `PROACTIVE_KEEP_RECENT` of them, and sheds none of a few. The floor
+/// ("context full") measures this copy, and so does the choice of what to
+/// compact (`TurnHistory::carried_is_larger`). Messages stay in place.
+pub(super) fn shed_for_send(mut messages: Vec<Message>) -> Vec<Message> {
+    let results = messages
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter(|part| matches!(part, Part::ToolResult { .. }))
+        .count();
+    if results > super::PROACTIVE_KEEP_RECENT {
+        capabilities_core::budget::shed_stale_tool_results(
+            capabilities_core::budget::ToolResultShedTarget::RequestWorkingCopy(&mut messages),
+            0,
+        );
+    }
+    messages
+}
+
 #[derive(Debug, Default)]
 pub(super) struct RequestRepair {
     pub(super) dropped_tool_calls: usize,

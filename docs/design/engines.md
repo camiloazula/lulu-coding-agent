@@ -924,13 +924,26 @@ many old reads is shed and sent, not compacted; a few large ones are kept
 and compacted as before. A server overflow on a request lulu thought fits
 (`ContextOverflow`) sheds first too; with nothing left to shed, it takes
 the turn's one compaction and retries, and a second overflow ends the turn
-(loose ends PR 5).
+(loose ends PR 5). "The carried conversation is the larger part" is measured
+on that same shed copy (`carried_is_larger`), so old tool output that
+shedding frees does not spend the summary on a conversation that would not
+make room.
 
 - **How:** the session's history maintainer compacts the saved
   conversation in the store (`HistoryMaintenanceTrigger::InTurn`). The run
   then carries the compacted conversation, keeps the turn's own messages,
   and builds the request again.
 - **Limits:** at most once a turn. A second refusal ends "context full".
+  When a pass ran (its `Compacting` notice was sent) and the request is
+  refused all the same, whether the summary failed, changed nothing or left
+  it too large, the refusal says so (`present::COMPACTION_TRIED`). It is the
+  refusal's own words, so every frontend shows it as it shows the rest.
+- **The iteration cap:** every retry goes round the run loop again and
+  spends one of the turn's `max_iterations`: the server-overflow retries
+  (after shedding, after the compaction), the re-send of a broken stream and
+  the re-ask after a thinking cut-off. The cap bounds the requests a turn
+  sends. Only a request rebuilt before it is sent, the in-turn compaction of
+  a refusal, shares its iteration.
 - **Resumed or retried turns:** they carry a view with the unfinished runs
   left out, and keep leaving them out of the compacted conversation.
 - **Saving:** the turn is recorded onto the conversation saved after the

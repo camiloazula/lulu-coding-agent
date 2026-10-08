@@ -919,6 +919,39 @@ async fn a_tool_call_whose_stream_breaks_twice_ends_incomplete() {
     );
 }
 
+/// The re-send of a broken stream spends an iteration of the turn's cap, as
+/// the server-overflow retry does (see `in_turn_compaction`): with a cap of
+/// one, the re-send is a second iteration, and the turn ends at the cap.
+#[tokio::test]
+async fn a_re_sent_request_spends_an_iteration_of_the_cap() {
+    let model = ScriptedModel::new(vec![
+        broken_call_turn("Let me read notes.md.", "r1", "read"),
+        text_turn("never requested"),
+    ])
+    .truncating(&[0]);
+    let requests = model.requests.clone();
+    let agent = Runner::<CapabilityContext, String>::builder()
+        .model_arc(Arc::new(model))
+        .system_prompt("sys")
+        .capabilities(Vec::new())
+        .max_iterations(1)
+        .build()
+        .expect("test agent has a model");
+
+    let Err(error) = Arc::new(agent)
+        .run(CapabilityContext::detached(), "what is in notes.md?", &[])
+        .await
+    else {
+        panic!("the cap ends the turn");
+    };
+
+    assert!(
+        matches!(error, AgentError::IterationCap { max_iterations: 1 }),
+        "{error}"
+    );
+    assert_eq!(requests.lock().unwrap().len(), 1, "no second request");
+}
+
 /// Answers that only look like announcements are accepted as they are.
 #[tokio::test]
 async fn a_listed_answer_or_let_me_know_is_not_nudged() {

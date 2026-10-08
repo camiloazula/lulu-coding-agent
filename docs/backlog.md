@@ -18,29 +18,12 @@ on their own.
 
 ### Compaction and the budget
 
-- **A failed or unchanged in-turn summary is only a log line.** The person
-  reads "Compacting the conversation to make room", then a refusal that
-  still says "Run /compact". *From:* loose ends PR 2 (#153). *Where:*
-  `sdk/agent/src/runtime/in_turn_compaction.rs` (the `warn!` on failure)
-  and the refusal words in `sdk/agent/src/runtime/request_cycle.rs`.
-  *Done when:* the refusal after a failed pass says it was tried, in
-  `present`'s words, in every frontend.
 - **Under a binding input limit the compaction trigger is the limit
   itself**, with no headroom fraction as on a plain window. *From:* loose
   ends PR 3 (#154). *Where:* `WindowPlan::compute`
   (`sdk/capabilities-core/src/budget.rs`), used by
   `capabilities/compaction/src/maintainer.rs`. *Done when:* a maintainer
   test with an input limit below the window trips before the limit.
-- **"The carried conversation is the larger part" is measured unshed**, so
-  a turn may spend its one in-turn summary where shedding alone would have
-  freed most of the room. *From:* loose ends PR 4 (#155). *Where:*
-  `carried_is_larger` in `sdk/agent/src/runtime/turn_history.rs`.
-  *Done when:* it measures the shed copy the floor already builds, with a
-  run-loop test.
-- **An overflow retry spends an iteration against the turn's cap**, as the
-  shed and truncation retries do. *From:* loose ends PR 5 (#157). *Where:*
-  `sdk/agent/src/runtime/run_loop.rs`. *Done when:* a decision is recorded
-  (count it or not) and every retry follows it.
 
 ### Sessions
 

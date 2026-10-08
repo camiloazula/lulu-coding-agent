@@ -9,7 +9,7 @@ use capabilities_core::history;
 use model::{LimitSource, ToolDef};
 
 use super::request::post_hook_request_tokens;
-use super::run_state::RunState;
+use super::run_state::{InTurnPass, RunState};
 use super::stream::StreamOutcome;
 use super::turn_history::TurnHistory;
 use super::{RunEvent, Runner, RUN_LOOP_NAME};
@@ -71,7 +71,7 @@ where
                     answer_without_reasoning,
                     state.gathering.budget_spent(),
                     &state.request_count,
-                    !state.compacted_in_turn,
+                    state.in_turn_pass,
                     tx,
                 )
                 .await
@@ -213,7 +213,7 @@ where
         history: &mut TurnHistory,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) -> bool {
-        state.compacted_in_turn = true;
+        state.in_turn_pass = InTurnPass::Spent;
         let ctx = self.hook_ctx(deps, state.iteration, &state.total_usage, &state.run_id);
         let pass = match ctx {
             Some(ctx) => {
@@ -226,6 +226,7 @@ where
         };
         // The summary takes a model call: say so before it.
         let _ = tx.send(RunEvent::Compacting).await;
+        state.in_turn_pass = InTurnPass::Ran;
         let Some((before, after)) = pass.run(history).await else {
             return false;
         };

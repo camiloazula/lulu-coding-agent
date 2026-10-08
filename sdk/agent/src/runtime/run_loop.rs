@@ -260,6 +260,12 @@ where
             // iteration. With nothing left to shed, compact the saved
             // conversation once, as a refusal before sending would, and retry; past
             // that the overflow is irreducible: propagate it rather than spin.
+            // Every retry in this loop (this one, the thinking cut, the
+            // broken-stream re-send) `continue`s to the top, which begins
+            // another iteration: a retry spends one of the turn's
+            // `max_iterations`, so the cap bounds the requests sent. Only a
+            // request rebuilt before it is sent (the in-turn compaction of a
+            // refusal) shares its iteration.
             if matches!(
                 &stream_result,
                 Err(AgentError::Model(model::ModelError::ContextOverflow { .. }))
@@ -274,7 +280,7 @@ where
                     );
                     continue;
                 }
-                if !state.compacted_in_turn
+                if state.in_turn_pass.is_open()
                     && history.carried_is_larger()
                     && self
                         .compact_in_turn(&deps, &mut state, &mut history, &tx)
