@@ -3,6 +3,8 @@
     reason = "tests: a failed step should fail the test loudly"
 )]
 
+use serde::{Deserialize, Serialize};
+
 use crate::prelude::*;
 
 /// The flags in the manifest's `[features]` table, and the names in its
@@ -167,7 +169,8 @@ impl Parrot {
         description = "Send the text back.",
         verb = "Echo",
         target = "{text}",
-        read_only
+        read_only,
+        legacy_metadata
     )]
     #[allow(
         clippy::unused_async,
@@ -222,4 +225,54 @@ async fn a_tool_declared_through_the_prelude_joins_the_default_capabilities() {
     assert!(tools.iter().any(|name| name == "echo"), "{tools:?}");
     #[cfg(feature = "io")]
     assert!(tools.iter().any(|name| name == "read"), "{tools:?}");
+}
+
+fn ten() -> u32 {
+    10
+}
+
+/// Tool arguments that exercise what serde changes on the wire: a renamed
+/// field, a defaulted one and one left out when empty.
+#[derive(Serialize, Deserialize, ToolArgs)]
+#[serde(rename_all = "camelCase")]
+struct Filter {
+    #[field(description = "The text to match.")]
+    search_text: String,
+    #[field(
+        description = "How many matches to keep.",
+        min = 1,
+        max = 50,
+        default = 10
+    )]
+    #[serde(default = "ten")]
+    limit: u32,
+    #[field(description = "A label, left out when empty.")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    label: String,
+}
+
+#[test]
+fn a_tool_argument_schema_follows_serde_and_the_field_attributes() {
+    let schema = serde_json::to_value(schemars::schema_for!(Filter)).expect("a schema");
+    let properties = &schema["properties"];
+    // The wire names, not the Rust ones.
+    assert!(properties.get("searchText").is_some(), "{schema}");
+    assert!(properties.get("search_text").is_none(), "{schema}");
+    assert_eq!(
+        properties["searchText"]["description"],
+        "The text to match."
+    );
+    assert_eq!(properties["limit"]["default"], 10);
+    assert_eq!(properties["limit"]["minimum"], 1);
+    assert_eq!(properties["limit"]["maximum"], 50);
+    assert_eq!(
+        properties["label"]["description"],
+        "A label, left out when empty."
+    );
+    // Only the field without a serde default is required.
+    assert_eq!(
+        schema["required"],
+        serde_json::json!(["searchText"]),
+        "{schema}"
+    );
 }

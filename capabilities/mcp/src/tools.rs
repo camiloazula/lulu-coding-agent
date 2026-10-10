@@ -185,7 +185,8 @@ impl McpCapability {
         verb = "List",
         target = "MCP servers",
         description = "List configured MCP servers and their current discovery status.",
-        read_only
+        read_only,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.mcp_list_servers", skip_all)]
     async fn list_servers(
@@ -235,7 +236,8 @@ impl McpCapability {
         verb = "List",
         target = "MCP tools[ on {server}]",
         description = "List tools exposed by configured MCP servers.",
-        read_only
+        read_only,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.mcp_list_tools", skip_all)]
     async fn list_tools(&self, args: ListServerItemsArgs) -> Result<Value, String> {
@@ -261,7 +263,8 @@ impl McpCapability {
         name = "mcp_call_tool",
         verb = "Call",
         target = model::ToolTarget::RemoteCall,
-        description = "Call a tool on a configured MCP server. This may mutate external state and normally requires approval."
+        description = "Call a tool on a configured MCP server. This may mutate external state and normally requires approval.",
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.mcp_call_tool", skip_all, fields(mcp.server = %args.server, mcp.tool = %args.tool))]
     async fn call_tool(&self, args: CallToolArgs) -> Result<Value, String> {
@@ -274,7 +277,8 @@ impl McpCapability {
         verb = "List",
         target = "MCP resources[ on {server}]",
         description = "List readable resources exposed by configured MCP servers.",
-        read_only
+        read_only,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.mcp_list_resources", skip_all)]
     async fn list_resources(&self, args: ListServerItemsArgs) -> Result<Value, String> {
@@ -307,7 +311,8 @@ impl McpCapability {
         verb = "Read",
         target = "{uri} on {server}",
         description = "Read a resource URI from a configured MCP server.",
-        read_only
+        read_only,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.mcp_read_resource", skip_all, fields(mcp.server = %args.server))]
     async fn read_resource(&self, args: ReadResourceArgs) -> Result<Value, String> {
@@ -339,7 +344,8 @@ impl McpCapability {
         verb = "List",
         target = "MCP prompts[ on {server}]",
         description = "List prompt templates exposed by configured MCP servers.",
-        read_only
+        read_only,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.mcp_list_prompts", skip_all)]
     async fn list_prompts(&self, args: ListServerItemsArgs) -> Result<Value, String> {
@@ -366,7 +372,8 @@ impl McpCapability {
         verb = "Get",
         target = "prompt {prompt} on {server}",
         description = "Render a prompt template from a configured MCP server.",
-        read_only
+        read_only,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.mcp_get_prompt", skip_all, fields(mcp.server = %args.server, mcp.prompt = %args.prompt))]
     async fn get_prompt(&self, args: GetPromptArgs) -> Result<Value, String> {

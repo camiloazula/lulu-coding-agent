@@ -172,7 +172,8 @@ impl WebSearchTavilyCapability {
         description = "Search the web for information using Tavily",
         read_only,
         external_content,
-        deferred
+        deferred,
+        legacy_metadata
     )]
     #[tracing::instrument(
         name = "web_search.tavily",

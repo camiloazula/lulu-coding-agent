@@ -15,9 +15,17 @@
 //! use lulu_sdk::prelude::*;
 //!
 //! /// What the caller's tool takes.
-//! #[derive(serde::Deserialize, JsonSchema)]
+//! #[derive(serde::Deserialize, ToolArgs)]
 //! struct Shout {
 //!     /// The text to shout.
+//!     #[field(description = "The text to shout.")]
+//!     text: String,
+//! }
+//!
+//! /// What the caller's tool returns.
+//! #[derive(Clone, serde::Serialize, ToolResult)]
+//! struct Shouted {
+//!     #[field(description = "The text, in upper case.")]
 //!     text: String,
 //! }
 //!
@@ -26,8 +34,8 @@
 //!
 //! impl Megaphone {
 //!     #[tool(name = "shout", description = "Upper-case some text.", verb = "Shout", target = "{text}", read_only)]
-//!     async fn shout(&self, args: Shout) -> Result<String, String> {
-//!         Ok(args.text.to_uppercase())
+//!     async fn shout(&self, args: Shout) -> Result<Shouted, String> {
+//!         Ok(Shouted { text: args.text.to_uppercase() })
 //!     }
 //! }
 //!
@@ -64,7 +72,7 @@ pub use agent::credentials;
 // `JsonSchema` and `serde::Deserialize`), or a `Tool` built by hand.
 pub use agent::{CapabilityContext, Tool, ToolDef};
 pub use schemars::JsonSchema;
-pub use tool_macro::tool;
+pub use tool_macro::{tool, ToolArgs, ToolResult};
 
 // Running a turn: on the runner (the caller keeps the conversation), or
 // through the op queue (`Agent`, `AgentOp` in, `AgentEvent` out).
@@ -94,7 +102,7 @@ pub mod prelude {
     pub use crate::{
         tool, Agent, AgentBuilder, AgentBundle, BackendProtocol, CapabilityContext, JsonSchema,
         Message, ModelRef, ProviderConfig, ProviderName, RunEnd, RunEvent, StorageDirs, Tool,
-        ToolDef,
+        ToolArgs, ToolDef, ToolResult,
     };
 
     #[doc(hidden)]
@@ -117,7 +125,7 @@ pub mod tool_expansion {
     }
 
     pub mod capabilities_core {
-        pub use agent::capabilities_core::{CapabilityContext, ToolIdentity};
+        pub use agent::capabilities_core::{CapabilityContext, ToolArgs, ToolIdentity, ToolResult};
     }
 }
 

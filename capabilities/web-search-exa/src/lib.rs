@@ -211,7 +211,8 @@ impl WebSearchExaCapability {
         description = "Search the web for information using Exa",
         read_only,
         external_content,
-        deferred
+        deferred,
+        legacy_metadata
     )]
     #[tracing::instrument(
         name = "web_search.exa",
@@ -270,7 +271,8 @@ impl WebSearchExaCapability {
         description = "Find web pages semantically similar to a given URL (Exa). Use this to discover competitors, related articles, or alternative sources when you already have one good page.",
         read_only,
         external_content,
-        deferred
+        deferred,
+        legacy_metadata
     )]
     #[tracing::instrument(
         name = "find_similar.exa",

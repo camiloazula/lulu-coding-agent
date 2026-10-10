@@ -78,7 +78,8 @@ impl VisionCapability {
         verb = "Describe",
         target = model::ToolTarget::Path("path"),
         description = "Look at an image file (png, jpg, jpeg, gif, webp) and answer a question about it, or describe it. Sends the image to the current model, so it works only when that model accepts image input. Use it to read a browser_screenshot, a diagram, or a pasted error screenshot.",
-        deferred
+        deferred,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "vision.describe_image", skip_all, fields(image.path = %args.path))]
     async fn describe_image(

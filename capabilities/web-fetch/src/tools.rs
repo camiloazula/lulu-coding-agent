@@ -78,7 +78,8 @@ impl WebFetchCapability {
         description = "Fetch a URL and return its content as markdown (HTML), a fenced code block (JSON), or text (plain/markdown source). Use this to read articles, documentation, or any web page the user references. Output is capped at 50000 characters.",
         read_only,
         external_content,
-        deferred
+        deferred,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.web_fetch", skip_all, fields(tool.url = %args.url))]
     async fn web_fetch(&self, args: WebFetchArgs) -> Result<ToolResponse<WebFetchData>, String> {

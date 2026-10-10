@@ -24,6 +24,7 @@ mod slash;
 pub mod spill;
 mod status;
 mod tool_identity;
+mod tool_metadata;
 mod tool_response;
 mod turn_frozen;
 mod turn_markers;
@@ -63,6 +64,7 @@ pub use tool_identity::{
     first_shell_command, is_shell_inspection_command, tool_label, ToolIdentity,
     SHELL_INSPECTION_COMMANDS,
 };
+pub use tool_metadata::{ToolArgs, ToolResult};
 pub use tool_response::{is_error_result, ToolCode, ToolResponse};
 pub use turn_frozen::TurnFrozen;
 pub use turn_markers::TURN_MARKER_TAGS;

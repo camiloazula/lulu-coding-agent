@@ -1,5 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use tool_macro::ToolResult;
 
 // The envelope (`ToolResponse`/`ToolCode`) now lives in `capabilities-core` so
 // every `capability-*` crate shares one shape. Re-export it here so this
@@ -10,22 +11,35 @@ pub(crate) use capabilities_core::ToolResponse;
 
 // ── Per-tool data shapes ────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
 pub(crate) struct BashData {
+    #[field(description = "The command's exit code.")]
     pub exit: i32,
-    /// Combined stdout and stderr, clamped to a head and a tail once it
-    /// exceeds the excerpt budget (then `truncated` is set). It used to be a
-    /// bare 800-byte tail named `stdout_tail`, which made a `cat` through the
-    /// shell silently show the model the end of a file and nothing else.
+    #[field(
+        description = "Combined stdout and stderr, clamped to a head and a tail once it \
+                           exceeds the excerpt budget (then `truncated` is set). It used to be a \
+                           bare 800-byte tail named `stdout_tail`, which made a `cat` through the \
+                           shell silently show the model the end of a file and nothing else."
+    )]
     pub output: String,
-    /// `true` when `output` omits a middle section; `total_bytes` is the full
-    /// size, so the model can tell a complete result from a clamped one.
+    #[field(
+        description = "`true` when `output` omits a middle section; `total_bytes` is the full \
+                           size, so the model can tell a complete result from a clamped one."
+    )]
     pub truncated: bool,
+    #[field(
+        description = "Size in bytes of the combined stdout and stderr, after passing tests are folded into counts and before the head-and-tail clamp."
+    )]
     pub total_bytes: usize,
+    #[field(
+        description = "Up to 10 lines the output scan flagged as errors or failures (error, FAIL, panic, stack-frame and Traceback lines), in pattern order."
+    )]
     pub key_lines: Vec<String>,
-    /// Set when the command only inspects files or lists directories (`cat`,
-    /// `grep`, `ls`, …): a redirect to the structured tools, which return the
-    /// complete result. The command still ran.
+    #[field(
+        description = "Set when the command only inspects files or lists directories (`cat`, \
+                           `grep`, `ls`, …): a redirect to the structured tools, which return the \
+                           complete result. The command still ran."
+    )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inspection_hint: Option<String>,
 }
