@@ -274,7 +274,7 @@ struct EditArgs {
     #[field(description = "File to edit. Absolute or relative to the workspace root.")]
     path: String,
     #[field(
-        description = "Text to replace, copied from a `read` result. Must occur once in the file."
+        description = "Text to replace, copied from a `read` result without its `N: ` line-number prefixes. Must occur once in the file."
     )]
     old_str: String,
     #[field(description = "Text that takes its place.")]
@@ -283,10 +283,12 @@ struct EditArgs {
 
 #[derive(Debug, Clone, Deserialize, ToolArgs)]
 struct BashArgs {
-    #[field(description = "Shell command line. Run with the user's $SHELL or /bin/sh.")]
+    #[field(
+        description = "Shell command line, run with $SHELL or /bin/sh from the workspace root. A `cd` persists to later calls, but not out of the workspace."
+    )]
     command: String,
     #[field(
-        description = "Seconds before the command (and its process group) is killed with SIGKILL. Defaults to 30; capped at 600.",
+        description = "Seconds before the command is killed with SIGKILL, its output discarded. Defaults to 30; capped at 600. Set higher for builds, test suites and installs.",
         min = tools::bash::MIN_BASH_TIMEOUT_SECS,
         max = tools::bash::MAX_BASH_TIMEOUT_SECS,
         default = tools::bash::DEFAULT_BASH_TIMEOUT_SECS

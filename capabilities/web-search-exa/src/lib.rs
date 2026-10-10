@@ -220,7 +220,9 @@ impl Capability for WebSearchExaCapability {
 pub(crate) struct FindSimilarArgs {
     #[field(description = "Absolute URL to find pages semantically similar to.")]
     url: String,
-    #[field(description = "Max results.")]
+    #[field(
+        description = "Results to return, within the schema's range; a count outside it is an error."
+    )]
     max_results: Option<u64>,
 }
 
@@ -454,7 +456,11 @@ mod tests {
             assert_eq!(property["minimum"], 1, "{name}");
             assert_eq!(property["maximum"], 100, "{name}");
             assert_eq!(property["default"], 10, "{name}");
-            assert_eq!(property["description"], "Max results.", "{name}");
+            assert_eq!(
+                property["description"],
+                "Results to return, within the schema's range; a count outside it is an error.",
+                "{name}"
+            );
         }
     }
 

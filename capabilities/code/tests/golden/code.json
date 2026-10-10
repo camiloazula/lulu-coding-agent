@@ -3,11 +3,11 @@
     "arguments": {
       "properties": {
         "language": {
-          "description": "Language identifier: rust, python, typescript, javascript, go, ruby, java, cpp, c, csharp, bash, lua, php, scala, swift, kotlin, html, css, json, yaml, elixir, haskell, nix, solidity, hcl.",
+          "description": "Language identifier: rust, python, typescript, tsx, javascript, go, ruby, java, cpp, c, csharp, bash, lua, php, scala, swift, kotlin, html, css, json, yaml, elixir, haskell, nix, solidity, hcl. Aliases like `rs` work; any other name is an error.",
           "type": "string"
         },
         "limit": {
-          "description": "Max hits to return (default 50).",
+          "description": "Max hits to return (default 50; larger values are lowered to 500).",
           "minimum": 0,
           "type": "integer"
         },
@@ -323,14 +323,14 @@
       "properties": {
         "languages": {
           "default": [],
-          "description": "Optional filter, e.g. `[\"rust\", \"typescript\"]`. Empty = all supported languages found.",
+          "description": "Languages to scan, e.g. `[\"rust\", \"typescript\"]`. Empty scans the default languages, not all; an unknown name is dropped.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "limit_per_pattern": {
-          "description": "Max hits per language pattern (default 200). Raise for very large repos.",
+          "description": "Max hits per language pattern (default 200); past it the map is `truncated`. Raise for very large repos.",
           "minimum": 0,
           "type": "integer"
         },

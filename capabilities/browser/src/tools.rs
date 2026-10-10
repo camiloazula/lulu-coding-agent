@@ -25,7 +25,9 @@ pub(super) struct NavigateData {
     title: String,
     #[field(description = "The final URL after any redirects.")]
     url: String,
-    #[field(description = "A capped preview of the page's visible text.")]
+    #[field(
+        description = "The first 2,000 characters of the page's visible text. `browser_snapshot` returns up to 50,000."
+    )]
     text_preview: String,
 }
 
@@ -49,7 +51,7 @@ pub(super) struct SnapshotData {
     title: String,
     #[field(description = "The current URL.")]
     url: String,
-    #[field(description = "The page's visible text (capped).")]
+    #[field(description = "The page's visible text, up to 50,000 characters.")]
     text: String,
     #[field(
         description = "`true` when `text` was capped and the page is longer. The envelope's `code` is `truncated` then: say the page was cut off, rather than answering as if `text` were all of it."

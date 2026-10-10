@@ -52,7 +52,7 @@ pub(crate) struct UseSkillArgs {
     #[field(description = "Skill name to load, exactly as shown in the Skills list.")]
     pub(crate) name: String,
     #[field(
-        description = "Optional workspace-relative support file path inside the skill directory."
+        description = "Optional support file inside the skill's directory, as a path relative to that directory."
     )]
     #[serde(default)]
     pub(crate) file: Option<String>,
@@ -68,7 +68,9 @@ pub(crate) struct UseSkillData {
     pub(crate) root: String,
     #[field(description = "Directory or file path that was loaded.")]
     pub(crate) path: String,
-    #[field(description = "The SKILL.md body or support file contents.")]
+    #[field(
+        description = "The SKILL.md body or support file contents. When `code` is `truncated` it was cut at 64 KiB."
+    )]
     pub(crate) content: String,
 }
 

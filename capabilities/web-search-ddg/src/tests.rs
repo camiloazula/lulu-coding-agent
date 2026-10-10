@@ -49,7 +49,10 @@ fn the_tool_schema_publishes_the_range_and_default() {
     assert_eq!(property["minimum"], 1);
     assert_eq!(property["maximum"], MAX_RESULTS);
     assert_eq!(property["default"], DEFAULT_RESULTS);
-    assert_eq!(property["description"], "Max results.");
+    assert_eq!(
+        property["description"],
+        "Results to return, within the schema's range; a count outside it is an error."
+    );
 }
 
 #[tokio::test]
