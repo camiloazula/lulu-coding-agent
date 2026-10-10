@@ -1272,32 +1272,52 @@ Chat Completions (2,276, 1,936, 3,233, 1,503, 2,008, 2,988, 2,497 characters,
 (#367), and the reading is, in order:
 
 - fewer than four levels accepted: "too few to compare" (with three, one noise
-  ordering in three rises);
+  ordering in three rises or falls);
 - no reasoning anywhere: "no reasoning at any accepted level" (the model may
-  not think, or its thinking is in a field lulu does not read). If the length of
-  the reply answers to the level by the rule below, that is said instead: the
-  engine reads it and the thinking is not returned;
-- all within 1.5 times of each other: "the engine may ignore the hint";
+  not think, or its thinking is in a field lulu does not read). An amount under
+  32 (`REASONING_FLOOR`, tokens or characters) counts as none: a blank is not
+  thinking. A server with thinking off can still return a newline or two in
+  `reasoning_content`, or a template's empty tags (`<think>\n\n</think>` is 17
+  characters), and `[0, 0, 0, 0, 0, 1, 1]` would otherwise read as a clean step
+  at `xhigh` and `max`. 32 is above those and below thinking on purpose, and
+  one number serves both units. If the length of the reply answers to the level
+  by the rule below, that is said instead: the engine reads it and the thinking
+  is not returned;
+- all within 1.5 times of each other: "the engine may ignore the hint". This
+  runs before the trend and the step, so **a real rise or fall that small reads
+  here too**: `[1000, 1100, 1200, 1300, 1400]` rises on every level and is
+  `Unchanged`. That is by decision. One sample per level moves by 20 to 40% on
+  its own, so inside 1.5 times is the band noise fills; with the trend allowed
+  there, pure noise would read as a change at four levels 15% of the time
+  instead of 7 to 14%, and at seven 3.9% instead of 3.0 to 3.9%. "May ignore"
+  is hedged, and an effect under 1.5 times is not one to choose a level for;
 - otherwise, **the reasoning answers to the level** (the engine reads it) only
   with a *trend* or a *step* through the order of `SWEEP_LEVELS`. A trend is a
   rank correlation (Kendall's, over every pair of levels, ties counting for
-  neither side) of at least 0.7 in size: for seven levels at most three pairs
-  out of order, and an outlier cannot make one, since only the order is read. A
-  step is a cut in the order with at least two levels each side whose amounts
-  do not overlap and sit further apart than the widest spread inside either
-  side: it is `none` and `minimal` thinking about nothing while the rest think,
-  which a rank correlation under-reads when the sides are flat;
+  neither side) of at least 0.7 in size: for seven levels (21 pairs, tau
+  = (21 - 2k) / 21 for k pairs out of order) at most three pairs out of order
+  (15/21 = 0.714; four is 13/21 = 0.619), and an outlier cannot make one, since
+  only the order is read. A step is a cut in the order with at least two levels
+  each side whose amounts do not overlap and sit further apart than the widest
+  spread inside either side: it is `none` and `minimal` thinking about nothing
+  while the rest think, which a rank correlation under-reads when the sides are
+  flat. The two levels a side are deliberate: **only `none` thinking nothing**
+  (`[0, 500, 500, 500, 500, 500, 500]`) is one sample, and reads as the next
+  item. A model that sometimes answers without thinking looks the same, and a
+  second level at zero (`minimal`) makes it a switch;
 - anything else (more than 1.5 times apart, with neither): "one sample per
-  level cannot tell noise from a response: repeat the sweep or compare means".
+  level cannot tell noise from a response; repeat the sweep or compare means".
   It does not say the engine ignores the hint either. The two oMLX series
   above read this way, and the recorded sweep answers are a test of it.
 
 Pure noise (independent normal draws with a spread of 20 to 40% of the mean at
-every level, simulated for this rule) passes it about one series in twenty-five
-at seven accepted levels (3 to 4%), one in fourteen at six (7%) and one in ten
-at four or five; a real effect that
-the noise hides (a modest slope inside a wide spread) reads as inconclusive,
-never as a change. The sweep does not repeat each level: that would multiply
+every level, simulated for this rule over 400,000 series per row) passes it
+about 3 to 4% of the time at seven accepted levels (the trend alone 3.0%, the
+step alone about 1 in 85), 5 to 7% at six, 7 to 12% at five and 7 to 14% at
+four (about one in fourteen to one in seven). A real effect the noise hides (a
+modest slope inside a wide spread) reads as inconclusive, never as a change;
+one that stays within 1.5 times of the smallest level reads as unchanged, above.
+The sweep does not repeat each level: that would multiply
 its requests (seven of up to 4,096 tokens, five minutes each) by the repeat
 count for a hint, and means over repeats are what verifying an engine does
 by hand. With `--record` each answer is saved as
