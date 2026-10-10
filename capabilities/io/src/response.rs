@@ -18,10 +18,11 @@ pub(crate) struct BashData {
     )]
     pub exit: i32,
     #[field(
-        description = "Combined stdout and stderr. When `truncated` is true it is a head and a \
-                       tail with the middle omitted: to see the rest, re-run the command through \
-                       `head`, `tail` or `grep` for the part you need, or write the output to a \
-                       file and `read` that."
+        description = "Stdout, then a `[stderr]` line and the stderr text when the command wrote \
+                       any. In a test run, passing tests are replaced by a count line. When \
+                       `truncated` is true it is a head and a tail with the middle omitted: to see \
+                       the rest, re-run the command through `head`, `tail` or `grep` for the part \
+                       you need, or write the output to a file and `read` that."
     )]
     pub output: String,
     #[field(

@@ -176,9 +176,8 @@ impl Capability for ToolSearchCapability {
 struct SearchToolsArgs {
     #[field(
         description = "What you want to do, in a few words (e.g. \"fetch a web page\", \"search\n\
-                       the web\", \"describe an image\"). Matched against the names and\n\
-                       descriptions of tools that aren't loaded yet. Leave empty to load every\n\
-                       available tool."
+                       the web\", \"describe an image\"). A tool loads when its name or description\n\
+                       contains a word of 3+ letters from the query."
     )]
     #[serde(default)]
     query: String,

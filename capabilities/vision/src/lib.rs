@@ -40,7 +40,9 @@ pub struct VisionData {
     pub path: String,
     #[field(description = "The media type the image was sent as.")]
     pub media_type: String,
-    #[field(description = "The vision model's answer about the image.")]
+    #[field(
+        description = "The vision model's answer about the image. When `code` is `truncated` it stopped at the reply's token limit: ask a narrower `prompt` for the rest."
+    )]
     pub description: String,
 }
 

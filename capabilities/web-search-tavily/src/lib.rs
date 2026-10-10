@@ -350,7 +350,10 @@ mod tests {
         assert_eq!(property["minimum"], 1);
         assert_eq!(property["maximum"], 20);
         assert_eq!(property["default"], 10);
-        assert_eq!(property["description"], "Max results.");
+        assert_eq!(
+            property["description"],
+            "Results to return, within the schema's range; a count outside it is an error."
+        );
     }
 
     #[test]

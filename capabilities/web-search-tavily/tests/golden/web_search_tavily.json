@@ -3,7 +3,7 @@
     "arguments": {
       "properties": {
         "max_results": {
-          "description": "Max results.",
+          "description": "Results to return, within the schema's range; a count outside it is an error.",
           "minimum": 0,
           "type": "integer"
         },

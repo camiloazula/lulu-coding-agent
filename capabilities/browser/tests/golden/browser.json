@@ -85,7 +85,7 @@
         "NavigateData": {
           "properties": {
             "text_preview": {
-              "description": "A capped preview of the page's visible text.",
+              "description": "The first 2,000 characters of the page's visible text. `browser_snapshot` returns up to 50,000.",
               "type": "string"
             },
             "title": {
@@ -226,7 +226,7 @@
         "SnapshotData": {
           "properties": {
             "text": {
-              "description": "The page's visible text (capped).",
+              "description": "The page's visible text, up to 50,000 characters.",
               "type": "string"
             },
             "title": {

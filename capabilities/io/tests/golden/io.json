@@ -3,12 +3,12 @@
     "arguments": {
       "properties": {
         "command": {
-          "description": "Shell command line. Run with the user's $SHELL or /bin/sh.",
+          "description": "Shell command line, run with $SHELL or /bin/sh from the workspace root. A `cd` persists to later calls, but not out of the workspace.",
           "type": "string"
         },
         "timeout": {
           "default": 30,
-          "description": "Seconds before the command (and its process group) is killed with SIGKILL. Defaults to 30; capped at 600.",
+          "description": "Seconds before the command is killed with SIGKILL, its output discarded. Defaults to 30; capped at 600. Set higher for builds, test suites and installs.",
           "maximum": 600,
           "minimum": 1,
           "type": "integer"
@@ -39,7 +39,7 @@
               "type": "array"
             },
             "output": {
-              "description": "Combined stdout and stderr. When `truncated` is true it is a head and a tail with the middle omitted: to see the rest, re-run the command through `head`, `tail` or `grep` for the part you need, or write the output to a file and `read` that.",
+              "description": "Stdout, then a `[stderr]` line and the stderr text when the command wrote any. In a test run, passing tests are replaced by a count line. When `truncated` is true it is a head and a tail with the middle omitted: to see the rest, re-run the command through `head`, `tail` or `grep` for the part you need, or write the output to a file and `read` that.",
               "type": "string"
             },
             "total_bytes": {
@@ -110,7 +110,7 @@
           "type": "string"
         },
         "old_str": {
-          "description": "Text to replace, copied from a `read` result. Must occur once in the file.",
+          "description": "Text to replace, copied from a `read` result without its `N: ` line-number prefixes. Must occur once in the file.",
           "type": "string"
         },
         "path": {

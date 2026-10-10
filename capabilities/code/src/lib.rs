@@ -78,12 +78,12 @@ struct RepoMapArgs {
     )]
     path: Option<String>,
     #[field(
-        description = "Optional filter, e.g. `[\"rust\", \"typescript\"]`. Empty = all supported languages found."
+        description = "Languages to scan, e.g. `[\"rust\", \"typescript\"]`. Empty scans the default languages, not all; an unknown name is dropped."
     )]
     #[serde(default)]
     languages: Vec<String>,
     #[field(
-        description = "Max hits per language pattern (default 200). Raise for very large repos."
+        description = "Max hits per language pattern (default 200); past it the map is `truncated`. Raise for very large repos."
     )]
     limit_per_pattern: Option<usize>,
 }
@@ -103,14 +103,14 @@ struct AstSearchArgs {
     )]
     pattern: String,
     #[field(
-        description = "Language identifier: rust, python, typescript, javascript, go, ruby, java, cpp, c, csharp, bash, lua, php, scala, swift, kotlin, html, css, json, yaml, elixir, haskell, nix, solidity, hcl."
+        description = "Language identifier: rust, python, typescript, tsx, javascript, go, ruby, java, cpp, c, csharp, bash, lua, php, scala, swift, kotlin, html, css, json, yaml, elixir, haskell, nix, solidity, hcl. Aliases like `rs` work; any other name is an error."
     )]
     language: String,
     #[field(
         description = "Directory to search, relative to the workspace root. Defaults to the workspace root."
     )]
     path: Option<String>,
-    #[field(description = "Max hits to return (default 50).")]
+    #[field(description = "Max hits to return (default 50; larger values are lowered to 500).")]
     limit: Option<usize>,
 }
 

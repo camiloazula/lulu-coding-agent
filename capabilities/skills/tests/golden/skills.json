@@ -4,7 +4,7 @@
       "properties": {
         "file": {
           "default": null,
-          "description": "Optional workspace-relative support file path inside the skill directory.",
+          "description": "Optional support file inside the skill's directory, as a path relative to that directory.",
           "type": "string"
         },
         "name": {
@@ -32,7 +32,7 @@
           "description": "Loaded skill content.",
           "properties": {
             "content": {
-              "description": "The SKILL.md body or support file contents.",
+              "description": "The SKILL.md body or support file contents. When `code` is `truncated` it was cut at 64 KiB.",
               "type": "string"
             },
             "name": {
