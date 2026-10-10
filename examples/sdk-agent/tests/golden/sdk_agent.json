@@ -11,6 +11,18 @@
         "amount"
       ],
       "type": "object"
+    },
+    "result": {
+      "properties": {
+        "total": {
+          "description": "The running total after this addition.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "total"
+      ],
+      "type": "object"
     }
   }
 }

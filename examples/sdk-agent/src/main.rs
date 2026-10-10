@@ -16,6 +16,13 @@ struct AddArgs {
     amount: f64,
 }
 
+/// The running total after an addition.
+#[derive(Clone, serde::Serialize, ToolResult)]
+struct Total {
+    #[field(description = "The running total after this addition.")]
+    total: f64,
+}
+
 /// A running total, kept across the model's calls. It changes nothing
 /// outside this process, so its tool is `read_only`: it needs no approval.
 #[derive(Clone, Default)]
@@ -27,13 +34,12 @@ impl Tally {
         verb = "Add",
         target = "{amount} to the tally",
         description = "Add an amount to the running tally and return the new total.",
-        read_only,
-        legacy_metadata
+        read_only
     )]
-    async fn add(&self, args: AddArgs) -> Result<f64, String> {
+    async fn add(&self, args: AddArgs) -> Result<Total, String> {
         let mut total = self.0.lock().await;
         *total += args.amount;
-        Ok(*total)
+        Ok(Total { total: *total })
     }
 }
 

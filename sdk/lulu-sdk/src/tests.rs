@@ -152,9 +152,16 @@ fn every_feature_on_loads_every_capability_in_lulus_order() {
 }
 
 /// What the test tool takes.
-#[derive(serde::Deserialize, JsonSchema)]
+#[derive(serde::Deserialize, ToolArgs)]
 struct Echo {
-    /// The text to send back.
+    #[field(description = "The text to send back.")]
+    text: String,
+}
+
+/// What the test tool returns.
+#[derive(Clone, serde::Serialize, ToolResult)]
+struct Echoed {
+    #[field(description = "The text, sent back unchanged.")]
     text: String,
 }
 
@@ -169,15 +176,14 @@ impl Parrot {
         description = "Send the text back.",
         verb = "Echo",
         target = "{text}",
-        read_only,
-        legacy_metadata
+        read_only
     )]
     #[allow(
         clippy::unused_async,
         reason = "`#[tool]` takes an async method; this one has nothing to wait for"
     )]
-    async fn echo(&self, args: Echo) -> Result<String, String> {
-        Ok(args.text)
+    async fn echo(&self, args: Echo) -> Result<Echoed, String> {
+        Ok(Echoed { text: args.text })
     }
 }
 
@@ -196,7 +202,7 @@ async fn a_tool_declared_through_the_prelude_joins_the_default_capabilities() {
         serde_json::json!({"text": "hi"}),
     )
     .await;
-    assert_eq!(reply.as_deref(), Ok("\"hi\""));
+    assert_eq!(reply.as_deref(), Ok("{\n  \"text\": \"hi\"\n}"));
 
     let storage = tempfile::TempDir::new().expect("a storage directory");
     let bundle = crate::builder()

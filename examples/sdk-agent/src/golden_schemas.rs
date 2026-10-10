@@ -1,22 +1,26 @@
-//! Golden snapshot of the model-facing argument schema of this example's tool.
-//! Its result is a bare number, which carries no metadata, so the snapshot
-//! records the arguments only. The file `tests/golden/sdk_agent.json` is the
-//! snapshot. Regenerate it with `UPDATE_GOLDEN=1 cargo test -p sdk-agent golden_schemas`
+//! Golden snapshot of the model-facing schemas of this example's tool: its
+//! argument schema and its result schema. The file `tests/golden/sdk_agent.json`
+//! is the snapshot. Regenerate it with `UPDATE_GOLDEN=1 cargo test -p sdk-agent golden_schemas`
 //! and review the diff.
 
 use std::path::PathBuf;
 
 use lulu_sdk::tool_expansion::{model::slim_schema, schemars, serde_json};
 
-use crate::AddArgs;
+use crate::{AddArgs, Total};
+
+fn schema<T: schemars::JsonSchema>() -> serde_json::Value {
+    slim_schema(
+        serde_json::to_value(schemars::schema_for!(T))
+            .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
+    )
+}
 
 fn generated() -> serde_json::Value {
     serde_json::json!({
         "add_to_tally": {
-            "arguments": slim_schema(
-                serde_json::to_value(schemars::schema_for!(AddArgs))
-                    .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
-            ),
+            "arguments": schema::<AddArgs>(),
+            "result": schema::<Total>(),
         },
     })
 }

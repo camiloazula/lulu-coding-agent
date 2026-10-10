@@ -22,6 +22,61 @@
         "tool"
       ],
       "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "McpCallResult": {
+          "description": "The result of a tool call on a configured MCP server.",
+          "properties": {
+            "result": {
+              "description": "The tool's result, summarized from the server's reply."
+            },
+            "server": {
+              "description": "The server the call was made to.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "server",
+            "result"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/McpCallResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
     }
   },
   "mcp_get_prompt": {
@@ -47,6 +102,61 @@
         "prompt"
       ],
       "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "PromptRender": {
+          "description": "A prompt template rendered by a configured MCP server.",
+          "properties": {
+            "prompt": {
+              "description": "The rendered prompt, as the server returned it."
+            },
+            "server": {
+              "description": "The server that rendered the prompt.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "server",
+            "prompt"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PromptRender"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
     }
   },
   "mcp_list_prompts": {
@@ -57,6 +167,58 @@
           "type": "string"
         }
       },
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "PromptsByServer": {
+          "description": "The prompt templates each selected MCP server listed.",
+          "properties": {
+            "servers": {
+              "additionalProperties": true,
+              "description": "The prompt templates each selected server listed, keyed by server id.",
+              "type": "object"
+            }
+          },
+          "required": [
+            "servers"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PromptsByServer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
       "type": "object"
     }
   },
@@ -69,6 +231,58 @@
         }
       },
       "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "ResourcesByServer": {
+          "description": "The resources and resource templates each selected MCP server listed.",
+          "properties": {
+            "servers": {
+              "additionalProperties": true,
+              "description": "Each selected server's `resources` and `templates`, keyed by server id.",
+              "type": "object"
+            }
+          },
+          "required": [
+            "servers"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResourcesByServer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
     }
   },
   "mcp_list_servers": {
@@ -77,6 +291,22 @@
     },
     "result": {
       "$defs": {
+        "ServerList": {
+          "description": "The configured MCP servers, with their discovery status.",
+          "properties": {
+            "servers": {
+              "description": "One entry per configured server.",
+              "items": {
+                "$ref": "#/$defs/ServerSummary"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "servers"
+          ],
+          "type": "object"
+        },
         "ServerSummary": {
           "properties": {
             "connected": {
@@ -132,10 +362,14 @@
           "$ref": "#/$defs/ToolCode"
         },
         "data": {
-          "items": {
-            "$ref": "#/$defs/ServerSummary"
-          },
-          "type": "array"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ServerList"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "error": {
           "type": "string"
@@ -159,6 +393,58 @@
         }
       },
       "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        },
+        "ToolsByServer": {
+          "description": "The tools each selected MCP server listed.",
+          "properties": {
+            "servers": {
+              "additionalProperties": true,
+              "description": "The tools each selected server listed, keyed by server id.",
+              "type": "object"
+            }
+          },
+          "required": [
+            "servers"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolsByServer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
     }
   },
   "mcp_read_resource": {
@@ -176,6 +462,63 @@
       "required": [
         "server",
         "uri"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "ResourceRead": {
+          "description": "The contents of a resource read from a configured MCP server.",
+          "properties": {
+            "contents": {
+              "description": "The resource's contents, summarized from the server's reply.",
+              "items": true,
+              "type": "array"
+            },
+            "server": {
+              "description": "The server the resource was read from.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "server",
+            "contents"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResourceRead"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
       ],
       "type": "object"
     }
