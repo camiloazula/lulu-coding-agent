@@ -18,15 +18,15 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityKind, CapabilitySetting, ToolResponse,
+    Capability, CapabilityContext, CapabilityKind, CapabilitySetting, RequestEdit, ToolResponse,
 };
 use model::Tool;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tool_macro::tool;
 use web_search_core::{
-    post_json, ApiKeySlot, Auth, ResultLimitSlot, WebSearchArgs, CONFIG_API_KEY,
-    CONFIG_MAX_RESULTS, KEYED_WEB_SEARCH_SETTINGS,
+    advertise_result_range, max_results_setting, post_json, ApiKeySlot, Auth, ResultLimitSlot,
+    WebSearchArgs, API_KEY_SETTING, CONFIG_API_KEY, CONFIG_MAX_RESULTS, DEFAULT_RESULTS,
 };
 
 const CAPABILITY_NAME: &str = "web-search-exa";
@@ -36,6 +36,11 @@ const FIND_SIMILAR_URL: &str = "https://api.exa.ai/findSimilar";
 
 /// Exa accepts 1..=100 `numResults`.
 const MAX_RESULTS: u64 = 100;
+
+/// The tools whose `max_results` is bounded by [`MAX_RESULTS`].
+const RESULT_TOOLS: &[&str] = &["web_search", "find_similar"];
+
+const SETTINGS: &[CapabilitySetting] = &[API_KEY_SETTING, max_results_setting(MAX_RESULTS)];
 
 /// A single search result in the shared web-search payload shape (`title` /
 /// `snippet` / `url`, same as the DDG backend) plus Exa-specific extras.
@@ -171,11 +176,22 @@ impl Capability for WebSearchExaCapability {
     }
 
     fn settings(&self) -> &'static [CapabilitySetting] {
-        KEYED_WEB_SEARCH_SETTINGS
+        SETTINGS
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
-        vec![self.web_search_tool(), self.find_similar_tool()]
+        let mut tools = vec![self.web_search_tool(), self.find_similar_tool()];
+        // `configure` runs after this, so the configured default is not known
+        // yet: `before_request` publishes it on every request.
+        for tool in &mut tools {
+            advertise_result_range(&mut tool.def, MAX_RESULTS, Some(DEFAULT_RESULTS));
+        }
+        tools
+    }
+
+    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        self.result_limit
+            .advertise(edit.tool_defs, RESULT_TOOLS, MAX_RESULTS);
     }
 }
 
@@ -184,7 +200,7 @@ impl Capability for WebSearchExaCapability {
 struct FindSimilarArgs {
     /// Absolute URL to find pages semantically similar to.
     url: String,
-    /// Max results (default 10, unless Exa has a configured result limit).
+    /// Max results.
     max_results: Option<u64>,
 }
 
@@ -206,6 +222,10 @@ impl WebSearchExaCapability {
         )
     )]
     async fn web_search(&self, args: WebSearchArgs) -> Result<ToolResponse<WebSearchData>, String> {
+        let max_results = match self.result_limit.resolve(args.max_results, MAX_RESULTS) {
+            Ok(count) => count,
+            Err(e) => return Ok(ToolResponse::error("web_search failed", e)),
+        };
         let api_key = match self
             .api_key
             .resolve(CAPABILITY_NAME, CONFIG_API_KEY, ENV_API_KEY)
@@ -213,7 +233,6 @@ impl WebSearchExaCapability {
             Ok(k) => k,
             Err(e) => return Ok(ToolResponse::error("web_search failed", e)),
         };
-        let max_results = self.result_limit.resolve(args.max_results, MAX_RESULTS);
         tracing::Span::current().record("web_search.max_results", max_results);
         let body = ExaSearchRequest {
             query: &args.query,
@@ -260,6 +279,10 @@ impl WebSearchExaCapability {
         &self,
         args: FindSimilarArgs,
     ) -> Result<ToolResponse<FindSimilarData>, String> {
+        let max_results = match self.result_limit.resolve(args.max_results, MAX_RESULTS) {
+            Ok(count) => count,
+            Err(e) => return Ok(ToolResponse::error("find_similar failed", e)),
+        };
         let api_key = match self
             .api_key
             .resolve(CAPABILITY_NAME, CONFIG_API_KEY, ENV_API_KEY)
@@ -267,7 +290,6 @@ impl WebSearchExaCapability {
             Ok(k) => k,
             Err(e) => return Ok(ToolResponse::error("find_similar failed", e)),
         };
-        let max_results = self.result_limit.resolve(args.max_results, MAX_RESULTS);
         let body = ExaFindSimilarRequest {
             url: &args.url,
             num_results: max_results,
@@ -381,5 +403,91 @@ mod tests {
         cap.configure(&config::Config::default());
         assert!(!cap.api_key.is_seeded());
         assert_eq!(cap.result_limit.configured(), None);
+    }
+
+    fn max_results_properties(defs: &[model::ToolDef]) -> Vec<(String, serde_json::Value)> {
+        RESULT_TOOLS
+            .iter()
+            .map(|name| {
+                let def = defs.iter().find(|def| def.name == *name).unwrap();
+                (
+                    (*name).to_string(),
+                    def.parameters["properties"]["max_results"].clone(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn both_tool_schemas_publish_the_range_and_default() {
+        let defs: Vec<_> = WebSearchExaCapability::default()
+            .tools()
+            .into_iter()
+            .map(|tool| tool.def)
+            .collect();
+        for (name, property) in max_results_properties(&defs) {
+            assert_eq!(property["minimum"], 1, "{name}");
+            assert_eq!(property["maximum"], 100, "{name}");
+            assert_eq!(property["default"], 10, "{name}");
+            assert_eq!(property["description"], "Max results.", "{name}");
+        }
+    }
+
+    #[test]
+    fn the_setting_is_capped_at_the_backends_limit() {
+        let cap = WebSearchExaCapability::default();
+        let setting = cap.settings()[1];
+        assert_eq!(setting.key(), CONFIG_MAX_RESULTS);
+        assert_eq!(setting.max(), Some(MAX_RESULTS));
+        assert_eq!(setting.normalize_input("101"), None);
+    }
+
+    #[tokio::test]
+    async fn each_request_advertises_the_configured_default() {
+        let cap = WebSearchExaCapability::default();
+        let mut cfg = config::Config::default();
+        cfg.set_capability_config_str(CAPABILITY_NAME, CONFIG_MAX_RESULTS, "14");
+        cap.configure(&cfg);
+
+        let mut defs: Vec<_> = cap.tools().into_iter().map(|tool| tool.def).collect();
+        let (mut messages, mut suffix) = (Vec::new(), String::new());
+        cap.before_request(
+            &CapabilityContext::detached(),
+            &mut RequestEdit {
+                messages: &mut messages,
+                system_suffix: &mut suffix,
+                tool_defs: &mut defs,
+            },
+        )
+        .await;
+
+        for (name, property) in max_results_properties(&defs) {
+            assert_eq!(property["default"], 14, "{name}");
+            assert_eq!(property["maximum"], 100, "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_count_outside_the_range_is_a_tool_error_before_any_request() {
+        let cap = WebSearchExaCapability::default();
+        for bad in [0, MAX_RESULTS + 1] {
+            let expected = format!("max_results must be between 1 and 100 (got {bad})");
+            let search = cap
+                .web_search(WebSearchArgs {
+                    query: "rust".into(),
+                    max_results: Some(bad),
+                })
+                .await
+                .unwrap();
+            assert_eq!(search.error.as_deref(), Some(expected.as_str()));
+            let similar = cap
+                .find_similar(FindSimilarArgs {
+                    url: "https://example.com".into(),
+                    max_results: Some(bad),
+                })
+                .await
+                .unwrap();
+            assert_eq!(similar.error.as_deref(), Some(expected.as_str()));
+        }
     }
 }

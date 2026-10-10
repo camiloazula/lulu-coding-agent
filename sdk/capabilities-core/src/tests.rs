@@ -330,6 +330,26 @@ fn typed_settings_supply_defaults_and_normalize_values() {
 }
 
 #[test]
+fn a_capped_integer_setting_rejects_input_above_its_maximum() {
+    const CAPPED: CapabilitySetting =
+        CapabilitySetting::optional_positive_integer("max_results", "Max results", 10).with_max(20);
+
+    assert_eq!(CAPPED.max(), Some(20));
+    assert_eq!(CAPPED.normalize_input("20"), Some(serde_json::json!(20)));
+    assert_eq!(CAPPED.normalize_input("21"), None, "above the cap");
+    assert_eq!(CAPPED.normalize_input("0"), None, "below 1");
+    assert_eq!(
+        CapabilitySetting::positive_integer("n", "N", 1).max(),
+        None,
+        "no cap unless one is set"
+    );
+    assert_eq!(
+        CapabilitySetting::positive_integer("n", "N", 1).normalize_input("999999"),
+        Some(serde_json::json!(999_999))
+    );
+}
+
+#[test]
 fn locked_open_capability_survives_disable() {
     struct LockedOpenCap;
     impl Capability for LockedOpenCap {

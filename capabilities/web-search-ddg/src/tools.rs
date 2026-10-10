@@ -1,19 +1,27 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use capabilities_core::{Capability, CapabilityContext, CapabilitySetting, ToolResponse};
+use capabilities_core::{
+    Capability, CapabilityContext, CapabilitySetting, RequestEdit, ToolResponse,
+};
 use model::Tool;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tool_macro::tool;
 use web_search_core::{
-    ResultLimitSlot, WebSearchArgs, CONFIG_MAX_RESULTS, KEYLESS_WEB_SEARCH_SETTINGS,
+    advertise_result_range, max_results_setting, ResultLimitSlot, WebSearchArgs,
+    CONFIG_MAX_RESULTS, DEFAULT_RESULTS,
 };
 
 use super::client::{build_client, read_body_capped};
 use super::instant::{map_instant, DdgInstant};
 use super::queue::enqueue_search;
 use super::{InstantAnswerData, InstantAnswerKind, WebSearchData, CAPABILITY_NAME, MAX_RESULTS};
+
+/// The tools whose `max_results` is bounded by [`MAX_RESULTS`].
+const RESULT_TOOLS: &[&str] = &["web_search"];
+
+const SETTINGS: &[CapabilitySetting] = &[max_results_setting(MAX_RESULTS)];
 
 #[derive(Clone, Default)]
 pub struct WebSearchDdgCapability {
@@ -49,11 +57,20 @@ impl Capability for WebSearchDdgCapability {
     }
 
     fn settings(&self) -> &'static [CapabilitySetting] {
-        KEYLESS_WEB_SEARCH_SETTINGS
+        SETTINGS
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
-        vec![self.web_search_tool(), self.instant_answer_tool()]
+        let mut search = self.web_search_tool();
+        // `configure` runs after this, so the configured default is not known
+        // yet: `before_request` publishes it on every request.
+        advertise_result_range(&mut search.def, MAX_RESULTS, Some(DEFAULT_RESULTS));
+        vec![search, self.instant_answer_tool()]
+    }
+
+    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        self.result_limit
+            .advertise(edit.tool_defs, RESULT_TOOLS, MAX_RESULTS);
     }
 }
 
@@ -82,9 +99,15 @@ impl WebSearchDdgCapability {
             web_search.result_count = tracing::field::Empty,
         )
     )]
-    async fn web_search(&self, args: WebSearchArgs) -> Result<ToolResponse<WebSearchData>, String> {
+    pub(super) async fn web_search(
+        &self,
+        args: WebSearchArgs,
+    ) -> Result<ToolResponse<WebSearchData>, String> {
         let query = args.query;
-        let max_results = self.result_limit.resolve(args.max_results, MAX_RESULTS);
+        let max_results = match self.result_limit.resolve(args.max_results, MAX_RESULTS) {
+            Ok(count) => count,
+            Err(e) => return Ok(ToolResponse::error("web_search failed", e)),
+        };
         tracing::Span::current().record("web_search.max_results", max_results);
 
         // Funnel every search through the global FIFO worker: it serializes DDG

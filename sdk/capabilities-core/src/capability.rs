@@ -116,6 +116,8 @@ pub struct CapabilitySetting {
     default: CapabilitySettingDefault,
     sensitive: bool,
     materialize_empty: bool,
+    /// Largest value a [`CapabilitySettingKind::PositiveInteger`] accepts.
+    max: Option<u64>,
 }
 
 impl CapabilitySetting {
@@ -133,6 +135,7 @@ impl CapabilitySetting {
             default: CapabilitySettingDefault::Text(default),
             sensitive,
             materialize_empty: false,
+            max: None,
         }
     }
 
@@ -145,6 +148,7 @@ impl CapabilitySetting {
             default: CapabilitySettingDefault::PositiveInteger(default),
             sensitive: false,
             materialize_empty: false,
+            max: None,
         }
     }
 
@@ -164,6 +168,7 @@ impl CapabilitySetting {
             default: CapabilitySettingDefault::PositiveInteger(default),
             sensitive: false,
             materialize_empty: true,
+            max: None,
         }
     }
 
@@ -176,6 +181,7 @@ impl CapabilitySetting {
             default: CapabilitySettingDefault::Boolean(default),
             sensitive: false,
             materialize_empty: false,
+            max: None,
         }
     }
 
@@ -202,6 +208,20 @@ impl CapabilitySetting {
     #[must_use]
     pub const fn sensitive(self) -> bool {
         self.sensitive
+    }
+
+    /// Cap a [`CapabilitySettingKind::PositiveInteger`] setting: input above
+    /// `max` is rejected by [`CapabilitySetting::normalize_input`].
+    #[must_use]
+    pub const fn with_max(mut self, max: u64) -> Self {
+        self.max = Some(max);
+        self
+    }
+
+    /// The largest value the setting accepts, when it has a cap.
+    #[must_use]
+    pub const fn max(self) -> Option<u64> {
+        self.max
     }
 
     #[must_use]
@@ -248,7 +268,7 @@ impl CapabilitySetting {
             CapabilitySettingKind::PositiveInteger => input
                 .parse::<u64>()
                 .ok()
-                .filter(|value| *value > 0)
+                .filter(|value| *value > 0 && self.max.is_none_or(|max| *value <= max))
                 .map(|value| Value::Number(value.into())),
             CapabilitySettingKind::Boolean => {
                 if input.eq_ignore_ascii_case("true") {
