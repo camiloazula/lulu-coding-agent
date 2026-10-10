@@ -1,0 +1,3 @@
+provenance: live (curl)
+version: oMLX 0.7.0 (Homebrew)
+from: POST http://localhost:8000/v1/messages with stream true (HTTP 200), request messages-stream-thinking-off-doubled.request.json, model NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit, on 2026-10-10: the raw SSE of the 1 in 40 streams whose text holds two answers

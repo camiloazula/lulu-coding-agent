@@ -104,6 +104,136 @@ async fn omlx() {
         http_error(507, "omlx/error-oom-load.json"),
         ModelError::ServerOutOfMemory { .. }
     ));
+    // Live, 2026-10-10 (#369): on the paths probed the guard answered a plain
+    // JSON 400, a stream included (it refused before the stream started), and
+    // a model that does not fit was a 507 on a stream too.
+    for name in [
+        "omlx/error-oom-messages.json",
+        "omlx/error-oom-chat-stream.json",
+        "omlx/error-oom-messages-stream.json",
+    ] {
+        assert!(
+            matches!(http_error(400, name), ModelError::ServerOutOfMemory { .. }),
+            "{name}"
+        );
+    }
+    assert!(matches!(
+        http_error(507, "omlx/error-oom-load-stream.json"),
+        ModelError::ServerOutOfMemory { .. }
+    ));
+    // Every 507 reads as out-of-memory, so pin what the recorded one says.
+    let load =
+        serde_json::from_str::<serde_json::Value>(&fixture("omlx/error-oom-load.json")).unwrap();
+    let message = load["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("does not fit under the dynamic memory ceiling"),
+        "{message}"
+    );
+}
+
+/// What the oMLX live check of 2026-10-10 (#368, #370, #371) recorded, pinned
+/// to the recorded answers: it checks the fixtures against the numbers
+/// `docs/design/engines/omlx.md` quotes, not the document itself, and runs no
+/// lulu code.
+#[test]
+fn omlx_live_answers_say_what_the_doc_says() {
+    let json = |name: &str| serde_json::from_str::<serde_json::Value>(&fixture(name)).unwrap();
+
+    // The count endpoint is under the chat prompt count when tools are sent
+    // (about 9 tokens a tool on a Qwen-family template); with eight tools 72
+    // tokens of 1,128.
+    let counted = json("omlx/count-8-tools.json")["input_tokens"]
+        .as_u64()
+        .unwrap();
+    let chat = json("omlx/chat-8-tools.json")["usage"]["prompt_tokens"]
+        .as_u64()
+        .unwrap();
+    assert_eq!((counted, chat), (1_056, 1_128));
+    assert!(counted < chat);
+
+    // `tool_choice` required, a named function and Messages' `any` all
+    // answered with plain text and no call, though tools were offered.
+    for name in [
+        "omlx/chat-tool-choice-required.json",
+        "omlx/chat-tool-choice-named.json",
+    ] {
+        let message = &json(name)["choices"][0]["message"];
+        assert!(
+            message
+                .get("tool_calls")
+                .is_none_or(serde_json::Value::is_null),
+            "{name}"
+        );
+        assert_eq!(json(name)["choices"][0]["finish_reason"], "stop", "{name}");
+    }
+    let any = json("omlx/messages-tool-choice-any.json");
+    assert!(any["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|block| block["type"] != "tool_use"));
+
+    // A forced `list_dir` still got `read_file`, and `"none"` is the one that
+    // works.
+    let named = json("omlx/chat-tool-choice-named-call-likely.json");
+    let calls = named["choices"][0]["message"]["tool_calls"]
+        .as_array()
+        .unwrap();
+    assert_eq!(calls[0]["function"]["name"], "read_file");
+    let none = json("omlx/chat-tool-choice-none-call-likely.json");
+    assert!(none["choices"][0]["message"]
+        .get("tool_calls")
+        .is_none_or(serde_json::Value::is_null));
+
+    // The thinking switch is not a guarantee: a run that asked for thinking
+    // off still returned a "thinking" block, and the raw text of such a run
+    // holds a stray close tag the model wrote after a draft answer.
+    let raw = json("omlx/completion-stray-think-close.json");
+    let text = raw["choices"][0]["text"].as_str().unwrap();
+    assert!(text.contains("</think>") && !text.contains("<think>"));
+    assert!(!text.trim_start().starts_with("Here's a thinking process"));
+
+    // Over a stream (what lulu always uses) the draft is not filed as thinking:
+    // no reasoning delta, and the content holds a wrong first answer and then
+    // the real one.
+    let mut streamed = String::new();
+    for data in fixture("omlx/chat-stream-thinking-off-doubled.sse")
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter(|data| *data != "[DONE]")
+    {
+        let chunk: serde_json::Value = serde_json::from_str(data).unwrap();
+        for choice in chunk["choices"].as_array().into_iter().flatten() {
+            assert!(choice["delta"]
+                .get("reasoning_content")
+                .is_none_or(serde_json::Value::is_null));
+            streamed.push_str(choice["delta"]["content"].as_str().unwrap_or_default());
+        }
+    }
+    assert!(streamed.contains("26 sheep") && streamed.contains("25 sheep"));
+
+    // The Messages stream does the same: text deltas only, two answers.
+    let mut text = String::new();
+    for data in fixture("omlx/messages-stream-thinking-off-doubled.sse")
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+    {
+        let event: serde_json::Value = serde_json::from_str(data).unwrap();
+        assert!(event["delta"].get("thinking").is_none());
+        text.push_str(event["delta"]["text"].as_str().unwrap_or_default());
+    }
+    assert!(text.contains("36") && text.contains("25"));
+    let leak = json("omlx/chat-thinking-off-leak.json");
+    assert!(!leak["choices"][0]["message"]["reasoning_content"]
+        .as_str()
+        .unwrap_or_default()
+        .is_empty());
+    let leak = json("omlx/messages-thinking-off-leak.json");
+    assert!(leak["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|block| block["type"] == "thinking"));
 }
 
 #[tokio::test]

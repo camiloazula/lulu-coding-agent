@@ -1,0 +1,3 @@
+provenance: live (curl)
+version: oMLX 0.7.0 (Homebrew)
+from: POST http://localhost:8001/v1/messages with stream true (HTTP 400, content-type application/json, no SSE), the same prompt shape and instance as error-oom.json, on 2026-10-10

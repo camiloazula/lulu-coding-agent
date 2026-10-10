@@ -1,0 +1,3 @@
+provenance: live (curl)
+version: oMLX 0.7.0 (Homebrew)
+from: POST http://localhost:8001/v1/chat/completions with stream true and stream_options.include_usage (HTTP 400, content-type application/json, no SSE), a second oMLX instance on port 8001 with its own settings directory and an 8 GB memory ceiling (--memory-guard-gb 8), model Ornith-1.5-9B-MLX-4bit (4.93 GB), a 122,439-token prompt asking for 1 token, on 2026-10-10. The guard answers before any stream starts

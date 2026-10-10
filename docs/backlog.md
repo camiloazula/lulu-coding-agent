@@ -181,7 +181,7 @@ its reported prompt count includes a cached prefix (`engines.md`).
 
 | Engine | File | Open |
 |---|---|---|
-| oMLX | `omlx.md` | 4 (measured in #225; the memory guard's bodies, the override without a restart, the Qwen-template count, the thinking-off leak) |
+| oMLX | `omlx.md` | 2 (measured in #225; the in-stream memory abort, the window override read live) |
 | Ollama | `ollama.md` | 7 |
 | LM Studio | `lmstudio.md` | 10 |
 | llama.cpp server | `llamacpp.md` | 5 |
@@ -331,15 +331,6 @@ Decided against; listed so they are not proposed again.
   a server with no reasoning parser, the 500 and 503 bodies, and the Rust
   frontend. *From:* #223. *Done when:* each is recorded or struck from
   `engines/vllm.md` "Open for the live check".
-
-## Left by the oMLX live check (#225)
-
-- **`chat_template_kwargs.enable_thinking: false` was ignored in one run of
-  five on Nemotron.** The retry after a reasoning-only cut-off relies on the
-  switch; three runs in three held, but a leak would make the retry reason
-  again and end the turn incomplete. Whether it is this template or the
-  server needs a second `nemotron_h` run and the server's request log.
-  *From:* #225. *Where:* `engines/omlx.md`.
 
 ## Left by the other engines' thinking rows (#208)
 
