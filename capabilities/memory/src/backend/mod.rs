@@ -201,4 +201,8 @@ impl SessionMemory for MemoryHandle {
     fn layout(&self, session_id: &str) -> Option<SessionLayout> {
         self.backend().layout(session_id)
     }
+
+    fn sessions_dir(&self) -> Option<PathBuf> {
+        self.backend().sessions_dir()
+    }
 }

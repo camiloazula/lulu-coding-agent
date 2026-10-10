@@ -304,8 +304,8 @@ fn discovery_note(hidden: &[CatalogEntry]) -> Option<String> {
     }
     let mut s = String::from(
         "Additional tools are available but not loaded — only their names are shown here, to save \
-         space. Call `search_tools` with a short query to load the ones you need before calling \
-         them:\n",
+         space. Call one by name and it loads on first use, or call `search_tools` with a short \
+         query to load several at once:\n",
     );
     for e in hidden {
         s.push_str("- ");

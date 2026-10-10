@@ -111,15 +111,6 @@ const REGISTRY_TIMEOUT: Duration = Duration::from_secs(4);
 const REGISTRY_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Cap on packages checked per install command (bounds the network fan-out).
 const MAX_PKGS_CHECKED: usize = 20;
-/// The static read-before-claim discipline, folded into the system prompt once.
-const GROUNDING_BLOCK: &str = "\
-# Grounding
-- Read a file in this turn before you edit it.
-- Cite the `file:line` a code claim rests on. A search with no hits means \"I did \
-not find X\", not \"X does not exist\".
-- A result shown as head + `[… N chars truncated …]` + tail was spilled to a \
-file; `read` that path before quoting the omitted middle.";
-
 // ── Capability ───────────────────────────────────────────────────────────────
 
 /// The grounding capability. Holds the turn-scoped `Ledger` behind a `Mutex`

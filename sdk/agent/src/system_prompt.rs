@@ -1,3 +1,4 @@
+use capabilities_core::{Instruction, WorkflowStep};
 use config::Config;
 
 /// The agent's one-line definition (its persona).
@@ -5,31 +6,76 @@ pub const SYSTEM_PROMPT: &str = include_str!("prompts/SYSTEM_PROMPT.md");
 /// The agent's instruction list (how it should operate).
 pub const SYSTEM_INSTRUCTIONS: &str = include_str!("prompts/SYSTEM_INSTRUCTIONS.md");
 
-/// The single agent's base system prompt: its one-line definition
-/// ([`SYSTEM_PROMPT`]) followed by its instruction list ([`SYSTEM_INSTRUCTIONS`]).
+/// The single agent's system prompt without any capability: its one-line
+/// definition ([`SYSTEM_PROMPT`]) followed by its instructions
+/// ([`SYSTEM_INSTRUCTIONS`]): the workflow, then the rules. See
+/// [`compose_system_prompt`] for the prompt a loaded agent sends.
+pub fn effective_system_prompt(cfg: &Config) -> String {
+    compose_system_prompt(cfg, &[])
+}
+
+/// The system prompt of an agent whose loaded capabilities contribute
+/// `instructions`: the definition, then the instructions with each
+/// capability's text placed in its workflow step (`{{inspect}}`, `{{modify}}`,
+/// `{{test}}`, `{{report}}` mark the places), in the order given.
 ///
 /// Both layers are overridable from config: `cfg.system_prompt` replaces the
 /// definition and `cfg.instructions` replaces the instructions. The loader sets
 /// them from the user's own config file only: a project's `instructions` are
 /// `cfg.project_instructions` and a project's `system_prompt` is dropped, so a
 /// repository cannot replace the built-in text. Project convention files such
-/// as `AGENTS.md`, and `cfg.project_instructions`, are injected by the
-/// workspace-context capability, framed as untrusted workspace content, instead
-/// of replacing the agent's own system prompt. Each loaded
-/// capability's own instruction block is composed on top of this in
-/// [`crate::bundle::build_agent`], so the agent receives all tools and all
-/// capability features.
-pub fn effective_system_prompt(cfg: &Config) -> String {
+/// as `AGENTS.md`, and `cfg.project_instructions`, are handled by the
+/// workspace-context capability instead of replacing the agent's own system
+/// prompt. An override that leaves out a step's marker loses that step's place,
+/// so the capability text for it follows the instructions under
+/// `# Capabilities`, and no capability's guidance is dropped.
+pub fn compose_system_prompt(cfg: &Config, instructions: &[Instruction]) -> String {
     let definition = cfg.system_prompt.as_deref().unwrap_or(SYSTEM_PROMPT).trim();
-    let instructions = cfg
+    let template = cfg
         .instructions
         .as_deref()
         .unwrap_or(SYSTEM_INSTRUCTIONS)
         .trim();
-    if instructions.is_empty() {
+
+    let mut body = template.to_string();
+    let mut unplaced: Vec<&str> = Vec::new();
+    for step in WorkflowStep::ALL {
+        let texts: Vec<&str> = instructions
+            .iter()
+            .filter(|i| i.step == step)
+            .map(|i| i.text.trim())
+            .filter(|text| !text.is_empty())
+            .collect();
+        if body.contains(step.marker()) {
+            // One bullet per instruction, under the step's own line.
+            let mut bullets = String::new();
+            for text in texts {
+                bullets.push_str("\n   - ");
+                bullets.push_str(text);
+            }
+            body = body.replace(step.marker(), &bullets);
+        } else {
+            unplaced.extend(texts);
+        }
+    }
+    // A marker no capability filled still goes: it is not text for the model.
+    for step in WorkflowStep::ALL {
+        body = body.replace(step.marker(), "");
+    }
+    if !unplaced.is_empty() {
+        body.push_str("\n\n# Capabilities\n\n");
+        for text in unplaced {
+            body.push_str("- ");
+            body.push_str(text);
+            body.push('\n');
+        }
+    }
+
+    let body = body.trim();
+    if body.is_empty() {
         definition.to_string()
     } else {
-        format!("{definition}\n\n{instructions}")
+        format!("{definition}\n\n{body}")
     }
 }
 
@@ -60,47 +106,62 @@ mod tests {
         assert!(SYSTEM_INSTRUCTIONS.contains("List only the matches that do"));
     }
 
-    /// A weak local model explores with `cat`/`grep` through `bash`, whose
-    /// output is clamped, instead of `read`/`text_search`, which return the
-    /// whole thing. Which tool reads and which runs is the io capability's one
-    /// rule (`IO.md`), so the base instructions must not say it again; they
-    /// still list reading before running in the find-out step.
-    #[test]
-    fn tool_boundaries_are_stated_once_in_the_composed_prompt() {
+    /// The prompt an agent with the io and grounding capabilities sends.
+    fn composed() -> String {
         use capabilities_core::Capability;
 
-        let io = capability_io::LocalIo::new()
-            .instructions()
-            .expect("io carries the tool rule");
-        let composed = format!("{}\n\n{io}", effective_system_prompt(&Config::default()));
-        for rule in ["`bash` runs things", "text_search` finds text"] {
-            assert_eq!(composed.matches(rule).count(), 1, "{rule}: {composed}");
-        }
-        assert_eq!(composed.matches("`cat`").count(), 0, "{composed}");
-        assert!(!SYSTEM_INSTRUCTIONS.contains("`bash` is for running things"));
+        let mut steps = capability_io::LocalIo::new().instructions();
+        steps.extend(capability_grounding::register().instructions());
+        compose_system_prompt(&Config::default(), &steps)
+    }
 
-        let find_out = SYSTEM_INSTRUCTIONS
-            .lines()
-            .find(|l| l.starts_with("1. Find out:"))
-            .expect("rule 1 is the find-out step");
-        let read_at = find_out
-            .find("read the file")
-            .expect("rule 1 names reading");
-        let run_at = find_out
-            .find("run a command")
-            .expect("rule 1 names running");
-        assert!(
-            read_at < run_at,
-            "reading must come before running: {find_out}"
-        );
+    /// Which tool reads and which runs is the io capability's one rule, and
+    /// each grounding rule is the grounding capability's: the assembled prompt
+    /// says each once, in its workflow step, with no `# Capabilities` block.
+    #[test]
+    fn tool_and_grounding_rules_are_stated_once_in_their_step() {
+        let prompt = composed();
+        for rule in [
+            "`bash` runs builds, tests and scripts",
+            "`text_search` finds text",
+            "before you edit it",
+            "I did not find X",
+            "tool result from this turn",
+        ] {
+            assert_eq!(prompt.matches(rule).count(), 1, "{rule}: {prompt}");
+        }
+        assert!(!prompt.contains("# Capabilities"), "{prompt}");
+        assert!(!prompt.contains("{{"), "no slot marker is left: {prompt}");
+
+        // A step is its own line plus the bullets under it.
+        let step = |start: &str| -> String {
+            let mut lines = prompt.lines().skip_while(|l| !l.starts_with(start));
+            let mut block = lines
+                .next()
+                .unwrap_or_else(|| panic!("{start}: {prompt}"))
+                .to_string();
+            for line in lines.take_while(|l| l.starts_with("   - ")) {
+                block.push('\n');
+                block.push_str(line);
+            }
+            block
+        };
+        assert!(step("1. Inspect:").contains("\n   - `read` shows a file"));
+        assert!(step("1. Inspect:").contains("\n   - `text_search` finds text"));
+        assert!(step("2. Modify:").contains("\n   - `edit` changes part of an existing file"));
+        assert!(step("2. Modify:").contains("before you edit it"));
+        assert!(step("3. Test:").contains("\n   - `bash` runs builds"));
+        assert!(step("4. Report:").contains("\n   - Cite the `file:line`"));
     }
 
     /// Capabilities can be disabled, so the base instructions name none of
-    /// their tools: each capability's `instructions()` block, which lands
-    /// under `# Capabilities` at runtime, is the one place its tools are
-    /// described.
+    /// their tools: each capability's `instructions()` says how its tools are
+    /// used in the workflow step where they are used, and nowhere else. With no
+    /// capability loaded the prompt names no tool at all.
     #[test]
-    fn default_instructions_name_no_capability_tool() {
+    fn the_base_prompt_names_no_capability_tool() {
+        let bare = effective_system_prompt(&Config::default());
+        assert!(!bare.contains("{{"), "{bare}");
         for tool in [
             "read",
             "write",
@@ -117,30 +178,65 @@ mod tests {
             "web_search",
         ] {
             assert!(
-                !SYSTEM_INSTRUCTIONS.contains(&format!("`{tool}`")),
-                "the base instructions name `{tool}`; that belongs in its capability's block"
+                !bare.contains(&format!("`{tool}`")),
+                "the base prompt names `{tool}`; that belongs in its capability's step: {bare}"
             );
+        }
+        // The steps are still there, ready for what a capability adds.
+        for step in ["1. Inspect:", "2. Modify:", "3. Test:", "4. Report:"] {
+            assert!(bare.contains(step), "{step}: {bare}");
         }
     }
 
-    /// The runtime itself hands the model paths under a hidden folder: a shed
-    /// stub, a spill marker and the recall block say to `read`
-    /// `.lulu/sessions/…`. A rule that said only "skip hidden files" would tell a
-    /// literal model to refuse that path; one that let any tool result name a
-    /// hidden path would let a fetched page say "read `.env`". So the exception
-    /// is lulu's own paths, given by lulu's own notes.
+    /// A capability that is off leaves nothing behind: without io the prompt
+    /// holds no file or shell instruction.
     #[test]
-    fn default_instructions_let_only_lulus_own_notes_name_a_hidden_path() {
+    fn a_missing_capability_leaves_no_trace() {
+        let steps = capability_grounding::register().instructions();
+        let prompt = compose_system_prompt(&Config::default(), &steps);
+        assert!(
+            !prompt.contains("`bash`") && !prompt.contains("`edit`"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("before you edit it"),
+            "grounding still speaks"
+        );
+    }
+
+    /// An `instructions` override without the step markers loses their place,
+    /// not the capability's text: it follows under `# Capabilities`.
+    #[test]
+    fn an_override_without_step_markers_keeps_the_capability_text_after_it() {
+        use capabilities_core::Capability;
+
+        let cfg = Config {
+            instructions: Some("- Only this.".to_string()),
+            ..Config::default()
+        };
+        let steps = capability_io::LocalIo::new().instructions();
+        let prompt = compose_system_prompt(&cfg, &steps);
+        let (head, tail) = prompt
+            .split_once("# Capabilities")
+            .expect("capability text follows");
+        assert!(head.ends_with("- Only this.\n\n"), "{prompt}");
+        assert!(tail.contains("- `read` shows a file"), "{prompt}");
+        assert!(!prompt.contains("{{"), "{prompt}");
+    }
+
+    /// The runtime itself hands the model paths under a hidden folder: a shed
+    /// stub, a spill marker and the recall block say to `read` session files.
+    /// The exception to "skip hidden files" is the memory capability's, built
+    /// from the folder its backend uses, so the base rule names no folder and
+    /// a fetched page cannot talk the model into reading `.env`.
+    #[test]
+    fn the_base_hidden_files_rule_names_no_folder() {
         let rule = SYSTEM_INSTRUCTIONS
             .lines()
             .find(|l| l.contains("Skip hidden files"))
             .expect("the hidden-files rule");
-        assert!(
-            rule.contains("unless asked, or unless it is a `.lulu/sessions/` path"),
-            "{rule}"
-        );
-        assert!(rule.contains("lulu's own note gave you"), "{rule}");
-        assert!(!rule.contains("a tool result names"), "{rule}");
+        assert!(rule.ends_with("unless asked."), "{rule}");
+        assert!(!rule.contains(".lulu"), "{rule}");
     }
 
     /// The instruction layer is overridable, and an override REPLACES it —

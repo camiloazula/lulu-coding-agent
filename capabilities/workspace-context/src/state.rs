@@ -14,9 +14,6 @@ pub(crate) struct ProjectGuide {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ProjectContext {
     pub(crate) guide: Option<ProjectGuide>,
-    /// The workspace-root markdown file a short pointer guide names, followed
-    /// one hop. `None` when the guide is long or names nothing readable.
-    pub(crate) linked: Option<ProjectGuide>,
     /// What the project's `.lulu/config.yaml` adds as `instructions`
     /// (`Config::project_instructions`), kept with the guides because it is the
     /// same kind of text: workspace content, framed as untrusted.

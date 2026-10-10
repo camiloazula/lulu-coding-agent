@@ -22,7 +22,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use async_trait::async_trait;
 use capabilities_core::{
     AstSearchRequest, Capability, CapabilityContext, CapabilityResources, CodeIntelligence,
-    DetectLanguagesRequest, RawEnvelope, RepoMapRequest,
+    DetectLanguagesRequest, Instruction, RawEnvelope, RepoMapRequest, WorkflowStep,
 };
 use model::Tool;
 use serde::Deserialize;
@@ -56,8 +56,11 @@ impl Capability for CodeCapability {
             resources.code_intelligence();
     }
 
-    fn instructions(&self) -> Option<String> {
-        Some(include_str!("prompts/CODE.md").to_string())
+    fn instructions(&self) -> Vec<Instruction> {
+        vec![Instruction::new(
+            WorkflowStep::Inspect,
+            include_str!("prompts/INSPECT.md").trim(),
+        )]
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
@@ -201,16 +204,18 @@ mod tests {
         capabilities_core::check_tool_display(&CodeCapability::default().tools()).unwrap();
     }
 
-    /// The structural-overview advice is this capability's, not the base
-    /// prompt's: with `code` disabled the model must not be told to use
+    /// The `repo_map` advice is this capability's, in the inspect step, not the
+    /// base prompt's: with `code` disabled the model must not be told to use
     /// `repo_map`.
     #[test]
     fn instructions_tell_the_model_to_start_with_repo_map() {
-        let text = CodeCapability::default()
-            .instructions()
-            .expect("code has instructions");
-        assert!(text.contains("structural overview"), "{text}");
-        assert!(text.contains("`repo_map`"), "{text}");
+        let steps = CodeCapability::default().instructions();
+        assert_eq!(steps.len(), 1, "{steps:?}");
+        assert_eq!(steps[0].step, WorkflowStep::Inspect);
+        assert!(steps[0].text.contains("`repo_map`"), "{steps:?}");
+        assert!(steps[0]
+            .text
+            .contains("start a question about the repository"));
     }
 
     #[test]

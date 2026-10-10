@@ -69,10 +69,10 @@ async fn the_system_message_and_the_tools_do_not_change_within_a_turn() {
         );
     }
     assert!(
-        first.messages[0]
+        !first.messages[0]
             .text_content()
             .contains("Grounding reminder"),
-        "the static reminder stays in the system message"
+        "the grounding rules are stated once, by the capability's instructions"
     );
 }
 
@@ -154,15 +154,19 @@ async fn the_workspace_block_rides_in_the_system_message_and_never_moves() {
     let system = requests[0].messages[0].text_content();
     assert!(system.contains("# Workspace context"), "{system}");
     assert!(
-        system.contains("Guide-marker"),
-        "the guide is in the block: {system}"
+        system.contains("- Project guide: `CLAUDE.md` (read for architecture and conventions)"),
+        "the guide is named in the block: {system}"
+    );
+    assert!(
+        !system.contains("Guide-marker"),
+        "and its text is not injected: {system}"
     );
     for request in &requests {
         assert_eq!(wire(&request.messages[0]), wire(&requests[0].messages[0]));
         for message in request.messages.iter().skip(1) {
             let text = message.text_content();
             assert!(
-                !text.contains("# Workspace context") && !text.contains("Guide-marker"),
+                !text.contains("# Workspace context") && !text.contains("Project guide"),
                 "the block is not repeated at the end of the request: {text}"
             );
         }
@@ -170,7 +174,7 @@ async fn the_workspace_block_rides_in_the_system_message_and_never_moves() {
 }
 
 /// The next turn starts with what the last one started with: the system
-/// message, which holds the guide, and the first question are the same bytes, so
+/// message, which names the guide, and the first question are the same bytes, so
 /// the server answers the start of the second turn from its cache. Turn 2 is
 /// given turn 1's durable history (the question and its answer), as a session
 /// carries it.
@@ -192,8 +196,10 @@ async fn the_next_turn_starts_with_the_start_of_the_last_one() {
     );
     assert_eq!(tool_wire(&second[0]), tool_wire(&first[0]));
     assert!(
-        first[0].messages[0].text_content().contains("Guide-marker"),
-        "the shared start holds the guide, not only the fixed prompt"
+        first[0].messages[0]
+            .text_content()
+            .contains("Project guide"),
+        "the shared start holds the workspace block, not only the fixed prompt"
     );
 }
 

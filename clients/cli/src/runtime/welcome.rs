@@ -192,8 +192,8 @@ pub(crate) struct Welcome {
     /// it does in `hint`.
     pub(crate) mode: Mode,
     pub(crate) reasoning: String,
-    /// The profile's guide, then the file it points at: `CLAUDE.md →
-    /// GUIDELINES.md`. Empty when the workspace has none.
+    /// The profile's guide file, named in the prompt and shown here
+    /// (`CLAUDE.md`). Empty when the workspace has none.
     pub(crate) guide: Vec<String>,
 }
 
@@ -240,7 +240,7 @@ impl Welcome {
             model: Some("openai · nemotron-3.5-lightning".to_string()),
             mode: Mode::Default,
             reasoning: "effort: low".to_string(),
-            guide: vec!["CLAUDE.md".to_string(), "GUIDELINES.md".to_string()],
+            guide: vec!["CLAUDE.md".to_string()],
         }
     }
 

@@ -72,7 +72,7 @@ fn expected(width: u16) -> Vec<String> {
                 "Mode    ● default  Confirm every file write/edit and shell comman…",
             ),
             at(52, "Reason  effort: low"),
-            at(52, "Guide   CLAUDE.md → GUIDELINES.md"),
+            at(52, "Guide   CLAUDE.md"),
             String::new(),
         ],
         80 => vec![

@@ -5,7 +5,7 @@
                                                     Model   openai · nemotron-3.5-lightning
                                                     Mode    ● default  Confirm every file write/edit and shell comman…
                                                     Reason  effort: low
-                                                    Guide   CLAUDE.md → GUIDELINES.md
+                                                    Guide   CLAUDE.md
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ ❯  Ask Lulu anything                                                                                                 │

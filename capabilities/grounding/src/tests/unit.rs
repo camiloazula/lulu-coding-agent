@@ -55,11 +55,28 @@ async fn manifest_entry_keys_reads_parsed_entries() {
 }
 
 #[test]
-fn instructions_state_the_rule() {
-    let block = GroundingCapability::new().instructions().unwrap();
-    assert!(block.contains("Grounding"));
-    assert!(block.contains("before you edit it"));
-    assert!(block.contains("I did not find X"));
+fn instructions_state_each_rule_once_in_its_step() {
+    use capabilities_core::{Instruction, WorkflowStep};
+
+    let steps = GroundingCapability::new().instructions();
+    let text = |step: WorkflowStep| -> String {
+        steps
+            .iter()
+            .filter(|i: &&Instruction| i.step == step)
+            .map(|i| i.text.as_str())
+            .collect()
+    };
+    assert!(text(WorkflowStep::Inspect).contains("I did not find X"));
+    assert!(text(WorkflowStep::Modify).contains("before you edit it"));
+    let report = text(WorkflowStep::Report);
+    assert!(report.contains("file:line") && report.contains("tool result from this turn"));
+    assert!(text(WorkflowStep::Test).is_empty());
+    let all = steps
+        .iter()
+        .map(|i| i.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert_eq!(all.matches("before you edit it").count(), 1, "{all}");
 }
 
 #[test]
