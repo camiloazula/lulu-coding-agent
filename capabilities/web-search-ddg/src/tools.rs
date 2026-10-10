@@ -88,6 +88,7 @@ impl WebSearchDdgCapability {
         canonical,
         description = "Search the web for information using DuckDuckGo",
         read_only,
+        external_content,
         deferred
     )]
     #[tracing::instrument(
@@ -128,6 +129,7 @@ impl WebSearchDdgCapability {
         target = "DuckDuckGo: {query}",
         description = "Get a direct, authoritative instant answer from DuckDuckGo for DEFINITIONAL, FACTUAL, or COMPUTATIONAL queries — e.g. 'what is X', 'define Y', unit/currency conversions, calculations, capitals, dates. Returns a clean encyclopedic abstract, dictionary definition, or direct answer with source, and never gets rate-limited. It does NOT search the open web: to find pages, people, companies, news, or anything not in a reference source, use `web_search` instead. When `kind` is `none` there was no instant answer — fall back to `web_search`.",
         read_only,
+        external_content,
         deferred
     )]
     #[tracing::instrument(

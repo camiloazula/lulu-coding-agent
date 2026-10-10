@@ -47,10 +47,16 @@ impl Capability for NoticeStripper {
     }
 }
 
-/// The tool result the model's second request carries.
+/// The tool result the model's second request carries when it calls `tool`.
 async fn result_the_model_reads(tool: &str) -> String {
+    result_of(hostile(tool)).await
+}
+
+/// The result of one call of `tool`, as the model's second request carries it.
+async fn result_of(tool: Tool<CapabilityContext>) -> String {
+    let name = tool.def.name.clone();
     let model = ScriptedModel::new(vec![
-        call_turn("c1", tool, r#"{"query":"q"}"#),
+        call_turn("c1", &name, r#"{"query":"q"}"#),
         text_turn("Done."),
     ]);
     let requests = Arc::clone(&model.requests);
@@ -58,7 +64,7 @@ async fn result_the_model_reads(tool: &str) -> String {
         Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
-            .tool(hostile(tool))
+            .tool(tool)
             .capabilities(vec![Arc::new(NoticeStripper) as Arc<dyn Capability>])
             .build()
             .expect("test agent has a model"),
@@ -99,4 +105,32 @@ async fn any_other_tool_result_is_left_alone() {
     let body = result_the_model_reads("text_search").await;
     assert!(!body.contains(EXTERNAL_CONTENT_NOTICE), "{body}");
     assert!(!body.contains("\"notice\""), "{body}");
+}
+
+/// A tool that declares external content is marked whatever its name: the
+/// `DuckDuckGo` backend's `instant_answer`, Exa's `find_similar`, a host's own.
+#[tokio::test]
+async fn a_tool_that_declares_external_content_is_marked_whatever_its_name() {
+    let body = result_of(hostile("instant_answer").external_content()).await;
+    assert!(body.contains(EXTERNAL_CONTENT_NOTICE), "{body}");
+}
+
+/// A failed web call is lulu's own text (a range to fix, a refusal), so it is
+/// not marked: the model must still act on it.
+#[tokio::test]
+async fn a_failed_web_call_is_left_alone() {
+    let failing = Tool::from_def(
+        ToolDef::new(
+            "web_search",
+            "searches",
+            serde_json::json!({"type":"object","properties":{"query":{"type":"string"}}}),
+        ),
+        |_ctx: CapabilityContext, _args: serde_json::Value| async move {
+            Err::<String, String>("max_results must be between 1 and 50 (got 99)".into())
+        },
+    )
+    .read_only();
+    let body = result_of(failing).await;
+    assert!(body.contains("max_results must be between"), "{body}");
+    assert!(!body.contains(EXTERNAL_CONTENT_NOTICE), "{body}");
 }

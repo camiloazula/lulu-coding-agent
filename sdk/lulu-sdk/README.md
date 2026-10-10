@@ -53,6 +53,11 @@ depends on `lulu-sdk` alone: the macro's expansion names `model`,
 `capabilities_core`, `serde_json` and `schemars`, and the prelude brings
 exactly those paths into scope.
 
+A tool that returns text written outside the session, like a web page or a
+search API's results, adds `external_content` to its `#[tool(...)]`: the run
+loop then hands its results to the model marked as evidence, never
+instructions.
+
 - `lulu_sdk::builder()` is `Agent::builder()` with the capabilities this
   build enables. `Agent::builder()` starts from none.
 - Nothing is read from or written to the Lulu home (`~/.lulu`, or the folder a

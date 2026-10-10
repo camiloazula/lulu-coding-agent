@@ -269,6 +269,33 @@ mod tests {
             .unwrap_or_else(|| panic!("`{name}` is not registered"))
     }
 
+    /// Every tool of a web search backend and of the fetcher returns text from
+    /// outside the session, so each declares it and the run loop marks its
+    /// results as evidence, never instructions (#388). A new web tool that
+    /// forgets the flag fails here.
+    #[test]
+    fn every_web_search_and_fetch_tool_declares_external_content() {
+        let mut checked = Vec::new();
+        for cap in registered() {
+            let web = matches!(cap.kind(), CapabilityKind::Slot("web-search" | "web-fetch"));
+            if !web {
+                continue;
+            }
+            for tool in cap.tools() {
+                assert!(
+                    tool.external_content,
+                    "{}'s `{}` returns web text but does not declare external_content",
+                    cap.name(),
+                    tool.def.name
+                );
+                checked.push(tool.def.name);
+            }
+        }
+        for name in ["web_search", "instant_answer", "find_similar", "web_fetch"] {
+            assert!(checked.iter().any(|tool| tool == name), "{checked:?}");
+        }
+    }
+
     #[test]
     fn registration_order_names_what_is_registered() {
         let caps = registered();

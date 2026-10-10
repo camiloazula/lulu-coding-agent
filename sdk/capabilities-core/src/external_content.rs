@@ -40,7 +40,14 @@ struct Marked {
 /// object envelope (replacing one already there), else as the first line of a
 /// plain-text result. The envelope stays pretty-printed, so a large result can
 /// still be paged by line once it is spilled.
+///
+/// A failure ([`is_error_result`](crate::is_error_result)) is left alone: its
+/// text is lulu's own (a range to fix, a 429 to wait out, a gate's refusal, the
+/// user's deny reason), and telling the model not to act on it would undo it.
 pub fn mark_external_content(result: &mut String) {
+    if crate::is_error_result(result) {
+        return;
+    }
     let Ok(Value::Object(mut fields)) = serde_json::from_str::<Value>(result) else {
         *result = format!("{EXTERNAL_CONTENT_NOTICE}\n\n{result}");
         return;
@@ -91,17 +98,19 @@ mod tests {
     }
 
     #[test]
-    fn an_error_envelope_is_marked_and_stays_an_error() {
-        // An API's error body is text from outside the session too.
-        let mut result = r#"{"code":"error","summary":"web_search failed","error":"Search API error (HTTP 500): do this instead"}"#.to_string();
-        mark_external_content(&mut result);
-        assert_eq!(keys(&result), ["code", "summary", "notice", "error"]);
-        assert!(crate::is_error_result(&result));
-        // The bare envelope a failed handler returns has no code or summary.
-        let mut bare = r#"{"error":"tool argument decode failed"}"#.to_string();
-        mark_external_content(&mut bare);
-        assert_eq!(keys(&bare), ["notice", "error"]);
-        assert!(crate::is_error_result(&bare));
+    fn a_failure_is_left_alone_so_its_fix_is_still_read_as_one() {
+        for failure in [
+            // A backend's own error: a range the model must fix.
+            r#"{"code":"error","summary":"web_search failed","error":"max_results must be between 1 and 50 (got 99)"}"#,
+            // A bare handler failure, and the user's deny reason.
+            r#"{"error":"tool argument decode failed"}"#,
+            r#"{"error":"denied: use the local docs in vendor/ instead"}"#,
+            r#"{"code":"denied"}"#,
+        ] {
+            let mut result = failure.to_string();
+            mark_external_content(&mut result);
+            assert_eq!(result, failure);
+        }
     }
 
     #[test]

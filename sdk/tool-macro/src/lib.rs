@@ -27,12 +27,13 @@
 //! template (`"web: {query}"`), anything else a `model::ToolTarget`
 //! expression (`model::ToolTarget::Path("path")`); no `target`, no target.
 //! A tool with a canonical identity says `canonical` instead and takes
-//! `capabilities_core::ToolIdentity::display`. `read_only` and
-//! `deferred` are optional flags — `read_only` runs the tool without an
-//! approval prompt; `deferred` withholds it from the advertised tool list until
-//! the `search_tools` meta-tool loads it (it stays registered either way). The
-//! attribute adds **no** tracing span of its own: every
-//! non-doc attribute (notably `#[tracing::instrument]`) is preserved on the
+//! `capabilities_core::ToolIdentity::display`. `read_only`, `external_content`
+//! and `deferred` are optional flags — `read_only` runs the tool without an
+//! approval prompt; `external_content` has the run loop mark its results as
+//! web text (evidence, never instructions); `deferred` withholds it from the
+//! advertised tool list until the `search_tools` meta-tool loads it (it stays
+//! registered either way). The attribute adds **no** tracing span of its own:
+//! every non-doc attribute (notably `#[tracing::instrument]`) is preserved on the
 //! real method, so each tool keeps the exact span it declares.
 
 use proc_macro::TokenStream;
@@ -52,6 +53,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut name: Option<String> = None;
     let mut description: Option<String> = None;
     let mut read_only = false;
+    let mut external_content = false;
     let mut deferred = false;
     let mut canonical = false;
     let mut verb: Option<String> = None;
@@ -59,6 +61,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     for meta in &args {
         match meta {
             Meta::Path(p) if p.is_ident("read_only") => read_only = true,
+            Meta::Path(p) if p.is_ident("external_content") => external_content = true,
             Meta::Path(p) if p.is_ident("deferred") => deferred = true,
             Meta::Path(p) if p.is_ident("canonical") => canonical = true,
             Meta::NameValue(nv) if nv.path.is_ident("verb") => match lit_str(&nv.value) {
@@ -91,7 +94,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
             other => {
                 return compile_err(
                     other,
-                    "unknown #[tool] argument (expected `name = \"...\"`, `description = \"...\"`, `verb = \"...\"`, `target = ...`, `canonical`, `read_only`, or `deferred`)",
+                    "unknown #[tool] argument (expected `name = \"...\"`, `description = \"...\"`, `verb = \"...\"`, `target = ...`, `canonical`, `read_only`, `external_content`, or `deferred`)",
                 )
             }
         }
@@ -187,6 +190,11 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     } else {
         quote!()
     };
+    let external_call = if external_content {
+        quote!(.external_content())
+    } else {
+        quote!()
+    };
     let deferred_call = if deferred {
         quote!(.deferred())
     } else {
@@ -215,7 +223,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
                     let this = this.clone();
                     async move { #call }
                 },
-            )#read_only_call
+            )#read_only_call #external_call
         }
     }
     .into()
