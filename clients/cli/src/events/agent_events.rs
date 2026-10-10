@@ -524,6 +524,53 @@ mod tests {
         assert_eq!(tool_status_from_result(failed), ToolStatus::Error);
     }
 
+    /// A clamped `bash` step (`truncated`) prints as a whole one does: its
+    /// row carries the done glyph, never the failure mark.
+    #[tokio::test]
+    async fn a_clamped_bash_step_prints_as_done() {
+        let mut app = test_app();
+        app.start_stream();
+        let mut printed = flush(&mut app);
+        let args = serde_json::json!({ "command": "seq 1 6000" });
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ToolStart {
+                name: "bash".to_string(),
+                label: crate::registration::label_of("bash", &args),
+                args: args.clone(),
+                call_id: "c1".to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ToolEnd {
+                call_id: "c1".to_string(),
+                result: r#"{"code":"truncated","summary":"exit=0: 1","data":{"exit":0,"output":"1\n…[9000 chars omitted]…\n6000","truncated":true,"total_bytes":25000,"key_lines":[]}}"#
+                    .to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
+        printed.extend(flush(&mut app));
+
+        let steps: Vec<&String> = printed
+            .iter()
+            .filter(|row| row.contains("seq 1 6000"))
+            .collect();
+        assert_eq!(steps.len(), 1, "printed once: {printed:?}");
+        assert!(steps[0].starts_with("  ✓ "), "{}", steps[0]);
+        assert!(!steps[0].contains('✗'), "{}", steps[0]);
+    }
+
     #[tokio::test]
     async fn done_renders_output_but_queue_waits_for_turn_idle() {
         let mut app = test_app();

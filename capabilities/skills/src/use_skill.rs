@@ -110,8 +110,9 @@ impl SkillsCapability {
                 let truncated = skill.body_truncated;
                 let summary = if truncated {
                     format!(
-                        "Loaded skill '{}' (body cut at the size limit).",
-                        skill.name
+                        "Loaded skill '{}' (body cut at the size limit; read the rest in line ranges from {})",
+                        skill.name,
+                        skill.dir.join("SKILL.md").display()
                     )
                 } else {
                     format!("Loaded skill '{}'.", skill.name)

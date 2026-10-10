@@ -69,7 +69,7 @@ pub struct AstSearchData {
     #[field(description = "Number of hits in `hits`.")]
     pub count: usize,
     #[field(
-        description = "`true` when the search stopped at its hit limit, so `count` is a floor and more matches exist; the envelope's `code` is `truncated` then. Narrow `path` or the globs, or raise `limit`, before concluding there are no others. Always present, because a completeness check (grounding's count claim) needs to know whether `count` is the total."
+        description = "`true` when the search stopped at its hit limit, so `count` is a floor and more matches may exist; the envelope's `code` is `truncated` then. Narrow `path` or the globs, or raise `limit`, before concluding there are no others. Always present, because a completeness check (grounding's count claim) needs to know whether `count` is the total."
     )]
     pub truncated: bool,
     #[field(description = "Number of files searched.")]

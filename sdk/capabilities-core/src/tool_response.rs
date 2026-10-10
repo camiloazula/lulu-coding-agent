@@ -44,7 +44,9 @@ fn trim(s: &str, max: usize) -> String {
                    `truncated`: it ran and succeeded, but its payload was capped, so `data` is \
                    only part of the result; the flags in `data` say what was cut, and the next \
                    call should narrow its arguments to get the rest. `error`: it did not \
-                   succeed; `error` says why, and `data` may hold partial output."
+                   succeed; `error` says why, and `data` may hold partial output. For `write` \
+                   and `edit` only the copy of the file in `data` is cut; the change itself is \
+                   complete, so do not repeat the call."
 )]
 pub enum ToolCode {
     Ok,

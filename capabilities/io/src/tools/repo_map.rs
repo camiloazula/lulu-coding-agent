@@ -227,7 +227,7 @@ pub fn run_repo_map(
 
     let summary = if capped {
         format!(
-            "{total_symbols} symbol(s) across {} file(s), a pattern hit its limit of {limit}",
+            "{total_symbols} symbol(s) across {} file(s); a pattern stopped at limit_per_pattern ({limit}), so more symbols may exist",
             files.len()
         )
     } else {

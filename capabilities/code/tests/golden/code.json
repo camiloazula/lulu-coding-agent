@@ -57,7 +57,7 @@
               "type": "string"
             },
             "truncated": {
-              "description": "`true` when the search stopped at its hit limit, so `count` is a floor and more matches exist; the envelope's `code` is `truncated` then. Narrow `path` or the globs, or raise `limit`, before concluding there are no others. Always present, because a completeness check (grounding's count claim) needs to know whether `count` is the total.",
+              "description": "`true` when the search stopped at its hit limit, so `count` is a floor and more matches may exist; the envelope's `code` is `truncated` then. Narrow `path` or the globs, or raise `limit`, before concluding there are no others. Always present, because a completeness check (grounding's count claim) needs to know whether `count` is the total.",
               "type": "boolean"
             },
             "zero_result_reason": {
@@ -140,7 +140,7 @@
           ]
         },
         "ToolCode": {
-          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output. For `write` and `edit` only the copy of the file in `data` is cut; the change itself is complete, so do not repeat the call.",
           "enum": [
             "ok",
             "error",
@@ -278,7 +278,7 @@
           "type": "object"
         },
         "ToolCode": {
-          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output. For `write` and `edit` only the copy of the file in `data` is cut; the change itself is complete, so do not repeat the call.",
           "enum": [
             "ok",
             "error",
@@ -456,7 +456,7 @@
           "type": "object"
         },
         "ToolCode": {
-          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output. For `write` and `edit` only the copy of the file in `data` is cut; the change itself is complete, so do not repeat the call.",
           "enum": [
             "ok",
             "error",

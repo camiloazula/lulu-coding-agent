@@ -88,7 +88,7 @@ pub(crate) struct TextSearchData {
     pub count: usize,
     #[field(
         description = "`true` when the search stopped at its hit limit, so `count` is a floor \
-                       and more matches exist; the envelope's `code` is `truncated` in this case. \
+                       and more matches may exist; the envelope's `code` is `truncated` in this case. \
                        Narrow `path` or the globs, or raise `limit`, before concluding there are \
                        no others. Always present, because a completeness check (grounding's count \
                        claim) needs to know whether `count` is the total."
