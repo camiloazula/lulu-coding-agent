@@ -157,6 +157,14 @@ impl ToolIdentity {
         matches!(self, Self::TextSearch | Self::AstSearch)
     }
 
+    /// Whether this tool returns text written by someone outside the session (a
+    /// web page, a search API), which the run loop marks as evidence, never
+    /// instructions ([`crate::mark_external_content`]).
+    #[must_use]
+    pub const fn carries_external_content(self) -> bool {
+        matches!(self, Self::WebSearch | Self::WebFetch)
+    }
+
     #[must_use]
     pub const fn is_inspection(self) -> bool {
         matches!(

@@ -8,6 +8,7 @@ mod code_fence;
 mod code_intelligence;
 mod context;
 mod defaults;
+mod external_content;
 pub mod history;
 mod history_maintenance;
 mod hooks;
@@ -38,6 +39,7 @@ pub use code_intelligence::{
 };
 pub use context::{AsyncCleanupTracker, CapabilityContext};
 pub use defaults::materialize_defaults;
+pub use external_content::{mark_external_content, EXTERNAL_CONTENT_NOTICE};
 pub use history_maintenance::{
     HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
     HistoryMaintenanceTrigger,

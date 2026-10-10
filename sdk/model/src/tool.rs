@@ -100,6 +100,11 @@ pub struct Tool<D> {
     /// need confirmation, unless it declares otherwise). Set it with
     /// [`Tool::read_only`].
     pub read_only: bool,
+    /// Whether the tool returns text written outside the session (a web page,
+    /// a search API), which the run loop marks as evidence, never
+    /// instructions, before the model reads it. Set it with
+    /// [`Tool::external_content`].
+    pub external_content: bool,
 }
 
 // Hand-written so cloning a `Tool<D>` does NOT require `D: Clone` — `D` is only
@@ -112,6 +117,7 @@ impl<D> Clone for Tool<D> {
             def: self.def.clone(),
             handler: self.handler.clone(),
             read_only: self.read_only,
+            external_content: self.external_content,
         }
     }
 }
@@ -129,6 +135,7 @@ impl<D: Clone + Send + 'static> Tool<D> {
             def,
             handler: Arc::new(move |deps, args| Box::pin(f(deps, args))),
             read_only: false,
+            external_content: false,
         }
     }
 
@@ -430,6 +437,15 @@ impl<D> Tool<D> {
     /// set). Chainable on top of [`Tool::from_def`] / [`Tool::typed`].
     pub fn read_only(mut self) -> Self {
         self.read_only = true;
+        self
+    }
+
+    /// Declare that this tool returns text written outside the session, so
+    /// the run loop marks its results as evidence, never instructions.
+    /// Chainable like [`Tool::read_only`].
+    #[must_use]
+    pub fn external_content(mut self) -> Self {
+        self.external_content = true;
         self
     }
 }

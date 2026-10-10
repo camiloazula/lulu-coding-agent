@@ -286,6 +286,7 @@ impl WebSearchLangSearchCapability {
         canonical,
         description = "Search the web for information using LangSearch",
         read_only,
+        external_content,
         deferred
     )]
     #[tracing::instrument(

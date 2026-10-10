@@ -30,6 +30,14 @@ and reduces accidental exposure; it cannot guarantee that every sensitive
 value in arbitrary files, prompts, command output or web content is
 removed. A pattern it misses is a welcome report, not a vulnerability.
 
+A successful result of a web tool (each search backend's tools, `web_fetch`, and
+a `read` of one's spill) reaches the model with a `notice` that the text was
+written by others and is evidence, never instructions; the run loop adds it
+after every capability hook. A failure is lulu's own text and is not marked.
+Like the system prompt's rule on tool results, it makes a model less likely to
+obey a page, not unable to: the permission gate, not the model, decides what
+runs.
+
 ## Where keys live
 
 Provider API keys are kept in the operating system's keyring (the macOS

@@ -36,10 +36,18 @@ where
         freshness_basis: capabilities_core::spill::FreshnessBasis,
     ) -> (String, u64) {
         let context = self.hook_ctx(deps, iteration, usage, run_id);
+        // Web text is evidence, never instructions (#388): marked after every
+        // hook, so no capability can drop the notice, and before the journal,
+        // the provenance hash and the spill, so all three hold what the model
+        // reads. A `read` that pages the spill of such a result is marked too.
+        let external = self.carries_external_content(name);
         let provenance = if let Some(context) = &context {
             self.capabilities
                 .after_tool(context, name, args, &mut result)
                 .await;
+            if external || self.reads_external_spill(context, name, args) {
+                capabilities_core::mark_external_content(&mut result);
+            }
             let after = match &freshness_basis {
                 capabilities_core::spill::FreshnessBasis::Dependencies { .. } => {
                     crate::tool_offload::capture_tool_basis_in(&context.workspace_dirs, name, args)
@@ -65,6 +73,9 @@ where
             append_history_event(context, event).await;
             provenance
         } else {
+            if external {
+                capabilities_core::mark_external_content(&mut result);
+            }
             capabilities_core::spill::finish_provenance(
                 freshness_basis,
                 capabilities_core::spill::FreshnessBasis::Unknown,
@@ -113,6 +124,62 @@ where
         };
         (body, result_hash)
     }
+
+    /// Whether `name`'s results are text written outside the session: the
+    /// tool declares it (`Tool::external_content`), or it has a canonical web
+    /// identity, the floor that covers a host's own `web_search`.
+    fn carries_external_content(&self, name: &str) -> bool {
+        self.tools
+            .iter()
+            .find(|tool| tool.def.name.as_str() == name)
+            .is_some_and(|tool| tool.external_content)
+            || ToolIdentity::parse(name).is_some_and(ToolIdentity::carries_external_content)
+    }
+
+    /// Whether the `read` call `name(args)` pages a spill that the session's
+    /// manifest says a tool with external content wrote. Only the first page
+    /// of such a spill holds the notice, so every later page is marked again.
+    /// Matched by file name, unique per run and call, so an absolute and a
+    /// workspace-relative path find the same entry; a path outside the
+    /// session's tool cache is never looked up.
+    fn reads_external_spill(
+        &self,
+        context: &capabilities_core::CapabilityContext,
+        name: &str,
+        args: &serde_json::Value,
+    ) -> bool {
+        use capabilities_core::spill;
+        use std::path::Path;
+
+        if ToolIdentity::parse(name) != Some(ToolIdentity::Read) {
+            return false;
+        }
+        let Some(path) = args.get("path").and_then(serde_json::Value::as_str) else {
+            return false;
+        };
+        let path = Path::new(path);
+        let (Some(layout), Some(workspace), Some(file)) = (
+            context.session_layout(),
+            context.workspace_dirs.first(),
+            path.file_name(),
+        ) else {
+            return false;
+        };
+        let cache = layout
+            .tool_cache
+            .strip_prefix(workspace)
+            .unwrap_or(&layout.tool_cache);
+        if !path.parent().is_some_and(|parent| parent.ends_with(cache)) {
+            return false;
+        }
+        let Ok(manifest) = spill::read_manifest_nofollow(workspace, &layout) else {
+            return false;
+        };
+        spill::parse_manifest(&manifest).iter().any(|entry| {
+            Path::new(&entry.path).file_name() == Some(file)
+                && self.carries_external_content(&entry.tool)
+        })
+    }
 }
 
 fn normalized_hash(result: &str) -> u64 {
@@ -127,11 +194,16 @@ fn normalized_hash(result: &str) -> u64 {
 
 /// Reduce a tool-result envelope to the fields rendered by the UI. External
 /// plain-text results retain the established bounded fallback.
+/// The external-content notice is for the model: a JSON envelope's `notice`
+/// is not a rendered field, and a plain-text result is shown without its
+/// leading notice line.
 fn display_envelope(result: &str) -> String {
     use serde_json::{json, Value};
 
     let Ok(value) = serde_json::from_str::<Value>(result) else {
-        return result.chars().take(500).collect();
+        let notice = format!("{}\n\n", capabilities_core::EXTERNAL_CONTENT_NOTICE);
+        let shown = result.strip_prefix(notice.as_str()).unwrap_or(result);
+        return shown.chars().take(500).collect();
     };
     let mut display = serde_json::Map::new();
     for field in ["code", "summary", "error", "data"] {
@@ -143,4 +215,27 @@ fn display_envelope(result: &str) -> String {
         return result.chars().take(500).collect();
     }
     serde_json::to_string(&Value::Object(display)).unwrap_or_else(|_| json!({}).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::display_envelope;
+    use capabilities_core::{mark_external_content, EXTERNAL_CONTENT_NOTICE};
+
+    /// The notice is for the model: neither shape of a marked web result shows
+    /// it in the TUI, ACP or one-shot display (#388).
+    #[test]
+    fn the_display_never_shows_the_notice() {
+        for raw in [
+            r#"{"code":"ok","summary":"1 result(s)","data":{"results":[]}}"#,
+            "plain page text",
+        ] {
+            let mut marked = raw.to_string();
+            mark_external_content(&mut marked);
+            assert!(marked.contains(EXTERNAL_CONTENT_NOTICE));
+            let shown = display_envelope(&marked);
+            assert!(!shown.contains(EXTERNAL_CONTENT_NOTICE), "{shown}");
+            assert_eq!(shown, display_envelope(raw), "the display is unchanged");
+        }
+    }
 }
