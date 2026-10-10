@@ -29,7 +29,8 @@ pub const fn engine_profile(engine: Engine) -> EngineProfile {
 
 /// oMLX 0.7.0, every fact measured. The prompt refusal and the count endpoint
 /// are recorded in `live` fixtures; `cached_tokens` was confirmed live on Chat
-/// Completions on 2026-10-03 (Messages never reports it, 2026-10-10); the
+/// Completions on 2026-10-03 (the row is the Chat Completions one: over
+/// Messages it reads false, `thinking::profile_on`, 2026-10-10); the
 /// thinking row was measured on 2026-10-05: Chat Completions
 /// `chat_template_kwargs.enable_thinking: false` turns it off, Messages
 /// `thinking: {type: disabled}` and `{type: enabled, budget_tokens}` turn it
@@ -288,7 +289,8 @@ mod tests {
     }
 
     /// The cost facts are known only for oMLX (cached tokens confirmed live on
-    /// 2026-10-03) and vLLM (2026-10-08: no `cached_tokens` unless the server
+    /// 2026-10-03, over Chat Completions: `thinking::profile_on` reads false
+    /// over Messages, #366) and vLLM (2026-10-08: no `cached_tokens` unless the server
     /// is launched with `--enable-prompt-tokens-details`, and a prompt count
     /// that includes the cached prefix); the rest wait for epic #230.
     #[test]

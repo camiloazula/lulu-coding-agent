@@ -181,7 +181,7 @@ its reported prompt count includes a cached prefix (`engines.md`).
 
 | Engine | File | Open |
 |---|---|---|
-| oMLX | `omlx.md` | 5 (measured in #225; the memory guard's bodies, the override without a restart, the Qwen-template count, the Messages cache report, the thinking-off leak) |
+| oMLX | `omlx.md` | 4 (measured in #225; the memory guard's bodies, the override without a restart, the Qwen-template count, the thinking-off leak) |
 | Ollama | `ollama.md` | 7 |
 | LM Studio | `lmstudio.md` | 10 |
 | llama.cpp server | `llamacpp.md` | 5 |
@@ -334,16 +334,6 @@ Decided against; listed so they are not proposed again.
 
 ## Left by the oMLX live check (#225)
 
-- **The cost facts are one row for the whole engine, and oMLX's differ by
-  protocol.** Over Chat Completions it reports `cached_tokens`; over Messages
-  `cache_read_input_tokens` is 0 on every reply though the cache is hit (three
-  identical 12,399-token requests: 0, 0, 0; a Chat Completions request after
-  them: 12,393 cached). `profile_on` makes only the thinking switch per API.
-  Nothing reads `reports_cached_tokens` yet, so nothing is wrong today; a
-  reader of that fact (a cost gauge, the cache-rate telemetry) must not trust it
-  over Messages. *From:* #225. *Where:* `sdk/providers/src/engine/thinking.rs`
-  (`profile_on`), `engines/omlx.md`. *Done when:* the fact is per protocol, or
-  its reader asks the protocol, with a test.
 - **`chat_template_kwargs.enable_thinking: false` was ignored in one run of
   five on Nemotron.** The retry after a reasoning-only cut-off relies on the
   switch; three runs in three held, but a leak would make the retry reason
