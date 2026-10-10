@@ -27,18 +27,22 @@ pub const fn engine_profile(engine: Engine) -> EngineProfile {
     }
 }
 
-/// oMLX 0.7.0. The prompt refusal and the count endpoint are recorded in
-/// `live` fixtures; `cached_tokens` was confirmed live on 2026-10-03; the
+/// oMLX 0.7.0, every fact measured. The prompt refusal and the count endpoint
+/// are recorded in `live` fixtures; `cached_tokens` was confirmed live on Chat
+/// Completions on 2026-10-03 (Messages never reports it, 2026-10-10); the
 /// thinking row was measured on 2026-10-05: Chat Completions
 /// `chat_template_kwargs.enable_thinking: false` turns it off, Messages
 /// `thinking: {type: disabled}` and `{type: enabled, budget_tokens}` turn it
 /// off and cap it, and `reasoning_effort` / `output_config.effort` are
-/// ignored.
+/// ignored (re-checked on 2026-10-10 over both APIs and two chat templates).
+/// The window rows were measured on 2026-10-10 (#225): a 252,929-token prompt
+/// was counted whole, and a reply ran on to 262,542 tokens in all, 398 past the
+/// 262,144 window, until `max_tokens` ended it.
 const fn omlx() -> EngineProfile {
     EngineProfile {
         enforcement: Fact::Measured(Enforcement::RejectsPrompt),
-        stops_at_window: Fact::Documented(false),
-        silent_cut: Fact::Documented(SilentCut::Never),
+        stops_at_window: Fact::Measured(false),
+        silent_cut: Fact::Measured(SilentCut::Never),
         counts_requests: Fact::Measured(true),
         cost: TokenCost {
             reports_cached_tokens: Fact::Measured(true),
@@ -270,6 +274,17 @@ mod tests {
                 "{engine}"
             );
         }
+    }
+
+    /// oMLX's whole profile is measured (#225): the window rows on 2026-10-10,
+    /// the rest on 2026-10-02, -03 and -05. `sources()` names every field, so
+    /// a field added later cannot escape this check.
+    #[test]
+    fn omlx_is_measured_in_every_field() {
+        let profile = engine_profile(Engine::Omlx);
+        assert_eq!(profile.sources(), [FactSource::Measured; 10], "{profile:?}");
+        assert_eq!(profile.stops_at_window.value(), Some(false));
+        assert_eq!(profile.silent_cut.value(), Some(SilentCut::Never));
     }
 
     /// The cost facts are known only for oMLX (cached tokens confirmed live on

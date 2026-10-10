@@ -1,0 +1,3 @@
+provenance: live (curl)
+version: oMLX 0.7.0 (Homebrew)
+from: POST http://localhost:8000/v1/chat/completions (HTTP 200), a fresh 18,605-token prompt that no cache holds, asking for 8 tokens with thinking off, model NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit, on 2026-10-10. Cold prefill took 28.2 s (about 660 tokens a second); `cached_tokens` is 0

@@ -1,0 +1,16 @@
+data: {"id":"chatcmpl-d7c3d7fb","object":"chat.completion.chunk","created":0,"model":"keepalive","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-d7c3d7fb","object":"chat.completion.chunk","created":1791623040,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"role":"assistant"}}]}
+
+data: {"id":"chatcmpl-d7c3d7fb","object":"chat.completion.chunk","created":1791623040,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":"I"}}]}
+
+data: {"id":"chatcmpl-d7c3d7fb","object":"chat.completion.chunk","created":1791623040,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":" understood. Please provide your question"}}]}
+
+data: {"id":"chatcmpl-d7c3d7fb","object":"chat.completion.chunk","created":1791623040,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":" or"}}]}
+
+data: {"id":"chatcmpl-d7c3d7fb","object":"chat.completion.chunk","created":1791623040,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{},"finish_reason":"length"}]}
+
+data: {"id":"chatcmpl-d7c3d7fb","object":"chat.completion.chunk","created":1791623040,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[],"usage":{"prompt_tokens":18605,"completion_tokens":8,"total_tokens":18613,"input_tokens":18605,"output_tokens":8,"prompt_tokens_details":{"cached_tokens":18599},"time_to_first_token":0.18,"time_to_first_visible_token":0.18,"total_time":0.34,"prompt_eval_duration":0.18,"generation_duration":0.16,"prompt_tokens_per_second":33.06,"generation_tokens_per_second":50.44}}
+
+data: [DONE]
+

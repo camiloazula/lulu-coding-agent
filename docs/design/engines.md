@@ -326,9 +326,10 @@ unknown. The fields:
 | `cost` | the reply reports `cached_tokens`; the reported prompt count includes the cached prefix |
 | `thinking` | a request can turn thinking `off`, `cap` it, an `effort` hint is honoured, and `toggle`: thinking on/off is its own switch, not an effort level (`/thinking` reads it; unknown means it reports that, never a guess) |
 
-Only oMLX and vLLM have measured facts. oMLX: its prompt refusal and count
-endpoint (`live` fixtures), `cached_tokens` (2026-10-03) and its thinking row
-(2026-10-05). vLLM, every field, on 2026-10-08 (#223, "Measured" in
+Only oMLX and vLLM have measured facts. oMLX, every field: its prompt refusal
+and count endpoint (`live` fixtures), `cached_tokens` (2026-10-03), its
+thinking row (2026-10-05) and the rest on 2026-10-10 (#225, "Measured" in
+`engines/omlx.md`). vLLM, every field, on 2026-10-08 (#223, "Measured" in
 `engines/vllm.md`). Cost is unknown on every other engine until the live
 checks of epic #230 fill it. Thinking is documented for llama.cpp, `mlx_lm`
 and `SGLang`, and partly for Ollama (the effort hint only; #208, below), and
@@ -1198,9 +1199,9 @@ version: <release>
 from: <docs URL, or source path@tag>
 ```
 
-All are `docs` or `source` today, except oMLX's model list, status, count
-and overflow refusal, and vLLM's (all but `error-oom.json` and
-`error-busy.json`, which no safe request provokes), recorded `live` from a
+All are `docs` or `source` today, except oMLX's (all but its memory-guard
+errors, `error-oom*`) and vLLM's (all but `error-oom.json` and
+`error-busy.json`), which no safe request provokes, recorded `live` from a
 running server.
 `sdk/providers/tests/engine_fixtures.rs`
 checks every fixture has its sidecar and every `.json` parses. An adapter's
@@ -1304,5 +1305,12 @@ The "Context window per engine" epic (#218) added these, for the same checks:
   lines, a fenced block, a paragraph), to check the repeat rule against it; the
   one recorded so far (#321) is a shape it does not read.
 - The cost facts (`cached_tokens`, prefill speed) and the per-engine thresholds
-  that need them (D9; ticket #209 moved to epic #230).
+  that need them (D9; ticket #209 moved to epic #230). Measured on oMLX
+  (#225): `cached_tokens` and a whole-prompt count are reported on Chat
+  Completions (over Messages `cache_read_input_tokens` stays 0 though the
+  cache is hit), and the
+  reported `prompt_tokens_per_second` counts only the tokens evaluated, so it
+  is no prefill speed on a cached prompt; the real cold rate moved from about
+  620 to 1,880 tokens a second on one machine with its load, so a threshold
+  built on it needs a measured rate per run, not a constant.
 - The clouds' per-model thinking (#323): that a model whose list entry takes `enabled` (Anthropic) or whose reasoning is not mandatory (OpenRouter) really honours `disabled` / `{enabled: false}` and the budget; whether OpenRouter's catalog should list a cap; whether OpenAI should be read from a model page table.
