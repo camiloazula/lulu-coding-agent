@@ -421,11 +421,11 @@ As built (`capabilities_core::budget::WindowPlan`):
   the plain reply where there is no cap). The sum never passes the engine's
   own cap on a reply nor half the window (`WindowPlan::reasoning_reply` and
   `reasoning_allowance`). Where the engine's profile records a cap on
-  thinking (oMLX, measured on Messages), the allowance goes through it:
-  `Reasoning::Capped(allowance)` is `thinking: {type: enabled, budget_tokens}`
-  and replaces the effort hint (oMLX ignores it); on Chat Completions oMLX
-  `max_tokens` alone bounds the request's thinking and the client-side
-  cut-off (#206, below) bounds the stream.
+  thinking (oMLX, measured on both APIs; vLLM), the allowance goes through it:
+  `Reasoning::Capped(allowance)` is, on oMLX, `thinking: {type: enabled,
+  budget_tokens}` over Messages and `thinking_budget: allowance` over Chat
+  Completions (#375), and replaces the effort hint (oMLX ignores it); the
+  client-side cut-off (#206, below) still bounds the stream.
   Anywhere else the request is today's, with the new `max_tokens`. On a
   cloud that is effort-based this asks for less than the whole cap (OpenAI's
   gpt-5 class 128,000 becomes 64,768, an Anthropic model with a 64,000 cap
@@ -528,10 +528,27 @@ request. oMLX is the first (its thinking row, measured 2026-10-05):
 | API | Instruction | Written |
 |---|---|---|
 | Chat Completions | `Off` | `chat_template_kwargs: {enable_thinking: false}`, alone (with the top-level `enable_thinking` too, oMLX answers 422) |
-| Chat Completions | `Capped(n)` | nothing: the cap fact covers the engine but only Messages was measured with a cap (`thinking_budget` is documented, not measured), so the client-side cut-off (#206) bounds it |
+| Chat Completions | `Capped(n)` | `thinking_budget: n`, with thinking left on (measured 2026-10-10, #375: the server stops the thinking at the budget and the model closes its own think block; a person's own `thinking_budget` is kept, and none is written beside a person's own `enable_thinking: false`, which on some output parsers would make the budget processor force the close sequence into the answer; a server that refuses the field gets the request again without it) |
 | Messages | `Off` | `thinking: {type: disabled}` |
 | Messages | `Capped(n)` | `thinking: {type: enabled, budget_tokens: n}` |
 | either | effort level | nothing: oMLX ignores `reasoning_effort` and `output_config.effort`, so a request to it carries no level (the backends leave it out where the engine's profile records the hint as ignored; the request keeps its reasoning, so the reply room and the thinking cut-off still follow it), and its frontends offer no effort (#356) |
+
+`Off` stays the template flag on Chat Completions even though, on a
+Nemotron-class template, the model sometimes writes a draft answer ahead of the
+real one that a stream shows as answer text (10% to 20% of streams across
+three samples at lulu's default temperature, 17 of 110 pooled, about 15%; #375):
+the flag is right on every other model measured, and a
+stream's draft cannot be cut without guessing (the server hides the stray tag;
+`docs/backlog.md`, "Left by stopping a repeating reply (#207)", records what a
+guessed cut costs). The clean way to bound thinking there is the cap (a
+`reasoning_budget` of about 256 and up: a budget of 64 cost two of four models
+some answers), which the adapter now writes (`engines/omlx.md`, "Thinking cap
+on Chat Completions"). The cap is sent once the engine is known (named in
+config, or found by the background detection: the first request of a session
+can go out before detection and carry none), sized by the model's
+`reasoning_budget` or else the default allowance (a quarter of the output cap:
+8,192 tokens on oMLX, 2,048 when the window is unknown). `reasoning_budget` is
+set in the home config or `/model` only; a project's config strips it.
 
 The adapter writes on top of the body a configured `extra_body` leaves: its
 flag joins a person's own `chat_template_kwargs`, and a person who sets the
@@ -755,8 +772,8 @@ counts the bytes of `ThinkingDelta` at the prose rate
 the request's limit (`runtime::iteration::thinking_limit`): the allowance of
 the window plan for a request that asks to think, one and a half times the cap
 for a `Capped` request (the engine holds to its cap, so only a stream that
-ignores it is cut; where the adapter does not write the cap, as on oMLX Chat
-Completions, this count is the only bound and it waits half as long again), and
+ignores it is cut; where the adapter does not write the cap this count is the
+only bound and it waits half as long again), and
 none for a request with reasoning `Off` or none, so the follow-up cannot be cut
 again and the loop cannot go round forever.
 

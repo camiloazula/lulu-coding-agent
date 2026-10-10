@@ -284,6 +284,16 @@ fn says_thinking(body: &Value) -> bool {
             .is_some_and(|kwargs| !kwargs.is_object() || kwargs.get("enable_thinking").is_some())
 }
 
+/// Whether the body itself switches thinking off: a top-level or a
+/// `chat_template_kwargs` `enable_thinking` that is `false`.
+fn says_thinking_off(body: &Value) -> bool {
+    body.get("enable_thinking") == Some(&json!(false))
+        || body
+            .get("chat_template_kwargs")
+            .and_then(|kwargs| kwargs.get("enable_thinking"))
+            == Some(&json!(false))
+}
+
 /// Turn thinking off with `chat_template_kwargs.enable_thinking: false`,
 /// joining a person's own kwargs. Nothing when the body already says.
 fn write_template_flag(body: &mut Value) -> Written {
@@ -353,11 +363,22 @@ fn effort_none(
 /// `reasoning_effort` and `output_config.effort` are ignored, so an effort
 /// level is left as it is.
 ///
-/// The cap fact covers the engine, but only Messages was measured with a
-/// cap; Chat Completions' `thinking_budget` is documented, not measured, so
-/// a cap there is left unwritten (the client-side cut-off of #206 bounds it).
-/// A person's own flag, in either form, is left as they set it, and the
-/// template flag joins their `chat_template_kwargs` rather than replacing it.
+/// A cap is written on both APIs. Messages takes `thinking: {type: enabled,
+/// budget_tokens}`; Chat Completions takes `thinking_budget: n`, measured
+/// live on 2026-10-10 (#375): the server stops the thinking at the budget and
+/// the model closes its own think block, on Nemotron 3.5 Lightning, both
+/// Ornith sizes and Qwen3.8-27B. It is the clean way to bound thinking on a
+/// Nemotron-class template, whose `enable_thinking: false` sometimes writes a
+/// draft answer ahead of the real one (`docs/design/engines/omlx.md`,
+/// "Thinking off"). `Off` stays the template flag: it is right on the other
+/// models, and the draft cannot be cut from a stream without guessing.
+/// A person's own flag, in either form, is left as they set it (a
+/// `thinking_budget` of theirs too), and the template flag joins their
+/// `chat_template_kwargs` rather than replacing it. No budget is written
+/// beside a person's own `enable_thinking: false`: on a model whose output
+/// parser defines a think-end text, oMLX's budget processor starts in
+/// thinking whatever the prompt says and would force the close sequence into
+/// the answer after n tokens.
 fn omlx(
     profile: &EngineProfile,
     protocol: BackendProtocol,
@@ -368,6 +389,14 @@ fn omlx(
     let can_cap = profile.thinking.cap.value() == Some(true);
     match (protocol, reasoning) {
         (BackendProtocol::OpenAi, Reasoning::Off) if can_turn_off => write_template_flag(body),
+        (BackendProtocol::OpenAi, Reasoning::Capped(tokens))
+            if can_cap && body.get("thinking_budget").is_none() && !says_thinking_off(body) =>
+        {
+            body["thinking_budget"] = json!(tokens);
+            Written {
+                names: &["thinking_budget"],
+            }
+        }
         (BackendProtocol::Anthropic, Reasoning::Off) if can_turn_off => {
             body["thinking"] = json!({ "type": "disabled" });
             Written {
@@ -510,23 +539,139 @@ mod tests {
     }
 
     /// oMLX, Chat Completions: off is `chat_template_kwargs.enable_thinking:
-    /// false`, alone; an effort level and a cap leave the body as it is.
+    /// false`, alone, and nothing else (#375: it is kept on every model, a
+    /// Nemotron draft cannot be cut from a stream safely); an effort level
+    /// leaves the body as it is.
     #[test]
     fn omlx_chat_completions_turns_thinking_off_with_the_template_flag() {
         let (written, body) = write_one(Engine::Omlx, BackendProtocol::OpenAi, &Reasoning::Off);
         assert!(!written.is_empty());
-        assert_eq!(
-            body["chat_template_kwargs"],
-            json!({"enable_thinking": false})
-        );
+        let mut expected = chat();
+        expected["chat_template_kwargs"] = json!({"enable_thinking": false});
+        assert_eq!(body, expected, "the template flag and nothing else");
         assert!(
             body.get("enable_thinking").is_none(),
             "never both forms: oMLX answers 422"
         );
-        for other in [Reasoning::Effort("high".into()), Reasoning::Capped(512)] {
-            let (written, body) = write_one(Engine::Omlx, BackendProtocol::OpenAi, &other);
-            assert!(written.is_empty(), "{other:?}");
-            assert_eq!(body, chat(), "{other:?}");
+        assert!(body.get("thinking_budget").is_none());
+        let (written, body) = write_one(
+            Engine::Omlx,
+            BackendProtocol::OpenAi,
+            &Reasoning::Effort("high".into()),
+        );
+        assert!(written.is_empty());
+        assert_eq!(body, chat());
+    }
+
+    /// oMLX, Chat Completions, measured 2026-10-10 (#375): a cap is
+    /// `thinking_budget: n` and nothing else (thinking stays on, so no
+    /// template flag), and the fail-soft retry takes it if a server refuses
+    /// the field.
+    #[test]
+    fn omlx_chat_completions_caps_thinking_with_thinking_budget() {
+        let (written, body) = write_one(
+            Engine::Omlx,
+            BackendProtocol::OpenAi,
+            &Reasoning::Capped(256),
+        );
+        assert!(!written.is_empty());
+        let mut expected = chat();
+        expected["thinking_budget"] = json!(256);
+        assert_eq!(body, expected, "the budget and nothing else");
+        assert!(body.get("chat_template_kwargs").is_none());
+        assert!(written.rejected_by(&ModelError::InvalidRequest {
+            status: 422,
+            body: "Extra inputs are not permitted: thinking_budget".into(),
+        }));
+        assert!(!written.rejected_by(&ModelError::InvalidRequest {
+            status: 400,
+            body: "max_tokens is too large".into(),
+        }));
+    }
+
+    /// A person's own `thinking_budget` (an `extra_body` field) is kept: the
+    /// adapter writes nothing over it, so the request is theirs byte for byte.
+    #[test]
+    fn omlx_keeps_a_persons_own_thinking_budget() {
+        let mut body = chat();
+        body["thinking_budget"] = json!(99);
+        let before = body.clone();
+        let written = write_for(
+            Engine::Omlx,
+            &engine_profile(Engine::Omlx),
+            BackendProtocol::OpenAi,
+            &Reasoning::Capped(256),
+            &mut body,
+        );
+        assert!(written.is_empty());
+        assert_eq!(body, before);
+        assert!(write_reasoning(
+            BackendProtocol::OpenAi,
+            "http://omlx-own-budget.test/v1",
+            "m",
+            Some(&Reasoning::Capped(256)),
+            &before,
+        )
+        .is_none());
+    }
+
+    /// No budget is written beside a person's own switch-off: on a model whose
+    /// output parser defines a think-end text, oMLX's budget processor starts
+    /// in thinking whatever the prompt says and would force the close sequence
+    /// into the answer. A person's `enable_thinking: true` is no such switch.
+    #[test]
+    fn omlx_writes_no_budget_beside_a_persons_own_thinking_off() {
+        for own in [
+            json!({"enable_thinking": false}),
+            json!({"chat_template_kwargs": {"enable_thinking": false}}),
+        ] {
+            let mut body = chat();
+            for (key, value) in own.as_object().unwrap() {
+                body[key] = value.clone();
+            }
+            let before = body.clone();
+            let written = write_for(
+                Engine::Omlx,
+                &engine_profile(Engine::Omlx),
+                BackendProtocol::OpenAi,
+                &Reasoning::Capped(256),
+                &mut body,
+            );
+            assert!(written.is_empty(), "{own}");
+            assert_eq!(body, before, "{own}");
+        }
+        let mut body = chat();
+        body["chat_template_kwargs"] = json!({"enable_thinking": true});
+        let written = write_for(
+            Engine::Omlx,
+            &engine_profile(Engine::Omlx),
+            BackendProtocol::OpenAi,
+            &Reasoning::Capped(256),
+            &mut body,
+        );
+        assert!(!written.is_empty());
+        assert_eq!(body["thinking_budget"], json!(256));
+    }
+
+    /// A cap is written exactly where the profile claims one: an engine whose
+    /// cap fact is true writes it on both APIs and any other keeps today's
+    /// request (`Capped` writes nothing without the fact).
+    #[test]
+    fn a_cap_is_written_where_the_profile_claims_it() {
+        for engine in Engine::ALL {
+            let claimed = engine_profile(engine).thinking.cap.value() == Some(true);
+            for protocol in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
+                let mut body = chat();
+                body["max_tokens"] = json!(8_192);
+                let written = write_for(
+                    engine,
+                    &engine_profile(engine),
+                    protocol,
+                    &Reasoning::Capped(2_048),
+                    &mut body,
+                );
+                assert_eq!(claimed, !written.is_empty(), "{engine} over {protocol:?}");
+            }
         }
     }
 

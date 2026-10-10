@@ -1,0 +1,57 @@
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":0,"model":"keepalive","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637985,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"role":"assistant"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637985,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"reasoning_content":"\nHere"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637985,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"reasoning_content":"'s a thinking process:\n\n1.  **Anal"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637985,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"reasoning_content":"yze User Input:**\n   - Initial state: Farmer has"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637985,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"reasoning_content":" 17 sheep.\n   - Event 1:"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637986,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"reasoning_content":" \"All but 9 run away\"\n   - Event"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637986,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"reasoning_content":" 2: \"then he buys twice as many"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637986,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"reasoning_content":" as ran away\"\n   - Question:"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637986,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":"Let's"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637986,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":" break this down step by step.\n\n1. **"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637986,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":"Start:** The farmer has 17 sheep.\n2"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637986,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":". **\"All but 9 run away\":** This"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637986,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":" means everyone except 9 ran away. So,"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637986,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":" 9 sheep remain.  \n   - Sheep"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637987,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":" left: 9\n3. **\"He buys"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637987,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":" twice as many as ran away\":**  \n  "}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637987,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":" - How many ran away? Since 17 total"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637987,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":" and 9 stayed, 17 - 9"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637987,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":" = 8 ran away.  \n   - Tw"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637987,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":"ice as many as ran away: 2 ×"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637987,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":" 8 = 16  \n   - He bu"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637987,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":"ys 16 new sheep.\n4. **Final"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637987,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":" count:** 9 (remaining) + 16"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637988,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":" (newly bought) = 25 sheep.\n\n"}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637988,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{"content":"He now has **25** sheep."}}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637988,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"chatcmpl-8edfbe91","object":"chat.completion.chunk","created":1791637988,"model":"NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit","choices":[],"usage":{"prompt_tokens":60,"completion_tokens":238,"total_tokens":298,"input_tokens":60,"output_tokens":238,"prompt_tokens_details":{"cached_tokens":59},"time_to_first_token":0.03,"time_to_first_visible_token":0.03,"total_time":2.6,"prompt_eval_duration":0.03,"generation_duration":2.57,"prompt_tokens_per_second":39.98,"generation_tokens_per_second":92.55}}
+
+data: [DONE]

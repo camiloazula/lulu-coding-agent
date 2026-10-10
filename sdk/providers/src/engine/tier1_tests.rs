@@ -252,6 +252,87 @@ fn omlx_live_answers_say_what_the_doc_says() {
         .any(|block| block["type"] == "thinking"));
 }
 
+/// What `thinking_budget` did, from the recorded answers (#375): the server
+/// capped the thinking, the model closed its own think block, and a streamed
+/// answer is a single answer (no draft ahead of it). The figures
+/// `docs/design/engines/omlx.md` quotes for the cap rest on these.
+#[test]
+fn omlx_thinking_budget_answers_say_what_the_doc_says() {
+    let json = |path: &str| serde_json::from_str::<serde_json::Value>(&fixture(path)).unwrap();
+    let reply = |path: &str| {
+        let answer = json(path);
+        let message = &answer["choices"][0]["message"];
+        (
+            message["reasoning_content"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            message["content"].as_str().unwrap_or_default().to_owned(),
+        )
+    };
+
+    // Each request is the one that asked for the budget the file names.
+    for (request, budget) in [
+        ("omlx/chat-thinking-budget-64.request.json", 64),
+        ("omlx/chat-thinking-budget-256.request.json", 256),
+        ("omlx/chat-thinking-budget-64-ornith.request.json", 64),
+        ("omlx/chat-stream-thinking-budget-64.request.json", 64),
+    ] {
+        let body = json(request);
+        assert_eq!(body["thinking_budget"], budget, "{request}");
+        assert!(body.get("chat_template_kwargs").is_none(), "{request}");
+    }
+
+    // The cap is real: the budget of 64 leaves far less reasoning than 256,
+    // and the model still answers, with the right number, after it.
+    let (short, short_answer) = reply("omlx/chat-thinking-budget-64.json");
+    let (long, long_answer) = reply("omlx/chat-thinking-budget-256.json");
+    assert!(
+        !short.is_empty() && short.len() * 3 < long.len(),
+        "{} against {}",
+        short.len(),
+        long.len()
+    );
+    // The doc scores the closing figure (the last bold number), not any 25 in
+    // the reply.
+    let bold_numbers = |text: &str| -> Vec<u32> {
+        text.split("**")
+            .skip(1)
+            .step_by(2)
+            .filter_map(|bold| bold.split_whitespace().next()?.parse().ok())
+            .collect()
+    };
+    assert_eq!(bold_numbers(&short_answer).last(), Some(&25));
+    assert_eq!(bold_numbers(&long_answer).last(), Some(&25));
+    // A capped reply can open with a wrong figure and correct itself: this
+    // Ornith 35B reply opens with a bold 18 and closes on 25.
+    let (ornith, ornith_answer) = reply("omlx/chat-thinking-budget-64-ornith.json");
+    assert!(ornith.len() < long.len());
+    let figures = bold_numbers(&ornith_answer);
+    assert_eq!(figures.first(), Some(&18), "{ornith_answer}");
+    assert_eq!(figures.last(), Some(&25), "{ornith_answer}");
+
+    // Streamed, as lulu sends it: the reasoning arrives as reasoning deltas,
+    // then one answer, with no first draft and no stray close tag.
+    let (mut reasoning, mut content) = (String::new(), String::new());
+    for data in fixture("omlx/chat-stream-thinking-budget-64.sse")
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter(|data| *data != "[DONE]")
+    {
+        let chunk: serde_json::Value = serde_json::from_str(data).unwrap();
+        for choice in chunk["choices"].as_array().into_iter().flatten() {
+            let delta = &choice["delta"];
+            reasoning.push_str(delta["reasoning_content"].as_str().unwrap_or_default());
+            content.push_str(delta["content"].as_str().unwrap_or_default());
+        }
+    }
+    assert!(!reasoning.is_empty() && reasoning.len() * 3 < long.len());
+    assert_eq!(content.matches("25 sheep").count(), 1, "{content}");
+    assert!(!content.contains("26") && !content.contains("</think>"));
+    assert!(content.contains("25"));
+}
+
 #[tokio::test]
 async fn ollama() {
     let key = SecretString::from("k");
