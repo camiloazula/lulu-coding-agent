@@ -1,0 +1,3 @@
+provenance: live (curl)
+version: oMLX 0.7.0 (Homebrew)
+from: the request body sent to POST http://localhost:8000/v1/chat/completions that got chat-8-tools.json, on 2026-10-10
