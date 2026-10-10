@@ -338,32 +338,6 @@
           "description": "Case-insensitive matching (default false).",
           "type": "boolean"
         },
-        "context": {
-          "description": "Lines of surrounding context to include before and after each match, like ripgrep -C (default 0, max 20).",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "exclude": {
-          "default": [],
-          "description": "Skip files matching these gitignore-style globs, e.g. `[\"*.test.ts\", \"vendor/**\"]`.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "glob": {
-          "default": [],
-          "description": "Restrict the search to files matching these gitignore-style globs, e.g. `[\"*.rs\", \"src/**\"]`. Empty = all files.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "limit": {
-          "description": "Max hits to return (default 200, max 500).",
-          "minimum": 0,
-          "type": "integer"
-        },
         "path": {
           "description": "Directory or file to search, relative to the workspace root. Defaults to the workspace root.",
           "type": "string"
@@ -375,11 +349,6 @@
         "regex": {
           "default": false,
           "description": "Treat `pattern` as a regular expression (default false).",
-          "type": "boolean"
-        },
-        "whole_word": {
-          "default": false,
-          "description": "Match only on word boundaries, so `id` won't match inside `width` (default false).",
           "type": "boolean"
         }
       },

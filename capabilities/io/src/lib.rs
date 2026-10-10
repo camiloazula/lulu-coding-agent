@@ -294,6 +294,11 @@ struct BashArgs {
     timeout: Option<u32>,
 }
 
+/// The model-facing arguments are the few a small model fills in reliably:
+/// the pattern, where to look, case, and regex. Whole-word matching, context
+/// lines, globs and the hit limit stay in the search engine
+/// ([`tools::text_search::TextSearchArgsRef`]) at their defaults; a model that
+/// still sends one of them is ignored, not rejected.
 #[derive(Debug, Clone, Deserialize, ToolArgs)]
 struct TextSearchArgs {
     #[field(
@@ -307,30 +312,9 @@ struct TextSearchArgs {
     #[serde(default)]
     case_insensitive: bool,
     #[field(
-        description = "Match only on word boundaries, so `id` won't match inside `width` (default false)."
-    )]
-    #[serde(default)]
-    whole_word: bool,
-    #[field(
-        description = "Lines of surrounding context to include before and after each match, like ripgrep -C (default 0, max 20)."
-    )]
-    context: Option<usize>,
-    #[field(
-        description = "Restrict the search to files matching these gitignore-style globs, e.g. `[\"*.rs\", \"src/**\"]`. Empty = all files."
-    )]
-    #[serde(default)]
-    glob: Vec<String>,
-    #[field(
-        description = "Skip files matching these gitignore-style globs, e.g. `[\"*.test.ts\", \"vendor/**\"]`."
-    )]
-    #[serde(default)]
-    exclude: Vec<String>,
-    #[field(
         description = "Directory or file to search, relative to the workspace root. Defaults to the workspace root."
     )]
     path: Option<String>,
-    #[field(description = "Max hits to return (default 200, max 500).")]
-    limit: Option<usize>,
 }
 
 // ── Tools ───────────────────────────────────────────────────────────────────
@@ -419,12 +403,12 @@ impl LocalIo {
                     pattern: &args.pattern,
                     regex: args.regex,
                     case_insensitive: args.case_insensitive,
-                    whole_word: args.whole_word,
-                    context: args.context,
-                    include_globs: args.glob,
-                    exclude_globs: args.exclude,
+                    whole_word: false,
+                    context: None,
+                    include_globs: Vec::new(),
+                    exclude_globs: Vec::new(),
                     path_arg: args.path.as_deref(),
-                    limit: args.limit,
+                    limit: None,
                 },
             )
         })
@@ -447,6 +431,27 @@ mod cap_metadata_tests {
             assert!(text.contains(&format!("`{tool}`")), "{tool}: {text}");
         }
         assert!(text.contains("Copy `old_str` from the numbered lines a `read` returned"));
+    }
+
+    /// A 7B-14B model stumbles on wide schemas: it repeats default values on
+    /// every call and mixes `path` up with the glob parameters. The
+    /// `text_search` wire schema stays at four arguments, the pattern the only
+    /// required one.
+    #[test]
+    fn text_search_schema_stays_narrow() {
+        let tools = LocalIo::new().tools();
+        let def = &tools
+            .iter()
+            .find(|t| t.def.name == "text_search")
+            .expect("text_search is advertised")
+            .def;
+        let params = def.parameters["properties"]
+            .as_object()
+            .expect("an object schema");
+        let mut names: Vec<&str> = params.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["case_insensitive", "path", "pattern", "regex"]);
+        assert_eq!(def.parameters["required"], serde_json::json!(["pattern"]));
     }
 
     /// Every sandbox tool must carry a non-empty description: a tool whose

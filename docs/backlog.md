@@ -128,11 +128,6 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   calls `resolve_tool_name`). *Done when:* the alias is resolved before the
   call is gated and journalled, and a test shows an aliased edit denied
   without a read, and journalled as `edit`.
-- **`text_search` has nine parameters**, the widest core schema. There is no
-  evidence of malformed calls; the bench's per-request log would show them.
-  *Where:* `capabilities/io/src/lib.rs` (`TextSearchArgs`). *Done when:* a
-  bench shows bad calls, and a smaller core schema with the rest deferred
-  beats it on the same bench.
 
 ## 2. Needs live answers or the cloud
 
