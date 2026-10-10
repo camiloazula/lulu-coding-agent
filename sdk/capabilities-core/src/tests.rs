@@ -469,8 +469,8 @@ fn tail_context_opens_a_user_message_after_an_assistant_turn() {
 }
 
 /// A slot a project config switched off as a whole stays empty whatever is
-/// registered in it (#310): a host's own fourth candidate must not take over the
-/// search slot when a project switches off the three the loader knows.
+/// registered in it (#310): a host's own extra candidate must not take over the
+/// search slot when a project switches off the four the loader knows.
 #[test]
 fn a_slot_a_project_switched_off_is_left_unfilled_whatever_is_registered() {
     struct SearchCap(&'static str);
@@ -487,6 +487,7 @@ fn a_slot_a_project_switched_off_is_left_unfilled_whatever_is_registered() {
         "web-search-ddg",
         "web-search-exa",
         "web-search-tavily",
+        "web-search-langsearch",
         "web-search-host-own",
     ] {
         register_capability(&registry, move |_| {
@@ -510,20 +511,25 @@ fn a_slot_a_project_switched_off_is_left_unfilled_whatever_is_registered() {
             .concat();
         format!("capabilities:\n{sections}")
     };
-    let all_three = off(&["web-search-ddg", "web-search-exa", "web-search-tavily"]);
-    let cfg = load(&all_three);
+    let every_backend = off(&[
+        "web-search-ddg",
+        "web-search-exa",
+        "web-search-tavily",
+        "web-search-langsearch",
+    ]);
+    let cfg = load(&every_backend);
     assert!(
         discover_external(&cfg, &registry).is_empty(),
         "the host's own candidate took over the slot"
     );
-    // Two of three is ignored: the first candidate keeps the slot.
+    // Two of four is ignored: the first candidate keeps the slot.
     let cfg = load(&off(&["web-search-ddg", "web-search-exa"]));
     let names: Vec<_> = discover_external(&cfg, &registry)
         .iter()
         .map(|cap| cap.name().to_string())
         .collect();
     assert_eq!(names, ["web-search-ddg"]);
-    // The user's own file can still switch off all four, or pick.
+    // The user's own file can still switch off all five, or pick.
     std::fs::write(
         &global,
         "capability_slots:\n  web-search: web-search-host-own\n",

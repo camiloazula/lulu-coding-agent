@@ -88,7 +88,8 @@ fn the_opt_in_flags_are_the_ones_that_reach_outside_the_machine() {
             "web-fetch",
             "web-search-ddg",
             "web-search-exa",
-            "web-search-tavily"
+            "web-search-tavily",
+            "web-search-langsearch"
         ]
     );
 }
@@ -114,6 +115,7 @@ fn the_opt_in_flags_are_the_ones_that_reach_outside_the_machine() {
     feature = "web-search-ddg",
     feature = "web-search-exa",
     feature = "web-search-tavily",
+    feature = "web-search-langsearch",
 ))]
 #[test]
 fn every_feature_on_loads_every_capability_in_lulus_order() {
@@ -136,6 +138,7 @@ fn every_feature_on_loads_every_capability_in_lulus_order() {
             "web-search-ddg",
             "web-search-exa",
             "web-search-tavily",
+            "web-search-langsearch",
             "web-fetch-direct",
             "tool-search",
             "skills",

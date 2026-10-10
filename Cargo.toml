@@ -99,6 +99,7 @@ members = [
     "capabilities/web-search-core",
     "capabilities/web-search-ddg",
     "capabilities/web-search-exa",
+    "capabilities/web-search-langsearch",
     "capabilities/web-search-tavily",
     "examples/http-host",
     "examples/sdk-agent",

@@ -386,7 +386,7 @@ async fn aliases_route_to_canonical_commands_and_unknown_slashes_remain_prompts(
         Some(("websearch".to_string(), String::new()))
     );
     // One command for web search: no provider has one of its own.
-    for provider in ["/ddg", "/duckduckgo", "/exa", "/tavily"] {
+    for provider in ["/ddg", "/duckduckgo", "/exa", "/tavily", "/langsearch"] {
         assert_eq!(state.parse_command(provider), None, "{provider}");
     }
     assert_eq!(state.parse_command("/tmp/report.pdf"), None);

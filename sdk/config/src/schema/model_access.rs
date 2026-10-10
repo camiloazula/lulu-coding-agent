@@ -17,6 +17,7 @@ pub const SECRET_ENV_VARS: &[&str] = &[
     "OPENAI_API_KEY",
     "EXA_API_KEY",
     "TAVILY_API_KEY",
+    "LANGSEARCH_API_KEY",
 ];
 
 /// Whether `name` is usable as an `api_key_env`: ASCII letters, digits and `_`,

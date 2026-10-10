@@ -242,8 +242,8 @@ nothing. Re-add each piece to its file in the release PR.
 
   - One flat tool-using agent loop with a terminal UI, and every feature a
     pluggable capability: permission gating, workspace IO and shell, code
-    maps and AST search, web search (DuckDuckGo, Exa, Tavily) and fetch
-    behind an SSRF gate, browser control, thinking and reasoning effort,
+    maps and AST search, web search (DuckDuckGo, Exa, Tavily, LangSearch)
+    and fetch behind an SSRF gate, browser control, thinking and reasoning effort,
     context compaction, secret redaction, vision, session context,
     grounding, Agent Skills, MCP servers and deferred tool loading.
   - Providers are named by you (any number, over the `anthropic-compatible`

@@ -1071,6 +1071,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "capability-web-search-langsearch"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "capabilities-core",
+ "config",
+ "model",
+ "schemars 1.2.2",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tool-macro",
+ "tracing",
+ "web-search-core",
+]
+
+[[package]]
 name = "capability-web-search-tavily"
 version = "0.1.0"
 dependencies = [
@@ -3024,6 +3041,7 @@ dependencies = [
  "capability-web-fetch",
  "capability-web-search-ddg",
  "capability-web-search-exa",
+ "capability-web-search-langsearch",
  "capability-web-search-tavily",
  "capability-workspace-context",
  "chrono",
@@ -3065,6 +3083,7 @@ dependencies = [
  "capability-web-fetch",
  "capability-web-search-ddg",
  "capability-web-search-exa",
+ "capability-web-search-langsearch",
  "capability-web-search-tavily",
  "capability-workspace-context",
  "schemars 1.2.2",

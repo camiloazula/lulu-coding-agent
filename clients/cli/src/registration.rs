@@ -45,6 +45,7 @@ pub(crate) const REGISTRATION_ORDER: &[&str] = &[
     "web-search-ddg",
     "web-search-exa",
     "web-search-tavily",
+    "web-search-langsearch",
     "web-fetch-direct",
     "tool-search",
     "skills",
@@ -102,6 +103,7 @@ fn capability_factories(
         Box::new(|_cfg| capability_web_search_ddg::register()),
         Box::new(|_cfg| capability_web_search_exa::register()),
         Box::new(|_cfg| capability_web_search_tavily::register()),
+        Box::new(|_cfg| capability_web_search_langsearch::register()),
         Box::new(|_cfg| capability_web_fetch::register()),
         Box::new(|_cfg| capability_tool_search::register()),
         Box::new(|_cfg| capability_skills::register()),
@@ -508,7 +510,12 @@ mod tests {
                 ("web-fetch", vec!["web-fetch-direct"]),
                 (
                     "web-search",
-                    vec!["web-search-ddg", "web-search-exa", "web-search-tavily"]
+                    vec![
+                        "web-search-ddg",
+                        "web-search-exa",
+                        "web-search-tavily",
+                        "web-search-langsearch"
+                    ]
                 ),
             ])
         );

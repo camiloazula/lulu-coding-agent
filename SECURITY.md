@@ -79,14 +79,16 @@ keyring.
   since it would be sent as a bearer token and stripped from the agent's shell.
   `LULU_KEYRING=memory` keeps keys in memory only (nothing reaches the keyring).
 - **Credential variables stay out of the agent's child processes.** The
-  variables above, and the search backends' `EXA_API_KEY` / `TAVILY_API_KEY`, are
+  variables above, and the search backends' `EXA_API_KEY` / `TAVILY_API_KEY` /
+  `LANGSEARCH_API_KEY`, are
   removed from the environment of every shell command the agent runs and set to
   empty for Chrome (MCP stdio servers start with only a short allow-list of variables). A `!`
   command is the user's own: it runs with lulu's full environment.
 - **Search keys** are still kept in the config file, owner-only.
 - **A key follows a redirect only within the host it was sent to.** A keyed
-  request (a provider's, Exa's, Tavily's) is followed to the same host and port
-  only, never down to plain `http`; any other redirect is refused with an error.
+  request (a provider's, Exa's, Tavily's, LangSearch's) is followed to the
+  same host and port only, never down to plain `http`; any other redirect is
+  refused with an error.
 
 ## What leaves your machine
 
@@ -130,7 +132,7 @@ and `redaction.phone`, the search backends' `max_results`, a provider's default
   `approval` and `io` decide who gates writes and where commands run); the
   `enabled` switch of the web search backends (with no pick, the first one that
   is on wins, so switching DuckDuckGo off would hand your queries to the next;
-  a project that switches off all three forbids web search for itself, which is
+  a project that switches off every one forbids web search for itself, which is
   kept and said once at start, and one that switches off fewer is ignored);
   `logger` (`capture_raw_streams`, whose replies can hold code and secrets,
   `retention_days`, `enabled`, `level`).
@@ -138,7 +140,7 @@ and `redaction.phone`, the search backends' `max_results`, a provider's default
   every other capability setting, one this version does not know included, such
   as `browser.chrome` (the program launched as Chrome), `mcp.servers`,
   `permission.mode`, `skills.trust_project_skills`, `skills.trusted` and the
-  `web-search-exa` and `web-search-tavily` `api_key`.
+  `web-search-exa`, `web-search-tavily` and `web-search-langsearch` `api_key`.
 - What a request says or costs: `system_prompt` (the project cannot replace
   lulu's built-in prompt), a provider's `extra_body` (which could override
   `model`, `messages`, `n`, `max_tokens` or `store`), `constrain_tools` and
