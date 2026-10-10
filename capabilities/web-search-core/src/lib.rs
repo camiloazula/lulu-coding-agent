@@ -14,7 +14,7 @@
 //! argument contract so every selectable backend exposes the same schema.
 
 use std::sync::{Arc, PoisonError, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use capabilities_core::CapabilitySetting;
 use model::ToolDef;
@@ -314,7 +314,15 @@ impl From<ApiError> for String {
 const MAX_ATTEMPTS: u32 = 3;
 
 /// The wait before the first retry; each later retry waits twice as long.
+/// Tests wait a fraction of it, so the retry tests do not sleep for seconds.
+#[cfg(not(test))]
 const RETRY_BASE: Duration = Duration::from_millis(250);
+#[cfg(test)]
+const RETRY_BASE: Duration = Duration::from_millis(10);
+
+/// A retry is sent only if this much of the request's time budget is left
+/// after its wait: an attempt with less would only time out.
+const MIN_ATTEMPT_TIME: Duration = Duration::from_secs(2);
 
 /// Whether an answer with this status is worth sending again: a server error
 /// the API's next answer may not repeat. A client error (400, 401, 403, 429)
@@ -344,9 +352,11 @@ fn retry_delay(attempt: u32) -> Duration {
 /// A refused redirect is an error that says so.
 ///
 /// A server error (500, 502, 503, 504) is retried up to [`MAX_ATTEMPTS`] in
-/// all, after a short backoff with jitter. Nothing else is retried: not a
-/// client error, which would come back the same, and not a timeout or a
-/// failed connection, so a hung host costs one timeout rather than three.
+/// all, after a short backoff with jitter. Every attempt shares the one
+/// [`REQUEST_TIMEOUT`] budget, so retrying never makes a search slower than a
+/// single request could be: a gateway that answers 504 after 14 seconds is
+/// not asked again. Nothing else is retried: not a client error, which would
+/// come back the same, and not a timeout or a failed connection.
 ///
 /// # Errors
 /// An [`ApiError`] carrying the message, and the status of a non-2xx answer.
@@ -356,15 +366,27 @@ pub async fn post_json<B: Serialize, T: DeserializeOwned>(
     auth: Auth<'_>,
     body: &B,
 ) -> Result<T, ApiError> {
+    post_json_within(service, url, auth, body, REQUEST_TIMEOUT).await
+}
+
+/// [`post_json`] with every attempt inside `budget`.
+async fn post_json_within<B: Serialize, T: DeserializeOwned>(
+    service: &str,
+    url: &str,
+    auth: Auth<'_>,
+    body: &B,
+    budget: Duration,
+) -> Result<T, ApiError> {
     let client = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(REQUEST_TIMEOUT)
         .redirect(keyed_http::same_host_redirects())
         .build()
         .map_err(|e| ApiError::other(format!("could not build HTTP client: {e}")))?;
+    let deadline = Instant::now() + budget;
     let mut attempt = 1;
     loop {
-        let request = client.post(url);
+        let left = deadline.saturating_duration_since(Instant::now());
+        let request = client.post(url).timeout(left);
         let request = match auth {
             Auth::XApiKey(key) => request.header("x-api-key", key),
             Auth::Bearer(key) => request.bearer_auth(key),
@@ -383,9 +405,14 @@ pub async fn post_json<B: Serialize, T: DeserializeOwned>(
                 ApiError::other(format!("{service} API returned unexpected JSON: {e}"))
             });
         }
-        if is_retryable(status) && attempt < MAX_ATTEMPTS {
+        let delay = retry_delay(attempt);
+        let left = deadline.saturating_duration_since(Instant::now());
+        if is_retryable(status)
+            && attempt < MAX_ATTEMPTS
+            && left.saturating_sub(delay) >= MIN_ATTEMPT_TIME
+        {
             tracing::info!(service, %status, attempt, "retrying a server error");
-            tokio::time::sleep(retry_delay(attempt)).await;
+            tokio::time::sleep(delay).await;
             attempt += 1;
             continue;
         }

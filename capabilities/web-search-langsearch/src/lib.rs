@@ -45,15 +45,32 @@ const OK_CODE: u64 = 200;
 /// The status, HTTP or body `code`, of a rate limit or a spent daily allowance.
 const RATE_LIMITED: u16 = 429;
 
-/// What a 429 means at `LangSearch`, said before the API's own text: a tool
-/// error is cut at 400 characters, and the model must read that waiting, not
-/// retrying, is the fix.
-const RATE_LIMIT_HINT: &str =
-    "LangSearch rate limit or daily allowance reached. The allowance is shared \
-     by every key on the account and resets at 00:00 UTC: do not retry this search now.";
+/// What a 429 that names the daily allowance means, said before the API's own
+/// text: a tool error is cut at 400 characters, and the model must read that
+/// waiting, not retrying, is the fix.
+const ALLOWANCE_HINT: &str =
+    "LangSearch daily allowance spent. It is shared by every key on the account \
+     and resets at 00:00 UTC: web search will fail until then, so do not retry it.";
 
+/// What any other 429 means: most likely a short-term rate limit, which the
+/// guide tells apart from a spent allowance.
+const RATE_LIMIT_HINT: &str =
+    "LangSearch rate limit reached: wait a minute before the next search. If it \
+     keeps failing, the daily allowance is spent and resets at 00:00 UTC.";
+
+/// Words in a 429's text that say the daily allowance, not a rate, ran out.
+const ALLOWANCE_WORDS: [&str; 4] = ["allowance", "quota", "daily", "exhausted"];
+
+/// A 429 `error` led by what it means: the spent allowance when its text says
+/// so, a short-term rate limit otherwise.
 fn explain_rate_limit(error: &str) -> String {
-    format!("{RATE_LIMIT_HINT} {error}")
+    let text = error.to_lowercase();
+    let hint = if ALLOWANCE_WORDS.iter().any(|word| text.contains(word)) {
+        ALLOWANCE_HINT
+    } else {
+        RATE_LIMIT_HINT
+    };
+    format!("{hint} {error}")
 }
 
 /// The tool error for a failed request: an HTTP 429 is explained, the rest is
@@ -162,7 +179,9 @@ impl LangSearchResponse {
     /// The results of a successful body, or the API's own error when the
     /// body's `code` is not 200. `LangSearch` can answer an HTTP 2xx whose body
     /// reports a failure; reading that as "no results" would tell the model
-    /// the web holds nothing on its query.
+    /// the web holds nothing on its query. A server error reported this way
+    /// is not retried: `post_json` retries on the HTTP status, which the guide
+    /// makes the primary check.
     fn into_results(self) -> Result<Vec<WebSearchResult>, String> {
         let ok = match &self.code {
             None => true,
@@ -450,26 +469,34 @@ mod tests {
     }
 
     #[test]
-    fn a_429_says_the_allowance_resets_before_the_apis_own_text() {
-        // By body code.
+    fn a_429_says_what_ran_out_before_the_apis_own_text() {
+        // By body code, naming the allowance.
         let json = r#"{"code": 429, "log_id": "abc", "msg": "daily allowance exceeded"}"#;
         let parsed: LangSearchResponse = serde_json::from_str(json).unwrap();
         let error = parsed.into_results().unwrap_err();
-        assert!(error.starts_with(RATE_LIMIT_HINT), "{error}");
+        assert!(error.starts_with(ALLOWANCE_HINT), "{error}");
         assert!(
             error.ends_with("(code 429, log_id abc): daily allowance exceeded"),
             "{error}"
         );
-        // By HTTP status.
+        // By HTTP status, naming nothing: a short-term rate limit.
         let error = describe_failure(ApiError {
             status: Some(429),
             message: "LangSearch API error (HTTP 429 Too Many Requests): {}".into(),
         });
         assert!(error.starts_with(RATE_LIMIT_HINT), "{error}");
         assert!(error.contains("HTTP 429"), "{error}");
-        // The hint survives the 400-character cut of a tool error.
-        assert!(RATE_LIMIT_HINT.len() < 300);
-        assert!(RATE_LIMIT_HINT.contains("00:00 UTC"));
+        // A quota message by HTTP status is the allowance too.
+        let error = describe_failure(ApiError {
+            status: Some(429),
+            message: "LangSearch API error (HTTP 429): token quota exhausted".into(),
+        });
+        assert!(error.starts_with(ALLOWANCE_HINT), "{error}");
+        // Both hints survive the 400-character cut of a tool error.
+        for hint in [ALLOWANCE_HINT, RATE_LIMIT_HINT] {
+            assert!(hint.len() < 300, "{hint}");
+            assert!(hint.contains("00:00 UTC"), "{hint}");
+        }
     }
 
     #[test]

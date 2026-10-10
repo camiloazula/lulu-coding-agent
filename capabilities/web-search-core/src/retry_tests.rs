@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use super::loopback::{answer, json_ok, serve};
-use super::{post_json, ApiError, Auth, MAX_ATTEMPTS};
+use super::{post_json, post_json_within, ApiError, Auth, MAX_ATTEMPTS, RETRY_BASE};
 
 async fn ask(port: u16) -> Result<serde_json::Value, ApiError> {
     post_json(
@@ -75,9 +75,29 @@ async fn a_client_error_is_sent_once() {
 #[test]
 fn the_backoff_doubles_and_stays_bounded() {
     for _ in 0..50 {
+        let base = RETRY_BASE.as_millis();
         let first = super::retry_delay(1).as_millis();
         let second = super::retry_delay(2).as_millis();
-        assert!((250..375).contains(&first), "{first}");
-        assert!((500..750).contains(&second), "{second}");
+        assert!((base..base * 3 / 2).contains(&first), "{first}");
+        assert!((base * 2..base * 3).contains(&second), "{second}");
     }
+}
+
+/// Retries share the request's one time budget: with less than an attempt's
+/// worth of it left, a server error is final, so a slow gateway is not asked
+/// three times over.
+#[tokio::test]
+async fn a_server_error_with_too_little_budget_left_is_not_retried() {
+    let (port, seen) = serve(|_| answer("504 Gateway Timeout", r#"{"msg":"slow"}"#)).await;
+    let error = post_json_within::<_, serde_json::Value>(
+        "Test",
+        &format!("http://127.0.0.1:{port}/search"),
+        Auth::Bearer("fake-key-for-the-retry-test"),
+        &serde_json::json!({"query": "q"}),
+        std::time::Duration::from_secs(1),
+    )
+    .await
+    .expect_err("a gateway timeout");
+    assert_eq!(error.status, Some(504));
+    assert_eq!(seen.lock().expect("seen").len(), 1, "it was retried");
 }
