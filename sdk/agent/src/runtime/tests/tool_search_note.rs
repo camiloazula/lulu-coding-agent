@@ -91,3 +91,50 @@ async fn a_tool_loaded_mid_turn_leaves_the_system_message_before_the_note_unchan
         "{after}"
     );
 }
+
+/// A model that calls a hidden tool without `search_tools` first still gets
+/// its result (the handler is registered), and the call loads the tool: the
+/// next request advertises it.
+#[tokio::test]
+async fn a_hidden_tool_called_directly_runs_and_is_advertised_afterwards() {
+    let model = ScriptedModel::new(vec![call_turn("c1", "web_fetch", "{}"), text_turn("done")]);
+    let requests = model.requests.clone();
+    let search = capability_tool_search::register();
+    let mut builder = Runner::<CapabilityContext, String>::builder()
+        .model_arc(Arc::new(model))
+        .system_prompt("sys")
+        .tool(web_fetch());
+    for tool in search.tools() {
+        builder = builder.tool(tool);
+    }
+    let agent = Arc::new(
+        builder
+            .capabilities(vec![search])
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("the turn ends");
+    let sent = requests.lock().expect("requests lock");
+    assert_eq!(sent.len(), 2, "the call, then the answer");
+    assert!(!advertised(&sent[0]).contains(&"web_fetch"), "hidden first");
+    assert!(
+        advertised(&sent[1]).contains(&"web_fetch"),
+        "loaded by the call"
+    );
+    assert!(!system_of(&sent[1]).contains("- web_fetch"));
+    let results: Vec<String> = sent[1]
+        .messages
+        .iter()
+        .flat_map(|m| &m.parts)
+        .filter_map(|part| match part {
+            Part::ToolResult { content, .. } => Some(content.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results.len(), 1, "{results:?}");
+    assert!(results[0].contains(r#""code": "ok""#), "{results:?}");
+}

@@ -219,6 +219,33 @@ async fn reload_global_propagates_config_load_errors() {
     assert_eq!(error, "invalid global config");
 }
 
+/// With no server configured the seven `mcp_*` management tools can only say
+/// "nothing configured": they leave the tool list and the discovery note, and
+/// stay loadable. With a server they are plain advertised tools.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn management_tools_are_deferred_and_unlisted_only_with_no_server() {
+    let none = McpCapability::default();
+    enable_empty(&none);
+    let tools = none.tools();
+    assert_eq!(tools.len(), 7, "the seven management tools");
+    for tool in &tools {
+        assert!(tool.def.deferred, "{} is deferred", tool.def.name);
+        assert!(tool.def.unlisted, "{} is unlisted", tool.def.name);
+    }
+
+    let some = McpCapability::default();
+    configure_mcp_state(
+        &fixture_config(),
+        some.manager.clone(),
+        some.state.clone(),
+        false,
+    );
+    for tool in some.tools() {
+        assert!(!tool.def.deferred, "{} is advertised", tool.def.name);
+        assert!(!tool.def.unlisted, "{} is listed", tool.def.name);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn startup_discovery_is_non_blocking_and_initial_generic_tools_remain_live() {
     let capability = McpCapability::default();

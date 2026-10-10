@@ -227,6 +227,7 @@ impl Capability for McpCapability {
         {
             for tool in &mut tools {
                 tool.def.deferred = true;
+                tool.def.unlisted = true;
             }
         }
         let discovered = self

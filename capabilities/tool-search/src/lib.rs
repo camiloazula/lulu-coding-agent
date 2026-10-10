@@ -16,6 +16,11 @@
 //! query it matches the hidden tools and ACTIVATES the matches, so the next
 //! request advertises their full schema and the model can call them.
 //!
+//! A model that skips `search_tools` and calls a hidden tool by name still gets
+//! its result, and the call loads the tool ([`Capability::after_tool`]). A tool
+//! marked [`ToolDef::unlisted`] (a capability with nothing configured) is left
+//! out of the note but stays searchable and loadable.
+//!
 //! Deferred ≠ unregistered: every tool's handler stays registered and
 //! dispatchable. Deferral controls only *advertisement*; activation lives in the
 //! per-session state the bundle keys by session id, so loading tools in one
@@ -63,6 +68,9 @@ struct CatalogEntry {
     /// The tool's full description (matched against for search); the discovery
     /// note shows only a shortened form via [`short_desc`].
     description: String,
+    /// Whether the discovery note names the tool; an unlisted one stays
+    /// searchable and loadable (see [`ToolDef::unlisted`]).
+    listed: bool,
 }
 
 // ── Capability ────────────────────────────────────────────────────────────
@@ -108,6 +116,7 @@ impl Capability for ToolSearchCapability {
             .map(|t| CatalogEntry {
                 name: t.name.clone(),
                 description: t.description.clone(),
+                listed: !t.unlisted,
             })
             .collect();
 
@@ -132,6 +141,31 @@ impl Capability for ToolSearchCapability {
         // Keep non-deferred tools + activated ones (`search_tools` is itself
         // non-deferred, so it always survives).
         retain_advertised(edit.tool_defs, &active);
+    }
+
+    /// A model that calls a deferred tool by name, without `search_tools`
+    /// first, still gets the result (dispatch only needs the handler); the
+    /// call also loads the tool, so the next request advertises its schema
+    /// and the note stops naming it. A weak model never has to plan the
+    /// two-step hop.
+    async fn after_tool(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        _args: &serde_json::Value,
+        _result: &mut String,
+    ) {
+        let hidden = catalog(ctx)
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|e| e.name == name);
+        if hidden {
+            active_set(ctx)
+                .write()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(name.to_string());
+        }
     }
 }
 
@@ -265,6 +299,7 @@ fn short_desc(desc: &str) -> String {
 /// The system-prompt note listing hidden tools by name + one-liner, or `None`
 /// when nothing is hidden.
 fn discovery_note(hidden: &[CatalogEntry]) -> Option<String> {
+    let hidden: Vec<&CatalogEntry> = hidden.iter().filter(|e| e.listed).collect();
     if hidden.is_empty() {
         return None;
     }
