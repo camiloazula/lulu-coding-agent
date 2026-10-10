@@ -181,8 +181,15 @@ mod tests {
                 none.clone(),
                 Some(Engine::OpenRouter),
             ),
+            // The live list (a local directory's absolute path) and the one the
+            // source builds from the Hugging Face cache.
             (
                 "mlx-lm/models.json",
+                headers(&[("server", "BaseHTTP/0.6 Python/3.14.8")]),
+                Some(Engine::MlxLm),
+            ),
+            (
+                "mlx-lm/models-hf-cache.json",
                 headers(&[("server", "BaseHTTP/0.6 Python/3.12.7")]),
                 Some(Engine::MlxLm),
             ),

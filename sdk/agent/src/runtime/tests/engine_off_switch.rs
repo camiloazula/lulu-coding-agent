@@ -389,7 +389,7 @@ async fn near_the_windows_end_the_cap_stays_under_max_tokens() {
 }
 
 /// #356: an engine whose profile says it ignores the effort hint (`mlx_lm`,
-/// documented) is sent no level, whatever the session holds; one that reads it
+/// measured) is sent no level, whatever the session holds; one that reads it
 /// (llama.cpp) is sent the level as ever.
 #[tokio::test]
 async fn an_engine_that_ignores_effort_is_sent_no_level() {

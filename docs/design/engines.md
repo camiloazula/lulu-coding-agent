@@ -71,7 +71,7 @@ must handle all of them:
 | **Rejects prompt + `max_tokens`, up front** | vLLM, SGLang, OpenRouter | Send a `max_tokens` that fits, or every request near the end fails. |
 | **Rejects up front, rule open** | OpenAI (whether `max_completion_tokens` counts is a live-check question) | As the strict kind. |
 | **Cuts the prompt silently** | Ollama (drops oldest messages, then shifts), OpenRouter (compresses on endpoints ≤ 8k unless opted out), LM Studio (per-model policy), SGLang with `--allow-auto-truncate` | Stay under the window with margin; compare the reported `usage.prompt_tokens` with lulu's own count to notice a cut. |
-| **No limit at all** | mlx_lm.server, vllm-mlx | The window is only what the person configures. |
+| **No limit at all** | mlx_lm.server, vllm-mlx | The window is only what the person configures. Measured on `mlx_lm.server` (#226): a prompt 17,571 tokens over the model's window was taken whole and a reply ran on past it. |
 | **Stops generating at the window** | llama.cpp (context shift off), Anthropic (`stop_reason: "model_context_window_exceeded"`) | A reply cut by the window looks like one cut by `max_tokens`. |
 
 ## Engines and decisions
@@ -326,14 +326,15 @@ unknown. The fields:
 | `cost` | the reply reports `cached_tokens`; the reported prompt count includes the cached prefix. Per protocol where an engine differs (oMLX reports the cache over Chat Completions only, #366): the engine's row is the Chat Completions one and `profile_on` / `profile_for` give the facts as they hold over the API asked |
 | `thinking` | a request can turn thinking `off`, `cap` it, an `effort` hint is honoured, and `toggle`: thinking on/off is its own switch, not an effort level (`/thinking` reads it; unknown means it reports that, never a guess) |
 
-Only oMLX and vLLM have measured facts. oMLX, every field: its prompt refusal
+Only oMLX, vLLM and `mlx_lm` have measured facts. oMLX, every field: its prompt refusal
 and count endpoint (`live` fixtures), `cached_tokens` (2026-10-03; measured
 true over Chat Completions and false over Messages, per protocol since #366), its
 thinking row (2026-10-05) and the rest on 2026-10-10 (#225, "Measured" in
 `engines/omlx.md`). vLLM, every field, on 2026-10-08 (#223, "Measured" in
-`engines/vllm.md`). Cost is unknown on every other engine until the live
-checks of epic #230 fill it. Thinking is documented for llama.cpp, `mlx_lm`
-and `SGLang`, and partly for Ollama (the effort hint only; #208, below), and
+`engines/vllm.md`). `mlx_lm`, every field, on 2026-10-10 (#226, "Measured" in
+`engines/mlx-lm.md`). Cost is unknown on every other engine until the live
+checks of epic #230 fill it. Thinking is documented for llama.cpp and
+`SGLang`, and partly for Ollama (the effort hint only; #208, below), and
 unknown elsewhere.
 
 ### Detection (PR 6)
@@ -564,19 +565,20 @@ on oMLX, and over Chat Completions on llama.cpp, `mlx_lm` and `SGLang`
 
 ### The other engines' thinking rows (#208)
 
-The thinking adapters of the engines other than oMLX are written from their
-specs, with no live run: each fact is tagged *documented* in
+The thinking adapters of the engines other than oMLX were written from their
+specs, with no live run: each fact was tagged *documented* in
 `providers::engine::profile` with the doc that states it
 (`docs/design/engines/<engine>.md`, which cites the source file and line), and
 where a spec says nothing the field stays *unknown* and the request is
 today's. Where a spec states a control only indirectly, the row follows the
-literal statement and no more. Nothing here is measured; epic #230 does that
-and promotes a row to *measured* or corrects it.
+literal statement and no more. vLLM's row (#223, below) and `mlx_lm`'s (#226, "Measured" in
+`engines/mlx-lm.md`) have since been measured; epic #230 does the rest and
+promotes a row to *measured* or corrects it.
 
 | Engine | off | effort | toggle | cap | Written for `Off` (Chat Completions only) |
 |---|---|---|---|---|---|
 | llama.cpp | documented | documented | documented | unknown | `reasoning_effort: "none"` ("`none` disables thinking", `server-common.cpp` 1319-1357) |
-| `mlx_lm` | documented | documented *no* | documented | unknown | `chat_template_kwargs: {enable_thinking: false}` (the only control, `server.py` 550-557; `reasoning_effort` is ignored) |
+| `mlx_lm` | **measured** | **measured** *no* | **measured** | **measured** *no* | `chat_template_kwargs: {enable_thinking: false}` (the only control, `server.py` 550-557; `reasoning_effort` and the budget fields are ignored; measured by #226, see "Measured" in `engines/mlx-lm.md`) |
 | `SGLang` | documented | documented | documented | unknown | `reasoning_effort: "none"` (it sets `enable_thinking=false`, `protocol.py` 899-911) |
 | vLLM | **measured** | **measured** | **measured** | **measured** | `reasoning_effort: "none"`; `Capped(n)` is `thinking_token_budget: n` (see "vLLM, measured (#223)" below). Written from the specs by #208 (nothing: `none` was not stated); measured by #223 |
 | Ollama | unknown | documented | unknown | unknown | nothing: only the effort hint is stated (`reasoning_effort` becomes `think`, `openai/openai.go` 766-776) |
@@ -672,7 +674,7 @@ every adapter (D13): a 400 that names the field costs one extra request.
 levels it can back, and finds them in this order
 (`providers::engine::effort_levels_of`, which the frontends and the backends
 both go by): (1) an engine whose profile says it ignores the hint (oMLX
-measured, `mlx_lm` documented) takes none; (2) the levels the model's own list
+and `mlx_lm`, measured) takes none; (2) the levels the model's own list
 published; (3) the levels the person declared under the provider
 (`effort_levels: [low, medium, high]`, the user's own config only: it decides
 whether an effort field is sent at all, so a project file cannot set it, and
@@ -1219,7 +1221,8 @@ from: <docs URL, or source path@tag>
 
 All are `docs` or `source` today, except oMLX's (all but its two in-stream
 memory aborts, `error-oom-stream-*.sse`, which a throwaway instance throttled
-instead of aborting) and vLLM's (all but `error-oom.json` and
+instead of aborting), `mlx_lm`'s (all but `error-generation-dead.json`,
+`health-dead.json`, `models-hf-cache.json` and `chat-usage.json`) and vLLM's (all but `error-oom.json` and
 `error-busy.json`), which no safe request provokes, recorded `live` from a
 running server.
 `sdk/providers/tests/engine_fixtures.rs`
@@ -1365,7 +1368,8 @@ truncation") assume it does; an engine that reports only the tokens it
 evaluated would have every cached turn named a cut. Anthropic adds cache
 tokens in, and llama.cpp, oMLX and mlx_lm count the whole tokenized prompt
 (oMLX confirmed live on 2026-10-03: a repeated request reported
-`prompt_tokens` 3,024 with `prompt_tokens_details.cached_tokens` 3,018); the
+`prompt_tokens` 3,024 with `prompt_tokens_details.cached_tokens` 3,018; `mlx_lm`
+on 2026-10-10: 23,414 with 23,413 cached); the
 rest are to confirm. lulu reads that cached count into
 `Usage::cache_read_tokens` and writes it to the daily log, one line per
 request. The questions are the checklist for the live checks (epic #230); an
@@ -1373,9 +1377,9 @@ engine is done when its list is empty and its fixtures are `live`.
 
 The "Context window per engine" epic (#218) added these, for the same checks:
 
-- Each documented thinking row (llama.cpp `reasoning_effort: "none"`, `mlx_lm`'s
-  `chat_template_kwargs`, `SGLang`'s `"none"`) turns thinking off on a loaded
-  model; whether Ollama's `none` does (vLLM's does, #223); whether any of them
+- Each documented thinking row (llama.cpp `reasoning_effort: "none"`,
+  `SGLang`'s `"none"`; `mlx_lm`'s `chat_template_kwargs` was measured on
+  2026-10-10 and does) turns thinking off on a loaded model; whether Ollama's `none` does (vLLM's does, #223); whether any of them
   honours a thinking field on Messages (vLLM's does, #223); whether any has a cap; and the real error
   wording of a rejected field, which the fail-soft retry matches on.
 - The prose rate (four bytes a token) the cut-off counts thinking at, against
@@ -1393,4 +1397,10 @@ The "Context window per engine" epic (#218) added these, for the same checks:
   is no prefill speed on a cached prompt; the real cold rate moved from about
   620 to 1,880 tokens a second on one machine with its load, so a threshold
   built on it needs a measured rate per run, not a constant.
+  Measured on `mlx_lm` (#226): `cached_tokens` and a whole-prompt count are
+  reported (23,413 of 23,414 on an exact repeat; a conversation that grows by
+  appending is reused, one that is edited inside the cached part is not, on a
+  hybrid model), and the reply carries no timing at all, so the prefill rate
+  (1,830 tokens a second at 23k, 1,075 at 104k, about 680 at 280k) comes from
+  lulu's own clock.
 - The clouds' per-model thinking (#323): that a model whose list entry takes `enabled` (Anthropic) or whose reasoning is not mandatory (OpenRouter) really honours `disabled` / `{enabled: false}` and the budget; whether OpenRouter's catalog should list a cap; whether OpenAI should be read from a model page table.

@@ -1,0 +1,15 @@
+{
+  "model": "default_model",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Say hi."
+    }
+  ],
+  "max_tokens": 8,
+  "stream": true,
+  "stream_options": {},
+  "chat_template_kwargs": {
+    "enable_thinking": false
+  }
+}

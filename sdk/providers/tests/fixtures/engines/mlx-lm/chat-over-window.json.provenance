@@ -1,0 +1,3 @@
+provenance: live
+version: mlx-lm 0.32.0 (Homebrew, mlx 0.32.3)
+from: POST http://localhost:8080/v1/chat/completions (HTTP 200), a 279,715-token prompt (11,400 log lines), 17,571 over the model's 262,144-token window, repeated once it had finished (the first send took about 410 s and was abandoned at the 5-minute limit; this one came from the cache); the request body (610 KB) is not kept, model NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit, on 2026-10-10 (#226)

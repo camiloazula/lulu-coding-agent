@@ -2,7 +2,7 @@
 //! where it came from (`docs/design/engines.md`, "Engine profiles").
 //!
 //! A fact is **measured** only where a `live` fixture or the design doc's
-//! measurements record it (oMLX's and vLLM's rows); **documented** where the engine's
+//! measurements record it (oMLX's, vLLM's and `mlx_lm`'s rows); **documented** where the engine's
 //! file in `docs/design/engines/` states it from docs or source; **unknown**
 //! otherwise, and unknown means today's behaviour: nothing here changes a
 //! request. Turning documented into measured is epic #230.
@@ -113,23 +113,31 @@ const fn llamacpp() -> EngineProfile {
     }
 }
 
-/// `mlx_lm.server` 0.32.0: no window enforced, no truncation, no count endpoint.
-/// Thinking, documented (`docs/design/engines/mlx-lm.md`, `server.py`
-/// 550-557, 1159-1192): `chat_template_kwargs` (for example `enable_thinking:
-/// false`) is the only control and `reasoning_effort` is ignored. No cap is
-/// documented.
+/// `mlx_lm.server` 0.32.0, every fact measured on 2026-10-10 (#226,
+/// `docs/design/engines/mlx-lm.md`, "Measured"; `tests/fixtures/engines/mlx-lm/`).
+/// It enforces no window: a 279,715-token prompt, 17,571 over the model's
+/// 262,144, was taken whole, recalled from its first line, and a reply ran on
+/// past the window until `max_tokens`. "Never cuts" is measured on Nemotron-H
+/// only: a model with rotating caches (Gemma, Mistral variants) is untested
+/// (`engines/mlx-lm.md`, "Open for the live check"). It has no count endpoint (404) and
+/// reports `cached_tokens` over a prompt count that includes the cached prefix.
+/// Thinking: `chat_template_kwargs.enable_thinking: false` turns it off,
+/// `reasoning_effort` (every level) and the budget fields tried are ignored.
 const fn mlx_lm() -> EngineProfile {
     EngineProfile {
-        enforcement: Fact::Documented(Enforcement::NoLimit),
-        stops_at_window: Fact::Documented(false),
-        silent_cut: Fact::Documented(SilentCut::Never),
-        counts_requests: Fact::Documented(false),
-        cost: TokenCost::UNKNOWN,
+        enforcement: Fact::Measured(Enforcement::NoLimit),
+        stops_at_window: Fact::Measured(false),
+        silent_cut: Fact::Measured(SilentCut::Never),
+        counts_requests: Fact::Measured(false),
+        cost: TokenCost {
+            reports_cached_tokens: Fact::Measured(true),
+            prompt_count_includes_cache: Fact::Measured(true),
+        },
         thinking: ThinkingControl {
-            off: Fact::Documented(true),
-            effort: Fact::Documented(false),
-            toggle: Fact::Documented(true),
-            ..ThinkingControl::UNKNOWN
+            off: Fact::Measured(true),
+            cap: Fact::Measured(false),
+            effort: Fact::Measured(false),
+            toggle: Fact::Measured(true),
         },
     }
 }
@@ -277,6 +285,20 @@ mod tests {
         }
     }
 
+    /// `mlx_lm`'s whole profile is measured (#226, 2026-10-10): no window is
+    /// enforced, nothing is cut, no request is counted, the cache is reported over
+    /// a whole-prompt count, and effort and a cap are ignored. `sources()` names
+    /// every field, so a field added later cannot escape this check.
+    #[test]
+    fn mlx_lm_is_measured_in_every_field() {
+        let profile = engine_profile(Engine::MlxLm);
+        assert_eq!(profile.sources(), [FactSource::Measured; 10], "{profile:?}");
+        assert_eq!(profile.enforcement.value(), Some(Enforcement::NoLimit));
+        assert_eq!(profile.stops_at_window.value(), Some(false));
+        assert_eq!(profile.silent_cut.value(), Some(SilentCut::Never));
+        assert_eq!(profile.counts_requests.value(), Some(false));
+    }
+
     /// oMLX's whole profile is measured (#225): the window rows on 2026-10-10,
     /// the rest on 2026-10-02, -03 and -05. `sources()` names every field, so
     /// a field added later cannot escape this check.
@@ -292,12 +314,13 @@ mod tests {
     /// 2026-10-03, over Chat Completions: `thinking::profile_on` reads false
     /// over Messages, #366) and vLLM (2026-10-08: no `cached_tokens` unless the server
     /// is launched with `--enable-prompt-tokens-details`, and a prompt count
-    /// that includes the cached prefix); the rest wait for epic #230.
+    /// that includes the cached prefix) and `mlx_lm` (2026-10-10: `cached_tokens`
+    /// over a whole-prompt count); the rest wait for epic #230.
     #[test]
-    fn cost_is_known_only_for_omlx_and_vllm() {
+    fn cost_is_known_only_for_the_checked_engines() {
         for engine in Engine::ALL {
             let cost = engine_profile(engine).cost;
-            let expected = if matches!(engine, Engine::Omlx | Engine::Vllm) {
+            let expected = if matches!(engine, Engine::Omlx | Engine::Vllm | Engine::MlxLm) {
                 FactSource::Measured
             } else {
                 FactSource::Unknown
@@ -312,11 +335,14 @@ mod tests {
         let vllm = engine_profile(Engine::Vllm).cost;
         assert_eq!(vllm.reports_cached_tokens.value(), Some(false));
         assert_eq!(vllm.prompt_count_includes_cache.value(), Some(true));
+        let mlx_lm = engine_profile(Engine::MlxLm).cost;
+        assert_eq!(mlx_lm.reports_cached_tokens.value(), Some(true));
+        assert_eq!(mlx_lm.prompt_count_includes_cache.value(), Some(true));
     }
 
     /// Each engine's thinking row, as its spec states it (`docs/design/engines/`)
     /// or as it was measured: oMLX measured on 2026-10-05 and vLLM on
-    /// 2026-10-08; llama.cpp, `mlx_lm` and `SGLang` documented (an off switch,
+    /// 2026-10-08 and `mlx_lm` on 2026-10-10; llama.cpp and `SGLang` documented (an off switch,
     /// no cap); Ollama only the effort hint; LM Studio and the three clouds
     /// nothing a profile per engine can hold (their controls differ per
     /// model). Everything else unknown.
@@ -327,7 +353,7 @@ mod tests {
         let row = |engine: Engine| match engine {
             Engine::Omlx => (M(true), M(true), M(false), M(true)),
             Engine::LlamaCpp => (D(true), U, D(true), D(true)),
-            Engine::MlxLm => (D(true), U, D(false), D(true)),
+            Engine::MlxLm => (M(true), M(false), M(false), M(true)),
             Engine::Sglang => (D(true), U, D(true), D(true)),
             Engine::Vllm => (M(true), M(true), M(true), M(true)),
             Engine::Ollama => (U, U, D(true), U),
@@ -413,7 +439,7 @@ mod tests {
         }
     }
 
-    /// Only oMLX and vLLM have a measured fact: the two live checks done so
+    /// Only oMLX, vLLM and `mlx_lm` have a measured fact: the live checks done so
     /// far (epic #230).
     #[test]
     fn only_the_checked_engines_have_measured_facts() {
@@ -423,7 +449,7 @@ mod tests {
                 .contains(&FactSource::Measured);
             assert_eq!(
                 measured,
-                matches!(engine, Engine::Omlx | Engine::Vllm),
+                matches!(engine, Engine::Omlx | Engine::Vllm | Engine::MlxLm),
                 "{engine}"
             );
         }
