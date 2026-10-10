@@ -83,6 +83,8 @@ pub fn compose_system_prompt(cfg: &Config, instructions: &[Instruction]) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    use capabilities_core::ToolCode;
+    use model::ModelRef;
 
     /// Tool results are the agent's one channel for content it did not write
     /// and nobody vetted — a fetched page, a screenshot's transcribed text, an
@@ -273,6 +275,76 @@ mod tests {
             .expect("the hidden-files rule");
         assert!(rule.ends_with("unless asked."), "{rule}");
         assert!(!rule.contains(".lulu"), "{rule}");
+    }
+
+    /// The envelope's `code` values, read from the enum's own JSON schema, which
+    /// lists every variant's wire name. A variant added to `ToolCode` is in this
+    /// list with no edit here.
+    fn tool_codes() -> Vec<String> {
+        let schema = serde_json::to_value(schemars::schema_for!(ToolCode)).expect("a schema");
+        schema["enum"]
+            .as_array()
+            .expect("an enum schema")
+            .iter()
+            .map(|name| name.as_str().expect("a wire name").to_string())
+            .collect()
+    }
+
+    /// The `# Tool results` section of `text`, up to the next heading.
+    fn tool_results_section(text: &str) -> &str {
+        let start = text.find("# Tool results").expect("the envelope section");
+        let end = text[start + 1..]
+            .find("\n# ")
+            .map_or(text.len(), |at| start + 1 + at);
+        &text[start..end]
+    }
+
+    /// Every tool returns the same envelope, so the model is told what its
+    /// `code` means once, before its first call. The section names each
+    /// `ToolCode` variant as a bullet and nothing else: a variant with no bullet,
+    /// or a bullet for a code that does not exist, fails here.
+    #[test]
+    fn the_result_envelope_names_exactly_the_tool_codes() {
+        let section = tool_results_section(SYSTEM_INSTRUCTIONS);
+        let mut explained: Vec<String> = section
+            .lines()
+            .filter_map(|line| {
+                let rest = line.strip_prefix("- `")?;
+                Some(rest.split('`').next()?.to_string())
+            })
+            .collect();
+        explained.sort();
+        let mut codes = tool_codes();
+        codes.sort();
+        assert!(!codes.is_empty());
+        assert_eq!(explained, codes, "{section}");
+    }
+
+    /// The envelope section is in the system prompt of every path that builds
+    /// an agent: the `lulu` frontends (TUI, ACP, one-shot) and the SDK builder
+    /// both go through `build_agent`, which composes the prompt once, so the
+    /// block is in the request from its first turn.
+    #[test]
+    fn the_result_envelope_is_in_the_system_prompt_of_every_build_path() {
+        let section = tool_results_section(SYSTEM_INSTRUCTIONS).trim();
+        let model: ModelRef = "openai:test-model".parse().expect("a model ref");
+
+        let frontend = crate::build_agent(crate::BuildAgentOptions {
+            model: Some(model.clone()),
+            config: Some(Config::default()),
+            ..Default::default()
+        })
+        .expect("a frontend-style agent builds");
+        let sdk = crate::Agent::builder()
+            .model(model)
+            .build()
+            .expect("an SDK agent builds");
+
+        for bundle in [&frontend, &sdk] {
+            let prompt = bundle.runner.system_prompt();
+            assert!(prompt.contains(section), "{prompt}");
+            assert!(prompt.starts_with(SYSTEM_PROMPT.trim()), "{prompt}");
+        }
     }
 
     /// The instruction layer is overridable, and an override REPLACES it —
