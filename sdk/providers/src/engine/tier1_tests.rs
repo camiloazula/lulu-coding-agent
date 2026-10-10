@@ -104,9 +104,9 @@ async fn omlx() {
         http_error(507, "omlx/error-oom-load.json"),
         ModelError::ServerOutOfMemory { .. }
     ));
-    // Live, 2026-10-10 (#369): the guard answers a plain JSON 400 on every
-    // path, a stream included (it refuses before the stream starts), and a
-    // model that does not fit is a 507 on a stream too.
+    // Live, 2026-10-10 (#369): on the paths probed the guard answered a plain
+    // JSON 400, a stream included (it refused before the stream started), and
+    // a model that does not fit was a 507 on a stream too.
     for name in [
         "omlx/error-oom-messages.json",
         "omlx/error-oom-chat-stream.json",
@@ -121,11 +121,20 @@ async fn omlx() {
         http_error(507, "omlx/error-oom-load-stream.json"),
         ModelError::ServerOutOfMemory { .. }
     ));
+    // Every 507 reads as out-of-memory, so pin what the recorded one says.
+    let load =
+        serde_json::from_str::<serde_json::Value>(&fixture("omlx/error-oom-load.json")).unwrap();
+    let message = load["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("does not fit under the dynamic memory ceiling"),
+        "{message}"
+    );
 }
 
 /// What the oMLX live check of 2026-10-10 (#368, #370, #371) recorded, pinned
-/// to the recorded answers so `docs/design/engines/omlx.md` and the answers
-/// cannot drift apart.
+/// to the recorded answers: it checks the fixtures against the numbers
+/// `docs/design/engines/omlx.md` quotes, not the document itself, and runs no
+/// lulu code.
 #[test]
 fn omlx_live_answers_say_what_the_doc_says() {
     let json = |name: &str| serde_json::from_str::<serde_json::Value>(&fixture(name)).unwrap();
@@ -164,8 +173,25 @@ fn omlx_live_answers_say_what_the_doc_says() {
         .iter()
         .all(|block| block["type"] != "tool_use"));
 
+    // A forced `list_dir` still got `read_file`, and `"none"` is the one that
+    // works.
+    let named = json("omlx/chat-tool-choice-named-call-likely.json");
+    let calls = named["choices"][0]["message"]["tool_calls"]
+        .as_array()
+        .unwrap();
+    assert_eq!(calls[0]["function"]["name"], "read_file");
+    let none = json("omlx/chat-tool-choice-none-call-likely.json");
+    assert!(none["choices"][0]["message"]
+        .get("tool_calls")
+        .is_none_or(serde_json::Value::is_null));
+
     // The thinking switch is not a guarantee: a run that asked for thinking
-    // off still returned its reasoning (about one request in ten).
+    // off still returned a "thinking" block, and the raw text of such a run
+    // holds a stray close tag the model wrote after a draft answer.
+    let raw = json("omlx/completion-stray-think-close.json");
+    let text = raw["choices"][0]["text"].as_str().unwrap();
+    assert!(text.contains("</think>") && !text.contains("<think>"));
+    assert!(!text.trim_start().starts_with("Here's a thinking process"));
     let leak = json("omlx/chat-thinking-off-leak.json");
     assert!(!leak["choices"][0]["message"]["reasoning_content"]
         .as_str()

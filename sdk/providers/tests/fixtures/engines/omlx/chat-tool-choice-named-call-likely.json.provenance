@@ -1,0 +1,3 @@
+provenance: live (curl)
+version: oMLX 0.7.0 (Homebrew)
+from: POST http://localhost:8000/v1/chat/completions (HTTP 200), request chat-tool-choice-named-call-likely.request.json: two tools, a prompt that makes a call likely ('Show me what is in the file notes.md') and tool_choice naming list_dir, model NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit on the main server, on 2026-10-10: the model called read_file. 10 of 10 runs called a tool, list_dir first in 0 of 10

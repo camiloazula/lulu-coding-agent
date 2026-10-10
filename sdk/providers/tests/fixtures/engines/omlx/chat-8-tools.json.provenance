@@ -1,3 +1,3 @@
 provenance: live (curl)
 version: oMLX 0.7.0 (Homebrew)
-from: POST http://localhost:8000/v1/chat/completions (HTTP 200) with the messages, system prompt and eight tools of count-8-tools.request.json, max_tokens 2, model Ornith-1.5-9B-MLX-4bit (a Qwen-family template) on the main server, on 2026-10-10: prompt_tokens 1,128
+from: POST http://localhost:8000/v1/chat/completions (HTTP 200), request chat-8-tools.request.json (thinking left on): the messages, system prompt and eight tools of count-8-tools.request.json, max_tokens 2, model Ornith-1.5-9B-MLX-4bit (a Qwen-family template), on 2026-10-10: prompt_tokens 1,128

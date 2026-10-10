@@ -1,0 +1,1 @@
+{"model": "NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit", "prompt": "<|im_start|>system\n<|im_end|>\n<|im_start|>user\nA farmer has 17 sheep. All but 9 run away, then he buys twice as many as ran away. How many sheep does he have now? Think it through, then answer with the number.<|im_end|>\n<|im_start|>assistant\n<think></think>", "max_tokens": 1500}

@@ -1,3 +1,3 @@
 provenance: live (curl)
 version: oMLX 0.7.0 (Homebrew)
-from: POST http://localhost:8001/v1/messages (HTTP 400, prefill_memory_exceeded), the same prompt shape as error-oom.json on a second oMLX instance on port 8001 with its own settings directory and an 8 GB memory ceiling (--memory-guard-gb 8). Messages answers in the OpenAI error shape, as the source said
+from: POST http://localhost:8001/v1/messages (HTTP 400, prefill_memory_exceeded), a second oMLX instance with its own settings directory and an 8 GB memory ceiling (--memory-guard-gb 8), model Ornith-1.5-9B-MLX-4bit (4.93 GB), a prompt of about 122k tokens like error-oom.json's, max_tokens 1, on 2026-10-10. Messages answers in the OpenAI error shape, as the source said

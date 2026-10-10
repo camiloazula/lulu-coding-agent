@@ -1,3 +1,3 @@
 provenance: live (curl)
 version: oMLX 0.7.0 (Homebrew)
-from: POST http://localhost:8000/v1/chat/completions (HTTP 200) with chat_template_kwargs enable_thinking false, the sheep puzzle, model NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit on the main server, on 2026-10-10. One of the 10 runs in 100 requests that still reasoned (reasoning_content is not empty). The template ends the prompt with an empty think block; the model sometimes opens another
+from: POST http://localhost:8000/v1/chat/completions (HTTP 200), the raw response bytes, request chat-thinking-off-leak.request.json (the sheep puzzle, chat_template_kwargs enable_thinking false), model NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit on the main server, on 2026-10-10: the 10th try returned a non-empty reasoning_content that is a draft answer, not a reasoning block; the clean answer is in content
