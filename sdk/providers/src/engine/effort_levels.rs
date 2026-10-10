@@ -217,8 +217,8 @@ pub fn clamp(
 pub enum EffortLevels {
     /// It takes these (weakest first): offered, and sent.
     Levels(Vec<&'static str>),
-    /// Known to take none: its engine ignores the hint (a measured or
-    /// documented fact, oMLX and `mlx_lm`), or its list says it has no effort
+    /// Known to take none: its engine ignores the hint (a measured
+    /// fact, oMLX and `mlx_lm`), or its list says it has no effort
     /// control. Nothing is offered or sent.
     Unsupported,
     /// lulu cannot tell which it takes: no list was read for it, no engine row

@@ -185,7 +185,7 @@ its reported prompt count includes a cached prefix (`engines.md`).
 | Ollama | `ollama.md` | 7 |
 | LM Studio | `lmstudio.md` | 10 |
 | llama.cpp server | `llamacpp.md` | 5 |
-| mlx_lm.server | `mlx-lm.md` | 4 |
+| mlx_lm.server | `mlx-lm.md` | 5 (measured in #226; out-of-memory, `max_tokens: 0`, rotating caches, a second template, one cache miss) |
 | vLLM | `vllm.md` | 4 (measured in #223) |
 | SGLang | `sglang.md` | 6 |
 | Anthropic cloud | `anthropic.md` | 4 |
@@ -332,10 +332,37 @@ Decided against; listed so they are not proposed again.
   frontend. *From:* #223. *Done when:* each is recorded or struck from
   `engines/vllm.md` "Open for the live check".
 
+## Left by the mlx_lm live check (#226)
+
+- **`lulu engine check --efforts` prints `refused    none` when nothing was
+  refused.** `none` is also the name of the first level, so the line reads as
+  if the `none` level had been refused. *From:* #226. *Where:*
+  `clients/cli/src/engine_check.rs` (`or_none`, the summary lines).
+  *Done when:* an empty list prints as such ("nothing refused"), with a test.
+- **A probe that reaches its limit leaves the engine busy.** The prompt over
+  mlx_lm's window was abandoned at the 5-minute limit; the server went on
+  prefilling it for about 110 s more, and the next request waited behind it.
+  Nothing in `engine check` can cancel that (the server has no cancel), but a
+  run of several probes should wait for the engine to answer a small request
+  before it starts the next. *From:* #226. *Where:* the probes in
+  `sdk/providers/src/engine/`. *Done when:* the check says so in its output,
+  or waits.
+- **On a hybrid (Mamba) model, an edit inside the cached part of a prompt
+  reuses nothing.** Measured on Nemotron-H over mlx_lm: the conversation that
+  grows by appending is fully reused, a changed last line or first word reuses
+  0 of 23k tokens. lulu already keeps a request's start fixed and appends
+  (`GUIDELINES.md`); the cost shows only where something rewrites the middle
+  (compaction, an edited earlier message), so such a rewrite costs a full
+  prefill of the rest on this kind of model (about 13 s at 23k tokens). Not
+  acted on. *From:* #226. *Where:* `engines/mlx-lm.md` "Measured".
+- **The checklist's rest needs a second chat template and a rotating-cache
+  model.** Only Nemotron was installed. *From:* #226. *Where:*
+  `engines/mlx-lm.md` "Open for the live check".
+
 ## Left by the other engines' thinking rows (#208)
 
-- **Every documented thinking row waits for a live check.** llama.cpp,
-  `mlx_lm` and `SGLang` are written from their specs and nothing was run;
+- **Every documented thinking row waits for a live check.** llama.cpp
+  and `SGLang` are written from their specs and nothing was run (`mlx_lm` was measured in #226);
   Ollama's `none`, LM Studio's Chat Completions control, and how
   these engines turn thinking off over Messages (Ollama's spec names `thinking`
   but not its values) are unstated. Epic

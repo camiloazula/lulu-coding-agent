@@ -1,0 +1,10 @@
+{
+  "model": "/Users/camilo/.omlx/models/mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit",
+  "messages": [
+    {
+      "role": "user",
+      "content": "A farmer has 17 sheep. All but 9 run away, then he buys twice as many as ran away. How many sheep does he have now? Think it through, then answer with the number."
+    }
+  ],
+  "max_tokens": 4096
+}

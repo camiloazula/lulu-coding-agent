@@ -1,0 +1,36 @@
+: keepalive 2048/23415
+
+: keepalive 4096/23415
+
+: keepalive 6144/23415
+
+: keepalive 8192/23415
+
+: keepalive 10240/23415
+
+: keepalive 12288/23415
+
+: keepalive 14336/23415
+
+: keepalive 16384/23415
+
+: keepalive 18432/23415
+
+: keepalive 20480/23415
+
+: keepalive 22528/23415
+
+: keepalive 23413/23415
+
+: keepalive 23414/23415
+
+: keepalive 23415/23415
+
+data: {"id": "chatcmpl-d2b3c7bc-5b86-4347-9e93-0f4175fae7ac", "system_fingerprint": "0.32.0-0.32.3-macOS-27.0-arm64-arm-64bit-Mach-O-applegpu_g17s", "object": "chat.completion.chunk", "model": "/Users/camilo/.omlx/models/mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit", "created": 1791651268, "choices": [{"index": 0, "finish_reason": null, "delta": {"role": "assistant", "content": "OK"}}]}
+
+data: {"id": "chatcmpl-d2b3c7bc-5b86-4347-9e93-0f4175fae7ac", "system_fingerprint": "0.32.0-0.32.3-macOS-27.0-arm64-arm-64bit-Mach-O-applegpu_g17s", "object": "chat.completion.chunk", "model": "/Users/camilo/.omlx/models/mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit", "created": 1791651268, "choices": [{"index": 0, "finish_reason": "stop", "delta": {"role": "assistant"}}]}
+
+data: {"id": "chatcmpl-d2b3c7bc-5b86-4347-9e93-0f4175fae7ac", "system_fingerprint": "0.32.0-0.32.3-macOS-27.0-arm64-arm-64bit-Mach-O-applegpu_g17s", "object": "chat.completion", "model": "/Users/camilo/.omlx/models/mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit", "created": 1791651268, "choices": [], "usage": {"prompt_tokens": 23415, "completion_tokens": 2, "total_tokens": 23417, "prompt_tokens_details": {"cached_tokens": 0}}}
+
+data: [DONE]
+

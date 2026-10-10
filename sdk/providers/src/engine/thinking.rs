@@ -311,10 +311,10 @@ fn write_template_flag(body: &mut Value) -> Written {
     }
 }
 
-/// `mlx_lm.server`, Chat Completions (documented): thinking is turned off with
+/// `mlx_lm.server`, Chat Completions (measured, #226): thinking is turned off with
 /// the chat-template flag `chat_template_kwargs.enable_thinking: false`, the
-/// only control (`server.py` 550-557; it ignores `reasoning_effort`). No cap is
-/// documented, and nothing is written on Messages.
+/// only control (`server.py` 550-557; it ignores `reasoning_effort`). No cap exists
+/// (measured), and nothing is written on Messages.
 fn template_flag(
     profile: &EngineProfile,
     protocol: BackendProtocol,
@@ -699,9 +699,9 @@ mod tests {
         assert_eq!(body, chat());
     }
 
-    /// `mlx_lm`, Chat Completions (documented): off is the template flag
+    /// `mlx_lm`, Chat Completions (measured, #226): off is the template flag
     /// alone, joining a person's own kwargs; an effort level, a cap (no cap is
-    /// documented) and Messages leave the body as it is.
+    /// measured) and Messages leave the body as it is.
     #[test]
     fn mlx_lm_turns_thinking_off_with_the_template_flag() {
         for engine in [Engine::MlxLm] {

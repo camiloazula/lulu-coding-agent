@@ -1,3 +1,3 @@
-provenance: source
-version: mlx-lm 0.32.0 (tag v0.32.0, PyPI 2026-10-01)
-from: mlx_lm/server.py@v0.32.0 APIHandler.handle_models_request (lines 1665-1721): HF-cache repos that have config.json + model.safetensors.index.json + tokenizer_config.json, plus the resolved --model path when it is a local dir; serialized with json.dumps (default separators)
+provenance: live
+version: mlx-lm 0.32.0 (Homebrew, mlx 0.32.3)
+from: GET http://localhost:8080/v1/models (HTTP 200), lulu engine check; --model was a local directory, so the id is its absolute path, model NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit, on 2026-10-10 (#226)

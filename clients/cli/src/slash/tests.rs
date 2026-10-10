@@ -1661,10 +1661,16 @@ async fn thinking_reports_that_an_engine_has_no_switch() {
 /// says why and sends nothing, and the settings tab's levels are a locked row.
 #[tokio::test]
 async fn an_engine_that_ignores_effort_has_no_effort_to_set() {
-    let mut app = thinking_app(Some(agent::model::Engine::Omlx));
+    for engine in [agent::model::Engine::Omlx, agent::model::Engine::MlxLm] {
+        an_engine_that_ignores_effort_has_none_to_set(engine).await;
+    }
+}
+
+async fn an_engine_that_ignores_effort_has_none_to_set(engine: agent::model::Engine) {
+    let mut app = thinking_app(Some(engine));
     let (op_tx, mut op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    assert_eq!(app.reasoning_words(), "thinking: on");
+    assert_eq!(app.reasoning_words(), "thinking: on", "{engine}");
     assert_eq!(
         app.settings_context().effort_unavailable,
         Some(agent::EffortUnavailable::Unsupported)

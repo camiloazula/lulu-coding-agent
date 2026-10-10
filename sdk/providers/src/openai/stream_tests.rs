@@ -407,3 +407,51 @@ async fn an_empty_reasoning_field_yields_nothing_and_does_not_mask_the_other() {
     assert_eq!(thinking_of(&events), "idea");
     assert!(captured.warnings().is_empty(), "{:?}", captured.warnings());
 }
+
+/// `mlx_lm.server`'s stream, recorded live (#226): a cold prompt makes it send a
+/// `: keepalive done/total` comment line for each prefill step, and the usage
+/// arrives last as a `chat.completion` object with no choices, a whole-prompt
+/// count and its `cached_tokens`.
+#[tokio::test]
+async fn mlx_lms_prefill_keepalives_are_skipped_and_its_usage_is_read() {
+    let (captured, _guard) = Captured::install();
+    let body = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/engines/mlx-lm/chat-stream-cold.sse"),
+    )
+    .expect("the fixture stream");
+    assert!(body.contains(": keepalive 23415/23415"), "a live stream");
+    let base_url = crate::http::serve_sse_once(body).await;
+    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
+    let response = model.complete(request()).await.expect("the stream decodes");
+    assert_eq!(response.usage.input_tokens, 23_415, "the whole prompt");
+    assert_eq!(response.usage.cache_read_tokens, 0, "a cold prompt");
+    assert_eq!(response.usage.output_tokens, 2);
+    assert!(
+        captured.warnings().is_empty(),
+        "a comment line is not an unknown piece: {:?}",
+        captured.warnings()
+    );
+}
+
+/// `mlx_lm.server` given `stream_options: {}` (recorded live, #226) ends the
+/// stream after its last chunk, with no usage chunk and no `[DONE]`. lulu always
+/// sends `include_usage: true`, so it does not ask for this, but a stream that
+/// ends that way still decodes to its text, and the missing usage is no count.
+#[tokio::test]
+async fn a_stream_that_ends_with_no_usage_and_no_done_still_decodes() {
+    let body = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/engines/mlx-lm/chat-stream-options-empty.sse"),
+    )
+    .expect("the fixture stream");
+    assert!(!body.contains("[DONE]") && !body.contains("\"usage\""));
+    let base_url = crate::http::serve_sse_once(body).await;
+    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
+    let response = model.complete(request()).await.expect("the stream decodes");
+    assert_eq!(
+        response.message.text_content(),
+        "Hi! How can I help you today"
+    );
+    assert_eq!(response.usage.input_tokens, 0, "no usage was sent");
+}

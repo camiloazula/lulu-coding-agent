@@ -362,7 +362,7 @@ mod tests {
     }
 
     /// #356, line 1: an engine whose profile says it ignores the effort hint
-    /// (oMLX measured, `mlx_lm` documented) has no effort to offer: ignored, no levels; the
+    /// (oMLX and `mlx_lm`, measured) has no effort to offer: ignored, no levels; the
     /// setting itself stays for the runner.
     #[test]
     fn an_engine_that_ignores_effort_offers_none() {

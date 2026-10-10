@@ -1,0 +1,3 @@
+provenance: live
+version: mlx-lm 0.32.0 (Homebrew, mlx 0.32.3)
+from: POST http://localhost:8080/v1/chat/completions (HTTP 200, text/event-stream), stream_options {}: the stream ends after the last chunk, with no usage chunk and no [DONE], model NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit, on 2026-10-10 (#226)

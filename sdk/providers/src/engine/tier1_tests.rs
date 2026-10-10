@@ -540,9 +540,11 @@ async fn mlx_lm() {
     let key = SecretString::from("k");
     let base = serve(
         vec![("/v1/models", fixture("mlx-lm/models.json"))],
-        "BaseHTTP/0.6 Python/3.12.7",
+        "BaseHTTP/0.6 Python/3.14.8",
     )
     .await;
+    let model =
+        "/Users/camilo/.omlx/models/mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit";
     assert_eq!(
         ensure_detected(
             BackendProtocol::OpenAi,
@@ -555,13 +557,7 @@ async fn mlx_lm() {
         Engine::MlxLm
     );
     assert_eq!(
-        read_engine_limits(
-            BackendProtocol::OpenAi,
-            &base,
-            &key,
-            "mlx-community/Qwen3-30B-A3B-4bit"
-        )
-        .await,
+        read_engine_limits(BackendProtocol::OpenAi, &base, &key, model).await,
         None,
         "mlx_lm enforces no window: nothing to read"
     );
@@ -571,4 +567,45 @@ async fn mlx_lm() {
         http_error(404, "mlx-lm/error-generation-dead.json"),
         ModelError::Http { status: 404, .. }
     ));
+    // Its own errors are a bare string (live, #226): a refused request or a plain
+    // failure with the server's words, never read as a window or memory refusal.
+    for (status, path, words, refused) in [
+        (
+            411,
+            "mlx-lm/error-411.json",
+            "Content-Length header is required",
+            false,
+        ),
+        (
+            400,
+            "mlx-lm/error-bad-json.json",
+            "Invalid JSON in request body",
+            true,
+        ),
+        (
+            400,
+            "mlx-lm/error-not-dict.json",
+            "should be a JSON dictionary",
+            true,
+        ),
+    ] {
+        match (http_error(status, path), refused) {
+            (
+                ModelError::InvalidRequest {
+                    status: got, body, ..
+                },
+                true,
+            )
+            | (
+                ModelError::Http {
+                    status: got, body, ..
+                },
+                false,
+            ) => {
+                assert_eq!(got, status, "{path}");
+                assert!(body.contains(words), "{path}: {body}");
+            }
+            (other, _) => panic!("{path}: {other:?}"),
+        }
+    }
 }

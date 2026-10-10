@@ -278,7 +278,7 @@ async fn a_rejected_thinking_field_is_retried_once_without_it() {
     assert!(events.iter().all(Result::is_ok), "{events:?}");
 }
 
-/// `mlx_lm` (documented): thinking off is the template flag on Chat
+/// `mlx_lm` (measured, #226): thinking off is the template flag on Chat
 /// Completions, joining a person's own kwargs; Messages is today's request.
 #[tokio::test]
 async fn mlx_lm_is_told_thinking_is_off_with_the_template_flag() {
