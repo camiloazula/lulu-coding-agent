@@ -13,6 +13,7 @@ use capabilities_core::ToolResponse;
 use serde_json::{json, Value};
 
 use crate::response::BashData;
+use crate::tools::bash::{DEFAULT_BASH_TIMEOUT_SECS, MAX_BASH_TIMEOUT_SECS, MIN_BASH_TIMEOUT_SECS};
 use crate::BashArgs;
 
 /// One tool's schema, as `#[tool]` builds it for the model.
@@ -58,7 +59,7 @@ fn golden_path() -> PathBuf {
 fn golden_schemas_match_the_tools() {
     let generated = generated();
     let path = golden_path();
-    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+    if std::env::var("UPDATE_GOLDEN").is_ok_and(|value| value == "1") {
         fs::write(&path, &generated).expect("write the golden snapshot");
         return;
     }
@@ -67,5 +68,24 @@ fn golden_schemas_match_the_tools() {
         golden == generated,
         "{} is out of date: regenerate it with `UPDATE_GOLDEN=1 cargo test -p capability-io golden_schemas` and review the diff",
         path.display()
+    );
+}
+
+/// The timeout's text and bounds come from the constants the clamp uses, so
+/// they cannot drift apart: the description names the same default and cap,
+/// and the schema's `default` and `maximum` are the constants themselves.
+#[test]
+fn the_timeout_text_follows_the_constants() {
+    let schema = slim::<BashArgs>();
+    let timeout = &schema["properties"]["timeout"];
+    assert_eq!(timeout["default"], json!(DEFAULT_BASH_TIMEOUT_SECS));
+    assert_eq!(timeout["maximum"], json!(MAX_BASH_TIMEOUT_SECS));
+    assert_eq!(timeout["minimum"], json!(MIN_BASH_TIMEOUT_SECS));
+    let description = timeout["description"].as_str().expect("a description");
+    assert!(
+        description.contains(&format!(
+            "Defaults to {DEFAULT_BASH_TIMEOUT_SECS}; capped at {MAX_BASH_TIMEOUT_SECS}."
+        )),
+        "{description}"
     );
 }

@@ -21,12 +21,15 @@ pub(crate) const DEFAULT_BASH_TIMEOUT_SECS: u32 = 30;
 /// process group it owns) for as long as it likes.
 pub(crate) const MAX_BASH_TIMEOUT_SECS: u32 = 600;
 
+/// The shortest timeout a model may ask for; anything lower is raised to it.
+pub(crate) const MIN_BASH_TIMEOUT_SECS: u32 = 1;
+
 /// The wall-clock budget for a `bash` call: the requested seconds, defaulted
-/// and clamped to [`MAX_BASH_TIMEOUT_SECS`].
+/// and clamped to [`MIN_BASH_TIMEOUT_SECS`]..=[`MAX_BASH_TIMEOUT_SECS`].
 pub(crate) fn effective_timeout(requested: Option<u32>) -> Duration {
     let secs = requested
         .unwrap_or(DEFAULT_BASH_TIMEOUT_SECS)
-        .min(MAX_BASH_TIMEOUT_SECS);
+        .clamp(MIN_BASH_TIMEOUT_SECS, MAX_BASH_TIMEOUT_SECS);
     Duration::from_secs(u64::from(secs))
 }
 
@@ -143,6 +146,8 @@ mod tests {
             Duration::from_secs(u64::from(DEFAULT_BASH_TIMEOUT_SECS))
         );
         assert_eq!(effective_timeout(Some(5)), Duration::from_secs(5));
+        // Zero would kill the command before it starts: the floor is one second.
+        assert_eq!(effective_timeout(Some(0)), Duration::from_secs(1));
         assert_eq!(
             effective_timeout(Some(MAX_BASH_TIMEOUT_SECS)),
             Duration::from_mins(10)

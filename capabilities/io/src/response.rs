@@ -27,10 +27,12 @@ pub(crate) struct BashData {
                            size, so the model can tell a complete result from a clamped one."
     )]
     pub truncated: bool,
-    #[field(description = "Size in bytes of the full combined output, before it was clamped.")]
+    #[field(
+        description = "Size in bytes of the combined stdout and stderr, after passing tests are folded into counts and before the head-and-tail clamp."
+    )]
     pub total_bytes: usize,
     #[field(
-        description = "The error lines picked out of the output (at most 10), for the model to read first."
+        description = "Up to 10 lines the output scan flagged as errors or failures (error, FAIL, panic, stack-frame and Traceback lines), in pattern order."
     )]
     pub key_lines: Vec<String>,
     #[field(

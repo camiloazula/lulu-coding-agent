@@ -219,24 +219,9 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     // The model-facing metadata bounds: the arguments derive `ToolArgs`, and the
     // payload inside the `Ok` type derives `ToolResult`. `legacy_metadata` skips
     // both: the temporary shim for tools not yet migrated, removed by #394.
-    let metadata_check = if legacy_metadata {
-        quote!()
-    } else {
-        let Some(result_ty) = ok_type(&sig.output) else {
-            return compile_err(
-                sig,
-                "#[tool] returns `Result<T, E>`, whose `T` must derive `ToolResult` (or mark `legacy_metadata` until #394)",
-            );
-        };
-        quote! {
-            {
-                fn __assert_tool_metadata<
-                    A: capabilities_core::ToolArgs,
-                    R: capabilities_core::ToolResult,
-                >() {}
-                __assert_tool_metadata::<#arg_ty, #result_ty>();
-            }
-        }
+    let metadata_check = match metadata_check(legacy_metadata, &sig.output, arg_ty) {
+        Ok(check) => check,
+        Err(error) => return error.to_compile_error().into(),
     };
 
     // Description now comes from the attribute, so every non-`#[tool]`
@@ -302,6 +287,34 @@ fn is_one_word_verb(verb: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase())
 }
 
+/// The compile-time bound check `#[tool]` puts at the top of its builder: the
+/// arguments are `ToolArgs` and the `Ok` type of the return is `ToolResult`.
+/// Empty when `legacy` (the temporary shim).
+fn metadata_check(
+    legacy: bool,
+    output: &ReturnType,
+    arg_ty: &Type,
+) -> syn::Result<proc_macro2::TokenStream> {
+    if legacy {
+        return Ok(quote!());
+    }
+    let Some(result_ty) = ok_type(output) else {
+        return Err(syn::Error::new_spanned(
+            output,
+            "#[tool] returns `Result<T, E>`, whose `T` must derive `ToolResult` (or mark `legacy_metadata` until #394)",
+        ));
+    };
+    Ok(quote! {
+        {
+            fn __assert_tool_metadata<
+                A: capabilities_core::ToolArgs,
+                R: capabilities_core::ToolResult,
+            >() {}
+            __assert_tool_metadata::<#arg_ty, #result_ty>();
+        }
+    })
+}
+
 /// The `T` of a `-> Result<T, E>` return type (`None` for any other shape).
 fn ok_type(output: &ReturnType) -> Option<&Type> {
     let ReturnType::Type(_, ty) = output else {
@@ -337,4 +350,114 @@ fn compile_err(tokens: impl ToTokens, msg: &str) -> TokenStream {
     syn::Error::new_spanned(tokens, msg)
         .to_compile_error()
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use quote::ToTokens;
+    use syn::{parse_quote, ReturnType, Type};
+
+    use super::{metadata_check, ok_type};
+
+    fn tokens(tokens: impl ToTokens) -> String {
+        tokens.to_token_stream().to_string()
+    }
+
+    #[test]
+    fn a_legacy_tool_gets_no_metadata_check() {
+        let output: ReturnType = parse_quote! { -> Result<String, String> };
+        let arg: Type = parse_quote! { Args };
+        let check = metadata_check(true, &output, &arg).expect("the shim never errors");
+        assert!(tokens(check).is_empty());
+    }
+
+    #[test]
+    fn a_migrated_tool_checks_its_arguments_and_its_payload() {
+        let output: ReturnType = parse_quote! { -> Result<ToolResponse<BashData>, String> };
+        let arg: Type = parse_quote! { BashArgs };
+        let check = tokens(metadata_check(false, &output, &arg).expect("a Result checks"));
+        assert!(check.contains("__assert_tool_metadata"), "{check}");
+        assert!(
+            check.contains("__assert_tool_metadata :: < BashArgs , ToolResponse < BashData > >"),
+            "{check}"
+        );
+    }
+
+    #[test]
+    fn a_migrated_tool_must_return_a_result() {
+        let output: ReturnType = parse_quote! { -> String };
+        let arg: Type = parse_quote! { Args };
+        let error = metadata_check(false, &output, &arg).expect_err("a String return is refused");
+        assert!(
+            error.to_string().contains("returns `Result<T, E>`"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn ok_type_is_the_first_argument_of_a_result() {
+        let plain: ReturnType = parse_quote! { -> Result<ToolResponse<ReadData>, String> };
+        assert_eq!(
+            tokens(ok_type(&plain).expect("a Result has an Ok type")),
+            "ToolResponse < ReadData >"
+        );
+        // A `Result` alias with one argument, such as `io::Result<T>`.
+        let alias: ReturnType = parse_quote! { -> io::Result<Payload> };
+        assert_eq!(
+            tokens(ok_type(&alias).expect("an alias has one")),
+            "Payload"
+        );
+        // Not a `Result` at all.
+        let option: ReturnType = parse_quote! { -> Option<Payload> };
+        assert!(ok_type(&option).is_none());
+        let unit: ReturnType = parse_quote! {};
+        assert!(ok_type(&unit).is_none());
+    }
+
+    /// The shim is for tools not yet migrated: its count may only fall until
+    /// #394 removes it. Counts the lines outside `sdk/tool-macro` (whose own
+    /// docs and tests name the flag) that mention it.
+    #[test]
+    fn the_legacy_shim_does_not_spread() {
+        const LIMIT: usize = 31;
+        let macro_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .canonicalize()
+            .expect("the crate directory exists");
+        let repo = macro_dir
+            .join("../..")
+            .canonicalize()
+            .expect("the repository root exists");
+        let mut count = 0;
+        count_legacy_lines(&repo, &macro_dir, &mut count);
+        assert!(
+            count <= LIMIT,
+            "{count} `legacy_metadata` uses: the shim may only shrink before #394 removes it"
+        );
+    }
+
+    fn count_legacy_lines(dir: &Path, skip: &Path, count: &mut usize) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            if path == skip || name == "target" || name == ".git" {
+                continue;
+            }
+            if path.is_dir() {
+                count_legacy_lines(&path, skip, count);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                if let Ok(text) = fs::read_to_string(&path) {
+                    *count += text
+                        .lines()
+                        .filter(|line| line.contains("legacy_metadata"))
+                        .count();
+                }
+            }
+        }
+    }
 }

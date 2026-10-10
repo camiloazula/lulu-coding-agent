@@ -8,7 +8,8 @@
 //! `#[field(...)]`, and the real type's `JsonSchema` impl delegates to the
 //! mirror. Doc comments are never copied, so a field's description can only come
 //! from `#[field(description = "...")]`, and a field without one is a compile
-//! error.
+//! error. A container's description is likewise given with
+//! `#[schemars(description = "...")]`: its doc comment is not copied either.
 
 use proc_macro2::TokenStream;
 use quote::quote;
@@ -62,8 +63,8 @@ pub(crate) fn expand(input: &DeriveInput, kind: Kind) -> syn::Result<TokenStream
 
     Ok(quote! {
         const _: () = {
-            #(#container_attrs)*
             #[derive(schemars::JsonSchema)]
+            #(#container_attrs)*
             #[allow(dead_code, reason = "the mirror only describes the fields; it is never built")]
             struct __ToolSchema {
                 #(#mirror_fields,)*

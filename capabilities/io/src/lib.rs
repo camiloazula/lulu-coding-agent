@@ -286,7 +286,7 @@ struct BashArgs {
     command: String,
     #[field(
         description = "Seconds before the command (and its process group) is killed with SIGKILL. Defaults to 30; capped at 600.",
-        min = 1,
+        min = tools::bash::MIN_BASH_TIMEOUT_SECS,
         max = tools::bash::MAX_BASH_TIMEOUT_SECS,
         default = tools::bash::DEFAULT_BASH_TIMEOUT_SECS
     )]
