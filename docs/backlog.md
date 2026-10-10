@@ -9,7 +9,7 @@ Each item says where it came from, why it was left, where it lives, and how
 to know it is fixed. `GUIDELINES.md` and the design docs (`docs/design/`)
 remain the authority for how the code works today.
 
-Last updated 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
+Last updated 2026-10-11, after the bash timeout ticket (#397); before it, 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
 
 ## 1. Ready to build
 
@@ -507,3 +507,23 @@ refinement, and none lets a repository or a stale process send a key anywhere.
 - **A case-only rename (`Groq` to `groq`) on a real macOS Keychain is unchecked**
   (doubles cover a folding and a case-sensitive store). *From:* #260 review.
   *Done when:* run by hand on a throwaway service and recorded in `docs/design/tui.md`.
+
+## Left by the bash timeout ticket (#397)
+
+*From:* #397 (tool metadata, ticket 6). The timeout message gives the background
+advice with `&` and a file that `read` reads, because `bash` has no job tool and
+no streaming output. Both are wanted only if a model still gets stuck on a slow
+command once the larger `timeout` and the advice are in front of it.
+
+- **Background jobs as a `bash` feature.** A command that keeps running after
+  its call returns, and a way to poll its status and output and to stop it,
+  both as tool results. Today the shell can only be left to run with `&` and a
+  file. *Where:* `capabilities/io/src/tools/bash.rs`, `state.rs` (`Inner::bash`
+  waits for the child). *Done when:* a job starts, reports its state and its
+  output so far, and is stopped by a call, with a test for each, and the
+  timeout message names the job tool instead of `&`.
+- **An idle-output timeout.** `bash` reads its output only at the end, so it
+  cannot tell a stuck command from a slow one; a command that prints nothing for
+  a long time is killed only when its whole timeout passes. *Where:* the same
+  wait in `Inner::bash`. *Done when:* output is streamed as it arrives, and a
+  command silent for a set time is killed with the output it printed so far.

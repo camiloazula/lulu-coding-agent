@@ -32,7 +32,7 @@ opentelemetry      = { workspace = true }
 thiserror          = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 tempfile = "3"
 capability-memory = { path = "../../capabilities/memory" }
 capability-permission = { path = "../../capabilities/permission" }

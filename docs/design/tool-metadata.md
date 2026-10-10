@@ -112,3 +112,65 @@ value is not checked against that schema, so a backend answer of any shape
 reaches the model unchanged. The golden snapshot for those tools records the
 io backend's envelope (the `ToolResponse` of the io types), not `RawEnvelope`'s
 schema.
+
+## A timed-out `bash` call
+
+A call the timeout kills returns `code: error`, and its output is gone. Its
+error names the seconds it ran, says the output was discarded, and gives the
+remedy: below the maximum (600 s), a larger `timeout`; at the maximum, run the
+command in the background with its output in a file and `read` that file.
+Only `read` is promised for that file, because `bash` has no job tool (see
+`docs/backlog.md`).
+
+The redirect is a guard in the io capability (`capabilities/io/src/tools/bash_guard.rs`),
+not in the agent's run loop:
+
+- The run loop sees argument text and result text. Knowing that a `bash`
+  call's `timeout` is its budget, and that `| tail` is a filter, is `bash`'s
+  own knowledge, and `sdk/agent` must not depend on the io capability.
+- io already keeps `bash`'s working directory in the session's
+  `SessionState`, so the guard's slot sits there too (no process static).
+- The slot holds the last `bash` call, and only if that call was killed. It
+  is per session: a second session's `bash` calls never see the first's slot.
+
+A call is refused only when all three hold: its command, with `2>&1` and
+trailing pipe stages dropped, equals the killed command's; its effective
+`timeout` is not larger than the killed one's; and the killed timeout is below
+the maximum. The refusal is `code: error` and names the timeout to pass. At the
+maximum nothing is refused, because no larger timeout exists. A command that
+finished in time is never refused.
+
+The filter rule is deliberately broad. Any trailing pipe stage with no `;`,
+`&`, `|` or newline in it is a filter, not only the usual `tail`, `head`,
+`grep`. So `make | tee build.log` and `producer | xargs rm` count as the same
+command as `make` and `producer`: a retry through them at the same timeout is
+refused, the same as a retry through `| tail`. A stage holding a separator
+(`make | grep x && make test`) is part of the command and is not dropped.
+
+How the slot changes:
+
+- **A completed call clears it.** Any `bash` call that ran to its end clears
+  the slot, whatever its exit code: a non-zero exit is a completed call.
+- **A timeout replaces it.** The killed call becomes the slot's command and
+  timeout, whatever was there before.
+- **A refused call changes nothing.** It did not run, so the slot keeps the
+  command it refused, and the same retry is refused again until a larger
+  `timeout` runs or a call completes.
+- **A shell error neither records nor clears it.** A `bash` call whose shell
+  cannot be spawned or waited on fails with `shell error`. That is neither a
+  timeout nor a completion, so the slot stays as it was.
+- **A non-bash call changes nothing.** Reads, searches, edits and writes do not
+  touch the slot. An edit between two identical runs does not lift the refusal:
+  after `bash` timed out at 30 s, an `edit`, then the same command at 30 s
+  through a pipe is still refused. The model's way past it is a larger
+  `timeout`, which always runs, so it is never left without a way to run the
+  command.
+
+Pinned by `bash_guard`'s unit tests (comparison, the filter rule, timeout
+comparison, state), by `tools/bash.rs` (the message at and below the maximum; a
+background command outlives its call; through `run_bash`: a completed command
+clears the slot, a later timeout replaces it, and the slot is per session), and
+by `runtime/tests/bad_model.rs` (redirected at the same timeout, run at a larger
+one, not refused at the maximum, never refused when it finishes, run again after
+a completed command between two timeouts, still redirected after a write between
+two timeouts).

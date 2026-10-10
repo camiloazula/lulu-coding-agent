@@ -13,7 +13,7 @@ use capabilities_core::process::{read_capped, MAX_STREAM_BYTES};
 use capabilities_core::CapabilityContext;
 
 pub(crate) const CWD_MARKER: &str = "__LULU_CWD__:";
-const STATE_OWNER: &str = "io-local";
+pub(crate) const STATE_OWNER: &str = "io-local";
 const BASH_CWD_KEY: &str = "bash-cwd";
 
 /// Largest file `read` returns whole when no line range is given. Above it

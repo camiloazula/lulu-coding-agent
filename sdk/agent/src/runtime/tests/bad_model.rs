@@ -235,6 +235,178 @@ async fn reading_through_bash_is_redirected_and_does_not_unlock_an_edit() {
     );
 }
 
+/// A `bash` call with a command and a `timeout`, as the model writes it.
+fn bash_args(command: &str, timeout: u32) -> String {
+    serde_json::json!({ "command": command, "timeout": timeout }).to_string()
+}
+
+#[tokio::test]
+async fn a_timed_out_command_is_redirected_when_retried_through_a_pipe_at_the_same_timeout() {
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let model = ScriptedModel::new(vec![
+        // Killed at 1s; its output is gone, and the error names the remedy.
+        call_turn("b1", "bash", &bash_args("sleep 2 && echo finished", 1)),
+        // The same command through a pipe at the same timeout: refused, not run.
+        call_turn(
+            "b2",
+            "bash",
+            &bash_args("sleep 2 && echo finished | tail -n 20", 1),
+        ),
+        // With a larger timeout the same command runs to the end.
+        call_turn(
+            "b3",
+            "bash",
+            &bash_args("sleep 2 && echo finished | tail -n 20", 5),
+        ),
+        text_turn("done"),
+    ]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "run the slow build", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 3, "{results:?}");
+    assert!(
+        results[0].contains("command timed out after 1s and was killed"),
+        "{}",
+        results[0]
+    );
+    assert!(
+        results[0].contains("Pass a larger `timeout`, up to 600"),
+        "{}",
+        results[0]
+    );
+    assert!(results[1].contains("refused"), "{}", results[1]);
+    assert!(
+        results[1].contains("Pass a `timeout` above 1"),
+        "{}",
+        results[1]
+    );
+    assert!(!results[1].contains("finished"), "{}", results[1]);
+    assert!(
+        results[2].contains("finished") && !results[2].contains("refused"),
+        "{}",
+        results[2]
+    );
+    assert_eq!(result.end, RunEnd::Output("done".into()));
+}
+
+#[tokio::test]
+async fn a_command_that_completes_between_two_timeouts_is_not_redirected() {
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", &bash_args("sleep 2 && echo finished", 1)),
+        // Any call that runs to its end clears the guard, so the model moves on.
+        call_turn("b2", "bash", &bash_args("echo ok", 1)),
+        // The same command through a pipe at the same timeout runs again.
+        call_turn(
+            "b3",
+            "bash",
+            &bash_args("sleep 2 && echo finished | tail -n 20", 1),
+        ),
+        text_turn("done"),
+    ]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "run the slow build twice", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 3, "{results:?}");
+    assert!(results[0].contains("timed out after 1s"), "{}", results[0]);
+    assert!(results[1].contains("ok"), "{}", results[1]);
+    assert!(
+        results[2].contains("timed out after 1s") && !results[2].contains("refused"),
+        "{}",
+        results[2]
+    );
+}
+
+#[tokio::test]
+async fn an_edit_between_two_timeouts_does_not_lift_the_redirect() {
+    // Only `bash` moves the guard: a write in between is not a completion, so
+    // the same retry is still redirected, and the model must raise `timeout`.
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let write = serde_json::json!({ "path": "fix.txt", "content": "fixed\n" }).to_string();
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", &bash_args("sleep 2 && echo finished", 1)),
+        call_turn("w1", "write", &write),
+        call_turn(
+            "b2",
+            "bash",
+            &bash_args("sleep 2 && echo finished | tail -n 20", 1),
+        ),
+        text_turn("done"),
+    ]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "fix it and run the slow build", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 3, "{results:?}");
+    assert!(results[0].contains("timed out after 1s"), "{}", results[0]);
+    assert!(results[1].contains("fix.txt"), "{}", results[1]);
+    assert!(results[2].contains("refused"), "{}", results[2]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_timeout_at_the_maximum_is_not_refused_and_gets_the_background_advice() {
+    // A command that never ends is killed at the maximum. The paused clock
+    // fires that timeout at once, so the test does not wait ten minutes.
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", &bash_args("sleep 1000", 600)),
+        call_turn("b2", "bash", &bash_args("sleep 1000 | tail -n 20", 600)),
+        text_turn("gave up"),
+    ]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "wait for the job", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 2, "{results:?}");
+    for body in &results {
+        assert!(body.contains("timed out after 600s"), "{body}");
+        assert!(body.contains("run it in the background"), "{body}");
+        assert!(!body.contains("refused"), "{body}");
+        assert!(!body.contains("larger `timeout`"), "{body}");
+    }
+}
+
+#[tokio::test]
+async fn a_command_that_finishes_in_time_is_never_refused() {
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", &bash_args("echo finished", 1)),
+        call_turn("b2", "bash", &bash_args("echo finished | tail -n 20", 1)),
+        text_turn("done"),
+    ]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "say finished twice", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 2, "{results:?}");
+    for body in &results {
+        assert!(body.contains("finished"), "{body}");
+        assert!(!body.contains("refused"), "{body}");
+    }
+}
+
 #[tokio::test]
 async fn a_claimed_count_that_contradicts_the_search_is_sent_back() {
     let (dir, ctx) = workspace(&[
