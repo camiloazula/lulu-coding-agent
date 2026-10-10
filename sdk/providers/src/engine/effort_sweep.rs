@@ -93,13 +93,19 @@ pub struct EffortSweep {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReasoningReading {
     /// Fewer than [`MIN_LEVELS_TO_COMPARE`] levels were accepted: too few to
-    /// compare, since with three the chance of a rising order alone is 1 in 3.
+    /// compare, since with three the chance of a rising or a falling order
+    /// alone is 1 in 3.
     TooFew,
-    /// No reasoning at all at any accepted level: the model may not think, or
-    /// its thinking comes in a field lulu does not read.
+    /// No reasoning at all at any accepted level (nothing at or above
+    /// [`REASONING_CHAR_FLOOR`] characters, or [`REASONING_TOKEN_FLOOR`] tokens
+    /// where the server counts them): the model may not think, or its thinking
+    /// comes in a field lulu does not read.
     NoReasoning,
     /// The reasoning did not change with the level (largest within 1.5 times
-    /// the smallest): the engine may ignore the hint.
+    /// the smallest): the engine may ignore the hint. This check runs before
+    /// the trend and the step, so a real rise or fall that small (a series
+    /// that climbs from 1,000 to 1,400) reads here too, by decision: see
+    /// [`reasoning_reading`].
     Unchanged,
     /// The reasoning rose or fell with the level (a trend through the level
     /// order, or a clear step between its lower and upper levels): the engine
@@ -117,9 +123,29 @@ pub enum ReasoningReading {
 }
 
 /// The accepted levels the sweep needs before it compares them. One sample per
-/// level is noisy: at three levels one pure-noise ordering in three rises, so
-/// no rule over three can tell a response from chance.
+/// level is noisy: at three levels one pure-noise ordering in three rises or
+/// falls, so no rule over three can tell a response from chance.
 pub const MIN_LEVELS_TO_COMPARE: usize = 4;
+
+/// The characters of reasoning below which a level counts as having done none:
+/// 32. A server that thinks nothing can still return a blank: a newline or two
+/// in `reasoning_content`, or the empty tags of a template (`<think>\n\n</think>`
+/// is 17 characters). Read as an amount, one character at `xhigh` and `max`
+/// against nothing before them is a clean step (`[0, 0, 0, 0, 0, 1, 1]`): the
+/// step rule would read it as the engine honouring the level, and it is a
+/// blank. 32 sits above those and below thinking on purpose (a one-line thought
+/// is about 70). Tokens have their own floor, [`REASONING_TOKEN_FLOOR`]: a token
+/// is about four characters. It applies to the reasoning compared
+/// (`reasoning_amounts`), not to the length of the reply, which is never near
+/// zero.
+pub const REASONING_CHAR_FLOOR: u64 = 32;
+
+/// The reasoning tokens below which a level counts as having done none: 8. An
+/// empty think pair is 3 to 5 tokens; a recorded vLLM answer that reasoned
+/// briefly ("We need to respond to user... Final: Hi.", 73 characters) reports
+/// 22, so 8 keeps real thinking, and a server whose tokens never reach it is
+/// read by the characters of reasoning instead (see `reasoning_amounts`).
+pub const REASONING_TOKEN_FLOOR: u64 = 8;
 
 /// Send [`SWEEP_PROMPT`] at every level of [`SWEEP_LEVELS`] to `model` at
 /// `base_url`, speaking `provider`'s protocol, in the order of the list. The
@@ -306,8 +332,10 @@ fn within_one_and_a_half(amounts: &[u64]) -> bool {
 /// Whether `amounts`, in the order of the levels, rise or fall with the level:
 /// Kendall's rank correlation over every pair of levels (a pair that ties
 /// counts for neither side) is at least 0.7 in size. Only the order is read, so
-/// one huge answer cannot make a trend. For seven levels it takes at most three
-/// pairs out of order; pure noise passes about one series in thirty-five.
+/// one huge answer cannot make a trend. Seven levels have 21 pairs, so tau is
+/// (21 - 2k) / 21 with k pairs out of order and no ties: k = 3 is 15/21 = 0.714
+/// (a trend), k = 4 is 13/21 = 0.619 (not). Pure noise passes about 3% of
+/// seven-level series, or one in thirty-three (the tests pin both sides of 0.7).
 fn rises_or_falls_with_level(amounts: &[u64]) -> bool {
     let mut rising = 0_usize;
     let mut falling = 0_usize;
@@ -328,7 +356,10 @@ fn rises_or_falls_with_level(amounts: &[u64]) -> bool {
 /// each, whose amounts do not overlap and sit further apart than the widest
 /// spread inside either part: a switch the level makes (`none` thinking about
 /// nothing while the rest think), which a rank correlation under-reads when the
-/// parts are flat. Seven levels of pure noise pass about one series in ninety.
+/// parts are flat. Seven levels of pure noise pass it alone about 1 series in 70
+/// to 90 (1.2 to 1.4%, the same at 20, 30 and 40% spread; normal draws give 1 in
+/// 85, lognormal 1 in 72 to 79); with the trend, the whole reading passes 3 to
+/// 4%.
 fn steps_between_levels(amounts: &[u64]) -> bool {
     (2..=amounts.len().saturating_sub(2)).any(|cut| {
         let (lower, upper) = amounts.split_at(cut);
@@ -359,21 +390,29 @@ fn answers_to_level(amounts: &[u64]) -> bool {
 
 /// The reasoning each accepted probe did, as one number to compare: the tokens
 /// the server reports as reasoning where every accepted probe reports them and
-/// at least one is not zero, else the characters of reasoning in the answers (a
-/// server that reports 0 tokens may still return reasoning text).
+/// at least one reaches [`REASONING_TOKEN_FLOOR`], else the characters of
+/// reasoning in the answers (a server that reports no tokens, or only a blank's,
+/// may still return reasoning text). An amount under its unit's floor counts as
+/// zero: a blank is not thinking.
 fn reasoning_amounts(readings: &[&Reading]) -> Vec<u64> {
     let tokens: Vec<u64> = readings
         .iter()
         .filter_map(|reading| reading.reasoning_tokens)
         .collect();
-    if tokens.len() == readings.len() && tokens.iter().any(|n| *n > 0) {
-        tokens
-    } else {
-        readings
-            .iter()
-            .map(|reading| reading.reasoning_chars as u64)
-            .collect()
-    }
+    let (amounts, floor) =
+        if tokens.len() == readings.len() && tokens.iter().any(|n| *n >= REASONING_TOKEN_FLOOR) {
+            (tokens, REASONING_TOKEN_FLOOR)
+        } else {
+            let chars = readings
+                .iter()
+                .map(|reading| reading.reasoning_chars as u64)
+                .collect();
+            (chars, REASONING_CHAR_FLOOR)
+        };
+    amounts
+        .into_iter()
+        .map(|amount| if amount < floor { 0 } else { amount })
+        .collect()
 }
 
 /// What the accepted probes say about the level changing the reasoning. The
@@ -381,6 +420,17 @@ fn reasoning_amounts(readings: &[&Reading]) -> Vec<u64> {
 /// order is what a trend is read against. Each level has one sample at the
 /// model's default temperature, so a spread alone is not a response; see
 /// [`rises_or_falls_with_level`] and [`steps_between_levels`] for what is.
+///
+/// The check for "within 1.5 times" runs before the trend and the step, on
+/// purpose: a real rise or fall that small (a strictly rising `[1000, 1100,
+/// 1200, 1300, 1400]`) reads `Unchanged`, not `Changed`. One sample per level
+/// moves by 20 to 40% on its own, so a series inside 1.5 times is the band noise
+/// fills, and a trend there is no evidence: judged on pure noise (400,000
+/// series per row, 20 to 40% spread) dropping the check would raise the false
+/// `Changed` at four levels from 7 to 14% to 15% (double, at the low end of the
+/// spread) and by up to a point at seven (3.0 to 3.9% with it, 3.9% without).
+/// `Unchanged` only says the engine "may" ignore the hint, and an effect under
+/// 1.5 times is not one a level choice can be relied on for.
 #[must_use]
 pub fn reasoning_reading(probes: &[EffortProbe]) -> ReasoningReading {
     let readings = accepted_readings(probes);
@@ -523,14 +573,21 @@ mod tests {
     /// The probes for `chars` of reasoning text, one per level in order, from a
     /// server that reports no reasoning tokens (oMLX's shape).
     fn series_of_chars(chars: &[usize]) -> Vec<EffortProbe> {
+        series_of_both(&[None; 7], chars)
+    }
+
+    /// The probes for reasoning `tokens` (where the server reports them) and
+    /// `chars` of reasoning text, one per level in order, with a reply of the
+    /// same length at every level so only the reasoning varies.
+    fn series_of_both(tokens: &[Option<u64>], chars: &[usize]) -> Vec<EffortProbe> {
         SWEEP_LEVELS
             .iter()
-            .zip(chars)
-            .map(|(level, chars)| EffortProbe {
+            .zip(tokens.iter().zip(chars))
+            .map(|(level, (tokens, chars))| EffortProbe {
                 level,
                 outcome: EffortOutcome::Accepted(Reading {
                     completion_tokens: Some(900),
-                    reasoning_tokens: None,
+                    reasoning_tokens: *tokens,
                     reasoning_chars: *chars,
                     answer_chars: 10,
                 }),
@@ -607,6 +664,173 @@ mod tests {
         assert_eq!(
             reasoning_reading(&series(&[100, 110, 100, 900, 105, 95, 100])),
             ReasoningReading::Inconclusive
+        );
+    }
+
+    /// The trend threshold (0.7) is pinned from both sides, at seven levels.
+    /// There are 21 pairs, and with no ties tau is (21 - 2k) / 21 for k pairs
+    /// out of order. Three out of order is 15/21 = 0.714, a trend; four is
+    /// 13/21 = 0.619, not one. So a threshold at 0.5 or 0.6 (5 or 4 pairs
+    /// allowed) calls the second a trend, and one at 0.8 or 0.9 (2 or 1 pairs)
+    /// refuses the first.
+    #[test]
+    fn the_trend_threshold_sits_between_three_and_four_pairs_out_of_order() {
+        // Swaps (1,2), (3,4), (5,6) of 1..=7 are three pairs out of order.
+        let three = [200, 100, 400, 300, 600, 500, 700];
+        // Swaps (1,2), (3,4), and 7 before 5 and 6 are four: (2,1), (4,3), (7,5), (7,6).
+        let four = [200, 100, 400, 300, 700, 500, 600];
+        for (name, mut amounts, trend, reading) in [
+            ("three, rising", three, true, ReasoningReading::Changed),
+            ("four, rising", four, false, ReasoningReading::Inconclusive),
+        ] {
+            assert_eq!(rises_or_falls_with_level(&amounts), trend, "{name}");
+            // No step either: the reading is the trend's alone.
+            assert!(!steps_between_levels(&amounts), "{name}");
+            assert_eq!(reasoning_reading(&series(&amounts)), reading, "{name}");
+            // Falling is the same order read the other way.
+            amounts.reverse();
+            assert_eq!(
+                rises_or_falls_with_level(&amounts),
+                trend,
+                "{name}, reversed"
+            );
+            assert_eq!(
+                reasoning_reading(&series(&amounts)),
+                reading,
+                "{name}, reversed"
+            );
+        }
+    }
+
+    /// A series that climbs within 1.5 times is a real rise, and reads
+    /// `Unchanged` all the same: the check for 1.5 times runs first, by
+    /// decision (`reasoning_reading`). The trend would call it one.
+    #[test]
+    fn a_small_real_rise_reads_unchanged() {
+        for amounts in [
+            &[1_000, 1_100, 1_200, 1_300, 1_400][..],
+            &[1_000, 1_080, 1_160, 1_240, 1_320, 1_400, 1_450][..],
+        ] {
+            assert!(rises_or_falls_with_level(amounts), "{amounts:?}");
+            assert_eq!(
+                reasoning_reading(&series(amounts)),
+                ReasoningReading::Unchanged,
+                "{amounts:?}"
+            );
+        }
+    }
+
+    /// A blank is not thinking: an amount under its unit's floor counts as
+    /// none, so one character (or a token or two) at `xhigh` and `max`, as from
+    /// a server with thinking off, is not a step. The floor itself is thinking.
+    #[test]
+    fn a_blank_under_the_floor_is_not_a_response() {
+        let tokens_with_tail = |tail: u64| -> Vec<EffortProbe> {
+            let tokens = [0, 0, 0, 0, 0, tail, tail].map(Some);
+            series_of_both(&tokens, &[0; 7])
+        };
+        let chars_with_tail = |tail: u64| {
+            let tail = usize::try_from(tail).expect("a small number");
+            series_of_chars(&[0, 0, 0, 0, 0, tail, tail])
+        };
+        for tail in [1, 2, 5, REASONING_TOKEN_FLOOR - 1] {
+            assert_eq!(
+                reasoning_reading(&tokens_with_tail(tail)),
+                ReasoningReading::NoReasoning,
+                "{tail} tokens"
+            );
+        }
+        for tail in [1, 2, 17, REASONING_CHAR_FLOOR - 1] {
+            assert_eq!(
+                reasoning_reading(&chars_with_tail(tail)),
+                ReasoningReading::NoReasoning,
+                "{tail} characters"
+            );
+        }
+        // Each floor itself is thinking.
+        assert_eq!(
+            reasoning_reading(&tokens_with_tail(REASONING_TOKEN_FLOOR)),
+            ReasoningReading::Changed
+        );
+        assert_eq!(
+            reasoning_reading(&chars_with_tail(REASONING_CHAR_FLOOR)),
+            ReasoningReading::Changed
+        );
+        // A blank among real thinking changes nothing: it was none already.
+        let among = [0, 1, 500, 520, 510, 505, 495].map(Some);
+        assert_eq!(
+            reasoning_reading(&series_of_both(&among, &[0; 7])),
+            ReasoningReading::Changed
+        );
+    }
+
+    /// The tokens are read only when some level reaches the token floor, and
+    /// the characters otherwise, the same whether the server reports zeros or
+    /// a blank's token or two: it is not a different reading for a 1 than a 0.
+    #[test]
+    fn tokens_of_a_blank_fall_back_to_the_characters_like_zeros() {
+        let chars = [800, 1_000, 1_300, 1_700, 2_100, 2_400, 2_600];
+        for tokens in [0, 1, REASONING_TOKEN_FLOOR - 1] {
+            assert_eq!(
+                reasoning_reading(&series_of_both(&[Some(tokens); 7], &chars)),
+                ReasoningReading::Changed,
+                "{tokens} tokens"
+            );
+        }
+        // At the token floor the tokens are the amounts: all alike, unchanged.
+        assert_eq!(
+            reasoning_reading(&series_of_both(&[Some(REASONING_TOKEN_FLOOR); 7], &chars)),
+            ReasoningReading::Unchanged
+        );
+    }
+
+    /// A brief real thought on a server that reports its reasoning tokens is
+    /// not none: the recorded vLLM answer (Qwen3.8, 22 reasoning tokens, 73
+    /// characters) read at every level is unchanged, not "no reasoning".
+    #[test]
+    fn a_brief_recorded_thought_is_not_read_as_none() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/engines/vllm/chat-reasoning.json");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let reading = read(BackendProtocol::OpenAi, &text);
+        assert_eq!(reading.reasoning_tokens, Some(22));
+        assert!(reading.reasoning_chars > 0);
+        let probes: Vec<EffortProbe> = SWEEP_LEVELS
+            .iter()
+            .map(|level| EffortProbe {
+                level,
+                outcome: EffortOutcome::Accepted(reading.clone()),
+                elapsed: Duration::ZERO,
+            })
+            .collect();
+        assert_eq!(reasoning_reading(&probes), ReasoningReading::Unchanged);
+        // The 22 tokens count on their own too, with no reasoning text to
+        // fall back on (a server that counts its thinking and hides it).
+        let hidden = series_of_both(&[Some(22); 7], &[0; 7]);
+        assert_eq!(reasoning_reading(&hidden), ReasoningReading::Unchanged);
+    }
+
+    /// Only `none` thinking nothing is one sample: it reads `Inconclusive`,
+    /// like any lone level far from the rest (a step takes two levels a side).
+    /// A model that sometimes answers without thinking looks the same, and one
+    /// more level at zero (`minimal`) is a switch.
+    #[test]
+    fn a_lone_zero_at_none_is_not_a_switch() {
+        for amounts in [
+            [0, 500, 500, 500, 500, 500, 500],
+            [0, 500, 520, 510, 505, 495, 500],
+            [500, 500, 500, 500, 500, 500, 0],
+        ] {
+            assert_eq!(
+                reasoning_reading(&series(&amounts)),
+                ReasoningReading::Inconclusive,
+                "{amounts:?}"
+            );
+        }
+        assert_eq!(
+            reasoning_reading(&series(&[0, 0, 500, 500, 500, 500, 500])),
+            ReasoningReading::Changed
         );
     }
 

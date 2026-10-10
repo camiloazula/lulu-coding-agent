@@ -390,7 +390,7 @@ async fn fake_omlx_with_efforts() -> String {
                 ),
                 "/v1/messages" => (
                     200,
-                    r#"{"content":[{"type":"thinking","thinking":"hmm hmm hmm"},{"type":"text","text":"27"}],"usage":{"input_tokens":30,"output_tokens":20}}"#.to_string(),
+                    r#"{"content":[{"type":"thinking","thinking":"nine stay, eight ran off, so he buys sixteen more"},{"type":"text","text":"25"}],"usage":{"input_tokens":30,"output_tokens":20}}"#.to_string(),
                 ),
                 _ => (404, String::new()),
             };
