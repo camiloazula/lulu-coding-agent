@@ -57,16 +57,28 @@ mod tests {
     #[test]
     fn default_instructions_commit_to_a_reading_and_filter_search_hits() {
         assert!(SYSTEM_INSTRUCTIONS.contains("state that reading in a sentence and answer it"));
-        assert!(SYSTEM_INSTRUCTIONS.contains("merely share a word with the question"));
+        assert!(SYSTEM_INSTRUCTIONS.contains("List only the matches that do"));
     }
 
     /// A weak local model explores with `cat`/`grep` through `bash`, whose
     /// output is clamped, instead of `read`/`text_search`, which return the
-    /// whole thing. The default instructions must say which tool reads and
-    /// which tool runs, and must list reading before running.
+    /// whole thing. Which tool reads and which runs is the io capability's one
+    /// rule (`IO.md`), so the base instructions must not say it again; they
+    /// still list reading before running in the find-out step.
     #[test]
-    fn default_instructions_send_reading_to_read_and_running_to_bash() {
-        assert!(SYSTEM_INSTRUCTIONS.contains("`bash` is for running things"));
+    fn tool_boundaries_are_stated_once_in_the_composed_prompt() {
+        use capabilities_core::Capability;
+
+        let io = capability_io::LocalIo::new()
+            .instructions()
+            .expect("io carries the tool rule");
+        let composed = format!("{}\n\n{io}", effective_system_prompt(&Config::default()));
+        for rule in ["`bash` runs things", "text_search` finds text"] {
+            assert_eq!(composed.matches(rule).count(), 1, "{rule}: {composed}");
+        }
+        assert_eq!(composed.matches("`cat`").count(), 0, "{composed}");
+        assert!(!SYSTEM_INSTRUCTIONS.contains("`bash` is for running things"));
+
         let find_out = SYSTEM_INSTRUCTIONS
             .lines()
             .find(|l| l.starts_with("1. Find out:"))
