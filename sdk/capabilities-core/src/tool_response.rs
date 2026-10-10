@@ -30,11 +30,13 @@ fn trim(s: &str, max: usize) -> String {
     format!("{}…", &s[..cut])
 }
 
-/// The disposition of a tool call. The runtime/CLI branch on this to decide
-/// how to render the result; `Truncated` is a *successful* call whose payload
-/// was capped, distinct from an `Error`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(
+    description = "The disposition of a tool call. The runtime/CLI branch on this to decide\n\
+                   how to render the result; `Truncated` is a *successful* call whose payload\n\
+                   was capped, distinct from an `Error`."
+)]
 pub enum ToolCode {
     Ok,
     Error,

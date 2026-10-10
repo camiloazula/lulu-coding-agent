@@ -34,19 +34,23 @@ pub struct AstSearchHit {
     pub in_test: bool,
 }
 
-/// Why an `ast_search` came back with zero hits. An `ast_search` zero is the
-/// single most-misread result (the model treats it as "X does not exist"), so
-/// the caveat is TYPED rather than a sentence: the variant distinguishes the
-/// two very different causes, and the model can branch on it.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(
+    description = "Why an `ast_search` came back with zero hits. An `ast_search` zero is the\n\
+                   single most-misread result (the model treats it as \"X does not exist\"), so\n\
+                   the caveat is TYPED rather than a sentence: the variant distinguishes the\n\
+                   two very different causes, and the model can branch on it."
+)]
 pub enum AstZeroReason {
-    /// No files of the requested language were scanned at all — wrong
-    /// language, wrong path, or gitignored. NOT absence of the symbol.
+    #[schemars(
+        description = "No files of the requested language were scanned at all — wrong\n\
+                       language, wrong path, or gitignored. NOT absence of the symbol."
+    )]
     NoFilesScanned,
-    /// Files were scanned but none matched. `ast_search` is
-    /// shape/visibility-strict and silently misses pub/async/generic/method
-    /// forms; this is NOT proof of absence — confirm with `text_search`.
+    #[schemars(description = "Files were scanned but none matched. `ast_search` is\n\
+                       shape/visibility-strict and silently misses pub/async/generic/method\n\
+                       forms; this is NOT proof of absence — confirm with `text_search`.")]
     NoStructuralMatch,
 }
 

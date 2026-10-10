@@ -25,9 +25,15 @@ Then declare a tool, build, and run a turn:
 ```rust
 use lulu_sdk::prelude::*;
 
-#[derive(serde::Deserialize, JsonSchema)]
+#[derive(serde::Deserialize, ToolArgs)]
 struct Shout {
-    /// The text to shout.
+    #[field(description = "The text to shout.")]
+    text: String,
+}
+
+#[derive(Clone, serde::Serialize, ToolResult)]
+struct Shouted {
+    #[field(description = "The text, in upper case.")]
     text: String,
 }
 
@@ -36,8 +42,8 @@ struct Megaphone;
 
 impl Megaphone {
     #[tool(name = "shout", description = "Upper-case some text.", verb = "Shout", target = "{text}", read_only)]
-    async fn shout(&self, args: Shout) -> Result<String, String> {
-        Ok(args.text.to_uppercase())
+    async fn shout(&self, args: Shout) -> Result<Shouted, String> {
+        Ok(Shouted { text: args.text.to_uppercase() })
     }
 }
 
@@ -47,6 +53,14 @@ let bundle = lulu_sdk::builder() // every enabled capability, in Lulu's order
     .build()?;
 let run = bundle.runner.run(bundle.stateless_context(), "shout hello", &[]).await?;
 ```
+
+The model-facing text of a tool's arguments and result is written as
+attributes: `#[field(description = "...")]` on each field of a
+`#[derive(ToolArgs)]` or `#[derive(ToolResult)]` struct. A field without one
+is a compile error, and a doc comment is not sent to the model. A `#[tool]`
+whose arguments derive only `JsonSchema`, or whose result is not a
+`ToolResult`, does not compile: this is a breaking change for tools written
+before the derives existed.
 
 `use lulu_sdk::prelude::*` is what makes `#[tool]` work in a crate that
 depends on `lulu-sdk` alone: the macro's expansion names `model`,
