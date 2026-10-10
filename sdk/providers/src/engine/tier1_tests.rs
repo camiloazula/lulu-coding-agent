@@ -211,6 +211,18 @@ fn omlx_live_answers_say_what_the_doc_says() {
         }
     }
     assert!(streamed.contains("26 sheep") && streamed.contains("25 sheep"));
+
+    // The Messages stream does the same: text deltas only, two answers.
+    let mut text = String::new();
+    for data in fixture("omlx/messages-stream-thinking-off-doubled.sse")
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+    {
+        let event: serde_json::Value = serde_json::from_str(data).unwrap();
+        assert!(event["delta"].get("thinking").is_none());
+        text.push_str(event["delta"]["text"].as_str().unwrap_or_default());
+    }
+    assert!(text.contains("36") && text.contains("25"));
     let leak = json("omlx/chat-thinking-off-leak.json");
     assert!(!leak["choices"][0]["message"]["reasoning_content"]
         .as_str()
