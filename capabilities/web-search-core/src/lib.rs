@@ -269,11 +269,70 @@ fn parse_result_limit(value: Option<&Value>) -> ConfiguredLimit {
 }
 
 /// How a backend authenticates its HTTP requests.
+#[derive(Clone, Copy)]
 pub enum Auth<'a> {
     /// `x-api-key: <key>` header (Exa).
     XApiKey(&'a str),
     /// `Authorization: Bearer <key>` header (Tavily, `LangSearch`).
     Bearer(&'a str),
+}
+
+/// A failed [`post_json`]: the message the model sees, and the HTTP status
+/// when the server answered one, so a backend can explain a status its API
+/// gives a meaning (`LangSearch`'s 429 is a daily allowance). It converts into
+/// the `String` a tool error envelope takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiError {
+    /// The HTTP status of a non-2xx answer; `None` for a transport, redirect,
+    /// size or JSON failure.
+    pub status: Option<u16>,
+    pub message: String,
+}
+
+impl ApiError {
+    fn other(message: impl Into<String>) -> Self {
+        Self {
+            status: None,
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl From<ApiError> for String {
+    fn from(error: ApiError) -> Self {
+        error.message
+    }
+}
+
+/// How many times a request is sent at most: the first try and two retries.
+const MAX_ATTEMPTS: u32 = 3;
+
+/// The wait before the first retry; each later retry waits twice as long.
+const RETRY_BASE: Duration = Duration::from_millis(250);
+
+/// Whether an answer with this status is worth sending again: a server error
+/// the API's next answer may not repeat. A client error (400, 401, 403, 429)
+/// would come back the same, so it is never retried.
+fn is_retryable(status: reqwest::StatusCode) -> bool {
+    matches!(status.as_u16(), 500 | 502 | 503 | 504)
+}
+
+/// The wait before retry `attempt` (1-based): [`RETRY_BASE`] doubled per
+/// earlier retry, plus up to half of it again as jitter so clients that failed
+/// together do not come back together.
+fn retry_delay(attempt: u32) -> Duration {
+    let base = RETRY_BASE * 2_u32.saturating_pow(attempt.saturating_sub(1));
+    let half = u64::try_from(base.as_millis() / 2).unwrap_or(0).max(1);
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| u64::from(elapsed.subsec_nanos()));
+    base + Duration::from_millis(seed % half)
 }
 
 /// POST a JSON body to `url` and parse the JSON response, enforcing the shared
@@ -283,38 +342,64 @@ pub enum Auth<'a> {
 /// ([`keyed_http::same_host_redirects`]): the key is a header that reqwest's default
 /// policy would keep across hosts, so the server must not be able to pass it on.
 /// A refused redirect is an error that says so.
+///
+/// A server error (500, 502, 503, 504) is retried up to [`MAX_ATTEMPTS`] in
+/// all, after a short backoff with jitter. Nothing else is retried: not a
+/// client error, which would come back the same, and not a timeout or a
+/// failed connection, so a hung host costs one timeout rather than three.
+///
+/// # Errors
+/// An [`ApiError`] carrying the message, and the status of a non-2xx answer.
 pub async fn post_json<B: Serialize, T: DeserializeOwned>(
     service: &str,
     url: &str,
     auth: Auth<'_>,
     body: &B,
-) -> Result<T, String> {
+) -> Result<T, ApiError> {
     let client = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(REQUEST_TIMEOUT)
         .redirect(keyed_http::same_host_redirects())
         .build()
-        .map_err(|e| format!("could not build HTTP client: {e}"))?;
-    let request = client.post(url);
-    let request = match auth {
-        Auth::XApiKey(key) => request.header("x-api-key", key),
-        Auth::Bearer(key) => request.bearer_auth(key),
-    };
-    let resp = request.json(body).send().await.map_err(|e| {
-        if e.is_redirect() {
-            format!("{service}: {}", keyed_http::REDIRECT_REFUSED)
-        } else {
-            e.to_string()
+        .map_err(|e| ApiError::other(format!("could not build HTTP client: {e}")))?;
+    let mut attempt = 1;
+    loop {
+        let request = client.post(url);
+        let request = match auth {
+            Auth::XApiKey(key) => request.header("x-api-key", key),
+            Auth::Bearer(key) => request.bearer_auth(key),
+        };
+        let resp = request.json(body).send().await.map_err(|e| {
+            ApiError::other(if e.is_redirect() {
+                format!("{service}: {}", keyed_http::REDIRECT_REFUSED)
+            } else {
+                e.to_string()
+            })
+        })?;
+        let status = resp.status();
+        let bytes = read_body_capped(resp).await.map_err(ApiError::other)?;
+        if status.is_success() {
+            return serde_json::from_slice(&bytes).map_err(|e| {
+                ApiError::other(format!("{service} API returned unexpected JSON: {e}"))
+            });
         }
-    })?;
-    let status = resp.status();
-    let bytes = read_body_capped(resp).await?;
-    if !status.is_success() {
+        if is_retryable(status) && attempt < MAX_ATTEMPTS {
+            tracing::info!(service, %status, attempt, "retrying a server error");
+            tokio::time::sleep(retry_delay(attempt)).await;
+            attempt += 1;
+            continue;
+        }
         let snippet: String = String::from_utf8_lossy(&bytes).chars().take(400).collect();
-        return Err(format!("{service} API error (HTTP {status}): {snippet}"));
+        let tries = if attempt > 1 {
+            format!(" after {attempt} attempts")
+        } else {
+            String::new()
+        };
+        return Err(ApiError {
+            status: Some(status.as_u16()),
+            message: format!("{service} API error (HTTP {status}){tries}: {snippet}"),
+        });
     }
-    serde_json::from_slice(&bytes)
-        .map_err(|e| format!("{service} API returned unexpected JSON: {e}"))
 }
 
 /// Read a response body with the size cap (M14): reject an over-large declared
@@ -338,7 +423,11 @@ async fn read_body_capped(mut resp: reqwest::Response) -> Result<Vec<u8>, String
 }
 
 #[cfg(test)]
+mod loopback;
+#[cfg(test)]
 mod redirect_tests;
+#[cfg(test)]
+mod retry_tests;
 
 #[cfg(test)]
 mod tests {

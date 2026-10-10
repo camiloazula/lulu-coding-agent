@@ -1,48 +1,14 @@
 //! A search backend's key never leaves the host it was sent to (#310): the
 //! servers here are loopback listeners, the keys are fakes.
 
+use super::loopback::{json_ok, serve};
 use super::{post_json, Auth};
-use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
 
 /// A fake credential; never a real key.
 const FAKE_KEY: &str = "fake-key-for-the-redirect-test";
 
-/// The head of each request a server saw, lower-cased.
-type Seen = Arc<Mutex<Vec<String>>>;
-
-/// A loopback server answering each request with `reply(request head)`.
-/// Returns its port and what it saw.
-async fn serve(reply: impl Fn(&str) -> String + Send + 'static) -> (u16, Seen) {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
-    let port = listener.local_addr().expect("addr").port();
-    let seen: Seen = Arc::default();
-    let record = Arc::clone(&seen);
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let mut buffer = [0_u8; 4096];
-            let read = socket.read(&mut buffer).await.unwrap_or(0);
-            let head = String::from_utf8_lossy(&buffer[..read]).to_lowercase();
-            let answer = reply(&head);
-            record.lock().expect("seen").push(head);
-            let _ = socket.write_all(answer.as_bytes()).await;
-            let _ = socket.shutdown().await;
-        }
-    });
-    (port, seen)
-}
-
 fn redirect_to(location: &str) -> String {
     format!("HTTP/1.1 307 Temporary Redirect\r\nlocation: {location}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
-}
-
-fn json_ok() -> String {
-    let body = r#"{"ok":true}"#;
-    format!(
-        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    )
 }
 
 /// Both ways a backend sends its key, by the header that carries it.
@@ -64,6 +30,7 @@ async fn ask(url: &str, header: &str) -> Result<serde_json::Value, String> {
         &serde_json::json!({"query": "q"}),
     )
     .await
+    .map_err(String::from)
 }
 
 #[tokio::test]
