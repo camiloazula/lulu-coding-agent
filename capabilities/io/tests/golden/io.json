@@ -134,21 +134,26 @@
               "type": "string"
             },
             "bytes": {
+              "description": "Size of the file after the edit, in bytes.",
               "minimum": 0,
               "type": "integer"
             },
             "new_lines": {
+              "description": "Number of lines in `new_str`, the text that took its place.",
               "minimum": 0,
               "type": "integer"
             },
             "old_lines": {
+              "description": "Number of lines in `old_str`, the text that was replaced.",
               "minimum": 0,
               "type": "integer"
             },
             "path": {
+              "description": "The path that was edited.",
               "type": "string"
             },
             "sha256": {
+              "description": "SHA-256 of the file after the edit (hex).",
               "type": "string"
             },
             "truncated": {
@@ -228,13 +233,16 @@
         "ReadData": {
           "properties": {
             "bytes": {
+              "description": "Size in bytes of the file; for a directory listing, of the listing text.",
               "minimum": 0,
               "type": "integer"
             },
             "excerpt": {
+              "description": "The lines returned: the requested range of a file, or a directory's entries.",
               "type": "string"
             },
             "excerpt_range": {
+              "description": "The 1-indexed first and last lines of `excerpt`, inclusive.",
               "maxItems": 2,
               "minItems": 2,
               "prefixItems": [
@@ -250,10 +258,12 @@
               "type": "array"
             },
             "lines": {
+              "description": "Number of lines in the file, or of entries in a directory listing.",
               "minimum": 0,
               "type": "integer"
             },
             "path": {
+              "description": "The path that was read.",
               "type": "string"
             },
             "sha256": {
@@ -372,10 +382,12 @@
           "description": "One context line (a `before`/`after` line surrounding a match).",
           "properties": {
             "line": {
+              "description": "The line number of this context line.",
               "minimum": 0,
               "type": "integer"
             },
             "text": {
+              "description": "The text of this context line.",
               "type": "string"
             }
           },
@@ -389,14 +401,17 @@
           "description": "Typed payload for the `text_search` tool. Replaces the former ad-hoc JSON;\nthe zero-hit caveat is the structured [`TextSearchScope`].",
           "properties": {
             "count": {
+              "description": "Number of hits in `hits`.",
               "minimum": 0,
               "type": "integer"
             },
             "files_scanned": {
+              "description": "Number of files searched.",
               "minimum": 0,
               "type": "integer"
             },
             "hits": {
+              "description": "The matching lines, up to the hit limit.",
               "items": {
                 "$ref": "#/$defs/TextSearchHitOut"
               },
@@ -434,6 +449,7 @@
           "description": "A single matching line `text_search` returned.",
           "properties": {
             "after": {
+              "description": "Context lines after the match, present only when context lines were requested.",
               "items": {
                 "$ref": "#/$defs/TextSearchContextLine"
               },
@@ -447,6 +463,7 @@
               "type": "array"
             },
             "file": {
+              "description": "The file containing the match.",
               "type": "string"
             },
             "in_test": {
@@ -454,10 +471,12 @@
               "type": "boolean"
             },
             "line": {
+              "description": "The line number of the match.",
               "minimum": 0,
               "type": "integer"
             },
             "text": {
+              "description": "The text of the matching line.",
               "type": "string"
             }
           },
@@ -584,20 +603,25 @@
               "type": "string"
             },
             "bytes": {
+              "description": "Size of the written content in bytes.",
               "minimum": 0,
               "type": "integer"
             },
             "created": {
+              "description": "True when the file did not exist before this write.",
               "type": "boolean"
             },
             "line_count": {
+              "description": "Number of lines in the written content.",
               "minimum": 0,
               "type": "integer"
             },
             "path": {
+              "description": "The path that was written.",
               "type": "string"
             },
             "sha256": {
+              "description": "SHA-256 of the written content (hex).",
               "type": "string"
             },
             "truncated": {

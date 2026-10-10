@@ -18,19 +18,19 @@ use std::time::{Duration, Instant};
 
 use capabilities_core::CapabilitySetting;
 use model::ToolDef;
-use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tool_macro::ToolArgs;
 
 /// Arguments for the `web_search` tool — the shared, load-bearing interface of
-/// every `Slot("web-search")` backend. Field names and doc comments feed the JSON
-/// schema the model sees, so they must not drift between backends.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+/// every `Slot("web-search")` backend. Field names and `#[field]` descriptions feed
+/// the JSON schema the model sees, so they must not drift between backends.
+#[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
 pub struct WebSearchArgs {
-    /// Search query.
+    #[field(description = "Search query.")]
     pub query: String,
-    /// Max results.
+    #[field(description = "Max results.")]
     pub max_results: Option<u64>,
 }
 

@@ -17,9 +17,11 @@
         "HistoryLookupData": {
           "properties": {
             "query": {
+              "description": "The query that was run.",
               "type": "string"
             },
             "result": {
+              "description": "The journal facts the query matched, as text.",
               "type": "string"
             }
           },

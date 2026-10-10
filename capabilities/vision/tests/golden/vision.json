@@ -32,12 +32,15 @@
           "description": "Typed payload for the `describe_image` tool. `description` is the inherent\ntext payload — the vision model's answer. `path` is the file that was\nactually read (resolved, not the raw argument) and `media_type` what it was\nsent as, so a wrong-file or wrong-format answer is diagnosable from the\nresult alone.",
           "properties": {
             "description": {
+              "description": "The vision model's answer about the image.",
               "type": "string"
             },
             "media_type": {
+              "description": "The media type the image was sent as.",
               "type": "string"
             },
             "path": {
+              "description": "The image file that was read, after path resolution.",
               "type": "string"
             }
           },

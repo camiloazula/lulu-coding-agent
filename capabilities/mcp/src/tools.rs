@@ -8,7 +8,6 @@ use model::{Tool, ToolDef, ToolDisplay};
 use rmcp::model::{
     CallToolRequestParams, GetPromptRequestParams, JsonObject, ReadResourceRequestParams,
 };
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -18,55 +17,62 @@ use super::transport::{run_mcp_on_manager, timeout_call};
 use super::{
     DiscoveredTool, McpCapability, ServerConfig, CONFIG_SERVERS, MAX_DYNAMIC_TOOLS, MCP_CAPABILITY,
 };
-use tool_macro::tool;
+use tool_macro::{tool, ToolArgs, ToolResult};
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
 pub(crate) struct EmptyArgs {}
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
 pub(crate) struct ListServerItemsArgs {
-    /// Optional configured MCP server id. Omit to list across every server.
+    #[field(description = "Optional configured MCP server id. Omit to list across every server.")]
     server: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
 pub(crate) struct CallToolArgs {
-    /// Configured MCP server id.
+    #[field(description = "Configured MCP server id.")]
     server: String,
-    /// MCP tool name as reported by the server.
+    #[field(description = "MCP tool name as reported by the server.")]
     tool: String,
-    /// JSON object passed as MCP tool arguments.
+    #[field(description = "JSON object passed as MCP tool arguments.")]
     #[serde(default)]
     arguments: JsonObject,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
 pub(crate) struct ReadResourceArgs {
-    /// Configured MCP server id.
+    #[field(description = "Configured MCP server id.")]
     server: String,
-    /// MCP resource URI.
+    #[field(description = "MCP resource URI.")]
     uri: String,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
 pub(crate) struct GetPromptArgs {
-    /// Configured MCP server id.
+    #[field(description = "Configured MCP server id.")]
     server: String,
-    /// MCP prompt name.
+    #[field(description = "MCP prompt name.")]
     prompt: String,
-    /// JSON object passed as MCP prompt arguments.
+    #[field(description = "JSON object passed as MCP prompt arguments.")]
     #[serde(default)]
     arguments: JsonObject,
 }
 
-#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, ToolResult)]
 pub(crate) struct ServerSummary {
+    #[field(description = "The server's configured id.")]
     id: String,
+    #[field(description = "How the server is reached (its transport).")]
     transport: &'static str,
+    #[field(description = "Whether the server is marked trusted in the configuration.")]
     trusted: bool,
+    #[field(description = "Whether a client is connected to the server now.")]
     connected: bool,
+    #[field(description = "The MCP protocol version the server agreed to, when connected.")]
     protocol_version: Option<String>,
+    #[field(description = "The server's self-reported implementation name, when connected.")]
     implementation: Option<String>,
+    #[field(description = "The server's status: `ok`, `discovering`, or `error: <detail>`.")]
     status: String,
 }
 

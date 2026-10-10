@@ -27,9 +27,8 @@ use std::sync::{Arc, PoisonError, RwLock};
 use async_trait::async_trait;
 use capabilities_core::{Capability, CapabilityContext, RequestEdit, ToolResponse};
 use model::{Tool, ToolDef};
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use tool_macro::tool;
+use tool_macro::{tool, ToolArgs, ToolResult};
 
 // ── Session live state ────────────────────────────────────────────────────
 
@@ -139,29 +138,33 @@ impl Capability for ToolSearchCapability {
 // ── `search_tools` meta-tool ──────────────────────────────────────────────
 
 /// Arguments for `search_tools`.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
 struct SearchToolsArgs {
-    /// What you want to do, in a few words (e.g. "fetch a web page", "search
-    /// the web", "describe an image"). Matched against the names and
-    /// descriptions of tools that aren't loaded yet. Leave empty to load every
-    /// available tool.
+    #[field(
+        description = "What you want to do, in a few words (e.g. \"fetch a web page\", \"search\n\
+                       the web\", \"describe an image\"). Matched against the names and\n\
+                       descriptions of tools that aren't loaded yet. Leave empty to load every\n\
+                       available tool."
+    )]
     #[serde(default)]
     query: String,
 }
 
 /// A tool that `search_tools` just loaded.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(description = "A tool that `search_tools` just loaded.")]
 struct LoadedTool {
-    /// The tool's name — call it directly on your next step.
+    #[field(description = "The tool's name — call it directly on your next step.")]
     name: String,
-    /// What the tool does.
+    #[field(description = "What the tool does.")]
     description: String,
 }
 
 /// Typed payload: the tools now loaded and callable.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(description = "Typed payload: the tools now loaded and callable.")]
 struct SearchToolsData {
-    /// Tools now loaded and callable on your next step.
+    #[field(description = "Tools now loaded and callable on your next step.")]
     loaded: Vec<LoadedTool>,
 }
 
@@ -171,8 +174,7 @@ impl ToolSearchCapability {
         verb = "Load",
         target = "tools[: {query}]",
         description = "Load additional tools that aren't currently available. Pass a short query describing what you need to do (e.g. \"fetch a web page\"); matching tools are loaded and become callable on your next step. Leave the query empty to load every available tool.",
-        read_only,
-        legacy_metadata
+        read_only
     )]
     #[tracing::instrument(name = "tool.search_tools", skip_all, fields(tool.query = %args.query))]
     async fn search_tools(

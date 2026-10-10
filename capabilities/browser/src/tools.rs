@@ -2,81 +2,86 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use capabilities_core::{workspace_fs, CapabilityContext, ToolResponse};
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use tool_macro::tool;
+use tool_macro::{tool, ToolArgs, ToolResult};
 
 use super::{cap_chars, page_text, validate_url, BrowserCapability, BrowserError};
 
 // ── Tools ─────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
 pub(super) struct NavigateArgs {
-    /// Absolute http(s) URL to open, e.g. `https://example.com` or
-    /// `http://localhost:3000`. Local/private addresses (localhost, loopback,
-    /// LAN IPs) are allowed — this capability is for driving local dev servers.
+    #[field(
+        description = "Absolute http(s) URL to open, e.g. `https://example.com` or\n\
+                       `http://localhost:3000`. Local/private addresses (localhost, loopback,\n\
+                       LAN IPs) are allowed — this capability is for driving local dev servers."
+    )]
     url: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
 pub(super) struct NavigateData {
-    /// The page title after load.
+    #[field(description = "The page title after load.")]
     title: String,
-    /// The final URL after any redirects.
+    #[field(description = "The final URL after any redirects.")]
     url: String,
-    /// A capped preview of the page's visible text.
+    #[field(description = "A capped preview of the page's visible text.")]
     text_preview: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
 pub(super) struct SnapshotArgs {}
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
 pub(super) struct SnapshotData {
-    /// The current page title.
+    #[field(description = "The current page title.")]
     title: String,
-    /// The current URL.
+    #[field(description = "The current URL.")]
     url: String,
-    /// The page's visible text (capped).
+    #[field(description = "The page's visible text (capped).")]
     text: String,
-    /// True when `text` was capped and the page is longer.
+    #[field(description = "True when `text` was capped and the page is longer.")]
     truncated: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
 pub(super) struct ClickArgs {
-    /// CSS selector of the element to click, e.g. "button#submit" or "a.more".
+    #[field(
+        description = "CSS selector of the element to click, e.g. \"button#submit\" or \"a.more\"."
+    )]
     selector: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
 pub(super) struct TypeArgs {
-    /// CSS selector of the input/textarea to type into.
+    #[field(description = "CSS selector of the input/textarea to type into.")]
     selector: String,
-    /// Text to type into the focused element.
+    #[field(description = "Text to type into the focused element.")]
     text: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
 pub(super) struct ScreenshotArgs {
-    /// Optional output path for the PNG, inside the workspace and ending in
-    /// `.png`. Defaults to a fresh file under the workspace's `.lulu/screenshots/`
-    /// whose path is returned (feed it to `describe_image`).
+    #[field(
+        description = "Optional output path for the PNG, inside the workspace and ending in\n\
+                       `.png`. Defaults to a fresh file under the workspace's `.lulu/screenshots/`\n\
+                       whose path is returned (feed it to `describe_image`)."
+    )]
     #[serde(default)]
     path: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
 pub(super) struct ActionData {
-    /// The selector that was acted on.
+    #[field(description = "The selector that was acted on.")]
     selector: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
 pub(super) struct ScreenshotData {
-    /// Filesystem path of the saved PNG.
+    #[field(description = "Filesystem path of the saved PNG.")]
     path: String,
-    /// PNG size in bytes.
+    #[field(description = "PNG size in bytes.")]
     bytes: usize,
 }
 
@@ -86,8 +91,7 @@ impl BrowserCapability {
         verb = "Browse",
         target = "{url}",
         description = "Open an http(s) URL in the controlled Chrome and return the page title, final URL, and a text preview. Drives a real browser (runs JS, follows redirects), unlike web_fetch. Requires Chrome to be installed.",
-        deferred,
-        legacy_metadata
+        deferred
     )]
     #[tracing::instrument(name = "tool.browser_navigate", skip_all, fields(tool.url = %args.url))]
     pub(super) async fn browser_navigate(
@@ -128,8 +132,7 @@ impl BrowserCapability {
         target = "page",
         description = "Return the current page's title, URL, and visible text. Use after browser_navigate to read what's on screen.",
         read_only,
-        deferred,
-        legacy_metadata
+        deferred
     )]
     #[tracing::instrument(name = "tool.browser_snapshot", skip_all)]
     pub(super) async fn browser_snapshot(
@@ -168,8 +171,7 @@ impl BrowserCapability {
         verb = "Click",
         target = "{selector}",
         description = "Click the first element matching a CSS selector on the current page.",
-        deferred,
-        legacy_metadata
+        deferred
     )]
     #[tracing::instrument(name = "tool.browser_click", skip_all, fields(tool.selector = %args.selector))]
     pub(super) async fn browser_click(
@@ -190,8 +192,7 @@ impl BrowserCapability {
         verb = "Type",
         target = "into {selector}",
         description = "Focus the element matching a CSS selector and type text into it.",
-        deferred,
-        legacy_metadata
+        deferred
     )]
     #[tracing::instrument(name = "tool.browser_type", skip_all, fields(tool.selector = %args.selector))]
     pub(super) async fn browser_type(
@@ -216,8 +217,7 @@ impl BrowserCapability {
         verb = "Capture",
         target = "screenshot[ to {path}]",
         description = "Capture a PNG screenshot of the current page and save it to a file, returning the path (pass it to describe_image to analyze it).",
-        deferred,
-        legacy_metadata
+        deferred
     )]
     #[tracing::instrument(name = "tool.browser_screenshot", skip_all)]
     pub(super) async fn browser_screenshot(

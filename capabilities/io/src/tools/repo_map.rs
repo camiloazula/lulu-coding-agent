@@ -3,25 +3,33 @@
 //! ast-grep patterns over [`crate::search`]. The schema and wiring live with
 //! the `#[tool] repo_map` method in `lib.rs`.
 
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use tool_macro::ToolResult;
 
 use crate::response::ToolResponse;
 use crate::search::{default_languages, search_all, short_name, Language, Query, SearchOptions};
 
 /// A single public symbol `repo_map` surfaced, with where it lives.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(description = "A single public symbol `repo_map` surfaced, with where it lives.")]
 pub struct RepoMapSymbol {
+    #[field(description = "What kind of symbol this is, for example a function, struct or class.")]
     pub kind: String,
+    #[field(description = "The symbol's name.")]
     pub name: String,
+    #[field(description = "The line where the symbol is declared.")]
     pub line: usize,
+    #[field(description = "The language of the symbol's file.")]
     pub language: String,
 }
 
 /// One file's worth of symbols.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(description = "One file's worth of symbols.")]
 pub struct RepoMapFile {
+    #[field(description = "The file containing these symbols.")]
     pub file: String,
+    #[field(description = "The public symbols in this file.")]
     pub symbols: Vec<RepoMapSymbol>,
 }
 
@@ -29,24 +37,41 @@ pub struct RepoMapFile {
 /// no symbols is suspicious, so instead of a prose `note` we carry the facts
 /// the agent needs to tell a real "no code here" from a misconfiguration: the
 /// resolved root, and whether the caller supplied workspace roots.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "Typed diagnostic for a `repo_map` that found zero symbols. A code repo with\n\
+                   no symbols is suspicious, so instead of a prose `note` we carry the facts\n\
+                   the agent needs to tell a real \"no code here\" from a misconfiguration: the\n\
+                   resolved root, and whether the caller supplied workspace roots."
+)]
 pub struct RepoMapZeroReason {
-    /// The directory actually scanned, after path resolution.
+    #[field(description = "The directory actually scanned, after path resolution.")]
     pub scanned_root: String,
-    /// True when the caller supplied at least one authoritative workspace root.
+    #[field(
+        description = "True when the caller supplied at least one authoritative workspace root."
+    )]
     pub workspace_roots_supplied: bool,
 }
 
 /// Typed payload for the `repo_map` tool. Replaces the former ad-hoc JSON map
 /// and its free-prose `note`; the zero-symbol caveat is now the structured
 /// `RepoMapZeroReason`.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "Typed payload for the `repo_map` tool. Replaces the former ad-hoc JSON map\n\
+                   and its free-prose `note`; the zero-symbol caveat is now the structured\n\
+                   `RepoMapZeroReason`."
+)]
 pub struct RepoMapData {
+    #[field(description = "The directory scanned, after path resolution.")]
     pub root: String,
+    #[field(description = "Number of files that were scanned.")]
     pub file_count: usize,
+    #[field(description = "Number of symbols across all files.")]
     pub symbol_count: usize,
+    #[field(description = "The symbols, grouped by file.")]
     pub files: Vec<RepoMapFile>,
-    /// Present only when `symbol_count == 0` — the structured caveat.
+    #[field(description = "Present only when `symbol_count == 0` — the structured caveat.")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zero_result_reason: Option<RepoMapZeroReason>,
 }

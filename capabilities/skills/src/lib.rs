@@ -7,14 +7,14 @@ use capabilities_core::Capability;
 mod capability;
 mod config_access;
 mod discovery;
+#[cfg(test)]
+mod golden_schemas;
 mod policy;
 mod presentation;
 mod skill;
 mod state;
 mod trust;
 mod use_skill;
-#[cfg(test)]
-mod golden_schemas;
 
 pub use capability::SkillsCapability;
 pub use config_access::SkillsConfigExt;

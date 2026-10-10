@@ -30,6 +30,7 @@
               "description": "Which kind of answer `answer` holds (and the `none` fall-back signal)."
             },
             "query": {
+              "description": "The query that was looked up.",
               "type": "string"
             },
             "source": {
@@ -149,12 +150,15 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "description": "Set when the search returned with a caveat: a block, or a page that parsed to no results."
             },
             "query": {
+              "description": "The query that was searched.",
               "type": "string"
             },
             "results": {
+              "description": "The search results.",
               "items": {
                 "$ref": "#/$defs/WebSearchResult"
               },
@@ -186,12 +190,15 @@
           "description": "A single search result, now wrapped in the shared envelope instead of being\nflattened into a free-prose list. Carries the `url` the parser previously\ndiscarded, so the model can fetch a result directly.",
           "properties": {
             "snippet": {
+              "description": "The result's snippet.",
               "type": "string"
             },
             "title": {
+              "description": "The result's title.",
               "type": "string"
             },
             "url": {
+              "description": "The result's URL.",
               "type": "string"
             }
           },

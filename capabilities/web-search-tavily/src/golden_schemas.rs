@@ -24,6 +24,7 @@ fn generated() -> String {
 
 #[test]
 fn golden_schemas_match_the_tools() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/web_search_tavily.json");
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/web_search_tavily.json");
     check_golden(&path, &generated()).unwrap();
 }

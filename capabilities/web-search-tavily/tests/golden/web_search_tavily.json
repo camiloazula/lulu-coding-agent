@@ -32,9 +32,11 @@
           "description": "Typed payload for the `web_search` tool. Unlike the DDG scraper there is no\n`note` field: Tavily is a real API, so a 200 with zero results is a genuine\nempty result set, and transport/API failures surface as error envelopes.",
           "properties": {
             "query": {
+              "description": "The query that was searched.",
               "type": "string"
             },
             "results": {
+              "description": "The search results.",
               "items": {
                 "$ref": "#/$defs/WebSearchResult"
               },
@@ -59,9 +61,11 @@
               "type": "string"
             },
             "title": {
+              "description": "The result's title.",
               "type": "string"
             },
             "url": {
+              "description": "The result's URL.",
               "type": "string"
             }
           },

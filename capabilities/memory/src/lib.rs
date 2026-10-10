@@ -24,10 +24,10 @@ use std::sync::Arc;
 
 mod backend;
 mod capability;
-mod identity;
-mod lookup;
 #[cfg(test)]
 mod golden_schemas;
+mod identity;
+mod lookup;
 mod recall;
 
 pub use backend::file::{FileMemory, WORKSPACE_ORPHAN_MIN_AGE, WORKSPACE_SESSIONS_DIR};

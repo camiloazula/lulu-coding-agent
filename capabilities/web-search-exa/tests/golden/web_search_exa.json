@@ -23,12 +23,14 @@
           "description": "Typed payload for the `find_similar` tool — same result shape, keyed by the\nsource URL instead of a query.",
           "properties": {
             "results": {
+              "description": "The similar pages found.",
               "items": {
                 "$ref": "#/$defs/WebSearchResult"
               },
               "type": "array"
             },
             "url": {
+              "description": "The source URL the results are similar to.",
               "type": "string"
             }
           },
@@ -51,9 +53,11 @@
           "description": "A single search result in the shared web-search payload shape (`title` /\n`snippet` / `url`, same as the DDG backend) plus Exa-specific extras.",
           "properties": {
             "author": {
+              "description": "The page's author, when Exa reports one.",
               "type": "string"
             },
             "published_date": {
+              "description": "The page's published date, when Exa reports one.",
               "type": "string"
             },
             "snippet": {
@@ -61,9 +65,11 @@
               "type": "string"
             },
             "title": {
+              "description": "The result's title.",
               "type": "string"
             },
             "url": {
+              "description": "The result's URL.",
               "type": "string"
             }
           },
@@ -135,9 +141,11 @@
           "description": "Typed payload for the `web_search` tool. Unlike the DDG scraper there is no\n`note` field: Exa is a real API, so a 200 with zero results is a genuine\nempty result set, and transport/API failures surface as error envelopes.",
           "properties": {
             "query": {
+              "description": "The query that was searched.",
               "type": "string"
             },
             "results": {
+              "description": "The search results.",
               "items": {
                 "$ref": "#/$defs/WebSearchResult"
               },
@@ -154,9 +162,11 @@
           "description": "A single search result in the shared web-search payload shape (`title` /\n`snippet` / `url`, same as the DDG backend) plus Exa-specific extras.",
           "properties": {
             "author": {
+              "description": "The page's author, when Exa reports one.",
               "type": "string"
             },
             "published_date": {
+              "description": "The page's published date, when Exa reports one.",
               "type": "string"
             },
             "snippet": {
@@ -164,9 +174,11 @@
               "type": "string"
             },
             "title": {
+              "description": "The result's title.",
               "type": "string"
             },
             "url": {
+              "description": "The result's URL.",
               "type": "string"
             }
           },

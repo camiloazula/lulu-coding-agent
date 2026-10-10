@@ -31,6 +31,7 @@
               "type": "string"
             },
             "content_type": {
+              "description": "The content-type the content was dispatched on.",
               "type": "string"
             },
             "final_url": {

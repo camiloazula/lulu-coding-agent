@@ -32,9 +32,11 @@
           "description": "Typed payload for the `web_search` tool. A 200 with zero results is a\ngenuine empty result set; transport, HTTP and body-level API failures\nsurface as error envelopes.",
           "properties": {
             "query": {
+              "description": "The query that was searched.",
               "type": "string"
             },
             "results": {
+              "description": "The search results.",
               "items": {
                 "$ref": "#/$defs/WebSearchResult"
               },
@@ -55,12 +57,15 @@
               "type": "string"
             },
             "snippet": {
+              "description": "The result's snippet.",
               "type": "string"
             },
             "title": {
+              "description": "The result's title.",
               "type": "string"
             },
             "url": {
+              "description": "The result's URL.",
               "type": "string"
             }
           },

@@ -921,6 +921,7 @@ dependencies = [
  "sessions",
  "tempfile",
  "tokio",
+ "tool-macro",
  "tracing",
  "uuid",
 ]
@@ -6342,6 +6343,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tool-macro",
  "tracing",
 ]
 

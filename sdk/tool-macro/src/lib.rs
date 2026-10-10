@@ -59,7 +59,7 @@ use syn::{
 /// `#[field(description = "...")]`, with optional `min`, `max` and `default`
 /// (the expressions become `#[schemars(range(..), extend("default" = ..))]`).
 /// Derive `serde::Deserialize` alongside it.
-#[proc_macro_derive(ToolArgs, attributes(field))]
+#[proc_macro_derive(ToolArgs, attributes(field, schemars))]
 pub fn derive_tool_args(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     derive::expand(&input, derive::Kind::Args)
@@ -70,7 +70,7 @@ pub fn derive_tool_args(input: TokenStream) -> TokenStream {
 /// Derive the model-facing result schema: `capabilities_core::ToolResult` and
 /// `schemars::JsonSchema` for a payload struct, fields described as for
 /// [`ToolArgs`].
-#[proc_macro_derive(ToolResult, attributes(field))]
+#[proc_macro_derive(ToolResult, attributes(field, schemars))]
 pub fn derive_tool_result(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     derive::expand(&input, derive::Kind::Result)
@@ -422,7 +422,7 @@ mod tests {
     /// docs and tests name the flag) that mention it.
     #[test]
     fn the_legacy_shim_does_not_spread() {
-        const LIMIT: usize = 31;
+        const LIMIT: usize = 9;
         let macro_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .canonicalize()
             .expect("the crate directory exists");

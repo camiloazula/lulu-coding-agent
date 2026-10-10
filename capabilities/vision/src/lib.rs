@@ -19,29 +19,40 @@ use async_trait::async_trait;
 use capabilities_core::attach::{resolve_image_path, try_load_image_part, LoadedImage};
 use capabilities_core::{workspace_fs, Capability, CapabilityContext, ToolResponse};
 use model::Tool;
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use tool_macro::tool;
+use tool_macro::{tool, ToolArgs, ToolResult};
 
 /// Typed payload for the `describe_image` tool. `description` is the inherent
 /// text payload — the vision model's answer. `path` is the file that was
 /// actually read (resolved, not the raw argument) and `media_type` what it was
 /// sent as, so a wrong-file or wrong-format answer is diagnosable from the
 /// result alone.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "Typed payload for the `describe_image` tool. `description` is the inherent\n\
+                   text payload — the vision model's answer. `path` is the file that was\n\
+                   actually read (resolved, not the raw argument) and `media_type` what it was\n\
+                   sent as, so a wrong-file or wrong-format answer is diagnosable from the\n\
+                   result alone."
+)]
 pub struct VisionData {
+    #[field(description = "The image file that was read, after path resolution.")]
     pub path: String,
+    #[field(description = "The media type the image was sent as.")]
     pub media_type: String,
+    #[field(description = "The vision model's answer about the image.")]
     pub description: String,
 }
 
 /// Arguments for the `describe_image` tool.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
 pub struct DescribeImageArgs {
-    /// Path to the image file. Absolute, or relative to the workspace root.
+    #[field(description = "Path to the image file. Absolute, or relative to the workspace root.")]
     pub path: String,
-    /// What to look for, e.g. "what error is shown?" or "which element is
-    /// highlighted?". Omit for a general description.
+    #[field(
+        description = "What to look for, e.g. \"what error is shown?\" or \"which element is\n\
+                       highlighted?\". Omit for a general description."
+    )]
     #[serde(default)]
     pub prompt: Option<String>,
 }
@@ -80,8 +91,7 @@ impl VisionCapability {
         verb = "Describe",
         target = model::ToolTarget::Path("path"),
         description = "Look at an image file (png, jpg, jpeg, gif, webp) and answer a question about it, or describe it. Sends the image to the current model, so it works only when that model accepts image input. Use it to read a browser_screenshot, a diagram, or a pasted error screenshot.",
-        deferred,
-        legacy_metadata
+        deferred
     )]
     #[tracing::instrument(name = "vision.describe_image", skip_all, fields(image.path = %args.path))]
     async fn describe_image(

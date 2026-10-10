@@ -4,22 +4,26 @@ use std::sync::Arc;
 
 use capabilities_core::{history, CapabilityContext, SessionMemory, ToolResponse};
 use model::{Tool, ToolDef, ToolDisplay, ToolTarget};
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use tool_macro::{ToolArgs, ToolResult};
 
 use crate::capability::MemoryInner;
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
 pub(crate) struct HistoryLookupArgs {
-    /// Narrow query over this session's execution journal. Use exact forms like
-    /// `last_failed_command`, `last_successful_test`, `file sdk/foo.rs`, or
-    /// `search literal text`.
+    #[field(
+        description = "Narrow query over this session's execution journal. Use exact forms like\n\
+                       `last_failed_command`, `last_successful_test`, `file sdk/foo.rs`, or\n\
+                       `search literal text`."
+    )]
     query: String,
 }
 
-#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, ToolResult)]
 pub(crate) struct HistoryLookupData {
+    #[field(description = "The query that was run.")]
     query: String,
+    #[field(description = "The journal facts the query matched, as text.")]
     result: String,
 }
 

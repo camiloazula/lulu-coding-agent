@@ -3,9 +3,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use capabilities_core::{Capability, CapabilityContext, CapabilityKind, ToolResponse};
 use model::Tool;
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use tool_macro::tool;
+use tool_macro::{tool, ToolArgs, ToolResult};
 
 use super::fetch::{fetch, DEFAULT_MAX_CHARS};
 
@@ -14,19 +13,33 @@ use super::fetch::{fetch, DEFAULT_MAX_CHARS};
 /// previously a prose suffix appended to the body — is now the typed
 /// `truncated` flag plus the cap that fired, so the model reads the cut-off
 /// state structurally rather than scanning for an English marker.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "Typed payload for the `web_fetch` tool. The `content` is the inherent\n\
+                   payload (markdown/JSON/text) and stays free text; the truncation signal —\n\
+                   previously a prose suffix appended to the body — is now the typed\n\
+                   `truncated` flag plus the cap that fired, so the model reads the cut-off\n\
+                   state structurally rather than scanning for an English marker."
+)]
 pub struct WebFetchData {
-    /// The fetched, cleaned content (markdown for HTML, fenced JSON, or text).
+    #[field(
+        description = "The fetched, cleaned content (markdown for HTML, fenced JSON, or text)."
+    )]
     pub content: String,
-    /// True when the body hit the size cap and `content` is only the head.
+    #[field(description = "True when the body hit the size cap and `content` is only the head.")]
     pub truncated: bool,
-    /// The char cap that fired — present only when `truncated`, so the model
-    /// knows the source is longer than what it received (zero-trust M1).
+    #[field(
+        description = "The char cap that fired — present only when `truncated`, so the model\n\
+                       knows the source is longer than what it received (zero-trust M1)."
+    )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub truncated_at_chars: Option<usize>,
-    /// The final URL after redirects, and the content-type we dispatched on —
-    /// echoed so the model knows what it actually got.
+    #[field(
+        description = "The final URL after redirects, and the content-type we dispatched on —\n\
+                       echoed so the model knows what it actually got."
+    )]
     pub final_url: String,
+    #[field(description = "The content-type the content was dispatched on.")]
     pub content_type: String,
 }
 
@@ -65,9 +78,9 @@ pub fn register() -> Arc<dyn Capability> {
 }
 
 /// Arguments for the `web_fetch` tool.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
 pub(crate) struct WebFetchArgs {
-    /// Absolute URL to fetch. http or https only.
+    #[field(description = "Absolute URL to fetch. http or https only.")]
     url: String,
 }
 
@@ -78,8 +91,7 @@ impl WebFetchCapability {
         description = "Fetch a URL and return its content as markdown (HTML), a fenced code block (JSON), or text (plain/markdown source). Use this to read articles, documentation, or any web page the user references. Output is capped at 50000 characters.",
         read_only,
         external_content,
-        deferred,
-        legacy_metadata
+        deferred
     )]
     #[tracing::instrument(name = "tool.web_fetch", skip_all, fields(tool.url = %args.url))]
     async fn web_fetch(&self, args: WebFetchArgs) -> Result<ToolResponse<WebFetchData>, String> {

@@ -32,14 +32,17 @@
           "description": "Typed payload for the `ast_search` tool. Replaces the former ad-hoc JSON;\nthe zero-hit caveat is the structured `AstZeroReason` plus the echoed\ninputs (language, resolved root) the model needs to act on it.",
           "properties": {
             "count": {
+              "description": "Number of hits in `hits`.",
               "minimum": 0,
               "type": "integer"
             },
             "files_scanned": {
+              "description": "Number of files searched.",
               "minimum": 0,
               "type": "integer"
             },
             "hits": {
+              "description": "The matches, up to the limit.",
               "items": {
                 "$ref": "#/$defs/AstSearchHit"
               },
@@ -50,6 +53,7 @@
               "type": "string"
             },
             "scanned_root": {
+              "description": "The directory searched, after path resolution.",
               "type": "string"
             },
             "truncated": {
@@ -85,13 +89,16 @@
               "additionalProperties": {
                 "type": "string"
               },
+              "description": "The text bound to each `$NAME` capture in the pattern.",
               "type": "object"
             },
             "end_line": {
+              "description": "The line where the match ends.",
               "minimum": 0,
               "type": "integer"
             },
             "file": {
+              "description": "The file containing the match.",
               "type": "string"
             },
             "in_test": {
@@ -99,10 +106,12 @@
               "type": "boolean"
             },
             "line": {
+              "description": "The line where the match starts.",
               "minimum": 0,
               "type": "integer"
             },
             "text": {
+              "description": "The matched code.",
               "type": "string"
             }
           },
@@ -207,10 +216,12 @@
           "description": "One language's share of the recognized code files.",
           "properties": {
             "files": {
+              "description": "Number of recognized code files in this language.",
               "minimum": 0,
               "type": "integer"
             },
             "language": {
+              "description": "The language's name.",
               "type": "string"
             },
             "percent": {
@@ -238,6 +249,7 @@
               "type": "array"
             },
             "files_scanned": {
+              "description": "Number of files scanned.",
               "minimum": 0,
               "type": "integer"
             },
@@ -249,6 +261,7 @@
               "type": "array"
             },
             "root": {
+              "description": "The directory scanned, after path resolution.",
               "type": "string"
             }
           },
@@ -326,19 +339,23 @@
           "description": "Typed payload for the `repo_map` tool. Replaces the former ad-hoc JSON map\nand its free-prose `note`; the zero-symbol caveat is now the structured\n`RepoMapZeroReason`.",
           "properties": {
             "file_count": {
+              "description": "Number of files that were scanned.",
               "minimum": 0,
               "type": "integer"
             },
             "files": {
+              "description": "The symbols, grouped by file.",
               "items": {
                 "$ref": "#/$defs/RepoMapFile"
               },
               "type": "array"
             },
             "root": {
+              "description": "The directory scanned, after path resolution.",
               "type": "string"
             },
             "symbol_count": {
+              "description": "Number of symbols across all files.",
               "minimum": 0,
               "type": "integer"
             },
@@ -366,9 +383,11 @@
           "description": "One file's worth of symbols.",
           "properties": {
             "file": {
+              "description": "The file containing these symbols.",
               "type": "string"
             },
             "symbols": {
+              "description": "The public symbols in this file.",
               "items": {
                 "$ref": "#/$defs/RepoMapSymbol"
               },
@@ -385,16 +404,20 @@
           "description": "A single public symbol `repo_map` surfaced, with where it lives.",
           "properties": {
             "kind": {
+              "description": "What kind of symbol this is, for example a function, struct or class.",
               "type": "string"
             },
             "language": {
+              "description": "The language of the symbol's file.",
               "type": "string"
             },
             "line": {
+              "description": "The line where the symbol is declared.",
               "minimum": 0,
               "type": "integer"
             },
             "name": {
+              "description": "The symbol's name.",
               "type": "string"
             }
           },

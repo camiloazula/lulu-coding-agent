@@ -25,10 +25,10 @@
 
 mod content;
 mod fetch;
-mod ssrf;
-mod tools;
 #[cfg(test)]
 mod golden_schemas;
+mod ssrf;
+mod tools;
 
 pub use tools::{register, WebFetchCapability, WebFetchData};
 

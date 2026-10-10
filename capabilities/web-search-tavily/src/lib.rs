@@ -22,9 +22,8 @@ use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, CapabilitySetting, RequestEdit, ToolResponse,
 };
 use model::Tool;
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use tool_macro::tool;
+use tool_macro::{tool, ToolResult};
 use web_search_core::{
     advertise_result_range, max_results_setting, post_json, ApiKeySlot, Auth, ResultLimitSlot,
     WebSearchArgs, API_KEY_SETTING, CONFIG_API_KEY, CONFIG_MAX_RESULTS, DEFAULT_RESULTS,
@@ -44,22 +43,35 @@ const SETTINGS: &[CapabilitySetting] = &[API_KEY_SETTING, max_results_setting(MA
 
 /// A single search result in the shared web-search payload shape (`title` /
 /// `snippet` / `url`, same as the DDG backend) plus Tavily's relevance score.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "A single search result in the shared web-search payload shape (`title` /\n\
+                   `snippet` / `url`, same as the DDG backend) plus Tavily's relevance score."
+)]
 pub struct WebSearchResult {
+    #[field(description = "The result's title.")]
     pub title: String,
-    /// Tavily's `content` — the most query-relevant excerpt of the page.
+    #[field(description = "Tavily's `content` — the most query-relevant excerpt of the page.")]
     pub snippet: String,
+    #[field(description = "The result's URL.")]
     pub url: String,
-    /// Tavily relevance score in `0.0..=1.0` (higher is more relevant).
+    #[field(description = "Tavily relevance score in `0.0..=1.0` (higher is more relevant).")]
     pub score: f64,
 }
 
 /// Typed payload for the `web_search` tool. Unlike the DDG scraper there is no
 /// `note` field: Tavily is a real API, so a 200 with zero results is a genuine
 /// empty result set, and transport/API failures surface as error envelopes.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "Typed payload for the `web_search` tool. Unlike the DDG scraper there is no\n\
+                   `note` field: Tavily is a real API, so a 200 with zero results is a genuine\n\
+                   empty result set, and transport/API failures surface as error envelopes."
+)]
 pub struct WebSearchData {
+    #[field(description = "The query that was searched.")]
     pub query: String,
+    #[field(description = "The search results.")]
     pub results: Vec<WebSearchResult>,
 }
 
@@ -172,8 +184,7 @@ impl WebSearchTavilyCapability {
         description = "Search the web for information using Tavily",
         read_only,
         external_content,
-        deferred,
-        legacy_metadata
+        deferred
     )]
     #[tracing::instrument(
         name = "web_search.tavily",

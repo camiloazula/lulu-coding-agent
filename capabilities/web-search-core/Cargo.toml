@@ -15,6 +15,7 @@ workspace = true
 [dependencies]
 capabilities-core = { path = "../../sdk/capabilities-core" }
 model = { path = "../../sdk/model" }
+tool-macro = { path = "../../sdk/tool-macro" }
 config = { path = "../../sdk/config" }
 keyed-http = { path = "../../sdk/keyed-http" }
 serde = { workspace = true }
