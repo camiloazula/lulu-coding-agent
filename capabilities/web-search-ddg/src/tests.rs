@@ -1,4 +1,5 @@
 use super::*;
+use web_search_core::{WebSearchArgs, DEFAULT_RESULTS};
 
 #[test]
 fn tool_metadata_is_complete() {
@@ -16,8 +17,8 @@ fn configure_seeds_result_limit_from_capability_config() {
     cap.configure(&cfg);
 
     assert_eq!(cap.result_limit.configured(), Some(13));
-    assert_eq!(cap.result_limit.resolve(None, MAX_RESULTS), 13);
-    assert_eq!(cap.result_limit.resolve(Some(3), MAX_RESULTS), 3);
+    assert_eq!(cap.result_limit.resolve(None, MAX_RESULTS), Ok(13));
+    assert_eq!(cap.result_limit.resolve(Some(3), MAX_RESULTS), Ok(3));
 }
 
 #[test]
@@ -28,6 +29,89 @@ fn setting_metadata_drives_defaults_without_configuring_a_limit() {
         cap.default_config()[CONFIG_MAX_RESULTS],
         serde_json::json!("")
     );
+    assert_eq!(cap.settings()[0].max(), Some(MAX_RESULTS));
+}
+
+fn max_results_property(defs: &[model::ToolDef]) -> serde_json::Value {
+    let def = defs.iter().find(|def| def.name == "web_search").unwrap();
+    def.parameters["properties"]["max_results"].clone()
+}
+
+#[test]
+fn the_tool_schema_publishes_the_range_and_default() {
+    use capabilities_core::Capability;
+    let defs: Vec<_> = WebSearchDdgCapability::default()
+        .tools()
+        .into_iter()
+        .map(|tool| tool.def)
+        .collect();
+    let property = max_results_property(&defs);
+    assert_eq!(property["minimum"], 1);
+    assert_eq!(property["maximum"], MAX_RESULTS);
+    assert_eq!(property["default"], DEFAULT_RESULTS);
+    assert_eq!(property["description"], "Max results.");
+}
+
+#[tokio::test]
+async fn each_request_advertises_the_configured_default() {
+    use capabilities_core::{CapabilityContext, RequestEdit};
+    let cap = WebSearchDdgCapability::default();
+    let mut cfg = config::Config::default();
+    cfg.set_capability_config_str(CAPABILITY_NAME, CONFIG_MAX_RESULTS, "13");
+    cap.configure(&cfg);
+
+    let mut defs: Vec<_> = cap.tools().into_iter().map(|tool| tool.def).collect();
+    let (mut messages, mut suffix) = (Vec::new(), String::new());
+    cap.before_request(
+        &CapabilityContext::detached(),
+        &mut RequestEdit {
+            messages: &mut messages,
+            system_suffix: &mut suffix,
+            tool_defs: &mut defs,
+        },
+    )
+    .await;
+
+    let property = max_results_property(&defs);
+    assert_eq!(property["default"], 13, "the configured default");
+    assert_eq!(property["maximum"], MAX_RESULTS);
+}
+
+#[tokio::test]
+async fn a_count_outside_the_range_is_a_tool_error_not_a_search() {
+    let cap = WebSearchDdgCapability::default();
+    for bad in [0, MAX_RESULTS + 1] {
+        let response = cap
+            .web_search(WebSearchArgs {
+                query: "rust".into(),
+                max_results: Some(bad),
+            })
+            .await
+            .unwrap();
+        assert!(response.data.is_none(), "no search ran for {bad}");
+        assert_eq!(
+            response.error.as_deref(),
+            Some(format!("max_results must be between 1 and {MAX_RESULTS} (got {bad})").as_str())
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_configured_count_above_the_limit_is_reported_when_none_is_passed() {
+    let cap = WebSearchDdgCapability::default();
+    let mut cfg = config::Config::default();
+    cfg.set_capability_config_str(CAPABILITY_NAME, CONFIG_MAX_RESULTS, "500");
+    cap.configure(&cfg);
+
+    let response = cap
+        .web_search(WebSearchArgs {
+            query: "rust".into(),
+            max_results: None,
+        })
+        .await
+        .unwrap();
+    let error = response.error.unwrap();
+    assert!(error.contains("configured max_results (500)"), "{error}");
 }
 
 #[test]

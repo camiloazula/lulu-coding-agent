@@ -1064,6 +1064,7 @@ dependencies = [
  "schemars 1.2.2",
  "serde",
  "serde_json",
+ "tokio",
  "tool-macro",
  "tracing",
  "web-search-core",
@@ -1080,6 +1081,7 @@ dependencies = [
  "schemars 1.2.2",
  "serde",
  "serde_json",
+ "tokio",
  "tool-macro",
  "tracing",
  "web-search-core",
@@ -6314,11 +6316,13 @@ dependencies = [
  "capabilities-core",
  "config",
  "keyed-http",
+ "model",
  "reqwest",
  "schemars 1.2.2",
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

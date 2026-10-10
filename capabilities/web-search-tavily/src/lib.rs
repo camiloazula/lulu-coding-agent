@@ -19,15 +19,15 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityKind, CapabilitySetting, ToolResponse,
+    Capability, CapabilityContext, CapabilityKind, CapabilitySetting, RequestEdit, ToolResponse,
 };
 use model::Tool;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tool_macro::tool;
 use web_search_core::{
-    post_json, ApiKeySlot, Auth, ResultLimitSlot, WebSearchArgs, CONFIG_API_KEY,
-    CONFIG_MAX_RESULTS, KEYED_WEB_SEARCH_SETTINGS,
+    advertise_result_range, max_results_setting, post_json, ApiKeySlot, Auth, ResultLimitSlot,
+    WebSearchArgs, API_KEY_SETTING, CONFIG_API_KEY, CONFIG_MAX_RESULTS, DEFAULT_RESULTS,
 };
 
 const CAPABILITY_NAME: &str = "web-search-tavily";
@@ -36,6 +36,11 @@ const SEARCH_URL: &str = "https://api.tavily.com/search";
 
 /// Tavily accepts up to 20 `max_results`.
 const MAX_RESULTS: u64 = 20;
+
+/// The tools whose `max_results` is bounded by [`MAX_RESULTS`].
+const RESULT_TOOLS: &[&str] = &["web_search"];
+
+const SETTINGS: &[CapabilitySetting] = &[API_KEY_SETTING, max_results_setting(MAX_RESULTS)];
 
 /// A single search result in the shared web-search payload shape (`title` /
 /// `snippet` / `url`, same as the DDG backend) plus Tavily's relevance score.
@@ -141,11 +146,22 @@ impl Capability for WebSearchTavilyCapability {
     }
 
     fn settings(&self) -> &'static [CapabilitySetting] {
-        KEYED_WEB_SEARCH_SETTINGS
+        SETTINGS
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
-        vec![self.web_search_tool()]
+        let mut tools = vec![self.web_search_tool()];
+        // `configure` runs after this, so the configured default is not known
+        // yet: `before_request` publishes it on every request.
+        for tool in &mut tools {
+            advertise_result_range(&mut tool.def, MAX_RESULTS, Some(DEFAULT_RESULTS));
+        }
+        tools
+    }
+
+    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        self.result_limit
+            .advertise(edit.tool_defs, RESULT_TOOLS, MAX_RESULTS);
     }
 }
 
@@ -167,6 +183,10 @@ impl WebSearchTavilyCapability {
         )
     )]
     async fn web_search(&self, args: WebSearchArgs) -> Result<ToolResponse<WebSearchData>, String> {
+        let max_results = match self.result_limit.resolve(args.max_results, MAX_RESULTS) {
+            Ok(count) => count,
+            Err(e) => return Ok(ToolResponse::error("web_search failed", e)),
+        };
         let api_key = match self
             .api_key
             .resolve(CAPABILITY_NAME, CONFIG_API_KEY, ENV_API_KEY)
@@ -174,7 +194,6 @@ impl WebSearchTavilyCapability {
             Ok(k) => k,
             Err(e) => return Ok(ToolResponse::error("web_search failed", e)),
         };
-        let max_results = self.result_limit.resolve(args.max_results, MAX_RESULTS);
         tracing::Span::current().record("web_search.max_results", max_results);
         let body = TavilySearchRequest {
             query: &args.query,
@@ -297,5 +316,73 @@ mod tests {
         cap.configure(&config::Config::default());
         assert!(!cap.api_key.is_seeded());
         assert_eq!(cap.result_limit.configured(), None);
+    }
+
+    fn max_results_property(defs: &[model::ToolDef]) -> serde_json::Value {
+        let def = defs.iter().find(|def| def.name == "web_search").unwrap();
+        def.parameters["properties"]["max_results"].clone()
+    }
+
+    #[test]
+    fn the_tool_schema_publishes_the_range_and_default() {
+        let defs: Vec<_> = WebSearchTavilyCapability::default()
+            .tools()
+            .into_iter()
+            .map(|tool| tool.def)
+            .collect();
+        let property = max_results_property(&defs);
+        assert_eq!(property["minimum"], 1);
+        assert_eq!(property["maximum"], 20);
+        assert_eq!(property["default"], 10);
+        assert_eq!(property["description"], "Max results.");
+    }
+
+    #[test]
+    fn the_setting_is_capped_at_the_backends_limit() {
+        let cap = WebSearchTavilyCapability::default();
+        let setting = cap.settings()[1];
+        assert_eq!(setting.key(), CONFIG_MAX_RESULTS);
+        assert_eq!(setting.max(), Some(MAX_RESULTS));
+        assert_eq!(setting.normalize_input("21"), None);
+    }
+
+    #[tokio::test]
+    async fn each_request_advertises_the_configured_default() {
+        let cap = WebSearchTavilyCapability::default();
+        let mut cfg = config::Config::default();
+        cfg.set_capability_config_str(CAPABILITY_NAME, CONFIG_MAX_RESULTS, "11");
+        cap.configure(&cfg);
+
+        let mut defs: Vec<_> = cap.tools().into_iter().map(|tool| tool.def).collect();
+        let (mut messages, mut suffix) = (Vec::new(), String::new());
+        cap.before_request(
+            &CapabilityContext::detached(),
+            &mut RequestEdit {
+                messages: &mut messages,
+                system_suffix: &mut suffix,
+                tool_defs: &mut defs,
+            },
+        )
+        .await;
+
+        let property = max_results_property(&defs);
+        assert_eq!(property["default"], 11);
+        assert_eq!(property["maximum"], 20);
+    }
+
+    #[tokio::test]
+    async fn a_count_outside_the_range_is_a_tool_error_before_any_request() {
+        let cap = WebSearchTavilyCapability::default();
+        for bad in [0, MAX_RESULTS + 1] {
+            let response = cap
+                .web_search(WebSearchArgs {
+                    query: "rust".into(),
+                    max_results: Some(bad),
+                })
+                .await
+                .unwrap();
+            let expected = format!("max_results must be between 1 and 20 (got {bad})");
+            assert_eq!(response.error.as_deref(), Some(expected.as_str()));
+        }
     }
 }

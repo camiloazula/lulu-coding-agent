@@ -14,12 +14,14 @@ workspace = true
 
 [dependencies]
 capabilities-core = { path = "../../sdk/capabilities-core" }
+model = { path = "../../sdk/model" }
 config = { path = "../../sdk/config" }
 keyed-http = { path = "../../sdk/keyed-http" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 schemars = { workspace = true }
 reqwest = { workspace = true }
+tracing = { workspace = true }
 
 [dev-dependencies]
 # Loopback servers for the redirect tests.

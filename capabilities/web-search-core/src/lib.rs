@@ -17,6 +17,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use capabilities_core::CapabilitySetting;
+use model::ToolDef;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -29,7 +30,7 @@ use serde_json::Value;
 pub struct WebSearchArgs {
     /// Search query.
     pub query: String,
-    /// Max results (default 10, unless the selected backend has a configured result limit).
+    /// Max results.
     pub max_results: Option<u64>,
 }
 
@@ -38,19 +39,25 @@ pub const DEFAULT_RESULTS: u64 = 10;
 pub const CONFIG_API_KEY: &str = "api_key";
 pub const CONFIG_MAX_RESULTS: &str = "max_results";
 
-const API_KEY_SETTING: CapabilitySetting =
+/// The tool argument the bounds below are published on.
+const MAX_RESULTS_ARG: &str = "max_results";
+
+/// The API-key setting every keyed backend shares.
+pub const API_KEY_SETTING: CapabilitySetting =
     CapabilitySetting::text(CONFIG_API_KEY, "API key", "", true);
-const MAX_RESULTS_SETTING: CapabilitySetting = CapabilitySetting::optional_positive_integer(
-    CONFIG_MAX_RESULTS,
-    "Max results per search",
-    DEFAULT_RESULTS,
-);
 
-/// Settings shared by API-key-backed web search capabilities.
-pub const KEYED_WEB_SEARCH_SETTINGS: &[CapabilitySetting] = &[API_KEY_SETTING, MAX_RESULTS_SETTING];
-
-/// Settings shared by keyless web search capabilities.
-pub const KEYLESS_WEB_SEARCH_SETTINGS: &[CapabilitySetting] = &[MAX_RESULTS_SETTING];
+/// The `max_results` setting of a backend that returns at most `max` results:
+/// the panel refuses a larger value, so the configured default is always one
+/// the backend accepts.
+#[must_use]
+pub const fn max_results_setting(max: u64) -> CapabilitySetting {
+    CapabilitySetting::optional_positive_integer(
+        CONFIG_MAX_RESULTS,
+        "Max results per search",
+        DEFAULT_RESULTS,
+    )
+    .with_max(max)
+}
 
 /// Bound the whole request round-trip so a hung endpoint can't wedge the tool
 /// — and the agent turn — indefinitely (M14).
@@ -63,16 +70,40 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Hard ceiling on the response body we'll buffer (M14).
 const MAX_BODY_BYTES: usize = 5 * 1024 * 1024;
 
-/// Clamp a requested result count into a backend's accepted `1..=max` range,
-/// defaulting to [`DEFAULT_RESULTS`].
-#[must_use]
-pub fn clamp_results(requested: Option<u64>, max: u64) -> u64 {
-    requested.unwrap_or(DEFAULT_RESULTS).clamp(1, max)
+/// Accept a requested result count only inside a backend's `1..=max` range.
+/// A count outside it is the model's mistake and is reported, not corrected:
+/// a clamp would hide the limit and the model would ask for it again.
+///
+/// # Errors
+/// The message names the accepted range and the value received.
+pub fn check_results(requested: u64, max: u64) -> Result<u64, String> {
+    if (1..=max).contains(&requested) {
+        Ok(requested)
+    } else {
+        Err(format!(
+            "{MAX_RESULTS_ARG} must be between 1 and {max} (got {requested})"
+        ))
+    }
 }
 
-#[must_use]
-pub fn clamp_results_with_default(requested: Option<u64>, default: u64, max: u64) -> u64 {
-    requested.unwrap_or(default).clamp(1, max)
+/// Publish a backend's `max_results` bounds in a tool's input schema, so the
+/// model reads the range and the default instead of finding them by error.
+/// `default` is left out when `None`. A tool whose schema has no
+/// `max_results` property is left untouched.
+pub fn advertise_result_range(def: &mut ToolDef, max: u64, default: Option<u64>) {
+    let Some(property) = def
+        .parameters
+        .pointer_mut(&format!("/properties/{MAX_RESULTS_ARG}"))
+        .and_then(Value::as_object_mut)
+    else {
+        return;
+    };
+    property.insert("minimum".into(), 1.into());
+    property.insert("maximum".into(), max.into());
+    match default {
+        Some(default) => property.insert("default".into(), default.into()),
+        None => property.remove("default"),
+    };
 }
 
 /// A backend's API-key slot: seeded from the capability config by
@@ -133,45 +164,107 @@ impl ApiKeySlot {
     }
 }
 
+/// What the `max_results` setting holds: nothing, a count, or a value that is
+/// not a count. The last is kept (not read as "unset") so a search can say the
+/// setting is wrong instead of quietly using the default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum ConfiguredLimit {
+    #[default]
+    Unset,
+    Set(u64),
+    /// The stored value, as text.
+    Invalid(String),
+}
+
+/// A backend's `max_results` setting, seeded by `Capability::configure` and
+/// shared with the tool handlers.
 #[derive(Clone, Default)]
 pub struct ResultLimitSlot {
-    limit: Arc<RwLock<Option<u64>>>,
+    limit: Arc<RwLock<ConfiguredLimit>>,
 }
 
 impl ResultLimitSlot {
     pub fn seed_from_config(&self, cfg: &config::Config, cap_name: &str, config_key: &str) {
-        let limit = cfg
-            .capabilities
-            .get(cap_name)
-            .and_then(|entry| entry.configurations.get(config_key))
-            .and_then(parse_result_limit);
+        let limit = parse_result_limit(
+            cfg.capabilities
+                .get(cap_name)
+                .and_then(|entry| entry.configurations.get(config_key)),
+        );
+        if let ConfiguredLimit::Invalid(raw) = &limit {
+            tracing::warn!(
+                capability = cap_name,
+                value = raw.as_str(),
+                "{config_key} is not a positive whole number; searches that rely on it will fail until it is fixed"
+            );
+        }
         *self.limit.write().unwrap_or_else(PoisonError::into_inner) = limit;
     }
 
-    #[must_use]
-    pub fn resolve(&self, requested: Option<u64>, max: u64) -> u64 {
-        let configured = *self.limit.read().unwrap_or_else(PoisonError::into_inner);
-        clamp_results_with_default(requested, configured.unwrap_or(DEFAULT_RESULTS), max)
+    /// The count to search for. The model's `requested` count wins and must be
+    /// in `1..=max`; with none, the configured count (else
+    /// [`DEFAULT_RESULTS`]) applies and must be in range too.
+    ///
+    /// # Errors
+    /// A message for the model naming the accepted range, or the setting that
+    /// is wrong when it is the setting that is out of range.
+    pub fn resolve(&self, requested: Option<u64>, max: u64) -> Result<u64, String> {
+        if let Some(requested) = requested {
+            return check_results(requested, max);
+        }
+        match &*self.limit.read().unwrap_or_else(PoisonError::into_inner) {
+            ConfiguredLimit::Unset => Ok(DEFAULT_RESULTS),
+            ConfiguredLimit::Set(count) if *count <= max => Ok(*count),
+            ConfiguredLimit::Set(count) => Err(format!(
+                "the configured {CONFIG_MAX_RESULTS} ({count}) is above this backend's limit of {max}; \
+                 pass {MAX_RESULTS_ARG} between 1 and {max}, or ask the user to lower the setting"
+            )),
+            ConfiguredLimit::Invalid(raw) => Err(format!(
+                "the configured {CONFIG_MAX_RESULTS} ({raw}) is not a positive whole number; \
+                 pass {MAX_RESULTS_ARG} between 1 and {max}, or ask the user to fix the setting"
+            )),
+        }
     }
 
+    /// The configured count, when the setting holds a valid one.
     #[must_use]
     pub fn configured(&self) -> Option<u64> {
-        *self.limit.read().unwrap_or_else(PoisonError::into_inner)
+        match &*self.limit.read().unwrap_or_else(PoisonError::into_inner) {
+            ConfiguredLimit::Set(count) => Some(*count),
+            _ => None,
+        }
+    }
+
+    /// Publish this backend's range on the `tools` among a request's tool
+    /// schemas, with the default the next search without a count will use.
+    /// The default is left out when the setting is wrong, so the schema never
+    /// promises a count a search would refuse.
+    pub fn advertise(&self, defs: &mut [ToolDef], tools: &[&str], max: u64) {
+        let default = match &*self.limit.read().unwrap_or_else(PoisonError::into_inner) {
+            ConfiguredLimit::Unset => Some(DEFAULT_RESULTS),
+            ConfiguredLimit::Set(count) if *count <= max => Some(*count),
+            _ => None,
+        };
+        for def in defs
+            .iter_mut()
+            .filter(|def| tools.contains(&def.name.as_str()))
+        {
+            advertise_result_range(def, max, default);
+        }
     }
 }
 
-fn parse_result_limit(value: &Value) -> Option<u64> {
+fn parse_result_limit(value: Option<&Value>) -> ConfiguredLimit {
+    let positive = |count: Option<u64>, raw: String| {
+        count
+            .filter(|count| *count > 0)
+            .map_or(ConfiguredLimit::Invalid(raw), ConfiguredLimit::Set)
+    };
     match value {
-        Value::Number(n) => n.as_u64().filter(|n| *n > 0),
-        Value::String(s) => {
-            let trimmed = s.trim();
-            if trimmed.is_empty() {
-                None
-            } else {
-                trimmed.parse::<u64>().ok().filter(|n| *n > 0)
-            }
-        }
-        _ => None,
+        None | Some(Value::Null) => ConfiguredLimit::Unset,
+        Some(Value::String(text)) if text.trim().is_empty() => ConfiguredLimit::Unset,
+        Some(Value::Number(number)) => positive(number.as_u64(), number.to_string()),
+        Some(Value::String(text)) => positive(text.trim().parse().ok(), text.trim().to_string()),
+        Some(other) => ConfiguredLimit::Invalid(other.to_string()),
     }
 }
 
@@ -252,27 +345,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clamps_into_backend_range() {
-        assert_eq!(clamp_results(None, 100), DEFAULT_RESULTS);
-        assert_eq!(clamp_results(Some(0), 100), 1, "minimum is 1");
-        assert_eq!(clamp_results(Some(500), 100), 100);
-        assert_eq!(clamp_results(Some(500), 20), 20);
-        assert_eq!(clamp_results(Some(7), 20), 7);
+    fn a_count_outside_the_range_is_refused_not_corrected() {
+        assert_eq!(check_results(1, 20), Ok(1));
+        assert_eq!(check_results(20, 20), Ok(20));
+        assert_eq!(
+            check_results(0, 20).unwrap_err(),
+            "max_results must be between 1 and 20 (got 0)"
+        );
+        assert_eq!(
+            check_results(21, 20).unwrap_err(),
+            "max_results must be between 1 and 20 (got 21)"
+        );
+        assert_eq!(check_results(100, 100), Ok(100));
+        assert!(check_results(101, 100).is_err());
     }
 
     #[test]
     fn setting_metadata_owns_canonical_keys_and_defaults() {
-        assert_eq!(KEYLESS_WEB_SEARCH_SETTINGS[0].key(), CONFIG_MAX_RESULTS);
+        let setting = max_results_setting(20);
+        assert_eq!(setting.key(), CONFIG_MAX_RESULTS);
         assert_eq!(
-            KEYLESS_WEB_SEARCH_SETTINGS[0].default().to_json(),
+            setting.default().to_json(),
             serde_json::json!(DEFAULT_RESULTS)
         );
-        assert_eq!(
-            KEYLESS_WEB_SEARCH_SETTINGS[0].default_config_value(),
-            serde_json::json!("")
-        );
-        assert_eq!(KEYED_WEB_SEARCH_SETTINGS[0].key(), CONFIG_API_KEY);
-        assert!(KEYED_WEB_SEARCH_SETTINGS[0].sensitive());
+        assert_eq!(setting.default_config_value(), serde_json::json!(""));
+        assert_eq!(setting.max(), Some(20));
+        assert_eq!(setting.normalize_input("21"), None, "above the backend");
+        assert_eq!(API_KEY_SETTING.key(), CONFIG_API_KEY);
+        assert!(API_KEY_SETTING.sensitive());
     }
 
     #[test]
@@ -305,21 +405,127 @@ mod tests {
         assert!(err.contains(&file.display().to_string()), "{err}");
     }
 
-    #[test]
-    fn result_limit_slot_seeds_from_config_and_clamps() {
+    fn seeded(value: &str) -> ResultLimitSlot {
         let slot = ResultLimitSlot::default();
         let mut cfg = config::Config::default();
-        cfg.set_capability_config_str("web-search-test", CONFIG_MAX_RESULTS, "12");
+        cfg.set_capability_config_str("web-search-test", CONFIG_MAX_RESULTS, value);
         slot.seed_from_config(&cfg, "web-search-test", CONFIG_MAX_RESULTS);
+        slot
+    }
 
+    #[test]
+    fn result_limit_slot_seeds_from_config_and_validates() {
+        let slot = seeded("12");
         assert_eq!(slot.configured(), Some(12));
-        assert_eq!(slot.resolve(None, 100), 12);
-        assert_eq!(slot.resolve(Some(3), 100), 3);
-        assert_eq!(slot.resolve(None, 5), 5);
+        assert_eq!(slot.resolve(None, 100), Ok(12));
+        assert_eq!(slot.resolve(Some(3), 100), Ok(3));
+        assert_eq!(
+            slot.resolve(Some(101), 100).unwrap_err(),
+            "max_results must be between 1 and 100 (got 101)"
+        );
 
-        cfg.set_capability_config_str("web-search-test", CONFIG_MAX_RESULTS, "");
-        slot.seed_from_config(&cfg, "web-search-test", CONFIG_MAX_RESULTS);
-        assert_eq!(slot.configured(), None);
-        assert_eq!(slot.resolve(None, 100), DEFAULT_RESULTS);
+        let cleared = seeded("");
+        assert_eq!(cleared.configured(), None);
+        assert_eq!(cleared.resolve(None, 100), Ok(DEFAULT_RESULTS));
+        assert_eq!(
+            ResultLimitSlot::default().resolve(None, 20),
+            Ok(DEFAULT_RESULTS),
+            "a slot nothing seeded uses the default"
+        );
+    }
+
+    #[test]
+    fn a_configured_count_the_backend_refuses_is_reported() {
+        let above = seeded("500");
+        let error = above.resolve(None, 20).unwrap_err();
+        assert!(error.contains("configured max_results (500)"), "{error}");
+        assert!(error.contains("limit of 20"), "{error}");
+        assert_eq!(
+            above.resolve(Some(5), 20),
+            Ok(5),
+            "a count the model passes does not depend on the setting"
+        );
+    }
+
+    #[test]
+    fn a_configured_value_that_is_not_a_count_is_reported_not_dropped() {
+        for raw in ["0", "abc", "-3", "1.5"] {
+            let slot = seeded(raw);
+            assert_eq!(slot.configured(), None, "{raw}");
+            let error = slot.resolve(None, 20).unwrap_err();
+            assert!(
+                error.contains(&format!(
+                    "max_results ({raw}) is not a positive whole number"
+                )),
+                "{raw}: {error}"
+            );
+        }
+    }
+
+    fn search_def() -> ToolDef {
+        ToolDef::new(
+            "web_search",
+            "Search",
+            serde_json::to_value(schemars::schema_for!(WebSearchArgs)).unwrap(),
+        )
+    }
+
+    fn max_results_property(def: &ToolDef) -> &Value {
+        &def.parameters["properties"][MAX_RESULTS_ARG]
+    }
+
+    #[test]
+    fn the_schema_carries_minimum_maximum_and_default() {
+        let mut def = search_def();
+        advertise_result_range(&mut def, 20, Some(10));
+        let property = max_results_property(&def);
+        assert_eq!(property["minimum"], 1);
+        assert_eq!(property["maximum"], 20);
+        assert_eq!(property["default"], 10);
+        assert_eq!(property["description"], "Max results.");
+
+        advertise_result_range(&mut def, 100, None);
+        let property = max_results_property(&def);
+        assert_eq!(property["maximum"], 100);
+        assert!(property.get("default").is_none(), "{property}");
+    }
+
+    #[test]
+    fn a_schema_without_the_argument_is_left_alone() {
+        let mut def = ToolDef::new(
+            "instant_answer",
+            "Look up",
+            serde_json::json!({"type": "object", "properties": {"query": {"type": "string"}}}),
+        );
+        let before = def.parameters.clone();
+        advertise_result_range(&mut def, 20, Some(10));
+        assert_eq!(def.parameters, before);
+    }
+
+    #[test]
+    fn the_slot_advertises_its_configured_default_on_the_named_tools_only() {
+        let mut other = ToolDef::new(
+            "find_similar",
+            "Similar",
+            serde_json::to_value(schemars::schema_for!(WebSearchArgs)).unwrap(),
+        );
+        other.name = "other".into();
+        let untouched = other.parameters.clone();
+        let mut defs = vec![search_def(), other];
+
+        seeded("13").advertise(&mut defs, &["web_search"], 20);
+        assert_eq!(max_results_property(&defs[0])["default"], 13);
+        assert_eq!(max_results_property(&defs[0])["maximum"], 20);
+        assert_eq!(defs[1].parameters, untouched, "a tool not named");
+
+        seeded("").advertise(&mut defs, &["web_search"], 20);
+        assert_eq!(max_results_property(&defs[0])["default"], DEFAULT_RESULTS);
+
+        seeded("500").advertise(&mut defs, &["web_search"], 20);
+        assert!(
+            max_results_property(&defs[0]).get("default").is_none(),
+            "no default is promised when the setting is out of range"
+        );
+        assert_eq!(max_results_property(&defs[0])["maximum"], 20);
     }
 }
