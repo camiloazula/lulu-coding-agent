@@ -48,7 +48,7 @@ pub fn register() -> Arc<dyn Capability> {
 /// (`["CLAUDE.md", "GUIDELINES.md"]`); empty when the workspace has none.
 #[must_use]
 pub fn guide_files(workspace_dirs: &[std::path::PathBuf], profile: config::Profile) -> Vec<String> {
-    let project = context::discover_project_context(workspace_dirs, None, profile, None);
+    let project = context::discover_project_context(workspace_dirs, profile, None);
     [project.guide, project.linked]
         .into_iter()
         .flatten()

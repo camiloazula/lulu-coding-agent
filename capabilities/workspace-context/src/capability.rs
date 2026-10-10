@@ -39,17 +39,12 @@ impl Capability for WorkspaceContextCapability {
     /// Read every profile's guides once, so each session injects its own
     /// profile's on every request without touching the disk.
     fn configure(&self, cfg: &config::Config) {
-        let summary = self
-            .state
-            .code_intelligence()
-            .and_then(|backend| backend.project_summary());
         let workspace_dirs = self.state.bound_workspace_dirs();
         let projects = Profile::ALL
             .into_iter()
             .map(|profile| {
                 let project = discover_project_context(
                     &workspace_dirs,
-                    summary.clone(),
                     profile,
                     cfg.project_instructions.as_deref(),
                 );
