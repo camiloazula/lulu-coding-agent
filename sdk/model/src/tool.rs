@@ -20,6 +20,14 @@ pub struct ToolDef {
     /// `false` (always advertised); set via [`ToolDef::deferred`].
     #[serde(default, skip_serializing_if = "is_false")]
     pub deferred: bool,
+    /// When `true`, the `tool-search` discovery note does not name this
+    /// (deferred) tool: it can only report that its capability has nothing
+    /// configured, so naming it is noise in a small model's prompt. The tool
+    /// stays loadable: `search_tools` still matches it and a direct call still
+    /// runs it. Advertisement metadata like [`ToolDef::deferred`], never
+    /// serialized to the model. Set via [`ToolDef::unlisted`].
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unlisted: bool,
     /// How a person sees a call of this tool (a verb and its target), set
     /// with [`ToolDef::with_display`]; `None` for a tool that declared none
     /// ([`ToolDef::label`] then makes its name readable). Display only: it is
@@ -49,6 +57,7 @@ impl ToolDef {
             description: description.into(),
             parameters,
             deferred: false,
+            unlisted: false,
             display: None,
         }
     }
@@ -78,6 +87,14 @@ impl ToolDef {
     #[must_use]
     pub fn deferred(mut self) -> Self {
         self.deferred = true;
+        self
+    }
+
+    /// Keep this (deferred) tool out of the `tool-search` discovery note while
+    /// it stays loadable. Chainable on [`ToolDef::new`].
+    #[must_use]
+    pub fn unlisted(mut self) -> Self {
+        self.unlisted = true;
         self
     }
 }
