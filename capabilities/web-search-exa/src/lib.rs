@@ -197,7 +197,7 @@ impl Capability for WebSearchExaCapability {
 
 /// Arguments for the `find_similar` tool.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-struct FindSimilarArgs {
+pub(crate) struct FindSimilarArgs {
     /// Absolute URL to find pages semantically similar to.
     url: String,
     /// Max results.
@@ -324,6 +324,9 @@ impl WebSearchExaCapability {
 pub fn register() -> Arc<dyn Capability> {
     Arc::new(WebSearchExaCapability::default())
 }
+
+#[cfg(test)]
+mod golden_schemas;
 
 #[cfg(test)]
 mod tests {

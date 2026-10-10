@@ -66,7 +66,7 @@ pub fn register() -> Arc<dyn Capability> {
 
 /// Arguments for the `web_fetch` tool.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-struct WebFetchArgs {
+pub(crate) struct WebFetchArgs {
     /// Absolute URL to fetch. http or https only.
     url: String,
 }

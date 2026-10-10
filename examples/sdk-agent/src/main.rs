@@ -37,6 +37,9 @@ impl Tally {
     }
 }
 
+#[cfg(test)]
+mod golden_schemas;
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (mut model, mut base_url, mut protocol, mut prompt) =

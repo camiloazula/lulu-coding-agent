@@ -1,0 +1,104 @@
+{
+  "web_search": {
+    "arguments": {
+      "properties": {
+        "max_results": {
+          "description": "Max results.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "query": {
+          "description": "Search query.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        },
+        "WebSearchData": {
+          "description": "Typed payload for the `web_search` tool. Unlike the DDG scraper there is no\n`note` field: Tavily is a real API, so a 200 with zero results is a genuine\nempty result set, and transport/API failures surface as error envelopes.",
+          "properties": {
+            "query": {
+              "type": "string"
+            },
+            "results": {
+              "items": {
+                "$ref": "#/$defs/WebSearchResult"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "query",
+            "results"
+          ],
+          "type": "object"
+        },
+        "WebSearchResult": {
+          "description": "A single search result in the shared web-search payload shape (`title` /\n`snippet` / `url`, same as the DDG backend) plus Tavily's relevance score.",
+          "properties": {
+            "score": {
+              "description": "Tavily relevance score in `0.0..=1.0` (higher is more relevant).",
+              "type": "number"
+            },
+            "snippet": {
+              "description": "Tavily's `content` — the most query-relevant excerpt of the page.",
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "snippet",
+            "url",
+            "score"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebSearchData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  }
+}

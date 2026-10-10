@@ -9,6 +9,8 @@
 //! writes a PNG and names `describe_image` as the way to read it.
 
 mod analyze;
+#[cfg(test)]
+mod golden_schemas;
 
 use std::path::PathBuf;
 use std::sync::Arc;

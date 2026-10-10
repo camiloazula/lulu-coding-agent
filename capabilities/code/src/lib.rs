@@ -29,6 +29,9 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use tool_macro::tool;
 
+#[cfg(test)]
+mod golden_schemas;
+
 #[derive(Clone, Default)]
 pub struct CodeCapability {
     backend: Arc<RwLock<Option<Arc<dyn CodeIntelligence>>>>,

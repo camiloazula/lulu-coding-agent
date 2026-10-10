@@ -1,0 +1,464 @@
+{
+  "ast_search": {
+    "arguments": {
+      "properties": {
+        "language": {
+          "description": "Language identifier: rust, python, typescript, javascript, go, ruby, java, cpp, c, csharp, bash, lua, php, scala, swift, kotlin, html, css, json, yaml, elixir, haskell, nix, solidity, hcl.",
+          "type": "string"
+        },
+        "limit": {
+          "description": "Max hits to return (default 50).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "Directory to search, relative to the workspace root. Defaults to the workspace root.",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "ast-grep pattern in the source language's syntax. Use $NAME for captures, $$$ for wildcards.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pattern",
+        "language"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "AstSearchData": {
+          "description": "Typed payload for the `ast_search` tool. Replaces the former ad-hoc JSON;\nthe zero-hit caveat is the structured `AstZeroReason` plus the echoed\ninputs (language, resolved root) the model needs to act on it.",
+          "properties": {
+            "count": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "files_scanned": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "hits": {
+              "items": {
+                "$ref": "#/$defs/AstSearchHit"
+              },
+              "type": "array"
+            },
+            "language": {
+              "description": "The language searched and the resolved root — echoed so a zero-hit\nresult carries the inputs that actually decided it.",
+              "type": "string"
+            },
+            "scanned_root": {
+              "type": "string"
+            },
+            "truncated": {
+              "description": "Whether the search stopped at its hit limit, so `count` is a floor\nrather than the total. Always present: a checker such as grounding's\ncount claim test needs to know the count is complete.",
+              "type": "boolean"
+            },
+            "zero_result_reason": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AstZeroReason"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Present only when `count == 0` — the structured zero-hit caveat."
+            }
+          },
+          "required": [
+            "hits",
+            "count",
+            "truncated",
+            "files_scanned",
+            "language",
+            "scanned_root"
+          ],
+          "type": "object"
+        },
+        "AstSearchHit": {
+          "description": "A single structural match `ast_search` returned.",
+          "properties": {
+            "captures": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "end_line": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "file": {
+              "type": "string"
+            },
+            "in_test": {
+              "description": "Set only when the hit sits in test context; omitted otherwise, matching\nthe lean context-key convention.",
+              "type": "boolean"
+            },
+            "line": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "file",
+            "line",
+            "end_line",
+            "text",
+            "captures"
+          ],
+          "type": "object"
+        },
+        "AstZeroReason": {
+          "description": "Why an `ast_search` came back with zero hits. An `ast_search` zero is the\nsingle most-misread result (the model treats it as \"X does not exist\"), so\nthe caveat is TYPED rather than a sentence: the variant distinguishes the\ntwo very different causes, and the model can branch on it.",
+          "oneOf": [
+            {
+              "const": "no_files_scanned",
+              "description": "No files of the requested language were scanned at all — wrong\nlanguage, wrong path, or gitignored. NOT absence of the symbol.",
+              "type": "string"
+            },
+            {
+              "const": "no_structural_match",
+              "description": "Files were scanned but none matched. `ast_search` is\nshape/visibility-strict and silently misses pub/async/generic/method\nforms; this is NOT proof of absence — confirm with `text_search`.",
+              "type": "string"
+            }
+          ]
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AstSearchData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  },
+  "detect_languages": {
+    "arguments": {
+      "properties": {
+        "path": {
+          "description": "Directory to scan, relative to the workspace root. Defaults to the workspace root.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "EcosystemMarker": {
+          "description": "A build/package ecosystem detected from its manifest(s). In a monorepo there\nis one entry per distinct ecosystem, pointing at its shallowest manifest.",
+          "properties": {
+            "ecosystem": {
+              "description": "e.g. \"Rust (Cargo)\", \"Node (npm)\", \"Python\".",
+              "type": "string"
+            },
+            "location": {
+              "description": "Directory of the shallowest manifest, relative to root; \".\" = root.",
+              "type": "string"
+            },
+            "manifests": {
+              "description": "How many manifests of this ecosystem were found (a workspace has many).",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "ecosystem",
+            "location",
+            "manifests"
+          ],
+          "type": "object"
+        },
+        "LanguageStat": {
+          "description": "One language's share of the recognized code files.",
+          "properties": {
+            "files": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "language": {
+              "type": "string"
+            },
+            "percent": {
+              "description": "Percent of recognized code files (0-100, rounded).",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "language",
+            "files",
+            "percent"
+          ],
+          "type": "object"
+        },
+        "LanguagesData": {
+          "description": "Typed payload for `detect_languages`: the repo's languages + ecosystems.",
+          "properties": {
+            "ecosystems": {
+              "description": "Distinct build/package ecosystems (monorepo subprojects), each located.",
+              "items": {
+                "$ref": "#/$defs/EcosystemMarker"
+              },
+              "type": "array"
+            },
+            "files_scanned": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "languages": {
+              "description": "Recognized code languages, most files first. Several = polyglot/monorepo.",
+              "items": {
+                "$ref": "#/$defs/LanguageStat"
+              },
+              "type": "array"
+            },
+            "root": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "root",
+            "languages",
+            "ecosystems",
+            "files_scanned"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LanguagesData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  },
+  "repo_map": {
+    "arguments": {
+      "properties": {
+        "languages": {
+          "default": [],
+          "description": "Optional filter, e.g. `[\"rust\", \"typescript\"]`. Empty = all supported languages found.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "limit_per_pattern": {
+          "description": "Max hits per language pattern (default 200). Raise for very large repos.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "Directory to scan, relative to the workspace root. Defaults to the workspace root.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "RepoMapData": {
+          "description": "Typed payload for the `repo_map` tool. Replaces the former ad-hoc JSON map\nand its free-prose `note`; the zero-symbol caveat is now the structured\n`RepoMapZeroReason`.",
+          "properties": {
+            "file_count": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "files": {
+              "items": {
+                "$ref": "#/$defs/RepoMapFile"
+              },
+              "type": "array"
+            },
+            "root": {
+              "type": "string"
+            },
+            "symbol_count": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "zero_result_reason": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RepoMapZeroReason"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Present only when `symbol_count == 0` — the structured caveat."
+            }
+          },
+          "required": [
+            "root",
+            "file_count",
+            "symbol_count",
+            "files"
+          ],
+          "type": "object"
+        },
+        "RepoMapFile": {
+          "description": "One file's worth of symbols.",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "symbols": {
+              "items": {
+                "$ref": "#/$defs/RepoMapSymbol"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "file",
+            "symbols"
+          ],
+          "type": "object"
+        },
+        "RepoMapSymbol": {
+          "description": "A single public symbol `repo_map` surfaced, with where it lives.",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "language": {
+              "type": "string"
+            },
+            "line": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "line",
+            "language"
+          ],
+          "type": "object"
+        },
+        "RepoMapZeroReason": {
+          "description": "Typed diagnostic for a `repo_map` that found zero symbols. A code repo with\nno symbols is suspicious, so instead of a prose `note` we carry the facts\nthe agent needs to tell a real \"no code here\" from a misconfiguration: the\nresolved root, and whether the caller supplied workspace roots.",
+          "properties": {
+            "scanned_root": {
+              "description": "The directory actually scanned, after path resolution.",
+              "type": "string"
+            },
+            "workspace_roots_supplied": {
+              "description": "True when the caller supplied at least one authoritative workspace root.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "scanned_root",
+            "workspace_roots_supplied"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepoMapData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  }
+}

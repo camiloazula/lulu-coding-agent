@@ -21,16 +21,16 @@ use super::{
 use tool_macro::tool;
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-struct EmptyArgs {}
+pub(crate) struct EmptyArgs {}
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-struct ListServerItemsArgs {
+pub(crate) struct ListServerItemsArgs {
     /// Optional configured MCP server id. Omit to list across every server.
     server: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-struct CallToolArgs {
+pub(crate) struct CallToolArgs {
     /// Configured MCP server id.
     server: String,
     /// MCP tool name as reported by the server.
@@ -41,7 +41,7 @@ struct CallToolArgs {
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-struct ReadResourceArgs {
+pub(crate) struct ReadResourceArgs {
     /// Configured MCP server id.
     server: String,
     /// MCP resource URI.
@@ -49,7 +49,7 @@ struct ReadResourceArgs {
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-struct GetPromptArgs {
+pub(crate) struct GetPromptArgs {
     /// Configured MCP server id.
     server: String,
     /// MCP prompt name.
@@ -60,7 +60,7 @@ struct GetPromptArgs {
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
-struct ServerSummary {
+pub(crate) struct ServerSummary {
     id: String,
     transport: &'static str,
     trusted: bool,

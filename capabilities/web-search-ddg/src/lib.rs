@@ -7,6 +7,9 @@ mod instant;
 mod queue;
 mod tools;
 
+#[cfg(test)]
+mod golden_schemas;
+
 pub use tools::{register, WebSearchDdgCapability};
 
 #[cfg(test)]

@@ -33,6 +33,9 @@ const BROWSER_IO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5
 
 mod tools;
 
+#[cfg(test)]
+mod golden_schemas;
+
 // ── Errors ───────────────────────────────────────────────────────────────
 
 /// Structured browser-tool error. Internal call sites used to flatten every

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::capability::MemoryInner;
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-struct HistoryLookupArgs {
+pub(crate) struct HistoryLookupArgs {
     /// Narrow query over this session's execution journal. Use exact forms like
     /// `last_failed_command`, `last_successful_test`, `file sdk/foo.rs`, or
     /// `search literal text`.
@@ -18,7 +18,7 @@ struct HistoryLookupArgs {
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
-struct HistoryLookupData {
+pub(crate) struct HistoryLookupData {
     query: String,
     result: String,
 }

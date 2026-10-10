@@ -1,0 +1,87 @@
+{
+  "use_skill": {
+    "arguments": {
+      "properties": {
+        "file": {
+          "default": null,
+          "description": "Optional workspace-relative support file path inside the skill directory.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Skill name to load, exactly as shown in the Skills list.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        },
+        "UseSkillData": {
+          "description": "Loaded skill content.",
+          "properties": {
+            "content": {
+              "description": "The SKILL.md body or support file contents.",
+              "type": "string"
+            },
+            "name": {
+              "description": "Skill name.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Directory or file path that was loaded.",
+              "type": "string"
+            },
+            "root": {
+              "description": "Skill root kind: global or project.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "root",
+            "path",
+            "content"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UseSkillData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  }
+}

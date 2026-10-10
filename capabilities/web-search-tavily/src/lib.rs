@@ -230,6 +230,9 @@ pub fn register() -> Arc<dyn Capability> {
 }
 
 #[cfg(test)]
+mod golden_schemas;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

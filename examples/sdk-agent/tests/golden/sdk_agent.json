@@ -1,0 +1,16 @@
+{
+  "add_to_tally": {
+    "arguments": {
+      "properties": {
+        "amount": {
+          "description": "The amount to add; negative to subtract.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "amount"
+      ],
+      "type": "object"
+    }
+  }
+}

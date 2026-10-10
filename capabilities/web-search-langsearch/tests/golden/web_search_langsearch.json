@@ -1,0 +1,103 @@
+{
+  "web_search": {
+    "arguments": {
+      "properties": {
+        "max_results": {
+          "description": "Max results.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "query": {
+          "description": "Search query.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        },
+        "WebSearchData": {
+          "description": "Typed payload for the `web_search` tool. A 200 with zero results is a\ngenuine empty result set; transport, HTTP and body-level API failures\nsurface as error envelopes.",
+          "properties": {
+            "query": {
+              "type": "string"
+            },
+            "results": {
+              "items": {
+                "$ref": "#/$defs/WebSearchResult"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "query",
+            "results"
+          ],
+          "type": "object"
+        },
+        "WebSearchResult": {
+          "description": "A single search result in the shared web-search payload shape (`title` /\n`snippet` / `url`) plus the page's publication date when `LangSearch` knows it.",
+          "properties": {
+            "published_date": {
+              "description": "`LangSearch`'s `datePublished`; empty when unknown.",
+              "type": "string"
+            },
+            "snippet": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "snippet",
+            "url",
+            "published_date"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebSearchData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  }
+}

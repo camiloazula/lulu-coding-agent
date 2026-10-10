@@ -1,0 +1,79 @@
+{
+  "describe_image": {
+    "arguments": {
+      "properties": {
+        "path": {
+          "description": "Path to the image file. Absolute, or relative to the workspace root.",
+          "type": "string"
+        },
+        "prompt": {
+          "default": null,
+          "description": "What to look for, e.g. \"what error is shown?\" or \"which element is\nhighlighted?\". Omit for a general description.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        },
+        "VisionData": {
+          "description": "Typed payload for the `describe_image` tool. `description` is the inherent\ntext payload — the vision model's answer. `path` is the file that was\nactually read (resolved, not the raw argument) and `media_type` what it was\nsent as, so a wrong-file or wrong-format answer is diagnosable from the\nresult alone.",
+          "properties": {
+            "description": {
+              "type": "string"
+            },
+            "media_type": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "media_type",
+            "description"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VisionData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  }
+}

@@ -309,4 +309,6 @@ fn search_catalog(cat: &[CatalogEntry], query: &str) -> Vec<CatalogEntry> {
 // ── Tests ─────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
+mod golden_schemas;
+#[cfg(test)]
 mod tests;

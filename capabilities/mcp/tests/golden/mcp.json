@@ -1,0 +1,176 @@
+{
+  "mcp_call_tool": {
+    "arguments": {
+      "properties": {
+        "arguments": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "JSON object passed as MCP tool arguments.",
+          "type": "object"
+        },
+        "server": {
+          "description": "Configured MCP server id.",
+          "type": "string"
+        },
+        "tool": {
+          "description": "MCP tool name as reported by the server.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server",
+        "tool"
+      ],
+      "type": "object"
+    }
+  },
+  "mcp_get_prompt": {
+    "arguments": {
+      "properties": {
+        "arguments": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "JSON object passed as MCP prompt arguments.",
+          "type": "object"
+        },
+        "prompt": {
+          "description": "MCP prompt name.",
+          "type": "string"
+        },
+        "server": {
+          "description": "Configured MCP server id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server",
+        "prompt"
+      ],
+      "type": "object"
+    }
+  },
+  "mcp_list_prompts": {
+    "arguments": {
+      "properties": {
+        "server": {
+          "description": "Optional configured MCP server id. Omit to list across every server.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "mcp_list_resources": {
+    "arguments": {
+      "properties": {
+        "server": {
+          "description": "Optional configured MCP server id. Omit to list across every server.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "mcp_list_servers": {
+    "arguments": {
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "ServerSummary": {
+          "properties": {
+            "connected": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": "string"
+            },
+            "implementation": {
+              "type": "string"
+            },
+            "protocol_version": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "transport": {
+              "type": "string"
+            },
+            "trusted": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "transport",
+            "trusted",
+            "connected",
+            "status"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "items": {
+            "$ref": "#/$defs/ServerSummary"
+          },
+          "type": "array"
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  },
+  "mcp_list_tools": {
+    "arguments": {
+      "properties": {
+        "server": {
+          "description": "Optional configured MCP server id. Omit to list across every server.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "mcp_read_resource": {
+    "arguments": {
+      "properties": {
+        "server": {
+          "description": "Configured MCP server id.",
+          "type": "string"
+        },
+        "uri": {
+          "description": "MCP resource URI.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server",
+        "uri"
+      ],
+      "type": "object"
+    }
+  }
+}

@@ -76,7 +76,7 @@ impl Capability for WebSearchDdgCapability {
 
 /// Arguments for the `instant_answer` tool.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-struct InstantAnswerArgs {
+pub(crate) struct InstantAnswerArgs {
     /// The term or question to look up, e.g. "what is rust", "define machine
     /// learning", "150 usd to eur", "capital of Peru".
     query: String,

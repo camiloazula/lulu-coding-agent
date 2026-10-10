@@ -15,6 +15,8 @@ mod manager;
 mod server_config;
 mod summaries;
 mod tools;
+#[cfg(test)]
+mod golden_schemas;
 mod transport;
 
 pub use manager::McpServerStatus;

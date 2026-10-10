@@ -13,6 +13,8 @@ mod skill;
 mod state;
 mod trust;
 mod use_skill;
+#[cfg(test)]
+mod golden_schemas;
 
 pub use capability::SkillsCapability;
 pub use config_access::SkillsConfigExt;
