@@ -27,8 +27,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tool_macro::tool;
 use web_search_core::{
-    advertise_result_range, max_results_setting, post_json, ApiKeySlot, Auth, ResultLimitSlot,
-    WebSearchArgs, API_KEY_SETTING, CONFIG_API_KEY, CONFIG_MAX_RESULTS, DEFAULT_RESULTS,
+    advertise_result_range, max_results_setting, post_json, ApiError, ApiKeySlot, Auth,
+    ResultLimitSlot, WebSearchArgs, API_KEY_SETTING, CONFIG_API_KEY, CONFIG_MAX_RESULTS,
+    DEFAULT_RESULTS,
 };
 
 const CAPABILITY_NAME: &str = "web-search-langsearch";
@@ -40,6 +41,47 @@ const MAX_RESULTS: u64 = 50;
 
 /// The `code` a successful `LangSearch` body carries.
 const OK_CODE: u64 = 200;
+
+/// The status, HTTP or body `code`, of a rate limit or a spent daily allowance.
+const RATE_LIMITED: u16 = 429;
+
+/// What a 429 that names the daily allowance means, said before the API's own
+/// text: a tool error is cut at 400 characters, and the model must read that
+/// waiting, not retrying, is the fix.
+const ALLOWANCE_HINT: &str =
+    "LangSearch daily allowance spent. It is shared by every key on the account \
+     and resets at 00:00 UTC: web search will fail until then, so do not retry it.";
+
+/// What any other 429 means: most likely a short-term rate limit, which the
+/// guide tells apart from a spent allowance.
+const RATE_LIMIT_HINT: &str =
+    "LangSearch rate limit reached: wait a minute before the next search. If it \
+     keeps failing, the daily allowance is spent and resets at 00:00 UTC.";
+
+/// Words in a 429's text that say the daily allowance, not a rate, ran out.
+const ALLOWANCE_WORDS: [&str; 4] = ["allowance", "quota", "daily", "exhausted"];
+
+/// A 429 `error` led by what it means: the spent allowance when its text says
+/// so, a short-term rate limit otherwise.
+fn explain_rate_limit(error: &str) -> String {
+    let text = error.to_lowercase();
+    let hint = if ALLOWANCE_WORDS.iter().any(|word| text.contains(word)) {
+        ALLOWANCE_HINT
+    } else {
+        RATE_LIMIT_HINT
+    };
+    format!("{hint} {error}")
+}
+
+/// The tool error for a failed request: an HTTP 429 is explained, the rest is
+/// the shared message as it is.
+fn describe_failure(error: ApiError) -> String {
+    if error.status == Some(RATE_LIMITED) {
+        explain_rate_limit(&error.message)
+    } else {
+        error.message
+    }
+}
 
 /// The tools whose `max_results` is bounded by [`MAX_RESULTS`].
 const RESULT_TOOLS: &[&str] = &["web_search"];
@@ -88,6 +130,9 @@ struct LangSearchResponse {
     /// number or a string.
     #[serde(default)]
     code: Option<Value>,
+    /// The request's trace id, for `LangSearch` support.
+    #[serde(default)]
+    log_id: Option<String>,
     #[serde(default)]
     msg: Option<String>,
     #[serde(default)]
@@ -134,7 +179,9 @@ impl LangSearchResponse {
     /// The results of a successful body, or the API's own error when the
     /// body's `code` is not 200. `LangSearch` can answer an HTTP 2xx whose body
     /// reports a failure; reading that as "no results" would tell the model
-    /// the web holds nothing on its query.
+    /// the web holds nothing on its query. A server error reported this way
+    /// is not retried: `post_json` retries on the HTTP status, which the guide
+    /// makes the primary check.
     fn into_results(self) -> Result<Vec<WebSearchResult>, String> {
         let ok = match &self.code {
             None => true,
@@ -152,7 +199,16 @@ impl LangSearchResponse {
                 .or(self.message)
                 .filter(|m| !m.trim().is_empty())
                 .unwrap_or_else(|| "no message".to_string());
-            return Err(format!("LangSearch API error (code {code}): {reason}"));
+            let trace = self
+                .log_id
+                .filter(|id| !id.trim().is_empty())
+                .map_or_else(String::new, |id| format!(", log_id {id}"));
+            let error = format!("LangSearch API error (code {code}{trace}): {reason}");
+            return Err(if code.trim() == RATE_LIMITED.to_string() {
+                explain_rate_limit(&error)
+            } else {
+                error
+            });
         }
         Ok(self
             .data
@@ -261,7 +317,12 @@ impl WebSearchLangSearchCapability {
         let parsed: LangSearchResponse =
             match post_json("LangSearch", SEARCH_URL, Auth::Bearer(&api_key), &body).await {
                 Ok(p) => p,
-                Err(e) => return Ok(ToolResponse::error("web_search failed", e)),
+                Err(e) => {
+                    return Ok(ToolResponse::error(
+                        "web_search failed",
+                        describe_failure(e),
+                    ))
+                }
             };
         let results = match parsed.into_results() {
             Ok(results) => results,
@@ -389,8 +450,8 @@ mod tests {
     fn a_body_code_other_than_200_is_an_error_not_an_empty_list() {
         let cases = [
             (
-                r#"{"code": 429, "log_id": "x", "msg": "daily allowance exceeded", "data": null}"#,
-                "LangSearch API error (code 429): daily allowance exceeded",
+                r#"{"code": 500, "log_id": "x", "msg": "internal", "data": null}"#,
+                "LangSearch API error (code 500, log_id x): internal",
             ),
             (
                 r#"{"code": "401", "message": "invalid key"}"#,
@@ -404,6 +465,49 @@ mod tests {
         for (json, expected) in cases {
             let parsed: LangSearchResponse = serde_json::from_str(json).unwrap();
             assert_eq!(parsed.into_results().unwrap_err(), expected, "{json}");
+        }
+    }
+
+    #[test]
+    fn a_429_says_what_ran_out_before_the_apis_own_text() {
+        // By body code, naming the allowance.
+        let json = r#"{"code": 429, "log_id": "abc", "msg": "daily allowance exceeded"}"#;
+        let parsed: LangSearchResponse = serde_json::from_str(json).unwrap();
+        let error = parsed.into_results().unwrap_err();
+        assert!(error.starts_with(ALLOWANCE_HINT), "{error}");
+        assert!(
+            error.ends_with("(code 429, log_id abc): daily allowance exceeded"),
+            "{error}"
+        );
+        // By HTTP status, naming nothing: a short-term rate limit.
+        let error = describe_failure(ApiError {
+            status: Some(429),
+            message: "LangSearch API error (HTTP 429 Too Many Requests): {}".into(),
+        });
+        assert!(error.starts_with(RATE_LIMIT_HINT), "{error}");
+        assert!(error.contains("HTTP 429"), "{error}");
+        // A quota message by HTTP status is the allowance too.
+        let error = describe_failure(ApiError {
+            status: Some(429),
+            message: "LangSearch API error (HTTP 429): token quota exhausted".into(),
+        });
+        assert!(error.starts_with(ALLOWANCE_HINT), "{error}");
+        // Both hints survive the 400-character cut of a tool error.
+        for hint in [ALLOWANCE_HINT, RATE_LIMIT_HINT] {
+            assert!(hint.len() < 300, "{hint}");
+            assert!(hint.contains("00:00 UTC"), "{hint}");
+        }
+    }
+
+    #[test]
+    fn any_other_failure_is_the_shared_message_as_it_is() {
+        for status in [None, Some(401), Some(503)] {
+            let message = "LangSearch API error (HTTP 401 Unauthorized): bad key";
+            let error = describe_failure(ApiError {
+                status,
+                message: message.into(),
+            });
+            assert_eq!(error, message);
         }
     }
 
