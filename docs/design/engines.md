@@ -1306,7 +1306,9 @@ The "Context window per engine" epic (#218) added these, for the same checks:
   one recorded so far (#321) is a shape it does not read.
 - The cost facts (`cached_tokens`, prefill speed) and the per-engine thresholds
   that need them (D9; ticket #209 moved to epic #230). Measured on oMLX
-  (#225): `cached_tokens` and a whole-prompt count are reported, and the
+  (#225): `cached_tokens` and a whole-prompt count are reported on Chat
+  Completions (over Messages `cache_read_input_tokens` stays 0 though the
+  cache is hit), and the
   reported `prompt_tokens_per_second` counts only the tokens evaluated, so it
   is no prefill speed on a cached prompt; the real cold rate moved from about
   620 to 1,880 tokens a second on one machine with its load, so a threshold

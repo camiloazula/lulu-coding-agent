@@ -35,7 +35,7 @@ pub const fn engine_profile(engine: Engine) -> EngineProfile {
 /// off and cap it, and `reasoning_effort` / `output_config.effort` are
 /// ignored (re-checked on 2026-10-10 over both APIs and two chat templates).
 /// The window rows were measured on 2026-10-10 (#225): a 252,929-token prompt
-/// was taken whole, and a reply ran on to 264,932 tokens in all, past the
+/// was counted whole, and a reply ran on to 262,542 tokens in all, 398 past the
 /// 262,144 window, until `max_tokens` ended it.
 const fn omlx() -> EngineProfile {
     EngineProfile {
@@ -276,27 +276,12 @@ mod tests {
     }
 
     /// oMLX's whole profile is measured (#225): the window rows on 2026-10-10,
-    /// the rest on 2026-10-02, -03 and -05. No row stays documented or unknown.
+    /// the rest on 2026-10-02, -03 and -05. `sources()` names every field, so
+    /// a field added later cannot escape this check.
     #[test]
-    fn omlx_has_no_documented_fact() {
+    fn omlx_is_measured_in_every_field() {
         let profile = engine_profile(Engine::Omlx);
-        let thinking = profile.thinking;
-        let sources = [
-            profile.enforcement.source(),
-            profile.stops_at_window.source(),
-            profile.silent_cut.source(),
-            profile.counts_requests.source(),
-            profile.cost.reports_cached_tokens.source(),
-            profile.cost.prompt_count_includes_cache.source(),
-            thinking.off.source(),
-            thinking.cap.source(),
-            thinking.effort.source(),
-            thinking.toggle.source(),
-        ];
-        assert!(
-            sources.iter().all(|source| *source == FactSource::Measured),
-            "{sources:?}"
-        );
+        assert_eq!(profile.sources(), [FactSource::Measured; 10], "{profile:?}");
         assert_eq!(profile.stops_at_window.value(), Some(false));
         assert_eq!(profile.silent_cut.value(), Some(SilentCut::Never));
     }
