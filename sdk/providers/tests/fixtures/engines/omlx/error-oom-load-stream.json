@@ -1,0 +1,1 @@
+{"error":{"message":"Model 'Ornith-1.5-9B-MLX-4bit' (4.93GB) does not fit under the dynamic memory ceiling (3.00GB). Raise custom_ceiling_bytes in admin Memory settings (currently pinned at 3.00GB), or use a smaller model.","type":"server_error","param":null,"code":null}}

@@ -1,3 +1,3 @@
-provenance: source
-version: oMLX 0.7.0 (tag v0.7.0)
-from: omlx/server.py@v0.7.0 get_engine (lines 1446-1449) maps ModelTooLargeError -> HTTPException(507); message from omlx/exceptions.py ModelTooLargeError (511-536) and engine_pool.py (2360-2372, tail 'use a smaller model'); shaped by http_exception_handler (901-925). HTTP 507. Ceiling value illustrative.
+provenance: live (curl)
+version: oMLX 0.7.0 (Homebrew)
+from: POST http://localhost:8001/v1/chat/completions (HTTP 507, no code), a second oMLX instance on port 8001 with its own settings directory and a 3 GB memory ceiling (--memory-guard-gb 3), model Ornith-1.5-9B-MLX-4bit (4.93 GB), a one-word prompt, on 2026-10-10. Replaces the source-built fixture. /v1/messages and a streaming request got the same body and status

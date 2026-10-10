@@ -334,12 +334,6 @@ Decided against; listed so they are not proposed again.
 
 ## Left by the oMLX live check (#225)
 
-- **`chat_template_kwargs.enable_thinking: false` was ignored in one run of
-  five on Nemotron.** The retry after a reasoning-only cut-off relies on the
-  switch; three runs in three held, but a leak would make the retry reason
-  again and end the turn incomplete. Whether it is this template or the
-  server needs a second `nemotron_h` run and the server's request log.
-  *From:* #225. *Where:* `engines/omlx.md`.
 
 ## Left by the other engines' thinking rows (#208)
 

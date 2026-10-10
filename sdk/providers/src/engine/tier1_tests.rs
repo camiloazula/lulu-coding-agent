@@ -104,6 +104,79 @@ async fn omlx() {
         http_error(507, "omlx/error-oom-load.json"),
         ModelError::ServerOutOfMemory { .. }
     ));
+    // Live, 2026-10-10 (#369): the guard answers a plain JSON 400 on every
+    // path, a stream included (it refuses before the stream starts), and a
+    // model that does not fit is a 507 on a stream too.
+    for name in [
+        "omlx/error-oom-messages.json",
+        "omlx/error-oom-chat-stream.json",
+        "omlx/error-oom-messages-stream.json",
+    ] {
+        assert!(
+            matches!(http_error(400, name), ModelError::ServerOutOfMemory { .. }),
+            "{name}"
+        );
+    }
+    assert!(matches!(
+        http_error(507, "omlx/error-oom-load-stream.json"),
+        ModelError::ServerOutOfMemory { .. }
+    ));
+}
+
+/// What the oMLX live check of 2026-10-10 (#368, #370, #371) recorded, pinned
+/// to the recorded answers so `docs/design/engines/omlx.md` and the answers
+/// cannot drift apart.
+#[test]
+fn omlx_live_answers_say_what_the_doc_says() {
+    let json = |name: &str| serde_json::from_str::<serde_json::Value>(&fixture(name)).unwrap();
+
+    // The count endpoint is under the chat prompt count when tools are sent
+    // (about 9 tokens a tool on a Qwen-family template); with eight tools 72
+    // tokens of 1,128.
+    let counted = json("omlx/count-8-tools.json")["input_tokens"]
+        .as_u64()
+        .unwrap();
+    let chat = json("omlx/chat-8-tools.json")["usage"]["prompt_tokens"]
+        .as_u64()
+        .unwrap();
+    assert_eq!((counted, chat), (1_056, 1_128));
+    assert!(counted < chat);
+
+    // `tool_choice` required, a named function and Messages' `any` all
+    // answered with plain text and no call, though tools were offered.
+    for name in [
+        "omlx/chat-tool-choice-required.json",
+        "omlx/chat-tool-choice-named.json",
+    ] {
+        let message = &json(name)["choices"][0]["message"];
+        assert!(
+            message
+                .get("tool_calls")
+                .is_none_or(serde_json::Value::is_null),
+            "{name}"
+        );
+        assert_eq!(json(name)["choices"][0]["finish_reason"], "stop", "{name}");
+    }
+    let any = json("omlx/messages-tool-choice-any.json");
+    assert!(any["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|block| block["type"] != "tool_use"));
+
+    // The thinking switch is not a guarantee: a run that asked for thinking
+    // off still returned its reasoning (about one request in ten).
+    let leak = json("omlx/chat-thinking-off-leak.json");
+    assert!(!leak["choices"][0]["message"]["reasoning_content"]
+        .as_str()
+        .unwrap_or_default()
+        .is_empty());
+    let leak = json("omlx/messages-thinking-off-leak.json");
+    assert!(leak["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|block| block["type"] == "thinking"));
 }
 
 #[tokio::test]

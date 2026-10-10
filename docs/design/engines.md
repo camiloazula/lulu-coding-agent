@@ -1200,8 +1200,9 @@ version: <release>
 from: <docs URL, or source path@tag>
 ```
 
-All are `docs` or `source` today, except oMLX's (all but its memory-guard
-errors, `error-oom*`) and vLLM's (all but `error-oom.json` and
+All are `docs` or `source` today, except oMLX's (all but its two in-stream
+memory aborts, `error-oom-stream-*.sse`, which a throwaway instance throttled
+instead of aborting) and vLLM's (all but `error-oom.json` and
 `error-busy.json`), which no safe request provokes, recorded `live` from a
 running server.
 `sdk/providers/tests/engine_fixtures.rs`

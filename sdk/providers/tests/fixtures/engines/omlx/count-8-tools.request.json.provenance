@@ -1,0 +1,3 @@
+provenance: live (curl)
+version: oMLX 0.7.0 (Homebrew)
+from: the request body sent to /v1/messages/count_tokens and, with the same messages, system prompt and tools in OpenAI form, to /v1/chat/completions (chat-8-tools.json): a system prompt, three messages and eight small tools, model Ornith-1.5-9B-MLX-4bit (a Qwen-family template) on the main server, on 2026-10-10
