@@ -167,7 +167,8 @@ impl Parrot {
         description = "Send the text back.",
         verb = "Echo",
         target = "{text}",
-        read_only
+        read_only,
+        legacy_metadata
     )]
     #[allow(
         clippy::unused_async,

@@ -1,0 +1,101 @@
+{
+  "bash": {
+    "arguments": {
+      "properties": {
+        "command": {
+          "description": "Shell command line. Run with the user's $SHELL or /bin/sh.",
+          "type": "string"
+        },
+        "timeout": {
+          "default": 30,
+          "description": "Seconds before the command (and its process group) is killed with SIGKILL. Defaults to 30; capped at 600.",
+          "maximum": 600,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "BashData": {
+          "properties": {
+            "exit": {
+              "description": "The command's exit code.",
+              "type": "integer"
+            },
+            "inspection_hint": {
+              "description": "Set when the command only inspects files or lists directories (`cat`, `grep`, `ls`, …): a redirect to the structured tools, which return the complete result. The command still ran.",
+              "type": "string"
+            },
+            "key_lines": {
+              "description": "The error lines picked out of the output (at most 10), for the model to read first.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "output": {
+              "description": "Combined stdout and stderr, clamped to a head and a tail once it exceeds the excerpt budget (then `truncated` is set). It used to be a bare 800-byte tail named `stdout_tail`, which made a `cat` through the shell silently show the model the end of a file and nothing else.",
+              "type": "string"
+            },
+            "total_bytes": {
+              "description": "Size in bytes of the full combined output, before it was clamped.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "truncated": {
+              "description": "`true` when `output` omits a middle section; `total_bytes` is the full size, so the model can tell a complete result from a clamped one.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "exit",
+            "output",
+            "truncated",
+            "total_bytes",
+            "key_lines"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BashData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  }
+}

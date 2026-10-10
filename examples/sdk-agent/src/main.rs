@@ -10,9 +10,9 @@ use lulu_sdk::prelude::*;
 use tokio::sync::Mutex;
 
 /// What to add to the tally.
-#[derive(serde::Deserialize, JsonSchema)]
+#[derive(serde::Deserialize, ToolArgs)]
 struct AddArgs {
-    /// The amount to add; negative to subtract.
+    #[field(description = "The amount to add; negative to subtract.")]
     amount: f64,
 }
 
@@ -27,7 +27,8 @@ impl Tally {
         verb = "Add",
         target = "{amount} to the tally",
         description = "Add an amount to the running tally and return the new total.",
-        read_only
+        read_only,
+        legacy_metadata
     )]
     async fn add(&self, args: AddArgs) -> Result<f64, String> {
         let mut total = self.0.lock().await;

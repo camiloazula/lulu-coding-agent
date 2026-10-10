@@ -287,7 +287,8 @@ impl WebSearchLangSearchCapability {
         description = "Search the web for information using LangSearch",
         read_only,
         external_content,
-        deferred
+        deferred,
+        legacy_metadata
     )]
     #[tracing::instrument(
         name = "web_search.langsearch",

@@ -16,6 +16,14 @@
 //! `serde::Serialize`. The framework decodes the model's JSON arguments into
 //! `MyArgs` and re-serializes the result — see `model::Tool::typed`.
 //!
+//! `MyArgs` and the result payload carry their model-facing schema as attributes:
+//! `#[derive(ToolArgs)]` (arguments) and `#[derive(ToolResult)]` (a payload
+//! inside `ToolResponse`), each field with `#[field(description = "...")]` and
+//! optional `min`, `max`, `default`; a field without a description does not
+//! compile. `#[tool]` requires `MyArgs: capabilities_core::ToolArgs` and the
+//! method's `Ok` type `ToolResult`. `legacy_metadata` skips both checks; it is
+//! the temporary shim for tools not yet migrated, removed by #394.
+//!
 //! `name` and `description` are REQUIRED and must be non-empty string literals
 //! — a missing or empty one is a compile error, so a tool can never silently
 //! ship without a name or description (and the explicit name decouples the
@@ -36,10 +44,39 @@
 //! every non-doc attribute (notably `#[tracing::instrument]`) is preserved on the
 //! real method, so each tool keeps the exact span it declares.
 
+mod derive;
+
 use proc_macro::TokenStream;
 use quote::{format_ident, quote, ToTokens};
 use syn::punctuated::Punctuated;
-use syn::{parse_macro_input, Expr, ExprLit, FnArg, ImplItemFn, Lit, Meta, Pat, Token};
+use syn::{
+    parse_macro_input, DeriveInput, Expr, ExprLit, FnArg, GenericArgument, ImplItemFn, Lit, Meta,
+    Pat, PathArguments, ReturnType, Token, Type,
+};
+
+/// Derive the model-facing argument schema: `capabilities_core::ToolArgs` and
+/// `schemars::JsonSchema` for a struct whose every field has
+/// `#[field(description = "...")]`, with optional `min`, `max` and `default`
+/// (the expressions become `#[schemars(range(..), extend("default" = ..))]`).
+/// Derive `serde::Deserialize` alongside it.
+#[proc_macro_derive(ToolArgs, attributes(field))]
+pub fn derive_tool_args(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    derive::expand(&input, derive::Kind::Args)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// Derive the model-facing result schema: `capabilities_core::ToolResult` and
+/// `schemars::JsonSchema` for a payload struct, fields described as for
+/// [`ToolArgs`].
+#[proc_macro_derive(ToolResult, attributes(field))]
+pub fn derive_tool_result(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    derive::expand(&input, derive::Kind::Result)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
 
 /// Attribute macro for capability tool methods. Requires
 /// `name = "..."`, `description = "..."` and either `verb = "..."` (with an
@@ -56,6 +93,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut external_content = false;
     let mut deferred = false;
     let mut canonical = false;
+    let mut legacy_metadata = false;
     let mut verb: Option<String> = None;
     let mut target = None;
     for meta in &args {
@@ -64,6 +102,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
             Meta::Path(p) if p.is_ident("external_content") => external_content = true,
             Meta::Path(p) if p.is_ident("deferred") => deferred = true,
             Meta::Path(p) if p.is_ident("canonical") => canonical = true,
+            Meta::Path(p) if p.is_ident("legacy_metadata") => legacy_metadata = true,
             Meta::NameValue(nv) if nv.path.is_ident("verb") => match lit_str(&nv.value) {
                 Some(s) if is_one_word_verb(&s) => verb = Some(s),
                 _ => {
@@ -94,7 +133,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
             other => {
                 return compile_err(
                     other,
-                    "unknown #[tool] argument (expected `name = \"...\"`, `description = \"...\"`, `verb = \"...\"`, `target = ...`, `canonical`, `read_only`, `external_content`, or `deferred`)",
+                    "unknown #[tool] argument (expected `name = \"...\"`, `description = \"...\"`, `verb = \"...\"`, `target = ...`, `canonical`, `read_only`, `external_content`, `deferred`, or `legacy_metadata`)",
                 )
             }
         }
@@ -144,7 +183,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     // The method must be either `fn name(&self, args: ArgTy) -> ...` or
     // `fn name(&self, ctx: CapabilityContext, args: ArgTy) -> ...`.
     let mut has_receiver = false;
-    let mut typed_args: Vec<(syn::Ident, Box<syn::Type>)> = Vec::new();
+    let mut typed_args: Vec<(syn::Ident, Box<Type>)> = Vec::new();
     for input in &sig.inputs {
         match input {
             FnArg::Receiver(_) => has_receiver = true,
@@ -177,6 +216,29 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let ctx_binding =
         ctx_name.map_or_else(|| quote!(let _ = ctx;), |ident| quote!(let #ident = ctx;));
 
+    // The model-facing metadata bounds: the arguments derive `ToolArgs`, and the
+    // payload inside the `Ok` type derives `ToolResult`. `legacy_metadata` skips
+    // both: the temporary shim for tools not yet migrated, removed by #394.
+    let metadata_check = if legacy_metadata {
+        quote!()
+    } else {
+        let Some(result_ty) = ok_type(&sig.output) else {
+            return compile_err(
+                sig,
+                "#[tool] returns `Result<T, E>`, whose `T` must derive `ToolResult` (or mark `legacy_metadata` until #394)",
+            );
+        };
+        quote! {
+            {
+                fn __assert_tool_metadata<
+                    A: capabilities_core::ToolArgs,
+                    R: capabilities_core::ToolResult,
+                >() {}
+                __assert_tool_metadata::<#arg_ty, #result_ty>();
+            }
+        }
+    };
+
     // Description now comes from the attribute, so every non-`#[tool]`
     // attribute (incl. `#[tracing::instrument]` and any `///` rustdoc) is kept
     // on the real method verbatim.
@@ -206,6 +268,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
         #vis #sig #block
 
         #vis fn #builder_name(&self) -> model::Tool<capabilities_core::CapabilityContext> {
+            #metadata_check
             let this = (*self).clone();
             let def = model::ToolDef::new(
                 #name,
@@ -237,6 +300,27 @@ fn is_one_word_verb(verb: &str) -> bool {
     let mut chars = verb.chars();
     chars.next().is_some_and(|first| first.is_ascii_uppercase())
         && chars.all(|c| c.is_ascii_lowercase())
+}
+
+/// The `T` of a `-> Result<T, E>` return type (`None` for any other shape).
+fn ok_type(output: &ReturnType) -> Option<&Type> {
+    let ReturnType::Type(_, ty) = output else {
+        return None;
+    };
+    let Type::Path(path) = ty.as_ref() else {
+        return None;
+    };
+    let segment = path.path.segments.last()?;
+    if segment.ident != "Result" {
+        return None;
+    }
+    let PathArguments::AngleBracketed(args) = &segment.arguments else {
+        return None;
+    };
+    args.args.iter().find_map(|arg| match arg {
+        GenericArgument::Type(ty) => Some(ty),
+        _ => None,
+    })
 }
 
 /// Extract a `String` from a string-literal expression, else `None`.

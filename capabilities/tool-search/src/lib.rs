@@ -171,7 +171,8 @@ impl ToolSearchCapability {
         verb = "Load",
         target = "tools[: {query}]",
         description = "Load additional tools that aren't currently available. Pass a short query describing what you need to do (e.g. \"fetch a web page\"); matching tools are loaded and become callable on your next step. Leave the query empty to load every available tool.",
-        read_only
+        read_only,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.search_tools", skip_all, fields(tool.query = %args.query))]
     async fn search_tools(

@@ -22,6 +22,8 @@
 //! id) so rebuilding this capability does not reset shell location.
 
 mod format;
+#[cfg(test)]
+mod golden_schemas;
 mod response;
 mod search;
 mod state;
@@ -60,7 +62,7 @@ use capabilities_core::{
 use model::Tool;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use tool_macro::tool;
+use tool_macro::{tool, ToolArgs};
 
 use crate::response::{BashData, EditData, ReadData, ToolResponse, WriteData};
 use crate::tools::text_search::TextSearchData;
@@ -278,11 +280,16 @@ struct EditArgs {
     new_str: String,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
 struct BashArgs {
-    /// Shell command line. Run with the user's $SHELL or /bin/sh.
+    #[field(description = "Shell command line. Run with the user's $SHELL or /bin/sh.")]
     command: String,
-    /// Seconds before the command (and its process group) is killed with SIGKILL. Defaults to 30; capped at 600.
+    #[field(
+        description = "Seconds before the command (and its process group) is killed with SIGKILL. Defaults to 30; capped at 600.",
+        min = 1,
+        max = tools::bash::MAX_BASH_TIMEOUT_SECS,
+        default = tools::bash::DEFAULT_BASH_TIMEOUT_SECS
+    )]
     timeout: Option<u32>,
 }
 
@@ -326,7 +333,8 @@ impl LocalIo {
         canonical,
         description = "Read a file. Returns its lines, each prefixed with its line number; a range can be \
                        requested with start_line and end_line. For a directory, lists its entries.",
-        read_only
+        read_only,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.read", skip_all, fields(tool.path = %args.path))]
     async fn read(&self, args: ReadArgs) -> Result<ToolResponse<ReadData>, String> {
@@ -337,7 +345,8 @@ impl LocalIo {
         name = "write",
         canonical,
         description = "Create a file, or replace an existing file entirely, with `content`. Not for \
-                       changing part of a file: use `edit` for that."
+                       changing part of a file: use `edit` for that.",
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.write", skip_all, fields(tool.path = %args.path))]
     async fn write(&self, args: WriteArgs) -> Result<ToolResponse<WriteData>, String> {
@@ -349,7 +358,8 @@ impl LocalIo {
         canonical,
         description = "Change part of a file: replace `old_str` with `new_str`. Copy old_str from the \
                        lines `read` returned; it must occur once in the file (whitespace and line \
-                       breaks need not match exactly)."
+                       breaks need not match exactly).",
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.edit", skip_all, fields(tool.path = %args.path))]
     async fn edit(&self, args: EditArgs) -> Result<ToolResponse<EditData>, String> {
@@ -379,7 +389,8 @@ impl LocalIo {
         canonical,
         description = "Find text in the workspace's files. Returns file:line:text for each match. \
                        Give a plain string, or set regex to true for a regular expression.",
-        read_only
+        read_only,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.text_search", skip_all, fields(tool.pattern = %args.pattern))]
     async fn text_search(

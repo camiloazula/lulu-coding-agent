@@ -86,7 +86,8 @@ impl BrowserCapability {
         verb = "Browse",
         target = "{url}",
         description = "Open an http(s) URL in the controlled Chrome and return the page title, final URL, and a text preview. Drives a real browser (runs JS, follows redirects), unlike web_fetch. Requires Chrome to be installed.",
-        deferred
+        deferred,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.browser_navigate", skip_all, fields(tool.url = %args.url))]
     pub(super) async fn browser_navigate(
@@ -127,7 +128,8 @@ impl BrowserCapability {
         target = "page",
         description = "Return the current page's title, URL, and visible text. Use after browser_navigate to read what's on screen.",
         read_only,
-        deferred
+        deferred,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.browser_snapshot", skip_all)]
     pub(super) async fn browser_snapshot(
@@ -166,7 +168,8 @@ impl BrowserCapability {
         verb = "Click",
         target = "{selector}",
         description = "Click the first element matching a CSS selector on the current page.",
-        deferred
+        deferred,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.browser_click", skip_all, fields(tool.selector = %args.selector))]
     pub(super) async fn browser_click(
@@ -187,7 +190,8 @@ impl BrowserCapability {
         verb = "Type",
         target = "into {selector}",
         description = "Focus the element matching a CSS selector and type text into it.",
-        deferred
+        deferred,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.browser_type", skip_all, fields(tool.selector = %args.selector))]
     pub(super) async fn browser_type(
@@ -212,7 +216,8 @@ impl BrowserCapability {
         verb = "Capture",
         target = "screenshot[ to {path}]",
         description = "Capture a PNG screenshot of the current page and save it to a file, returning the path (pass it to describe_image to analyze it).",
-        deferred
+        deferred,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.browser_screenshot", skip_all)]
     pub(super) async fn browser_screenshot(

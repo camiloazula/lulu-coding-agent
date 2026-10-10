@@ -115,7 +115,8 @@ impl CodeCapability {
         name = "repo_map",
         canonical,
         description = "Quick structural overview of the workspace: public functions, structs, classes, traits, interfaces, etc. grouped by file. Use this first for any 'explain this project' or 'where is X defined' question — it's faster and cheaper than bash grep. Optionally narrow to a path or specific languages.",
-        read_only
+        read_only,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.repo_map", skip_all)]
     async fn repo_map(&self, args: RepoMapArgs) -> Result<serde_json::Value, String> {
@@ -132,7 +133,8 @@ impl CodeCapability {
         name = "detect_languages",
         canonical,
         description = "Identify what a repository actually IS: the programming languages it contains (ranked by file count) and its build/package ecosystems (Cargo, npm, Go, Python, …). gitignore-aware and skips tooling/config dirs, so a `.claude/` or `.idea/` folder never defines the project. Monorepo-aware: reports every language and one entry per ecosystem with where it lives. Call this FIRST for any 'what is this project / explain this repo' question — it grounds the project's identity in code, not config.",
-        read_only
+        read_only,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.detect_languages", skip_all)]
     async fn detect_languages(
@@ -149,7 +151,8 @@ impl CodeCapability {
         canonical,
         description = "Structural code search with an ast-grep pattern. Patterns look like real code in the chosen language, with $NAME for single-node captures and $$$ for zero-or-more wildcards. Examples: `fn $NAME($$$) { $$$ }` (Rust functions), `class $NAME:` (Python classes), `export function $NAME` (TS named exports). Returns matched nodes with file:line context.",
         read_only,
-        deferred
+        deferred,
+        legacy_metadata
     )]
     #[tracing::instrument(name = "tool.ast_search", skip_all, fields(tool.language = %args.language, tool.pattern = %args.pattern))]
     async fn ast_search(&self, args: AstSearchArgs) -> Result<serde_json::Value, String> {
