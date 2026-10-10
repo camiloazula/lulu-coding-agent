@@ -950,7 +950,7 @@ recent sessions (they are in `/resume` and `ctrl+k`).
                                                   Model   openai · nemotron-3.5-lightning
 ██          ██      ██  ██          ██      ██    Mode    ● default  Confirm every file write/edit …
 ██          ██      ██  ██          ██      ██    Reason  effort: low
-██████████  ██████████  ██████████  ██████████    Guide   CLAUDE.md → GUIDELINES.md
+██████████  ██████████  ██████████  ██████████    Guide   CLAUDE.md
 ```
 
 - **100 columns and up**: the logo, the word LULU in block letters 10 × 7

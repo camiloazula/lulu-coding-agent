@@ -3,7 +3,7 @@
 //! capabilities, not at build time and not after a rebuild, and an agent
 //! given no registry loads none.
 
-use capabilities_core::{Capability, Registry};
+use capabilities_core::{Capability, Instruction, Registry, WorkflowStep};
 
 use super::*;
 
@@ -16,8 +16,11 @@ impl Capability for MarkedCap {
         self.0
     }
 
-    fn instructions(&self) -> Option<String> {
-        Some(format!("capability marker: {}", self.0))
+    fn instructions(&self) -> Vec<Instruction> {
+        vec![Instruction::new(
+            WorkflowStep::Inspect,
+            format!("capability marker: {}", self.0),
+        )]
     }
 }
 
@@ -57,9 +60,14 @@ fn prompt_markers(agent: &Agent) -> Vec<String> {
         .bundle
         .runner
         .system_prompt()
-        .lines()
-        .filter_map(|line| line.strip_prefix("capability marker: "))
-        .map(str::to_string)
+        .split("capability marker: ")
+        .skip(1)
+        .map(|rest| {
+            rest.split(|c: char| c.is_whitespace())
+                .next()
+                .unwrap_or_default()
+                .to_string()
+        })
         .collect()
 }
 

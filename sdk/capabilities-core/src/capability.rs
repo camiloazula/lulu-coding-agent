@@ -12,6 +12,57 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// A step of the agent's workflow, the place in the system prompt where a
+/// capability's guidance about its tools goes: the step in which the model
+/// uses them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WorkflowStep {
+    /// Look before answering or changing anything: read, search, map.
+    Inspect,
+    /// Change files.
+    Modify,
+    /// Run builds, tests and scripts.
+    Test,
+    /// Say what was done and what the verification showed.
+    Report,
+}
+
+impl WorkflowStep {
+    /// Every step, in workflow order.
+    pub const ALL: [Self; 4] = [Self::Inspect, Self::Modify, Self::Test, Self::Report];
+
+    /// The slot name the base instructions mark this step's place with:
+    /// `{{inspect}}`, `{{modify}}`, `{{test}}`, `{{report}}`.
+    #[must_use]
+    pub fn marker(self) -> &'static str {
+        match self {
+            Self::Inspect => "{{inspect}}",
+            Self::Modify => "{{modify}}",
+            Self::Test => "{{test}}",
+            Self::Report => "{{report}}",
+        }
+    }
+}
+
+/// Guidance a capability contributes to the system prompt: text for one
+/// workflow step, about the tools of that capability only (see
+/// [`Capability::instructions`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Instruction {
+    pub step: WorkflowStep,
+    pub text: String,
+}
+
+impl Instruction {
+    #[must_use]
+    pub fn new(step: WorkflowStep, text: impl Into<String>) -> Self {
+        Self {
+            step,
+            text: text.into(),
+        }
+    }
+}
+
 /// Capability typing: capabilities of the same `Slot(s)` are
 /// mutually-exclusive — exactly one is loaded per session (the user
 /// picks via `/capabilities`). `Open` capabilities coexist freely, while
@@ -378,11 +429,14 @@ pub trait Capability: Send + Sync + 'static {
     /// a bundle construction thread or spawning an untracked cleanup task.
     async fn shutdown(&self) {}
 
-    /// Optional instruction text contributed to the agent's system prompt —
-    /// usage guidance for this capability's tools that spans more than any
-    /// single tool description. `None` when the tool descriptions suffice.
-    fn instructions(&self) -> Option<String> {
-        None
+    /// Guidance contributed to the agent's system prompt, one [`Instruction`]
+    /// per workflow step in which the model uses this capability's tools.
+    /// Only about this capability's own tools: the base instructions name none,
+    /// so a capability that is off leaves nothing behind. Say a fact once; a
+    /// tool description already says what its tool does. Empty when the tool
+    /// descriptions suffice.
+    fn instructions(&self) -> Vec<Instruction> {
+        Vec::new()
     }
 
     /// Workspace roots this capability anchors, when it is the active

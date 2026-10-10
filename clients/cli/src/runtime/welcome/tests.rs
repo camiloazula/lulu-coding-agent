@@ -40,7 +40,7 @@ fn the_block_names_lulu_the_workspace_and_the_settings_beside_the_logo() {
             format!("{at}Model   openai · nemotron-3.5-lightning"),
             format!("{at}Mode    ● default  Confirm every file write/edit and shell comman…"),
             format!("{at}Reason  effort: low"),
-            format!("{at}Guide   CLAUDE.md → GUIDELINES.md"),
+            format!("{at}Guide   CLAUDE.md"),
             String::new(),
         ]
     );
@@ -241,7 +241,6 @@ fn the_branch_is_read_from_the_repository_holding_the_workspace() {
 fn the_block_is_gathered_from_the_app() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("AGENTS.md"), "Read GUIDES.md").unwrap();
-    std::fs::write(workspace.path().join("GUIDES.md"), "# Rules").unwrap();
     let app = App::new_with_workspace_dirs(
         Some("openai:nemotron".parse().unwrap()),
         Arc::new(agent::Config::default()),
@@ -255,7 +254,7 @@ fn the_block_is_gathered_from_the_app() {
     assert_eq!(welcome.model.as_deref(), Some("openai · nemotron"));
     assert_eq!(welcome.mode, Mode::Default);
     assert_eq!(welcome.reasoning, app.reasoning_words());
-    assert_eq!(welcome.guide, ["AGENTS.md", "GUIDES.md"]);
+    assert_eq!(welcome.guide, ["AGENTS.md"]);
     assert_eq!(welcome.languages, ["Rust", "Markdown"]);
     assert_eq!(welcome.branch, None);
 }

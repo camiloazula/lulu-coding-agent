@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use capabilities_core::{
-    budget::WindowPlan, Capability, CapabilityContext, OutputVerdict, RequestEdit, ToolGate,
-    ToolIdentity,
+    budget::WindowPlan, Capability, CapabilityContext, Instruction, OutputVerdict, RequestEdit,
+    ToolGate, ToolIdentity, WorkflowStep,
 };
 use model::StopReason;
 use serde_json::Value;
@@ -13,7 +13,7 @@ use super::ledger::{Ledger, Observation, SearchHits, ShellView};
 use super::r11::{manifest_entry_keys, norm_at, r11_feedback, TurnEvidence};
 use super::result_parse::{envelope_ok, parse_bash, parse_search_hits};
 use super::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
-use super::{truncate, GroundingCapability, GROUNDING_BLOCK, MAX_LISTED_READS, MAX_TARGET_LEN};
+use super::{truncate, GroundingCapability, MAX_LISTED_READS, MAX_TARGET_LEN};
 
 #[async_trait]
 impl Capability for GroundingCapability {
@@ -33,8 +33,21 @@ impl Capability for GroundingCapability {
         true
     }
 
-    fn instructions(&self) -> Option<String> {
-        Some(GROUNDING_BLOCK.to_string())
+    fn instructions(&self) -> Vec<Instruction> {
+        vec![
+            Instruction::new(
+                WorkflowStep::Inspect,
+                include_str!("prompts/INSPECT.md").trim(),
+            ),
+            Instruction::new(
+                WorkflowStep::Modify,
+                include_str!("prompts/MODIFY.md").trim(),
+            ),
+            Instruction::new(
+                WorkflowStep::Report,
+                include_str!("prompts/REPORT.md").trim(),
+            ),
+        ]
     }
 
     /// Start each turn with a clean ledger. Resetting here (not clearing in
@@ -159,13 +172,12 @@ impl Capability for GroundingCapability {
         }
     }
 
-    /// Re-inject the grounding reminder every iteration, and the running read-set
-    /// with it. The reminder is the same sentence all turn and rides in the system
-    /// message; the read-set grows, so it goes at the end of the request. A local
-    /// engine reuses the evaluated start of the last request, and a system message
-    /// that changes after each `read` drops all of it.
+    /// Add the running read-set to every iteration. It grows with each `read`,
+    /// so it goes at the end of the request: a local engine reuses the
+    /// evaluated start of the last request, and a system message that changes
+    /// after each `read` drops all of it. The grounding rules themselves are
+    /// stated once, in [`Capability::instructions`].
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        edit.append_system_context(REMINDER);
         let reads: Vec<String> = {
             let ledger = self.lock();
             ledger
@@ -378,9 +390,6 @@ impl Capability for GroundingCapability {
 }
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────
-
-/// The terse per-turn reminder added to the system message in `before_request`.
-pub(super) const REMINDER: &str = "# Grounding reminder\nBase every claim on a tool result from THIS turn; a zero result is not proof of absence; read a file before editing it; do not claim tests pass or code works without running it.";
 
 /// The running list of files read so far this turn, for the end of the request;
 /// `None` before the first read.

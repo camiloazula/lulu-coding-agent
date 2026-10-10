@@ -10,7 +10,7 @@
 6. `capability-memory` owns sessions: ids, transcripts, and every session path on disk.
 7. `capability-compaction` compacts a long conversation in memory's store as it nears the context window.
 8. `capability-permission` gates tool calls; `capability-io` is the local file system and shell backend.
-9. `capability-workspace-context` injects the date, working directory, git branch, languages, and this file plus the guide it names into each request.
+9. `capability-workspace-context` adds the date, working directory and git branch to each request, and names the profile's guide file (this one) without inlining it.
 10. `cli` is the `lulu` terminal UI and registers every capability; `acp` serves editors over the Agent Client Protocol.
 
 Project instructions are centralized in `GUIDELINES.md`.

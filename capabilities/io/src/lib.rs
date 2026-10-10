@@ -57,7 +57,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use capabilities_core::{
     AstSearchRequest, Capability, CapabilityContext, CapabilityKind, CodeIntelligence,
-    DetectLanguagesRequest, RepoMapRequest,
+    DetectLanguagesRequest, Instruction, RepoMapRequest, WorkflowStep,
 };
 use model::Tool;
 use serde::Deserialize;
@@ -151,8 +151,18 @@ impl Capability for LocalIo {
         Some(Arc::new(self.clone()))
     }
 
-    fn instructions(&self) -> Option<String> {
-        Some(include_str!("prompts/IO.md").to_string())
+    fn instructions(&self) -> Vec<Instruction> {
+        vec![
+            Instruction::new(
+                WorkflowStep::Inspect,
+                include_str!("prompts/INSPECT.md").trim(),
+            ),
+            Instruction::new(
+                WorkflowStep::Modify,
+                include_str!("prompts/MODIFY.md").trim(),
+            ),
+            Instruction::new(WorkflowStep::Test, include_str!("prompts/TEST.md").trim()),
+        ]
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
@@ -424,15 +434,27 @@ mod cap_metadata_tests {
     use super::*;
     use capabilities_core::Capability;
 
-    /// The io capability's block is the one place the tool boundaries are
-    /// written: each of its five tools is named with its job.
+    /// The io capability's instructions are the one place the tool boundaries
+    /// are written: each of its five tools is named in the workflow step where
+    /// the model uses it.
     #[test]
-    fn instructions_name_each_tool_with_its_job() {
-        let text = LocalIo::new().instructions().expect("io has instructions");
-        for tool in ["read", "text_search", "edit", "write", "bash"] {
-            assert!(text.contains(&format!("`{tool}`")), "{tool}: {text}");
-        }
-        assert!(text.contains("Copy `old_str` from the numbered lines a `read` returned"));
+    fn instructions_name_each_tool_in_its_workflow_step() {
+        let steps = LocalIo::new().instructions();
+        let text = |step: WorkflowStep| -> String {
+            steps
+                .iter()
+                .filter(|i| i.step == step)
+                .map(|i| i.text.as_str())
+                .collect()
+        };
+        let inspect = text(WorkflowStep::Inspect);
+        assert!(inspect.contains("`read`") && inspect.contains("`text_search`"));
+        let modify = text(WorkflowStep::Modify);
+        assert!(modify.contains("`edit`") && modify.contains("`write`"));
+        assert!(modify.contains("copy `old_str` exactly from the numbered lines a `read` returned"));
+        let test = text(WorkflowStep::Test);
+        assert!(test.contains("`bash`") && test.contains("instead of `cat`, `ls` or `grep`"));
+        assert!(text(WorkflowStep::Report).is_empty());
     }
 
     /// A 7B-14B model stumbles on wide schemas: it repeats default values on

@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, PoisonError};
 
 use async_trait::async_trait;
-use capabilities_core::{Capability, CapabilityContext, CapabilityResources, ToolResponse};
+use capabilities_core::{
+    Capability, CapabilityContext, CapabilityResources, Instruction, ToolResponse, WorkflowStep,
+};
 use model::{Tool, ToolDef, ToolDisplay};
 use rmcp::model::{
     CallToolRequestParams, GetPromptRequestParams, JsonObject, ReadResourceRequestParams,
@@ -180,20 +182,18 @@ impl Capability for McpCapability {
         }
     }
 
-    fn instructions(&self) -> Option<String> {
+    fn instructions(&self) -> Vec<Instruction> {
         let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
         if state.servers.is_empty() {
-            return None;
+            return Vec::new();
         }
-        Some(
-            "## MCP\n\
-             User-configured Model Context Protocol servers are available through `mcp_*` tools. \
-             Prefer the deferred `mcp__server__tool` wrapper when it is already loaded; otherwise \
-             use `mcp_list_tools` to discover tool names and `mcp_call_tool` to invoke one. \
-             Treat MCP tool annotations as advisory: untrusted servers are writable by default and \
-             require normal lulu approval."
-                .to_string(),
-        )
+        vec![Instruction::new(
+            WorkflowStep::Inspect,
+            "User-configured MCP servers answer through `mcp_*` tools: prefer a loaded \
+             `mcp__server__tool` wrapper; otherwise `mcp_list_tools` finds tool names and \
+             `mcp_call_tool` invokes one. MCP tool annotations are advisory: untrusted servers \
+             are writable by default and need normal lulu approval.",
+        )]
     }
 
     fn default_config(&self) -> serde_json::Map<String, Value> {

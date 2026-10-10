@@ -2,11 +2,6 @@ use std::path::{Path, PathBuf};
 
 use crate::state::{ProjectContext, ProjectGuide};
 
-/// A guide at or under this size is a pointer: when it names another markdown
-/// file in the workspace root, that file is followed one hop and injected too.
-/// A longer guide is the conventions themselves and is never followed.
-pub(crate) const POINTER_MAX_BYTES: usize = 2048;
-
 /// How the project config file's `instructions` are named in their frame.
 pub(crate) const PROJECT_CONFIG_FILE: &str = ".lulu/config.yaml";
 
@@ -18,9 +13,6 @@ pub(crate) fn discover_project_context(
     project_instructions: Option<&str>,
 ) -> ProjectContext {
     let guide = read_first_guide(workspace_dirs, profile.instruction_files());
-    let linked = guide
-        .as_ref()
-        .and_then(|guide| read_linked_guide(workspace_dirs, guide));
     let instructions = project_instructions
         .map(str::trim)
         .filter(|text| !text.is_empty())
@@ -30,7 +22,6 @@ pub(crate) fn discover_project_context(
         });
     ProjectContext {
         guide,
-        linked,
         instructions,
     }
 }
@@ -67,39 +58,6 @@ pub(crate) fn read_first_guide<S: AsRef<str>>(
         }
     }
     None
-}
-
-/// Follow a pointer guide one hop: the first markdown file it names that reads
-/// from the workspace root. `None` for a guide over [`POINTER_MAX_BYTES`]. The
-/// target's own links are not followed.
-fn read_linked_guide(workspace_dirs: &[PathBuf], guide: &ProjectGuide) -> Option<ProjectGuide> {
-    if guide.body.len() > POINTER_MAX_BYTES {
-        return None;
-    }
-    read_first_guide(
-        workspace_dirs,
-        &linked_guide_names(&guide.body, &guide.file),
-    )
-}
-
-/// Markdown file names a guide mentions, in order: bare names (no directory)
-/// ending in `.md`, as plain words, `code spans`, or `[link](targets)`. The
-/// guide's own name is left out.
-pub(crate) fn linked_guide_names<'a>(body: &'a str, own_file: &str) -> Vec<&'a str> {
-    let mut names = Vec::new();
-    for word in body.split(|c: char| c.is_whitespace() || "`[]()<>\"'".contains(c)) {
-        // Sentence punctuation around a name (`GUIDELINES.md.`, `*X.md*`).
-        let name = word.trim_matches(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'));
-        let is_markdown = name
-            .rsplit_once('.')
-            .is_some_and(|(stem, ext)| !stem.is_empty() && ext.eq_ignore_ascii_case("md"));
-        let is_bare = !name.contains(['/', '\\']);
-        if is_markdown && is_bare && !name.eq_ignore_ascii_case(own_file) && !names.contains(&name)
-        {
-            names.push(name);
-        }
-    }
-    names
 }
 
 /// Characters a reader does not see and a spelling can hide behind: the Unicode
@@ -319,16 +277,23 @@ pub(crate) fn truncate_guide(s: &str, max_bytes: usize) -> String {
     out
 }
 
-/// Render the context block added to the system prompt. The project config's
-/// `instructions`, the guide and the file it links to share `guide_bytes` (see
-/// `WindowPlan::guide_bytes`), in that order: each is capped first and the next
-/// gets what is left. A guide that
-/// had to be cut used the budget up, so nothing follows it. The budget counts
-/// guide text only; the framing around each guide is outside it.
+/// How the model is told where the project's conventions are: the file, never
+/// its text. The model `read`s it when it needs it, so the guide costs nothing
+/// per request.
+pub(crate) fn guide_line(file: &str) -> String {
+    format!("- Project guide: `{file}` (read for architecture and conventions)")
+}
+
+/// Render the context block added to the system prompt: facts about the
+/// workspace (date, folder, branch, and the name of the project guide), then
+/// the project config's `instructions`. The guide's text is never added. The
+/// `instructions` are workspace content, not something the user typed, so they
+/// are framed as such (a cloned repository can say anything, and its say ends
+/// at style) and capped at `instructions_bytes`, framing outside the cap.
 pub(crate) async fn render_context(
     workspace_dirs: &[PathBuf],
     project: &ProjectContext,
-    guide_bytes: usize,
+    instructions_bytes: usize,
 ) -> String {
     let date = chrono::Local::now().format("%Y-%m-%d").to_string();
     let mut lines = vec![
@@ -341,33 +306,18 @@ pub(crate) async fn render_context(
             lines.push(format!("- Git branch: {branch}"));
         }
     }
+    if let Some(guide) = &project.guide {
+        lines.push(guide_line(&guide.file));
+    }
     let mut block = lines.join("\n");
-    // The active profile's project guide — purpose + conventions, in the
-    // project's words. Appended as its own section so the model has the
-    // authoritative description, not an inference. The file is workspace
-    // content, not something the user typed, so it is framed as such: a
-    // cloned repository can say anything, and its say ends at style. A
-    // pointer guide is followed by the file it names, framed the same way.
-    let mut remaining = guide_bytes;
-    // What the project config adds as `instructions` comes first: it is short
-    // and the project's own deliberate word, so a long guide must not cut it.
-    for guide in [&project.instructions, &project.guide, &project.linked]
-        .into_iter()
-        .flatten()
-    {
-        let body = truncate_guide(&guide.body, remaining);
-        if body.is_empty() {
-            break;
-        }
-        let cut = body.len() < guide.body.len();
-        remaining -= body.len();
-        block.push_str("\n\n");
-        block.push_str(&frame_guide(&ProjectGuide {
-            file: guide.file.clone(),
-            body,
-        }));
-        if cut {
-            break;
+    if let Some(instructions) = &project.instructions {
+        let body = truncate_guide(&instructions.body, instructions_bytes);
+        if !body.is_empty() {
+            block.push_str("\n\n");
+            block.push_str(&frame_guide(&ProjectGuide {
+                file: instructions.file.clone(),
+                body,
+            }));
         }
     }
     block

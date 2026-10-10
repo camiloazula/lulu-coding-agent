@@ -2,7 +2,7 @@ use crate::{
     runtime::{CapabilitySet, Runner},
     session_states::SessionStates,
     status_report::StatusReport,
-    system_prompt::effective_system_prompt,
+    system_prompt::compose_system_prompt,
 };
 use capabilities_core::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
@@ -819,19 +819,14 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         cap.configure(&cfg);
     }
 
-    // Compose the system prompt: the one-line base persona plus each loaded
-    // capability's own instruction block. The agent receives all tools AND all
+    // Compose the system prompt: the one-line base persona, then the workflow
+    // and rules with each loaded capability's guidance in the workflow step
+    // where the model uses its tools. The agent receives all tools AND all
     // capability features (e.g. their prompts) — there is no separate
     // instructions doc.
-    let mut system = effective_system_prompt(&cfg);
-    let cap_instructions: Vec<String> = loaded_caps
-        .iter()
-        .filter_map(|c| c.instructions())
-        .collect();
-    if !cap_instructions.is_empty() {
-        system.push_str("\n\n# Capabilities\n\n");
-        system.push_str(&cap_instructions.join("\n\n"));
-    }
+    let capability_instructions: Vec<_> =
+        loaded_caps.iter().flat_map(|c| c.instructions()).collect();
+    let system = compose_system_prompt(&cfg, &capability_instructions);
 
     // Approval is no longer wired here: the `permission` capability owns the
     // gate via its `before_tool` hook (it reads each tool's `read_only` bit,

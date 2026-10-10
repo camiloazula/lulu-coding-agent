@@ -3,20 +3,19 @@
 //! Uses the `before_request` lifecycle hook to add a transient block to
 //! *this request's* system prompt (never the durable history) with: the current
 //! date, working directory, and git branch; the repo's language/ecosystem
-//! identity (supplied by the active I/O backend); and the project guide of the
-//! session's profile (`AGENTS.md`, `CLAUDE.md`, etc.). Models otherwise have
+//! identity (supplied by the active I/O backend); and the name of the project
+//! guide of the session's profile (`AGENTS.md`, `CLAUDE.md`). Models otherwise have
 //! no idea what day it is, where they're working, or what the project IS; this
 //! grounds them each turn without baking stale values into the static system
 //! prompt.
 //!
-//! A short guide that points at another markdown file in the workspace root
-//! (a `CLAUDE.md` that says "see `GUIDELINES.md`") is followed one hop, and
-//! that file is injected after it. Guide text is capped per request by the
-//! model's window (`WindowPlan::guide_bytes`: 15% of the window, floor 4 KB;
-//! 32 KB when the window is unknown), so a larger model reads more of a long
-//! guide. The cap covers the text of the guide, the file it links to and, first,
-//! the project config's `instructions` (framed like a guide), truncation marker
-//! included.
+//! The project guide is named, not injected: one line says which file the
+//! profile reads (`AGENTS.md` or `CLAUDE.md`) and that it holds the
+//! architecture and conventions, and the model `read`s it when it needs it. The
+//! project config's `instructions` are still injected, framed as untrusted
+//! workspace content and capped by the model's window
+//! (`WindowPlan::guide_bytes`: 15% of the window, floor 4 KB; 32 KB when the
+//! window is unknown), truncation marker included.
 //!
 //! Every fact here is a property of the workspace, so the block is the same for
 //! any conversation running in it with the same profile. That is why it rides in
@@ -43,17 +42,12 @@ pub fn register() -> Arc<dyn Capability> {
     Arc::new(WorkspaceContextCapability::default())
 }
 
-/// The guide files `profile` injects from `workspace_dirs`, as a frontend
-/// names them: the profile's guide, then the file a pointer guide names
-/// (`["CLAUDE.md", "GUIDELINES.md"]`); empty when the workspace has none.
+/// The guide file `profile` names from `workspace_dirs`, as a frontend shows
+/// it (`["CLAUDE.md"]`); empty when the workspace has none.
 #[must_use]
 pub fn guide_files(workspace_dirs: &[std::path::PathBuf], profile: config::Profile) -> Vec<String> {
     let project = context::discover_project_context(workspace_dirs, profile, None);
-    [project.guide, project.linked]
-        .into_iter()
-        .flatten()
-        .map(|guide| guide.file)
-        .collect()
+    project.guide.into_iter().map(|guide| guide.file).collect()
 }
 
 #[cfg(test)]
