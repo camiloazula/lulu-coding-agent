@@ -145,7 +145,9 @@ fn returns_none_for_error_status() {
 
 #[test]
 fn returns_none_for_truncated_capture() {
-    let result = r#"{"code":"ok","data":{"path":"x","before":"a","after":"b","truncated":true}}"#;
+    // A capture cut at its limit is `truncated`, one meaning of the code.
+    let result =
+        r#"{"code":"truncated","data":{"path":"x","before":"a","after":"b","truncated":true}}"#;
     assert!(diff("edit", &ToolStatus::Done, result, 80).is_none());
     // The step is then an ordinary row, not a diff block.
     let text = lines_to_strings(&step("edit", result, 80));

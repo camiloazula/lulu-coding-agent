@@ -58,17 +58,50 @@ pub(crate) async fn run_write(
     };
     let (after_capture, after_truncated) = capture_for_diff(&content);
 
-    ToolResponse::ok(
-        format!("{verb} {path} ({line_count} lines, {bytes} bytes{shrink_note})"),
-        WriteData {
-            path,
-            sha256,
-            bytes,
-            line_count,
-            created: !existed,
-            before: before_capture,
-            after: after_capture,
-            truncated: before_truncated || after_truncated,
-        },
-    )
+    let truncated = before_truncated || after_truncated;
+    let summary = format!("{verb} {path} ({line_count} lines, {bytes} bytes{shrink_note})");
+    let data = WriteData {
+        path,
+        sha256,
+        bytes,
+        line_count,
+        created: !existed,
+        before: before_capture,
+        after: after_capture,
+        truncated,
+    };
+    // The write itself is complete either way; `truncated` means only the
+    // captured copies of the file were capped for the diff.
+    if truncated {
+        ToolResponse::truncated(summary, data)
+    } else {
+        ToolResponse::ok(summary, data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use capabilities_core::ToolCode;
+
+    use super::*;
+    use crate::response::MAX_CAPTURE_CHARS;
+
+    #[tokio::test]
+    async fn a_write_whose_capture_is_cut_is_truncated_and_the_write_stands() {
+        let dir = tempfile::tempdir().unwrap();
+        let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
+        let big = "y".repeat(MAX_CAPTURE_CHARS + 10);
+        let out = run_write(&inner, "big.txt".into(), big.clone()).await;
+        assert_eq!(out.code, ToolCode::Truncated, "{}", out.summary);
+        let data = out.data.expect("a capped write keeps its data");
+        assert!(data.truncated);
+        assert_eq!(data.bytes, big.len());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("big.txt")).unwrap(),
+            big
+        );
+
+        let small = run_write(&inner, "small.txt".into(), "a\n".into()).await;
+        assert_eq!(small.code, ToolCode::Ok);
+    }
 }

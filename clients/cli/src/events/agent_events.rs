@@ -507,6 +507,23 @@ mod tests {
         assert_eq!(tool_status_from_result("just some text"), ToolStatus::Done);
     }
 
+    #[test]
+    fn a_clamped_bash_result_settles_like_a_whole_one() {
+        // `bash` reports a clamped output as `truncated` (one meaning of the
+        // code, see `ToolCode`). The TUI glyph is the same as for the whole
+        // output of a command that succeeded, and a failing clamped command
+        // still shows as failed.
+        let whole = r#"{"code":"ok","summary":"exit=0: row 1","data":{"exit":0,"output":"row 1\nrow 2","truncated":false,"total_bytes":10,"key_lines":[]}}"#;
+        let clamped = r#"{"code":"truncated","summary":"exit=0: row 1","data":{"exit":0,"output":"row 1\n…[90000 chars omitted]…\nrow 6000","truncated":true,"total_bytes":90000,"key_lines":[]}}"#;
+        let failed = r#"{"code":"error","summary":"exit=1: boom","error":"command exited with code 1","data":{"exit":1,"output":"…[90000 chars omitted]…\nboom","truncated":true,"total_bytes":90000,"key_lines":["error: boom"]}}"#;
+        assert_eq!(tool_status_from_result(clamped), ToolStatus::Done);
+        assert_eq!(
+            tool_status_from_result(clamped),
+            tool_status_from_result(whole),
+        );
+        assert_eq!(tool_status_from_result(failed), ToolStatus::Error);
+    }
+
     #[tokio::test]
     async fn done_renders_output_but_queue_waits_for_turn_idle() {
         let mut app = test_app();

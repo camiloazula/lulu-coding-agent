@@ -182,6 +182,9 @@ pub fn run_repo_map(
     };
 
     let outcomes = search_all(&query_refs, &root, &opts);
+    // A pattern that filled its per-pattern limit may have dropped symbols:
+    // the map is then partial, and the call says so.
+    let capped = outcomes.iter().any(|outcome| outcome.hits.len() >= limit);
 
     for ((kind, lang), outcome) in query_metadata.into_iter().zip(outcomes) {
         for hit in outcome.hits {
@@ -222,7 +225,14 @@ pub fn run_repo_map(
         workspace_roots_supplied: !workspace.is_empty(),
     });
 
-    let summary = format!("{total_symbols} symbol(s) across {} file(s)", files.len());
+    let summary = if capped {
+        format!(
+            "{total_symbols} symbol(s) across {} file(s), a pattern hit its limit of {limit}",
+            files.len()
+        )
+    } else {
+        format!("{total_symbols} symbol(s) across {} file(s)", files.len())
+    };
     let data = RepoMapData {
         root: root.to_string_lossy().into_owned(),
         file_count: files.len(),
@@ -235,7 +245,11 @@ pub fn run_repo_map(
     // repo, and a newline-free line is un-paginable — the line-based `read`
     // tool reports "1 line" and can't slice the offloaded spill. Newlines let
     // the model page the spill by line range.
-    ToolResponse::ok(summary, data)
+    if capped {
+        ToolResponse::truncated(summary, data)
+    } else {
+        ToolResponse::ok(summary, data)
+    }
 }
 
 #[cfg(test)]
@@ -371,6 +385,36 @@ mod tests {
                 short_name(lang)
             );
         }
+    }
+
+    #[test]
+    fn a_pattern_that_hits_its_limit_makes_the_map_truncated() {
+        // Three public functions, one hit allowed per pattern: the map drops
+        // two, so the call is `truncated`, not a whole `ok` map.
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join("lib.rs"),
+            "pub fn one() {}\npub fn two() {}\npub fn three() {}\n",
+        )
+        .unwrap();
+        let root = vec![tmp.path().to_path_buf()];
+        let capped: Value =
+            serde_json::from_str(&run_repo_map(&root, None, None, Some(1)).to_json()).unwrap();
+        assert_eq!(capped["code"], serde_json::json!("truncated"), "{capped}");
+        assert_eq!(
+            capped["data"]["symbol_count"],
+            serde_json::json!(1),
+            "{capped}"
+        );
+
+        let whole: Value =
+            serde_json::from_str(&run_repo_map(&root, None, None, None).to_json()).unwrap();
+        assert_eq!(whole["code"], serde_json::json!("ok"), "{whole}");
+        assert_eq!(
+            whole["data"]["symbol_count"],
+            serde_json::json!(3),
+            "{whole}"
+        );
     }
 
     #[test]

@@ -32,6 +32,17 @@ pub(super) struct NavigateData {
 #[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
 pub(super) struct SnapshotArgs {}
 
+/// The envelope of a page snapshot. A page whose text was capped is
+/// `truncated`: the call worked, and the payload is only part of the page.
+pub(super) fn snapshot(data: SnapshotData) -> ToolResponse<SnapshotData> {
+    let summary = format!("{} chars from {}", data.text.chars().count(), data.url);
+    if data.truncated {
+        ToolResponse::truncated(summary, data)
+    } else {
+        ToolResponse::ok(summary, data)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
 pub(super) struct SnapshotData {
     #[field(description = "The current page title.")]
@@ -40,7 +51,9 @@ pub(super) struct SnapshotData {
     url: String,
     #[field(description = "The page's visible text (capped).")]
     text: String,
-    #[field(description = "True when `text` was capped and the page is longer.")]
+    #[field(
+        description = "`true` when `text` was capped and the page is longer. The envelope's `code` is `truncated` then: say the page was cut off, rather than answering as if `text` were all of it."
+    )]
     truncated: bool,
 }
 
@@ -152,18 +165,12 @@ impl BrowserCapability {
             .map_err(BrowserError::from)?
             .unwrap_or_default();
         let (text, truncated) = cap_chars(&page_text(&page).await?, 50_000);
-        let summary = format!("{} chars from {url}", text.chars().count());
-        let data = SnapshotData {
+        Ok(snapshot(SnapshotData {
             title,
             url,
             text,
             truncated,
-        };
-        if truncated {
-            Ok(ToolResponse::truncated(summary, data))
-        } else {
-            Ok(ToolResponse::ok(summary, data))
-        }
+        }))
     }
 
     #[tool(
@@ -330,6 +337,19 @@ fn write_owner_only(workspace: &Path, relative: &Path, png: &[u8]) -> Result<Pat
 #[cfg(test)]
 mod tests {
     use super::*;
+    use capabilities_core::ToolCode;
+
+    #[test]
+    fn a_capped_page_snapshot_is_truncated_and_a_whole_one_is_ok() {
+        let page = |truncated: bool| SnapshotData {
+            title: "t".to_string(),
+            url: "https://example.com/".to_string(),
+            text: "body".to_string(),
+            truncated,
+        };
+        assert_eq!(snapshot(page(true)).code, ToolCode::Truncated);
+        assert_eq!(snapshot(page(false)).code, ToolCode::Ok);
+    }
 
     fn workspace() -> (tempfile::TempDir, Vec<PathBuf>) {
         let dir = tempfile::tempdir().unwrap();

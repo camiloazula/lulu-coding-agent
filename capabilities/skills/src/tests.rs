@@ -57,6 +57,7 @@ fn skill(root: SkillRoot, workspace: &Path, name: &str, description: &str, hash:
         name: name.to_string(),
         description: description.to_string(),
         body: "Body".to_string(),
+        body_truncated: false,
         dir,
         root,
         content_hash: hash.to_string(),
@@ -381,6 +382,7 @@ async fn use_skill_loads_support_file() {
         name: "global".to_string(),
         description: "Global desc".to_string(),
         body: "Body".to_string(),
+        body_truncated: false,
         dir: skill_dir,
         root: SkillRoot::Global,
         content_hash: "g".to_string(),
@@ -409,6 +411,7 @@ async fn support_file_escape_is_rejected() {
         name: "global".to_string(),
         description: "Global desc".to_string(),
         body: "Body".to_string(),
+        body_truncated: false,
         dir: skill_dir,
         root: SkillRoot::Global,
         content_hash: "g".to_string(),
@@ -748,6 +751,7 @@ async fn oversized_non_utf8_support_file_is_rejected_not_mangled() {
         name: "global".to_string(),
         description: "Global desc".to_string(),
         body: "Body".to_string(),
+        body_truncated: false,
         dir: skill_dir,
         root: SkillRoot::Global,
         content_hash: "g".to_string(),
@@ -940,4 +944,36 @@ async fn a_turn_without_skills_stays_without_them_and_a_preview_is_live() {
         .await
         .contains("- new: New"));
     assert!(index_in_request(&cap, &ctx).await.contains("- new: New"));
+}
+
+#[tokio::test]
+async fn a_skill_body_cut_at_the_size_limit_is_truncated() {
+    // The body is capped when the skill loads; the load says so in its code,
+    // like every other capped payload.
+    let workspace = tempfile::tempdir().unwrap();
+    let skill_dir = workspace.path().join("global");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    let cap = SkillsCapability::default();
+    cap.set_test_skills(vec![Skill {
+        name: "global".to_string(),
+        description: "Global desc".to_string(),
+        body: "Body".to_string(),
+        body_truncated: true,
+        dir: skill_dir,
+        root: SkillRoot::Global,
+        content_hash: "g".to_string(),
+    }]);
+
+    let response = cap
+        .use_skill(
+            CapabilityContext::detached(),
+            UseSkillArgs {
+                name: "global".to_string(),
+                file: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.code, capabilities_core::ToolCode::Truncated);
+    assert!(response.data.unwrap().content.ends_with("Body"));
 }

@@ -30,12 +30,21 @@ fn trim(s: &str, max: usize) -> String {
     format!("{}…", &s[..cut])
 }
 
+/// The disposition of a tool call, with one meaning for every tool.
+///
+/// `Truncated` is the rule for a call that worked but whose payload was capped
+/// (a hit limit, an output or excerpt clamp, a capture cap, a directory
+/// listing cut short): `data` is then only part of the result. A call that
+/// failed is `Error` even when it still carries partial `data`, so `Error`
+/// wins over `Truncated`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(
-    description = "The disposition of a tool call. The runtime/CLI branch on this to decide\n\
-                   how to render the result; `Truncated` is a *successful* call whose payload\n\
-                   was capped, distinct from an `Error`."
+    description = "How the call went. `ok`: it ran and `data` is the whole result. \
+                   `truncated`: it ran and succeeded, but its payload was capped, so `data` is \
+                   only part of the result; the flags in `data` say what was cut, and the next \
+                   call should narrow its arguments to get the rest. `error`: it did not \
+                   succeed; `error` says why, and `data` may hold partial output."
 )]
 pub enum ToolCode {
     Ok,
@@ -48,13 +57,36 @@ pub enum ToolCode {
 /// failure detail when `code == Error`. The `skip_serializing_if`s keep the
 /// wire form lean (no empty summary, no null data/error).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[schemars(
+    description = "The envelope every tool returns. Read `code` first: it says whether the \
+                   call worked and whether `data` is whole. Take facts from `data`, not from \
+                   `summary`."
+)]
 pub struct ToolResponse<T: JsonSchema + Serialize + Clone> {
+    #[schemars(
+        description = "How the call went: `ok` (whole result), `truncated` (worked, but `data` \
+                       is capped) or `error` (failed). Act on the code before reading the rest."
+    )]
     pub code: ToolCode,
     #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[schemars(
+        description = "A one-line reading of the result, for orientation only. It can round off \
+                       or omit what `data` holds, so use `data` for the facts."
+    )]
     pub summary: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "The tool's payload. Present for `ok` and `truncated`, and for an `error` \
+                       that still produced output (such as a command that exited non-zero). \
+                       Absent when nothing ran."
+    )]
     pub data: Option<T>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "Why the call did not succeed. Present only with `code` `error`. Fix the \
+                       cause it names (an argument, a path, a permission) before retrying; do not \
+                       repeat the same call unchanged."
+    )]
     pub error: Option<String>,
 }
 

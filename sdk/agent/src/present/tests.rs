@@ -189,8 +189,12 @@ fn an_edit_or_a_write_reports_its_file_change() {
         file_change(ToolIdentity::Write, &replaced).and_then(|change| change.before),
         Some("old\n".to_string())
     );
-    let cut = ok(json!({ "path": "a.rs", "before": "1", "after": "2", "truncated": true }));
-    assert_eq!(file_change(ToolIdentity::Edit, &cut), None);
+    // A capture cut at its limit is `truncated`, so it has no diff.
+    let cut = json!({
+        "code": "truncated",
+        "data": { "path": "a.rs", "before": "1", "after": "2", "truncated": true },
+    });
+    assert_eq!(file_change(ToolIdentity::Edit, &cut.to_string()), None);
     let failed =
         json!({ "code": "error", "data": { "path": "a.rs", "before": "1", "after": "2" } });
     assert_eq!(file_change(ToolIdentity::Edit, &failed.to_string()), None);

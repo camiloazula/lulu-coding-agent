@@ -56,20 +56,28 @@ pub(crate) async fn run_bash(
     let raw = if output.stderr.is_empty() {
         output.stdout.clone()
     } else {
-        format!("{}\n[stderr]\n{}", output.stdout, output.stderr)
+        format!("{}\n{STDERR_MARKER}\n{}", output.stdout, output.stderr)
     };
-    let exit_code = output.exit_code;
-    let combined = fold_tests(&command, exit_code, &raw).unwrap_or_else(|| raw.clone());
+    shape_result(&command, output.exit_code, &raw)
+}
+
+/// The line that separates a command's stderr from its stdout in the raw text.
+const STDERR_MARKER: &str = "[stderr]";
+
+/// The model-facing result of a command that ran: the exit code, the output
+/// (test runs folded, then clamped), the key error lines, and the hint. A
+/// clamped output is `truncated` when the command succeeded; a command that
+/// exited non-zero is an `error` that still carries its output.
+pub(crate) fn shape_result(command: &str, exit_code: i32, raw: &str) -> ToolResponse<BashData> {
+    let combined = fold_tests(command, exit_code, raw).unwrap_or_else(|| raw.to_string());
     let key_lines = extract_key_lines(&combined, 10);
     let (clamped, truncated) = clamp_output(&combined);
-    let first_line = combined.trim().lines().next().unwrap_or("").to_string();
-    let summary = if first_line.is_empty() {
-        format!("exit={exit_code}")
-    } else {
-        format!(
+    let summary = match first_meaningful_line(&combined) {
+        Some(line) => format!(
             "exit={exit_code}: {}",
-            first_line.chars().take(160).collect::<String>()
-        )
+            line.chars().take(160).collect::<String>()
+        ),
+        None => format!("exit={exit_code}"),
     };
     let data = BashData {
         exit: exit_code,
@@ -77,17 +85,29 @@ pub(crate) async fn run_bash(
         truncated,
         total_bytes: combined.len(),
         key_lines,
-        inspection_hint: inspection_hint(&command),
+        inspection_hint: inspection_hint(command),
     };
-    if exit_code == 0 {
-        ToolResponse::ok(summary, data)
-    } else {
+    if exit_code != 0 {
         ToolResponse::error_with_data(
             summary,
             format!("command exited with code {exit_code}"),
             data,
         )
+    } else if truncated {
+        ToolResponse::truncated(summary, data)
+    } else {
+        ToolResponse::ok(summary, data)
     }
+}
+
+/// The first line of the output with content, skipping blank lines and the
+/// stderr marker: a command that wrote only to stderr starts its raw text
+/// with `[stderr]`, which says nothing about what failed.
+fn first_meaningful_line(combined: &str) -> Option<&str> {
+    combined
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && *line != STDERR_MARKER)
 }
 
 /// Fold a test run's passing tests into counts (see [`crate::test_output`])
@@ -133,6 +153,7 @@ mod tests {
     use std::fmt::Debug;
     use std::sync::{Mutex, PoisonError};
 
+    use capabilities_core::ToolCode;
     use tracing::field::{Field, Visit};
     use tracing_subscriber::layer::{Context, SubscriberExt};
     use tracing_subscriber::Layer;
@@ -155,6 +176,53 @@ mod tests {
         // A model asking for an hour, or for u32::MAX, gets the ceiling.
         assert_eq!(effective_timeout(Some(3_600)), Duration::from_mins(10));
         assert_eq!(effective_timeout(Some(u32::MAX)), Duration::from_mins(10));
+    }
+
+    #[test]
+    fn a_clamped_successful_command_is_truncated_not_ok() {
+        // One meaning of `truncated` (see `ToolCode`): a call that worked but
+        // whose output was capped. The flag in `data` agrees with the code.
+        let big = "row of output\n".repeat(3_000);
+        let out = shape_result("seq 1 6000", 0, &big);
+        assert_eq!(out.code, ToolCode::Truncated);
+        let data = out.data.expect("a clamped result carries its data");
+        assert!(data.truncated);
+        assert!(data.total_bytes > data.output.len());
+    }
+
+    #[test]
+    fn a_whole_successful_command_is_ok() {
+        let out = shape_result("echo hi", 0, "hi\n");
+        assert_eq!(out.code, ToolCode::Ok);
+        assert!(!out.data.expect("data").truncated);
+    }
+
+    #[test]
+    fn a_clamped_failing_command_is_an_error_that_keeps_its_output() {
+        // A non-zero exit is a failed call: `error` wins over `truncated`, and
+        // the partial output still comes back.
+        let big = "row of output\n".repeat(3_000);
+        let out = shape_result("cat big.log", 1, &big);
+        assert_eq!(out.code, ToolCode::Error);
+        let data = out.data.expect("a failure that ran keeps its data");
+        assert!(data.truncated);
+        assert_eq!(data.exit, 1);
+    }
+
+    #[test]
+    fn a_stderr_only_failure_is_summarised_by_its_first_real_line() {
+        // With no stdout the raw text starts at the marker; the summary names
+        // the error, not `[stderr]`.
+        let raw = "\n[stderr]\n\nerror[E0425]: cannot find value `x`\n  --> src/lib.rs:3:5\n";
+        let out = shape_result("cargo build", 1, raw);
+        assert_eq!(out.summary, "exit=1: error[E0425]: cannot find value `x`");
+        assert_eq!(out.code, ToolCode::Error);
+    }
+
+    #[test]
+    fn a_marker_only_output_gives_a_bare_exit_summary() {
+        let out = shape_result("true", 0, "\n[stderr]\n");
+        assert_eq!(out.summary, "exit=0");
     }
 
     #[test]

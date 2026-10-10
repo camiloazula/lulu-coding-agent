@@ -6,10 +6,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::format::{
-    clamp_excerpt_chars, LARGE_FILE_HEAD, LARGE_FILE_TAIL, MAX_FILE_PREVIEW_LINES,
+    clamp_excerpt_chars, LARGE_FILE_HEAD, LARGE_FILE_TAIL, MAX_EXCERPT_CHARS,
+    MAX_FILE_PREVIEW_LINES,
 };
 use crate::response::{ReadData, ToolResponse};
 use crate::state::{err_summary, Inner, ReadOutput, MAX_FILE_BYTES, MAX_UNRANGED_READ_BYTES};
+
+/// Entries a directory listing shows; a bigger directory is `truncated`.
+const DIR_LISTING_CAP: usize = 200;
 
 pub(crate) async fn run_read(
     inner: &Arc<Inner>,
@@ -50,20 +54,25 @@ pub(crate) async fn run_read(
         ),
         ReadOutput::Dir(mut entries) => {
             let total = entries.len();
-            entries.truncate(200);
+            entries.truncate(DIR_LISTING_CAP);
             let excerpt = entries.join("\n");
-            ToolResponse::ok(
-                format!("DIR {path} ({total} entries)"),
-                ReadData {
-                    path,
-                    lines: total,
-                    bytes: excerpt.len(),
-                    // A directory listing has no file content to hash.
-                    sha256: String::new(),
-                    excerpt,
-                    excerpt_range: (1, total.min(200)),
-                },
-            )
+            let data = ReadData {
+                path: path.clone(),
+                lines: total,
+                bytes: excerpt.len(),
+                // A directory listing has no file content to hash.
+                sha256: String::new(),
+                excerpt,
+                excerpt_range: (1, total.min(DIR_LISTING_CAP)),
+            };
+            if total > DIR_LISTING_CAP {
+                ToolResponse::truncated(
+                    format!("DIR {path} ({total} entries; first {DIR_LISTING_CAP} shown)"),
+                    data,
+                )
+            } else {
+                ToolResponse::ok(format!("DIR {path} ({total} entries)"), data)
+            }
         }
         ReadOutput::File(bytes) => format_file(path, bytes, start_line, end_line),
     }
@@ -124,25 +133,34 @@ fn format_file(
     let lo = s.saturating_sub(1).min(total);
     let hi = e.min(total).max(lo);
     let sliced = lines.get(lo..hi).unwrap_or(&[]);
-    let body = clamp_excerpt_chars(
-        &sliced
-            .iter()
-            .enumerate()
-            .map(|(i, l)| format!("{:4}: {l}", s + i))
-            .collect::<Vec<_>>()
-            .join("\n"),
-    );
-    ToolResponse::ok(
-        format!("FILE {path} (lines {s}-{e} of {total})"),
-        ReadData {
-            path,
-            lines: total,
-            bytes: size,
-            sha256,
-            excerpt: body,
-            excerpt_range: (s, e),
-        },
-    )
+    let numbered = sliced
+        .iter()
+        .enumerate()
+        .map(|(i, l)| format!("{:4}: {l}", s + i))
+        .collect::<Vec<_>>()
+        .join("\n");
+    // A range whose text is over the excerpt budget is clamped, so the call
+    // is `truncated` like every other capped payload.
+    let capped = numbered.chars().count() > MAX_EXCERPT_CHARS;
+    let body = clamp_excerpt_chars(&numbered);
+    let summary = if capped {
+        format!("FILE {path} (lines {s}-{e} of {total}; excerpt capped, narrow the range)")
+    } else {
+        format!("FILE {path} (lines {s}-{e} of {total})")
+    };
+    let data = ReadData {
+        path,
+        lines: total,
+        bytes: size,
+        sha256,
+        excerpt: body,
+        excerpt_range: (s, e),
+    };
+    if capped {
+        ToolResponse::truncated(summary, data)
+    } else {
+        ToolResponse::ok(summary, data)
+    }
 }
 
 #[cfg(test)]
@@ -270,12 +288,15 @@ mod tests {
         let at_cap = "x".repeat(MAX_UNRANGED_READ_BYTES as usize - 1) + "\n";
         std::fs::write(dir.0.join("at_cap.txt"), &at_cap).unwrap();
         let out = run_read(&inner, "at_cap.txt".into(), None, None).await;
-        assert_eq!(out.code, ToolCode::Ok);
+        // Served, not refused: its one long line is clamped to the excerpt
+        // budget, which makes the read a capped payload, so it is `truncated`.
+        assert_eq!(out.code, ToolCode::Truncated);
         assert_eq!(out.data.unwrap().bytes, at_cap.len());
         // A range on the over-cap file is still served (it sits under the
         // hard ceiling), and the ceiling itself is a plain error.
         let ranged = run_read(&inner, "huge.bin".into(), Some(1), Some(1)).await;
-        assert_eq!(ranged.code, ToolCode::Ok);
+        // Its one line is over the excerpt budget, so the served range is clamped.
+        assert_eq!(ranged.code, ToolCode::Truncated);
         assert_eq!(ranged.data.unwrap().bytes, over);
         let ceiling = match inner
             .read(Path::new("huge.bin"), MAX_UNRANGED_READ_BYTES)
@@ -286,6 +307,44 @@ mod tests {
             other => panic!("expected TooLarge, got {other:?}"),
         };
         assert_eq!(ceiling, over);
+    }
+
+    #[tokio::test]
+    async fn a_range_clamped_to_the_excerpt_budget_is_truncated() {
+        // One line over the excerpt budget: a ranged read that serves it
+        // clamped is a capped payload, so the code says `truncated`, not `ok`.
+        let (inner, dir) = workspace();
+        std::fs::write(dir.0.join("wide.txt"), "x".repeat(MAX_EXCERPT_CHARS * 2)).unwrap();
+        let out = run_read(&inner, "wide.txt".into(), Some(1), Some(1)).await;
+        assert_eq!(out.code, ToolCode::Truncated, "{}", out.summary);
+        assert!(out.summary.contains("narrow the range"), "{}", out.summary);
+        let data = out.data.unwrap();
+        assert!(data.excerpt.contains("chars omitted"));
+        assert_eq!(data.excerpt_range, (1, 1));
+    }
+
+    #[tokio::test]
+    async fn a_directory_over_the_listing_cap_is_truncated() {
+        let (inner, dir) = workspace();
+        std::fs::create_dir(dir.0.join("many")).unwrap();
+        for i in 0..=DIR_LISTING_CAP {
+            std::fs::write(dir.0.join(format!("many/f{i:03}.txt")), "").unwrap();
+        }
+        let out = run_read(&inner, "many".into(), None, None).await;
+        assert_eq!(out.code, ToolCode::Truncated, "{}", out.summary);
+        let data = out.data.unwrap();
+        assert_eq!(data.lines, DIR_LISTING_CAP + 1);
+        assert_eq!(data.excerpt_range, (1, DIR_LISTING_CAP));
+        assert_eq!(data.excerpt.lines().count(), DIR_LISTING_CAP);
+    }
+
+    #[tokio::test]
+    async fn a_directory_listing_within_the_cap_is_ok() {
+        let (inner, dir) = workspace();
+        std::fs::create_dir(dir.0.join("few")).unwrap();
+        std::fs::write(dir.0.join("few/a.txt"), "").unwrap();
+        let out = run_read(&inner, "few".into(), None, None).await;
+        assert_eq!(out.code, ToolCode::Ok);
     }
 
     #[tokio::test]

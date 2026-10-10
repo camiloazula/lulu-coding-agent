@@ -69,9 +69,7 @@ pub struct AstSearchData {
     #[field(description = "Number of hits in `hits`.")]
     pub count: usize,
     #[field(
-        description = "Whether the search stopped at its hit limit, so `count` is a floor\n\
-                       rather than the total. Always present: a checker such as grounding's\n\
-                       count claim test needs to know the count is complete."
+        description = "`true` when the search stopped at its hit limit, so `count` is a floor and more matches exist; the envelope's `code` is `truncated` then. Narrow `path` or the globs, or raise `limit`, before concluding there are no others. Always present, because a completeness check (grounding's count claim) needs to know whether `count` is the total."
     )]
     pub truncated: bool,
     #[field(description = "Number of files searched.")]
@@ -174,7 +172,14 @@ fn format_hits_json(
     // The same rule as `text_search`: a search that filled its limit may have
     // stopped early, so its count is only a floor.
     let truncated = count >= limit;
-    let summary = format!("{count} hit(s) across {} file(s)", outcome.files_scanned);
+    let summary = if truncated {
+        format!(
+            "{count} hit(s) across {} file(s), stopped at the hit limit",
+            outcome.files_scanned
+        )
+    } else {
+        format!("{count} hit(s) across {} file(s)", outcome.files_scanned)
+    };
     let data = AstSearchData {
         hits,
         count,
@@ -184,7 +189,11 @@ fn format_hits_json(
         scanned_root: root.to_string_lossy().into_owned(),
         zero_result_reason,
     };
-    ToolResponse::ok(summary, data)
+    if truncated {
+        ToolResponse::truncated(summary, data)
+    } else {
+        ToolResponse::ok(summary, data)
+    }
 }
 
 #[cfg(test)]
@@ -262,7 +271,14 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
             // Still a structured envelope: a ToolResponse whose data carries a
             // count field.
             let parsed: Value = serde_json::from_str(&out).unwrap();
-            assert_eq!(parsed["code"], json!("ok"), "out={out}");
+            // A search that filled its one-hit limit is `truncated`: the code
+            // and the data's flag always agree.
+            let code = if parsed["data"]["truncated"] == json!(true) {
+                "truncated"
+            } else {
+                "ok"
+            };
+            assert_eq!(parsed["code"], json!(code), "out={out}");
             assert!(parsed["data"].get("count").is_some(), "out={out}");
         }
     }
@@ -288,6 +304,10 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
         let capped = data(Some(2));
         assert_eq!(capped["count"], json!(2), "{capped}");
         assert_eq!(capped["truncated"], json!(true), "{capped}");
+        let capped_out =
+            run_ast_search(&workspace, "fn $NAME() {}", "rust", None, Some(2)).to_json();
+        let capped_envelope: Value = serde_json::from_str(&capped_out).unwrap();
+        assert_eq!(capped_envelope["code"], json!("truncated"), "{capped_out}");
 
         let whole = data(None);
         assert_eq!(whole["count"], json!(3), "{whole}");

@@ -32,6 +32,8 @@ pub struct Skill {
     pub name: String,
     pub description: String,
     pub body: String,
+    /// Whether `body` was cut at the load-time size cap (the cut is marked in it).
+    pub body_truncated: bool,
     pub dir: PathBuf,
     pub root: SkillRoot,
     pub content_hash: String,
@@ -124,12 +126,14 @@ impl Skill {
             description = description.chars().take(MAX_DESCRIPTION_CHARS).collect();
         }
 
+        let body_truncated = body.len() > MAX_SKILL_BODY_BYTES;
         let body = truncate_body(body);
         let content_hash = sha256_hex(bytes);
         Ok(Self {
             name,
             description,
             body,
+            body_truncated,
             dir,
             root,
             content_hash,
@@ -257,6 +261,7 @@ mod tests {
         let skill = parse(&bytes, "large").unwrap();
         assert!(skill.body.ends_with(TRUNCATED_BODY_MARKER));
         assert!(skill.body.len() <= MAX_SKILL_BODY_BYTES);
+        assert!(skill.body_truncated);
     }
 
     #[test]

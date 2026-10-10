@@ -44,6 +44,50 @@ enforces it.
   `UPDATE_GOLDEN=1 cargo test -p <crate> golden_schemas`, then review the diff.
   Never regenerate a snapshot to hide a diff; fix the cause.
 
+## One meaning of `code`
+
+The envelope's `code` (`ToolCode`) means one thing for every tool:
+
+- `ok`: the call ran and `data` is the whole result.
+- `truncated`: the call ran and succeeded, but its payload was capped, so
+  `data` is only part of the result. Every capped payload is `truncated`: a
+  hit limit reached, an output or excerpt clamp, a capture cap, a listing cut
+  short, a body cut at its load-time size limit.
+- `error`: the call did not succeed. It wins over `truncated`: a failed call
+  that still carries partial `data` (a command that exited non-zero) is `error`.
+
+A flag in `data` may repeat the code where a consumer or the model reads it
+(`truncated` on `bash`, `text_search`, `ast_search`, `write`, `edit`,
+`web_fetch`). The flag and the code must agree; a test pins the code of a
+clamped result for each tool that can clamp. A frontend (TUI, ACP, one-shot)
+shows `truncated` as it shows `ok`: a success, with the `data` it carries.
+
+Tools that can cap their payload, and what they return when they do:
+
+| Tool | Cap | Code |
+| --- | --- | --- |
+| `bash` | output clamped to a head and a tail | `truncated` (exit 0); `error` with its `data` (non-zero exit) |
+| `read` | large file's head and tail; unranged file over the read cap (no content); a range over the excerpt budget; a directory over 200 entries | `truncated` |
+| `text_search`, `ast_search` | hit limit reached | `truncated` |
+| `repo_map` | a pattern reached `limit_per_pattern` | `truncated` |
+| `write`, `edit` | before/after capture over `MAX_CAPTURE_CHARS` (the write itself is complete) | `truncated` |
+| `use_skill` | skill body cut at load (`MAX_SKILL_BODY_BYTES`); support file over 64 KiB | `truncated` |
+| `history_lookup` | more journal matches than it lists | `truncated` |
+| `web_fetch`, `browser`, `vision` | content, page text or reply capped | `truncated` |
+
+Checked and not capped: `web_search` (ddg, exa, tavily, langsearch: the result
+count is the caller's `max_results`, not a payload cap), `detect_languages`,
+the `mcp` management tools (server results pass through whole), and the
+`code` tools (they forward the io backend's envelope unchanged, so they inherit
+its code).
+
+Each result field's description says what the model should do with it, above
+all for the interpretive fields: `truncated` says the rest was not seen and how
+to get it, `total_bytes` says how to measure the omitted part, `key_lines` says
+to start from them on a failure, and `inspection_hint` names the structured tool
+to use next time. The envelope's `summary` is orientation only; facts come from
+`data`.
+
 ## Exemptions
 
 - **MCP proxy tools** (`mcp__<server>__<tool>`) take their schema from an

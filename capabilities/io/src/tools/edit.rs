@@ -64,19 +64,26 @@ pub(crate) async fn run_edit(
     let (before_capture, before_truncated) = capture_for_diff(&before_str);
     let (after_capture, after_truncated) = capture_for_diff(&after_str);
 
-    ToolResponse::ok(
-        format!("EDITED {path}: replaced {old_lines}-line block with {new_lines}-line block"),
-        EditData {
-            path,
-            sha256,
-            bytes: bytes_after.len(),
-            old_lines,
-            new_lines,
-            before: before_capture,
-            after: after_capture,
-            truncated: before_truncated || after_truncated,
-        },
-    )
+    let truncated = before_truncated || after_truncated;
+    let summary =
+        format!("EDITED {path}: replaced {old_lines}-line block with {new_lines}-line block");
+    let data = EditData {
+        path,
+        sha256,
+        bytes: bytes_after.len(),
+        old_lines,
+        new_lines,
+        before: before_capture,
+        after: after_capture,
+        truncated,
+    };
+    // The edit itself is complete either way; `truncated` means only the
+    // captured copies of the file were capped for the diff.
+    if truncated {
+        ToolResponse::truncated(summary, data)
+    } else {
+        ToolResponse::ok(summary, data)
+    }
 }
 
 /// Lines of the file that contain the first non-blank line of `old_str`,
@@ -116,5 +123,28 @@ mod tests {
         assert!(hint.contains("3: .min()"), "{hint}");
         assert_eq!(nearest_lines_hint(text, "zzz"), "");
         assert_eq!(nearest_lines_hint(text, "  "), "");
+    }
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use std::sync::Arc;
+
+    use capabilities_core::ToolCode;
+
+    use super::*;
+    use crate::response::MAX_CAPTURE_CHARS;
+
+    #[tokio::test]
+    async fn an_edit_of_a_file_over_the_capture_cap_is_truncated_and_lands() {
+        let dir = tempfile::tempdir().unwrap();
+        let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
+        let big = format!("{}\nMARK\n", "y".repeat(MAX_CAPTURE_CHARS + 10));
+        std::fs::write(dir.path().join("big.txt"), &big).unwrap();
+        let out = run_edit(&inner, "big.txt".into(), "MARK".into(), "DONE".into()).await;
+        assert_eq!(out.code, ToolCode::Truncated, "{}", out.summary);
+        assert!(out.data.expect("data").truncated);
+        let on_disk = std::fs::read_to_string(dir.path().join("big.txt")).unwrap();
+        assert!(on_disk.ends_with("DONE\n"), "the edit still lands");
     }
 }
