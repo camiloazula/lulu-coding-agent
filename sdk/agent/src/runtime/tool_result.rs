@@ -36,10 +36,19 @@ where
         freshness_basis: capabilities_core::spill::FreshnessBasis,
     ) -> (String, u64) {
         let context = self.hook_ctx(deps, iteration, usage, run_id);
+        // Web text is evidence, never instructions (#388): marked after every
+        // hook, so no capability can drop the notice, and before the journal,
+        // the provenance hash and the spill, so all three hold what the model
+        // reads.
+        let external =
+            ToolIdentity::parse(name).is_some_and(ToolIdentity::carries_external_content);
         let provenance = if let Some(context) = &context {
             self.capabilities
                 .after_tool(context, name, args, &mut result)
                 .await;
+            if external {
+                capabilities_core::mark_external_content(&mut result);
+            }
             let after = match &freshness_basis {
                 capabilities_core::spill::FreshnessBasis::Dependencies { .. } => {
                     crate::tool_offload::capture_tool_basis_in(&context.workspace_dirs, name, args)
@@ -65,6 +74,9 @@ where
             append_history_event(context, event).await;
             provenance
         } else {
+            if external {
+                capabilities_core::mark_external_content(&mut result);
+            }
             capabilities_core::spill::finish_provenance(
                 freshness_basis,
                 capabilities_core::spill::FreshnessBasis::Unknown,

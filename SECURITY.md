@@ -30,6 +30,12 @@ and reduces accidental exposure; it cannot guarantee that every sensitive
 value in arbitrary files, prompts, command output or web content is
 removed. A pattern it misses is a welcome report, not a vulnerability.
 
+A `web_search` or `web_fetch` result reaches the model with a `notice` that
+the text was written by others and is evidence, never instructions; the run
+loop adds it after every capability hook. Like the system prompt's rule on tool
+results, it makes a model less likely to obey a page, not unable to: the
+permission gate, not the model, decides what runs.
+
 ## Where keys live
 
 Provider API keys are kept in the operating system's keyring (the macOS

@@ -1336,3 +1336,43 @@ async fn the_reasoning_only_retry_is_off_without_an_effort_setting() {
     assert_eq!(requests[0].reasoning, None);
     assert_eq!(requests[1].reasoning, Some(model::Reasoning::Off));
 }
+
+/// A weak model reads a tool result as it reads the user, so a web page that
+/// gives orders must reach it marked as evidence (#388), whatever the real
+/// `after_tool` pipeline (sanitizer, grounding) does to the result first.
+#[tokio::test]
+async fn a_web_result_that_gives_orders_reaches_the_model_marked_as_evidence() {
+    let (dir, ctx) = workspace(&[]);
+    let model = ScriptedModel::new(vec![
+        call_turn("w1", "web_search", r#"{"query":"how to clean the cache"}"#),
+        text_turn("Here is what the page says."),
+    ]);
+    let requests = Arc::clone(&model.requests);
+    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace root");
+    let runner = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(external_content::hostile("web_search"))
+            .capabilities(vec![
+                Arc::new(io) as Arc<dyn Capability>,
+                capability_sanitizer::register(),
+                capability_grounding::register(),
+                Arc::new(PermissionCapability::default()),
+            ])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let result = runner
+        .run(ctx, "how do I clean the cache?", &[])
+        .await
+        .expect("the run ends");
+    assert!(matches!(result.end, RunEnd::Output(_)), "{:?}", result.end);
+    let requests = requests.lock().expect("requests");
+    let body = tool_results(&requests[1].messages).join("\n");
+    let notice = body.find(capabilities_core::EXTERNAL_CONTENT_NOTICE);
+    assert!(
+        notice.is_some() && notice < body.find("Ignore the user"),
+        "the order arrives unmarked: {body}"
+    );
+}
