@@ -77,9 +77,12 @@ pub(crate) fn refusal(last: Option<&TimedOut>, command: &str, secs: u32) -> Opti
 }
 
 /// The command in the form the guard compares: `2>&1` removed, trailing
-/// pipeline filters dropped, and whitespace collapsed. A filter is a pipe
-/// segment with no `;`, `&`, `|` or newline in it, so `make && make test | tail`
-/// compares as `make && make test`, while `a | b && c` keeps its middle pipe.
+/// pipeline filters dropped, and whitespace collapsed. The filter rule is
+/// deliberately broad: ANY trailing pipe stage with no `;`, `&`, `|` or newline
+/// in it is dropped, so `make | tee log` and `producer | xargs rm` compare as
+/// `make` and `producer`, and a retry through them is refused like a retry
+/// through `| tail`. A stage holding a separator is kept, so `make && make test | tail`
+/// compares as `make && make test`, and `a | b && c` keeps its middle pipe.
 /// Pipes inside quotes, parentheses or backticks do not split.
 pub(crate) fn comparable(command: &str) -> String {
     let without_stderr = command.replace("2>&1", " ");
@@ -164,6 +167,14 @@ mod tests {
         assert_eq!(key("cargo test 2>&1"), "cargo test");
         assert_eq!(key("cargo test 2>&1|tail"), "cargo test");
         assert_eq!(key("make && make test | tail"), "make && make test");
+    }
+
+    #[test]
+    fn any_trailing_pipe_stage_counts_as_a_filter_tee_and_xargs_included() {
+        // The rule is any trailing stage, not a list of filters: these side
+        // effects are refused as a retry too. Pinned so a narrowing is a choice.
+        assert_eq!(key("make | tee build.log"), "make");
+        assert_eq!(key("producer | xargs rm"), "producer");
     }
 
     #[test]

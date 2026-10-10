@@ -355,6 +355,76 @@ mod tests {
         assert!(written.contains("finished"), "{written}");
     }
 
+    /// A `run_bash` call at `timeout` seconds in `ctx`, over a fresh `inner`.
+    async fn bash_at(
+        inner: &Arc<Inner>,
+        ctx: &CapabilityContext,
+        command: &str,
+        timeout: u32,
+    ) -> ToolResponse<BashData> {
+        run_bash(inner, ctx, command.to_string(), Some(timeout)).await
+    }
+
+    /// The summary a `run_bash` timeout carries (the guard's refusal has its own).
+    const TIMED_OUT_AT_ONE: &str = "timeout after 1s";
+    const REFUSED: &str = "refused: the same command timed out";
+
+    #[tokio::test]
+    async fn a_completed_command_clears_the_timeout_guard() {
+        let dir = tempfile::tempdir().expect("temp workspace");
+        let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
+        let ctx = CapabilityContext::detached();
+        assert_eq!(
+            bash_at(&inner, &ctx, "sleep 2 && echo finished", 1)
+                .await
+                .summary,
+            TIMED_OUT_AT_ONE
+        );
+        assert_eq!(bash_at(&inner, &ctx, "echo ok", 1).await.code, ToolCode::Ok);
+        // The same command through a pipe at the same timeout runs again: the
+        // completed call in between cleared the slot.
+        let retry = bash_at(&inner, &ctx, "sleep 2 && echo finished | tail -n 20", 1).await;
+        assert_eq!(retry.summary, TIMED_OUT_AT_ONE, "{retry:?}");
+    }
+
+    #[tokio::test]
+    async fn a_later_timeout_replaces_the_one_before_it() {
+        let dir = tempfile::tempdir().expect("temp workspace");
+        let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
+        let ctx = CapabilityContext::detached();
+        assert_eq!(
+            bash_at(&inner, &ctx, "sleep 2 && echo a", 1).await.summary,
+            TIMED_OUT_AT_ONE
+        );
+        assert_eq!(
+            bash_at(&inner, &ctx, "sleep 2 && echo b", 1).await.summary,
+            TIMED_OUT_AT_ONE
+        );
+        // The slot holds B now, so A at the same timeout is not refused.
+        let retry = bash_at(&inner, &ctx, "sleep 2 && echo a | tail -n 20", 1).await;
+        assert_eq!(retry.summary, TIMED_OUT_AT_ONE, "{retry:?}");
+    }
+
+    #[tokio::test]
+    async fn the_timeout_guard_is_per_session() {
+        let dir = tempfile::tempdir().expect("temp workspace");
+        let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
+        let first = CapabilityContext::detached();
+        let second = CapabilityContext::detached();
+        assert_eq!(
+            bash_at(&inner, &first, "sleep 2 && echo a", 1)
+                .await
+                .summary,
+            TIMED_OUT_AT_ONE
+        );
+        // The guard is live in the session that timed out...
+        let refused = bash_at(&inner, &first, "sleep 2 && echo a | tail -n 20", 1).await;
+        assert_eq!(refused.summary, REFUSED, "{refused:?}");
+        // ...and not in another session, which has never timed out.
+        let other = bash_at(&inner, &second, "sleep 2 && echo a | tail -n 20", 1).await;
+        assert_eq!(other.summary, TIMED_OUT_AT_ONE, "{other:?}");
+    }
+
     /// The fields of every event logged while `f` runs, and what it returned.
     fn logged<T>(f: impl FnOnce() -> T) -> (T, Vec<BTreeMap<String, String>>) {
         let captured = Captured::default();

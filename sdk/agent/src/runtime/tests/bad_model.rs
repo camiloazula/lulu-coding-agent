@@ -294,6 +294,69 @@ async fn a_timed_out_command_is_redirected_when_retried_through_a_pipe_at_the_sa
     assert_eq!(result.end, RunEnd::Output("done".into()));
 }
 
+#[tokio::test]
+async fn a_command_that_completes_between_two_timeouts_is_not_redirected() {
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", &bash_args("sleep 2 && echo finished", 1)),
+        // Any call that runs to its end clears the guard, so the model moves on.
+        call_turn("b2", "bash", &bash_args("echo ok", 1)),
+        // The same command through a pipe at the same timeout runs again.
+        call_turn(
+            "b3",
+            "bash",
+            &bash_args("sleep 2 && echo finished | tail -n 20", 1),
+        ),
+        text_turn("done"),
+    ]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "run the slow build twice", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 3, "{results:?}");
+    assert!(results[0].contains("timed out after 1s"), "{}", results[0]);
+    assert!(results[1].contains("ok"), "{}", results[1]);
+    assert!(
+        results[2].contains("timed out after 1s") && !results[2].contains("refused"),
+        "{}",
+        results[2]
+    );
+}
+
+#[tokio::test]
+async fn an_edit_between_two_timeouts_does_not_lift_the_redirect() {
+    // Only `bash` moves the guard: a write in between is not a completion, so
+    // the same retry is still redirected, and the model must raise `timeout`.
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let write = serde_json::json!({ "path": "fix.txt", "content": "fixed\n" }).to_string();
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", &bash_args("sleep 2 && echo finished", 1)),
+        call_turn("w1", "write", &write),
+        call_turn(
+            "b2",
+            "bash",
+            &bash_args("sleep 2 && echo finished | tail -n 20", 1),
+        ),
+        text_turn("done"),
+    ]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "fix it and run the slow build", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 3, "{results:?}");
+    assert!(results[0].contains("timed out after 1s"), "{}", results[0]);
+    assert!(results[1].contains("fix.txt"), "{}", results[1]);
+    assert!(results[2].contains("refused"), "{}", results[2]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_timeout_at_the_maximum_is_not_refused_and_gets_the_background_advice() {
     // A command that never ends is killed at the maximum. The paused clock
