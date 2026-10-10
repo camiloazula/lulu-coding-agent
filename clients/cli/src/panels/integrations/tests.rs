@@ -40,6 +40,7 @@ fn ctrl_e() -> KeyEvent {
 const DDG: &str = "web-search-ddg";
 const EXA: &str = "web-search-exa";
 const TAVILY: &str = "web-search-tavily";
+const LANGSEARCH: &str = "web-search-langsearch";
 
 fn kind_of(page: &IntegrationsSheet, id: &str) -> RowKind {
     page.sheet()
@@ -67,7 +68,7 @@ fn ids(page: &IntegrationsSheet) -> Vec<String> {
 fn the_page_links_every_integration_and_lists_the_providers() {
     let cfg = Config::default();
     let page = page(&cfg);
-    assert_eq!(ids(&page), [MCP, BROWSER, DDG, EXA, TAVILY]);
+    assert_eq!(ids(&page), [MCP, BROWSER, DDG, EXA, TAVILY, LANGSEARCH]);
     let rows = page.sheet().rows();
     assert_eq!(
         rows[0].kind,
@@ -275,7 +276,7 @@ fn enter_chooses_the_provider_and_saves_it() {
 #[test]
 fn choosing_while_off_keeps_web_search_off() {
     let mut off = Config::default();
-    for id in [DDG, EXA, TAVILY] {
+    for id in [DDG, EXA, TAVILY, LANGSEARCH] {
         off.capabilities.entry(id.into()).or_default().enabled = false;
     }
     let mut cfg = Arc::new(off);
@@ -290,7 +291,7 @@ fn choosing_while_off_keeps_web_search_off() {
     assert_eq!(kind_of(&page, TAVILY), RowKind::Choice { chosen: true });
 
     let mut on = (*cfg).clone();
-    for id in [DDG, EXA, TAVILY] {
+    for id in [DDG, EXA, TAVILY, LANGSEARCH] {
         on.capabilities.entry(id.into()).or_default().enabled = true;
     }
     let (members, is_on) = slot_members(&on, &registry(), WEB_SEARCH);

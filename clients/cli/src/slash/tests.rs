@@ -93,7 +93,7 @@ fn no_command_names_one_provider_of_a_slot() {
         );
     }
     // The check has teeth: the web search providers are among them.
-    for provider in ["ddg", "duckduckgo", "exa", "tavily"] {
+    for provider in ["ddg", "duckduckgo", "exa", "tavily", "langsearch"] {
         assert!(
             members.iter().any(|member| member == provider),
             "{members:?}"
@@ -1318,7 +1318,7 @@ async fn websearch_opens_the_web_search_section_on_the_provider_chosen() {
         );
         assert_eq!(focused(&app).as_deref(), Some(row), "back to the section");
     }
-    for provider in ["/ddg", "/duckduckgo", "/exa", "/tavily"] {
+    for provider in ["/ddg", "/duckduckgo", "/exa", "/tavily", "/langsearch"] {
         assert!(!is_builtin_verb(provider), "{provider}");
     }
 }

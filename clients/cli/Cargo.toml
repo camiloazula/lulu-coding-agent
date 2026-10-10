@@ -53,6 +53,7 @@ capability-memory        = { path = "../../capabilities/memory" }
 capability-grounding     = { path = "../../capabilities/grounding" }
 capability-web-search-ddg = { path = "../../capabilities/web-search-ddg" }
 capability-web-search-exa = { path = "../../capabilities/web-search-exa" }
+capability-web-search-langsearch = { path = "../../capabilities/web-search-langsearch" }
 capability-web-search-tavily = { path = "../../capabilities/web-search-tavily" }
 capability-web-fetch     = { path = "../../capabilities/web-fetch" }
 capability-tool-search   = { path = "../../capabilities/tool-search" }

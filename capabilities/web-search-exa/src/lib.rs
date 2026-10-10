@@ -1,10 +1,10 @@
 //! `capability-web-search-exa` — Exa-backed web search.
 //!
 //! A `Slot("web-search")` backend, mutually exclusive with the other web-search
-//! capabilities (`web-search-ddg`, `web-search-tavily`): the user picks ONE in
-//! `/capabilities`, and every backend exposes the same `web_search` tool so the
-//! switch is a drop-in replacement for the model. The shared tool contract and
-//! HTTP/key plumbing live in [`web_search_core`].
+//! capabilities (`web-search-ddg`, `web-search-tavily`, `web-search-langsearch`):
+//! the user picks ONE in `/websearch`, and every backend exposes the same
+//! `web_search` tool so the switch is a drop-in replacement for the model. The
+//! shared tool contract and HTTP/key plumbing live in [`web_search_core`].
 //!
 //! Exa (<https://exa.ai>) is an embeddings-based search API. Unlike the DDG
 //! scraper it is keyed and rate-limit friendly, so there is no FIFO pacing
@@ -152,8 +152,8 @@ impl Capability for WebSearchExaCapability {
         CAPABILITY_NAME
     }
     fn kind(&self) -> CapabilityKind {
-        // One web-search backend per session — `web-search-ddg` / `web-search-tavily`
-        // are the sibling `Slot("web-search")` picks in /capabilities.
+        // One web-search backend per session — `web-search-ddg`, `-tavily` and
+        // `-langsearch` are the sibling `Slot("web-search")` picks in /capabilities.
         CapabilityKind::Slot("web-search")
     }
     fn description(&self) -> &'static str {

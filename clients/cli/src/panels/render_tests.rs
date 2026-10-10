@@ -161,7 +161,7 @@ fn the_capabilities_panel_shows_web_search_as_one_toggle() {
         column(&rows, "browser"),
         "{rows:#?}"
     );
-    for provider in ["DuckDuckGo", "Exa", "Tavily", "●", "○"] {
+    for provider in ["DuckDuckGo", "Exa", "Tavily", "LangSearch", "●", "○"] {
         assert!(!rows.iter().any(|row| row.contains(provider)), "{rows:#?}");
     }
 }

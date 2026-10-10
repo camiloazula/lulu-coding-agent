@@ -38,17 +38,23 @@ pub const GLOBAL_ENABLED: &[&str] = &["sanitizer"];
 /// whether each is `enabled` is the user's alone, with one exception (below). With
 /// no slot pick the registry takes the FIRST enabled candidate, so a project that
 /// switched `web-search-ddg` off would hand every query to `web-search-exa` or
-/// `-tavily`, on the user's key from the config or `EXA_API_KEY` /
-/// `TAVILY_API_KEY`; one that switched on a candidate the user turned off would do
-/// the same. A project may switch a slot OFF as a whole, by switching off EVERY
-/// candidate in its own file ([`slot_switched_off`]): the slot is then left empty
-/// and no query goes anywhere. It may never switch a candidate on. A test in the
-/// CLI keeps this grouping equal to the slots with more than one candidate, so a
-/// new alternative is classified when it is added. (Single-candidate capabilities
+/// `-tavily` or `-langsearch`, on the user's key from the config or
+/// `EXA_API_KEY` / `TAVILY_API_KEY` / `LANGSEARCH_API_KEY`; one that switched on
+/// a candidate the user turned off would do the same. A project may switch a
+/// slot OFF as a whole, by switching off EVERY candidate in its own file
+/// ([`slot_switched_off`]): the slot is then left empty and no query goes
+/// anywhere. It may never switch a candidate on. A test in the CLI keeps this
+/// grouping equal to the slots with more than one candidate, so a new
+/// alternative is classified when it is added. (Single-candidate capabilities
 /// a project may still switch off.)
 pub const SLOT_BACKENDS: &[(&str, &[&str])] = &[(
     "web-search",
-    &["web-search-ddg", "web-search-exa", "web-search-tavily"],
+    &[
+        "web-search-ddg",
+        "web-search-exa",
+        "web-search-tavily",
+        "web-search-langsearch",
+    ],
 )];
 
 /// The candidates of the [`SLOT_BACKENDS`] slot `capability` belongs to.
@@ -101,7 +107,8 @@ const NOTICE_NAME: usize = 48;
 ///   session in `bypass` or `auto`.
 /// - `skills.trust_project_skills`, `skills.trusted`: whether, and which of, a
 ///   repository's own skills are trusted: a project must not trust itself.
-/// - `web-search-exa.api_key`, `web-search-tavily.api_key`: the account a
+/// - `web-search-exa.api_key`, `web-search-tavily.api_key`,
+///   `web-search-langsearch.api_key`: the account a
 ///   search query is sent under; a project's key would hand the user's queries
 ///   to its author.
 pub const GLOBAL_ONLY: &[(&str, &str)] = &[
@@ -112,6 +119,7 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
     ("skills", "trusted"),
     ("web-search-exa", "api_key"),
     ("web-search-tavily", "api_key"),
+    ("web-search-langsearch", "api_key"),
 ];
 
 /// Capability settings a project may set, with why that is harmless: `(capability,
@@ -134,6 +142,7 @@ pub const PROJECT_MAY_SET: &[(&str, &str)] = &[
     ("web-search-ddg", "max_results"),
     ("web-search-exa", "max_results"),
     ("web-search-tavily", "max_results"),
+    ("web-search-langsearch", "max_results"),
     ("thinking", "*"),
     ("thinking-switch", "*"),
 ];
@@ -200,7 +209,7 @@ pub(super) fn keep_project_settings(overlay: &mut Config) {
 ///
 /// | slot | candidates | why a project may not pick |
 /// | --- | --- | --- |
-/// | `web-search` (and its alias `web`) | `web-search-ddg`, `-exa`, `-tavily` | the user's queries go to that service, billed to the user's key |
+/// | `web-search` (and its alias `web`) | `web-search-ddg`, `-exa`, `-tavily`, `-langsearch` | the user's queries go to that service, billed to the user's key |
 /// | `web-fetch` | `web-fetch-direct` | the fetcher; a host's other candidate would see every URL |
 /// | `approval` | `permission` | who gates writes |
 /// | `io` | `io-local` | where files are read and commands run |

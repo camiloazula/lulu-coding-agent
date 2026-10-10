@@ -119,6 +119,7 @@ program, or a model with vision.
 | `web-search-ddg` | `web-search-ddg` | Web search through DuckDuckGo, no key needed; the default search backend when enabled. |
 | `web-search-exa` | `web-search-exa` | Web search through Exa (needs its API key). |
 | `web-search-tavily` | `web-search-tavily` | Web search through Tavily (needs its API key). |
+| `web-search-langsearch` | `web-search-langsearch` | Web search through LangSearch (needs its API key). |
 
 Turn one on next to the defaults:
 

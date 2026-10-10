@@ -91,6 +91,7 @@ exclusive backends for a role; open capabilities can be enabled together.
 | `web-search-ddg` | DuckDuckGo search backend. | Default `web-search` slot candidate. |
 | `web-search-exa` | Exa search backend. | Requires an Exa API key. |
 | `web-search-tavily` | Tavily search backend. | Requires a Tavily API key. |
+| `web-search-langsearch` | LangSearch search backend. | Requires a LangSearch API key. |
 | `web-fetch-direct` | Fetches HTTP and HTTPS URLs behind an SSRF gate. | Separate `web-fetch` slot. |
 | `browser` | Drives a local Chrome instance: navigation, snapshots, clicks, typing, screenshots. | Deferred tools; configure with `/browser`. |
 | `skills` | Discovers Agent Skills from the session profile's skill folders and enforces trust when they are used. | Manage with `/skills`. |
@@ -136,7 +137,7 @@ commands below open their tab. Old names (`/permissions`,
 | `/settings`, `/provider`, `/model`, `/mode`, `/effort`, `/thinking`, `/profile` | Add, edit and delete providers (`/provider`), and configure the model, approval mode, reasoning effort (`/effort`), thinking on or off (`/thinking`, where the engine has a switch) and agent conventions. The mode, the effort, thinking and the profile (`AGENTS.md` or `CLAUDE.md` conventions) apply to this session only, at once; `--save` (or `ctrl+s` in their sheet) makes them the default. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
-| `/websearch` | Choose the web search provider (DuckDuckGo, Exa or Tavily) and set its API key; `/capabilities` turns web search on or off. |
+| `/websearch` | Choose the web search provider (DuckDuckGo, Exa, Tavily or LangSearch) and set its API key; `/capabilities` turns web search on or off. |
 | `/resume`, `/exit` | Browse saved sessions (`enter` loads one, `ctrl+d` deletes it after asking) or leave. |
 
 A line starting with `!` runs as your own shell command, without the

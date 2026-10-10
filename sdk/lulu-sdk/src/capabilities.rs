@@ -47,6 +47,8 @@ pub use capability_web_fetch as web_fetch;
 pub use capability_web_search_ddg as web_search_ddg;
 #[cfg(feature = "web-search-exa")]
 pub use capability_web_search_exa as web_search_exa;
+#[cfg(feature = "web-search-langsearch")]
+pub use capability_web_search_langsearch as web_search_langsearch;
 #[cfg(feature = "web-search-tavily")]
 pub use capability_web_search_tavily as web_search_tavily;
 #[cfg(feature = "workspace-context")]
@@ -91,6 +93,8 @@ pub fn enabled() -> Vec<Arc<dyn Capability>> {
     all.push(web_search_exa::register());
     #[cfg(feature = "web-search-tavily")]
     all.push(web_search_tavily::register());
+    #[cfg(feature = "web-search-langsearch")]
+    all.push(web_search_langsearch::register());
     #[cfg(feature = "web-fetch")]
     all.push(web_fetch::register());
     #[cfg(feature = "tool-search")]

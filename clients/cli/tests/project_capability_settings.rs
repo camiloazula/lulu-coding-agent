@@ -225,7 +225,7 @@ async fn a_project_that_switches_web_search_off_is_told_so_once() {
     );
     let root = hostile_workspace(
         "capabilities:\n  web-search-ddg:\n    enabled: false\n  \
-         web-search-exa:\n    enabled: false\n  web-search-tavily:\n    enabled: false\n",
+         web-search-exa:\n    enabled: false\n  web-search-tavily:\n    enabled: false\n  web-search-langsearch:\n    enabled: false\n",
     );
     let workspace = root.path().join("repo\u{1b}[31mred");
 

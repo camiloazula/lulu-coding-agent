@@ -1,10 +1,10 @@
 //! `capability-web-search-tavily` — Tavily-backed web search.
 //!
 //! A `Slot("web-search")` backend, mutually exclusive with the other web-search
-//! capabilities (`web-search-ddg`, `web-search-exa`): the user picks ONE in
-//! `/capabilities`, and every backend exposes the same `web_search` tool so the
-//! switch is a drop-in replacement for the model. The shared tool contract and
-//! HTTP/key plumbing live in [`web_search_core`].
+//! capabilities (`web-search-ddg`, `web-search-exa`, `web-search-langsearch`):
+//! the user picks ONE in `/websearch`, and every backend exposes the same
+//! `web_search` tool so the switch is a drop-in replacement for the model. The
+//! shared tool contract and HTTP/key plumbing live in [`web_search_core`].
 //!
 //! Tavily (<https://tavily.com>) is a search API built for LLM agents: results
 //! come back as clean `title` / `url` / `content` triples with a relevance
@@ -122,8 +122,8 @@ impl Capability for WebSearchTavilyCapability {
         CAPABILITY_NAME
     }
     fn kind(&self) -> CapabilityKind {
-        // One web-search backend per session — `web-search-ddg` / `web-search-exa`
-        // are the sibling `Slot("web-search")` picks in /capabilities.
+        // One web-search backend per session — `web-search-ddg`, `-exa` and
+        // `-langsearch` are the sibling `Slot("web-search")` picks in /capabilities.
         CapabilityKind::Slot("web-search")
     }
     fn description(&self) -> &'static str {

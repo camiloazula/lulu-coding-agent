@@ -493,7 +493,7 @@ fn every_provider_key_variable_is_scrubbed_from_child_environments() {
             "{provider} key variable is not scrubbed"
         );
     }
-    for search in ["EXA_API_KEY", "TAVILY_API_KEY"] {
+    for search in ["EXA_API_KEY", "TAVILY_API_KEY", "LANGSEARCH_API_KEY"] {
         assert!(
             SECRET_ENV_VARS.contains(&search),
             "{search} is not scrubbed"

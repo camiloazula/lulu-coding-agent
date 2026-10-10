@@ -1,6 +1,6 @@
 //! `web-search-core` — the shared contract and HTTP plumbing for the keyed
 //! `Slot("web-search")` search backends (`capability-web-search-exa`,
-//! `capability-web-search-tavily`).
+//! `capability-web-search-tavily`, `capability-web-search-langsearch`).
 //!
 //! Every web backend must expose an identical `web_search(query, max_results)`
 //! tool so that switching the slot pick in `/capabilities` is a drop-in
@@ -272,7 +272,7 @@ fn parse_result_limit(value: Option<&Value>) -> ConfiguredLimit {
 pub enum Auth<'a> {
     /// `x-api-key: <key>` header (Exa).
     XApiKey(&'a str),
-    /// `Authorization: Bearer <key>` header (Tavily).
+    /// `Authorization: Bearer <key>` header (Tavily, `LangSearch`).
     Bearer(&'a str),
 }
 

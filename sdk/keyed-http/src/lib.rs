@@ -2,8 +2,9 @@
 //! header (`x-api-key`, `authorization`) and reqwest's default redirect policy
 //! keeps `x-api-key` across hosts, so a server could pass a key on to any address
 //! it names. [`same_host_redirects`] is the one policy every keyed client uses
-//! (the provider client, the Exa and Tavily search clients): the other half of
-//! `config`'s `key_route`, which decides where a key is sent in the first place.
+//! (the provider client, the Exa, Tavily and `LangSearch` search clients): the
+//! other half of `config`'s `key_route`, which decides where a key is sent in
+//! the first place.
 
 /// How many redirects a request follows before it is given up.
 const MAX_REDIRECTS: usize = 10;
