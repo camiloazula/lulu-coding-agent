@@ -25,8 +25,10 @@ use tracing_subscriber::Layer;
 
 type Fields = BTreeMap<String, String>;
 
-/// One span the capture saw: the registry's id (it recycles ids of closed
-/// spans, so it names a span only while that span is open), its name and fields.
+/// One span the capture saw: the registry's id, its name and fields. The id
+/// carries the slab slot's generation in its high bits, so a reused slot gets
+/// a higher id and ids are not in creation order; two spans share one only
+/// after the generation wraps.
 struct SpanRecord {
     id: u64,
     name: String,
@@ -36,7 +38,7 @@ struct SpanRecord {
 #[derive(Default)]
 struct Inner {
     events: Vec<(Level, Fields)>,
-    /// In creation order, one entry per span, even when an id is recycled.
+    /// In creation order (not id order), one entry per span.
     spans: Vec<SpanRecord>,
 }
 
@@ -75,7 +77,10 @@ impl Drop for CaptureGuard {
 /// The routing layer: it holds nothing and hands each callback to the
 /// capture installed on the calling thread. That includes `on_record`: a
 /// record is kept only by the capture of the thread that makes it, and only
-/// for a span that capture saw created, whichever thread created the span.
+/// for a span that capture saw created. A record made on the capturing thread
+/// for a span created on another thread is dropped (after a slab generation
+/// wrap it could in theory land on a closed record with the same id; that
+/// cannot happen in practice).
 struct Router;
 
 struct Collect<'a>(&'a mut Fields);
@@ -185,7 +190,9 @@ impl<S: Subscriber> Layer<S> for Router {
             return;
         };
         let mut inner = captured.lock();
-        // The newest span with this id: an id is recycled once its span closes.
+        // The newest span with this id. A registry id carries its slab slot's
+        // generation, so it repeats only after that generation wraps; newest
+        // is the one still open then.
         if let Some(span) = inner
             .spans
             .iter_mut()
@@ -213,21 +220,28 @@ impl<S: Subscriber> Layer<S> for Router {
 mod tests {
     use super::*;
 
-    /// Spans come back in creation order, even when the registry hands a
-    /// closed span's id to a later one, and a record lands on the newest.
+    /// Spans come back in creation order when that is not id order. A closed
+    /// span's registry slot is reused by the next span with a higher
+    /// generation in the id's high bits, so the ids come out as 0, 2, 1 in
+    /// creation order 0, 1, 2 (a list sorted by id would give n = 0, 2, 1).
+    /// Not covered: two spans with an equal id, which needs the slot
+    /// generation to wrap.
     #[test]
-    fn spans_keep_creation_order_across_recycled_ids() {
+    fn spans_keep_creation_order_when_a_reused_slot_breaks_id_order() {
         let (log, _guard) = Captured::install();
-        for n in 0..3 {
-            let span = tracing::info_span!("work", n, late = tracing::field::Empty);
-            span.record("late", n * 10);
-        }
+        let first = tracing::info_span!("work", n = 0, late = tracing::field::Empty);
+        first.record("late", "a");
+        drop(first);
+        let second = tracing::info_span!("work", n = 1, late = tracing::field::Empty);
+        let third = tracing::info_span!("work", n = 2, late = tracing::field::Empty);
+        third.record("late", "c");
+        second.record("late", "b");
         let seen: Vec<_> = log
             .spans("work")
             .iter()
             .map(|fields| (fields["n"].clone(), fields["late"].clone()))
             .collect();
-        let expected: Vec<_> = [("0", "0"), ("1", "10"), ("2", "20")]
+        let expected: Vec<_> = [("0", "a"), ("1", "b"), ("2", "c")]
             .iter()
             .map(|(n, late)| ((*n).to_string(), (*late).to_string()))
             .collect();
