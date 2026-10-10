@@ -1260,11 +1260,45 @@ minutes; one that reaches it is recorded as having had no answer and not
 retried. Each answer is read for the tokens it reports (and the reasoning
 tokens where it reports them), the characters of reasoning and of answer, and
 the time; a refusal is kept with the server's words. A hint compares the
-reasoning of the accepted levels: within 1.5 times of each other is "the
-engine may ignore the hint", none at all is "no reasoning at any accepted level" (the model may not think, or its
-thinking is in a field lulu does not read; if the length of the reply still
-changed with the level, that is said instead: the engine reads it and the
-thinking is not returned), else "the reasoning changed with the level". With `--record` each answer is saved as
+reasoning of the accepted levels (`reasoning_reading`), which are one sample
+each at the model's default temperature: noise alone moves them by more than
+1.5 times. oMLX ignores the level (five runs per setting have the same mean,
+583 to 1,440 tokens inside one level), and its sweeps spread 2.15 times on
+Chat Completions (2,276, 1,936, 3,233, 1,503, 2,008, 2,988, 2,497 characters,
+`none` to `max`) and 1.63 times on Messages (3,195, 1,963, 2,877, 2,988,
+2,073, 2,281, 2,513) with no order in either. So a spread is not a response
+(#367), and the reading is, in order:
+
+- fewer than four levels accepted: "too few to compare" (with three, one noise
+  ordering in three rises);
+- no reasoning anywhere: "no reasoning at any accepted level" (the model may
+  not think, or its thinking is in a field lulu does not read). If the length of
+  the reply answers to the level by the rule below, that is said instead: the
+  engine reads it and the thinking is not returned;
+- all within 1.5 times of each other: "the engine may ignore the hint";
+- otherwise, **the reasoning answers to the level** (the engine reads it) only
+  with a *trend* or a *step* through the order of `SWEEP_LEVELS`. A trend is a
+  rank correlation (Kendall's, over every pair of levels, ties counting for
+  neither side) of at least 0.7 in size: for seven levels at most three pairs
+  out of order, and an outlier cannot make one, since only the order is read. A
+  step is a cut in the order with at least two levels each side whose amounts
+  do not overlap and sit further apart than the widest spread inside either
+  side: it is `none` and `minimal` thinking about nothing while the rest think,
+  which a rank correlation under-reads when the sides are flat;
+- anything else (more than 1.5 times apart, with neither): "one sample per
+  level cannot tell noise from a response: repeat the sweep or compare means".
+  It does not say the engine ignores the hint either. The two oMLX series
+  above read this way, and the recorded sweep answers are a test of it.
+
+Pure noise (independent normal draws with a spread of 20 to 40% of the mean at
+every level, simulated for this rule) passes it about one series in twenty-five
+at seven accepted levels (3 to 4%), one in fourteen at six (7%) and one in ten
+at four or five; a real effect that
+the noise hides (a modest slope inside a wide spread) reads as inconclusive,
+never as a change. The sweep does not repeat each level: that would multiply
+its requests (seven of up to 4,096 tokens, five minutes each) by the repeat
+count for a hint, and means over repeats are what verifying an engine does
+by hand. With `--record` each answer is saved as
 `chat-effort-<level>.json` (`messages-effort-<level>.json` over Messages) or
 `error-effort-<level>.json`, with a `live (lulu engine check --efforts)`
 sidecar. It is one model and one prompt: an engine-level answer is recorded

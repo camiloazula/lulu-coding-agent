@@ -350,11 +350,6 @@ Decided against; listed so they are not proposed again.
   again and end the turn incomplete. Whether it is this template or the
   server needs a second `nemotron_h` run and the server's request log.
   *From:* #225. *Where:* `engines/omlx.md`.
-- **The effort sweep's reading calls noise a response to the level.** The
-  one-sample-per-level rule (a 1.5x spread) printed "the engine reads it" for
-  oMLX over both APIs. A follow-up PR changes the reading; the sweep only
-  reports, so no engine's behaviour changed. *From:* #225. *Where:*
-  `sdk/providers/src/engine/effort_sweep.rs` (`reasoning_reading`).
 
 ## Left by the other engines' thinking rows (#208)
 
