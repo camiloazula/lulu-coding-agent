@@ -28,8 +28,9 @@ pub const fn engine_profile(engine: Engine) -> EngineProfile {
 }
 
 /// oMLX 0.7.0, every fact measured. The prompt refusal and the count endpoint
-/// are recorded in `live` fixtures; `cached_tokens` was confirmed live on
-/// 2026-10-03; the thinking row was measured on 2026-10-05: Chat Completions
+/// are recorded in `live` fixtures; `cached_tokens` was confirmed live on Chat
+/// Completions on 2026-10-03 (Messages never reports it, 2026-10-10); the
+/// thinking row was measured on 2026-10-05: Chat Completions
 /// `chat_template_kwargs.enable_thinking: false` turns it off, Messages
 /// `thinking: {type: disabled}` and `{type: enabled, budget_tokens}` turn it
 /// off and cap it, and `reasoning_effort` / `output_config.effort` are
