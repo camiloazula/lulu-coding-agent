@@ -201,6 +201,18 @@ mod tests {
         capabilities_core::check_tool_display(&CodeCapability::default().tools()).unwrap();
     }
 
+    /// The structural-overview advice is this capability's, not the base
+    /// prompt's: with `code` disabled the model must not be told to use
+    /// `repo_map`.
+    #[test]
+    fn instructions_tell_the_model_to_start_with_repo_map() {
+        let text = CodeCapability::default()
+            .instructions()
+            .expect("code has instructions");
+        assert!(text.contains("structural overview"), "{text}");
+        assert!(text.contains("`repo_map`"), "{text}");
+    }
+
     #[test]
     fn code_tools_are_read_only_with_only_ast_search_deferred() {
         let tools = CodeCapability::default().tools();

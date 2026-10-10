@@ -95,6 +95,34 @@ mod tests {
         );
     }
 
+    /// Capabilities can be disabled, so the base instructions name none of
+    /// their tools: each capability's `instructions()` block, which lands
+    /// under `# Capabilities` at runtime, is the one place its tools are
+    /// described.
+    #[test]
+    fn default_instructions_name_no_capability_tool() {
+        for tool in [
+            "read",
+            "write",
+            "edit",
+            "bash",
+            "text_search",
+            "repo_map",
+            "ast_search",
+            "detect_languages",
+            "history_lookup",
+            "search_tools",
+            "use_skill",
+            "web_fetch",
+            "web_search",
+        ] {
+            assert!(
+                !SYSTEM_INSTRUCTIONS.contains(&format!("`{tool}`")),
+                "the base instructions name `{tool}`; that belongs in its capability's block"
+            );
+        }
+    }
+
     /// The runtime itself hands the model paths under a hidden folder: a shed
     /// stub, a spill marker and the recall block say to `read`
     /// `.lulu/sessions/…`. A rule that said only "skip hidden files" would tell a
