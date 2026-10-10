@@ -323,11 +323,12 @@ unknown. The fields:
 | `stops_at_window` | a reply ends at the window (llama.cpp, Anthropic) rather than running past it |
 | `silent_cut` | drops part of a long prompt silently: never, only when configured (LM Studio's policy, SGLang's flag, OpenRouter's compression), or always (Ollama) |
 | `counts_requests` | a count endpoint of its own for a whole request (the adapter's `count_endpoint`; a test pins both together) |
-| `cost` | the reply reports `cached_tokens`; the reported prompt count includes the cached prefix |
+| `cost` | the reply reports `cached_tokens`; the reported prompt count includes the cached prefix. Per protocol where an engine differs (oMLX reports the cache over Chat Completions only, #366): the engine's row is the Chat Completions one and `profile_on` / `profile_for` give the facts as they hold over the API asked |
 | `thinking` | a request can turn thinking `off`, `cap` it, an `effort` hint is honoured, and `toggle`: thinking on/off is its own switch, not an effort level (`/thinking` reads it; unknown means it reports that, never a guess) |
 
 Only oMLX and vLLM have measured facts. oMLX, every field: its prompt refusal
-and count endpoint (`live` fixtures), `cached_tokens` (2026-10-03), its
+and count endpoint (`live` fixtures), `cached_tokens` (2026-10-03; measured
+true over Chat Completions and false over Messages, per protocol since #366), its
 thinking row (2026-10-05) and the rest on 2026-10-10 (#225, "Measured" in
 `engines/omlx.md`). vLLM, every field, on 2026-10-08 (#223, "Measured" in
 `engines/vllm.md`). Cost is unknown on every other engine until the live
@@ -1342,7 +1343,7 @@ The "Context window per engine" epic (#218) added these, for the same checks:
   that need them (D9; ticket #209 moved to epic #230). Measured on oMLX
   (#225): `cached_tokens` and a whole-prompt count are reported on Chat
   Completions (over Messages `cache_read_input_tokens` stays 0 though the
-  cache is hit), and the
+  cache is hit, so the cost facts are per protocol, #366), and the
   reported `prompt_tokens_per_second` counts only the tokens evaluated, so it
   is no prefill speed on a cached prompt; the real cold rate moved from about
   620 to 1,880 tokens a second on one machine with its load, so a threshold

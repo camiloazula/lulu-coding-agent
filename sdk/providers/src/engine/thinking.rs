@@ -12,7 +12,7 @@
 
 use std::future::Future;
 
-use model::{BackendProtocol, Engine, EngineProfile, ModelError, Reasoning};
+use model::{BackendProtocol, Engine, EngineProfile, ModelError, Reasoning, TokenCost};
 use serde_json::{json, Value};
 
 use super::{engine_profile, known_engine};
@@ -93,18 +93,34 @@ fn profile_of_model(
 }
 
 /// `profile` as seen over `protocol`: a thinking switch is claimed only where
-/// the engine's adapter writes the off instruction on that API.
-fn claimed_on(
-    protocol: BackendProtocol,
-    engine: Engine,
-    mut profile: EngineProfile,
-) -> EngineProfile {
+/// the engine's adapter writes the off instruction on that API, and the cost
+/// facts are the ones that API reports ([`cost_on`]).
+fn seen_on(protocol: BackendProtocol, engine: Engine, mut profile: EngineProfile) -> EngineProfile {
     let mut probe = json!({});
     if write_for(engine, &profile, protocol, &Reasoning::Off, &mut probe).is_empty() {
         profile.thinking.off = model::Fact::Unknown;
         profile.thinking.toggle = model::Fact::Unknown;
     }
+    profile.cost = cost_on(protocol, engine, profile.cost);
     profile
+}
+
+/// The engine's cost facts as they hold over `protocol`. They are the engine's
+/// own except where one API reports less than the other: oMLX 0.7.0 reports
+/// the cached prefix over Chat Completions
+/// (`usage.prompt_tokens_details.cached_tokens`) and never over Messages,
+/// where `usage.cache_read_input_tokens` is 0 on every reply even though the
+/// cache is hit (measured 2026-10-10, #366; `messages-effort-*.json` against
+/// `chat-cached.json`). Its prompt count includes the cache on both. Nothing
+/// here changes what a request carries.
+const fn cost_on(protocol: BackendProtocol, engine: Engine, mut cost: TokenCost) -> TokenCost {
+    if matches!(
+        (engine, protocol),
+        (Engine::Omlx, BackendProtocol::Anthropic)
+    ) {
+        cost.reports_cached_tokens = model::Fact::Measured(false);
+    }
+    cost
 }
 
 /// The profile of `engine` as seen over `protocol`: a thinking switch is
@@ -112,11 +128,11 @@ fn claimed_on(
 /// API (a person's own setting in `extra_body` still wins at the wire), so a
 /// request that asks for `Off` is never reported as switchable when the body
 /// would be today's. (llama.cpp and `SGLang` serve Messages too, but their
-/// specs state the off control for Chat Completions only.) Only the switch is
-/// per API: the `effort` fact stays the engine's, as its spec states it for
-/// Chat Completions.
+/// specs state the off control for Chat Completions only.) Only the switch and
+/// the cost facts are per API ([`cost_on`]): the `effort` fact stays the
+/// engine's, as its spec states it for Chat Completions.
 pub fn profile_on(protocol: BackendProtocol, engine: Engine) -> EngineProfile {
-    claimed_on(protocol, engine, engine_profile(engine))
+    seen_on(protocol, engine, engine_profile(engine))
 }
 
 /// [`profile_on`] for one model of the endpoint `base_url`: the same profile
@@ -131,7 +147,7 @@ pub fn profile_for(
     engine: Engine,
     model: &str,
 ) -> EngineProfile {
-    claimed_on(
+    seen_on(
         protocol,
         engine,
         profile_of_model(protocol, base_url, engine, model),
@@ -936,6 +952,108 @@ mod tests {
         assert_eq!(
             profile_for(BackendProtocol::OpenAi, endpoint, Engine::OpenAi, "takes"),
             profile_on(BackendProtocol::OpenAi, Engine::OpenAi)
+        );
+    }
+
+    /// oMLX reports the cached prefix over Chat Completions only (#366): its
+    /// cost row is `Measured(true)` there and `Measured(false)` over Messages,
+    /// where the prompt count still includes the cache. Every path that
+    /// returns a profile for a protocol agrees.
+    #[test]
+    fn omlx_reports_the_cache_over_chat_completions_only() {
+        use model::Fact::Measured as M;
+        let endpoint = "http://omlx-cost.test/v1";
+        for (protocol, reports) in [
+            (BackendProtocol::OpenAi, true),
+            (BackendProtocol::Anthropic, false),
+        ] {
+            for profile in [
+                profile_on(protocol, Engine::Omlx),
+                profile_for(protocol, endpoint, Engine::Omlx, "any"),
+            ] {
+                assert_eq!(
+                    profile.cost.reports_cached_tokens,
+                    M(reports),
+                    "{protocol:?}"
+                );
+                assert_eq!(
+                    profile.cost.prompt_count_includes_cache,
+                    M(true),
+                    "{protocol:?}"
+                );
+            }
+        }
+        // The engine's own row is the Chat Completions one.
+        assert_eq!(
+            engine_profile(Engine::Omlx).cost.reports_cached_tokens,
+            M(true)
+        );
+    }
+
+    /// No other engine's cost differs by API: over either protocol it is the
+    /// engine's own row.
+    #[test]
+    fn every_other_engines_cost_is_the_same_over_both_apis() {
+        for engine in Engine::ALL {
+            if engine == Engine::Omlx {
+                continue;
+            }
+            for protocol in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
+                assert_eq!(
+                    profile_on(protocol, engine).cost,
+                    engine_profile(engine).cost,
+                    "{engine} {protocol:?}"
+                );
+                assert_eq!(
+                    profile_for(protocol, "http://cost.test", engine, "any").cost,
+                    engine_profile(engine).cost,
+                    "{engine} {protocol:?}"
+                );
+            }
+        }
+    }
+
+    /// The profile agrees with what the live oMLX replies carry (#366): the
+    /// Messages fixture reports `cache_read_input_tokens: 0` although the
+    /// cache is hit, and the Chat Completions one reports the cached prefix.
+    #[test]
+    fn the_cost_row_agrees_with_the_omlx_fixtures() {
+        let fixture = |name: &str| -> Value {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/engines/omlx")
+                .join(name);
+            serde_json::from_str(
+                &std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{name}: {error}")),
+            )
+            .unwrap_or_else(|error| panic!("{name}: {error}"))
+        };
+        let reported = |profile: EngineProfile| profile.cost.reports_cached_tokens.value();
+
+        let messages = fixture("messages-effort-low.json");
+        assert_eq!(
+            messages.pointer("/usage/cache_read_input_tokens"),
+            Some(&json!(0))
+        );
+        assert!(
+            messages
+                .pointer("/usage/input_tokens")
+                .and_then(Value::as_u64)
+                > Some(0)
+        );
+        assert_eq!(
+            reported(profile_on(BackendProtocol::Anthropic, Engine::Omlx)),
+            Some(false)
+        );
+
+        let chat = fixture("chat-cached.json");
+        let cached = chat
+            .pointer("/usage/prompt_tokens_details/cached_tokens")
+            .and_then(Value::as_u64);
+        assert!(cached > Some(0), "{chat}");
+        assert!(cached < chat.pointer("/usage/prompt_tokens").and_then(Value::as_u64));
+        assert_eq!(
+            reported(profile_on(BackendProtocol::OpenAi, Engine::Omlx)),
+            Some(true)
         );
     }
 
