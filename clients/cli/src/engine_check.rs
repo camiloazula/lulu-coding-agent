@@ -235,7 +235,10 @@ fn sweep_lines(sweep: &EffortSweep) -> Vec<String> {
         lines.push(line);
     }
     let reading = match reasoning_reading(&sweep.probes) {
-        ReasoningReading::TooFew => "too few levels accepted to compare",
+        ReasoningReading::TooFew => {
+            "too few levels accepted to compare (it takes four: with fewer, noise alone often \
+             looks like a trend)"
+        }
         ReasoningReading::NoReasoning => {
             "no reasoning at any accepted level: the model may not think, or its thinking comes \
              in a field lulu does not read"
@@ -243,10 +246,17 @@ fn sweep_lines(sweep: &EffortSweep) -> Vec<String> {
         ReasoningReading::Unchanged => {
             "the reasoning did not change with the level: the engine may ignore the hint"
         }
-        ReasoningReading::Changed => "the reasoning changed with the level: the engine reads it",
+        ReasoningReading::Changed => {
+            "the reasoning rose or fell with the level, or stepped between its low and high \
+             levels: the engine reads it"
+        }
+        ReasoningReading::Inconclusive => {
+            "the reasoning differs between levels with no trend through them: one sample per \
+             level cannot tell noise from a response; repeat the sweep or compare means"
+        }
         ReasoningReading::ReplyChanged => {
-            "no reasoning shows, but the length of the reply changed with the level: the engine \
-             reads it, and its thinking is not returned"
+            "no reasoning shows, but the length of the reply rose or fell with the level: the \
+             engine reads it, and its thinking is not returned"
         }
     };
     lines.push(format!("  reading    {reading}"));
@@ -338,50 +348,92 @@ mod tests {
     /// with no control byte, and a reading with the levels it split into.
     #[test]
     fn the_sweep_names_each_level_and_what_it_means() {
-        use agent::providers::engine::effort_sweep::{EffortProbe, Reading};
-        use std::time::Duration;
-        let accepted = |level, reasoning| EffortProbe {
-            level,
-            outcome: EffortOutcome::Accepted(Reading {
-                completion_tokens: Some(reasoning + 4),
-                reasoning_tokens: Some(reasoning),
-                reasoning_chars: 0,
-                answer_chars: 2,
-            }),
-            elapsed: Duration::from_millis(1_500),
+        let sweep = sweep_of(&[0, 100, 400, 1_500], true);
+        let printed = printable(&sweep_lines(&sweep));
+        for expected in [
+            "none       accepted  0",
+            "minimal    accepted  100",
+            "low        accepted  400",
+            "high       refused   HTTP 400: Unexpected reasoning effort high. Supported: [31mxhigh",
+            "reading    the reasoning rose or fell with the level, or stepped between its low and \
+             high levels: the engine reads it",
+            "accepted   none, minimal, low, medium",
+            "refused    high",
+        ] {
+            assert!(printed.contains(expected), "{expected:?} in\n{printed}");
+        }
+        assert!(!printed.contains('\x1b'), "{printed:?}");
+    }
+
+    /// The other readings: a spread with no trend says one sample cannot tell
+    /// (never that the engine reads the level), a flat one that it may ignore
+    /// it, and fewer than four accepted levels that there are too few.
+    #[test]
+    fn the_sweep_reading_never_calls_noise_a_response() {
+        let reading = |amounts: &[u64]| {
+            let printed = printable(&sweep_lines(&sweep_of(amounts, false)));
+            printed
+                .lines()
+                .find(|line| line.starts_with("  reading"))
+                .expect("a reading line")
+                .to_string()
         };
-        let sweep = EffortSweep {
-            endpoint: "http://h/v1".into(),
-            model: "m".into(),
-            engine: Engine::Vllm,
-            version: None,
-            probes: vec![
-                accepted("low", 100),
-                accepted("medium", 400),
-                accepted("xhigh", 1_500),
-                EffortProbe {
-                    level: "high",
+        // The reasoning characters oMLX returned for an engine that ignores the level.
+        let noisy = reading(&[2_276, 1_936, 3_233, 1_503, 2_008, 2_988, 2_497]);
+        assert!(
+            noisy.contains(
+                "one sample per level cannot tell noise from a response; repeat the sweep or \
+                 compare means"
+            ),
+            "{noisy}"
+        );
+        assert!(!noisy.contains("the engine reads it"), "{noisy}");
+        let flat = reading(&[100, 110, 95, 105, 98, 102, 108]);
+        assert!(flat.contains("the engine may ignore the hint"), "{flat}");
+        let few = reading(&[100, 400, 1_500]);
+        assert!(few.contains("too few levels accepted"), "{few}");
+    }
+
+    /// A sweep over the levels of `SWEEP_LEVELS` in order, one accepted probe
+    /// per amount of reasoning tokens; with `refuse_high`, `high` is refused
+    /// and the amounts fill the other levels.
+    fn sweep_of(amounts: &[u64], refuse_high: bool) -> EffortSweep {
+        use agent::providers::engine::effort_sweep::{EffortProbe, Reading, SWEEP_LEVELS};
+        use std::time::Duration;
+        let mut amounts = amounts.iter();
+        let mut probes = Vec::new();
+        for level in SWEEP_LEVELS {
+            if refuse_high && level == "high" {
+                probes.push(EffortProbe {
+                    level,
                     outcome: EffortOutcome::Rejected {
                         status: 400,
                         body: "Unexpected reasoning effort high.\n  Supported: \x1b[31mxhigh"
                             .into(),
                     },
                     elapsed: Duration::ZERO,
-                },
-            ],
-            recorded: Vec::new(),
-        };
-        let printed = printable(&sweep_lines(&sweep));
-        for expected in [
-            "low        accepted  100",
-            "high       refused   HTTP 400: Unexpected reasoning effort high. Supported: [31mxhigh",
-            "reading    the reasoning changed with the level: the engine reads it",
-            "accepted   low, medium, xhigh",
-            "refused    high",
-        ] {
-            assert!(printed.contains(expected), "{expected:?} in\n{printed}");
+                });
+            } else if let Some(&reasoning) = amounts.next() {
+                probes.push(EffortProbe {
+                    level,
+                    outcome: EffortOutcome::Accepted(Reading {
+                        completion_tokens: Some(reasoning + 4),
+                        reasoning_tokens: Some(reasoning),
+                        reasoning_chars: 0,
+                        answer_chars: 2,
+                    }),
+                    elapsed: Duration::from_millis(1_500),
+                });
+            }
         }
-        assert!(!printed.contains('\x1b'), "{printed:?}");
+        EffortSweep {
+            endpoint: "http://h/v1".into(),
+            model: "m".into(),
+            engine: Engine::Vllm,
+            version: None,
+            probes,
+            recorded: Vec::new(),
+        }
     }
     #[test]
     fn the_report_names_each_finding_and_its_source() {

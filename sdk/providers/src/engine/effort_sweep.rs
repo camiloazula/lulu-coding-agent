@@ -6,7 +6,9 @@
 //! with each). Each answer is read for what it says about the level: accepted
 //! (with the reasoning it did), or refused (with the server's own words). The
 //! answers are kept as live fixtures, and a hint says whether the reasoning
-//! changed with the level, which is how an engine that ignores the hint shows.
+//! followed the level, which is how an engine that ignores the hint shows. With
+//! one sample per level a spread is not a response: only a trend or a clear
+//! step through the levels is (`reasoning_reading`, #367).
 //!
 //! This is a measurement of one model with one prompt: an engine-level answer
 //! is recorded only after a second model with another template agrees
@@ -90,7 +92,8 @@ pub struct EffortSweep {
 /// What the accepted probes say about the level changing the reasoning.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReasoningReading {
-    /// Fewer than three levels were accepted: too few to compare.
+    /// Fewer than [`MIN_LEVELS_TO_COMPARE`] levels were accepted: too few to
+    /// compare, since with three the chance of a rising order alone is 1 in 3.
     TooFew,
     /// No reasoning at all at any accepted level: the model may not think, or
     /// its thinking comes in a field lulu does not read.
@@ -98,13 +101,25 @@ pub enum ReasoningReading {
     /// The reasoning did not change with the level (largest within 1.5 times
     /// the smallest): the engine may ignore the hint.
     Unchanged,
-    /// The reasoning changed with the level.
+    /// The reasoning rose or fell with the level (a trend through the level
+    /// order, or a clear step between its lower and upper levels): the engine
+    /// reads it.
     Changed,
+    /// The amounts differ by more than 1.5 times, but with no trend through the
+    /// level order and no clear step: one sample per level cannot tell the
+    /// model's own spread from a response to the level.
+    Inconclusive,
     /// No reasoning shows at any accepted level, but the length of the reply
-    /// did change with it: the engine reads the level, and the thinking is not
-    /// returned (a Messages model with thinking left off, say).
+    /// did change with it (by the same rule as `Changed`): the engine reads the
+    /// level, and the thinking is not returned (a Messages model with thinking
+    /// left off, say).
     ReplyChanged,
 }
+
+/// The accepted levels the sweep needs before it compares them. One sample per
+/// level is noisy: at three levels one pure-noise ordering in three rises, so
+/// no rule over three can tell a response from chance.
+pub const MIN_LEVELS_TO_COMPARE: usize = 4;
 
 /// Send [`SWEEP_PROMPT`] at every level of [`SWEEP_LEVELS`] to `model` at
 /// `base_url`, speaking `provider`'s protocol, in the order of the list. The
@@ -288,6 +303,60 @@ fn within_one_and_a_half(amounts: &[u64]) -> bool {
     min > 0 && u128::from(max) * 2 <= u128::from(min) * 3
 }
 
+/// Whether `amounts`, in the order of the levels, rise or fall with the level:
+/// Kendall's rank correlation over every pair of levels (a pair that ties
+/// counts for neither side) is at least 0.7 in size. Only the order is read, so
+/// one huge answer cannot make a trend. For seven levels it takes at most three
+/// pairs out of order; pure noise passes about one series in thirty-five.
+fn rises_or_falls_with_level(amounts: &[u64]) -> bool {
+    let mut rising = 0_usize;
+    let mut falling = 0_usize;
+    for (at, earlier) in amounts.iter().enumerate() {
+        for later in &amounts[at + 1..] {
+            match later.cmp(earlier) {
+                std::cmp::Ordering::Greater => rising += 1,
+                std::cmp::Ordering::Less => falling += 1,
+                std::cmp::Ordering::Equal => {}
+            }
+        }
+    }
+    let pairs = amounts.len() * (amounts.len() - 1) / 2;
+    10 * rising.abs_diff(falling) >= 7 * pairs
+}
+
+/// Whether the levels split into a lower and an upper part, at least two levels
+/// each, whose amounts do not overlap and sit further apart than the widest
+/// spread inside either part: a switch the level makes (`none` thinking about
+/// nothing while the rest think), which a rank correlation under-reads when the
+/// parts are flat. Seven levels of pure noise pass about one series in ninety.
+fn steps_between_levels(amounts: &[u64]) -> bool {
+    (2..=amounts.len().saturating_sub(2)).any(|cut| {
+        let (lower, upper) = amounts.split_at(cut);
+        let bounds = |part: &[u64]| {
+            (
+                part.iter().copied().min().unwrap_or(0),
+                part.iter().copied().max().unwrap_or(0),
+            )
+        };
+        let ((lower_min, lower_max), (upper_min, upper_max)) = (bounds(lower), bounds(upper));
+        let gap = if upper_min > lower_max {
+            upper_min - lower_max
+        } else if lower_min > upper_max {
+            lower_min - upper_max
+        } else {
+            return false;
+        };
+        gap > (lower_max - lower_min).max(upper_max - upper_min)
+    })
+}
+
+/// Whether `amounts` more than 1.5 times apart answer to the level: a trend
+/// through the order of the levels, or a clear step in it. Anything else is a
+/// spread one sample per level cannot tell from the model's own noise.
+fn answers_to_level(amounts: &[u64]) -> bool {
+    rises_or_falls_with_level(amounts) || steps_between_levels(amounts)
+}
+
 /// The reasoning each accepted probe did, as one number to compare: the tokens
 /// the server reports as reasoning where every accepted probe reports them and
 /// at least one is not zero, else the characters of reasoning in the answers (a
@@ -307,11 +376,15 @@ fn reasoning_amounts(readings: &[&Reading]) -> Vec<u64> {
     }
 }
 
-/// What the accepted probes say about the level changing the reasoning.
+/// What the accepted probes say about the level changing the reasoning. The
+/// probes are in the order of [`SWEEP_LEVELS`], as the sweep makes them: the
+/// order is what a trend is read against. Each level has one sample at the
+/// model's default temperature, so a spread alone is not a response; see
+/// [`rises_or_falls_with_level`] and [`steps_between_levels`] for what is.
 #[must_use]
 pub fn reasoning_reading(probes: &[EffortProbe]) -> ReasoningReading {
     let readings = accepted_readings(probes);
-    if readings.len() < 3 {
+    if readings.len() < MIN_LEVELS_TO_COMPARE {
         return ReasoningReading::TooFew;
     }
     let amounts = reasoning_amounts(&readings);
@@ -323,7 +396,10 @@ pub fn reasoning_reading(probes: &[EffortProbe]) -> ReasoningReading {
             .iter()
             .filter_map(|reading| reading.completion_tokens)
             .collect();
-        return if replies.len() == readings.len() && !within_one_and_a_half(&replies) {
+        return if replies.len() == readings.len()
+            && !within_one_and_a_half(&replies)
+            && answers_to_level(&replies)
+        {
             ReasoningReading::ReplyChanged
         } else {
             ReasoningReading::NoReasoning
@@ -331,8 +407,10 @@ pub fn reasoning_reading(probes: &[EffortProbe]) -> ReasoningReading {
     }
     if within_one_and_a_half(&amounts) {
         ReasoningReading::Unchanged
-    } else {
+    } else if answers_to_level(&amounts) {
         ReasoningReading::Changed
+    } else {
+        ReasoningReading::Inconclusive
     }
 }
 
@@ -432,29 +510,47 @@ mod tests {
         assert_eq!(body["output_config"]["effort"], "max");
     }
 
+    /// The probes for `amounts` of reasoning tokens, one per level of
+    /// [`SWEEP_LEVELS`] in order, as the sweep makes them.
+    fn series(amounts: &[u64]) -> Vec<EffortProbe> {
+        SWEEP_LEVELS
+            .iter()
+            .zip(amounts)
+            .map(|(level, amount)| accepted(level, *amount))
+            .collect()
+    }
+
+    /// The probes for `chars` of reasoning text, one per level in order, from a
+    /// server that reports no reasoning tokens (oMLX's shape).
+    fn series_of_chars(chars: &[usize]) -> Vec<EffortProbe> {
+        SWEEP_LEVELS
+            .iter()
+            .zip(chars)
+            .map(|(level, chars)| EffortProbe {
+                level,
+                outcome: EffortOutcome::Accepted(Reading {
+                    completion_tokens: Some(900),
+                    reasoning_tokens: None,
+                    reasoning_chars: *chars,
+                    answer_chars: 10,
+                }),
+                elapsed: Duration::ZERO,
+            })
+            .collect()
+    }
+
     #[test]
     fn the_reasoning_reading_tells_a_changing_level_from_an_ignored_one() {
-        let ignored = [
-            accepted("low", 100),
-            accepted("medium", 110),
-            accepted("high", 95),
-        ];
+        let ignored = series(&[100, 110, 95, 105, 98, 102, 108]);
         assert_eq!(reasoning_reading(&ignored), ReasoningReading::Unchanged);
-        let changing = [
-            accepted("low", 100),
-            accepted("medium", 400),
-            accepted("high", 1_500),
-        ];
+        let changing = series(&[100, 400, 1_500, 2_000]);
         assert_eq!(reasoning_reading(&changing), ReasoningReading::Changed);
-        let none = [
-            accepted("low", 0),
-            accepted("medium", 0),
-            accepted("high", 0),
-        ];
+        let none = series(&[0, 0, 0, 0]);
         assert_eq!(reasoning_reading(&none), ReasoningReading::NoReasoning);
-        assert_eq!(reasoning_reading(&changing[..2]), ReasoningReading::TooFew);
+        // Three accepted levels are too few: one order in three rises by chance.
+        assert_eq!(reasoning_reading(&changing[..3]), ReasoningReading::TooFew);
         // A refusal is not an accepted probe.
-        let mut with_refusal = changing.to_vec();
+        let mut with_refusal = changing[..3].to_vec();
         with_refusal.push(EffortProbe {
             level: "max",
             outcome: EffortOutcome::Rejected {
@@ -463,7 +559,126 @@ mod tests {
             },
             elapsed: Duration::ZERO,
         });
-        assert_eq!(reasoning_reading(&with_refusal), ReasoningReading::Changed);
+        assert_eq!(reasoning_reading(&with_refusal), ReasoningReading::TooFew);
+    }
+
+    /// A real effect still reads as one: reasoning that climbs with the level
+    /// (smoothly, so no clear step), reasoning that switches on above `none`
+    /// and `minimal` (flat, so a weak rank correlation), and one that falls.
+    #[test]
+    fn a_real_response_to_the_level_is_still_changed() {
+        for (name, amounts) in [
+            ("climbs", [0, 120, 300, 520, 900, 1_400, 2_100]),
+            ("climbs slowly", [100, 150, 225, 337, 506, 759, 1_139]),
+            ("switches on", [0, 0, 1_000, 1_100, 900, 1_200, 1_000]),
+            ("switches on flat", [0, 0, 100, 100, 100, 100, 100]),
+            ("falls", [2_100, 1_400, 900, 520, 300, 120, 0]),
+        ] {
+            assert_eq!(
+                reasoning_reading(&series(&amounts)),
+                ReasoningReading::Changed,
+                "{name}"
+            );
+        }
+        // Four accepted levels are enough for a clear one.
+        assert_eq!(
+            reasoning_reading(&series(&[50, 400, 1_500, 3_000])),
+            ReasoningReading::Changed
+        );
+    }
+
+    /// A spread with no order in it is the model's own: it is neither read as
+    /// the engine honouring the level nor, past 1.5 times, as ignoring it.
+    #[test]
+    fn a_spread_with_no_trend_is_inconclusive() {
+        for amounts in [
+            [900, 400, 1_500, 600, 1_200, 500, 1_000],
+            [400, 1_500, 600, 1_200, 500, 1_000, 900],
+            [1_000, 400, 1_300, 500, 1_100, 450, 1_250],
+        ] {
+            assert_eq!(
+                reasoning_reading(&series(&amounts)),
+                ReasoningReading::Inconclusive,
+                "{amounts:?}"
+            );
+        }
+        // One level that happens to be far off is not a step: the levels on
+        // either side of any cut overlap.
+        assert_eq!(
+            reasoning_reading(&series(&[100, 110, 100, 900, 105, 95, 100])),
+            ReasoningReading::Inconclusive
+        );
+    }
+
+    /// The reasoning characters oMLX returned for the sweep of Nemotron 3.5
+    /// Lightning (0.7.0), `none` to `max`. The engine ignores the level (five
+    /// runs per setting had the same mean), and one sample per level spread
+    /// 2.15 times and 1.63 times: a 1.5 times rule called both a response.
+    const OMLX_CHAT_REASONING_CHARS: [usize; 7] = [2_276, 1_936, 3_233, 1_503, 2_008, 2_988, 2_497];
+    const OMLX_MESSAGES_THINKING_CHARS: [usize; 7] =
+        [3_195, 1_963, 2_877, 2_988, 2_073, 2_281, 2_513];
+
+    #[test]
+    fn the_recorded_omlx_numbers_are_not_a_response_to_the_level() {
+        for (api, chars) in [
+            ("chat completions", OMLX_CHAT_REASONING_CHARS),
+            ("messages", OMLX_MESSAGES_THINKING_CHARS),
+        ] {
+            let reading = reasoning_reading(&series_of_chars(&chars));
+            assert_ne!(reading, ReasoningReading::Changed, "{api}");
+            assert_eq!(reading, ReasoningReading::Inconclusive, "{api}");
+        }
+    }
+
+    /// The same numbers, read from the answers `lulu engine check --efforts`
+    /// recorded for oMLX by the code that reads a live answer.
+    #[test]
+    fn the_recorded_omlx_answers_are_not_a_response_to_the_level() {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/engines/omlx");
+        for (stem, provider, expected) in [
+            ("chat", BackendProtocol::OpenAi, OMLX_CHAT_REASONING_CHARS),
+            (
+                "messages",
+                BackendProtocol::Anthropic,
+                OMLX_MESSAGES_THINKING_CHARS,
+            ),
+        ] {
+            let probes: Vec<EffortProbe> = SWEEP_LEVELS
+                .iter()
+                .map(|level| {
+                    let path = dir.join(format!("{stem}-effort-{level}.json"));
+                    let text = std::fs::read_to_string(&path)
+                        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+                    EffortProbe {
+                        level,
+                        outcome: EffortOutcome::Accepted(read(provider, &text)),
+                        elapsed: Duration::ZERO,
+                    }
+                })
+                .collect();
+            let chars: Vec<usize> = accepted_readings(&probes)
+                .iter()
+                .map(|reading| reading.reasoning_chars)
+                .collect();
+            assert_eq!(chars, expected, "{stem}: the numbers the issue records");
+            let reading = reasoning_reading(&probes);
+            assert_ne!(reading, ReasoningReading::Changed, "{stem}");
+            assert_eq!(reading, ReasoningReading::Inconclusive, "{stem}");
+        }
+    }
+
+    #[test]
+    fn the_trend_and_the_step_are_read_from_the_order_only() {
+        // One answer far above the rest does not make a trend.
+        assert!(!rises_or_falls_with_level(&[1, 2, 1, 1_000_000, 1, 2, 1]));
+        // Two or three pairs out of order still make a trend over seven levels.
+        assert!(rises_or_falls_with_level(&[1, 3, 2, 4, 5, 7, 6]));
+        assert!(!rises_or_falls_with_level(&[1, 5, 2, 6, 3, 7, 4]));
+        // A step needs two levels a side and a gap wider than either spread.
+        assert!(steps_between_levels(&[0, 10, 500, 520, 510]));
+        assert!(!steps_between_levels(&[0, 500, 520, 510, 530]));
+        assert!(!steps_between_levels(&[0, 400, 300, 500, 450]));
     }
 
     /// The sweep against a scripted server: every level is sent in order, a
@@ -603,33 +818,52 @@ mod tests {
     #[test]
     fn the_reading_falls_back_from_zero_tokens_to_text_and_then_to_the_reply() {
         let by_text = [
-            reply("low", 50, 100),
-            reply("medium", 80, 400),
-            reply("high", 120, 900),
+            reply("none", 40, 0),
+            reply("minimal", 50, 100),
+            reply("low", 80, 400),
+            reply("medium", 120, 900),
         ];
         assert_eq!(reasoning_reading(&by_text), ReasoningReading::Changed);
 
         let reply_only = [
-            reply("low", 50, 0),
-            reply("medium", 200, 0),
-            reply("high", 900, 0),
+            reply("none", 50, 0),
+            reply("minimal", 200, 0),
+            reply("low", 900, 0),
+            reply("medium", 1_500, 0),
         ];
         assert_eq!(
             reasoning_reading(&reply_only),
             ReasoningReading::ReplyChanged
         );
 
+        // A reply that varies with no order in it is not a response either.
+        let noisy_reply = [
+            reply("none", 900, 0),
+            reply("minimal", 300, 0),
+            reply("low", 800, 0),
+            reply("medium", 350, 0),
+            reply("high", 700, 0),
+            reply("xhigh", 400, 0),
+            reply("max", 850, 0),
+        ];
+        assert_eq!(
+            reasoning_reading(&noisy_reply),
+            ReasoningReading::NoReasoning
+        );
+
         let nothing = [
-            reply("low", 50, 0),
-            reply("medium", 55, 0),
-            reply("high", 60, 0),
+            reply("none", 50, 0),
+            reply("minimal", 55, 0),
+            reply("low", 60, 0),
+            reply("medium", 52, 0),
         ];
         assert_eq!(reasoning_reading(&nothing), ReasoningReading::NoReasoning);
 
         let huge = [
-            accepted("low", u64::MAX - 100),
-            accepted("medium", u64::MAX - 100),
-            accepted("high", (u64::MAX - 100) / 2),
+            accepted("none", u64::MAX - 100),
+            accepted("minimal", u64::MAX - 100),
+            accepted("low", (u64::MAX - 100) / 2),
+            accepted("medium", (u64::MAX - 100) / 2),
         ];
         assert_eq!(reasoning_reading(&huge), ReasoningReading::Changed);
     }
