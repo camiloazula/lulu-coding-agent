@@ -504,6 +504,9 @@ impl McpCapability {
         Ok(ToolResponse::ok(summary, PromptRender { server, prompt }))
     }
 
+    /// The tool for one discovered proxy. It is exempt from the `ToolArgs`/`ToolResult`
+    /// derives because its schema comes from the server, not from a Rust type; the
+    /// tool is built from `Tool::from_def`, so `#[tool]`'s bounds do not apply.
     pub(super) fn dynamic_tool(&self, discovered: DiscoveredTool) -> Tool<CapabilityContext> {
         let this = self.clone();
         let server = discovered.server.clone();

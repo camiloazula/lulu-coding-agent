@@ -865,6 +865,34 @@ fn discovered_tool_backfills_missing_param_descriptions() {
     capabilities_core::check_tool_metadata(&[dynamic]).unwrap();
 }
 
+#[test]
+fn proxy_tool_is_built_from_the_server_schema_without_the_derives() {
+    // A proxy tool is exempt from `ToolArgs`/`ToolResult` (#394): its parameters
+    // are the server's own schema. The only change allowed is a description
+    // filled in for a property that has none, so the model reads the server's
+    // text wherever it wrote one.
+    let server_schema = json!({
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "description": "What to search for."},
+            "limit": {"type": "integer", "title": "Limit"},
+            "exact": {"type": "boolean"}
+        },
+        "required": ["query"]
+    });
+    let schema: JsonObject = serde_json::from_value(server_schema.clone()).unwrap();
+    let discovered = discovered_tool("srv", false, McpTool::new("search", "finds", schema));
+
+    let mut expected = server_schema;
+    expected["properties"]["limit"]["description"] = json!("Limit");
+    expected["properties"]["exact"]["description"] = json!("exact");
+    assert_eq!(discovered.parameters, expected);
+
+    let dynamic = McpCapability::default().dynamic_tool(discovered);
+    assert_eq!(dynamic.def.parameters, expected);
+    assert_eq!(dynamic.def.name, "mcp__srv__search");
+}
+
 /// A person sees an MCP tool's own name made readable, on its server, with
 /// its main argument; never the exposed `mcp__server__tool` id. So does a
 /// call through `mcp_call_tool`.

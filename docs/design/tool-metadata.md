@@ -13,8 +13,11 @@ enforces it.
   so is a `#[field]` with an empty description. `#[field]` also takes `min`,
   `max` and `default`, which feed the schema.
 - The traits (`capabilities_core::ToolArgs`, `capabilities_core::ToolResult`)
-  are sealed: they have a hidden supertrait that only the derive implements.
-  The derive is the way to get them; the seal is not for use by hand.
+  are sealed: they have a hidden supertrait, `sealed::Sealed`. The derives
+  implement it for a tool's own types. Inside `capabilities-core` it is also
+  implemented by hand for `ToolResponse<T>` and `RawEnvelope<T>`, so the result
+  envelope and the pass-through envelope are results too. The seal is not for
+  use by hand anywhere else.
 - `#[tool]` requires its argument type to be `ToolArgs` and the `Ok` type of
   its return to be `ToolResult`. A tool built by hand, such as
   `history_lookup`, makes the same compile-time check itself.
@@ -44,10 +47,12 @@ enforces it.
 ## Exemptions
 
 - **MCP proxy tools** (`mcp__<server>__<tool>`) take their schema from an
-  external server, so they are exempt from the derives. Their parameter
-  descriptions are backfilled from the server's schema
-  (`capabilities/mcp/src/dynamic_tools.rs`), and `check_tool_metadata` still
-  checks that every parameter has one.
+  external server, so they are exempt from the derives. Their parameters are the
+  server's schema; a property with no description is filled in from its
+  `title`, else its name (`backfill_param_descriptions`,
+  `capabilities/mcp/src/dynamic_tools.rs`), and `check_tool_metadata` still
+  checks that every parameter has one. The exemption is tested in
+  `proxy_tool_is_built_from_the_server_schema_without_the_derives`.
 - **The MCP capability's own management tools** (`mcp_list_servers`,
   `mcp_list_tools`, `mcp_call_tool`, and the rest) are not exempt. They are
   `#[tool]` methods with derived arguments and results, and they are in the
@@ -57,7 +62,9 @@ enforces it.
 
 The code tools (`capabilities/code`) forward the io backend's answer as it
 was received, wrapped in `capabilities_core::RawEnvelope<T>`. `RawEnvelope`
-takes its schema from the envelope `T` names (`ToolResponse<T>`), but its
+takes its schema from the envelope `T` names: for the code tools `T` is
+`serde_json::Value`, so `RawEnvelope`'s own schema is `ToolResponse<Value>`. Its
 value is not checked against that schema, so a backend answer of any shape
-reaches the model unchanged. The snapshot for those tools records the
-envelope, which the io backend produces.
+reaches the model unchanged. The golden snapshot for those tools records the
+io backend's envelope (the `ToolResponse` of the io types), not `RawEnvelope`'s
+schema.

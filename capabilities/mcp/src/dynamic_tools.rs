@@ -5,6 +5,9 @@ use serde_json::Value;
 
 use super::{DiscoveredTool, MAX_TOOL_NAME_LEN};
 
+/// Turn one tool a server listed into a proxy tool. Proxy tools are exempt from
+/// `ToolArgs`/`ToolResult`: their schema comes from the server, so the model-facing
+/// text is the server's, and only a missing parameter description is filled in.
 pub(super) fn discovered_tool(server: &str, trusted: bool, tool: McpTool) -> DiscoveredTool {
     let read_only = trusted
         && tool
