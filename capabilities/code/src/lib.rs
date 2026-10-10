@@ -130,7 +130,7 @@ impl CodeCapability {
     #[tool(
         name = "repo_map",
         canonical,
-        description = "Quick structural overview of the workspace: public functions, structs, classes, traits, interfaces, etc. grouped by file. Use this first for any 'explain this project' or 'where is X defined' question — it's faster and cheaper than bash grep. Optionally narrow to a path or specific languages.",
+        description = "Structural overview of the workspace: public symbols (functions, classes, methods, types) grouped by file. Use this to find where symbols are defined and explore codebase architecture. Optionally narrow to a path or specific languages.",
         read_only
     )]
     #[tracing::instrument(name = "tool.repo_map", skip_all)]
@@ -148,7 +148,7 @@ impl CodeCapability {
     #[tool(
         name = "detect_languages",
         canonical,
-        description = "Identify what a repository actually IS: the programming languages it contains (ranked by file count) and its build/package ecosystems (Cargo, npm, Go, Python, …). gitignore-aware and skips tooling/config dirs, so a `.claude/` or `.idea/` folder never defines the project. Monorepo-aware: reports every language and one entry per ecosystem with where it lives. Call this FIRST for any 'what is this project / explain this repo' question — it grounds the project's identity in code, not config.",
+        description = "Identify the programming languages and package or build ecosystems across the workspace. Use this to understand the project's tech stack and build tools.",
         read_only
     )]
     #[tracing::instrument(name = "tool.detect_languages", skip_all)]
