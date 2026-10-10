@@ -84,6 +84,7 @@ pub(crate) fn expand(input: &DeriveInput, kind: Kind) -> syn::Result<TokenStream
                 }
             }
 
+            impl capabilities_core::sealed::Sealed for #name {}
             impl #marker for #name {}
         };
     })

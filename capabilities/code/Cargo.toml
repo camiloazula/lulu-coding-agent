@@ -16,7 +16,6 @@ workspace = true
 capabilities-core = { path = "../../sdk/capabilities-core" }
 model             = { path = "../../sdk/model" }
 tool-macro        = { path = "../../sdk/tool-macro" }
-capability-io     = { path = "../io" }
 async-trait       = { workspace = true }
 serde             = { workspace = true }
 serde_json        = { workspace = true }
@@ -24,4 +23,5 @@ schemars          = { workspace = true }
 tracing           = { workspace = true }
 
 [dev-dependencies]
+capability-io = { path = "../io" }
 tokio = { workspace = true, features = ["macros", "rt"] }

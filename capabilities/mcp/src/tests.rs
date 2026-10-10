@@ -62,10 +62,20 @@ impl ServerHandler for FixtureServer {
         _context: RequestContext<RoleServer>,
     ) -> impl Future<Output = Result<CallToolResponse, McpError>> + Send + '_ {
         assert_eq!(request.name.as_ref(), FIXTURE_TOOL);
-        std::future::ready(Ok(CallToolResult::success(vec![ContentBlock::text(
-            "fixture-ok",
-        )])
-        .into()))
+        // `"fail"` makes the fixture answer `isError: true`, as a server does
+        // when the tool itself fails.
+        let failing = request
+            .arguments
+            .as_ref()
+            .and_then(|arguments| arguments.get("message"))
+            .and_then(serde_json::Value::as_str)
+            == Some("fail");
+        let result = if failing {
+            CallToolResult::error(vec![ContentBlock::text("fixture-failed")])
+        } else {
+            CallToolResult::success(vec![ContentBlock::text("fixture-ok")])
+        };
+        std::future::ready(Ok(result.into()))
     }
 }
 
@@ -288,6 +298,30 @@ async fn startup_discovery_is_non_blocking_and_initial_generic_tools_remain_live
     assert!(
         called.contains("fixture-ok"),
         "unexpected tool result: {called}"
+    );
+    let called: serde_json::Value = serde_json::from_str(&called).unwrap();
+    assert_eq!(called["code"], "ok", "{called}");
+
+    // A reply the server marked `isError` is an error envelope, and the reply
+    // stays in `data`.
+    let failed = (call_tool.handler)(
+        CapabilityContext::detached(),
+        json!({
+            "server": "fixture",
+            "tool": FIXTURE_TOOL,
+            "arguments": {"message": "fail"}
+        }),
+    )
+    .await
+    .unwrap();
+    let failed: serde_json::Value = serde_json::from_str(&failed).unwrap();
+    assert_eq!(failed["code"], "error", "{failed}");
+    assert_eq!(failed["summary"], "called echo on fixture", "{failed}");
+    assert!(
+        failed["data"]["result"]["content"]
+            .to_string()
+            .contains("fixture-failed"),
+        "the reply is kept: {failed}"
     );
 
     capability.shutdown().await;

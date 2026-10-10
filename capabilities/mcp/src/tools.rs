@@ -84,7 +84,7 @@ pub(crate) struct ServerList {
     servers: Vec<ServerSummary>,
 }
 
-/// The tools each selected server listed.
+/// The tools each selected MCP server listed.
 #[derive(Debug, Clone, Serialize, ToolResult)]
 #[schemars(description = "The tools each selected MCP server listed.")]
 pub(crate) struct ToolsByServer {
@@ -92,7 +92,7 @@ pub(crate) struct ToolsByServer {
     servers: BTreeMap<String, Value>,
 }
 
-/// The resources and resource templates each selected server listed.
+/// The resources and resource templates each selected MCP server listed.
 #[derive(Debug, Clone, Serialize, ToolResult)]
 #[schemars(description = "The resources and resource templates each selected MCP server listed.")]
 pub(crate) struct ResourcesByServer {
@@ -102,7 +102,7 @@ pub(crate) struct ResourcesByServer {
     servers: BTreeMap<String, Value>,
 }
 
-/// The prompt templates each selected server listed.
+/// The prompt templates each selected MCP server listed.
 #[derive(Debug, Clone, Serialize, ToolResult)]
 #[schemars(description = "The prompt templates each selected MCP server listed.")]
 pub(crate) struct PromptsByServer {
@@ -110,7 +110,7 @@ pub(crate) struct PromptsByServer {
     servers: BTreeMap<String, Value>,
 }
 
-/// The result of a tool call on a configured server.
+/// The result of a tool call on a configured MCP server.
 #[derive(Debug, Clone, Serialize, ToolResult)]
 #[schemars(description = "The result of a tool call on a configured MCP server.")]
 pub(crate) struct McpCallResult {
@@ -120,7 +120,7 @@ pub(crate) struct McpCallResult {
     result: Value,
 }
 
-/// The contents of a resource read from a configured server.
+/// The contents of a resource read from a configured MCP server.
 #[derive(Debug, Clone, Serialize, ToolResult)]
 #[schemars(description = "The contents of a resource read from a configured MCP server.")]
 pub(crate) struct ResourceRead {
@@ -130,7 +130,7 @@ pub(crate) struct ResourceRead {
     contents: Vec<Value>,
 }
 
-/// A prompt template rendered by a configured server.
+/// A prompt template rendered by a configured MCP server.
 #[derive(Debug, Clone, Serialize, ToolResult)]
 #[schemars(description = "A prompt template rendered by a configured MCP server.")]
 pub(crate) struct PromptRender {
@@ -346,6 +346,15 @@ impl McpCapability {
         let data = self
             .invoke_tool(&args.server, &args.tool, args.arguments)
             .await?;
+        // A reply the server marked `isError` is a failed call: the reply still
+        // rides in `data`, so the model can read what the tool said.
+        if data.result.get("isError").and_then(Value::as_bool) == Some(true) {
+            return Ok(ToolResponse::error_with_data(
+                summary,
+                "the server reported isError: true for this call; its reply is in data",
+                data,
+            ));
+        }
         Ok(ToolResponse::ok(summary, data))
     }
 

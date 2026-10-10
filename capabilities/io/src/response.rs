@@ -47,7 +47,9 @@ pub(crate) struct BashData {
 pub(crate) struct ReadData {
     #[field(description = "The path that was read.")]
     pub path: String,
-    #[field(description = "Number of lines in the file, or of entries in a directory listing.")]
+    #[field(
+        description = "Number of lines in the file, or of entries in a directory listing. 0 means the file was too large and not read; an empty directory also gives 0."
+    )]
     pub lines: usize,
     #[field(
         description = "Size in bytes of the file; for a directory listing, of the listing text."

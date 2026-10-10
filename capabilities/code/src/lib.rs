@@ -22,11 +22,9 @@ use std::sync::{Arc, PoisonError, RwLock};
 use async_trait::async_trait;
 use capabilities_core::{
     AstSearchRequest, Capability, CapabilityContext, CapabilityResources, CodeIntelligence,
-    DetectLanguagesRequest, RepoMapRequest, ToolResponse, ToolResult,
+    DetectLanguagesRequest, RawEnvelope, RepoMapRequest,
 };
-use capability_io::{AstSearchData, LanguagesData, RepoMapData};
 use model::Tool;
-use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use tool_macro::{tool, ToolArgs};
 
@@ -118,18 +116,6 @@ struct AstSearchArgs {
 
 // ── Tools ───────────────────────────────────────────────────────────────────
 
-/// The envelope a backend answers with, typed. The `CodeIntelligence` contract
-/// is the serialized `ToolResponse` of the tool's payload, so this only reads
-/// that shape back; an answer of any other shape fails the call.
-fn envelope<T: ToolResult + DeserializeOwned>(
-    value: serde_json::Value,
-    tool: &str,
-) -> Result<ToolResponse<T>, String> {
-    serde_json::from_value(value).map_err(|error| {
-        format!("{tool}: the code backend answered with an unexpected result: {error}")
-    })
-}
-
 impl CodeCapability {
     fn backend(&self) -> Result<Arc<dyn CodeIntelligence>, String> {
         self.backend
@@ -148,16 +134,15 @@ impl CodeCapability {
         read_only
     )]
     #[tracing::instrument(name = "tool.repo_map", skip_all)]
-    async fn repo_map(&self, args: RepoMapArgs) -> Result<ToolResponse<RepoMapData>, String> {
-        let value = self
-            .backend()?
+    async fn repo_map(&self, args: RepoMapArgs) -> Result<RawEnvelope<serde_json::Value>, String> {
+        self.backend()?
             .repo_map(RepoMapRequest {
                 path: args.path,
                 languages: args.languages,
                 limit_per_pattern: args.limit_per_pattern,
             })
-            .await?;
-        envelope(value, "repo_map")
+            .await
+            .map(RawEnvelope::new)
     }
 
     #[tool(
@@ -170,12 +155,11 @@ impl CodeCapability {
     async fn detect_languages(
         &self,
         args: DetectLanguagesArgs,
-    ) -> Result<ToolResponse<LanguagesData>, String> {
-        let value = self
-            .backend()?
+    ) -> Result<RawEnvelope<serde_json::Value>, String> {
+        self.backend()?
             .detect_languages(DetectLanguagesRequest { path: args.path })
-            .await?;
-        envelope(value, "detect_languages")
+            .await
+            .map(RawEnvelope::new)
     }
 
     #[tool(
@@ -186,17 +170,19 @@ impl CodeCapability {
         deferred
     )]
     #[tracing::instrument(name = "tool.ast_search", skip_all, fields(tool.language = %args.language, tool.pattern = %args.pattern))]
-    async fn ast_search(&self, args: AstSearchArgs) -> Result<ToolResponse<AstSearchData>, String> {
-        let value = self
-            .backend()?
+    async fn ast_search(
+        &self,
+        args: AstSearchArgs,
+    ) -> Result<RawEnvelope<serde_json::Value>, String> {
+        self.backend()?
             .ast_search(AstSearchRequest {
                 pattern: args.pattern,
                 language: args.language,
                 path: args.path,
                 limit: args.limit,
             })
-            .await?;
-        envelope(value, "ast_search")
+            .await
+            .map(RawEnvelope::new)
     }
 }
 
@@ -256,15 +242,6 @@ mod tests {
         assert!(names.iter().all(|name| ToolIdentity::parse(name).is_some()));
     }
 
-    /// A backend answer in the envelope shape the `CodeIntelligence` contract names.
-    fn recording_envelope() -> serde_json::Value {
-        serde_json::json!({
-            "code": "ok",
-            "summary": "recording",
-            "data": {"root": "recording", "file_count": 0, "symbol_count": 0, "files": []}
-        })
-    }
-
     struct RecordingBackend {
         repo_map_request: Mutex<Option<RepoMapRequest>>,
     }
@@ -276,7 +253,7 @@ mod tests {
                 .repo_map_request
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = Some(request);
-            Ok(recording_envelope())
+            Ok(serde_json::json!({"backend": "recording"}))
         }
 
         async fn detect_languages(
@@ -320,7 +297,7 @@ mod tests {
 
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&output).unwrap(),
-            recording_envelope()
+            serde_json::json!({"backend": "recording"})
         );
         let request = backend
             .repo_map_request

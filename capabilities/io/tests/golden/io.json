@@ -258,7 +258,7 @@
               "type": "array"
             },
             "lines": {
-              "description": "Number of lines in the file, or of entries in a directory listing.",
+              "description": "Number of lines in the file, or of entries in a directory listing. 0 means the file was too large and not read; an empty directory also gives 0.",
               "minimum": 0,
               "type": "integer"
             },
