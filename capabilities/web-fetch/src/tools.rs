@@ -6,7 +6,7 @@ use model::Tool;
 use serde::{Deserialize, Serialize};
 use tool_macro::{tool, ToolArgs, ToolResult};
 
-use super::fetch::{fetch, DEFAULT_MAX_CHARS};
+use super::fetch::{fetch, FetchOk, DEFAULT_MAX_CHARS};
 
 /// Typed payload for the `web_fetch` tool. The `content` is the inherent
 /// payload (markdown/JSON/text) and stays free text; the truncation signal —
@@ -26,11 +26,12 @@ pub struct WebFetchData {
         description = "The fetched, cleaned content (markdown for HTML, fenced JSON, or text)."
     )]
     pub content: String,
-    #[field(description = "True when the body hit the size cap and `content` is only the head.")]
+    #[field(
+        description = "`true` when the body hit the size cap, so `content` is only its head and the page is longer. The envelope's `code` is `truncated` then: say the page was cut off, rather than answering as if `content` were all of it."
+    )]
     pub truncated: bool,
     #[field(
-        description = "The char cap that fired — present only when `truncated`, so the model\n\
-                       knows the source is longer than what it received (zero-trust M1)."
+        description = "The char cap that cut `content`. Present only when `truncated`: the source is longer than the cap, so quote it as partial rather than complete."
     )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub truncated_at_chars: Option<usize>,
@@ -98,31 +99,33 @@ impl WebFetchCapability {
         // Both arms return the shared envelope: a successful fetch as a typed
         // `WebFetchData`, a failure as `ToolResponse::error`.
         let envelope = match fetch(&args.url).await {
-            Ok(ok) => {
-                let summary = format!(
-                    "{} chars from {}{}",
-                    ok.content.chars().count(),
-                    ok.final_url,
-                    if ok.truncated { " (truncated)" } else { "" }
-                );
-                let data = WebFetchData {
-                    truncated_at_chars: ok.truncated.then_some(DEFAULT_MAX_CHARS),
-                    content: ok.content,
-                    truncated: ok.truncated,
-                    final_url: ok.final_url,
-                    content_type: ok.content_type,
-                };
-                // A truncated body is a successful-but-capped result — use the
-                // `Truncated` code so the floor renderer and the model both see
-                // the cut-off state.
-                if data.truncated {
-                    ToolResponse::truncated(summary, data)
-                } else {
-                    ToolResponse::ok(summary, data)
-                }
-            }
+            Ok(ok) => fetched(ok),
             Err(e) => ToolResponse::<WebFetchData>::error("web_fetch failed", e.to_string()),
         };
         Ok(envelope)
+    }
+}
+
+/// The envelope of a fetch that succeeded. A body cut at its cap is a
+/// successful-but-capped result, so it is `Truncated`: the floor renderer and
+/// the model both see the cut-off state.
+pub(super) fn fetched(ok: FetchOk) -> ToolResponse<WebFetchData> {
+    let summary = format!(
+        "{} chars from {}{}",
+        ok.content.chars().count(),
+        ok.final_url,
+        if ok.truncated { " (truncated)" } else { "" }
+    );
+    let data = WebFetchData {
+        truncated_at_chars: ok.truncated.then_some(DEFAULT_MAX_CHARS),
+        content: ok.content,
+        truncated: ok.truncated,
+        final_url: ok.final_url,
+        content_type: ok.content_type,
+    };
+    if data.truncated {
+        ToolResponse::truncated(summary, data)
+    } else {
+        ToolResponse::ok(summary, data)
     }
 }

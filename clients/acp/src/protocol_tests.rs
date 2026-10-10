@@ -75,6 +75,30 @@ const OUT_OF_MEMORY_PROMPT: &str = "run out of memory";
 /// edit and a failing run, no approval asked) and a sentence.
 const STEPS_PROMPT: &str = "read, edit, then fail a run";
 
+/// A prompt the scripted agent answers with one `bash` step whose output was
+/// clamped: its code is `truncated`, as the io tools report it.
+const CLAMPED_RUN_PROMPT: &str = "run a command with a clamped output";
+
+/// The step [`CLAMPED_RUN_PROMPT`] runs: a command that succeeded, its output
+/// clamped to a head and a tail.
+fn clamped_bash_step() -> (&'static str, serde_json::Value, serde_json::Value) {
+    (
+        "bash",
+        json!({ "command": "cargo build" }),
+        json!({
+            "code": "truncated",
+            "summary": "exit=0: Compiling lulu",
+            "data": {
+                "exit": 0,
+                "output": "Compiling lulu\n…[9000 chars omitted]…\nFinished",
+                "truncated": true,
+                "total_bytes": 90000,
+                "key_lines": [],
+            },
+        }),
+    )
+}
+
 /// The steps [`STEPS_PROMPT`] runs: tool, arguments, result.
 fn scripted_steps() -> [(&'static str, serde_json::Value, serde_json::Value); 3] {
     [
@@ -358,6 +382,7 @@ fn scripted_agent(
                     let fail = text == FAILING_PROMPT;
                     let out_of_memory = text == OUT_OF_MEMORY_PROMPT;
                     let steps = text == STEPS_PROMPT;
+                    let clamped_run = text == CLAMPED_RUN_PROMPT;
                     let dies = text == DYING_PROMPT;
                     let dies_mid_call = text == DYING_MID_CALL_PROMPT;
                     let compacts = text == COMPACTING_PROMPT;
@@ -895,8 +920,13 @@ fn scripted_agent(
                         }
                         continue;
                     }
-                    if steps {
-                        for (at, (tool, args, result)) in scripted_steps().into_iter().enumerate() {
+                    if steps || clamped_run {
+                        let script: Vec<_> = if clamped_run {
+                            vec![clamped_bash_step()]
+                        } else {
+                            scripted_steps().into_iter().collect()
+                        };
+                        for (at, (tool, args, result)) in script.into_iter().enumerate() {
                             let call_id = format!("step_{at}");
                             let _ = event_tx
                                 .send(AgentEvent::ToolStart {
@@ -2570,6 +2600,44 @@ async fn a_step_ends_with_its_meta_its_diff_or_its_failure() {
     );
     assert_eq!(serde_json::to_value(run.status).unwrap(), json!("failed"));
     assert_eq!(shown(run), [Shown::Text("two\nthree\nfour".to_string())]);
+}
+
+/// A `bash` step whose output was clamped (`truncated`) ends as a whole one
+/// does: completed, titled with its exit, its text the result's summary. The
+/// code is one meaning for every tool; ACP must not read it as a failure.
+#[tokio::test]
+async fn a_clamped_bash_step_ends_as_a_whole_one_does() {
+    let (_cwd, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(CLAMPED_RUN_PROMPT))],
+        ))
+        .block_task()
+        .await?;
+        Ok(harness.dir.0.clone())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let ends = call_ends(&client);
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    let run = &ends[0].1;
+    assert_eq!(
+        serde_json::to_value(run.status).unwrap(),
+        json!("completed")
+    );
+    assert!(
+        run.title
+            .as_deref()
+            .unwrap()
+            .starts_with("Run cargo build · "),
+        "{:?}",
+        run.title
+    );
+    assert_eq!(
+        shown(run),
+        [Shown::Text("exit=0: Compiling lulu".to_string())]
+    );
 }
 
 /// A replayed step ends as a live one does, with its size and no time: a

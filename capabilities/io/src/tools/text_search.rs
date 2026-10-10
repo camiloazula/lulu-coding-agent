@@ -76,19 +76,31 @@ pub(crate) struct TextSearchScope {
                    the zero-hit caveat is the structured [`TextSearchScope`]."
 )]
 pub(crate) struct TextSearchData {
-    #[field(description = "The matching lines, up to the hit limit.")]
+    #[field(
+        description = "The matching lines, up to the hit limit. Each hit is one line; read the \
+                       file at that line with `read` when a hit needs its surroundings."
+    )]
     pub hits: Vec<TextSearchHitOut>,
-    #[field(description = "Number of hits in `hits`.")]
+    #[field(
+        description = "Number of hits in `hits`. Treat it as the total only when `truncated` is \
+                       false."
+    )]
     pub count: usize,
     #[field(
-        description = "Whether the search stopped at its hit limit, so `count` is a floor\n\
-                       rather than the total. Always present: a checker such as grounding's\n\
-                       count claim test needs to know the count is complete."
+        description = "`true` when the search stopped at its hit limit, so `count` is a floor \
+                       and more matches may exist; the envelope's `code` is `truncated` in this case. \
+                       Narrow `path` or the globs, or raise `limit`, before concluding there are \
+                       no others. Always present, because a completeness check (grounding's count \
+                       claim) needs to know whether `count` is the total."
     )]
     pub truncated: bool,
     #[field(description = "Number of files searched.")]
     pub files_scanned: usize,
-    #[field(description = "Present only when `count == 0` — the structured scope/caveat.")]
+    #[field(
+        description = "Present only when `count == 0`: the directory, globs and .gitignore that \
+                       decided the empty result. A zero is not proof the text is absent; check \
+                       this scope and widen it (no glob, workspace root) before concluding."
+    )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zero_result_scope: Option<TextSearchScope>,
     #[field(
@@ -209,7 +221,14 @@ fn format_text_search_hits(
 
     let count = out_hits.len();
     let truncated = opts.limit.is_some_and(|limit| count >= limit);
-    let summary = format!("{count} hit(s) across {} file(s)", outcome.files_scanned);
+    let summary = if truncated {
+        format!(
+            "{count} hit(s) across {} file(s), stopped at the hit limit",
+            outcome.files_scanned
+        )
+    } else {
+        format!("{count} hit(s) across {} file(s)", outcome.files_scanned)
+    };
     let data = TextSearchData {
         hits: out_hits,
         count,
@@ -218,7 +237,11 @@ fn format_text_search_hits(
         zero_result_scope,
         shell_command_hint,
     };
-    ToolResponse::ok(summary, data)
+    if truncated {
+        ToolResponse::truncated(summary, data)
+    } else {
+        ToolResponse::ok(summary, data)
+    }
 }
 
 /// Build the structured zero-hit scope: resolved root, effective globs, whether
@@ -305,16 +328,16 @@ mod tests {
     fn a_search_stopped_at_its_limit_is_marked_truncated() {
         let mut capped = ts_args("fn ", false, Some("capabilities/io"));
         capped.limit = Some(2);
-        let data = run_text_search_in(&workspace_dirs(), capped)
-            .data
-            .expect("hits");
+        let out = run_text_search_in(&workspace_dirs(), capped);
+        assert_eq!(out.code, capabilities_core::ToolCode::Truncated);
+        let data = out.data.expect("hits");
         assert_eq!(data.count, 2);
         assert!(data.truncated);
 
         let whole = ts_args("MAX_CONTEXT_LINES: usize", false, Some("capabilities/io"));
-        let data = run_text_search_in(&workspace_dirs(), whole)
-            .data
-            .expect("hits");
+        let out = run_text_search_in(&workspace_dirs(), whole);
+        assert_eq!(out.code, capabilities_core::ToolCode::Ok);
+        let data = out.data.expect("hits");
         assert!(data.count > 0);
         assert!(!data.truncated);
     }

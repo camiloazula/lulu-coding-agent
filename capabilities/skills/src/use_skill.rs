@@ -107,15 +107,27 @@ impl SkillsCapability {
                     skill.dir.display(),
                     skill.body
                 );
-                Ok(ToolResponse::ok(
-                    format!("Loaded skill '{}'.", skill.name),
-                    UseSkillData {
-                        name: skill.name,
-                        root: skill.root.as_str().to_string(),
-                        path: skill.dir.display().to_string(),
-                        content,
-                    },
-                ))
+                let truncated = skill.body_truncated;
+                let summary = if truncated {
+                    format!(
+                        "Loaded skill '{}' (body cut at the size limit; read the rest in line ranges from {})",
+                        skill.name,
+                        skill.dir.join("SKILL.md").display()
+                    )
+                } else {
+                    format!("Loaded skill '{}'.", skill.name)
+                };
+                let data = UseSkillData {
+                    name: skill.name,
+                    root: skill.root.as_str().to_string(),
+                    path: skill.dir.display().to_string(),
+                    content,
+                };
+                Ok(if truncated {
+                    ToolResponse::truncated(summary, data)
+                } else {
+                    ToolResponse::ok(summary, data)
+                })
             }
             Some(file) => {
                 let rel = Path::new(&file);

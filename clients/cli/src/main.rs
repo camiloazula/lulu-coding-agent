@@ -2250,6 +2250,61 @@ mod cli_tests {
         }
     }
 
+    /// A clamped `bash` result (`truncated`, its output cut to a head and a
+    /// tail) is a step like any other: stdout carries only the answer, and
+    /// stderr none of the step's words, as for a whole result.
+    #[tokio::test]
+    async fn one_shot_shows_a_clamped_bash_result_as_no_step() {
+        let (op_tx, _op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(16);
+        let args = serde_json::json!({ "command": "seq 1 6000" });
+        event_tx
+            .send(AgentEvent::ToolStart {
+                label: registration::label_of("bash", &args),
+                name: "bash".to_string(),
+                args,
+                call_id: "call_0".to_string(),
+            })
+            .await
+            .unwrap();
+        event_tx
+            .send(AgentEvent::ToolEnd {
+                call_id: "call_0".to_string(),
+                result: r#"{"code":"truncated","summary":"exit=0: 1","data":{"exit":0,"output":"1\n…[9000 chars omitted]…\n6000","truncated":true,"total_bytes":25000,"key_lines":[]}}"#
+                    .to_string(),
+            })
+            .await
+            .unwrap();
+        for event in [
+            AgentEvent::TextDelta {
+                data: "The count ends at 6000.".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "count to 6000".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("the turn finishes");
+        assert_eq!(String::from_utf8(out).unwrap(), "The count ends at 6000.\n");
+        let err = String::from_utf8(err).unwrap();
+        for word in ["bash", "Run", "omitted"] {
+            assert!(!err.contains(word), "{word}: {err:?}");
+        }
+    }
+
     /// Every event variant goes through the one-shot drain without a panic.
     /// The drain names every variant, so a new one fails to compile there
     /// until it has a place; the names below list them all once. Only the

@@ -430,3 +430,22 @@ async fn an_oversized_body_is_refused_before_download() {
     ));
     server.abort();
 }
+
+#[test]
+fn a_capped_fetch_is_truncated_and_a_whole_one_is_ok() {
+    // The tool's own envelope choice: a body cut at its cap is `truncated`.
+    let fetch_of = |truncated: bool| fetch::FetchOk {
+        content: "head".to_string(),
+        truncated,
+        final_url: "https://example.com/".to_string(),
+        content_type: "text/html".to_string(),
+    };
+    let capped = tools::fetched(fetch_of(true));
+    assert_eq!(capped.code, capabilities_core::ToolCode::Truncated);
+    assert_eq!(
+        capped.data.expect("data").truncated_at_chars,
+        Some(DEFAULT_MAX_CHARS)
+    );
+    let whole = tools::fetched(fetch_of(false));
+    assert_eq!(whole.code, capabilities_core::ToolCode::Ok);
+}

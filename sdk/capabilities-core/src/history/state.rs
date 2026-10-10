@@ -139,34 +139,58 @@ pub fn render_task_state(state: &TaskState) -> Option<String> {
     Some(lines.join("\n"))
 }
 
+/// What a journal lookup found: the text the model reads, and whether the
+/// matches were cut at the rendered-item limit (more matched than shown).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lookup {
+    pub text: String,
+    pub capped: bool,
+}
+
+/// The text of a lookup, without its cap flag (see [`lookup_result`]).
 #[must_use]
 pub fn lookup(events: &[HistoryEvent], query: &str) -> String {
+    lookup_result(events, query).text
+}
+
+/// Look up a query in the journal: the single most recent failed or passing
+/// command, or every event that matches a `file`/`search` term, newest first.
+#[must_use]
+pub fn lookup_result(events: &[HistoryEvent], query: &str) -> Lookup {
     let q = query.trim();
+    let whole = |text: String| Lookup {
+        text,
+        capped: false,
+    };
     if q.eq_ignore_ascii_case("last_failed_command") {
-        return events
-            .iter()
-            .rev()
-            .find(|e| {
-                e.tool.as_deref().and_then(ToolIdentity::parse) == Some(ToolIdentity::Bash)
-                    && (e.status.as_deref() == Some("error")
-                        || e.exit_code.is_some_and(|code| code != 0))
-            })
-            .and_then(render_event)
-            .unwrap_or_else(|| "No failed command recorded.".to_string());
+        return whole(
+            events
+                .iter()
+                .rev()
+                .find(|e| {
+                    e.tool.as_deref().and_then(ToolIdentity::parse) == Some(ToolIdentity::Bash)
+                        && (e.status.as_deref() == Some("error")
+                            || e.exit_code.is_some_and(|code| code != 0))
+                })
+                .and_then(render_event)
+                .unwrap_or_else(|| "No failed command recorded.".to_string()),
+        );
     }
     if q.eq_ignore_ascii_case("last_successful_test")
         || q.eq_ignore_ascii_case("last_passed_command")
     {
-        return events
-            .iter()
-            .rev()
-            .find(|e| {
-                e.tool.as_deref().and_then(ToolIdentity::parse) == Some(ToolIdentity::Bash)
-                    && e.status.as_deref() != Some("error")
-                    && e.exit_code.is_none_or(|code| code == 0)
-            })
-            .and_then(render_event)
-            .unwrap_or_else(|| "No successful command recorded.".to_string());
+        return whole(
+            events
+                .iter()
+                .rev()
+                .find(|e| {
+                    e.tool.as_deref().and_then(ToolIdentity::parse) == Some(ToolIdentity::Bash)
+                        && e.status.as_deref() != Some("error")
+                        && e.exit_code.is_none_or(|code| code == 0)
+                })
+                .and_then(render_event)
+                .unwrap_or_else(|| "No successful command recorded.".to_string()),
+        );
     }
     if let Some(path) = q.strip_prefix("file ") {
         return lookup_contains(events, path.trim(), true);
@@ -177,29 +201,35 @@ pub fn lookup(events: &[HistoryEvent], query: &str) -> String {
     lookup_contains(events, q, false)
 }
 
-fn lookup_contains(events: &[HistoryEvent], needle: &str, path_only: bool) -> String {
+fn lookup_contains(events: &[HistoryEvent], needle: &str, path_only: bool) -> Lookup {
     let needle = needle.to_ascii_lowercase();
     let mut lines = Vec::new();
+    let mut capped = false;
     for event in events.iter().rev() {
         let haystack = if path_only {
             event.path.as_deref().unwrap_or("").to_string()
         } else {
             serde_json::to_string(event).unwrap_or_default()
         };
-        if haystack.to_ascii_lowercase().contains(&needle) {
-            if let Some(line) = render_event(event) {
-                lines.push(line);
-            }
+        if !haystack.to_ascii_lowercase().contains(&needle) {
+            continue;
         }
-        if lines.len() >= MAX_RENDERED_ITEMS {
+        let Some(line) = render_event(event) else {
+            continue;
+        };
+        // Capped only when a renderable match is left over after a full list.
+        if lines.len() == MAX_RENDERED_ITEMS {
+            capped = true;
             break;
         }
+        lines.push(line);
     }
-    if lines.is_empty() {
+    let text = if lines.is_empty() {
         "No matching history events recorded.".to_string()
     } else {
         lines.join("\n")
-    }
+    };
+    Lookup { text, capped }
 }
 
 fn render_event(event: &HistoryEvent) -> Option<String> {

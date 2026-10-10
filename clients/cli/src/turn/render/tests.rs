@@ -182,7 +182,9 @@ fn a_step_row_is_a_verb_a_target_and_its_meta() {
         (
             "text_search",
             serde_json::json!({ "pattern": "fn" }),
-            Some(r#"{"code":"ok","summary":"200 hits","data":{"count":200,"truncated":true}}"#),
+            Some(
+                r#"{"code":"truncated","summary":"200 hits","data":{"count":200,"truncated":true}}"#,
+            ),
             "  ✓ Search  \"fn\"",
             "200+ matches · 12ms",
         ),

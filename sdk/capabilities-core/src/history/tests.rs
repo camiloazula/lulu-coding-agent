@@ -482,3 +482,24 @@ fn a_recovered_turn_is_searchable_and_works_on_its_question() {
         "turn recovered (what is in the crates?)"
     );
 }
+
+#[test]
+fn a_lookup_past_its_item_limit_says_it_is_capped() {
+    // Nine matches, eight listed: the lookup is capped. Eight matches exactly
+    // list them all and are not capped: nothing was left out.
+    let matching = |n: u32| {
+        let mut event = HistoryEvent::new("s1", "r1", n, HistoryKind::UserRequest);
+        event.summary = Some(format!("needle {n}"));
+        event
+    };
+    let nine: Vec<HistoryEvent> = (1..=9).map(matching).collect();
+    let capped = lookup_result(&nine, "search needle");
+    assert!(capped.capped);
+    assert_eq!(capped.text.lines().count(), 8, "{}", capped.text);
+    assert_eq!(lookup(&nine, "search needle"), capped.text);
+
+    let eight: Vec<HistoryEvent> = (1..=8).map(matching).collect();
+    let whole = lookup_result(&eight, "search needle");
+    assert!(!whole.capped);
+    assert_eq!(whole.text.lines().count(), 8, "{}", whole.text);
+}

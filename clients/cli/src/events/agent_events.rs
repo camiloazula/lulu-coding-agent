@@ -507,6 +507,70 @@ mod tests {
         assert_eq!(tool_status_from_result("just some text"), ToolStatus::Done);
     }
 
+    #[test]
+    fn a_clamped_bash_result_settles_like_a_whole_one() {
+        // `bash` reports a clamped output as `truncated` (one meaning of the
+        // code, see `ToolCode`). The TUI glyph is the same as for the whole
+        // output of a command that succeeded, and a failing clamped command
+        // still shows as failed.
+        let whole = r#"{"code":"ok","summary":"exit=0: row 1","data":{"exit":0,"output":"row 1\nrow 2","truncated":false,"total_bytes":10,"key_lines":[]}}"#;
+        let clamped = r#"{"code":"truncated","summary":"exit=0: row 1","data":{"exit":0,"output":"row 1\n…[90000 chars omitted]…\nrow 6000","truncated":true,"total_bytes":90000,"key_lines":[]}}"#;
+        let failed = r#"{"code":"error","summary":"exit=1: boom","error":"command exited with code 1","data":{"exit":1,"output":"…[90000 chars omitted]…\nboom","truncated":true,"total_bytes":90000,"key_lines":["error: boom"]}}"#;
+        assert_eq!(tool_status_from_result(clamped), ToolStatus::Done);
+        assert_eq!(
+            tool_status_from_result(clamped),
+            tool_status_from_result(whole),
+        );
+        assert_eq!(tool_status_from_result(failed), ToolStatus::Error);
+    }
+
+    /// A clamped `bash` step (`truncated`) prints as a whole one does: its
+    /// row carries the done glyph, never the failure mark.
+    #[tokio::test]
+    async fn a_clamped_bash_step_prints_as_done() {
+        let mut app = test_app();
+        app.start_stream();
+        let mut printed = flush(&mut app);
+        let args = serde_json::json!({ "command": "seq 1 6000" });
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ToolStart {
+                name: "bash".to_string(),
+                label: crate::registration::label_of("bash", &args),
+                args: args.clone(),
+                call_id: "c1".to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ToolEnd {
+                call_id: "c1".to_string(),
+                result: r#"{"code":"truncated","summary":"exit=0: 1","data":{"exit":0,"output":"1\n…[9000 chars omitted]…\n6000","truncated":true,"total_bytes":25000,"key_lines":[]}}"#
+                    .to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+        )
+        .await;
+        handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
+        printed.extend(flush(&mut app));
+
+        let steps: Vec<&String> = printed
+            .iter()
+            .filter(|row| row.contains("seq 1 6000"))
+            .collect();
+        assert_eq!(steps.len(), 1, "printed once: {printed:?}");
+        assert!(steps[0].starts_with("  ✓ "), "{}", steps[0]);
+        assert!(!steps[0].contains('✗'), "{}", steps[0]);
+    }
+
     #[tokio::test]
     async fn done_renders_output_but_queue_waits_for_turn_idle() {
         let mut app = test_app();

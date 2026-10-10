@@ -262,8 +262,9 @@ pub struct FileChange {
 }
 
 /// The file change a successful `edit` or `write` result reports, or `None`
-/// when the call is neither, failed, or carries no text to compare (the
-/// sandbox gave up capturing a large file: no diff rather than a wrong one).
+/// when the call is neither, failed, or carries no text to compare. A capture
+/// cut at its limit is `truncated`, not `ok`, so it has no diff rather than a
+/// wrong one.
 #[must_use]
 pub fn file_change(tool: ToolIdentity, result: &str) -> Option<FileChange> {
     if !matches!(tool, ToolIdentity::Edit | ToolIdentity::Write) {
@@ -274,9 +275,6 @@ pub fn file_change(tool: ToolIdentity, result: &str) -> Option<FileChange> {
         return None;
     }
     let data = parsed.get("data")?;
-    if data.get("truncated").and_then(Value::as_bool) == Some(true) {
-        return None;
-    }
     let text = |key: &str| data.get(key).and_then(Value::as_str).map(str::to_string);
     let created = data.get("created").and_then(Value::as_bool) == Some(true);
     let before = match tool {

@@ -15,7 +15,7 @@
     "result": {
       "$defs": {
         "ToolCode": {
-          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output. For `write` and `edit` only the copy of the file in `data` is cut; the change itself is complete, so do not repeat the call.",
           "enum": [
             "ok",
             "error",
@@ -39,11 +39,11 @@
               "type": "string"
             },
             "truncated": {
-              "description": "True when the body hit the size cap and `content` is only the head.",
+              "description": "`true` when the body hit the size cap, so `content` is only its head and the page is longer. The envelope's `code` is `truncated` then: say the page was cut off, rather than answering as if `content` were all of it.",
               "type": "boolean"
             },
             "truncated_at_chars": {
-              "description": "The char cap that fired — present only when `truncated`, so the model\nknows the source is longer than what it received (zero-trust M1).",
+              "description": "The char cap that cut `content`. Present only when `truncated`: the source is longer than the cap, so quote it as partial rather than complete.",
               "minimum": 0,
               "type": "integer"
             }
@@ -59,7 +59,8 @@
       },
       "properties": {
         "code": {
-          "$ref": "#/$defs/ToolCode"
+          "$ref": "#/$defs/ToolCode",
+          "description": "How the call went: `ok` (whole result), `truncated` (worked, but `data` is capped) or `error` (failed). Act on the code before reading the rest."
         },
         "data": {
           "anyOf": [
@@ -69,12 +70,15 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The tool's payload. Present for `ok` and `truncated`, and for an `error` that still produced output (such as a command that exited non-zero). Absent when nothing ran."
         },
         "error": {
+          "description": "Why the call did not succeed. Present only with `code` `error`. Fix the cause it names (an argument, a path, a permission) before retrying; do not repeat the same call unchanged.",
           "type": "string"
         },
         "summary": {
+          "description": "A one-line reading of the result, for orientation only. It can round off or omit what `data` holds, so use `data` for the facts.",
           "type": "string"
         }
       },
