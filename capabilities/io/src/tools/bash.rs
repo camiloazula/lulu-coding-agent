@@ -10,8 +10,9 @@ use capabilities_core::{is_shell_inspection_command, CapabilityContext};
 
 use crate::format::{clamp_chars_with_hint, extract_key_lines, MAX_EXCERPT_CHARS};
 use crate::response::{BashData, ToolResponse};
-use crate::state::{Inner, SandboxError};
+use crate::state::{Inner, SandboxError, STATE_OWNER};
 use crate::test_output::fold_passing_tests;
+use crate::tools::bash_guard::{self, TimeoutGuard};
 
 /// Timeout applied when the model passes none.
 pub(crate) const DEFAULT_BASH_TIMEOUT_SECS: u32 = 30;
@@ -24,13 +25,17 @@ pub(crate) const MAX_BASH_TIMEOUT_SECS: u32 = 600;
 /// The shortest timeout a model may ask for; anything lower is raised to it.
 pub(crate) const MIN_BASH_TIMEOUT_SECS: u32 = 1;
 
-/// The wall-clock budget for a `bash` call: the requested seconds, defaulted
-/// and clamped to [`MIN_BASH_TIMEOUT_SECS`]..=[`MAX_BASH_TIMEOUT_SECS`].
-pub(crate) fn effective_timeout(requested: Option<u32>) -> Duration {
-    let secs = requested
+/// The seconds a `bash` call runs for: the requested value, defaulted and
+/// clamped to [`MIN_BASH_TIMEOUT_SECS`]..=[`MAX_BASH_TIMEOUT_SECS`].
+pub(crate) fn effective_secs(requested: Option<u32>) -> u32 {
+    requested
         .unwrap_or(DEFAULT_BASH_TIMEOUT_SECS)
-        .clamp(MIN_BASH_TIMEOUT_SECS, MAX_BASH_TIMEOUT_SECS);
-    Duration::from_secs(u64::from(secs))
+        .clamp(MIN_BASH_TIMEOUT_SECS, MAX_BASH_TIMEOUT_SECS)
+}
+
+/// The wall-clock budget for a `bash` call (see [`effective_secs`]).
+pub(crate) fn effective_timeout(requested: Option<u32>) -> Duration {
+    Duration::from_secs(u64::from(effective_secs(requested)))
 }
 
 pub(crate) async fn run_bash(
@@ -39,17 +44,26 @@ pub(crate) async fn run_bash(
     command: String,
     timeout_secs: Option<u32>,
 ) -> ToolResponse<BashData> {
-    let timeout = effective_timeout(timeout_secs);
-    let output = match inner.bash(ctx, &command, timeout).await {
-        Ok(o) => o,
-        Err(SandboxError::Timeout(d)) => {
-            return ToolResponse::error(
-                format!("timeout after {}s", d.as_secs()),
-                format!(
-                    "command timed out: {}",
-                    command.chars().take(200).collect::<String>()
-                ),
-            );
+    let secs = effective_secs(timeout_secs);
+    let guard = ctx.session_state.get_or_insert_with(
+        STATE_OWNER,
+        bash_guard::GUARD_NAME,
+        TimeoutGuard::default,
+    );
+    if let Some(message) = bash_guard::refusal(guard.last().as_ref(), &command, secs) {
+        return ToolResponse::error("refused: the same command timed out", message);
+    }
+    let output = match inner
+        .bash(ctx, &command, effective_timeout(timeout_secs))
+        .await
+    {
+        Ok(o) => {
+            guard.record_completed();
+            o
+        }
+        Err(SandboxError::Timeout(_)) => {
+            guard.record_timeout(&command, secs);
+            return timed_out(&command, secs);
         }
         Err(e) => return ToolResponse::error("shell error", e.to_string()),
     };
@@ -60,6 +74,35 @@ pub(crate) async fn run_bash(
     };
     shape_result(&command, output.exit_code, &raw)
 }
+
+/// The result of a command the timeout killed: its output is gone, so the
+/// message says what the model can do next. Below the maximum the remedy is a
+/// larger `timeout`. At the maximum there is none, so the remedy is to run the
+/// command in the background and read its output file.
+pub(crate) fn timed_out(command: &str, secs: u32) -> ToolResponse<BashData> {
+    // The error is kept to 400 characters (`ToolResponse::error`), so the
+    // command is clipped short and the remedy stays whole.
+    let shown: String = command.chars().take(TIMED_OUT_COMMAND_CHARS).collect();
+    let remedy = if secs < MAX_BASH_TIMEOUT_SECS {
+        format!("Pass a larger `timeout`, up to {MAX_BASH_TIMEOUT_SECS}, to give it longer.")
+    } else {
+        format!(
+            "At the maximum of {MAX_BASH_TIMEOUT_SECS}s, run it in the background from the \
+             workspace root with its output to a file (`<command> > run.log 2>&1 &`), then \
+             `read` that file."
+        )
+    };
+    ToolResponse::error(
+        format!("timeout after {secs}s"),
+        format!(
+            "command timed out after {secs}s and was killed, its output discarded: {shown}. \
+             {remedy}"
+        ),
+    )
+}
+
+/// How much of a timed-out command its error message repeats.
+const TIMED_OUT_COMMAND_CHARS: usize = 120;
 
 /// The line that separates a command's stderr from its stdout in the raw text.
 const STDERR_MARKER: &str = "[stderr]";
@@ -257,6 +300,59 @@ mod tests {
         assert!(inspection_hint("cd crates && ls").is_some());
         assert!(inspection_hint("cargo test").is_none());
         assert!(inspection_hint("just verify").is_none());
+    }
+
+    #[test]
+    fn a_timeout_below_the_maximum_names_the_larger_timeout() {
+        let out = timed_out("cargo test", 30);
+        assert_eq!(out.code, ToolCode::Error);
+        assert_eq!(out.summary, "timeout after 30s");
+        let error = out.error.expect("a timeout is an error");
+        assert!(
+            error.contains("command timed out after 30s and was killed"),
+            "{error}"
+        );
+        assert!(error.contains("output discarded"), "{error}");
+        assert!(error.contains("larger `timeout`, up to 600,"), "{error}");
+        assert!(!error.contains("background"), "{error}");
+    }
+
+    #[test]
+    fn a_timeout_at_the_maximum_gives_the_background_advice_and_no_larger_timeout() {
+        // There is no larger timeout to ask for at the maximum, so the message
+        // must not suggest one; it names the background run and the read.
+        let long = format!("sleep 1000 {}", "x".repeat(300));
+        let out = timed_out(&long, MAX_BASH_TIMEOUT_SECS);
+        let error = out.error.expect("a timeout is an error");
+        assert!(error.contains("killed"), "{error}");
+        assert!(error.contains("At the maximum of 600s"), "{error}");
+        assert!(error.contains("run it in the background"), "{error}");
+        assert!(error.contains("`read` that file."), "{error}");
+        assert!(!error.contains("larger `timeout`"), "{error}");
+        // The whole remedy survives `ToolResponse::error`'s 400-character cap.
+        assert!(!error.ends_with('…'), "{error}");
+        assert!(error.chars().count() < 400, "{}", error.chars().count());
+    }
+
+    #[tokio::test]
+    async fn a_command_sent_to_the_background_outlives_its_call() {
+        // The advice at the maximum says a backgrounded command keeps running
+        // after the call returns and writes to its file. Pin that, not just the
+        // wording: the call returns at once, and the file fills in later.
+        let dir = tempfile::tempdir().expect("temp workspace");
+        let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
+        let ctx = CapabilityContext::detached();
+        let out = run_bash(
+            &inner,
+            &ctx,
+            "(sleep 0.3; echo finished) > run.log 2>&1 &".to_string(),
+            None,
+        )
+        .await;
+        assert_eq!(out.code, ToolCode::Ok, "{out:?}");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let written = std::fs::read_to_string(dir.path().join("run.log")).expect("run.log");
+        assert!(written.contains("finished"), "{written}");
     }
 
     /// The fields of every event logged while `f` runs, and what it returned.

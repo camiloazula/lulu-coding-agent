@@ -112,3 +112,40 @@ value is not checked against that schema, so a backend answer of any shape
 reaches the model unchanged. The golden snapshot for those tools records the
 io backend's envelope (the `ToolResponse` of the io types), not `RawEnvelope`'s
 schema.
+
+## A timed-out `bash` call
+
+A call the timeout kills returns `code: error`, and its output is gone. Its
+error names the seconds it ran, says the output was discarded, and gives the
+remedy: below the maximum (600 s), a larger `timeout`; at the maximum, run the
+command in the background with its output in a file and `read` that file.
+Only `read` is promised for that file, because `bash` has no job tool (see
+`docs/backlog.md`).
+
+The redirect is a guard in the io capability (`capabilities/io/src/tools/bash_guard.rs`),
+not in the agent's run loop:
+
+- The run loop sees argument text and result text. Knowing that a `bash`
+  call's `timeout` is its budget, and that `| tail` is a filter, is `bash`'s
+  own knowledge, and `sdk/agent` must not depend on the io capability.
+- io already keeps `bash`'s working directory in the session's
+  `SessionState`, so the guard's slot sits there too (no process static).
+- The slot holds the last `bash` call, and only if that call was killed. A
+  completed call clears it; a timeout replaces it.
+
+A call is refused only when all three hold: its command, with `2>&1` and
+trailing pipeline filters dropped, equals the killed command's; its effective
+`timeout` is not larger than the killed one's; and the killed timeout is below
+the maximum. The refusal is `code: error` and names the timeout to pass. At the
+maximum nothing is refused, because no larger timeout exists. A command that
+finished in time is never refused.
+
+Known limit: an edit between two runs does not clear the slot. A refused retry
+is always answered by a larger `timeout`, so the model is never left without a
+way to run the command.
+
+Pinned by `bash_guard`'s unit tests (comparison, timeout comparison, state), by
+`tools/bash.rs` (the message at and below the maximum; a background command
+outlives its call), and by `runtime/tests/bad_model.rs` (redirected at the same
+timeout, run at a larger one, not refused at the maximum, never refused when it
+finishes).
