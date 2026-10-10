@@ -1,0 +1,3 @@
+provenance: live (curl)
+version: oMLX 0.7.0 (Homebrew)
+from: POST http://localhost:8002/v1/chat/completions (HTTP 400), the raw bytes, a 107,145-token prompt after the same PUT, a throwaway oMLX instance on port 8002 (own settings directory, loopback only, auth.skip_api_key_verification on so the admin API needs no login), model Ornith-1.5-9B-MLX-4bit, on 2026-10-10: 'Prompt too long: 107145 tokens exceeds max context window of 100000 tokens'
