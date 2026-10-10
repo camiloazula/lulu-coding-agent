@@ -76,18 +76,44 @@ The message format is `Prompt too long: {n} tokens exceeds max context window of
 - Auth: `/v1/models` and inference use `verify_inference_api_key`, but `/v1/models/status` uses `verify_api_key` (`server.py` lines 3320 and 3413-3414). A server set to `allow_unauthenticated_inference` with an API key therefore serves `/v1/models` without a key but requires one for `/v1/models/status`. A Bearer key or `x-api-key` header is accepted (lines 323-386). The window is also in `/v1/models` → `max_model_len`, which needs no extra auth.
 - The `model` id must match an id or alias from `/v1/models`. An unknown id → 404 `Model '<id>' not found. Available models: …`, unless `model_fallback` is on, in which case it silently serves the default model instead (lines 1408-1444). Any request to an unloaded model loads it (it can take seconds and may evict another model). `/v1/models/status` → `loaded`/`is_loading` show the current state.
 
-## Open for the live check
-- How far does `count_tokens` drift from the prompt count the window check uses, with tools and thinking on (Qwen3.x templates)?
-- Is `tool_choice: "required"` or a named function honoured anywhere on Chat Completions (for example by the grammar or tool-parser path)? No enforcement was found in the source.
-- When a reply runs past `max_model_len` (prompt near the window plus a large `max_tokens`), does generation fail, degrade, or keep going? Nothing in the source stops it.
-- Does `max_model_len` change after a per-model `max_context_window` override is set in the admin UI, without a restart? The source reads the settings on each call, so it should.
+## Measured, 2026-10-10 (#225)
 
-## Draft fixtures
+Live against oMLX 0.7.0 (Homebrew) on an Apple Silicon Mac, in a throwaway `--home` and workspace, model `NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` (`nemotron_h`, 4-bit); a second model (`Ornith-1.5-9B-MLX-4bit`, a Qwen-family template) only for the effort row. The server had five models, each with the same window. Every probe had the 5-minute limit; one ran over it and says so. Each fact below says how it was measured; `fixtures/omlx/` holds the recorded answers.
+
+| Fact | Result | How measured |
+|---|---|---|
+| Window and where read | 262,144 tokens, `GET /v1/models` → `max_model_len`, for all five installed models | `lulu engine check` (`window 262144 tokens (engine)`, `input unknown`, `output cap unknown`); `models.json` |
+| Prompt over the window | HTTP 400, `Prompt too long: 262145 words …` shape of `error-overflow.json`, the same on Chat Completions and on Messages | `lulu engine check` over both protocols (262,145 words) |
+| Prompt near the window | A 252,929-token prompt (96.5%) is taken whole: HTTP 200, `prompt_tokens` 252,929, a one-line code written at its very start came back. Prefill took 197 s for the 154,625 tokens not already cached, and the memory guard reserved 0.89 GB, nowhere near the 40.2 GB ceiling | a needle request, then `count-near-window.json`; server log |
+| Silent cut | None: the prompt is taken whole or refused, at 99,298 tokens and at 252,929, the needle at the start survived both | the needle requests |
+| Reply past the window | **Not stopped.** The 252,932-token prompt plus a 12,000-token reply made 264,932 tokens, 2,788 over the window; it ended only at `max_tokens` (`finish_reason: length`). lulu keeps `prompt + max_tokens ≤ window` itself | `chat-past-window.json` (340 s, over the probe limit: the request asked for a 12,000-token reply) |
+| Count endpoint | Chat Completions: none (`lulu engine check` over the OpenAI protocol says so). Messages: `POST /v1/messages/count_tokens` answered 19 tokens for a one-line request and **exactly the chat `prompt_tokens`** with no tools: 99,298 and 252,929. With one tool it is **5 tokens under** (312 against 317, 1.6%), with thinking default or disabled alike. Only Nemotron's template was counted | `count-near-window.json`; paired requests |
+| `tool_choice` | `"required"` and a named function are both ignored on Chat Completions: the model answered "Hello!" with no tool call. Only `"none"` changes anything (source) | paired requests, Nemotron |
+| `cached_tokens` | Reported on every reply, streamed or not, in `usage.prompt_tokens_details`. The same 18,605-token request sent again reported 18,599 cached (all but the last 6 tokens). In an earlier 18,614-token run a change in the last line cached 18,432 (9 blocks of 2,048) and a change in the first word cached 0 | `chat-cold.json`, `chat-cached.json`, `chat-stream-cached.sse`; the earlier run |
+| Prompt count includes the cache | Yes: `prompt_tokens` is the whole prompt (18,605 cold and cached, 252,932 with 251,904 cached) | same |
+| Prefill speed | `usage` carries `prompt_eval_duration` and `prompt_tokens_per_second`. **The rate counts only the tokens evaluated:** a 99.97%-cached request reports 21 to 33 tokens a second. The real cold rate moves with the machine: 620 to 710 tok/s at 4,000 to 37,000 tokens (load average about 6), 1,880 tok/s on an earlier quiet run of 18.6k, 1,530 tok/s at 99,298, 790 tok/s for the last 154,625 tokens of the near-window prompt. A cached prompt answers its first token in 0.2 to 0.3 s | five cold runs and the near-window requests |
+| Effort | **Ignored, at every level, on both APIs and on two templates.** `reasoning_effort` (Chat Completions) and `output_config.effort` (Messages), levels `none` to `max`, are all accepted (200) and none changes the reasoning: five runs each, mean output tokens 903 with no field, 1,011 at `none`, 871 at `low`, 926 at `max` (Nemotron, Chat Completions); 984, 911, 858, 939 on Messages; Ornith 9B 282, 273, 273, 306. The spread inside one level (583 to 1,440 tokens) is larger than between levels. Nothing is refused, and `none` still reasons | `lulu engine check --efforts` over both protocols (fixtures `chat-effort-*`, `messages-effort-*`), then the five-run repeats above |
+| Thinking off | `chat_template_kwargs.enable_thinking: false` cut Nemotron's output from 903 to 387 tokens on average, but **one run in five still reasoned** (3,408 characters); on Ornith 9B 282 to 152. Messages `thinking: {type: disabled}` cut 984 to 215. The off switch is a request to the template, not a guarantee | the same repeats |
+| Retry after a reasoning-only cut-off (#204) | Works. With a 100-token reply room on Nemotron, three runs in three: the first request carried no off switch and was cut at the limit while reasoning; the retry carried `chat_template_kwargs: {"enable_thinking": false}` and the "do not reason" nudge, and ended with `finish_reason: stop` and an answer. (At a 300-token room the first reply sometimes wrote text before the cut, and then the ordinary "continue" nudge runs instead.) The answers were 26, 26 and 25 (the right one is 25): thinking off costs this model its arithmetic | `lulu -1` through a logging proxy that printed each request body; server log |
+
+**What the sweep's reading said.** `lulu engine check --efforts` printed "the reasoning changed with the level: the engine reads it" over both protocols. That is wrong for this engine: one sample a level, at the default temperature, differs by more than the 1.5× the reading allows from noise alone (1,503 to 3,233 characters on Chat Completions with no trend). The five-run repeats above are the measurement; the reading's rule is a code fix of its own.
+
+**What a person should do.** Nothing: effort is not offered for oMLX (the profile's effort fact is measured `false`, and `an_engine_that_ignores_effort_offers_none` pins that). Thinking is controlled with `/thinking`, which sends the off switch above.
+
+## Still open
+- The memory guard's real bodies (`prefill_memory_exceeded` 400, `prefill_memory_aborted`, the 507s). No safe request provokes them: the near-window prompt needed 0.89 GB, and lowering the server's memory guard is a change of its settings, which `lulu engine check` never makes. `error-oom*.json/sse` stay `source`.
+- Whether `max_model_len` follows a per-model `max_context_window` override set in the admin UI without a restart (changing it is a server setting).
+- The count's drift on a Qwen template with tools (only Nemotron's was counted), and whether the one run in five that ignores `enable_thinking: false` is Nemotron's template or the server.
+
+## Fixtures
 Under `fixtures/omlx/`, each with a `.provenance` file:
 - `models.json`: live, `GET /v1/models` (`server.py` `list_models`, lines 3320-3410).
 - `models-status.json`: live, `GET /v1/models/status` (lines 3413-3460). This is the limits endpoint.
 - `count.json` + `count.request.json`: live, `POST /v1/messages/count_tokens` (lines 6870-6966) against the already-loaded model.
-- `error-overflow.json`: source, `validate_context_window` + `http_exception_handler` (lines 2123-2139, 901-925). HTTP 400.
+- `error-overflow.json`: live, `lulu engine check` (2026-10-02); the same body came back on Chat Completions on 2026-10-10. HTTP 400. Written first from `validate_context_window` + `http_exception_handler` (lines 2123-2139, 901-925).
 - `error-oom.json`: source, the prefill guard 400 (lines 1055-1126; `scheduler.py` lines 11046-11087). Byte values are illustrative; the limit is the live `final_ceiling`.
 - `error-oom-load.json`: source, model too large, 507 (lines 1446-1449; `exceptions.py` lines 511-536). The ceiling value is illustrative.
 - `error-oom-stream-openai.sse` / `error-oom-stream-anthropic.sse`: source, the in-stream memory abort (lines 5609-5613, 6197-6211; `engine_core.py` lines 880-935).
+- `chat-effort-<level>.json` and `messages-effort-<level>.json` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`): live, `lulu engine check --efforts` over each API, 2026-10-10. `error-effort-*` does not exist: no level was refused.
+- `chat-cold.json`, `chat-cached.json`, `chat-stream-cached.sse`: live, the cost facts above, 2026-10-10.
+- `chat-past-window.json` (reply text elided) and `count-near-window.json`: live, the window facts above, 2026-10-10.
