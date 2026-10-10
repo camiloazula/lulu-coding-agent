@@ -40,30 +40,35 @@ pub fn compose_system_prompt(cfg: &Config, instructions: &[Instruction]) -> Stri
     let mut body = template.to_string();
     let mut unplaced: Vec<&str> = Vec::new();
     for step in WorkflowStep::ALL {
-        let texts = instructions
+        let texts: Vec<&str> = instructions
             .iter()
             .filter(|i| i.step == step)
             .map(|i| i.text.trim())
-            .filter(|text| !text.is_empty());
+            .filter(|text| !text.is_empty())
+            .collect();
         if body.contains(step.marker()) {
-            let filled: Vec<&str> = texts.collect();
-            let filled = if filled.is_empty() {
-                String::new()
-            } else {
-                format!(" {}", filled.join(" "))
-            };
-            body = body.replace(step.marker(), &filled);
+            // One bullet per instruction, under the step's own line.
+            let mut bullets = String::new();
+            for text in texts {
+                bullets.push_str("\n   - ");
+                bullets.push_str(text);
+            }
+            body = body.replace(step.marker(), &bullets);
         } else {
             unplaced.extend(texts);
         }
     }
-    // A marker the capabilities left empty still goes: it is not text for the model.
+    // A marker no capability filled still goes: it is not text for the model.
     for step in WorkflowStep::ALL {
         body = body.replace(step.marker(), "");
     }
     if !unplaced.is_empty() {
         body.push_str("\n\n# Capabilities\n\n");
-        body.push_str(&unplaced.join("\n\n"));
+        for text in unplaced {
+            body.push_str("- ");
+            body.push_str(text);
+            body.push('\n');
+        }
     }
 
     let body = body.trim();
@@ -128,18 +133,25 @@ mod tests {
         assert!(!prompt.contains("# Capabilities"), "{prompt}");
         assert!(!prompt.contains("{{"), "no slot marker is left: {prompt}");
 
-        let line = |start: &str| {
-            prompt
-                .lines()
-                .find(|l| l.starts_with(start))
+        // A step is its own line plus the bullets under it.
+        let step = |start: &str| -> String {
+            let mut lines = prompt.lines().skip_while(|l| !l.starts_with(start));
+            let mut block = lines
+                .next()
                 .unwrap_or_else(|| panic!("{start}: {prompt}"))
-                .to_string()
+                .to_string();
+            for line in lines.take_while(|l| l.starts_with("   - ")) {
+                block.push('\n');
+                block.push_str(line);
+            }
+            block
         };
-        assert!(line("1. Inspect:").contains("`read` shows a file"));
-        assert!(line("2. Modify:").contains("`edit` changes part of an existing file"));
-        assert!(line("3. Test:").contains("`bash` runs builds"));
-        assert!(line("4. Report:").contains("Cite the `file:line`"));
-        assert!(line("2. Modify:").contains("before you edit it"));
+        assert!(step("1. Inspect:").contains("\n   - `read` shows a file"));
+        assert!(step("1. Inspect:").contains("\n   - `text_search` finds text"));
+        assert!(step("2. Modify:").contains("\n   - `edit` changes part of an existing file"));
+        assert!(step("2. Modify:").contains("before you edit it"));
+        assert!(step("3. Test:").contains("\n   - `bash` runs builds"));
+        assert!(step("4. Report:").contains("\n   - Cite the `file:line`"));
     }
 
     /// Capabilities can be disabled, so the base instructions name none of
@@ -208,7 +220,7 @@ mod tests {
             .split_once("# Capabilities")
             .expect("capability text follows");
         assert!(head.ends_with("- Only this.\n\n"), "{prompt}");
-        assert!(tail.contains("`read` shows a file"), "{prompt}");
+        assert!(tail.contains("- `read` shows a file"), "{prompt}");
         assert!(!prompt.contains("{{"), "{prompt}");
     }
 

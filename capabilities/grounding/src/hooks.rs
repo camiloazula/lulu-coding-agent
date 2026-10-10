@@ -34,20 +34,14 @@ impl Capability for GroundingCapability {
     }
 
     fn instructions(&self) -> Vec<Instruction> {
-        vec![
-            Instruction::new(
-                WorkflowStep::Inspect,
-                include_str!("prompts/INSPECT.md").trim(),
-            ),
-            Instruction::new(
-                WorkflowStep::Modify,
-                include_str!("prompts/MODIFY.md").trim(),
-            ),
-            Instruction::new(
-                WorkflowStep::Report,
-                include_str!("prompts/REPORT.md").trim(),
-            ),
+        [
+            (WorkflowStep::Inspect, include_str!("prompts/INSPECT.md")),
+            (WorkflowStep::Modify, include_str!("prompts/MODIFY.md")),
+            (WorkflowStep::Report, include_str!("prompts/REPORT.md")),
         ]
+        .into_iter()
+        .flat_map(|(step, text)| Instruction::lines(step, text))
+        .collect()
     }
 
     /// Start each turn with a clean ledger. Resetting here (not clearing in

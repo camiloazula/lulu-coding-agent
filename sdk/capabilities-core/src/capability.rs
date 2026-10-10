@@ -61,6 +61,17 @@ impl Instruction {
             text: text.into(),
         }
     }
+
+    /// One instruction per non-empty line of `text`, all for `step`: a prompt
+    /// file with a line per rule becomes a bullet per rule.
+    #[must_use]
+    pub fn lines(step: WorkflowStep, text: &str) -> Vec<Self> {
+        text.lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(|line| Self::new(step, line))
+            .collect()
+    }
 }
 
 /// Capability typing: capabilities of the same `Slot(s)` are
