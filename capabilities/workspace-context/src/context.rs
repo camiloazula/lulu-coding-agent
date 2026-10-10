@@ -10,12 +10,10 @@ pub(crate) const POINTER_MAX_BYTES: usize = 2048;
 /// How the project config file's `instructions` are named in their frame.
 pub(crate) const PROJECT_CONFIG_FILE: &str = ".lulu/config.yaml";
 
-/// `profile`'s project context: `summary` (the I/O backend's, computed once
-/// for every profile), the guides `profile` names, and the `instructions` a
+/// `profile`'s project context: the guides `profile` names, and the `instructions` a
 /// project config adds (`config::Config::project_instructions`).
 pub(crate) fn discover_project_context(
     workspace_dirs: &[PathBuf],
-    summary: Option<String>,
     profile: config::Profile,
     project_instructions: Option<&str>,
 ) -> ProjectContext {
@@ -31,7 +29,6 @@ pub(crate) fn discover_project_context(
             body: text.to_string(),
         });
     ProjectContext {
-        summary,
         guide,
         linked,
         instructions,
@@ -342,13 +339,6 @@ pub(crate) async fn render_context(
         lines.push(format!("- Working directory: {}", dir.display()));
         if let Some(branch) = git_branch(dir).await {
             lines.push(format!("- Git branch: {branch}"));
-        }
-    }
-    // The project's true identity (languages + ecosystems), so the model never
-    // has to infer "what is this" from incidental tooling files.
-    if let Some(summary) = &project.summary {
-        if !summary.is_empty() {
-            lines.push(format!("- Project: {summary}"));
         }
     }
     let mut block = lines.join("\n");

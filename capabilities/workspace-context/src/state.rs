@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use capabilities_core::{CapabilityContext, CapabilityResources, CodeIntelligence};
+use capabilities_core::{CapabilityContext, CapabilityResources};
 use config::Profile;
 
 #[derive(Debug, Clone)]
@@ -13,7 +13,6 @@ pub(crate) struct ProjectGuide {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ProjectContext {
-    pub(crate) summary: Option<String>,
     pub(crate) guide: Option<ProjectGuide>,
     /// The workspace-root markdown file a short pointer guide names, followed
     /// one hop. `None` when the guide is long or names nothing readable.
@@ -27,7 +26,6 @@ pub(crate) struct ProjectContext {
 /// Resources and discovered project context owned by one capability instance.
 #[derive(Default)]
 pub(crate) struct WorkspaceContextState {
-    code_intelligence: RwLock<Option<Arc<dyn CodeIntelligence>>>,
     workspace_dirs: RwLock<Arc<[PathBuf]>>,
     /// Every profile's project context: each session reads its own profile's.
     projects: RwLock<HashMap<Profile, ProjectContext>>,
@@ -38,20 +36,9 @@ pub(crate) struct WorkspaceContextState {
 impl WorkspaceContextState {
     pub(crate) fn bind_resources(&self, resources: &CapabilityResources) {
         *self
-            .code_intelligence
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = resources.code_intelligence();
-        *self
             .workspace_dirs
             .write()
             .unwrap_or_else(PoisonError::into_inner) = resources.workspace_dirs();
-    }
-
-    pub(crate) fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
-        self.code_intelligence
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
     }
 
     pub(crate) fn bound_workspace_dirs(&self) -> Arc<[PathBuf]> {
