@@ -5,7 +5,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use async_trait::async_trait;
 use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, CapabilityResources, CapabilitySetting,
-    RequestEdit, SessionMemory,
+    Instruction, RequestEdit, SessionMemory, WorkflowStep,
 };
 use model::Tool;
 
@@ -116,6 +116,26 @@ impl MemoryCapability {
 
 #[async_trait]
 impl Capability for MemoryCapability {
+    /// The one exception to "skip hidden files": a path under the folder this
+    /// backend keeps session state in, when one of lulu's own notes (a
+    /// truncated or elided output, the list of spilled outputs) names it. The
+    /// folder is read from the backend, so the text follows a relocated or
+    /// replaced layout, and a backend with no such folder adds nothing.
+    fn instructions(&self) -> Vec<Instruction> {
+        let Some(dir) = self.inner.handle.sessions_dir() else {
+            return Vec::new();
+        };
+        let dir = dir.to_string_lossy();
+        let dir = dir.trim_end_matches('/');
+        vec![Instruction::new(
+            WorkflowStep::Inspect,
+            format!(
+                "Files under `{dir}/` are hidden, but `read` one when a note from lulu \
+                 (a truncated or elided output, the list of spilled outputs) names its path."
+            ),
+        )]
+    }
+
     fn name(&self) -> &'static str {
         CAPABILITY_NAME
     }

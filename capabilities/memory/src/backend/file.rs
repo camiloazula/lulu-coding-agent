@@ -233,6 +233,10 @@ impl SessionMemory for FileMemory {
     fn layout(&self, session_id: &str) -> Option<SessionLayout> {
         SessionLayout::under(&self.sessions_root, session_id)
     }
+
+    fn sessions_dir(&self) -> Option<PathBuf> {
+        Some(self.sessions_root.clone())
+    }
 }
 
 #[async_trait]

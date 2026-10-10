@@ -182,6 +182,14 @@ pub trait SessionMemory: Send + Sync + 'static {
     /// Where `session_id`'s workspace-local state lives, or `None` for an id
     /// this backend cannot lay out.
     fn layout(&self, session_id: &str) -> Option<SessionLayout>;
+
+    /// The folder, relative to the workspace root, under which every session
+    /// keeps its workspace-local state (`.lulu/sessions` for the file
+    /// backend); `None` for a backend with no such folder. The system prompt
+    /// names it from here, so it is never written down anywhere else.
+    fn sessions_dir(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 #[cfg(test)]

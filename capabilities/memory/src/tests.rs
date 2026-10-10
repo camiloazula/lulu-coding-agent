@@ -327,6 +327,34 @@ async fn history_lookup_reads_the_session_journal() {
     assert!(output.contains("no workspace"), "{output}");
 }
 
+// --- the hidden-files exception ----------------------------------------------
+
+/// The one exception to "skip hidden files" is built from the folder the
+/// backend actually uses, in the inspect step.
+#[test]
+fn instructions_name_the_folder_the_backend_keeps_sessions_in() {
+    let home = tempfile::TempDir::new().unwrap();
+    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let steps = cap.instructions();
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert_eq!(steps[0].step, capabilities_core::WorkflowStep::Inspect);
+    let dir = crate::WORKSPACE_SESSIONS_DIR;
+    assert!(steps[0].text.contains(&format!("`{dir}/`")), "{steps:?}");
+    assert!(steps[0].text.contains("a note from lulu"), "{steps:?}");
+    assert_eq!(
+        cap.handle().sessions_dir().as_deref(),
+        Some(Path::new(dir)),
+        "the prompt and the layout come from one place"
+    );
+}
+
+/// A memory with no storage keeps nothing in the workspace, so it adds no
+/// exception to a rule that is otherwise "skip hidden files".
+#[test]
+fn a_memory_without_storage_names_no_folder() {
+    assert!(MemoryCapability::default().instructions().is_empty());
+}
+
 // --- file backend -----------------------------------------------------------
 
 #[tokio::test]
