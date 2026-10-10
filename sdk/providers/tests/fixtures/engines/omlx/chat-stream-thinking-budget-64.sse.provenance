@@ -1,0 +1,3 @@
+provenance: live (curl)
+version: oMLX 0.7.0 (Homebrew)
+from: POST http://localhost:8000/v1/chat/completions with stream true (HTTP 200), request chat-stream-thinking-budget-64.request.json (the sheep puzzle, thinking on, thinking_budget 64), model NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit, temperature 0.2, on 2026-10-10: the raw SSE of one of 30 streams at this budget (0 of 30 with a doubled answer); 202 characters of reasoning deltas, then one answer (25 sheep) as content, no stray tag

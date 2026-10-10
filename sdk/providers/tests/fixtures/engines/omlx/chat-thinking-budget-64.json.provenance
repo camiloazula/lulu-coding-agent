@@ -1,0 +1,3 @@
+provenance: live (curl)
+version: oMLX 0.7.0 (Homebrew)
+from: POST http://localhost:8000/v1/chat/completions (HTTP 200), the raw response bytes, request chat-thinking-budget-64.request.json (the sheep puzzle, thinking on, thinking_budget 64), model NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit, temperature 0.2, on 2026-10-10: the server capped the thinking (201 reasoning characters, 239 completion tokens) and the model closed its own think block; the answer is 25

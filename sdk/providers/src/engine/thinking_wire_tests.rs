@@ -123,6 +123,47 @@ async fn omlx_chat_completions_is_told_thinking_is_off_with_the_template_flag() 
     assert!(events.iter().all(Result::is_ok), "{events:?}");
 }
 
+/// oMLX, Chat Completions (measured 2026-10-10, #375): a cap is
+/// `thinking_budget: n` with thinking left on, a person's own
+/// `thinking_budget` is kept, and a server that refuses the field gets the
+/// request once more without it.
+#[tokio::test]
+async fn omlx_chat_completions_is_told_how_much_thinking_it_may_use() {
+    let (bodies, events) = openai_run(
+        Some(Engine::Omlx),
+        ok_openai(),
+        Some(Reasoning::Capped(256)),
+    )
+    .await;
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["thinking_budget"], json!(256));
+    assert!(bodies[0].get("chat_template_kwargs").is_none());
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+
+    let (bodies, _) = openai_run_with(
+        Some(Engine::Omlx),
+        ok_openai(),
+        Some(Reasoning::Capped(256)),
+        extra(json!({"thinking_budget": 99})),
+    )
+    .await;
+    assert_eq!(bodies[0]["thinking_budget"], json!(99));
+
+    let rejection = (
+        422,
+        "application/json",
+        json!({"detail": "Extra inputs are not permitted: thinking_budget"}).to_string(),
+    );
+    let mut responses = vec![rejection];
+    responses.extend(ok_openai());
+    let (bodies, events) =
+        openai_run(Some(Engine::Omlx), responses, Some(Reasoning::Capped(256))).await;
+    assert_eq!(bodies.len(), 2, "one retry");
+    assert_eq!(bodies[0]["thinking_budget"], json!(256));
+    assert_eq!(bodies[1], openai_run(None, ok_openai(), None).await.0[0]);
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+}
+
 /// oMLX ignores the effort hint (measured), so an effort level is not sent
 /// (#356), on either API, and no template flag is written; a person's own
 /// `reasoning_effort` in `extra_body` is still theirs.
