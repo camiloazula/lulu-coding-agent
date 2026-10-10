@@ -181,7 +181,7 @@ its reported prompt count includes a cached prefix (`engines.md`).
 
 | Engine | File | Open |
 |---|---|---|
-| oMLX | `omlx.md` | 2 (measured in #225; the in-stream memory abort, the window override read live) |
+| oMLX | `omlx.md` | 1 (measured in #225; the in-stream memory abort) |
 | Ollama | `ollama.md` | 7 |
 | LM Studio | `lmstudio.md` | 10 |
 | llama.cpp server | `llamacpp.md` | 5 |

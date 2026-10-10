@@ -96,6 +96,14 @@ async fn omlx() {
             window: Some(262_144)
         }
     ));
+    // Live, 2026-10-10 (#370): an override set while the server runs moves the
+    // window at once, and the refusal names the new one.
+    assert!(matches!(
+        http_error(400, "omlx/error-overflow-override.json"),
+        ModelError::ContextOverflow {
+            window: Some(100_000)
+        }
+    ));
     assert!(matches!(
         http_error(400, "omlx/error-oom.json"),
         ModelError::ServerOutOfMemory { .. }
@@ -172,6 +180,14 @@ fn omlx_live_answers_say_what_the_doc_says() {
         .unwrap()
         .iter()
         .all(|block| block["type"] != "tool_use"));
+
+    // The window after the override: the list and the status both say 100,000
+    // while the training maximum is untouched.
+    let after = json("omlx/models-after-override.json");
+    assert_eq!(after["data"][0]["max_model_len"], 100_000);
+    let status = json("omlx/models-status-after-override.json");
+    assert_eq!(status["models"][0]["max_context_window"], 100_000);
+    assert_eq!(status["models"][0]["model_context_length"], 262_144);
 
     // A forced `list_dir` still got `read_file`, and `"none"` is the one that
     // works.
