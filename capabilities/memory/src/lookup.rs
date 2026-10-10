@@ -2,12 +2,18 @@
 
 use std::sync::Arc;
 
-use capabilities_core::{history, CapabilityContext, SessionMemory, ToolResponse};
+use capabilities_core::{history, model_schema, CapabilityContext, SessionMemory, ToolResponse};
 use model::{Tool, ToolDef, ToolDisplay, ToolTarget};
 use serde::{Deserialize, Serialize};
 use tool_macro::{ToolArgs, ToolResult};
 
 use crate::capability::MemoryInner;
+
+/// The compile-time check `#[tool]` makes for its own arguments and result:
+/// this tool is built by hand, so it makes the same check itself. The result is
+/// the envelope, whose payload must derive `ToolResult` (the envelope's own
+/// bound is blanket).
+fn assert_model_metadata<A: capabilities_core::ToolArgs, R: capabilities_core::ToolResult>() {}
 
 #[derive(Debug, Clone, Deserialize, ToolArgs)]
 pub(crate) struct HistoryLookupArgs {
@@ -28,13 +34,11 @@ pub(crate) struct HistoryLookupData {
 }
 
 pub(crate) fn history_lookup_tool(inner: Arc<MemoryInner>) -> Tool<CapabilityContext> {
+    assert_model_metadata::<HistoryLookupArgs, ToolResponse<HistoryLookupData>>();
     let def = ToolDef::new(
         "history_lookup",
         "Look up exact prior session facts from lulu's execution journal: failed commands, files touched, or literal event text. This is for recovery, not broad semantic search.",
-        model::slim_schema(
-            serde_json::to_value(schemars::schema_for!(HistoryLookupArgs))
-                .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
-        ),
+        model_schema::<HistoryLookupArgs>(),
     )
     .with_display(ToolDisplay::new("Recall", ToolTarget::Text("{query}")));
     Tool::typed(

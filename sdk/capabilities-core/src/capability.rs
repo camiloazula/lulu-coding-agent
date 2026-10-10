@@ -632,8 +632,9 @@ pub trait Capability: Send + Sync + 'static {
 /// Validate that every tool carries a non-empty description and that every
 /// JSON-schema parameter does too. The `#[tool]` macro enforces the *tool*-level
 /// name + description at compile time, but it can't see inside the args struct —
-/// so a field added without a doc-comment (or `#[schemars(description = ...)]`)
-/// would silently ship an undocumented parameter to the model. Agent assembly
+/// so a parameter whose schema has no description (a proxy tool's server schema that
+/// omits one) would silently ship undocumented to the model. Tools whose arguments derive `ToolArgs`
+/// cannot reach this: the derive rejects a field without `#[field(description)]`. Agent assembly
 /// also debug-asserts this over the final loaded tool set; the per-crate tests
 /// remain because they point the failure at the owning capability before a full
 /// bundle is assembled. Returns the first problem found, or `Ok(())` when all

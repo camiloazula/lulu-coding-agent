@@ -11,9 +11,9 @@
 //!
 //! it leaves the method untouched and additionally generates a
 //! `my_tool_tool(&self) -> model::Tool<CapabilityContext>` builder. `MyArgs`
-//! supplies the JSON schema (via its `schemars::JsonSchema` derive — the field
-//! doc-comments become the schema descriptions); `MyOut` is any
-//! `serde::Serialize`. The framework decodes the model's JSON arguments into
+//! supplies the JSON schema via `#[derive(ToolArgs)]`, whose `#[field(description)]`
+//! attributes are the schema descriptions (doc comments are not sent to the model);
+//! `MyOut` is a `ToolResult`. The framework decodes the model's JSON arguments into
 //! `MyArgs` and re-serializes the result — see `model::Tool::typed`.
 //!
 //! `MyArgs` and the result payload carry their model-facing schema as attributes:

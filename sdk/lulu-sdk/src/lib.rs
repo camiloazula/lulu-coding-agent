@@ -69,7 +69,8 @@ pub use agent::{
 pub use agent::credentials;
 
 // The caller's own tools: `#[tool]` on an async method (its arguments derive
-// `JsonSchema` and `serde::Deserialize`), or a `Tool` built by hand.
+// `ToolArgs` and `serde::Deserialize`, its result `ToolResult`), or a `Tool`
+// built by hand.
 pub use agent::{CapabilityContext, Tool, ToolDef};
 pub use schemars::JsonSchema;
 pub use tool_macro::{tool, ToolArgs, ToolResult};

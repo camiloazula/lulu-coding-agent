@@ -1,6 +1,7 @@
 //! The golden snapshot of a capability's model-facing tool schemas: each tool's
-//! argument schema and result schema exactly as `#[tool]` sends or describes
-//! them (`model::slim_schema`). A capability keeps its snapshot in
+//! argument schema, exactly as `#[tool]` sends it (`model::slim_schema`), and its
+//! result schema, which `#[tool]` does not send. The snapshot records the result
+//! so that a change to it shows in review. A capability keeps its snapshot in
 //! `tests/golden/<name>.json` and checks it from a test, so a change to
 //! model-facing text shows in the PR diff. Regenerate a snapshot with
 //! `UPDATE_GOLDEN=1 cargo test -p <crate> golden` and review the diff.

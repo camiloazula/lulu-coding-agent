@@ -1,6 +1,8 @@
 //! Golden snapshot of the model-facing schemas of this capability's tools: each
-//! tool's argument schema and the result it returns, exactly as `#[tool]` sends
-//! or describes them. The file `tests/golden/code.json` is the snapshot, so a
+//! tool's argument schema, exactly as `#[tool]` sends it, and its result entry,
+//! which documents the envelope `capability-io` serializes for the backend to
+//! return (`#[tool]` does not send results; the result entries are the io
+//! backend's). The file `tests/golden/code.json` is the snapshot, so a
 //! change to model-facing text shows in the PR diff. Regenerate it with
 //! `UPDATE_GOLDEN=1 cargo test -p capability-code golden_schemas` and review the diff.
 

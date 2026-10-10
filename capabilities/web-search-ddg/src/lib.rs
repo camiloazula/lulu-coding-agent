@@ -43,19 +43,25 @@ pub struct WebSearchResult {
     pub url: String,
 }
 
-/// A typed caveat on a non-fatal `web_search` outcome — the cases that used to
-/// be returned as bare prose strings. Distinguishing them lets the model branch
-/// (retry on a block, treat an empty parse as suspected scraper breakage rather
-/// than proof of absence) instead of pattern-matching English.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(
+    description = "A typed caveat on a non-fatal `web_search` outcome — the cases that used to\n\
+                   be returned as bare prose strings. Distinguishing them lets the model branch\n\
+                   (retry on a block, treat an empty parse as suspected scraper breakage rather\n\
+                   than proof of absence) instead of pattern-matching English."
+)]
 pub enum WebSearchNote {
-    /// `DuckDuckGo` served its anomaly/CAPTCHA page (rate limit or temporary
-    /// block). Not a result set — retry later or vary the query.
+    #[schemars(
+        description = "`DuckDuckGo` served its anomaly/CAPTCHA page (rate limit or temporary\n\
+                       block). Not a result set — retry later or vary the query."
+    )]
     Blocked,
-    /// The fetch succeeded but the parser matched zero result blocks — almost
-    /// always a DDG HTML-layout change that broke the scraper, NOT proof the
-    /// topic has no results.
+    #[schemars(
+        description = "The fetch succeeded but the parser matched zero result blocks — almost\n\
+                       always a DDG HTML-layout change that broke the scraper, NOT proof the\n\
+                       topic has no results."
+    )]
     ParsedZeroResults,
 }
 
@@ -78,19 +84,25 @@ pub struct WebSearchData {
     pub note: Option<WebSearchNote>,
 }
 
-/// Which kind of instant answer `DuckDuckGo` returned, so the model can
-/// interpret the `answer` field — or know to fall back to `web_search`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(
+    description = "Which kind of instant answer `DuckDuckGo` returned, so the model can\n\
+                   interpret the `answer` field — or know to fall back to `web_search`."
+)]
 pub enum InstantAnswerKind {
-    /// A direct answer — calculation, conversion, or hard fact (DDG `Answer`).
+    #[schemars(
+        description = "A direct answer — calculation, conversion, or hard fact (DDG `Answer`)."
+    )]
     Answer,
-    /// An encyclopedic abstract, Wikipedia-style (DDG `AbstractText`).
+    #[schemars(description = "An encyclopedic abstract, Wikipedia-style (DDG `AbstractText`).")]
     Abstract,
-    /// A dictionary definition (DDG `Definition`).
+    #[schemars(description = "A dictionary definition (DDG `Definition`).")]
     Definition,
-    /// No instant answer for this query — the common case for people, niche
-    /// topics, and general web queries. Use `web_search` instead.
+    #[schemars(
+        description = "No instant answer for this query — the common case for people, niche\n\
+                       topics, and general web queries. Use `web_search` instead."
+    )]
     None,
 }
 
