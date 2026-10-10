@@ -192,6 +192,25 @@ fn omlx_live_answers_say_what_the_doc_says() {
     let text = raw["choices"][0]["text"].as_str().unwrap();
     assert!(text.contains("</think>") && !text.contains("<think>"));
     assert!(!text.trim_start().starts_with("Here's a thinking process"));
+
+    // Over a stream (what lulu always uses) the draft is not filed as thinking:
+    // no reasoning delta, and the content holds a wrong first answer and then
+    // the real one.
+    let mut streamed = String::new();
+    for data in fixture("omlx/chat-stream-thinking-off-doubled.sse")
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter(|data| *data != "[DONE]")
+    {
+        let chunk: serde_json::Value = serde_json::from_str(data).unwrap();
+        for choice in chunk["choices"].as_array().into_iter().flatten() {
+            assert!(choice["delta"]
+                .get("reasoning_content")
+                .is_none_or(serde_json::Value::is_null));
+            streamed.push_str(choice["delta"]["content"].as_str().unwrap_or_default());
+        }
+    }
+    assert!(streamed.contains("26 sheep") && streamed.contains("25 sheep"));
     let leak = json("omlx/chat-thinking-off-leak.json");
     assert!(!leak["choices"][0]["message"]["reasoning_content"]
         .as_str()

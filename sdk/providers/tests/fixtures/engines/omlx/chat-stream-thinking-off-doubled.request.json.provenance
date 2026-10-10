@@ -1,0 +1,3 @@
+provenance: live (curl)
+version: oMLX 0.7.0 (Homebrew)
+from: the request body sent to POST http://localhost:8000/v1/chat/completions that got chat-stream-thinking-off-doubled.sse, on 2026-10-10
