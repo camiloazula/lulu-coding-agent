@@ -16,41 +16,59 @@
 use std::collections::BTreeMap;
 
 use capabilities_core::workspace_fs::{walk_nofollow, WalkEntryKind, WalkOptions};
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use tool_macro::ToolResult;
 
 use crate::response::ToolResponse;
 use crate::search::{detect_from_path, short_name};
 
 /// One language's share of the recognized code files.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(description = "One language's share of the recognized code files.")]
 pub struct LanguageStat {
+    #[field(description = "The language's name.")]
     pub language: String,
+    #[field(description = "Number of recognized code files in this language.")]
     pub files: usize,
-    /// Percent of recognized code files (0-100, rounded).
+    #[field(description = "Percent of recognized code files (0-100, rounded).")]
     pub percent: u8,
 }
 
 /// A build/package ecosystem detected from its manifest(s). In a monorepo there
 /// is one entry per distinct ecosystem, pointing at its shallowest manifest.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "A build/package ecosystem detected from its manifest(s). In a monorepo there\n\
+                   is one entry per distinct ecosystem, pointing at its shallowest manifest."
+)]
 pub struct EcosystemMarker {
-    /// e.g. "Rust (Cargo)", "Node (npm)", "Python".
+    #[field(description = "e.g. \"Rust (Cargo)\", \"Node (npm)\", \"Python\".")]
     pub ecosystem: String,
-    /// Directory of the shallowest manifest, relative to root; "." = root.
+    #[field(description = "Directory of the shallowest manifest, relative to root; \".\" = root.")]
     pub location: String,
-    /// How many manifests of this ecosystem were found (a workspace has many).
+    #[field(
+        description = "How many manifests of this ecosystem were found (a workspace has many)."
+    )]
     pub manifests: usize,
 }
 
 /// Typed payload for `detect_languages`: the repo's languages + ecosystems.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "Typed payload for `detect_languages`: the repo's languages + ecosystems."
+)]
 pub struct LanguagesData {
+    #[field(description = "The directory scanned, after path resolution.")]
     pub root: String,
-    /// Recognized code languages, most files first. Several = polyglot/monorepo.
+    #[field(
+        description = "Recognized code languages, most files first. Several = polyglot/monorepo."
+    )]
     pub languages: Vec<LanguageStat>,
-    /// Distinct build/package ecosystems (monorepo subprojects), each located.
+    #[field(
+        description = "Distinct build/package ecosystems (monorepo subprojects), each located."
+    )]
     pub ecosystems: Vec<EcosystemMarker>,
+    #[field(description = "Number of files scanned.")]
     pub files_scanned: usize,
 }
 

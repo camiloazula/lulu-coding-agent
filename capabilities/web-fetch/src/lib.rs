@@ -25,6 +25,8 @@
 
 mod content;
 mod fetch;
+#[cfg(test)]
+mod golden_schemas;
 mod ssrf;
 mod tools;
 

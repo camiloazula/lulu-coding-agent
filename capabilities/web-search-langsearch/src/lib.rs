@@ -22,10 +22,9 @@ use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, CapabilitySetting, RequestEdit, ToolResponse,
 };
 use model::Tool;
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tool_macro::tool;
+use tool_macro::{tool, ToolResult};
 use web_search_core::{
     advertise_result_range, max_results_setting, post_json, ApiError, ApiKeySlot, Auth,
     ResultLimitSlot, WebSearchArgs, API_KEY_SETTING, CONFIG_API_KEY, CONFIG_MAX_RESULTS,
@@ -90,21 +89,35 @@ const SETTINGS: &[CapabilitySetting] = &[API_KEY_SETTING, max_results_setting(MA
 
 /// A single search result in the shared web-search payload shape (`title` /
 /// `snippet` / `url`) plus the page's publication date when `LangSearch` knows it.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "A single search result in the shared web-search payload shape (`title` /\n\
+                   `snippet` / `url`) plus the page's publication date when `LangSearch` knows it."
+)]
 pub struct WebSearchResult {
+    #[field(description = "The result's title.")]
     pub title: String,
+    #[field(description = "The result's snippet.")]
     pub snippet: String,
+    #[field(description = "The result's URL.")]
     pub url: String,
-    /// `LangSearch`'s `datePublished`; empty when unknown.
+    #[field(description = "`LangSearch`'s `datePublished`; empty when unknown.")]
     pub published_date: String,
 }
 
 /// Typed payload for the `web_search` tool. A 200 with zero results is a
 /// genuine empty result set; transport, HTTP and body-level API failures
 /// surface as error envelopes.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "Typed payload for the `web_search` tool. A 200 with zero results is a\n\
+                   genuine empty result set; transport, HTTP and body-level API failures\n\
+                   surface as error envelopes."
+)]
 pub struct WebSearchData {
+    #[field(description = "The query that was searched.")]
     pub query: String,
+    #[field(description = "The search results.")]
     pub results: Vec<WebSearchResult>,
 }
 
@@ -287,8 +300,7 @@ impl WebSearchLangSearchCapability {
         description = "Search the web for information using LangSearch",
         read_only,
         external_content,
-        deferred,
-        legacy_metadata
+        deferred
     )]
     #[tracing::instrument(
         name = "web_search.langsearch",
@@ -347,6 +359,9 @@ impl WebSearchLangSearchCapability {
 pub fn register() -> Arc<dyn Capability> {
     Arc::new(WebSearchLangSearchCapability::default())
 }
+
+#[cfg(test)]
+mod golden_schemas;
 
 #[cfg(test)]
 mod tests {

@@ -21,9 +21,8 @@ use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, CapabilitySetting, RequestEdit, ToolResponse,
 };
 use model::Tool;
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use tool_macro::tool;
+use tool_macro::{tool, ToolArgs, ToolResult};
 use web_search_core::{
     advertise_result_range, max_results_setting, post_json, ApiKeySlot, Auth, ResultLimitSlot,
     WebSearchArgs, API_KEY_SETTING, CONFIG_API_KEY, CONFIG_MAX_RESULTS, DEFAULT_RESULTS,
@@ -44,14 +43,22 @@ const SETTINGS: &[CapabilitySetting] = &[API_KEY_SETTING, max_results_setting(MA
 
 /// A single search result in the shared web-search payload shape (`title` /
 /// `snippet` / `url`, same as the DDG backend) plus Exa-specific extras.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "A single search result in the shared web-search payload shape (`title` /\n\
+                   `snippet` / `url`, same as the DDG backend) plus Exa-specific extras."
+)]
 pub struct WebSearchResult {
+    #[field(description = "The result's title.")]
     pub title: String,
-    /// Joined Exa highlights — the most relevant snippets of the page.
+    #[field(description = "Joined Exa highlights — the most relevant snippets of the page.")]
     pub snippet: String,
+    #[field(description = "The result's URL.")]
     pub url: String,
+    #[field(description = "The page's published date, when Exa reports one.")]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub published_date: String,
+    #[field(description = "The page's author, when Exa reports one.")]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub author: String,
 }
@@ -59,17 +66,30 @@ pub struct WebSearchResult {
 /// Typed payload for the `web_search` tool. Unlike the DDG scraper there is no
 /// `note` field: Exa is a real API, so a 200 with zero results is a genuine
 /// empty result set, and transport/API failures surface as error envelopes.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "Typed payload for the `web_search` tool. Unlike the DDG scraper there is no\n\
+                   `note` field: Exa is a real API, so a 200 with zero results is a genuine\n\
+                   empty result set, and transport/API failures surface as error envelopes."
+)]
 pub struct WebSearchData {
+    #[field(description = "The query that was searched.")]
     pub query: String,
+    #[field(description = "The search results.")]
     pub results: Vec<WebSearchResult>,
 }
 
 /// Typed payload for the `find_similar` tool — same result shape, keyed by the
 /// source URL instead of a query.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "Typed payload for the `find_similar` tool — same result shape, keyed by the\n\
+                   source URL instead of a query."
+)]
 pub struct FindSimilarData {
+    #[field(description = "The source URL the results are similar to.")]
     pub url: String,
+    #[field(description = "The similar pages found.")]
     pub results: Vec<WebSearchResult>,
 }
 
@@ -196,11 +216,11 @@ impl Capability for WebSearchExaCapability {
 }
 
 /// Arguments for the `find_similar` tool.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-struct FindSimilarArgs {
-    /// Absolute URL to find pages semantically similar to.
+#[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
+pub(crate) struct FindSimilarArgs {
+    #[field(description = "Absolute URL to find pages semantically similar to.")]
     url: String,
-    /// Max results.
+    #[field(description = "Max results.")]
     max_results: Option<u64>,
 }
 
@@ -211,8 +231,7 @@ impl WebSearchExaCapability {
         description = "Search the web for information using Exa",
         read_only,
         external_content,
-        deferred,
-        legacy_metadata
+        deferred
     )]
     #[tracing::instrument(
         name = "web_search.exa",
@@ -271,8 +290,7 @@ impl WebSearchExaCapability {
         description = "Find web pages semantically similar to a given URL (Exa). Use this to discover competitors, related articles, or alternative sources when you already have one good page.",
         read_only,
         external_content,
-        deferred,
-        legacy_metadata
+        deferred
     )]
     #[tracing::instrument(
         name = "find_similar.exa",
@@ -324,6 +342,9 @@ impl WebSearchExaCapability {
 pub fn register() -> Arc<dyn Capability> {
     Arc::new(WebSearchExaCapability::default())
 }
+
+#[cfg(test)]
+mod golden_schemas;
 
 #[cfg(test)]
 mod tests {

@@ -1,4 +1,3 @@
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tool_macro::ToolResult;
 
@@ -44,62 +43,95 @@ pub(crate) struct BashData {
     pub inspection_hint: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
 pub(crate) struct ReadData {
+    #[field(description = "The path that was read.")]
     pub path: String,
+    #[field(
+        description = "Number of lines in the file, or of entries in a directory listing. 0 means the file was too large and not read; an empty directory also gives 0."
+    )]
     pub lines: usize,
+    #[field(
+        description = "Size in bytes of the file; for a directory listing, of the listing text."
+    )]
     pub bytes: usize,
-    /// SHA-256 of the FULL file content (hex). Mirrors `write`/`edit`, which
-    /// already carry it, so a read result can be matched against a later
-    /// write/edit (staleness / read-before-claim grounding) and the model has a
-    /// stable identity for the file it read. Empty for a directory listing.
+    #[field(
+        description = "SHA-256 of the FULL file content (hex). Mirrors `write`/`edit`, which\n\
+                       already carry it, so a read result can be matched against a later\n\
+                       write/edit (staleness / read-before-claim grounding) and the model has a\n\
+                       stable identity for the file it read. Empty for a directory listing."
+    )]
     pub sha256: String,
+    #[field(
+        description = "The lines returned: the requested range of a file, or a directory's entries."
+    )]
     pub excerpt: String,
+    #[field(description = "The 1-indexed first and last lines of `excerpt`, inclusive.")]
     pub excerpt_range: (usize, usize),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
 pub(crate) struct WriteData {
+    #[field(description = "The path that was written.")]
     pub path: String,
+    #[field(description = "SHA-256 of the written content (hex).")]
     pub sha256: String,
+    #[field(description = "Size of the written content in bytes.")]
     pub bytes: usize,
+    #[field(description = "Number of lines in the written content.")]
     pub line_count: usize,
+    #[field(description = "True when the file did not exist before this write.")]
     pub created: bool,
-    /// File content before this write. `None` when `created == true`
-    /// (no pre-existing file). The CLI's diff renderer uses
-    /// `before`/`after` to draw a Claude-style unified diff.
+    #[field(
+        description = "File content before this write. `None` when `created == true`\n\
+                       (no pre-existing file). The CLI's diff renderer uses\n\
+                       `before`/`after` to draw a Claude-style unified diff."
+    )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<String>,
-    /// File content after this write (== the `content` arg, char-capped at
-    /// [`MAX_CAPTURE_CHARS`] with `truncated` set when it exceeds the cap).
-    /// Empty only when the written content itself is empty.
+    #[field(
+        description = "File content after this write (== the `content` arg, char-capped at\n\
+                       [`MAX_CAPTURE_CHARS`] with `truncated` set when it exceeds the cap).\n\
+                       Empty only when the written content itself is empty."
+    )]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub after: String,
-    /// True when `before` and/or `after` were too large for full
-    /// capture (capped at [`MAX_CAPTURE_CHARS`]). The diff renderer
-    /// falls back to a metadata-only header when this is set.
+    #[field(
+        description = "True when `before` and/or `after` were too large for full\n\
+                       capture (capped at [`MAX_CAPTURE_CHARS`]). The diff renderer\n\
+                       falls back to a metadata-only header when this is set."
+    )]
     #[serde(default, skip_serializing_if = "is_false")]
     pub truncated: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
 pub(crate) struct EditData {
+    #[field(description = "The path that was edited.")]
     pub path: String,
+    #[field(description = "SHA-256 of the file after the edit (hex).")]
     pub sha256: String,
+    #[field(description = "Size of the file after the edit, in bytes.")]
     pub bytes: usize,
+    #[field(description = "Number of lines in `old_str`, the text that was replaced.")]
     pub old_lines: usize,
+    #[field(description = "Number of lines in `new_str`, the text that took its place.")]
     pub new_lines: usize,
-    /// Full file content before the edit. Used by the CLI's diff
-    /// renderer; the model itself rarely needs it but having both
-    /// here makes the diff frame self-contained.
+    #[field(
+        description = "Full file content before the edit. Used by the CLI's diff\n\
+                       renderer; the model itself rarely needs it but having both\n\
+                       here makes the diff frame self-contained."
+    )]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub before: String,
-    /// Full file content after the edit.
+    #[field(description = "Full file content after the edit.")]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub after: String,
-    /// True when `before` and/or `after` were too large for full
-    /// capture (capped at [`MAX_CAPTURE_CHARS`]). The diff renderer
-    /// falls back to a metadata-only header when this is set.
+    #[field(
+        description = "True when `before` and/or `after` were too large for full\n\
+                       capture (capped at [`MAX_CAPTURE_CHARS`]). The diff renderer\n\
+                       falls back to a metadata-only header when this is set."
+    )]
     #[serde(default, skip_serializing_if = "is_false")]
     pub truncated: bool,
 }

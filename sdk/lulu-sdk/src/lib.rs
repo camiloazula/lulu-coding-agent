@@ -125,7 +125,9 @@ pub mod tool_expansion {
     }
 
     pub mod capabilities_core {
-        pub use agent::capabilities_core::{CapabilityContext, ToolArgs, ToolIdentity, ToolResult};
+        pub use agent::capabilities_core::{
+            sealed, CapabilityContext, ToolArgs, ToolIdentity, ToolResult,
+        };
     }
 }
 

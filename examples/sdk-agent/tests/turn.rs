@@ -210,7 +210,11 @@ async fn the_example_runs_a_turn_through_its_own_tool() {
         output.status.success(),
         "stdout: {stdout}\nstderr: {stderr}"
     );
-    assert_eq!(stdout.trim(), "The tally is 5.0.", "stderr: {stderr}");
+    assert_eq!(
+        stdout.trim(),
+        "The tally is {\n  \"total\": 5.0\n}.",
+        "stderr: {stderr}"
+    );
 
     let requests = fake.requests();
     assert_eq!(requests.len(), 3, "{requests:#?}");
@@ -220,7 +224,10 @@ async fn the_example_runs_a_turn_through_its_own_tool() {
         assert!(tools.iter().any(|tool| tool == name), "{name}: {tools:?}");
     }
     // The tool kept its total from one call to the next.
-    assert_eq!(tool_results(&requests[2]), ["2.0", "5.0"]);
+    assert_eq!(
+        tool_results(&requests[2]),
+        ["{\n  \"total\": 2.0\n}", "{\n  \"total\": 5.0\n}"]
+    );
     // The prompt as asked, and the workspace context a default capability adds
     // to the system message, where it stays the same from request to request.
     let role_text = |request: &Value, role: &str| {
@@ -272,6 +279,10 @@ async fn a_named_provider_runs_the_same_turn() {
         output.status.success(),
         "stdout: {stdout}\nstderr: {stderr}"
     );
-    assert_eq!(stdout.trim(), "The tally is 5.0.", "stderr: {stderr}");
+    assert_eq!(
+        stdout.trim(),
+        "The tally is {\n  \"total\": 5.0\n}.",
+        "stderr: {stderr}"
+    );
     assert_eq!(fake.requests().len(), 3);
 }

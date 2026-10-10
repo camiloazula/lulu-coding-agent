@@ -1,0 +1,28 @@
+{
+  "add_to_tally": {
+    "arguments": {
+      "properties": {
+        "amount": {
+          "description": "The amount to add; negative to subtract.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "amount"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "properties": {
+        "total": {
+          "description": "The running total after this addition.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "total"
+      ],
+      "type": "object"
+    }
+  }
+}

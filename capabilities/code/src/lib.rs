@@ -22,12 +22,14 @@ use std::sync::{Arc, PoisonError, RwLock};
 use async_trait::async_trait;
 use capabilities_core::{
     AstSearchRequest, Capability, CapabilityContext, CapabilityResources, CodeIntelligence,
-    DetectLanguagesRequest, RepoMapRequest,
+    DetectLanguagesRequest, RawEnvelope, RepoMapRequest,
 };
 use model::Tool;
-use schemars::JsonSchema;
 use serde::Deserialize;
-use tool_macro::tool;
+use tool_macro::{tool, ToolArgs};
+
+#[cfg(test)]
+mod golden_schemas;
 
 #[derive(Clone, Default)]
 pub struct CodeCapability {
@@ -69,32 +71,46 @@ impl Capability for CodeCapability {
 
 // ── Tool argument types ─────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
 struct RepoMapArgs {
-    /// Directory to scan, relative to the workspace root. Defaults to the workspace root.
+    #[field(
+        description = "Directory to scan, relative to the workspace root. Defaults to the workspace root."
+    )]
     path: Option<String>,
-    /// Optional filter, e.g. `["rust", "typescript"]`. Empty = all supported languages found.
+    #[field(
+        description = "Optional filter, e.g. `[\"rust\", \"typescript\"]`. Empty = all supported languages found."
+    )]
     #[serde(default)]
     languages: Vec<String>,
-    /// Max hits per language pattern (default 200). Raise for very large repos.
+    #[field(
+        description = "Max hits per language pattern (default 200). Raise for very large repos."
+    )]
     limit_per_pattern: Option<usize>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
 struct DetectLanguagesArgs {
-    /// Directory to scan, relative to the workspace root. Defaults to the workspace root.
+    #[field(
+        description = "Directory to scan, relative to the workspace root. Defaults to the workspace root."
+    )]
     path: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
 struct AstSearchArgs {
-    /// ast-grep pattern in the source language's syntax. Use $NAME for captures, $$$ for wildcards.
+    #[field(
+        description = "ast-grep pattern in the source language's syntax. Use $NAME for captures, $$$ for wildcards."
+    )]
     pattern: String,
-    /// Language identifier: rust, python, typescript, javascript, go, ruby, java, cpp, c, csharp, bash, lua, php, scala, swift, kotlin, html, css, json, yaml, elixir, haskell, nix, solidity, hcl.
+    #[field(
+        description = "Language identifier: rust, python, typescript, javascript, go, ruby, java, cpp, c, csharp, bash, lua, php, scala, swift, kotlin, html, css, json, yaml, elixir, haskell, nix, solidity, hcl."
+    )]
     language: String,
-    /// Directory to search, relative to the workspace root. Defaults to the workspace root.
+    #[field(
+        description = "Directory to search, relative to the workspace root. Defaults to the workspace root."
+    )]
     path: Option<String>,
-    /// Max hits to return (default 50).
+    #[field(description = "Max hits to return (default 50).")]
     limit: Option<usize>,
 }
 
@@ -115,11 +131,10 @@ impl CodeCapability {
         name = "repo_map",
         canonical,
         description = "Quick structural overview of the workspace: public functions, structs, classes, traits, interfaces, etc. grouped by file. Use this first for any 'explain this project' or 'where is X defined' question — it's faster and cheaper than bash grep. Optionally narrow to a path or specific languages.",
-        read_only,
-        legacy_metadata
+        read_only
     )]
     #[tracing::instrument(name = "tool.repo_map", skip_all)]
-    async fn repo_map(&self, args: RepoMapArgs) -> Result<serde_json::Value, String> {
+    async fn repo_map(&self, args: RepoMapArgs) -> Result<RawEnvelope<serde_json::Value>, String> {
         self.backend()?
             .repo_map(RepoMapRequest {
                 path: args.path,
@@ -127,23 +142,24 @@ impl CodeCapability {
                 limit_per_pattern: args.limit_per_pattern,
             })
             .await
+            .map(RawEnvelope::new)
     }
 
     #[tool(
         name = "detect_languages",
         canonical,
         description = "Identify what a repository actually IS: the programming languages it contains (ranked by file count) and its build/package ecosystems (Cargo, npm, Go, Python, …). gitignore-aware and skips tooling/config dirs, so a `.claude/` or `.idea/` folder never defines the project. Monorepo-aware: reports every language and one entry per ecosystem with where it lives. Call this FIRST for any 'what is this project / explain this repo' question — it grounds the project's identity in code, not config.",
-        read_only,
-        legacy_metadata
+        read_only
     )]
     #[tracing::instrument(name = "tool.detect_languages", skip_all)]
     async fn detect_languages(
         &self,
         args: DetectLanguagesArgs,
-    ) -> Result<serde_json::Value, String> {
+    ) -> Result<RawEnvelope<serde_json::Value>, String> {
         self.backend()?
             .detect_languages(DetectLanguagesRequest { path: args.path })
             .await
+            .map(RawEnvelope::new)
     }
 
     #[tool(
@@ -151,11 +167,13 @@ impl CodeCapability {
         canonical,
         description = "Structural code search with an ast-grep pattern. Patterns look like real code in the chosen language, with $NAME for single-node captures and $$$ for zero-or-more wildcards. Examples: `fn $NAME($$$) { $$$ }` (Rust functions), `class $NAME:` (Python classes), `export function $NAME` (TS named exports). Returns matched nodes with file:line context.",
         read_only,
-        deferred,
-        legacy_metadata
+        deferred
     )]
     #[tracing::instrument(name = "tool.ast_search", skip_all, fields(tool.language = %args.language, tool.pattern = %args.pattern))]
-    async fn ast_search(&self, args: AstSearchArgs) -> Result<serde_json::Value, String> {
+    async fn ast_search(
+        &self,
+        args: AstSearchArgs,
+    ) -> Result<RawEnvelope<serde_json::Value>, String> {
         self.backend()?
             .ast_search(AstSearchRequest {
                 pattern: args.pattern,
@@ -164,6 +182,7 @@ impl CodeCapability {
                 limit: args.limit,
             })
             .await
+            .map(RawEnvelope::new)
     }
 }
 

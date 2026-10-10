@@ -2,9 +2,8 @@ use std::io::Read as _;
 use std::path::Path;
 
 use capabilities_core::{workspace_fs, CapabilityContext, ToolResponse};
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use tool_macro::tool;
+use tool_macro::{tool, ToolArgs, ToolResult};
 
 use crate::capability::SkillsCapability;
 use crate::skill::MAX_SKILL_BODY_BYTES;
@@ -48,25 +47,28 @@ pub(super) fn read_utf8_capped(mut file: std::fs::File) -> Result<(String, bool)
 }
 
 /// Arguments for `use_skill`.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
 pub(crate) struct UseSkillArgs {
-    /// Skill name to load, exactly as shown in the Skills list.
+    #[field(description = "Skill name to load, exactly as shown in the Skills list.")]
     pub(crate) name: String,
-    /// Optional workspace-relative support file path inside the skill directory.
+    #[field(
+        description = "Optional workspace-relative support file path inside the skill directory."
+    )]
     #[serde(default)]
     pub(crate) file: Option<String>,
 }
 
 /// Loaded skill content.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(description = "Loaded skill content.")]
 pub(crate) struct UseSkillData {
-    /// Skill name.
+    #[field(description = "Skill name.")]
     pub(crate) name: String,
-    /// Skill root kind: global or project.
+    #[field(description = "Skill root kind: global or project.")]
     pub(crate) root: String,
-    /// Directory or file path that was loaded.
+    #[field(description = "Directory or file path that was loaded.")]
     pub(crate) path: String,
-    /// The SKILL.md body or support file contents.
+    #[field(description = "The SKILL.md body or support file contents.")]
     pub(crate) content: String,
 }
 
@@ -75,8 +77,7 @@ impl SkillsCapability {
         name = "use_skill",
         canonical,
         description = "Load a skill — a reusable procedural guide. Pass the skill name from the Skills list; optionally pass `file` to fetch a support file the skill references.",
-        read_only,
-        legacy_metadata
+        read_only
     )]
     #[tracing::instrument(
         name = "tool.use_skill",

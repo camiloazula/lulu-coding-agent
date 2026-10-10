@@ -60,7 +60,6 @@ use capabilities_core::{
     DetectLanguagesRequest, RepoMapRequest,
 };
 use model::Tool;
-use schemars::JsonSchema;
 use serde::Deserialize;
 use tool_macro::{tool, ToolArgs};
 
@@ -248,35 +247,37 @@ impl CodeIntelligence for LocalIo {
 }
 
 // ── Tool argument types ─────────────────────────────────────────────────────
-// One struct per tool: the doc-comment on each field becomes its JSON-schema
-// description (via `schemars`), and the struct itself is what the model's JSON
-// arguments deserialize into. The `#[tool]` methods below consume them.
+// One struct per tool: `#[derive(ToolArgs)]` gives each field its model-facing
+// description through `#[field(description = ...)]`, and the struct itself is what
+// the model's JSON arguments deserialize into. The `#[tool]` methods below consume them.
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
 struct ReadArgs {
-    /// File path. Absolute or relative to the workspace root.
+    #[field(description = "File path. Absolute or relative to the workspace root.")]
     path: String,
-    /// 1-indexed first line to read (inclusive). Defaults to 1.
+    #[field(description = "1-indexed first line to read (inclusive). Defaults to 1.")]
     start_line: Option<i64>,
-    /// 1-indexed last line to read (inclusive). Defaults to end of file.
+    #[field(description = "1-indexed last line to read (inclusive). Defaults to end of file.")]
     end_line: Option<i64>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
 struct WriteArgs {
-    /// Destination file path. Absolute or relative to the workspace root.
+    #[field(description = "Destination file path. Absolute or relative to the workspace root.")]
     path: String,
-    /// The whole content the file will have.
+    #[field(description = "The whole content the file will have.")]
     content: String,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
 struct EditArgs {
-    /// File to edit. Absolute or relative to the workspace root.
+    #[field(description = "File to edit. Absolute or relative to the workspace root.")]
     path: String,
-    /// Text to replace, copied from a `read` result. Must occur once in the file.
+    #[field(
+        description = "Text to replace, copied from a `read` result. Must occur once in the file."
+    )]
     old_str: String,
-    /// Text that takes its place.
+    #[field(description = "Text that takes its place.")]
     new_str: String,
 }
 
@@ -293,30 +294,42 @@ struct BashArgs {
     timeout: Option<u32>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
 struct TextSearchArgs {
-    /// Text to find. A literal substring by default; a regular expression when `regex` is true.
+    #[field(
+        description = "Text to find. A literal substring by default; a regular expression when `regex` is true."
+    )]
     pattern: String,
-    /// Treat `pattern` as a regular expression (default false).
+    #[field(description = "Treat `pattern` as a regular expression (default false).")]
     #[serde(default)]
     regex: bool,
-    /// Case-insensitive matching (default false).
+    #[field(description = "Case-insensitive matching (default false).")]
     #[serde(default)]
     case_insensitive: bool,
-    /// Match only on word boundaries, so `id` won't match inside `width` (default false).
+    #[field(
+        description = "Match only on word boundaries, so `id` won't match inside `width` (default false)."
+    )]
     #[serde(default)]
     whole_word: bool,
-    /// Lines of surrounding context to include before and after each match, like ripgrep -C (default 0, max 20).
+    #[field(
+        description = "Lines of surrounding context to include before and after each match, like ripgrep -C (default 0, max 20)."
+    )]
     context: Option<usize>,
-    /// Restrict the search to files matching these gitignore-style globs, e.g. `["*.rs", "src/**"]`. Empty = all files.
+    #[field(
+        description = "Restrict the search to files matching these gitignore-style globs, e.g. `[\"*.rs\", \"src/**\"]`. Empty = all files."
+    )]
     #[serde(default)]
     glob: Vec<String>,
-    /// Skip files matching these gitignore-style globs, e.g. `["*.test.ts", "vendor/**"]`.
+    #[field(
+        description = "Skip files matching these gitignore-style globs, e.g. `[\"*.test.ts\", \"vendor/**\"]`."
+    )]
     #[serde(default)]
     exclude: Vec<String>,
-    /// Directory or file to search, relative to the workspace root. Defaults to the workspace root.
+    #[field(
+        description = "Directory or file to search, relative to the workspace root. Defaults to the workspace root."
+    )]
     path: Option<String>,
-    /// Max hits to return (default 200, max 500).
+    #[field(description = "Max hits to return (default 200, max 500).")]
     limit: Option<usize>,
 }
 
@@ -333,8 +346,7 @@ impl LocalIo {
         canonical,
         description = "Read a file. Returns its lines, each prefixed with its line number; a range can be \
                        requested with start_line and end_line. For a directory, lists its entries.",
-        read_only,
-        legacy_metadata
+        read_only
     )]
     #[tracing::instrument(name = "tool.read", skip_all, fields(tool.path = %args.path))]
     async fn read(&self, args: ReadArgs) -> Result<ToolResponse<ReadData>, String> {
@@ -345,8 +357,7 @@ impl LocalIo {
         name = "write",
         canonical,
         description = "Create a file, or replace an existing file entirely, with `content`. Not for \
-                       changing part of a file: use `edit` for that.",
-        legacy_metadata
+                       changing part of a file: use `edit` for that."
     )]
     #[tracing::instrument(name = "tool.write", skip_all, fields(tool.path = %args.path))]
     async fn write(&self, args: WriteArgs) -> Result<ToolResponse<WriteData>, String> {
@@ -358,8 +369,7 @@ impl LocalIo {
         canonical,
         description = "Change part of a file: replace `old_str` with `new_str`. Copy old_str from the \
                        lines `read` returned; it must occur once in the file (whitespace and line \
-                       breaks need not match exactly).",
-        legacy_metadata
+                       breaks need not match exactly)."
     )]
     #[tracing::instrument(name = "tool.edit", skip_all, fields(tool.path = %args.path))]
     async fn edit(&self, args: EditArgs) -> Result<ToolResponse<EditData>, String> {
@@ -389,8 +399,7 @@ impl LocalIo {
         canonical,
         description = "Find text in the workspace's files. Returns file:line:text for each match. \
                        Give a plain string, or set regex to true for a regular expression.",
-        read_only,
-        legacy_metadata
+        read_only
     )]
     #[tracing::instrument(name = "tool.text_search", skip_all, fields(tool.pattern = %args.pattern))]
     async fn text_search(
@@ -429,9 +438,9 @@ mod cap_metadata_tests {
     use super::*;
     use capabilities_core::Capability;
 
-    /// Every sandbox tool (and every one of its parameters) must carry a
-    /// non-empty description — a tool whose `#[tool(...)]` omits `description`,
-    /// or a parameter field added without a doc-comment, fails here.
+    /// Every sandbox tool must carry a non-empty description: a tool whose
+    /// `#[tool(...)]` omits `description` fails here. A parameter field without
+    /// its `#[field(description)]` does not compile (`ToolArgs`).
     #[test]
     fn tool_metadata_is_complete() {
         capabilities_core::check_tool_metadata(&LocalIo::new().tools()).unwrap();

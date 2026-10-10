@@ -1,0 +1,87 @@
+{
+  "web_fetch": {
+    "arguments": {
+      "properties": {
+        "url": {
+          "description": "Absolute URL to fetch. http or https only.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        },
+        "WebFetchData": {
+          "description": "Typed payload for the `web_fetch` tool. The `content` is the inherent\npayload (markdown/JSON/text) and stays free text; the truncation signal —\npreviously a prose suffix appended to the body — is now the typed\n`truncated` flag plus the cap that fired, so the model reads the cut-off\nstate structurally rather than scanning for an English marker.",
+          "properties": {
+            "content": {
+              "description": "The fetched, cleaned content (markdown for HTML, fenced JSON, or text).",
+              "type": "string"
+            },
+            "content_type": {
+              "description": "The content-type the content was dispatched on.",
+              "type": "string"
+            },
+            "final_url": {
+              "description": "The final URL after redirects, and the content-type we dispatched on —\nechoed so the model knows what it actually got.",
+              "type": "string"
+            },
+            "truncated": {
+              "description": "True when the body hit the size cap and `content` is only the head.",
+              "type": "boolean"
+            },
+            "truncated_at_chars": {
+              "description": "The char cap that fired — present only when `truncated`, so the model\nknows the source is longer than what it received (zero-trust M1).",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "content",
+            "truncated",
+            "final_url",
+            "content_type"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebFetchData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  }
+}

@@ -97,5 +97,573 @@
       ],
       "type": "object"
     }
+  },
+  "edit": {
+    "arguments": {
+      "properties": {
+        "new_str": {
+          "description": "Text that takes its place.",
+          "type": "string"
+        },
+        "old_str": {
+          "description": "Text to replace, copied from a `read` result. Must occur once in the file.",
+          "type": "string"
+        },
+        "path": {
+          "description": "File to edit. Absolute or relative to the workspace root.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "old_str",
+        "new_str"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "EditData": {
+          "properties": {
+            "after": {
+              "description": "Full file content after the edit.",
+              "type": "string"
+            },
+            "before": {
+              "description": "Full file content before the edit. Used by the CLI's diff\nrenderer; the model itself rarely needs it but having both\nhere makes the diff frame self-contained.",
+              "type": "string"
+            },
+            "bytes": {
+              "description": "Size of the file after the edit, in bytes.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "new_lines": {
+              "description": "Number of lines in `new_str`, the text that took its place.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "old_lines": {
+              "description": "Number of lines in `old_str`, the text that was replaced.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "path": {
+              "description": "The path that was edited.",
+              "type": "string"
+            },
+            "sha256": {
+              "description": "SHA-256 of the file after the edit (hex).",
+              "type": "string"
+            },
+            "truncated": {
+              "description": "True when `before` and/or `after` were too large for full\ncapture (capped at [`MAX_CAPTURE_CHARS`]). The diff renderer\nfalls back to a metadata-only header when this is set.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path",
+            "sha256",
+            "bytes",
+            "old_lines",
+            "new_lines"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EditData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  },
+  "read": {
+    "arguments": {
+      "properties": {
+        "end_line": {
+          "description": "1-indexed last line to read (inclusive). Defaults to end of file.",
+          "type": "integer"
+        },
+        "path": {
+          "description": "File path. Absolute or relative to the workspace root.",
+          "type": "string"
+        },
+        "start_line": {
+          "description": "1-indexed first line to read (inclusive). Defaults to 1.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "ReadData": {
+          "properties": {
+            "bytes": {
+              "description": "Size in bytes of the file; for a directory listing, of the listing text.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "excerpt": {
+              "description": "The lines returned: the requested range of a file, or a directory's entries.",
+              "type": "string"
+            },
+            "excerpt_range": {
+              "description": "The 1-indexed first and last lines of `excerpt`, inclusive.",
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            "lines": {
+              "description": "Number of lines in the file, or of entries in a directory listing. 0 means the file was too large and not read; an empty directory also gives 0.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "path": {
+              "description": "The path that was read.",
+              "type": "string"
+            },
+            "sha256": {
+              "description": "SHA-256 of the FULL file content (hex). Mirrors `write`/`edit`, which\nalready carry it, so a read result can be matched against a later\nwrite/edit (staleness / read-before-claim grounding) and the model has a\nstable identity for the file it read. Empty for a directory listing.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "lines",
+            "bytes",
+            "sha256",
+            "excerpt",
+            "excerpt_range"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReadData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  },
+  "text_search": {
+    "arguments": {
+      "properties": {
+        "case_insensitive": {
+          "default": false,
+          "description": "Case-insensitive matching (default false).",
+          "type": "boolean"
+        },
+        "context": {
+          "description": "Lines of surrounding context to include before and after each match, like ripgrep -C (default 0, max 20).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "exclude": {
+          "default": [],
+          "description": "Skip files matching these gitignore-style globs, e.g. `[\"*.test.ts\", \"vendor/**\"]`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "glob": {
+          "default": [],
+          "description": "Restrict the search to files matching these gitignore-style globs, e.g. `[\"*.rs\", \"src/**\"]`. Empty = all files.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "limit": {
+          "description": "Max hits to return (default 200, max 500).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "Directory or file to search, relative to the workspace root. Defaults to the workspace root.",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "Text to find. A literal substring by default; a regular expression when `regex` is true.",
+          "type": "string"
+        },
+        "regex": {
+          "default": false,
+          "description": "Treat `pattern` as a regular expression (default false).",
+          "type": "boolean"
+        },
+        "whole_word": {
+          "default": false,
+          "description": "Match only on word boundaries, so `id` won't match inside `width` (default false).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "pattern"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "TextSearchContextLine": {
+          "description": "One context line (a `before`/`after` line surrounding a match).",
+          "properties": {
+            "line": {
+              "description": "The line number of this context line.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "text": {
+              "description": "The text of this context line.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "line",
+            "text"
+          ],
+          "type": "object"
+        },
+        "TextSearchData": {
+          "description": "Typed payload for the `text_search` tool. Replaces the former ad-hoc JSON;\nthe zero-hit caveat is the structured [`TextSearchScope`].",
+          "properties": {
+            "count": {
+              "description": "Number of hits in `hits`.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "files_scanned": {
+              "description": "Number of files searched.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "hits": {
+              "description": "The matching lines, up to the hit limit.",
+              "items": {
+                "$ref": "#/$defs/TextSearchHitOut"
+              },
+              "type": "array"
+            },
+            "shell_command_hint": {
+              "description": "Set when `pattern` looks like a shell command (e.g. `ls -R`, `find .`) —\na weak model reaching for the shell and mis-using content-search. The\nhint redirects it to the right tool. The search still runs regardless.",
+              "type": "string"
+            },
+            "truncated": {
+              "description": "Whether the search stopped at its hit limit, so `count` is a floor\nrather than the total. Always present: a checker such as grounding's\ncount claim test needs to know the count is complete.",
+              "type": "boolean"
+            },
+            "zero_result_scope": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TextSearchScope"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Present only when `count == 0` — the structured scope/caveat."
+            }
+          },
+          "required": [
+            "hits",
+            "count",
+            "truncated",
+            "files_scanned"
+          ],
+          "type": "object"
+        },
+        "TextSearchHitOut": {
+          "description": "A single matching line `text_search` returned.",
+          "properties": {
+            "after": {
+              "description": "Context lines after the match, present only when context lines were requested.",
+              "items": {
+                "$ref": "#/$defs/TextSearchContextLine"
+              },
+              "type": "array"
+            },
+            "before": {
+              "description": "Surrounding context, present only when context lines were requested.",
+              "items": {
+                "$ref": "#/$defs/TextSearchContextLine"
+              },
+              "type": "array"
+            },
+            "file": {
+              "description": "The file containing the match.",
+              "type": "string"
+            },
+            "in_test": {
+              "description": "Set only when the hit sits in test context; omitted otherwise.",
+              "type": "boolean"
+            },
+            "line": {
+              "description": "The line number of the match.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "text": {
+              "description": "The text of the matching line.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "file",
+            "line",
+            "text"
+          ],
+          "type": "object"
+        },
+        "TextSearchScope": {
+          "description": "The scope a `text_search` actually ran under — the inputs that decided a\nzero-hit outcome. Replaces the free-prose `note`: a zero from this engine\nis routinely misread as \"the symbol isn't here\" when the real cause is a\nglob, a sub-path, or .gitignore, so we surface those facts as typed fields.",
+          "properties": {
+            "exclude": {
+              "description": "Effective exclude globs.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "gitignore_respected": {
+              "description": "Always true for this engine: it respects .gitignore, so\ngitignored/generated files are invisible here (use `--no-ignore` to\ninclude them). A standing caveat, made explicit rather than implied.",
+              "type": "boolean"
+            },
+            "globs": {
+              "description": "Effective include globs (empty = all files).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "narrowed": {
+              "description": "True when the search was narrowed (sub-path or any glob/exclude) — the\nmodel should re-run at the workspace root with no glob before concluding\nabsence.",
+              "type": "boolean"
+            },
+            "scanned_root": {
+              "description": "The directory/file actually searched, after path resolution.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "scanned_root",
+            "globs",
+            "exclude",
+            "narrowed",
+            "gitignore_respected"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextSearchData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  },
+  "write": {
+    "arguments": {
+      "properties": {
+        "content": {
+          "description": "The whole content the file will have.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Destination file path. Absolute or relative to the workspace root.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "content"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        },
+        "WriteData": {
+          "properties": {
+            "after": {
+              "description": "File content after this write (== the `content` arg, char-capped at\n[`MAX_CAPTURE_CHARS`] with `truncated` set when it exceeds the cap).\nEmpty only when the written content itself is empty.",
+              "type": "string"
+            },
+            "before": {
+              "description": "File content before this write. `None` when `created == true`\n(no pre-existing file). The CLI's diff renderer uses\n`before`/`after` to draw a Claude-style unified diff.",
+              "type": "string"
+            },
+            "bytes": {
+              "description": "Size of the written content in bytes.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "created": {
+              "description": "True when the file did not exist before this write.",
+              "type": "boolean"
+            },
+            "line_count": {
+              "description": "Number of lines in the written content.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "path": {
+              "description": "The path that was written.",
+              "type": "string"
+            },
+            "sha256": {
+              "description": "SHA-256 of the written content (hex).",
+              "type": "string"
+            },
+            "truncated": {
+              "description": "True when `before` and/or `after` were too large for full\ncapture (capped at [`MAX_CAPTURE_CHARS`]). The diff renderer\nfalls back to a metadata-only header when this is set.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path",
+            "sha256",
+            "bytes",
+            "line_count",
+            "created"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
   }
 }

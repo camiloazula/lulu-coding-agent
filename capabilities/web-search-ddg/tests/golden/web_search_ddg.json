@@ -1,0 +1,240 @@
+{
+  "instant_answer": {
+    "arguments": {
+      "properties": {
+        "query": {
+          "description": "The term or question to look up, e.g. \"what is rust\", \"define machine\nlearning\", \"150 usd to eur\", \"capital of Peru\".",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "InstantAnswerData": {
+          "description": "Lean typed payload for the `instant_answer` tool: the single best instant\nanswer (direct answer / abstract / definition) plus its source. Deliberately\nomits DDG's `RelatedTopics`/`Infobox` — for broader results use `web_search`.",
+          "properties": {
+            "answer": {
+              "description": "The instant-answer text. Empty when `kind == None`.",
+              "type": "string"
+            },
+            "heading": {
+              "description": "The topic/heading DDG matched, when present.",
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/InstantAnswerKind",
+              "description": "Which kind of answer `answer` holds (and the `none` fall-back signal)."
+            },
+            "query": {
+              "description": "The query that was looked up.",
+              "type": "string"
+            },
+            "source": {
+              "description": "Source name (e.g. \"Wikipedia\"), when the answer carries attribution.",
+              "type": "string"
+            },
+            "source_url": {
+              "description": "Source URL, when present.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "query",
+            "kind"
+          ],
+          "type": "object"
+        },
+        "InstantAnswerKind": {
+          "description": "Which kind of instant answer `DuckDuckGo` returned, so the model can\ninterpret the `answer` field — or know to fall back to `web_search`.",
+          "oneOf": [
+            {
+              "const": "answer",
+              "description": "A direct answer — calculation, conversion, or hard fact (DDG `Answer`).",
+              "type": "string"
+            },
+            {
+              "const": "abstract",
+              "description": "An encyclopedic abstract, Wikipedia-style (DDG `AbstractText`).",
+              "type": "string"
+            },
+            {
+              "const": "definition",
+              "description": "A dictionary definition (DDG `Definition`).",
+              "type": "string"
+            },
+            {
+              "const": "none",
+              "description": "No instant answer for this query — the common case for people, niche\ntopics, and general web queries. Use `web_search` instead.",
+              "type": "string"
+            }
+          ]
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InstantAnswerData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  },
+  "web_search": {
+    "arguments": {
+      "properties": {
+        "max_results": {
+          "description": "Max results.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "query": {
+          "description": "Search query.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        },
+        "WebSearchData": {
+          "description": "Typed payload for the `web_search` tool. Replaces the former free-prose\nresult list; the non-fatal caveats are the structured [`WebSearchNote`].",
+          "properties": {
+            "note": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WebSearchNote"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Set when the search returned with a caveat: a block, or a page that parsed to no results."
+            },
+            "query": {
+              "description": "The query that was searched.",
+              "type": "string"
+            },
+            "results": {
+              "description": "The search results.",
+              "items": {
+                "$ref": "#/$defs/WebSearchResult"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "query",
+            "results"
+          ],
+          "type": "object"
+        },
+        "WebSearchNote": {
+          "description": "A typed caveat on a non-fatal `web_search` outcome — the cases that used to\nbe returned as bare prose strings. Distinguishing them lets the model branch\n(retry on a block, treat an empty parse as suspected scraper breakage rather\nthan proof of absence) instead of pattern-matching English.",
+          "oneOf": [
+            {
+              "const": "blocked",
+              "description": "`DuckDuckGo` served its anomaly/CAPTCHA page (rate limit or temporary\nblock). Not a result set — retry later or vary the query.",
+              "type": "string"
+            },
+            {
+              "const": "parsed_zero_results",
+              "description": "The fetch succeeded but the parser matched zero result blocks — almost\nalways a DDG HTML-layout change that broke the scraper, NOT proof the\ntopic has no results.",
+              "type": "string"
+            }
+          ]
+        },
+        "WebSearchResult": {
+          "description": "A single search result, now wrapped in the shared envelope instead of being\nflattened into a free-prose list. Carries the `url` the parser previously\ndiscarded, so the model can fetch a result directly.",
+          "properties": {
+            "snippet": {
+              "description": "The result's snippet.",
+              "type": "string"
+            },
+            "title": {
+              "description": "The result's title.",
+              "type": "string"
+            },
+            "url": {
+              "description": "The result's URL.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "snippet",
+            "url"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebSearchData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  }
+}

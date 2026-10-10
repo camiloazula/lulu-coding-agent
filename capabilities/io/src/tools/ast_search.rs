@@ -2,25 +2,34 @@
 //! ast-grep pattern, over [`crate::search`]. The schema and wiring live with
 //! the `#[tool] ast_search` method in `lib.rs`.
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
 use std::collections::HashMap;
 use std::path::Path;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use tool_macro::ToolResult;
 
 use crate::response::ToolResponse;
 use crate::search::{search, Query, SearchOptions, SearchOutcome};
 
 /// A single structural match `ast_search` returned.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(description = "A single structural match `ast_search` returned.")]
 pub struct AstSearchHit {
+    #[field(description = "The file containing the match.")]
     pub file: String,
+    #[field(description = "The line where the match starts.")]
     pub line: usize,
+    #[field(description = "The line where the match ends.")]
     pub end_line: usize,
+    #[field(description = "The matched code.")]
     pub text: String,
+    #[field(description = "The text bound to each `$NAME` capture in the pattern.")]
     pub captures: HashMap<String, String>,
-    /// Set only when the hit sits in test context; omitted otherwise, matching
-    /// the lean context-key convention.
+    #[field(
+        description = "Set only when the hit sits in test context; omitted otherwise, matching\n\
+                       the lean context-key convention."
+    )]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub in_test: bool,
 }
@@ -44,20 +53,33 @@ pub enum AstZeroReason {
 /// Typed payload for the `ast_search` tool. Replaces the former ad-hoc JSON;
 /// the zero-hit caveat is the structured `AstZeroReason` plus the echoed
 /// inputs (language, resolved root) the model needs to act on it.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "Typed payload for the `ast_search` tool. Replaces the former ad-hoc JSON;\n\
+                   the zero-hit caveat is the structured `AstZeroReason` plus the echoed\n\
+                   inputs (language, resolved root) the model needs to act on it."
+)]
 pub struct AstSearchData {
+    #[field(description = "The matches, up to the limit.")]
     pub hits: Vec<AstSearchHit>,
+    #[field(description = "Number of hits in `hits`.")]
     pub count: usize,
-    /// Whether the search stopped at its hit limit, so `count` is a floor
-    /// rather than the total. Always present: a checker such as grounding's
-    /// count claim test needs to know the count is complete.
+    #[field(
+        description = "Whether the search stopped at its hit limit, so `count` is a floor\n\
+                       rather than the total. Always present: a checker such as grounding's\n\
+                       count claim test needs to know the count is complete."
+    )]
     pub truncated: bool,
+    #[field(description = "Number of files searched.")]
     pub files_scanned: usize,
-    /// The language searched and the resolved root — echoed so a zero-hit
-    /// result carries the inputs that actually decided it.
+    #[field(
+        description = "The language searched and the resolved root — echoed so a zero-hit\n\
+                       result carries the inputs that actually decided it."
+    )]
     pub language: String,
+    #[field(description = "The directory searched, after path resolution.")]
     pub scanned_root: String,
-    /// Present only when `count == 0` — the structured zero-hit caveat.
+    #[field(description = "Present only when `count == 0` — the structured zero-hit caveat.")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zero_result_reason: Option<AstZeroReason>,
 }

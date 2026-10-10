@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 mod dynamic_tools;
+#[cfg(test)]
+mod golden_schemas;
 mod manager;
 mod server_config;
 mod summaries;

@@ -3,76 +3,99 @@
 //! [`crate::search`], respecting .gitignore. The schema and wiring live with
 //! the `#[tool] text_search` method in `lib.rs`.
 
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use tool_macro::ToolResult;
 
 use std::path::Path;
 
 use crate::response::ToolResponse;
 use crate::search::{text_search, TextSearchOptions, TextSearchOutcome};
 
-/// One context line (a `before`/`after` line surrounding a match).
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(description = "One context line (a `before`/`after` line surrounding a match).")]
 pub(crate) struct TextSearchContextLine {
+    #[field(description = "The line number of this context line.")]
     pub line: usize,
+    #[field(description = "The text of this context line.")]
     pub text: String,
 }
 
-/// A single matching line `text_search` returned.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(description = "A single matching line `text_search` returned.")]
 pub(crate) struct TextSearchHitOut {
+    #[field(description = "The file containing the match.")]
     pub file: String,
+    #[field(description = "The line number of the match.")]
     pub line: usize,
+    #[field(description = "The text of the matching line.")]
     pub text: String,
-    /// Surrounding context, present only when context lines were requested.
+    #[field(description = "Surrounding context, present only when context lines were requested.")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub before: Vec<TextSearchContextLine>,
+    #[field(
+        description = "Context lines after the match, present only when context lines were requested."
+    )]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub after: Vec<TextSearchContextLine>,
-    /// Set only when the hit sits in test context; omitted otherwise.
+    #[field(description = "Set only when the hit sits in test context; omitted otherwise.")]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub in_test: bool,
 }
 
-/// The scope a `text_search` actually ran under — the inputs that decided a
-/// zero-hit outcome. Replaces the free-prose `note`: a zero from this engine
-/// is routinely misread as "the symbol isn't here" when the real cause is a
-/// glob, a sub-path, or .gitignore, so we surface those facts as typed fields.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "The scope a `text_search` actually ran under — the inputs that decided a\n\
+                   zero-hit outcome. Replaces the free-prose `note`: a zero from this engine\n\
+                   is routinely misread as \"the symbol isn't here\" when the real cause is a\n\
+                   glob, a sub-path, or .gitignore, so we surface those facts as typed fields."
+)]
 pub(crate) struct TextSearchScope {
-    /// The directory/file actually searched, after path resolution.
+    #[field(description = "The directory/file actually searched, after path resolution.")]
     pub scanned_root: String,
-    /// Effective include globs (empty = all files).
+    #[field(description = "Effective include globs (empty = all files).")]
     pub globs: Vec<String>,
-    /// Effective exclude globs.
+    #[field(description = "Effective exclude globs.")]
     pub exclude: Vec<String>,
-    /// True when the search was narrowed (sub-path or any glob/exclude) — the
-    /// model should re-run at the workspace root with no glob before concluding
-    /// absence.
+    #[field(
+        description = "True when the search was narrowed (sub-path or any glob/exclude) — the\n\
+                       model should re-run at the workspace root with no glob before concluding\n\
+                       absence."
+    )]
     pub narrowed: bool,
-    /// Always true for this engine: it respects .gitignore, so
-    /// gitignored/generated files are invisible here (use `--no-ignore` to
-    /// include them). A standing caveat, made explicit rather than implied.
+    #[field(
+        description = "Always true for this engine: it respects .gitignore, so\n\
+                       gitignored/generated files are invisible here (use `--no-ignore` to\n\
+                       include them). A standing caveat, made explicit rather than implied."
+    )]
     pub gitignore_respected: bool,
 }
 
-/// Typed payload for the `text_search` tool. Replaces the former ad-hoc JSON;
-/// the zero-hit caveat is the structured [`TextSearchScope`].
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "Typed payload for the `text_search` tool. Replaces the former ad-hoc JSON;\n\
+                   the zero-hit caveat is the structured [`TextSearchScope`]."
+)]
 pub(crate) struct TextSearchData {
+    #[field(description = "The matching lines, up to the hit limit.")]
     pub hits: Vec<TextSearchHitOut>,
+    #[field(description = "Number of hits in `hits`.")]
     pub count: usize,
-    /// Whether the search stopped at its hit limit, so `count` is a floor
-    /// rather than the total. Always present: a checker such as grounding's
-    /// count claim test needs to know the count is complete.
+    #[field(
+        description = "Whether the search stopped at its hit limit, so `count` is a floor\n\
+                       rather than the total. Always present: a checker such as grounding's\n\
+                       count claim test needs to know the count is complete."
+    )]
     pub truncated: bool,
+    #[field(description = "Number of files searched.")]
     pub files_scanned: usize,
-    /// Present only when `count == 0` — the structured scope/caveat.
+    #[field(description = "Present only when `count == 0` — the structured scope/caveat.")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zero_result_scope: Option<TextSearchScope>,
-    /// Set when `pattern` looks like a shell command (e.g. `ls -R`, `find .`) —
-    /// a weak model reaching for the shell and mis-using content-search. The
-    /// hint redirects it to the right tool. The search still runs regardless.
+    #[field(
+        description = "Set when `pattern` looks like a shell command (e.g. `ls -R`, `find .`) —\n\
+                       a weak model reaching for the shell and mis-using content-search. The\n\
+                       hint redirects it to the right tool. The search still runs regardless."
+    )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shell_command_hint: Option<String>,
 }

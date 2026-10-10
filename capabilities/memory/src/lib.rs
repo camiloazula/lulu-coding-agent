@@ -24,6 +24,8 @@ use std::sync::Arc;
 
 mod backend;
 mod capability;
+#[cfg(test)]
+mod golden_schemas;
 mod identity;
 mod lookup;
 mod recall;

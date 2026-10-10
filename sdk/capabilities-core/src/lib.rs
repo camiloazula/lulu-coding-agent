@@ -23,6 +23,7 @@ mod session_state;
 mod slash;
 pub mod spill;
 mod status;
+mod tool_golden;
 mod tool_identity;
 mod tool_metadata;
 mod tool_response;
@@ -60,11 +61,12 @@ pub use session_rule::SessionRule;
 pub use session_state::SessionState;
 pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashOutcome};
 pub use status::StatusRow;
+pub use tool_golden::{check as check_golden, model_schema, render as render_golden};
 pub use tool_identity::{
     first_shell_command, is_shell_inspection_command, tool_label, ToolIdentity,
     SHELL_INSPECTION_COMMANDS,
 };
-pub use tool_metadata::{ToolArgs, ToolResult};
+pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_response::{is_error_result, ToolCode, ToolResponse};
 pub use turn_frozen::TurnFrozen;
 pub use turn_markers::TURN_MARKER_TAGS;

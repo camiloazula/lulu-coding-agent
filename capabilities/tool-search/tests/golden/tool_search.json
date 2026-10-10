@@ -1,0 +1,86 @@
+{
+  "search_tools": {
+    "arguments": {
+      "properties": {
+        "query": {
+          "default": "",
+          "description": "What you want to do, in a few words (e.g. \"fetch a web page\", \"search\nthe web\", \"describe an image\"). Matched against the names and\ndescriptions of tools that aren't loaded yet. Leave empty to load every\navailable tool.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "LoadedTool": {
+          "description": "A tool that `search_tools` just loaded.",
+          "properties": {
+            "description": {
+              "description": "What the tool does.",
+              "type": "string"
+            },
+            "name": {
+              "description": "The tool's name — call it directly on your next step.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "description"
+          ],
+          "type": "object"
+        },
+        "SearchToolsData": {
+          "description": "Typed payload: the tools now loaded and callable.",
+          "properties": {
+            "loaded": {
+              "description": "Tools now loaded and callable on your next step.",
+              "items": {
+                "$ref": "#/$defs/LoadedTool"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "loaded"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SearchToolsData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  }
+}

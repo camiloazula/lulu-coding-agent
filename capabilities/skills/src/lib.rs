@@ -7,6 +7,8 @@ use capabilities_core::Capability;
 mod capability;
 mod config_access;
 mod discovery;
+#[cfg(test)]
+mod golden_schemas;
 mod policy;
 mod presentation;
 mod skill;

@@ -5,9 +5,8 @@ use capabilities_core::{
     Capability, CapabilityContext, CapabilitySetting, RequestEdit, ToolResponse,
 };
 use model::Tool;
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use tool_macro::tool;
+use tool_macro::{tool, ToolArgs};
 use web_search_core::{
     advertise_result_range, max_results_setting, ResultLimitSlot, WebSearchArgs,
     CONFIG_MAX_RESULTS, DEFAULT_RESULTS,
@@ -75,10 +74,12 @@ impl Capability for WebSearchDdgCapability {
 }
 
 /// Arguments for the `instant_answer` tool.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-struct InstantAnswerArgs {
-    /// The term or question to look up, e.g. "what is rust", "define machine
-    /// learning", "150 usd to eur", "capital of Peru".
+#[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
+pub(crate) struct InstantAnswerArgs {
+    #[field(
+        description = "The term or question to look up, e.g. \"what is rust\", \"define machine\n\
+                       learning\", \"150 usd to eur\", \"capital of Peru\"."
+    )]
     query: String,
 }
 
@@ -89,8 +90,7 @@ impl WebSearchDdgCapability {
         description = "Search the web for information using DuckDuckGo",
         read_only,
         external_content,
-        deferred,
-        legacy_metadata
+        deferred
     )]
     #[tracing::instrument(
         name = "web_search.duckduckgo",
@@ -131,8 +131,7 @@ impl WebSearchDdgCapability {
         description = "Get a direct, authoritative instant answer from DuckDuckGo for DEFINITIONAL, FACTUAL, or COMPUTATIONAL queries — e.g. 'what is X', 'define Y', unit/currency conversions, calculations, capitals, dates. Returns a clean encyclopedic abstract, dictionary definition, or direct answer with source, and never gets rate-limited. It does NOT search the open web: to find pages, people, companies, news, or anything not in a reference source, use `web_search` instead. When `kind` is `none` there was no instant answer — fall back to `web_search`.",
         read_only,
         external_content,
-        deferred,
-        legacy_metadata
+        deferred
     )]
     #[tracing::instrument(
         name = "instant_answer.duckduckgo",

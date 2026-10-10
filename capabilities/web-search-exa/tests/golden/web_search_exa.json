@@ -1,0 +1,220 @@
+{
+  "find_similar": {
+    "arguments": {
+      "properties": {
+        "max_results": {
+          "description": "Max results.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "url": {
+          "description": "Absolute URL to find pages semantically similar to.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "FindSimilarData": {
+          "description": "Typed payload for the `find_similar` tool — same result shape, keyed by the\nsource URL instead of a query.",
+          "properties": {
+            "results": {
+              "description": "The similar pages found.",
+              "items": {
+                "$ref": "#/$defs/WebSearchResult"
+              },
+              "type": "array"
+            },
+            "url": {
+              "description": "The source URL the results are similar to.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "results"
+          ],
+          "type": "object"
+        },
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        },
+        "WebSearchResult": {
+          "description": "A single search result in the shared web-search payload shape (`title` /\n`snippet` / `url`, same as the DDG backend) plus Exa-specific extras.",
+          "properties": {
+            "author": {
+              "description": "The page's author, when Exa reports one.",
+              "type": "string"
+            },
+            "published_date": {
+              "description": "The page's published date, when Exa reports one.",
+              "type": "string"
+            },
+            "snippet": {
+              "description": "Joined Exa highlights — the most relevant snippets of the page.",
+              "type": "string"
+            },
+            "title": {
+              "description": "The result's title.",
+              "type": "string"
+            },
+            "url": {
+              "description": "The result's URL.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "snippet",
+            "url"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FindSimilarData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  },
+  "web_search": {
+    "arguments": {
+      "properties": {
+        "max_results": {
+          "description": "Max results.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "query": {
+          "description": "Search query.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "result": {
+      "$defs": {
+        "ToolCode": {
+          "description": "The disposition of a tool call. The runtime/CLI branch on this to decide\nhow to render the result; `Truncated` is a *successful* call whose payload\nwas capped, distinct from an `Error`.",
+          "enum": [
+            "ok",
+            "error",
+            "truncated"
+          ],
+          "type": "string"
+        },
+        "WebSearchData": {
+          "description": "Typed payload for the `web_search` tool. Unlike the DDG scraper there is no\n`note` field: Exa is a real API, so a 200 with zero results is a genuine\nempty result set, and transport/API failures surface as error envelopes.",
+          "properties": {
+            "query": {
+              "description": "The query that was searched.",
+              "type": "string"
+            },
+            "results": {
+              "description": "The search results.",
+              "items": {
+                "$ref": "#/$defs/WebSearchResult"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "query",
+            "results"
+          ],
+          "type": "object"
+        },
+        "WebSearchResult": {
+          "description": "A single search result in the shared web-search payload shape (`title` /\n`snippet` / `url`, same as the DDG backend) plus Exa-specific extras.",
+          "properties": {
+            "author": {
+              "description": "The page's author, when Exa reports one.",
+              "type": "string"
+            },
+            "published_date": {
+              "description": "The page's published date, when Exa reports one.",
+              "type": "string"
+            },
+            "snippet": {
+              "description": "Joined Exa highlights — the most relevant snippets of the page.",
+              "type": "string"
+            },
+            "title": {
+              "description": "The result's title.",
+              "type": "string"
+            },
+            "url": {
+              "description": "The result's URL.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "snippet",
+            "url"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolCode"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WebSearchData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    }
+  }
+}

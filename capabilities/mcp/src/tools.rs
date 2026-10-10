@@ -8,7 +8,6 @@ use model::{Tool, ToolDef, ToolDisplay};
 use rmcp::model::{
     CallToolRequestParams, GetPromptRequestParams, JsonObject, ReadResourceRequestParams,
 };
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -18,56 +17,127 @@ use super::transport::{run_mcp_on_manager, timeout_call};
 use super::{
     DiscoveredTool, McpCapability, ServerConfig, CONFIG_SERVERS, MAX_DYNAMIC_TOOLS, MCP_CAPABILITY,
 };
-use tool_macro::tool;
+use tool_macro::{tool, ToolArgs, ToolResult};
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-struct EmptyArgs {}
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
+pub(crate) struct EmptyArgs {}
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-struct ListServerItemsArgs {
-    /// Optional configured MCP server id. Omit to list across every server.
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
+pub(crate) struct ListServerItemsArgs {
+    #[field(description = "Optional configured MCP server id. Omit to list across every server.")]
     server: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-struct CallToolArgs {
-    /// Configured MCP server id.
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
+pub(crate) struct CallToolArgs {
+    #[field(description = "Configured MCP server id.")]
     server: String,
-    /// MCP tool name as reported by the server.
+    #[field(description = "MCP tool name as reported by the server.")]
     tool: String,
-    /// JSON object passed as MCP tool arguments.
+    #[field(description = "JSON object passed as MCP tool arguments.")]
     #[serde(default)]
     arguments: JsonObject,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-struct ReadResourceArgs {
-    /// Configured MCP server id.
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
+pub(crate) struct ReadResourceArgs {
+    #[field(description = "Configured MCP server id.")]
     server: String,
-    /// MCP resource URI.
+    #[field(description = "MCP resource URI.")]
     uri: String,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-struct GetPromptArgs {
-    /// Configured MCP server id.
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
+pub(crate) struct GetPromptArgs {
+    #[field(description = "Configured MCP server id.")]
     server: String,
-    /// MCP prompt name.
+    #[field(description = "MCP prompt name.")]
     prompt: String,
-    /// JSON object passed as MCP prompt arguments.
+    #[field(description = "JSON object passed as MCP prompt arguments.")]
     #[serde(default)]
     arguments: JsonObject,
 }
 
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-struct ServerSummary {
+#[derive(Debug, Clone, Serialize, ToolResult)]
+pub(crate) struct ServerSummary {
+    #[field(description = "The server's configured id.")]
     id: String,
+    #[field(description = "How the server is reached (its transport).")]
     transport: &'static str,
+    #[field(description = "Whether the server is marked trusted in the configuration.")]
     trusted: bool,
+    #[field(description = "Whether a client is connected to the server now.")]
     connected: bool,
+    #[field(description = "The MCP protocol version the server agreed to, when connected.")]
     protocol_version: Option<String>,
+    #[field(description = "The server's self-reported implementation name, when connected.")]
     implementation: Option<String>,
+    #[field(description = "The server's status: `ok`, `discovering`, or `error: <detail>`.")]
     status: String,
+}
+
+/// The configured MCP servers, with their discovery status.
+#[derive(Debug, Clone, Serialize, ToolResult)]
+#[schemars(description = "The configured MCP servers, with their discovery status.")]
+pub(crate) struct ServerList {
+    #[field(description = "One entry per configured server.")]
+    servers: Vec<ServerSummary>,
+}
+
+/// The tools each selected MCP server listed.
+#[derive(Debug, Clone, Serialize, ToolResult)]
+#[schemars(description = "The tools each selected MCP server listed.")]
+pub(crate) struct ToolsByServer {
+    #[field(description = "The tools each selected server listed, keyed by server id.")]
+    servers: BTreeMap<String, Value>,
+}
+
+/// The resources and resource templates each selected MCP server listed.
+#[derive(Debug, Clone, Serialize, ToolResult)]
+#[schemars(description = "The resources and resource templates each selected MCP server listed.")]
+pub(crate) struct ResourcesByServer {
+    #[field(
+        description = "Each selected server's `resources` and `templates`, keyed by server id."
+    )]
+    servers: BTreeMap<String, Value>,
+}
+
+/// The prompt templates each selected MCP server listed.
+#[derive(Debug, Clone, Serialize, ToolResult)]
+#[schemars(description = "The prompt templates each selected MCP server listed.")]
+pub(crate) struct PromptsByServer {
+    #[field(description = "The prompt templates each selected server listed, keyed by server id.")]
+    servers: BTreeMap<String, Value>,
+}
+
+/// The result of a tool call on a configured MCP server.
+#[derive(Debug, Clone, Serialize, ToolResult)]
+#[schemars(description = "The result of a tool call on a configured MCP server.")]
+pub(crate) struct McpCallResult {
+    #[field(description = "The server the call was made to.")]
+    server: String,
+    #[field(description = "The tool's result, summarized from the server's reply.")]
+    result: Value,
+}
+
+/// The contents of a resource read from a configured MCP server.
+#[derive(Debug, Clone, Serialize, ToolResult)]
+#[schemars(description = "The contents of a resource read from a configured MCP server.")]
+pub(crate) struct ResourceRead {
+    #[field(description = "The server the resource was read from.")]
+    server: String,
+    #[field(description = "The resource's contents, summarized from the server's reply.")]
+    contents: Vec<Value>,
+}
+
+/// A prompt template rendered by a configured MCP server.
+#[derive(Debug, Clone, Serialize, ToolResult)]
+#[schemars(description = "A prompt template rendered by a configured MCP server.")]
+pub(crate) struct PromptRender {
+    #[field(description = "The server that rendered the prompt.")]
+    server: String,
+    #[field(description = "The rendered prompt, as the server returned it.")]
+    prompt: Value,
 }
 
 #[must_use]
@@ -185,14 +255,10 @@ impl McpCapability {
         verb = "List",
         target = "MCP servers",
         description = "List configured MCP servers and their current discovery status.",
-        read_only,
-        legacy_metadata
+        read_only
     )]
     #[tracing::instrument(name = "tool.mcp_list_servers", skip_all)]
-    async fn list_servers(
-        &self,
-        args: EmptyArgs,
-    ) -> Result<ToolResponse<Vec<ServerSummary>>, String> {
+    async fn list_servers(&self, args: EmptyArgs) -> Result<ToolResponse<ServerList>, String> {
         // The tool takes no arguments; destructure the empty payload so the
         // macro-bound parameter is consumed (no underscore-prefixed binding).
         let EmptyArgs {} = args;
@@ -228,7 +294,10 @@ impl McpCapability {
                     ),
             })
             .collect();
-        Ok(ToolResponse::ok("configured MCP servers", servers))
+        Ok(ToolResponse::ok(
+            "configured MCP servers",
+            ServerList { servers },
+        ))
     }
 
     #[tool(
@@ -236,13 +305,15 @@ impl McpCapability {
         verb = "List",
         target = "MCP tools[ on {server}]",
         description = "List tools exposed by configured MCP servers.",
-        read_only,
-        legacy_metadata
+        read_only
     )]
     #[tracing::instrument(name = "tool.mcp_list_tools", skip_all)]
-    async fn list_tools(&self, args: ListServerItemsArgs) -> Result<Value, String> {
+    async fn list_tools(
+        &self,
+        args: ListServerItemsArgs,
+    ) -> Result<ToolResponse<ToolsByServer>, String> {
         let capability = self.clone();
-        run_mcp_on_manager(
+        let servers = run_mcp_on_manager(
             self.manager.clone(),
             move |manager, generation| async move {
                 let servers = capability.selected_servers(args.server, generation)?;
@@ -251,25 +322,40 @@ impl McpCapability {
                     let timeout = cfg.startup_timeout();
                     let peer = manager.peer_for_generation(&id, &cfg, generation).await?;
                     let tools = timeout_call(timeout, peer.list_all_tools()).await?;
-                    out.insert(id, tools);
+                    out.insert(id, serde_json::to_value(tools).map_err(|e| e.to_string())?);
                 }
-                serde_json::to_value(out).map_err(|e| e.to_string())
+                Ok(out)
             },
         )
-        .await
+        .await?;
+        Ok(ToolResponse::ok(
+            format!("tools listed from {} server(s)", servers.len()),
+            ToolsByServer { servers },
+        ))
     }
 
     #[tool(
         name = "mcp_call_tool",
         verb = "Call",
         target = model::ToolTarget::RemoteCall,
-        description = "Call a tool on a configured MCP server. This may mutate external state and normally requires approval.",
-        legacy_metadata
+        description = "Call a tool on a configured MCP server. This may mutate external state and normally requires approval."
     )]
     #[tracing::instrument(name = "tool.mcp_call_tool", skip_all, fields(mcp.server = %args.server, mcp.tool = %args.tool))]
-    async fn call_tool(&self, args: CallToolArgs) -> Result<Value, String> {
-        self.invoke_tool(&args.server, &args.tool, args.arguments)
-            .await
+    async fn call_tool(&self, args: CallToolArgs) -> Result<ToolResponse<McpCallResult>, String> {
+        let summary = format!("called {} on {}", args.tool, args.server);
+        let data = self
+            .invoke_tool(&args.server, &args.tool, args.arguments)
+            .await?;
+        // A reply the server marked `isError` is a failed call: the reply still
+        // rides in `data`, so the model can read what the tool said.
+        if data.result.get("isError").and_then(Value::as_bool) == Some(true) {
+            return Ok(ToolResponse::error_with_data(
+                summary,
+                "the server reported isError: true for this call; its reply is in data",
+                data,
+            ));
+        }
+        Ok(ToolResponse::ok(summary, data))
     }
 
     #[tool(
@@ -277,13 +363,15 @@ impl McpCapability {
         verb = "List",
         target = "MCP resources[ on {server}]",
         description = "List readable resources exposed by configured MCP servers.",
-        read_only,
-        legacy_metadata
+        read_only
     )]
     #[tracing::instrument(name = "tool.mcp_list_resources", skip_all)]
-    async fn list_resources(&self, args: ListServerItemsArgs) -> Result<Value, String> {
+    async fn list_resources(
+        &self,
+        args: ListServerItemsArgs,
+    ) -> Result<ToolResponse<ResourcesByServer>, String> {
         let capability = self.clone();
-        run_mcp_on_manager(
+        let servers = run_mcp_on_manager(
             self.manager.clone(),
             move |manager, generation| async move {
                 let servers = capability.selected_servers(args.server, generation)?;
@@ -300,10 +388,14 @@ impl McpCapability {
                     });
                     out.insert(id, resources);
                 }
-                serde_json::to_value(out).map_err(|e| e.to_string())
+                Ok(out)
             },
         )
-        .await
+        .await?;
+        Ok(ToolResponse::ok(
+            format!("resources listed from {} server(s)", servers.len()),
+            ResourcesByServer { servers },
+        ))
     }
 
     #[tool(
@@ -311,32 +403,36 @@ impl McpCapability {
         verb = "Read",
         target = "{uri} on {server}",
         description = "Read a resource URI from a configured MCP server.",
-        read_only,
-        legacy_metadata
+        read_only
     )]
     #[tracing::instrument(name = "tool.mcp_read_resource", skip_all, fields(mcp.server = %args.server))]
-    async fn read_resource(&self, args: ReadResourceArgs) -> Result<Value, String> {
+    async fn read_resource(
+        &self,
+        args: ReadResourceArgs,
+    ) -> Result<ToolResponse<ResourceRead>, String> {
         let capability = self.clone();
+        let summary = format!("read {} from {}", args.uri, args.server);
         let server = args.server;
+        let target = server.clone();
         let uri = args.uri;
-        run_mcp_on_manager(
+        let contents = run_mcp_on_manager(
             self.manager.clone(),
             move |manager, generation| async move {
-                let cfg = capability.server_config(&server, generation)?;
+                let cfg = capability.server_config(&target, generation)?;
                 let timeout = cfg.tool_timeout();
                 let peer = manager
-                    .peer_for_generation(&server, &cfg, generation)
+                    .peer_for_generation(&target, &cfg, generation)
                     .await?;
                 let result = timeout_call(
                     timeout,
                     peer.read_resource(ReadResourceRequestParams::new(uri)),
                 )
                 .await?;
-                let contents: Vec<Value> = result.contents.iter().map(summarize_resource).collect();
-                Ok(json!({ "server": server, "contents": contents }))
+                Ok(result.contents.iter().map(summarize_resource).collect())
             },
         )
-        .await
+        .await?;
+        Ok(ToolResponse::ok(summary, ResourceRead { server, contents }))
     }
 
     #[tool(
@@ -344,13 +440,15 @@ impl McpCapability {
         verb = "List",
         target = "MCP prompts[ on {server}]",
         description = "List prompt templates exposed by configured MCP servers.",
-        read_only,
-        legacy_metadata
+        read_only
     )]
     #[tracing::instrument(name = "tool.mcp_list_prompts", skip_all)]
-    async fn list_prompts(&self, args: ListServerItemsArgs) -> Result<Value, String> {
+    async fn list_prompts(
+        &self,
+        args: ListServerItemsArgs,
+    ) -> Result<ToolResponse<PromptsByServer>, String> {
         let capability = self.clone();
-        run_mcp_on_manager(
+        let servers = run_mcp_on_manager(
             self.manager.clone(),
             move |manager, generation| async move {
                 let servers = capability.selected_servers(args.server, generation)?;
@@ -359,12 +457,19 @@ impl McpCapability {
                     let timeout = cfg.startup_timeout();
                     let peer = manager.peer_for_generation(&id, &cfg, generation).await?;
                     let prompts = timeout_call(timeout, peer.list_all_prompts()).await?;
-                    out.insert(id, prompts);
+                    out.insert(
+                        id,
+                        serde_json::to_value(prompts).map_err(|e| e.to_string())?,
+                    );
                 }
-                serde_json::to_value(out).map_err(|e| e.to_string())
+                Ok(out)
             },
         )
-        .await
+        .await?;
+        Ok(ToolResponse::ok(
+            format!("prompts listed from {} server(s)", servers.len()),
+            PromptsByServer { servers },
+        ))
     }
 
     #[tool(
@@ -372,29 +477,31 @@ impl McpCapability {
         verb = "Get",
         target = "prompt {prompt} on {server}",
         description = "Render a prompt template from a configured MCP server.",
-        read_only,
-        legacy_metadata
+        read_only
     )]
     #[tracing::instrument(name = "tool.mcp_get_prompt", skip_all, fields(mcp.server = %args.server, mcp.prompt = %args.prompt))]
-    async fn get_prompt(&self, args: GetPromptArgs) -> Result<Value, String> {
+    async fn get_prompt(&self, args: GetPromptArgs) -> Result<ToolResponse<PromptRender>, String> {
         let capability = self.clone();
+        let summary = format!("rendered prompt {} from {}", args.prompt, args.server);
         let server = args.server;
+        let target = server.clone();
         let prompt = args.prompt;
         let arguments = args.arguments;
-        run_mcp_on_manager(
+        let prompt = run_mcp_on_manager(
             self.manager.clone(),
             move |manager, generation| async move {
-                let cfg = capability.server_config(&server, generation)?;
+                let cfg = capability.server_config(&target, generation)?;
                 let timeout = cfg.tool_timeout();
                 let peer = manager
-                    .peer_for_generation(&server, &cfg, generation)
+                    .peer_for_generation(&target, &cfg, generation)
                     .await?;
                 let request = GetPromptRequestParams::new(prompt).with_arguments(arguments);
                 let result = timeout_call(timeout, peer.get_prompt(request)).await?;
-                Ok(json!({ "server": server, "prompt": result }))
+                serde_json::to_value(result).map_err(|e| e.to_string())
             },
         )
-        .await
+        .await?;
+        Ok(ToolResponse::ok(summary, PromptRender { server, prompt }))
     }
 
     pub(super) fn dynamic_tool(&self, discovered: DiscoveredTool) -> Tool<CapabilityContext> {
@@ -448,7 +555,7 @@ impl McpCapability {
         server: &str,
         tool: &str,
         arguments: JsonObject,
-    ) -> Result<Value, String> {
+    ) -> Result<McpCallResult, String> {
         let capability = self.clone();
         let server = server.to_string();
         let tool = tool.to_string();
@@ -463,7 +570,10 @@ impl McpCapability {
                 let request =
                     CallToolRequestParams::new(Cow::Owned(tool)).with_arguments(arguments);
                 let result = timeout_call(timeout, peer.call_tool(request)).await?;
-                Ok(json!({ "server": server, "result": summarize_call_result(&result) }))
+                Ok(McpCallResult {
+                    server,
+                    result: summarize_call_result(&result),
+                })
             },
         )
         .await
