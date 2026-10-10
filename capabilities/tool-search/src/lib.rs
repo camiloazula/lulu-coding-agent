@@ -290,8 +290,14 @@ fn short_desc(desc: &str) -> String {
     if first.chars().count() <= CAP {
         first.to_string()
     } else {
+        // Cut at a word, not in the middle of one.
         let head: String = first.chars().take(CAP).collect();
-        format!("{}…", head.trim_end())
+        let ends_a_word = first[head.len()..].starts_with(char::is_whitespace);
+        let at_word = match head.rfind(char::is_whitespace) {
+            Some(at) if !ends_a_word => &head[..at],
+            _ => head.as_str(),
+        };
+        format!("{}…", at_word.trim_end())
     }
 }
 

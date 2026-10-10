@@ -571,3 +571,32 @@ async fn project_instructions_ride_in_the_request_framed_as_workspace_content() 
     let block = injected_block(&empty, &CapabilityContext::detached()).await;
     assert!(!block.contains(".lulu/config.yaml"), "{block}");
 }
+
+/// The guide is named, not injected, so the model is told when to read it:
+/// before its first change. A workspace with no guide says nothing about one.
+#[test]
+fn instructions_tell_the_model_to_read_the_guide_before_changing_anything() {
+    use capabilities_core::WorkflowStep;
+
+    let ws = tempfile::TempDir::new().unwrap();
+    let cap = WorkspaceContextCapability::default();
+    cap.bind_resources(
+        &capabilities_core::CapabilityResources::new(None)
+            .with_workspace_dirs(vec![ws.path().to_path_buf()]),
+    );
+    cap.configure(&config::Config::default());
+    assert!(cap.instructions().is_empty(), "no guide, no instruction");
+
+    std::fs::write(ws.path().join("CLAUDE.md"), "conventions").unwrap();
+    cap.configure(&config::Config::default());
+    let steps = cap.instructions();
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert_eq!(steps[0].step, WorkflowStep::Modify);
+    assert!(
+        steps[0]
+            .text
+            .contains("Before your first change, `read` the project guide"),
+        "{steps:?}"
+    );
+    assert_eq!(steps[0].position, capabilities_core::Position::First);
+}

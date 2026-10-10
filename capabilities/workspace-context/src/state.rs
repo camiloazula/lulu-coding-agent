@@ -79,6 +79,15 @@ impl WorkspaceContextState {
         self.project(ctx.session_state.profile(default))
     }
 
+    /// Whether any profile found a project guide in the workspace.
+    pub(crate) fn has_a_guide(&self) -> bool {
+        self.projects
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .any(|project| project.guide.is_some())
+    }
+
     pub(crate) fn project(&self, profile: Profile) -> ProjectContext {
         self.projects
             .read()

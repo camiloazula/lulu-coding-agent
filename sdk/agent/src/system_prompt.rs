@@ -40,12 +40,13 @@ pub fn compose_system_prompt(cfg: &Config, instructions: &[Instruction]) -> Stri
     let mut body = template.to_string();
     let mut unplaced: Vec<&str> = Vec::new();
     for step in WorkflowStep::ALL {
-        let texts: Vec<&str> = instructions
+        let mut in_step: Vec<&Instruction> = instructions
             .iter()
-            .filter(|i| i.step == step)
-            .map(|i| i.text.trim())
-            .filter(|text| !text.is_empty())
+            .filter(|i| i.step == step && !i.text.trim().is_empty())
             .collect();
+        // Stable: the capability's own claim first, then registration order.
+        in_step.sort_by_key(|i| i.position);
+        let texts: Vec<&str> = in_step.iter().map(|i| i.text.trim()).collect();
         if body.contains(step.marker()) {
             // One bullet per instruction, under the step's own line.
             let mut bullets = String::new();
@@ -152,6 +153,41 @@ mod tests {
         assert!(step("2. Modify:").contains("before you edit it"));
         assert!(step("3. Test:").contains("\n   - `bash` runs builds"));
         assert!(step("4. Report:").contains("\n   - Cite the `file:line`"));
+    }
+
+    /// The identity says who LULU is and nothing a rule already says: acting
+    /// by calling tools is the first rule, not a second statement of it, and
+    /// checking before claiming is grounding's (Report), not the identity's.
+    #[test]
+    fn the_identity_repeats_no_rule() {
+        let identity = SYSTEM_PROMPT.trim();
+        assert_eq!(identity.lines().count(), 1, "{identity}");
+        assert!(identity.starts_with("You are LULU"), "{identity}");
+        for rule in ["calling tools", "speculate", "tool call"] {
+            assert!(!identity.contains(rule), "`{rule}` is a rule: {identity}");
+        }
+    }
+
+    /// A capability claims its place in a step: `first` leads it, `last`
+    /// closes it, and the rest keep registration order.
+    #[test]
+    fn instructions_are_placed_by_position_then_registration_order() {
+        use capabilities_core::{Instruction, WorkflowStep::Inspect};
+
+        let steps = [
+            Instruction::new(Inspect, "closing note").last(),
+            Instruction::new(Inspect, "second"),
+            Instruction::new(Inspect, "opening note").first(),
+            Instruction::new(Inspect, "third"),
+        ];
+        let prompt = compose_system_prompt(&Config::default(), &steps);
+        let at = |needle: &str| prompt.find(needle).unwrap_or_else(|| panic!("{needle}"));
+        assert!(
+            at("opening note") < at("second")
+                && at("second") < at("third")
+                && at("third") < at("closing note"),
+            "{prompt}"
+        );
     }
 
     /// Capabilities can be disabled, so the base instructions name none of

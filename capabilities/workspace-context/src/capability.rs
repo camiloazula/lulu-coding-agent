@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::budget::WindowPlan;
-use capabilities_core::{Capability, CapabilityContext, RequestEdit};
+use capabilities_core::{Capability, CapabilityContext, Instruction, RequestEdit, WorkflowStep};
 use config::Profile;
 
 use crate::context::{discover_project_context, render_context};
@@ -30,6 +30,20 @@ impl Capability for WorkspaceContextCapability {
 
     fn group(&self) -> capabilities_core::CapabilityGroup {
         capabilities_core::CapabilityGroup::Context
+    }
+
+    /// The guide is named, not injected, so the model is told when to read it:
+    /// before it changes anything. Nothing is said in a workspace with no
+    /// guide, where the line under Workspace context is not there either.
+    fn instructions(&self) -> Vec<Instruction> {
+        if !self.state.has_a_guide() {
+            return Vec::new();
+        }
+        vec![Instruction::new(
+            WorkflowStep::Modify,
+            "Before your first change, `read` the project guide named under Workspace context.",
+        )
+        .first()]
     }
 
     fn bind_resources(&self, resources: &capabilities_core::CapabilityResources) {
