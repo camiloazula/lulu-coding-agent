@@ -60,7 +60,8 @@ impl Capability for CodeCapability {
         vec![Instruction::new(
             WorkflowStep::Inspect,
             include_str!("prompts/INSPECT.md").trim(),
-        )]
+        )
+        .first()]
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {

@@ -44,6 +44,19 @@ impl WorkflowStep {
     }
 }
 
+/// Where an instruction sits among the others of its workflow step: the
+/// reading order is the capability's to claim, not the registration order's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Position {
+    /// Before the others: what the step starts with.
+    First,
+    /// Registration order, between the first and the last.
+    #[default]
+    Middle,
+    /// After the others: how to read what the step produced.
+    Last,
+}
+
 /// Guidance a capability contributes to the system prompt: text for one
 /// workflow step, about the tools of that capability only (see
 /// [`Capability::instructions`]).
@@ -51,6 +64,7 @@ impl WorkflowStep {
 pub struct Instruction {
     pub step: WorkflowStep,
     pub text: String,
+    pub position: Position,
 }
 
 impl Instruction {
@@ -59,7 +73,22 @@ impl Instruction {
         Self {
             step,
             text: text.into(),
+            position: Position::Middle,
         }
+    }
+
+    /// Place this instruction before the others of its step.
+    #[must_use]
+    pub fn first(mut self) -> Self {
+        self.position = Position::First;
+        self
+    }
+
+    /// Place this instruction after the others of its step.
+    #[must_use]
+    pub fn last(mut self) -> Self {
+        self.position = Position::Last;
+        self
     }
 
     /// One instruction per non-empty line of `text`, all for `step`: a prompt

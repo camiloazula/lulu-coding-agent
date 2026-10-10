@@ -133,7 +133,8 @@ impl Capability for MemoryCapability {
                 "Files under `{dir}/` are hidden, but `read` one when a note from lulu \
                  (a truncated or elided output, the list of spilled outputs) names its path."
             ),
-        )]
+        )
+        .last()]
     }
 
     fn name(&self) -> &'static str {
