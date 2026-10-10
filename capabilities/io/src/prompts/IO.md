@@ -1,1 +1,8 @@
-Files and shell: `read` a file (numbered lines) or list a directory, `edit` part of a file, `write` a whole file, `text_search` to find text across the workspace. `bash` runs a command such as a build, test, or script; it is not for reading or searching. Use `read` instead of `cat`, `head`, or `ls`, and `text_search` instead of `grep`: they return complete results, while shell output comes back clamped. Relative paths are from the workspace root, the directory lulu was started in; this is the real machine, not a sandbox.
+Files and shell tools, one job each:
+- `read` shows a file (numbered lines) or lists a directory. Use it whenever you need to see a file or a folder.
+- `text_search` finds text across the workspace. Use it for every search.
+- `edit` changes part of an existing file. Copy `old_str` from the numbered lines a `read` returned.
+- `write` creates a new file or replaces one completely.
+- `bash` runs things: builds, tests, scripts. Its output comes back clamped, while `read` and `text_search` return complete results, so look with those and run with `bash`.
+
+Relative paths are from the workspace root, the directory lulu was started in; this is the real machine, not a sandbox.

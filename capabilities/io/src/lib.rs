@@ -438,6 +438,17 @@ mod cap_metadata_tests {
     use super::*;
     use capabilities_core::Capability;
 
+    /// The io capability's block is the one place the tool boundaries are
+    /// written: each of its five tools is named with its job.
+    #[test]
+    fn instructions_name_each_tool_with_its_job() {
+        let text = LocalIo::new().instructions().expect("io has instructions");
+        for tool in ["read", "text_search", "edit", "write", "bash"] {
+            assert!(text.contains(&format!("`{tool}`")), "{tool}: {text}");
+        }
+        assert!(text.contains("Copy `old_str` from the numbered lines a `read` returned"));
+    }
+
     /// Every sandbox tool must carry a non-empty description: a tool whose
     /// `#[tool(...)]` omits `description` fails here. A parameter field without
     /// its `#[field(description)]` does not compile (`ToolArgs`).
