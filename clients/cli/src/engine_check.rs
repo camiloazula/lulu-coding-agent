@@ -240,8 +240,9 @@ fn sweep_lines(sweep: &EffortSweep) -> Vec<String> {
              looks like a trend)"
         }
         ReasoningReading::NoReasoning => {
-            "no reasoning at any accepted level: the model may not think, or its thinking comes \
-             in a field lulu does not read"
+            "no reasoning above a blank was seen at any accepted level (under 8 tokens or 32 \
+             characters counts as none): the model may not think, or its thinking comes in a \
+             field lulu does not read"
         }
         ReasoningReading::Unchanged => {
             "the reasoning did not change with the level: the engine may ignore the hint"
@@ -392,6 +393,14 @@ mod tests {
         assert!(flat.contains("the engine may ignore the hint"), "{flat}");
         let few = reading(&[100, 400, 1_500]);
         assert!(few.contains("too few levels accepted"), "{few}");
+        // A token or two at the top levels is a blank, not a step: it says
+        // nothing above a blank was seen, not that the engine reads the level.
+        let blank = reading(&[0, 0, 0, 0, 0, 1, 1]);
+        assert!(
+            blank.contains("no reasoning above a blank was seen at any accepted level"),
+            "{blank}"
+        );
+        assert!(!blank.contains("the engine reads it"), "{blank}");
     }
 
     /// A sweep over the levels of `SWEEP_LEVELS` in order, one accepted probe

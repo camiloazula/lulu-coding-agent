@@ -1273,16 +1273,22 @@ Chat Completions (2,276, 1,936, 3,233, 1,503, 2,008, 2,988, 2,497 characters,
 
 - fewer than four levels accepted: "too few to compare" (with three, one noise
   ordering in three rises or falls);
-- no reasoning anywhere: "no reasoning at any accepted level" (the model may
-  not think, or its thinking is in a field lulu does not read). An amount under
-  32 (`REASONING_FLOOR`, tokens or characters) counts as none: a blank is not
-  thinking. A server with thinking off can still return a newline or two in
-  `reasoning_content`, or a template's empty tags (`<think>\n\n</think>` is 17
-  characters), and `[0, 0, 0, 0, 0, 1, 1]` would otherwise read as a clean step
-  at `xhigh` and `max`. 32 is above those and below thinking on purpose, and
-  one number serves both units. If the length of the reply answers to the level
-  by the rule below, that is said instead: the engine reads it and the thinking
-  is not returned;
+- no reasoning anywhere: "no reasoning above a blank was seen at any accepted
+  level" (the model may not think, or its thinking is in a field lulu does not
+  read). A blank is not thinking, so an amount under a floor counts as none, with
+  one floor per unit: 32 characters (`REASONING_CHAR_FLOOR`) and 8 tokens
+  (`REASONING_TOKEN_FLOOR`). A server with thinking off can still return a
+  newline or two in `reasoning_content`, or a template's empty tags
+  (`<think>\n\n</think>` is 17 characters and 3 to 5 tokens), and `[0, 0, 0, 0,
+  0, 1, 1]` would otherwise read as a clean step at `xhigh` and `max`. The
+  floors are above those and below thinking on purpose: a token is about four
+  characters, so one number would call a real brief thought none (the recorded
+  vLLM answer, "We need to respond to user... Final: Hi.", is 73 characters and
+  22 tokens, and reads as thinking under both). The tokens the server reports
+  are the amounts only when some level reaches the token floor; otherwise the
+  characters of reasoning are, whether the tokens are all 0 or a blank's 1 or 2.
+  If the length of the reply answers to the level by the rule below, that is
+  said instead: the engine reads it and the thinking is not returned;
 - all within 1.5 times of each other: "the engine may ignore the hint". This
   runs before the trend and the step, so **a real rise or fall that small reads
   here too**: `[1000, 1100, 1200, 1300, 1400]` rises on every level and is
@@ -1313,7 +1319,8 @@ Chat Completions (2,276, 1,936, 3,233, 1,503, 2,008, 2,988, 2,497 characters,
 Pure noise (independent normal draws with a spread of 20 to 40% of the mean at
 every level, simulated for this rule over 400,000 series per row) passes it
 about 3 to 4% of the time at seven accepted levels (the trend alone 3.0%, the
-step alone about 1 in 85), 5 to 7% at six, 7 to 12% at five and 7 to 14% at
+step alone about 1 in 70 to 90: 1 in 85 for normal draws, 1 in 72 to 79 for
+lognormal ones, the same at every spread from 20 to 40%), 5 to 7% at six, 7 to 12% at five and 7 to 14% at
 four (about one in fourteen to one in seven). A real effect the noise hides (a
 modest slope inside a wide spread) reads as inconclusive, never as a change;
 one that stays within 1.5 times of the smallest level reads as unchanged, above.
