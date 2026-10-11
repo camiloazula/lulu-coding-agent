@@ -1,0 +1,61 @@
+# Capability hooks and lifecycle
+
+How a capability plugs into a run: the order its hooks fire in, the phases of
+a tool gate, its per-session state and its lifecycle boundaries. The authority
+for hook order is the table on the `Capability` trait (`capabilities-core`,
+"Hook ordering"); tests pin it. This page is the summary.
+
+## Hook order is the dispatcher's, not the capability's
+
+`agent::CapabilitySet` fires every hook. Never loop over capabilities outside
+the dispatcher.
+
+- `before_turn`, `before_request`, `after_tool`, `before_finish` and
+  `after_finish` run in registration order.
+  - `before_request`, `after_tool` and `after_finish` are pipelines.
+  - The first `before_turn` error wins; the first `before_finish` retry wins.
+- `after_turn` runs in **reverse** registration order, exactly once on every
+  exit path.
+- `reset_session` and `shutdown` run concurrently, each under its own deadline.
+- A slash verb has one target.
+- A panicking hook is caught and counts as its fail-safe value.
+
+Registration order in `registration.rs` still decides the ordered pipelines and
+a slot's default pick. Its tests pin what depends on it: for `after_tool`,
+sanitizer, then redaction, then grounding; and `web-search-ddg` first. A new
+order dependency gets a pin there.
+
+## Tool gates run in run-loop phases
+
+`before_tool` (pure: no prompts, no network), then `before_tool_interactive`,
+then `before_tool_egress`. Network-backed checks belong in egress. Phase order
+is enforced by the control flow, not by registration order.
+
+A gate answers `Allow`, `Deny`, `Proceed` (abstain), or `Defer` (it needs a
+decision this run cannot obtain). The first `Deny` or `Defer` ends the walk.
+How a deferred call is decided is in [approvals.md](approvals.md).
+
+## Per-session state lives in `SessionState`
+
+Per-session capability state lives in `SessionState`, reached through
+`CapabilityContext`. The bundle keeps one per session id
+(`agent::SessionStates`, kept across rebuilds). A boundary drops only its own
+session's; `NewSession` drops all.
+
+Live settings live there too, never in process statics.
+`AgentOp::SetSessionSetting` sets one even mid-turn, like `ApprovalResponse`
+and never deferred like `Slash`. A setting is declared by
+`Capability::live_settings` or by the SDK: `agent::effort`, `thinking` (per
+provider), and `profile`, which `skills` and `workspace-context` read. Setting
+one writes no config.
+
+## Lifecycle boundaries are awaited and bounded
+
+- `configure` is synchronous and must never block on network or process
+  startup. It may schedule tracked, generation-guarded background discovery.
+- Use async `reset_session` and `shutdown` for resource teardown, and disarm
+  new work before slow awaits.
+- The dispatcher (`agent::CapabilitySet`) logs and cancels a timed-out hook, so
+  one broken capability cannot wedge a boundary or an exit.
+- Frontends and the session layer call the bundle, never a lifecycle hook
+  directly.

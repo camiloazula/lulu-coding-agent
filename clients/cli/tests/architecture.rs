@@ -45,7 +45,7 @@ const CLIENT_EDGES: &[(&str, &str)] = &[("lulu", "acp")];
 const LOOP_CRATES: &[&str] = &["agent", "providers"];
 
 /// The transcript file backend, and the one crate that may depend on it:
-/// a session has one owner, the memory capability (`GUIDELINES.md`).
+/// a session has one owner, the memory capability (`docs/design/sessions.md`).
 const SESSIONS: &str = "sessions";
 const SESSIONS_OWNER: &str = "capability-memory";
 

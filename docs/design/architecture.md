@@ -1,0 +1,152 @@
+# Architecture: layers and crates
+
+How the workspace is laid out and what each crate owns. `GUIDELINES.md` has
+the one-line rules; this page is the mechanics behind them.
+
+## The layers
+
+The Cargo workspace has three folders:
+
+- `clients/` holds the two frontends, `cli` (the `lulu` terminal UI) and `acp`
+  (the Agent Client Protocol server for editors).
+- `sdk/` holds what a client builds on: the model interface, the providers,
+  the agent and its contracts.
+- `capabilities/` holds the features. A capability's folder drops the
+  `capability-` prefix of its crate name.
+
+`clients/cli/tests/architecture.rs` enforces the layers:
+
+- A client uses only `agent` (it re-exports the rest) or `lulu-sdk` from
+  `sdk/`.
+- `sdk/` uses only `sdk/`, bar `lulu-sdk`.
+- Capabilities never use `agent` or `providers`.
+- Only `lulu` uses a client (`acp`).
+- Nothing in `sdk/` implements `Capability`.
+
+The seam to understand first is **agent -> capabilities**.
+
+## The crates
+
+- `model` - the provider-agnostic abstraction (`Model` trait,
+  `Message`/`Part`/`Tool`, streaming). No vendor code.
+- `providers` - the **`anthropic`** and **`openai`** HTTP backends, serving any
+  number of named providers. `InstrumentedModel` adds telemetry at resolve
+  time. Decoders log every stream piece they skip.
+- `agent` - the agent, in four layers, outermost first:
+  - `session.rs` - the session layer and the type frontends talk to.
+    `agent::Agent` takes `AgentOp`s in and emits `AgentEvent`s out: the op
+    queue in front of one bundle (cancel, inline approvals, model switching,
+    shutdown). It holds no session and no conversation: every op that touches
+    a conversation names it by session id, and the bundle derives that
+    session's capability context from the id (`AgentBundle::session_context`)
+    and loads and saves its transcript.
+  - `conversation.rs` - the bundle's conversation layer: it loads a session's
+    transcript, runs a turn over it (`AgentBundle::run_turn`), records the
+    durable pair (`record_turn`, `save_turn`), measures the context gauge, and
+    prepares compaction passes.
+  - `bundle.rs` - assembles the runner and the capabilities into an
+    `AgentBundle`.
+  - `runtime.rs` - the run loop: `Runner`/`RunnerBuilder` plus `run_loop` (turn
+    loop, tool dispatch, structured-output repair), streaming `RunEvent`s.
+    `Runner::resume` continues a deferred run.
+- `sessions` - `capability-memory`'s transcript file backend; nothing else may
+  use it.
+- `capabilities-core` - the `Capability` trait, lifecycle hooks, `Slot`
+  exclusivity, `CapabilityContext`, `LiveSetting`, and the `Registry` (per
+  agent, never global). It must not depend on `agent`.
+- `capability-*` - the pluggable features:
+  - `permission` (`Slot("approval")`, the gate authority).
+  - `io` (`Slot("io")`: the local file system and shell backend, and the
+    ast-grep/ripgrep `search` module).
+  - `code` (a thin repo_map/ast_search surface over `io`).
+  - `browser`, `web-fetch`, `vision`, `skills`, `mcp`, `tool-search`.
+  - `web-search-*` (`Slot("web-search")`, picked in `/websearch`).
+  - `compaction`.
+  - `sanitizer` (tidies tool output and, last, answer prose; never file text,
+    call args or code blocks).
+  - `redaction`.
+  - `workspace-context`.
+  - `memory` (mandatory; owns session identity, transcripts and the on-disk
+    layout; recalls spills and task state per request).
+  - `grounding`.
+- `cli` - the `lulu` TUI and the `lulu acp` entry point. `registration.rs`
+  builds its `Registry`, in `REGISTRATION_ORDER`. `acp` is the Agent Client
+  Protocol frontend for editors. Both drive `agent::Agent`.
+- `examples/http-host` - a stateless host (a turn per `POST /turn` in a fresh
+  `AgentBundle::stateless_context`).
+- `lulu-sdk` - the one crate an agent here depends on (see
+  `examples/sdk-agent`): curated `agent` re-exports, `#[tool]`, and a feature
+  per capability (local ones by default).
+- `config` - the config schema, `StorageDirs`, and the loader merging the
+  home's `config.yaml` with a project's `.lulu/config.yaml`.
+- `secure-storage` - owner-only private files (atomic writes and appends).
+- `credential-store` - OS keyring secrets, never a file.
+- `keyed-http` - same-host redirects for keyed clients.
+- `web-search-core` - the `web_search` contract the search backends share, plus
+  HTTP.
+- `tool-macro` - the `#[tool]` proc macro.
+- `telemetry` - private daily logs and opt-in raw model streams, pruned after
+  `logger.retention_days`, and optional OTLP -> MLflow tracing.
+
+## Rules that shape the layout
+
+- **Add features as capabilities, not as agent edits.** A feature is a
+  `capability-*` crate implementing `Capability`, its tools written with
+  `#[tool]` + `Tool::typed`, registered in `registration.rs`.
+- **The SDK picks no location.** `Agent::builder()` reads no config file and
+  stores only under the `StorageDirs` it is given (a default `MemoryCapability`
+  follows them). `~/.lulu`, or the `--home`/`LULU_HOME` override
+  (`StorageDirs::lulu_home`), is a client's choice.
+- **`#[tool]` crates need `serde_json` as a real dependency**, never a
+  dev-dependency, whatever `machete` says. An agent gets the macro's paths from
+  `lulu_sdk::prelude`.
+- **Typed singleton resources are exclusive.** At most one loaded capability
+  may contribute workspace roots, code intelligence, a history maintainer, or
+  session memory. Put alternative providers in the same `Slot`; bundle assembly
+  rejects ambiguous contributors. A slot with alternatives gets one command and
+  one settings section, its providers' rows listed from the registry; no
+  command names one.
+- **Capabilities own their config defaults** (`Capability::default_config`).
+  Boot materializes the **global** doc only; never write project-scoped keys
+  back.
+- **The structured-output path is foundation, not dead code.** `Runner<D, O>`,
+  `_return_output` and the repair ladder have only tests using them today; keep
+  them.
+- **Decompose by responsibility, not line count.** The smell is a giant
+  *method*; about 500 production lines is a soft review trigger.
+
+## Types and providers
+
+- **An enum is the single source of truth for its variants.** No parallel
+  `const` arrays of an enum's values: make the enum authoritative (`ALL`,
+  `as_str`) and key tables by the variant, not by magic strings.
+- **Protocol and tool identity variants are canonical; a provider name is user
+  data.** Key logic on `model::BackendProtocol` and
+  `capabilities_core::ToolIdentity` variants, never on raw strings or a
+  provider name (use `Config::protocol_of`; only
+  `ProviderName::legacy_protocol` maps `anthropic`/`openai`). A tool declares
+  its display verb and target with its definition.
+- **Two transports, any number of named providers.** Only the `anthropic` and
+  `openai` backends exist (add one for a new transport only). Any server
+  speaking either is a named provider with a `protocol` and `base_url`. Engine
+  knowledge (`model::Engine`) lives only in `providers::engine`, detected from
+  the server's answers, never from a port or a model name.
+- **tokio features are enumerated, not `full`.** Add a new module's feature to
+  `[workspace.dependencies].tokio`.
+- **`dbg!`, `unimplemented!` and `mem::forget` are `deny`.**
+  `unwrap`/`expect`/`panic` are `warn` in production (idiomatic in tests).
+  Prefer `Result` and `?`; gate a deliberate panic behind
+  `#[allow(clippy::expect_used, reason = "...")]`.
+- **Do not re-enable the disabled clippy lints.** The per-lint opt-outs in
+  `Cargo.toml` (such as `too_many_lines`) are deliberate; change one only with
+  a reason.
+- **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide.
+
+## Redaction and file traversal
+
+- **Redaction is mandatory and final.** `sdk/redaction` scrubs each assembled
+  request at the serialization boundary, not in a `before_request` hook;
+  `agent` -> `redaction` is deliberate. `capability-redaction` is only config
+  and `after_tool`.
+- **All workspace file traversal goes through
+  `capabilities_core::workspace_fs`.** Never hand-roll symlink handling.

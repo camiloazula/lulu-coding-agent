@@ -1,32 +1,41 @@
 # Contributing to LULU - Local Coding Agent
 
-Thanks for your interest in contributing.
+Thanks for your interest in contributing. This page is how to build, test and
+submit a change. How the code is organised, and the rules it follows, are in
+[GUIDELINES.md](GUIDELINES.md).
 
-## Building and testing
+## Building
 
-Requires Rust 1.95 or newer and [`just`](https://github.com/casey/just).
-`rust-toolchain.toml` pins the toolchain CI lints with, so clippy verdicts
-match; `just` with no arguments lists the recipes.
+Requires Rust 1.95 or newer and [`just`](https://github.com/casey/just). Plain
+`just` lists the recipes.
 
-Run the full gate before opening a pull request. It is what the CI job
-runs:
+`rust-toolchain.toml` pins the toolchain the lints run with, so clippy verdicts
+match. Bump it together with `RUSTUP_TOOLCHAIN` in
+`.github/workflows/{ci,coverage}.yml`. The MSRV is 1.95 (`clippy.toml`, edition
+2021): do not use newer APIs without discussing a bump.
 
-```sh
-just verify   # cargo fmt --all --check, cargo lint, cargo test --workspace --all-features --locked
-```
+Run commands with the pinned toolchain: `cargo --version` in the repo should
+print the version in `rust-toolchain.toml`. A Homebrew-installed Rust earlier on
+`PATH` ignores that pin, uses its own clippy, and has no `llvm-tools-preview`.
+Put `~/.cargo/bin` before Homebrew on `PATH`, or remove the Homebrew Rust.
 
-CI also runs `just msrv` (a `cargo check` on Rust 1.95) and the dependency
-gates in `deny.toml` (`just deny`: permissive licences only, crates.io
-only, no RustSec advisories). `just coverage` measures line coverage with
-the floor `.github/workflows/coverage.yml` enforces on `main`; raise the
-floor as coverage lands, never lower it to pass. `just screenshots`
-regenerates the README's tour and stills from the headless UI tests. A
-change to what the terminal UI draws follows
-[docs/design/tui.md](docs/design/tui.md) and updates its golden screens:
-run `cargo test -p lulu --all-features -- --ignored
-bless_the_golden_screens` and read the diff before committing it.
+## The gates
 
-Two of those recipes need tools that `just verify` does not. Install them
+These are the only checks that decide whether a change can merge. Run them
+locally, and paste the results in the pull request. Never push while a step
+fails.
+
+| Recipe | What it checks |
+|---|---|
+| `just verify` | `cargo fmt --all --check`, `cargo lint` (the clippy alias in `.cargo/config.toml`, zero warnings), and `cargo test --workspace --all-features --locked` |
+| `just msrv` | a `cargo check` on Rust 1.95 |
+| `just deny` | the dependency gates in `deny.toml`: permissive licences only, crates.io only, no RustSec advisories |
+| `just coverage` | line coverage against the floor in `.github/workflows/coverage.yml`; raise the floor as coverage lands, never lower it to pass |
+
+Run `cargo lint` on its own first: a lint error is cheaper to find before the
+long test build than after it.
+
+`just deny` and `just coverage` need tools `just verify` does not. Install them
 once:
 
 ```sh
@@ -35,39 +44,33 @@ cargo install cargo-llvm-cov                # for just coverage
 rustup component add llvm-tools-preview     # for just coverage
 ```
 
-Run them with the toolchain the repo pins: `cargo --version` in the repo
-should print the version in `rust-toolchain.toml`. A Homebrew-installed
-Rust earlier on `PATH` ignores that pin, uses its own clippy, and has no
-`llvm-tools-preview`, so `just coverage` fails even after the install. Put
-`~/.cargo/bin` before Homebrew on `PATH`, or remove the Homebrew Rust.
+Other recipes:
 
-CI installs these itself. Coverage runs on every push to `main`, not on
-pull requests; to check a branch before merging, run `just coverage`
-locally or start the Coverage workflow by hand on that branch.
+- `just screenshots` regenerates the README's tour and stills from the headless
+  UI tests.
+- `just dogfood` and `just promptbench` check a real model; they need one
+  running and are not part of the gates.
+- A change to what the terminal UI draws updates its golden screens: run
+  `cargo test -p lulu --all-features -- --ignored bless_the_golden_screens` and
+  read the diff before committing it.
 
-## Ground rules
+## Submitting a change
 
-- Architecture and repository conventions live in [GUIDELINES.md](GUIDELINES.md)
-  (written for contributors and coding agents). The short version: add
-  features as `capability-*` crates under `capabilities/`, not as agent
-  edits. Clients live in `clients/`, the loop and its contracts in `sdk/`.
-- `unsafe` is forbidden workspace-wide.
-- `cargo lint` (the clippy alias in `.cargo/config.toml`) must pass with
-  zero warnings; don't re-enable the documented per-lint opt-outs.
-- Keep the MSRV at 1.95: don't use newer APIs without discussing a bump.
-- `main` takes pull requests only. Nothing is released yet; when there is a
-  release, it is a version bump pull request, a tag that is never moved,
-  release notes on GitHub, and a Homebrew formula bump.
-- Commit messages describe the change and why; no tool trailers.
+- `main` takes pull requests only.
+- Commit messages describe the change and why. No tool trailers (no
+  `Co-Authored-By` or "Generated with" lines) on commits or pull request
+  descriptions.
+- Nothing is released yet. When there is a release, it is a version bump pull
+  request, a tag that is never moved, release notes on GitHub, and a Homebrew
+  formula bump.
 
 ## Reporting issues
 
-Use GitHub issues for bugs and feature requests. For security
-vulnerabilities, follow [SECURITY.md](SECURITY.md) instead of opening a
-public issue.
+Use GitHub issues for bugs and feature requests. For security vulnerabilities,
+follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
 
 ## License
 
-By contributing, you agree that your contributions are dual licensed under
-the MIT license and the Apache License, Version 2.0, as described in
+By contributing, you agree that your contributions are dual licensed under the
+MIT license and the Apache License, Version 2.0, as described in
 [README.md](README.md), unless you explicitly state otherwise.

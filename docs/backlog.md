@@ -346,7 +346,7 @@ Decided against; listed so they are not proposed again.
   reuses nothing.** Measured on Nemotron-H over mlx_lm: the conversation that
   grows by appending is fully reused, a changed last line or first word reuses
   0 of 23k tokens. lulu already keeps a request's start fixed and appends
-  (`GUIDELINES.md`); the cost shows only where something rewrites the middle
+  (`docs/design/system-prompt.md`); the cost shows only where something rewrites the middle
   (compaction, an edited earlier message), so such a rewrite costs a full
   prefill of the rest on this kind of model (about 13 s at 23k tokens). Not
   acted on. *From:* #226. *Where:* `engines/mlx-lm.md` "Measured".
