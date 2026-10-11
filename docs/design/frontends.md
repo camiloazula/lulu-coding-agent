@@ -33,20 +33,8 @@ Nor is an incomplete turn's narration. All three show `TurnIncomplete`'s words
 
 ## The TUI spec
 
-The TUI follows [tui.md](tui.md):
-
-- Colours come only from `cli/src/theme`.
-- Status glyphs come from `glyph`; tests forbid literals elsewhere.
-- Formats come from `format`; keys and hint rows come from `keymap`.
-- Panels are `panels/sheet` sheets that never read keys, edit, scroll or set
-  the cursor.
-
-Changing what the TUI draws updates `tui.md` and its goldens
-(`render_tests/screens_tests.rs`). Changing what ACP sends updates
+The TUI follows [tui.md](tui.md), which names where colours, glyphs, formats and
+keys come from. Panels are `panels/sheet` sheets that never read keys, edit,
+scroll or set the cursor. Changing what the TUI draws updates `tui.md` and its
+goldens (`render_tests/screens_tests.rs`). Changing what ACP sends updates
 [acp.md](acp.md).
-
-## Coverage
-
-`just coverage` must stay at or above the floor in
-`.github/workflows/coverage.yml`. Raise the floor as coverage lands; never lower
-it to pass.

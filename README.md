@@ -512,15 +512,12 @@ project's config gives is refused until you set the address in your own config.
 
 ```bash
 just            # list recipes
-just verify     # the CI gate: format check, clippy, tests
-just msrv       # cargo check on Rust 1.95
-just deny       # licences, bans, sources, advisories
-just coverage   # line coverage with the floor CI enforces
+just verify     # format check, clippy, tests
 just screenshots # regenerate docs/tour.gif and the stills from the headless UI tests
 ```
 
-`just deny` and `just coverage` need a few extra tools; the install
-commands are in [CONTRIBUTING.md](CONTRIBUTING.md#building-and-testing).
+The other gates (`just msrv`, `just deny`, `just coverage`) and the tools they
+need are in [CONTRIBUTING.md](CONTRIBUTING.md#the-gates).
 
 Architecture and conventions are in [GUIDELINES.md](GUIDELINES.md); how to
 contribute is in [CONTRIBUTING.md](CONTRIBUTING.md); how to report a

@@ -605,8 +605,7 @@ mod tests {
         // A tiny window bottoms out at the floor.
         assert_eq!(WindowPlan::new(1_000).guide_bytes, 4096);
         assert_eq!(WindowPlan::new(8_000).guide_bytes, 4800);
-        // 32k tokens: enough for this repository's pointer, its whole
-        // GUIDELINES.md (~15.8 KB), and the framing around both.
+        // 32k tokens: enough for a 16 KB guide and the framing around it.
         assert_eq!(WindowPlan::new(32_768).guide_bytes, 19_660);
         assert_eq!(WindowPlan::new(200_000).guide_bytes, 120_000);
     }

@@ -22,8 +22,8 @@ The workspace has three layers:
   permissions, sessions, compaction, grounding and so on.
 
 A client talks to the agent with operations in and events out. The agent runs
-the model loop and calls capabilities through hooks. The crates, what each one owns and how the layers are enforced are in
-[docs/design/architecture.md](docs/design/architecture.md).
+the model loop and calls capabilities through hooks. The crates, what each one owns and how the layers are
+enforced are in [docs/design/architecture.md](docs/design/architecture.md).
 
 ## Rules
 
@@ -51,12 +51,13 @@ the model loop and calls capabilities through hooks. The crates, what each one o
   it. [Capability hooks](docs/design/capability-hooks.md)
 - **Per-session state lives in `SessionState`**, never in process statics.
   [Capability hooks](docs/design/capability-hooks.md)
-- **Lifecycle hooks are bounded** and never block `configure`.
+- **`configure` never waits on the network or a process**; teardown is async and
+  bounded.
   [Capability hooks](docs/design/capability-hooks.md)
 - **A session has one owner: the memory capability.** Never build a session
   path by hand. [Sessions](docs/design/sessions.md)
 - **The agent only appends to turn history**; compaction rewrites memory's
-  store, not the session layer's. [Sessions](docs/design/sessions.md)
+  store, and the session layer only drives it. [Sessions](docs/design/sessions.md)
 - **Context-budget thresholds come from `WindowPlan`**, never a free-standing
   constant. [Sessions](docs/design/sessions.md)
 - **Permission is fail-safe, never fail-open.** [Approvals](docs/design/approvals.md)
@@ -84,7 +85,8 @@ the model loop and calls capabilities through hooks. The crates, what each one o
 ### Tests
 
 - **Extend the existing harnesses before mocking a neighbour**, and the
-  coverage floor never goes down. [Frontends](docs/design/frontends.md)
+  coverage floor never goes down. [Frontends](docs/design/frontends.md),
+  [CONTRIBUTING.md](CONTRIBUTING.md#the-gates)
 - **A change to what the TUI draws updates [its spec](docs/design/tui.md) and
   its golden screens**; a change to what ACP sends updates
   [acp.md](docs/design/acp.md).
@@ -95,5 +97,6 @@ the model loop and calls capabilities through hooks. The crates, what each one o
   [engines](docs/design/engines.md) (what lulu knows about each local
   engine) and [model references](docs/design/model-ref.md).
 - What the finished roadmaps left behind: [docs/backlog.md](docs/backlog.md).
+- What belongs here: only what the code and `cargo`/`clippy` cannot tell you.
 - A convention a coding agent gets wrong: add the fix here, as one line, with
   its detail on a design page.
