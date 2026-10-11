@@ -7,13 +7,11 @@
 
 # Tool results
 
-Every tool returns one envelope with the fields `code`, `summary`, `data` and `error`. Read `code` first.
+A tool result is an envelope: `code`, `summary`, `data`, `error` (omitted when empty). Read `code` first.
 
-- `ok`: the call worked; `data` is the whole result.
-- `truncated`: the call worked, but `data` was capped and holds only part of the result. The result says what was cut and, where more can be had, how to get it.
-- `error`: the call did not succeed; `error` says why.
-
-An `error` can still carry partial `data`: a command that exits non-zero returns its output.
+- `ok`: it worked; `data` is the whole result.
+- `truncated`: it worked, but `data` is capped and partial; the result says what was cut and how to get more.
+- `error`: it failed; `error` says why. `data` may still hold partial output (a failed run returns its output).
 
 # Rules
 
