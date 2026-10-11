@@ -192,6 +192,8 @@ fn read_skill(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn off_has_no_skill_roots_so_it_finds_no_skills() {
         let workspace = tempfile::TempDir::new().unwrap();
@@ -209,8 +211,6 @@ mod tests {
         );
         assert!(discover_for_profile(Profile::Off, &[workspace.path().to_path_buf()]).is_empty());
     }
-
-    use super::*;
 
     #[cfg(unix)]
     use std::os::unix::fs::symlink;

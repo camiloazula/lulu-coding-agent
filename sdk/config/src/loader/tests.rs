@@ -1408,8 +1408,8 @@ fn a_project_file_marks_that_it_sets_the_model() {
     std::fs::remove_file(&project).ok();
 }
 
-/// `off` is a boolean in YAML 1.1, so an unquoted `profile: off` must still
-/// load as the profile's name, and `none` likewise.
+/// An unquoted `profile: off` (and `none`) loads as the profile's name. YAML 1.1
+/// reads `off` as a boolean; this pins that the config reader does not.
 #[test]
 fn an_unquoted_off_profile_loads_as_the_profile_name() {
     for text in ["profile: off\n", "profile: none\n"] {

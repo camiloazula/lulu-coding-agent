@@ -317,6 +317,7 @@ async fn the_off_profile_holds_no_write_and_names_no_guide() {
     assert!(dir.path().join("out.txt").exists(), "{results:?}");
     for request in requests.lock().expect("requests").iter() {
         let system = request.messages[0].text_content();
+        assert!(system.contains("# Workspace context"), "{system}");
         assert!(!system.to_lowercase().contains("project guide"), "{system}");
         assert!(!system.contains(GUIDE_MARKER), "{system}");
     }

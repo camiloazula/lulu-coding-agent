@@ -220,7 +220,7 @@ impl Builtin {
             .usage("provider:model"),
             Self::Profile => {
                 Entry::new("profile", "This session's convention profile (Profile tab)")
-                    .usage("agents | claude [--save]")
+                    .usage("agents | claude | off [--save]")
             }
             Self::Provider => Entry::new(
                 "provider",

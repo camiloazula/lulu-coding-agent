@@ -539,7 +539,7 @@ async fn invalid_profile_is_an_error_and_does_not_refresh_config() {
             agent::present::Setting::Profile,
             "unknown",
             None,
-            &["agents", "claude"],
+            &["agents", "claude", "off"],
         )
     ));
 }
