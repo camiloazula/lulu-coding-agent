@@ -4,7 +4,7 @@
 _default:
     @just --list --unsorted
 
-# Full local gate — mirrors CI: format, lint, test.
+# Full local gate: format, lint, test.
 verify: format-check lint test
 
 # The clippy gate (delegates to the `cargo lint` alias in .cargo/config.toml).
@@ -19,11 +19,11 @@ format-check:
 format:
     cargo fmt --all
 
-# Tests. `--locked` matches CI: fail if Cargo.lock would need updating.
+# Tests. `--locked`: fail if Cargo.lock would need updating.
 test:
     cargo test --workspace --all-features --locked
 
-# `cargo check` on the minimum supported Rust version; CI runs this too.
+# `cargo check` on the minimum supported Rust version.
 msrv:
     rustup run 1.95 cargo check --workspace --all-targets --all-features --locked
 
@@ -31,7 +31,7 @@ msrv:
 deny:
     cargo deny check
 
-# Line coverage for the workspace, with the floor CI enforces on main.
+# Line coverage for the workspace, with the floor main must keep.
 # Needs `cargo install cargo-llvm-cov` and `rustup component add llvm-tools-preview`.
 coverage:
     cargo llvm-cov --workspace --all-features --locked --fail-under-lines 70

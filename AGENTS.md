@@ -13,7 +13,7 @@
 9. `capability-workspace-context` adds the date, working directory and git branch to each request, and names the profile's guide file (this one) without inlining it.
 10. `cli` is the `lulu` terminal UI and registers every capability; `acp` serves editors over the Agent Client Protocol.
 
-Project instructions are centralized in `GUIDELINES.md`.
+## Before you change code
 
-Before making changes, read and follow `GUIDELINES.md`. It is the authoritative
-guide for this repository.
+- Read `GUIDELINES.md`: the rules, each with a link to its detail in `docs/design/`. Its rules win on any conflict.
+- Read `CONTRIBUTING.md` before you run the gates or open a pull request: how to build, test and submit, and the only place the gates are described.

@@ -1,0 +1,44 @@
+# Weak-model guards
+
+lulu is tested with small local models, so a rule a model could ignore is
+backed by the harness. The guards are structural, and the bad-model suite pins
+them.
+
+`sdk/agent/src/runtime/tests/bad_model.rs` runs a scripted model against the
+real `io`, sanitizer, grounding and permission capabilities. Add a case there
+when a new guard lands.
+
+## Unfinished replies
+
+An unfinished reply gets one retry:
+
+- An announced action with no call: a nudge, and a call is required.
+- A reply cut off: "continue".
+- A stream that broke mid-call: the call is re-sent.
+
+Then the turn ends `RunEnd::Incomplete`.
+
+Any next message resumes an unfinished turn (incomplete, errored, cancelled):
+the model sees a journal note and the question instead of it, and must call a
+tool (`conversation/recovery.rs`). A second stall gives up. `/retry` starts
+over.
+
+## Gathering calls
+
+A gathering call (`ToolIdentity::is_gathering_call`, including `bash`
+inspection such as `cat`) is not a write and never resets the run's guards.
+After `GATHERING_BUDGET` of them with no successful write, they are refused and
+requests stop offering them.
+
+## Grounding
+
+Grounding keeps claims tied to what tools observed. Its checks are listed in
+the header of `capabilities/grounding/src/lib.rs`. One detail: R10 needs a
+search's count to be complete (`text_search` and `ast_search` report
+`truncated`) before it rejects a claim above it.
+
+## Checking against a real model
+
+`just dogfood` (ignored by default) asks a real model a question about this
+repository and checks the answer. `just promptbench` runs four small coding
+tasks and prints one table. Both are manual and need a model.
