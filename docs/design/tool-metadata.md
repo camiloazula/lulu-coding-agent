@@ -62,6 +62,8 @@ A flag in `data` may repeat the code where a consumer or the model reads it
 clamped result for each tool that can clamp. A frontend (TUI, ACP, one-shot)
 shows `truncated` as it shows `ok`: a success, with the `data` it carries.
 
+The system prompt's `# Tool results` section (`sdk/agent/src/prompts/SYSTEM_INSTRUCTIONS.md`) explains these codes once, before the model's first call, so no tool's description has to; a test pins it to the `ToolCode` variants.
+
 Tools that can cap their payload, and what they return when they do:
 
 | Tool | Cap | Code |
