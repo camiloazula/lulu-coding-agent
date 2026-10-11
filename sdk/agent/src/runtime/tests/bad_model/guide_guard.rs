@@ -286,3 +286,38 @@ async fn a_spent_gathering_budget_still_lets_the_guide_be_read() {
     assert!(offers_read(&sent[budget + 1]), "a refusal reopens it");
     assert!(!offers_read(&sent[budget + 2]), "the read closed it again");
 }
+
+/// The `off` profile: a workspace with a guide gets no guide in its prompt and
+/// no guide guard, so the first write runs at once and the guide text never
+/// reaches the model.
+#[tokio::test]
+async fn the_off_profile_holds_no_write_and_names_no_guide() {
+    let (dir, ctx) = workspace(&[("CLAUDE.md", &format!("{GUIDE_MARKER}: gates first.\n"))]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let cap = capability_workspace_context::register();
+    cap.bind_resources(
+        &capabilities_core::CapabilityResources::new(None)
+            .with_workspace_dirs(vec![dir.path().to_path_buf()]),
+    );
+    let mut cfg = config::Config::default();
+    cfg.set_profile(config::Profile::Off);
+    cap.configure(&cfg);
+    let model = ScriptedModel::new(vec![
+        call_turn("w1", "write", &write_args()),
+        text_turn("written"),
+    ]);
+    let requests = model.requests.clone();
+
+    let result = runner_with(model, &dir, vec![cap])
+        .run(ctx, "create out.txt", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert!(dir.path().join("out.txt").exists(), "{results:?}");
+    for request in requests.lock().expect("requests").iter() {
+        let system = request.messages[0].text_content();
+        assert!(!system.to_lowercase().contains("project guide"), "{system}");
+        assert!(!system.contains(GUIDE_MARKER), "{system}");
+    }
+}

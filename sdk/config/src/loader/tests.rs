@@ -1407,3 +1407,23 @@ fn a_project_file_marks_that_it_sets_the_model() {
     std::fs::remove_file(&global).ok();
     std::fs::remove_file(&project).ok();
 }
+
+/// `off` is a boolean in YAML 1.1, so an unquoted `profile: off` must still
+/// load as the profile's name, and `none` likewise.
+#[test]
+fn an_unquoted_off_profile_loads_as_the_profile_name() {
+    for text in ["profile: off\n", "profile: none\n"] {
+        let cfg: Config = serde_yaml::from_str(text).expect("a config");
+        assert_eq!(cfg.profile(), crate::Profile::Off, "{text}");
+    }
+}
+
+/// A project's `profile: off` overrides the home config's profile, as any
+/// project's profile does. Accepted: `off` only removes workspace text, and it
+/// also hides the home's global skill folders for that workspace.
+#[test]
+fn a_project_profile_off_overrides_the_home_profile() {
+    let home: Config = serde_yaml::from_str("profile: claude\n").expect("home");
+    let project: Config = serde_yaml::from_str("profile: off\n").expect("project");
+    assert_eq!(merge(home, project).profile(), crate::Profile::Off);
+}

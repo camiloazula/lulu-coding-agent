@@ -250,7 +250,7 @@ async fn the_guide_is_named_and_its_text_is_never_injected() {
     for window in [0, 8_000, 200_000] {
         let block = rendered_block(ws.path(), config::Profile::Claude, window).await;
         assert!(
-            block.contains("- Project guide: `CLAUDE.md` (read for architecture and conventions)"),
+            block.contains("- Project guide: `CLAUDE.md` (read for architecture and conventions, before your first change)"),
             "{block}"
         );
         assert!(!block.contains("Conventions: tabs"), "{block}");
@@ -353,7 +353,7 @@ async fn this_repository_names_its_guide_and_injects_none_of_it() {
             let block = rendered_block(&root, profile, window).await;
             assert!(
                 block.contains(&format!(
-                    "- Project guide: `{file}` (read for architecture and conventions)"
+                    "- Project guide: `{file}` (read for architecture and conventions, before your first change)"
                 )),
                 "{profile:?} window {window}: {block}"
             );
@@ -572,33 +572,20 @@ async fn project_instructions_ride_in_the_request_framed_as_workspace_content() 
     assert!(!block.contains(".lulu/config.yaml"), "{block}");
 }
 
-/// The guide is named, not injected, so the model is told when to read it:
-/// before its first change. A workspace with no guide says nothing about one.
+/// No static instruction: the system prompt is the same for every session, so
+/// the instruction to read the guide rides on each session's own `Project
+/// guide:` line, and exists only where that session has a guide.
 #[test]
-fn instructions_tell_the_model_to_read_the_guide_before_changing_anything() {
-    use capabilities_core::WorkflowStep;
-
+fn the_read_the_guide_instruction_is_per_session_not_static() {
     let ws = tempfile::TempDir::new().unwrap();
+    std::fs::write(ws.path().join("CLAUDE.md"), "conventions").unwrap();
     let cap = WorkspaceContextCapability::default();
     cap.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(vec![ws.path().to_path_buf()]),
     );
     cap.configure(&config::Config::default());
-    assert!(cap.instructions().is_empty(), "no guide, no instruction");
-
-    std::fs::write(ws.path().join("CLAUDE.md"), "conventions").unwrap();
-    cap.configure(&config::Config::default());
-    let steps = cap.instructions();
-    assert_eq!(steps.len(), 1, "{steps:?}");
-    assert_eq!(steps[0].step, WorkflowStep::Modify);
-    assert!(
-        steps[0]
-            .text
-            .contains("Before your first change, `read` the project guide"),
-        "{steps:?}"
-    );
-    assert_eq!(steps[0].position, capabilities_core::Position::First);
+    assert!(cap.instructions().is_empty(), "no static instruction");
 }
 
 mod guide_guard {
@@ -786,5 +773,142 @@ mod guide_guard {
         let (_dir, cap, ctx) = guarded(false);
         assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Proceed));
         assert!(matches!(gate(&cap, &ctx, "edit").await, ToolGate::Proceed));
+    }
+}
+
+mod off_profile {
+    use capabilities_core::{profile_setting, Capability, CapabilityContext, ToolGate};
+    use serde_json::json;
+
+    use super::TEST_GUIDE_FILE;
+    use crate::WorkspaceContextCapability;
+
+    const OK: &str = r#"{"code":"ok","data":{}}"#;
+
+    async fn read(
+        cap: &WorkspaceContextCapability,
+        ctx: &CapabilityContext,
+        path: &str,
+        result: &str,
+    ) {
+        cap.after_tool(
+            ctx,
+            "read",
+            &json!({ "path": path }),
+            &mut result.to_string(),
+        )
+        .await;
+    }
+
+    fn unknown_window_bytes() -> usize {
+        super::unknown_window_bytes()
+    }
+
+    /// A workspace with a guide, the capability configured with `profile` as
+    /// the default, and a session that chooses `choice` (if any).
+    fn with_profile(
+        profile: config::Profile,
+        choice: Option<&str>,
+    ) -> (
+        tempfile::TempDir,
+        WorkspaceContextCapability,
+        CapabilityContext,
+    ) {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(dir.path().join(TEST_GUIDE_FILE), "guide-body-marker").unwrap();
+        std::fs::write(dir.path().join("CLAUDE.md"), "guide-body-marker").unwrap();
+        let cap = WorkspaceContextCapability::default();
+        cap.bind_resources(
+            &capabilities_core::CapabilityResources::new(None)
+                .with_workspace_dirs(vec![dir.path().to_path_buf()]),
+        );
+        let mut cfg = config::Config::default();
+        cfg.set_profile(profile);
+        cap.configure(&cfg);
+        let mut ctx = CapabilityContext::detached();
+        ctx.workspace_dirs = std::sync::Arc::from([dir.path().to_path_buf()]);
+        if let Some(choice) = choice {
+            profile_setting(profile).set(&ctx.session_state, choice);
+        }
+        (dir, cap, ctx)
+    }
+
+    #[tokio::test]
+    async fn off_names_no_guide_and_holds_no_write() {
+        let (_dir, cap, ctx) = with_profile(config::Profile::Off, None);
+        let block = cap.state.project_for(&ctx);
+        assert!(block.guide.is_none(), "no guide is discovered under off");
+        let gate = cap
+            .before_tool(&ctx, "write", false, &mut json!({ "path": "x.txt" }))
+            .await;
+        assert!(matches!(gate, ToolGate::Proceed), "{gate:?}");
+    }
+
+    #[tokio::test]
+    async fn a_session_that_chooses_off_drops_the_guide_of_the_default() {
+        let (_dir, cap, ctx) = with_profile(config::Profile::Agents, Some("off"));
+        assert!(cap.state.project_for(&ctx).guide.is_none());
+        let gate = cap
+            .before_tool(&ctx, "edit", false, &mut json!({ "path": "x.txt" }))
+            .await;
+        assert!(matches!(gate, ToolGate::Proceed), "{gate:?}");
+    }
+
+    #[tokio::test]
+    async fn a_read_made_before_off_still_counts_when_the_session_returns() {
+        let (_dir, cap, ctx) = with_profile(config::Profile::Claude, Some("claude"));
+        read(&cap, &ctx, "CLAUDE.md", OK).await;
+        profile_setting(config::Profile::Claude).set(&ctx.session_state, "off");
+        profile_setting(config::Profile::Claude).set(&ctx.session_state, "claude");
+        let gate = cap
+            .before_tool(&ctx, "write", false, &mut json!({ "path": "x.txt" }))
+            .await;
+        assert!(matches!(gate, ToolGate::Proceed), "{gate:?}");
+    }
+
+    #[tokio::test]
+    async fn a_read_made_while_off_does_not_count_once_the_session_returns() {
+        let (_dir, cap, ctx) = with_profile(config::Profile::Claude, Some("off"));
+        read(&cap, &ctx, "CLAUDE.md", OK).await;
+        profile_setting(config::Profile::Claude).set(&ctx.session_state, "claude");
+        let gate = cap
+            .before_tool(&ctx, "write", false, &mut json!({ "path": "x.txt" }))
+            .await;
+        assert!(matches!(gate, ToolGate::Deny(_)), "{gate:?}");
+    }
+
+    #[tokio::test]
+    async fn the_project_instructions_still_render_under_off() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(dir.path().join(TEST_GUIDE_FILE), "guide-body-marker").unwrap();
+        let cap = WorkspaceContextCapability::default();
+        cap.bind_resources(
+            &capabilities_core::CapabilityResources::new(None)
+                .with_workspace_dirs(vec![dir.path().to_path_buf()]),
+        );
+        let mut cfg = config::Config::default();
+        cfg.set_profile(config::Profile::Off);
+        cfg.project_instructions = Some("house-rule-marker: run the gates.".to_string());
+        cap.configure(&cfg);
+        let mut ctx = CapabilityContext::detached();
+        ctx.workspace_dirs = std::sync::Arc::from([dir.path().to_path_buf()]);
+        let project = cap.state.project_for(&ctx);
+        let block = crate::context::render_context(
+            &[dir.path().to_path_buf()],
+            &project,
+            unknown_window_bytes(),
+        )
+        .await;
+        assert!(block.contains("house-rule-marker"), "{block}");
+        assert!(!block.contains("Project guide"), "{block}");
+    }
+
+    #[tokio::test]
+    async fn a_session_that_leaves_off_gets_its_guide_back() {
+        let (_dir, cap, ctx) = with_profile(config::Profile::Off, Some("agents"));
+        let gate = cap
+            .before_tool(&ctx, "write", false, &mut json!({ "path": "x.txt" }))
+            .await;
+        assert!(matches!(gate, ToolGate::Deny(_)), "{gate:?}");
     }
 }

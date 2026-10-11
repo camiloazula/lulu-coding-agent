@@ -192,6 +192,24 @@ fn read_skill(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn off_has_no_skill_roots_so_it_finds_no_skills() {
+        let workspace = tempfile::TempDir::new().unwrap();
+        let skills = workspace.path().join(".claude/skills/a");
+        std::fs::create_dir_all(&skills).unwrap();
+        std::fs::write(
+            skills.join("SKILL.md"),
+            "---\nname: a\ndescription: a\n---\nbody\n",
+        )
+        .unwrap();
+        assert!(
+            roots_for_profile_in(Profile::Off, &[workspace.path().to_path_buf()])
+                .roots
+                .is_empty()
+        );
+        assert!(discover_for_profile(Profile::Off, &[workspace.path().to_path_buf()]).is_empty());
+    }
+
     use super::*;
 
     #[cfg(unix)]

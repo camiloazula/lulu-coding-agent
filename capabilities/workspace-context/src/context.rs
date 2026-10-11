@@ -281,7 +281,9 @@ pub(crate) fn truncate_guide(s: &str, max_bytes: usize) -> String {
 /// its text. The model `read`s it when it needs it, so the guide costs nothing
 /// per request.
 pub(crate) fn guide_line(file: &str) -> String {
-    format!("- Project guide: `{file}` (read for architecture and conventions)")
+    format!(
+        "- Project guide: `{file}` (read for architecture and conventions, before your first change)"
+    )
 }
 
 /// Render the context block added to the system prompt: facts about the
