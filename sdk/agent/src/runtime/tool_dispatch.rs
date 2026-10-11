@@ -154,6 +154,9 @@ where
         run_id: &str,
         decision: Option<&Decision>,
     ) -> Dispatch {
+        // The gates, the label and the handler all see the canonical name: a
+        // gate keyed on `write` must also catch `create_file`.
+        let name = self.resolve_tool_name(name);
         // Show the tool call immediately, so its scrollback line is
         // present while any interactive approval prompt is up.
         let _ = tx
@@ -194,6 +197,7 @@ where
             )
             .await;
 
+        let denied = matches!(gate, GateOutcome::Denied(_));
         // Exhaustive on purpose: an outcome that is not `Allowed` must never
         // reach the execute arm (fail-safe, never fail-open).
         let (result, freshness_basis) = match gate {
@@ -238,7 +242,7 @@ where
                 freshness_basis,
             )
             .await;
-        Dispatch::Settled { body, hash }
+        Dispatch::Settled { body, hash, denied }
     }
 
     /// Emit a synthetic tool-result error for a call that never reached
@@ -277,7 +281,12 @@ where
 pub(super) enum Dispatch {
     /// The call settled (ran, failed, or was denied): the body that enters
     /// history and the hash of the raw result for the result-equality guard.
-    Settled { body: String, hash: u64 },
+    Settled {
+        body: String,
+        hash: u64,
+        /// A gate refused the call, so the tool did not run.
+        denied: bool,
+    },
     /// A gate deferred the call; it did not run.
     Deferred,
 }

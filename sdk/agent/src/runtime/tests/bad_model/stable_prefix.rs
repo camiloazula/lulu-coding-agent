@@ -107,7 +107,8 @@ async fn the_files_read_still_reach_the_model_at_the_end_of_the_request() {
 
 /// A workspace with a project guide, and the real workspace-context capability
 /// configured over it, as `lulu` runs it.
-fn workspace_with_a_guide() -> (tempfile::TempDir, CapabilityContext, Arc<dyn Capability>) {
+pub(super) fn workspace_with_a_guide() -> (tempfile::TempDir, CapabilityContext, Arc<dyn Capability>)
+{
     let (dir, ctx) = workspace(&[
         (
             "CLAUDE.md",

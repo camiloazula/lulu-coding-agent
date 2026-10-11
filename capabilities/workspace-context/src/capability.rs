@@ -2,10 +2,14 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::budget::WindowPlan;
-use capabilities_core::{Capability, CapabilityContext, Instruction, RequestEdit, WorkflowStep};
+use capabilities_core::{
+    Capability, CapabilityContext, Instruction, RequestEdit, ToolGate, WorkflowStep,
+};
 use config::Profile;
+use serde_json::Value;
 
 use crate::context::{discover_project_context, render_context};
+use crate::guard;
 use crate::state::WorkspaceContextState;
 
 /// The workspace-context capability.
@@ -66,6 +70,37 @@ impl Capability for WorkspaceContextCapability {
             })
             .collect();
         self.state.set_projects(projects, cfg.profile());
+    }
+
+    /// Refuse the session's first change until it has `read` the guide its
+    /// profile names. A workspace with no guide is unaffected.
+    async fn before_tool(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        _read_only: bool,
+        _args: &mut Value,
+    ) -> ToolGate {
+        match self.state.guide_file_for(ctx) {
+            Some(file) => {
+                let workspace_dirs = self.state.workspace_dirs_for(ctx);
+                guard::gate(ctx, name, &file, &workspace_dirs)
+            }
+            None => ToolGate::Proceed,
+        }
+    }
+
+    async fn after_tool(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        args: &Value,
+        result: &mut String,
+    ) {
+        if let Some(file) = self.state.guide_file_for(ctx) {
+            let workspace_dirs = self.state.workspace_dirs_for(ctx);
+            guard::note_tool(ctx, name, args, result, &workspace_dirs, &file);
+        }
     }
 
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {

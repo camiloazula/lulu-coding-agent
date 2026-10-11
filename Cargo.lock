@@ -1113,6 +1113,8 @@ dependencies = [
  "capabilities-core",
  "chrono",
  "config",
+ "model",
+ "serde_json",
  "tempfile",
  "tokio",
 ]
