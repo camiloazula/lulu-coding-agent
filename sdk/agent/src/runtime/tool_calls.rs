@@ -19,6 +19,25 @@ use super::{
     REPEATED_TOOL_CALL_LIMIT,
 };
 
+/// Prefix of a `call_counts` key that marks a call signature a gate denied.
+const DENIED_MARK: &str = "\u{1}denied\u{0}";
+
+/// A gate refused a call, and then another call ran: what the gate wanted may
+/// have happened since (the guide it asked to be read now was), so the denied
+/// call is not a repeat if it comes again. With nothing run in between, the
+/// same call is still counted, so a model re-sending a refused call is stopped.
+fn forgive_denied(call_counts: &mut HashMap<String, u32>) {
+    let denied: Vec<String> = call_counts
+        .keys()
+        .filter_map(|key| key.strip_prefix(DENIED_MARK))
+        .map(str::to_string)
+        .collect();
+    for signature in denied {
+        call_counts.remove(&format!("{DENIED_MARK}{signature}"));
+        call_counts.remove(&signature);
+    }
+}
+
 /// The value a `tool.call` span records for a payload field
 /// (`tool.arguments` / `tool.result`): `None` unless telemetry payload
 /// capture is on, and then the text after the mandatory redaction pass, so
@@ -196,7 +215,8 @@ where
                 continue;
             }
 
-            let seen = call_counts.entry(call_sig).or_insert(0);
+            let denied_mark = format!("{DENIED_MARK}{call_sig}");
+            let seen = call_counts.entry(call_sig.clone()).or_insert(0);
             *seen += 1;
             if *seen >= REPEATED_TOOL_CALL_LIMIT {
                 refused += 1;
@@ -252,7 +272,14 @@ where
                 .instrument(tool_span)
                 .await
             {
-                Dispatch::Settled { body, hash } => (body, hash),
+                Dispatch::Settled { body, hash, denied } => {
+                    if denied {
+                        call_counts.insert(denied_mark, 0);
+                    } else {
+                        forgive_denied(call_counts);
+                    }
+                    (body, hash)
+                }
                 Dispatch::Deferred => {
                     deferred.push(DeferredCall {
                         call_id: id.clone(),

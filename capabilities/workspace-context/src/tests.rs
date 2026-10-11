@@ -600,3 +600,161 @@ fn instructions_tell_the_model_to_read_the_guide_before_changing_anything() {
     );
     assert_eq!(steps[0].position, capabilities_core::Position::First);
 }
+
+mod guide_guard {
+    use capabilities_core::{Capability, CapabilityContext, ToolGate};
+    use serde_json::{json, Value};
+
+    use super::TEST_GUIDE_FILE;
+    use crate::WorkspaceContextCapability;
+
+    const GUIDE_BODY: &str = "guide-body-marker: run the gates first.";
+
+    /// The capability configured over a workspace that holds the default
+    /// profile's guide (or none), and a detached session context rooted in it.
+    fn guarded(
+        with_guide: bool,
+    ) -> (
+        tempfile::TempDir,
+        WorkspaceContextCapability,
+        CapabilityContext,
+    ) {
+        let dir = tempfile::TempDir::new().unwrap();
+        if with_guide {
+            std::fs::write(dir.path().join(TEST_GUIDE_FILE), GUIDE_BODY).unwrap();
+        }
+        let cap = WorkspaceContextCapability::default();
+        cap.bind_resources(
+            &capabilities_core::CapabilityResources::new(None)
+                .with_workspace_dirs(vec![dir.path().to_path_buf()]),
+        );
+        cap.configure(&config::Config::default());
+        let mut ctx = CapabilityContext::detached();
+        ctx.workspace_dirs = std::sync::Arc::from([dir.path().to_path_buf()]);
+        (dir, cap, ctx)
+    }
+
+    async fn gate(
+        cap: &WorkspaceContextCapability,
+        ctx: &CapabilityContext,
+        tool: &str,
+    ) -> ToolGate {
+        cap.before_tool(ctx, tool, false, &mut json!({ "path": "src/lib.rs" }))
+            .await
+    }
+
+    async fn read(
+        cap: &WorkspaceContextCapability,
+        ctx: &CapabilityContext,
+        path: &str,
+        result: &str,
+    ) {
+        cap.after_tool(
+            ctx,
+            "read",
+            &json!({ "path": path }),
+            &mut result.to_string(),
+        )
+        .await;
+    }
+
+    const OK: &str = r#"{"code":"ok","data":{}}"#;
+
+    #[tokio::test]
+    async fn the_first_write_or_edit_is_refused_until_the_guide_is_read() {
+        let (_dir, cap, ctx) = guarded(true);
+        for tool in ["write", "edit"] {
+            let ToolGate::Deny(reason) = gate(&cap, &ctx, tool).await else {
+                panic!("{tool} must be refused before the guide is read");
+            };
+            assert!(reason.contains(TEST_GUIDE_FILE), "names the file: {reason}");
+            assert!(
+                !reason.contains(GUIDE_BODY),
+                "never carries its text: {reason}"
+            );
+        }
+        read(&cap, &ctx, TEST_GUIDE_FILE, OK).await;
+        for tool in ["write", "edit"] {
+            assert!(matches!(gate(&cap, &ctx, tool).await, ToolGate::Proceed));
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_write_is_gated() {
+        let (_dir, cap, ctx) = guarded(true);
+        for tool in [
+            "read",
+            "bash",
+            "text_search",
+            "repo_map",
+            "web_search",
+            "not_a_tool",
+        ] {
+            let gate = cap.before_tool(&ctx, tool, false, &mut Value::Null).await;
+            assert!(matches!(gate, ToolGate::Proceed), "{tool}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_guide_can_be_named_as_the_model_writes_a_path() {
+        let (dir, cap, ctx) = guarded(true);
+        let absolute = dir.path().join(TEST_GUIDE_FILE).display().to_string();
+        for path in [
+            format!("./{TEST_GUIDE_FILE}"),
+            format!("././{TEST_GUIDE_FILE}"),
+            absolute,
+        ] {
+            ctx.session_state.clear();
+            assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Deny(_)));
+            read(&cap, &ctx, &path, OK).await;
+            assert!(
+                matches!(gate(&cap, &ctx, "write").await, ToolGate::Proceed),
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn another_file_a_failed_read_or_a_shell_read_does_not_unlock() {
+        let (_dir, cap, ctx) = guarded(true);
+        read(&cap, &ctx, "src/lib.rs", OK).await;
+        read(&cap, &ctx, "docs/AGENTS.md", OK).await;
+        read(
+            &cap,
+            &ctx,
+            TEST_GUIDE_FILE,
+            r#"{"code":"error","error":"no such file"}"#,
+        )
+        .await;
+        read(&cap, &ctx, TEST_GUIDE_FILE, r#"{"error":"denied"}"#).await;
+        cap.after_tool(
+            &ctx,
+            "bash",
+            &json!({ "command": format!("cat {TEST_GUIDE_FILE}") }),
+            &mut OK.to_string(),
+        )
+        .await;
+        assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Deny(_)));
+    }
+
+    #[tokio::test]
+    async fn each_session_reads_the_guide_once() {
+        let (_dir, cap, ctx) = guarded(true);
+        let other = CapabilityContext::detached();
+        read(&cap, &ctx, TEST_GUIDE_FILE, OK).await;
+        assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Proceed));
+        assert!(matches!(
+            gate(&cap, &other, "write").await,
+            ToolGate::Deny(_)
+        ));
+        ctx.session_state.clear();
+        assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Deny(_)));
+    }
+
+    #[tokio::test]
+    async fn a_workspace_with_no_guide_is_unaffected() {
+        let (_dir, cap, ctx) = guarded(false);
+        assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Proceed));
+        assert!(matches!(gate(&cap, &ctx, "edit").await, ToolGate::Proceed));
+    }
+}

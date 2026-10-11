@@ -23,6 +23,23 @@ the model sees a journal note and the question instead of it, and must call a
 tool (`conversation/recovery.rs`). A second stall gives up. `/retry` starts
 over.
 
+## The project guide
+
+The system prompt only names the project guide (`CLAUDE.md` or `AGENTS.md`), so
+reading it is structural: `capability-workspace-context` refuses the session's
+first `write` or `edit` until the model has `read` the guide in that session.
+The refusal names the file and never carries its text, so the guide reaches the
+model once, as the result of its own `read`; a `cat` through `bash` does not
+count. A workspace with no guide is unaffected, and a new or cleared session
+starts unread.
+
+## Refused calls are not repeats
+
+A call a gate refused is counted toward the repeated-call limit like any other,
+but once another call has run since, it is forgiven: what the gate wanted (a
+read, say) may have happened, so sending the same call again is not a repeat.
+With nothing run in between, the same refused call is still stopped.
+
 ## Gathering calls
 
 A gathering call (`ToolIdentity::is_gathering_call`, including `bash`

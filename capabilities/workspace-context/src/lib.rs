@@ -23,6 +23,9 @@
 //! reuses the evaluated start of the last request, and a block that moves to
 //! each new last message is evaluated again on every request of every turn.
 //!
+//! The first `write` or `edit` of a session is refused until the model has
+//! `read` the guide (`guard.rs`); the refusal names the file, never its text.
+//!
 //! `Open` capability (toggleable). Re-evaluated every request, so the values
 //! stay current across a long session.
 
@@ -32,6 +35,7 @@ use capabilities_core::Capability;
 
 mod capability;
 mod context;
+mod guard;
 mod state;
 
 pub use capability::WorkspaceContextCapability;

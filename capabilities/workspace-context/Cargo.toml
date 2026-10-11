@@ -17,6 +17,7 @@ capabilities-core = { path = "../../sdk/capabilities-core" }
 config            = { path = "../../sdk/config" }
 async-trait       = { workspace = true }
 chrono            = { workspace = true }
+serde_json        = { workspace = true }
 tokio             = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
