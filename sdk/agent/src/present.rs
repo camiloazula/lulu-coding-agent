@@ -752,6 +752,9 @@ pub fn saved_as_default(setting: Setting, value: &str, provider: Option<&str>) -
 /// AGENTS.md and the skills in .agents/skills`.
 #[must_use]
 pub fn profile_reads(profile: config::Profile) -> String {
+    if profile.instruction_files().is_empty() && profile.skill_roots().is_empty() {
+        return "it reads no guide and no skills".to_string();
+    }
     format!(
         "it reads {} and the skills in {}",
         profile.instruction_files().join(", "),
@@ -1123,3 +1126,21 @@ pub fn provider_summaries(cfg: &config::Config) -> Vec<ProviderSummary> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod profile_reads_tests {
+    use super::profile_reads;
+    use config::Profile;
+
+    #[test]
+    fn each_profile_says_what_it_reads_and_off_reads_nothing() {
+        assert_eq!(
+            profile_reads(Profile::Claude),
+            "it reads CLAUDE.md and the skills in .claude/skills"
+        );
+        assert_eq!(
+            profile_reads(Profile::Off),
+            "it reads no guide and no skills"
+        );
+    }
+}

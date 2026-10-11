@@ -18,10 +18,13 @@ pub enum Profile {
     Agents,
     /// `CLAUDE.md` and `.claude/skills`.
     Claude,
+    /// No convention files and no convention skills: the prompt names no guide
+    /// and a session's first change is not held back for one.
+    Off,
 }
 
 impl Profile {
-    pub const ALL: [Self; 2] = [Self::Agents, Self::Claude];
+    pub const ALL: [Self; 3] = [Self::Agents, Self::Claude, Self::Off];
 
     /// The canonical name, as the config and the live setting spell it.
     #[must_use]
@@ -29,6 +32,7 @@ impl Profile {
         match self {
             Self::Agents => "agents",
             Self::Claude => "claude",
+            Self::Off => "off",
         }
     }
 
@@ -37,6 +41,7 @@ impl Profile {
         match self {
             Self::Agents => "Agents",
             Self::Claude => "Claude",
+            Self::Off => "Off",
         }
     }
 
@@ -45,6 +50,7 @@ impl Profile {
         match self {
             Self::Agents => "AGENTS.md conventions for Codex, Antigravity, and generic agents.",
             Self::Claude => "Claude conventions: CLAUDE.md and .claude/skills.",
+            Self::Off => "No project guide and no convention skills.",
         }
     }
 
@@ -54,6 +60,7 @@ impl Profile {
         match self {
             Self::Agents => &["AGENTS.md"],
             Self::Claude => &["CLAUDE.md"],
+            Self::Off => &[],
         }
     }
 
@@ -64,6 +71,7 @@ impl Profile {
         match self {
             Self::Agents => &[".agents/skills", ".codex/skills"],
             Self::Claude => &[".claude/skills"],
+            Self::Off => &[],
         }
     }
 
@@ -76,6 +84,7 @@ impl Profile {
                 Some(Self::Agents)
             }
             "claude" => Some(Self::Claude),
+            "off" | "none" => Some(Self::Off),
             _ => None,
         }
     }
@@ -140,9 +149,22 @@ mod tests {
 
     #[test]
     fn every_profile_has_conventions() {
-        for profile in Profile::ALL {
+        for profile in Profile::ALL
+            .into_iter()
+            .filter(|profile| *profile != Profile::Off)
+        {
             assert!(!profile.instruction_files().is_empty());
             assert!(!profile.skill_roots().is_empty());
         }
+    }
+
+    #[test]
+    fn off_reads_no_guide_and_no_skills() {
+        assert_eq!(Profile::parse("off"), Some(Profile::Off));
+        assert_eq!(Profile::parse(" NONE "), Some(Profile::Off));
+        assert_eq!(Profile::Off.as_str(), "off");
+        assert!(Profile::Off.instruction_files().is_empty());
+        assert!(Profile::Off.skill_roots().is_empty());
+        assert!(Profile::ALL.contains(&Profile::Off));
     }
 }

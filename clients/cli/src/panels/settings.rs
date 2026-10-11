@@ -201,6 +201,19 @@ pub(crate) struct ProfileSheet {
     sheet: Sheet,
 }
 
+/// What the Settings sheet says a profile reads: its guide and skill folders, or
+/// that it reads neither (`off`). Pinned by `reads_detail_says_what_off_reads`.
+fn reads_detail(profile: Profile) -> String {
+    if profile.instruction_files().is_empty() && profile.skill_roots().is_empty() {
+        return "Reads no guide and no skills".to_string();
+    }
+    format!(
+        "Reads {} and the skills in {}",
+        profile.instruction_files().join(", "),
+        profile.skill_roots().join(", ")
+    )
+}
+
 impl ProfileSheet {
     pub(crate) fn new(active: Profile) -> Self {
         let rows = Profile::ALL
@@ -208,11 +221,7 @@ impl ProfileSheet {
             .map(|profile| {
                 Row::choice(profile.as_str(), profile.as_str(), *profile == active)
                     .describe(profile.description())
-                    .detail(&format!(
-                        "Reads {} and the skills in {}",
-                        profile.instruction_files().join(", "),
-                        profile.skill_roots().join(", ")
-                    ))
+                    .detail(&reads_detail(*profile))
             })
             .collect();
         Self {
@@ -348,3 +357,18 @@ impl SheetOwner for LogsSheet {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod reads_detail_tests {
+    use super::reads_detail;
+    use agent::config::Profile;
+
+    #[test]
+    fn reads_detail_says_what_off_reads() {
+        assert_eq!(
+            reads_detail(Profile::Claude),
+            "Reads CLAUDE.md and the skills in .claude/skills"
+        );
+        assert_eq!(reads_detail(Profile::Off), "Reads no guide and no skills");
+    }
+}

@@ -67,7 +67,7 @@ pub struct Config {
         skip_serializing_if = "Option::is_none"
     )]
     pub model: Option<ModelRef>,
-    /// The default agent convention profile (`agents` or `claude`); read it
+    /// The default agent convention profile (`agents`, `claude` or `off`); read it
     /// with [`Config::profile`], which folds in [`DEFAULT_PROFILE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,

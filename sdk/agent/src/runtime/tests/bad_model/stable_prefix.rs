@@ -155,7 +155,7 @@ async fn the_workspace_block_rides_in_the_system_message_and_never_moves() {
     let system = requests[0].messages[0].text_content();
     assert!(system.contains("# Workspace context"), "{system}");
     assert!(
-        system.contains("- Project guide: `CLAUDE.md` (read for architecture and conventions)"),
+        system.contains("- Project guide: `CLAUDE.md` (read for architecture and conventions, before your first change)"),
         "the guide is named in the block: {system}"
     );
     assert!(

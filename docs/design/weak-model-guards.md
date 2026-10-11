@@ -33,7 +33,11 @@ model once, as the result of its own `read`; a `cat` through `bash` does not
 count. A call under a borrowed name (`create_file`) is the same call: the name is
 resolved before any gate sees it. A workspace with no guide is unaffected, and
 so is one whose guide has gone since lulu started or a call the caller already
-approved. A new, cleared or resumed session starts unread, and so does a
+approved. The `off` profile (`/profile off`, or `none` in config) turns the whole
+thing off for a session: it reads no guide and no skills, names no guide in the
+prompt and holds no write. A read of the guide made before `off` still counts
+when the session returns to a profile with a guide; one made while `off` does
+not. A new, cleared or resumed session starts unread, and so does a
 session that switches to a profile with another guide.
 
 ## Refused calls are not repeats
