@@ -450,12 +450,17 @@ mod cap_metadata_tests {
             inspect.contains("not with `cat`, `ls` or `grep` through `bash`"),
             "looking at files is an inspect rule, said where the model looks: {inspect}"
         );
-        assert!(inspect.contains("not a sandbox"));
+        assert!(
+            !inspect.contains("sandbox"),
+            "where the commands run is said under test: {inspect}"
+        );
         let modify = text(WorkflowStep::Modify);
         assert!(modify.contains("`edit`") && modify.contains("`write`"));
         assert!(modify.contains("copy `old_str` exactly from the numbered lines a `read` returned"));
         let test = text(WorkflowStep::Test);
-        assert!(test.contains("`bash` runs builds, tests and scripts"));
+        assert!(test.contains(
+            "`bash` runs builds, tests and scripts on the real machine, not in a sandbox"
+        ));
         assert!(
             !test.contains("`read`"),
             "the boundary is said once, in inspect: {test}"
