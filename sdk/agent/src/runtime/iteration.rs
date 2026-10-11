@@ -11,6 +11,7 @@ use model::{LimitSource, ToolDef};
 use super::request::post_hook_request_tokens;
 use super::run_state::{InTurnPass, RunState};
 use super::stream::StreamOutcome;
+use super::tool_calls::gate_is_waiting;
 use super::turn_history::TurnHistory;
 use super::{RunEvent, Runner, RUN_LOOP_NAME};
 
@@ -69,7 +70,7 @@ where
                     &state.work_ledger,
                     &mut state.next_tool_choice,
                     answer_without_reasoning,
-                    state.gathering.budget_spent(),
+                    state.gathering.budget_spent() && !gate_is_waiting(&state.call_counts),
                     &state.request_count,
                     state.in_turn_pass,
                     tx,

@@ -81,8 +81,11 @@ impl Capability for WorkspaceContextCapability {
         _read_only: bool,
         _args: &mut Value,
     ) -> ToolGate {
-        match self.state.project_for(ctx).guide {
-            Some(guide) => guard::gate(ctx, name, &guide.file),
+        match self.state.guide_file_for(ctx) {
+            Some(file) => {
+                let workspace_dirs = self.state.workspace_dirs_for(ctx);
+                guard::gate(ctx, name, &file, &workspace_dirs)
+            }
             None => ToolGate::Proceed,
         }
     }
@@ -94,9 +97,9 @@ impl Capability for WorkspaceContextCapability {
         args: &Value,
         result: &mut String,
     ) {
-        if let Some(guide) = self.state.project_for(ctx).guide {
+        if let Some(file) = self.state.guide_file_for(ctx) {
             let workspace_dirs = self.state.workspace_dirs_for(ctx);
-            guard::note_tool(ctx, name, args, result, &workspace_dirs, &guide.file);
+            guard::note_tool(ctx, name, args, result, &workspace_dirs, &file);
         }
     }
 

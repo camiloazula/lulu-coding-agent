@@ -154,6 +154,9 @@ where
         run_id: &str,
         decision: Option<&Decision>,
     ) -> Dispatch {
+        // The gates, the label and the handler all see the canonical name: a
+        // gate keyed on `write` must also catch `create_file`.
+        let name = self.resolve_tool_name(name);
         // Show the tool call immediately, so its scrollback line is
         // present while any interactive approval prompt is up.
         let _ = tx

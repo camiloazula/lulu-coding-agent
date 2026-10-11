@@ -193,3 +193,96 @@ async fn an_edit_refused_until_the_file_is_read_runs_when_sent_again_after_the_r
         "beta-marker\n"
     );
 }
+
+/// A name the model borrows from its training (`create_file`) runs as `write`,
+/// so the guard must see it as `write` too.
+#[tokio::test]
+async fn a_write_under_a_borrowed_name_is_refused_like_a_write() {
+    let (dir, ctx, cap) = workspace_with_a_guide();
+    set_session_mode(&ctx, Mode::Bypass);
+    let model = ScriptedModel::new(vec![
+        call_turn("w1", "create_file", &write_args()),
+        text_turn("could not write"),
+    ]);
+
+    let result = runner_with(model, &dir, vec![cap])
+        .run(ctx, "create out.txt", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert!(
+        results[0].contains("denied: read the project guide"),
+        "{results:?}"
+    );
+    assert!(!dir.path().join("out.txt").exists());
+}
+
+/// A model that has used up its gathering budget on other files is told to
+/// make its change, and the guard asks it to read the guide first: that one
+/// read must still be possible, offered and run.
+#[tokio::test]
+async fn a_spent_gathering_budget_still_lets_the_guide_be_read() {
+    let budget = GATHERING_BUDGET as usize;
+    let files: Vec<(String, String)> = (0..budget)
+        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
+        .chain([(
+            "CLAUDE.md".into(),
+            format!("{GUIDE_MARKER}: gates first.\n"),
+        )])
+        .collect();
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(n, b)| (n.as_str(), b.as_str()))
+        .collect();
+    let (dir, ctx) = workspace(&refs);
+    set_session_mode(&ctx, Mode::Bypass);
+    let cap = capability_workspace_context::register();
+    cap.bind_resources(
+        &capabilities_core::CapabilityResources::new(None)
+            .with_workspace_dirs(vec![dir.path().to_path_buf()]),
+    );
+    let mut cfg = config::Config::default();
+    cfg.set_profile(config::Profile::Claude);
+    cap.configure(&cfg);
+    let mut turns: Vec<_> = (0..budget)
+        .map(|i| call_turn(&format!("r{i}"), "read", &read_args(&format!("f{i}.md"))))
+        .collect();
+    turns.push(call_turn("w1", "write", &write_args()));
+    turns.push(call_turn("g1", "read", &read_args("CLAUDE.md")));
+    turns.push(call_turn("w2", "write", &write_args()));
+    turns.push(text_turn("written"));
+    let model = ScriptedModel::new(turns);
+    let requests = model.requests.clone();
+
+    let result = runner_with(model, &dir, vec![cap])
+        .run(ctx, "summarise, then create out.txt", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), budget + 3, "{results:?}");
+    assert!(
+        results[budget].contains("denied: read the project guide"),
+        "{}",
+        results[budget]
+    );
+    assert!(
+        results[budget + 1].contains(GUIDE_MARKER),
+        "the guide was read although the budget was spent: {}",
+        results[budget + 1]
+    );
+    assert!(dir.path().join("out.txt").exists(), "{results:?}");
+    // The request after the refusal still offers `read`; the one after the
+    // read, with the budget closed again, does not.
+    let sent = requests.lock().expect("requests").clone();
+    let offers_read = |request: &CompletionRequest| {
+        request
+            .tools
+            .iter()
+            .any(|tool| tool.name.as_str() == "read")
+    };
+    assert!(!offers_read(&sent[budget]), "the budget closed gathering");
+    assert!(offers_read(&sent[budget + 1]), "a refusal reopens it");
+    assert!(!offers_read(&sent[budget + 2]), "the read closed it again");
+}

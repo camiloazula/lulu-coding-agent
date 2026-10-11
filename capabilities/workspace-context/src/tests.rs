@@ -752,6 +752,36 @@ mod guide_guard {
     }
 
     #[tokio::test]
+    async fn a_guide_that_is_gone_since_configure_does_not_lock_writes() {
+        let (dir, cap, ctx) = guarded(true);
+        assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Deny(_)));
+        std::fs::remove_file(dir.path().join(TEST_GUIDE_FILE)).unwrap();
+        assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Proceed));
+    }
+
+    #[tokio::test]
+    async fn a_call_the_caller_approved_is_not_refused() {
+        let (_dir, cap, mut ctx) = guarded(true);
+        ctx.call_decision = Some(model::Decision::Approve);
+        assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Proceed));
+        ctx.call_decision = Some(model::Decision::Deny {
+            reason: "no".into(),
+        });
+        assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Deny(_)));
+    }
+
+    #[tokio::test]
+    async fn the_guide_itself_is_not_editable_unread_and_another_profiles_guide_is_not_this_ones() {
+        let (_dir, cap, ctx) = guarded(true);
+        let edit = cap
+            .before_tool(&ctx, "edit", false, &mut json!({ "path": TEST_GUIDE_FILE }))
+            .await;
+        assert!(matches!(edit, ToolGate::Deny(_)));
+        read(&cap, &ctx, "CLAUDE.md", OK).await;
+        assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Deny(_)));
+    }
+
+    #[tokio::test]
     async fn a_workspace_with_no_guide_is_unaffected() {
         let (_dir, cap, ctx) = guarded(false);
         assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Proceed));

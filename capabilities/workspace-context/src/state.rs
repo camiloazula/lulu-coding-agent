@@ -79,6 +79,20 @@ impl WorkspaceContextState {
         self.project(ctx.session_state.profile(default))
     }
 
+    /// The guide file the session in `ctx` reads, by name, without cloning its text.
+    pub(crate) fn guide_file_for(&self, ctx: &CapabilityContext) -> Option<String> {
+        let default = *self
+            .default_profile
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.projects
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&ctx.session_state.profile(default))
+            .and_then(|project| project.guide.as_ref())
+            .map(|guide| guide.file.clone())
+    }
+
     /// Whether any profile found a project guide in the workspace.
     pub(crate) fn has_a_guide(&self) -> bool {
         self.projects

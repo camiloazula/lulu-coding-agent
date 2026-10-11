@@ -22,6 +22,15 @@ use super::{
 /// Prefix of a `call_counts` key that marks a call signature a gate denied.
 const DENIED_MARK: &str = "\u{1}denied\u{0}";
 
+/// Whether a gate refused a call and no other call has run since. Gathering is
+/// then open even when its budget is spent: the refusal may be asking for a
+/// read (the project guide), and the model cannot make the change the budget
+/// tells it to make without it. The next call that runs forgives the refusal
+/// and closes the budget again.
+pub(super) fn gate_is_waiting(call_counts: &HashMap<String, u32>) -> bool {
+    call_counts.keys().any(|key| key.starts_with(DENIED_MARK))
+}
+
 /// A gate refused a call, and then another call ran: what the gate wanted may
 /// have happened since (the guide it asked to be read now was), so the denied
 /// call is not a repeat if it comes again. With nothing run in between, the
@@ -196,7 +205,7 @@ where
             // Gathering budget: past it, no more reading until a write.
             // Not a refusal for the streak below: the model is not stuck on
             // one call, it has simply run out of room to gather.
-            if gathers && gathering.budget_spent() {
+            if gathers && gathering.budget_spent() && !gate_is_waiting(call_counts) {
                 let err_result = error_result(format!(
                     "gathering budget spent: {GATHERING_BUDGET} read/search calls have \
                      run since the last change, and no more will run. Answer now with \

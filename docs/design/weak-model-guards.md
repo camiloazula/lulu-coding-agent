@@ -30,15 +30,25 @@ reading it is structural: `capability-workspace-context` refuses the session's
 first `write` or `edit` until the model has `read` the guide in that session.
 The refusal names the file and never carries its text, so the guide reaches the
 model once, as the result of its own `read`; a `cat` through `bash` does not
-count. A workspace with no guide is unaffected, and a new or cleared session
-starts unread.
+count. A call under a borrowed name (`create_file`) is the same call: the name is
+resolved before any gate sees it. A workspace with no guide is unaffected, and
+so is one whose guide has gone since lulu started or a call the caller already
+approved. A new, cleared or resumed session starts unread, and so does a
+session that switches to a profile with another guide.
 
 ## Refused calls are not repeats
 
 A call a gate refused is counted toward the repeated-call limit like any other,
-but once another call has run since, it is forgiven: what the gate wanted (a
-read, say) may have happened, so sending the same call again is not a repeat.
-With nothing run in between, the same refused call is still stopped.
+but once another call has run since (even one that failed), it is forgiven: what
+the gate wanted (a read, say) may have happened, so sending the same call again
+is not a repeat. With nothing run in between, the same refused call is still
+stopped. A call that never ran (refused as a repeat, malformed, or over the
+gathering budget) forgives nothing.
+
+While a refusal waits, gathering is open even if its budget is spent, and the
+next request still offers the read tools. The refusal may be asking for a read
+(the guide), and the budget tells the model to make its change. The call that
+runs closes the budget again.
 
 ## Gathering calls
 
