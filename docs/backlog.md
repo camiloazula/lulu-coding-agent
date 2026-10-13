@@ -358,9 +358,10 @@ Decided against; listed so they are not proposed again.
 
 - **Every documented thinking row waits for a live check.** llama.cpp
   and `SGLang` are written from their specs and nothing was run (`mlx_lm` was measured in #226);
-  Ollama's `none`, LM Studio's Chat Completions control, and how
-  these engines turn thinking off over Messages (Ollama's spec names `thinking`
-  but not its values) are unstated. Epic
+  Ollama's `none` turned thinking off on one model (`ornith-1.5:35b`, #220), but
+  its row waits for a second model before it is recorded; LM Studio's Chat
+  Completions control, and how these engines turn thinking off over Messages
+  (Ollama's spec names `thinking` but not its values) are unstated. Epic
   #230 measures them and promotes (or corrects) each row. *From:* #208.
   *Where:* `sdk/providers/src/engine/profile.rs`. *Done when:* each row is
   *measured* or fixed, with the fixture recorded.

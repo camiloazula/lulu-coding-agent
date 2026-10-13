@@ -791,6 +791,11 @@ mod tests {
             Some(engine(32_768)),
             "the runtime num_ctx, not the GGUF training maximum"
         );
+        // Live (#220): `ornith-1.5:35b` loaded at the 32,768-token window.
+        assert_eq!(
+            ollama_limits(&json("ollama/api-ps-live.json"), "ornith-1.5:35b"),
+            Some(engine(32_768))
+        );
         assert_eq!(
             lm_studio_limits(
                 &json("lmstudio/api-v1-models.json"),

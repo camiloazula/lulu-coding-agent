@@ -1,0 +1,1 @@
+{"id":"chatcmpl-778","object":"chat.completion","created":1791924308,"model":"ornith-1.5:35b","system_fingerprint":"fp_ollama","choices":[{"index":0,"message":{"role":"assistant","content":"","reasoning":"The user has sent"},"finish_reason":"length"}],"usage":{"prompt_tokens":32172,"prompt_tokens_details":{"cached_tokens":0},"completion_tokens":4,"total_tokens":32176}}

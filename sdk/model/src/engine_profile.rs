@@ -91,7 +91,8 @@ pub enum Enforcement {
     /// Rejects a request whose prompt plus `max_tokens` exceeds the window.
     RejectsPromptAndReply,
     /// Cuts the oldest part of the prompt to fit instead of rejecting it
-    /// (Ollama).
+    /// (Ollama: a history is cut, but a single message that alone exceeds the
+    /// window is refused with a 400 on the llama-server path).
     CutsPrompt,
     /// Enforces no window at all.
     NoLimit,
