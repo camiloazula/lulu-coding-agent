@@ -75,20 +75,73 @@ The `message` is llama-server's JSON body as a string. Lulu must parse it a seco
 - No context-size knob on `/v1/*`. Only the native `/api/chat` `options.num_ctx`, Modelfile, or `OLLAMA_CONTEXT_LENGTH`. Native `/api/chat` also accepts `truncate: false` (error instead of trim) and `shift: false` (`api/types.go` 157-166).
 - Image tokens are estimated as 768 per image for truncation (`server/prompt.go` line 30).
 
-## Open for the live check
-1. Does `/api/ps` `context_length` equal the slot `n_ctx` llama-server really uses? llama.cpp pads per-sequence context to a multiple of 256 (`src/llama-context.cpp` in llama.cpp), so a `num_ctx` that is not a multiple of 256 may differ.
-2. With the VRAM-tier default and 2+ parallel, does the OOM fallback show in `/api/ps` immediately after load?
-3. Is `ErrLoadRequiredFull` ("unable to load full model on GPU") ever returned to an HTTP client, and with what status?
-4. Mid-stream error on `/v1/chat/completions`: `ChatWriter.writeResponse` will try to parse `{"error":"..."}` as a ChatResponse once the status is 200. What does the client actually see?
-5. Exact OOM text from a real load failure on Metal (the last llama-server stderr line).
-6. Confirm `usage.prompt_tokens` < lulu's own count is a reliable sign that silent truncation happened.
-7. With the KV cache reused across turns, does `prompt_eval_count` (and so `usage.prompt_tokens`) count the whole prompt, or only the tokens evaluated after the cached prefix? Lulu's cut rules assume the whole prompt.
+## Measured (live, 2026-10-13, #220)
 
-## Draft fixtures
-In `fixtures/ollama/`:
-- `models.json`: `GET /v1/models`. source: `openai/openai.go` `ToListCompletion`@v0.35.0.
-- `api-ps.json`: `GET /api/ps`. source: `api/types.go` `ProcessModelResponse` + `server/routes.go` `PsHandler`@v0.35.0.
-- `api-show.json`: `POST /api/show`, trimmed to the keys lulu reads (training max). source: `server/routes.go` `GetModelInfo`@v0.35.0.
-- `error-overflow.json`: `/v1/chat/completions` over the window (wrapped llama-server body). source: `llm/llama_server.go` `Chat`/`statusErrorMessage` + `middleware/openai.go` `writeError`@v0.35.0, inner body from llama.cpp `server-common.cpp`.
-- `error-overflow-anthropic.json`: same through `/v1/messages`. source: `middleware/anthropic.go` `writeError` + `anthropic/anthropic.go` `NewError`@v0.35.0.
-- `error-oom.json`: `/v1/chat/completions` after a load failure. source: `llm/llama_server.go` `WaitUntilRunning` + `server/routes.go` `handleScheduleError`@v0.35.0.
+Run on one local Ollama 0.35.0 server (`localhost:11434`), model `ornith-1.5:35b`
+(`qwen35moe`, Q4_K_M, 35.5B, 22.6 GB), through `lulu engine check` (window, overflow and the effort sweep) and one curl probe (`history-cut.json`), in a throwaway `--home` for lulu.
+ Fixtures: `sdk/providers/tests/fixtures/engines/ollama/`, provenance `live`
+(`chat-effort-*`, `api-ps-live.json`, `error-overflow.json`, `history-cut.json`,
+`api-version.json`). **One model only.** The profile is one row for every model the
+engine serves, so no Ollama fact in `engine_profile` changed in this run: each
+result below is recorded here, and it becomes a profile fact once a second model
+with another chat template confirms it.
+
+| Fact | Result | How it was measured |
+|---|---|---|
+| Window (loaded) | **32,768** tokens, `/api/ps` `context_length` | `engine check` before the load: window unknown, as the spec says. One native `/api/generate` call loaded the model, then `/api/ps` read 32,768. That is the 32,768 tier the spec gives for 23–47 GiB of VRAM; the machine's memory was not read, so the tier is inferred. `OLLAMA_CONTEXT_LENGTH` was not checked for. |
+| Training maximum | 262,144 | `/api/show` `model_info`, `qwen35moe.context_length`. Not the window. |
+| Count endpoint | none | `engine check`: "no count endpoint for this protocol". the spec-side fact `counts_requests` is documented false; the run saw no count endpoint. |
+| Lone message over the window | HTTP 400, `exceed_context_size_error` ("request (32779 tokens) exceeds the available context size (32768 tokens)") | `engine check` overflow probe: one 32,769-word user message over `/v1/chat/completions`. The body is `error-overflow.json`. |
+| History over the window | **the count fell: the server cut the history** (no error) | 25 user messages of about 1,620 tokens each (one such message measured at 1,622 tokens) plus a short last message, about 40,500 tokens sent over `/v1/chat/completions`, `max_tokens: 4`, non-streaming. `usage.prompt_tokens` came back **32,172**; the cut's reply was `finish_reason: length` at the 4-token cap. Recorded: `history-cut.json`. Which messages were dropped is not observed: oldest-first is the spec's claim (Enforcement item 1), and the reply, which was asked to be one word, came back as reasoning cut short, so nothing here shows the last message survived. on this one probe the cut was seen over Chat Completions; the profile row keeps `silent_cut` documented. |
+| Cached prefix | counted in the prompt | Six of the seven effort probes repeated the same prompt: `prompt_tokens` 53 with `cached_tokens` 51 each, so the cache was reused and the prompt count includes the cached part. The seventh (`none`) had 55 prompt tokens and 0 cached; the 2-token difference is not explained here. Measured over Chat Completions on this model only: the profile keeps the cost facts unknown, because the Messages path was not probed. |
+| Stop at the window | not measured | Stopping on a reply past the window needs a generation that long. `stops_at_window` stays documented. |
+| Thinking cap | not measured | No thinking-budget field was probed. Stays unknown. |
+
+### Thinking and effort
+
+`lulu engine check --efforts` run three times against the same model (21 requests, fixed prompt):
+
+| Level | Reasoning chars (run 1 / 2 / 3) | Result |
+|---|---|---|
+| none | 0 / 0 / 0 | accepted |
+| minimal | 432 / 381 / 524 | accepted |
+| low | 1138 / 501 / 555 | accepted |
+| medium | 667 / 479 / 722 | accepted |
+| high | 482 / 550 / 328 | accepted |
+| xhigh | 479 / 538 / 440 | accepted |
+| max | 601 / 430 / 407 | accepted |
+
+- **Off:** `reasoning_effort: "none"` produced no reasoning in all three runs on this model. That makes it a working off switch here. It is **not recorded** in the profile: the `off` and `toggle` facts stay unknown and the adapter writes nothing new for Ollama. Recording it would apply to every Ollama model, and this run has only one. The next step is `engine check --efforts` on a second model; if it also turns reasoning off, the rows can be measured then. Until then, `/thinking off` on Ollama stays refused as before.
+- **Effort:** all seven levels were accepted, none refused. Every non-`none` level produced reasoning, but the amount did not follow the level: `low` was the largest in run 1 only, and no level was consistently the highest across the three runs. The effort hint is honoured as on/off on this model; the spread among the other levels is noise here. The profile keeps `effort` documented (`reasoning_effort` becomes `think`), and Ollama publishes no level list, so lulu offers no effort levels until a person declares `effort_levels` for the model. The seven accepted levels are what they can declare.
+
+### Not measured (still unknown or documented)
+
+- `stops_at_window`.
+- The thinking cap.
+- Off and toggle on any model: measured on this one only (above).
+- Open questions 1–5 and 7 below.
+
+## Open for the live check
+
+The ticket's questions, with the answers from this run:
+
+1. Does `/api/ps` `context_length` equal the slot `n_ctx`? Not checked. The loaded window was 32,768, a multiple of 256, so this run cannot show the padding rule.
+2. Does the OOM fallback show in `/api/ps` after a load with 2+ parallel? Not checked.
+3. Is `ErrLoadRequiredFull` returned to a client, and with what status? Not checked.
+4. Mid-stream error on `/v1/chat/completions`: what the client sees. Not checked.
+5. The exact OOM text from a real load failure on Metal. Not checked (no OOM was triggered).
+6. Is `usage.prompt_tokens` < lulu's own count a reliable sign of a silent cut? The cut showed as `usage.prompt_tokens` 32,172 against about 40,500 sent (25 times the 1,622-token count of one message; not a sum of counts). Whether lulu's own count would fall under its threshold (a report under half of what was sent, `engines.md`, "Silent truncation") was not compared, so this stays open.
+7. Does `prompt_eval_count` count the whole prompt when the cache is reused? Yes, over Chat Completions on this model: 53 prompt tokens with 51 cached (see Measured). Messages and other models were not checked.
+
+## Fixtures
+
+In `sdk/providers/tests/fixtures/engines/ollama/`. The files recorded on 2026-10-13 are marked `live` in their provenance.
+
+- `models.json`: `GET /v1/models`, still the `source` fixture: the live list has only `ornith-1.5:35b`, and the adapter tests read `qwen3-coder:30b` from the older one.
+- `api-version.json`: `GET /api/version`, live.
+- `api-ps-live.json`: `GET /api/ps` with `ornith-1.5:35b` loaded, live. Read by the limits test beside the earlier `api-ps.json` (`source`, kept because other tests read its `qwen3-coder:30b` entry).
+- `api-show.json`: `POST /api/show`, still the trimmed `source` fixture. The live response was not kept: it carries the full chat template and local model-file paths, which must not be committed.
+- `error-overflow.json`: `/v1/chat/completions` over the window, live (`n_ctx` 32,768).
+- `history-cut.json`: the history probe response (`usage.prompt_tokens` 32,172), live; the request is described in its provenance.
+- `chat-effort-{none,minimal,low,medium,high,xhigh,max}.json`: the seven effort probes, live.
+- `error-overflow-anthropic.json`, `error-oom.json`: still drafts from `source` (not recorded in this run).

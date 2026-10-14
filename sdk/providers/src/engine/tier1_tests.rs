@@ -370,11 +370,12 @@ async fn ollama() {
         None,
         "Ollama counts nothing"
     );
-    // The llama-server error arrives as a string inside Ollama's own.
+    // The llama-server error arrives as a string inside Ollama's own (live,
+    // #220: `ornith-1.5:35b` at its 32,768-token window).
     assert!(matches!(
         http_error(400, "ollama/error-overflow.json"),
         ModelError::ContextOverflow {
-            window: Some(8_192)
+            window: Some(32_768)
         }
     ));
     assert!(matches!(

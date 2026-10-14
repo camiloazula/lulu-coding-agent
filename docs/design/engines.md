@@ -326,7 +326,7 @@ unknown. The fields:
 | `cost` | the reply reports `cached_tokens`; the reported prompt count includes the cached prefix. Per protocol where an engine differs (oMLX reports the cache over Chat Completions only, #366): the engine's row is the Chat Completions one and `profile_on` / `profile_for` give the facts as they hold over the API asked |
 | `thinking` | a request can turn thinking `off`, `cap` it, an `effort` hint is honoured, and `toggle`: thinking on/off is its own switch, not an effort level (`/thinking` reads it; unknown means it reports that, never a guess) |
 
-Only oMLX, vLLM and `mlx_lm` have measured facts. oMLX, every field: its prompt refusal
+Only oMLX, vLLM and `mlx_lm` have measured facts in the profile. Ollama's live run (#220, one model over Chat Completions: its cut, its prompt count, its cached prefix, its `none`) is recorded in `engines/ollama.md`, and its profile row stays documented until a second model confirms it. oMLX, every field: its prompt refusal
 and count endpoint (`live` fixtures), `cached_tokens` (2026-10-03; measured
 true over Chat Completions and false over Messages, per protocol since #366), its
 thinking row (2026-10-05) and the rest on 2026-10-10 (#225, "Measured" in
@@ -334,8 +334,8 @@ thinking row (2026-10-05) and the rest on 2026-10-10 (#225, "Measured" in
 `engines/vllm.md`). `mlx_lm`, every field, on 2026-10-10 (#226, "Measured" in
 `engines/mlx-lm.md`). Cost is unknown on every other engine until the live
 checks of epic #230 fill it. Thinking is documented for llama.cpp and
-`SGLang`, and partly for Ollama (the effort hint only; #208, below), and
-unknown elsewhere.
+`SGLang`, the effort hint only for Ollama (its `none` turned thinking off on one model, #220),
+and unknown elsewhere.
 
 ### Detection (PR 6)
 
@@ -581,7 +581,7 @@ promotes a row to *measured* or corrects it.
 | `mlx_lm` | **measured** | **measured** *no* | **measured** | **measured** *no* | `chat_template_kwargs: {enable_thinking: false}` (the only control, `server.py` 550-557; `reasoning_effort` and the budget fields are ignored; measured by #226, see "Measured" in `engines/mlx-lm.md`) |
 | `SGLang` | documented | documented | documented | unknown | `reasoning_effort: "none"` (it sets `enable_thinking=false`, `protocol.py` 899-911) |
 | vLLM | **measured** | **measured** | **measured** | **measured** | `reasoning_effort: "none"`; `Capped(n)` is `thinking_token_budget: n` (see "vLLM, measured (#223)" below). Written from the specs by #208 (nothing: `none` was not stated); measured by #223 |
-| Ollama | unknown | documented | unknown | unknown | nothing: only the effort hint is stated (`reasoning_effort` becomes `think`, `openai/openai.go` 766-776) |
+| Ollama | unknown | documented | unknown | unknown | nothing recorded: on one model (#220) `reasoning_effort: "none"` turns thinking off and the other levels turn it on; not yet a fact for every model, see "Measured" in `engines/ollama.md` |
 | LM Studio | unknown | unknown | unknown | unknown | nothing: its controls are on its native API (`/api/v1/chat` `reasoning`), not on Chat Completions |
 | Anthropic, OpenAI, OpenRouter | unknown | unknown | unknown | unknown | nothing (see below) |
 
@@ -1369,7 +1369,7 @@ evaluated would have every cached turn named a cut. Anthropic adds cache
 tokens in, and llama.cpp, oMLX and mlx_lm count the whole tokenized prompt
 (oMLX confirmed live on 2026-10-03: a repeated request reported
 `prompt_tokens` 3,024 with `prompt_tokens_details.cached_tokens` 3,018; `mlx_lm`
-on 2026-10-10: 23,414 with 23,413 cached); the
+on 2026-10-10: 23,414 with 23,413 cached; Ollama on one model over Chat Completions, 2026-10-13: 53 with 51 cached); the
 rest are to confirm. lulu reads that cached count into
 `Usage::cache_read_tokens` and writes it to the daily log, one line per
 request. The questions are the checklist for the live checks (epic #230); an
@@ -1379,7 +1379,7 @@ The "Context window per engine" epic (#218) added these, for the same checks:
 
 - Each documented thinking row (llama.cpp `reasoning_effort: "none"`,
   `SGLang`'s `"none"`; `mlx_lm`'s `chat_template_kwargs` was measured on
-  2026-10-10 and does) turns thinking off on a loaded model; whether Ollama's `none` does (vLLM's does, #223); whether any of them
+  2026-10-10 and does) turns thinking off on a loaded model; Ollama's `none` does on one model (#220; a second model is needed), and vLLM's does (#223); whether any of them
   honours a thinking field on Messages (vLLM's does, #223); whether any has a cap; and the real error
   wording of a rejected field, which the fail-soft retry matches on.
 - The prose rate (four bytes a token) the cut-off counts thinking at, against
@@ -1397,6 +1397,9 @@ The "Context window per engine" epic (#218) added these, for the same checks:
   is no prefill speed on a cached prompt; the real cold rate moved from about
   620 to 1,880 tokens a second on one machine with its load, so a threshold
   built on it needs a measured rate per run, not a constant.
+  Ollama (#220, one model over Chat Completions) also counts the cached prefix in
+  its prompt (53 with 51 cached); its cost facts stay unknown in the profile until
+  the Messages path is probed.
   Measured on `mlx_lm` (#226): `cached_tokens` and a whole-prompt count are
   reported (23,413 of 23,414 on an exact repeat; a conversation that grows by
   appending is reused, one that is edited inside the cached part is not, on a
