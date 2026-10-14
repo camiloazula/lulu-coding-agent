@@ -261,31 +261,37 @@ async fn sglang() {
         .await,
         Engine::Sglang
     );
-    let limits = read_engine_limits(BackendProtocol::OpenAi, &base, &key, "Qwen/Qwen3-8B")
-        .await
-        .expect("SGLang lists its window");
-    assert_eq!(limits.window, Some(engine_window(40_960)));
+    // Live fixtures (#224): the model is served under its launch path.
+    let limits = read_engine_limits(
+        BackendProtocol::OpenAi,
+        &base,
+        &key,
+        "/Users/camilo/Development/sglang/overlays/ornith35-text",
+    )
+    .await
+    .expect("SGLang lists its window");
+    assert_eq!(limits.window, Some(engine_window(32_768)));
     assert_eq!(
         limits.input,
-        Some(limit(30_714, LimitSource::Engine)),
+        Some(limit(32_762, LimitSource::Engine)),
         "the scheduler's bound, below the window"
     );
     assert_eq!(
         count_request_tokens(BackendProtocol::OpenAi, &base, &key, &chat_request()).await,
-        Some(10),
+        Some(13),
         "the template's count, not the tokenizer's max_model_len"
     );
     assert!(body_sent_to(&requests, "/tokenize").get("stream").is_none());
     assert!(matches!(
         http_error(400, "sglang/error-overflow.json"),
         ModelError::ContextOverflow {
-            window: Some(40_960)
+            window: Some(32_768)
         }
     ));
     assert!(matches!(
         http_error(400, "sglang/error-overflow-prompt.json"),
         ModelError::ContextOverflow {
-            window: Some(40_960)
+            window: Some(32_768)
         }
     ));
     assert!(matches!(

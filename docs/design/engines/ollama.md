@@ -83,8 +83,7 @@ Run on one local Ollama 0.35.0 server (`localhost:11434`), model `ornith-1.5:35b
 (`chat-effort-*`, `api-ps-live.json`, `error-overflow.json`, `history-cut.json`,
 `api-version.json`). **One model only.** The profile is one row for every model the
 engine serves, so no Ollama fact in `engine_profile` changed in this run: each
-result below is recorded here, and it becomes a profile fact once a second model
-with another chat template confirms it.
+result below is recorded here, and it becomes a profile fact once it is checked over Messages too and, for a template-dependent fact, a second model confirms it (the rule in engines.md, "Engine profiles (#199)").
 
 | Fact | Result | How it was measured |
 |---|---|---|

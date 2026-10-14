@@ -1,1 +1,1 @@
-{"object":"list","data":[{"id":"Qwen/Qwen3-8B","object":"model","created":1759411200,"owned_by":"sglang","root":"Qwen/Qwen3-8B","parent":null,"max_model_len":40960}]}
+{"object":"list","data":[{"id":"/Users/camilo/Development/sglang/overlays/ornith35-text","object":"model","created":1792005883,"owned_by":"sglang","root":"/Users/camilo/Development/sglang/overlays/ornith35-text","parent":null,"max_model_len":32768}]}
