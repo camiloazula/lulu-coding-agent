@@ -82,23 +82,80 @@ OpenAI routes: `create_error_response` → `ORJSONResponse({"object":"error","me
 - `model` accepts `base-model:adapter` for LoRA (`serving_base.py:39-52`).
 - In-tree Rust server exists (`rust_server/`, referenced by `managers/utils.py:468-470`); `/server_info.frontend` distinguishes it. Not read.
 
-## Open for the live check
-- Exact JSON layout of `GET /server_info` (flat keys like `context_length`, `allow_auto_truncate`, or nested by arg group?) — `resolved_dict` "expanding nested records" (`server_args.py:260-266`) leaves this unclear.
-- Is `max_req_input_len` in `/server_info` the per-DP-rank-0 value and stable after startup?
-- Does `GET /` return the JSON-quoted string `"SGLang is running"` (FastAPI default) — yes by default, confirm content-type.
-- Streaming overflow from the scheduler: confirm the first SSE event is the error (HTTP 200), and whether any chunk sits between it and `data: [DONE]` (`serving_chat.py:2041-2236`; the fixture assumes none).
-- Typical gap between `/tokenize` `max_model_len` (tokenizer) and `/v1/models` `max_model_len` on a real model.
-- Real `Server` header.
+## Measured (live, 2026-10-14, #224)
 
-## Draft fixtures
-- `fixtures/sglang/models.json` — source: `entrypoints/openai/protocol.py:81-97` + `entrypoints/http_server.py:1898-1927` @v0.5.21
-- `fixtures/sglang/model-info.json` — source: `entrypoints/http_server.py:790-828` @v0.5.21
-- `fixtures/sglang/tokenize.json` — source: `entrypoints/openai/protocol.py:1668-1673` + `serving_tokenize.py:46-81` @v0.5.21
-- `fixtures/sglang/count-anthropic.json` (Anthropic count_tokens) — source: `entrypoints/anthropic/protocol.py:354-357` @v0.5.21
-- `fixtures/sglang/error-overflow.json` (prompt + max_tokens) — source: `managers/tokenizer_manager.py:1323-1331` + `serving_base.py:195-211` @v0.5.21
-- `fixtures/sglang/error-overflow-prompt.json` (prompt alone) — source: `managers/tokenizer_manager.py:1301-1304` @v0.5.21
-- `fixtures/sglang/error-overflow-scheduler.sse` (KV-limited, streaming) — source: `managers/utils.py:268-273` + `serving_chat.py:2031-2040` + `serving_base.py:213-227` @v0.5.21
-- `fixtures/sglang/error-overflow-anthropic.json` — source: `entrypoints/anthropic/serving.py:1336-1413` @v0.5.21
-- `fixtures/sglang/error-oom.json` — source: `managers/schedule_batch.py:3354-3366` + `tokenizer_manager.py:1808-1826` + `serving_base.py:109-112` @v0.5.21
-- `fixtures/sglang/error-busy.json` — source: `managers/scheduler.py:3333-3377` @v0.5.21
-- `fixtures/sglang/ollama-show.json` — source: `entrypoints/ollama/serving.py:310-349` @v0.5.21 (for the Ollama-impersonation trap)
+Run against one local SGLang server: the **Metal fork** (`SGLANG_USE_MLX=1`, version
+`0.0.0.dev1+gb2cb24995.d20261008`, not the v0.5.21 the spec above was read from) on an
+Apple Silicon laptop, serving one model, `ornith-1.5-35B-A3B` (Qwen3.5-MoE, MLX 4-bit)
+from a local overlay path. Launched with `--context-length 32768 --reasoning-parser qwen3
+--tool-call-parser qwen3_coder --enable-cache-report --disable-radix-cache`. Through
+`lulu engine check --efforts --record` in a throwaway `--home`, plus curl probes
+(`history`, `thinking`, Messages) against the same server. Fixtures:
+`sdk/providers/tests/fixtures/engines/sglang/`, provenance `live`, except `error-oom.json`
+and `error-busy.json`, which stay `source` (not reproducible on purpose). **One model,
+one server build.** The window, overflow, count and stop-at-window facts are the server's
+own checks (`tokenizer_manager`, the scheduler), the same for every model this build serves (the spec was read from v0.5.21; this run was a Metal-fork dev build, so v0.5.21 CUDA is not confirmed), and
+are recorded as measured. The thinking rows depend on the chat template and stay
+documented until a second model confirms them.
+
+| Fact | Result | How it was measured |
+|---|---|---|
+| Recognition | `GET /` → the JSON string `"SGLang is running"`, `content-type: application/json`, `server: uvicorn` | `root.json` (curl -i). `/v1/models` → `owned_by: "sglang"`, `max_model_len`. The Ollama emulation answers too: `/api/tags` digest `sha256:sglang000…`, `details.format: "sglang"` (`ollama-tags.json`, `ollama-show.json`). |
+| Window | **32,768** = `--context-length` on `/v1/models` `max_model_len` | `models.json`. `/tokenize` reports `max_model_len` 262,144, the tokenizer's, not the window: the spec's warning holds. |
+| `/server_info` | flat, 535 keys; `max_req_input_len` **32,762** = `context_len − 6`; `max_total_num_tokens` 466,981 | `server-info.json`, trimmed to the keys lulu reads (the full answer carries the launch command and internal state). Read twice, identical. With a KV pool far above the window, the scheduler bound is the `− 6` formula, as the spec says. |
+| Count | `/tokenize` **13**; `/v1/messages/count_tokens` **13** for the same one-line request | `tokenize.json`, `count-anthropic.json`. `counts_requests` measured true: real requests, both routes. |
+| Prompt alone over the window | HTTP 400 `The input (32779 tokens) is longer than the model's context length (32768 tokens).` | `error-overflow-prompt.json`: `engine check`'s 32,769-word probe. |
+| Prompt + `max_tokens` over the window | HTTP 400 `Requested token count exceeds the model's maximum context length of 32768 tokens. You requested a total of 37143 tokens: 28951 tokens from the input messages and 8192 tokens for the completion. …` | `error-overflow.json` (Chat Completions) and `error-overflow-anthropic.json` (Messages, same text under `{"type":"error","error":{"type":"BadRequestError"}}`). 18 messages of about 1,600 tokens plus one short, `max_tokens` 8192. `enforcement` measured `RejectsPromptAndReply`, both routes. |
+| Scheduler bound, streaming | HTTP **200**; the first SSE event is the error `Input length (32765 tokens) exceeds the maximum allowed length (32762 tokens). Use a shorter input or enable --allow-auto-truncate.` (`type: BAD_REQUEST`), then `data: [DONE]`, nothing between | `error-overflow-scheduler.sse`: a 32,754-word message counted at 32,765 tokens by `/tokenize`, in the band between 32,762 and 32,768, `max_tokens` 1. The draft fixture's shape was right. |
+| Stop at the window | `finish_reason: length` at `total_tokens` **32,766** of 32,768 | `chat-stop-at-window.json`: 28,970 prompt tokens, no `max_tokens`, a 5,000-word story asked for. The reply got 3,796 tokens: the scheduler's "fill the window" default. `stops_at_window` was checked on Chat Completions only, so the profile keeps it unknown. |
+| Silent cut | not toggled | `allow_auto_truncate: false` on `/server_info`; every overflow was refused. The flag was not switched on, so `silent_cut` stays documented `Configurable`. |
+| `cached_tokens` | **not reported** on this config | `prompt_tokens_details: null` in every Chat Completions reply, `--enable-cache-report` set; the radix cache is off (`--disable-radix-cache`, it crashes on this hybrid model under MLX). Messages `usage` has `input_tokens`/`output_tokens` only. Cost stays unknown: this is the launch config, not the engine. |
+| `reasoning_tokens` | reported at **`usage.reasoning_tokens`** (top level), 198 on the sweep prompt | `chat-effort-*.json`. lulu reads `completion_tokens_details.reasoning_tokens` and printed "not reported". A lulu gap, listed in `docs/backlog.md`; the code fix is its own PR. |
+| Tool calls | `tool_calls` key present (`null`) with `--tool-call-parser qwen3_coder` | Not exercised in this run. |
+| Prefill speed | not measured | The reply carries no timing. The server log shows decode at 65–80 tokens/s on the sweep prompt. No prefill rate was taken: the over-window probes were refused before prefill, and the stop-at-window run (28,970 prompt tokens) was not timed. |
+
+### Thinking and effort
+
+`lulu engine check --efforts`, one run (the six non-`none` answers were byte-identical; sampling settings were not pinned, so the identity is observed, not guaranteed; a repeat would add little on this build):
+
+| Level | reasoning chars | `usage.reasoning_tokens` | answer chars | time |
+|---|---|---|---|---|
+| none | 0 | 0 | 221 | 1.3 s |
+| minimal, low, medium, high, xhigh, max | 532 each | 198 each | 367 each | 4.2–4.3 s |
+
+- **Off (Chat Completions):** `reasoning_effort: "none"` gave no reasoning; `reasoning_content` is present and empty. SGLang's request validator writes `chat_template_kwargs.enable_thinking: false` for `none` (`protocol.py`, independent of `--reasoning-parser`), and this template then closes the `<think>` block up front. Measured on this model; the profile row stays documented (one model, the template decides).
+- **Off (Messages):** `thinking: {type: "disabled"}` → text block only, no thinking (`messages-thinking-disabled.json`). `{type: "enabled", budget_tokens: 1024}` → a thinking block (`messages-thinking-enabled.json`).
+- **Effort:** all seven levels accepted, none refused, and the six non-`none` answers identical to the byte. SGLang auto-detected `effort_kwarg=None` for this template at start-up: it has no effort knob, so a level other than `none` is dropped. On this model the effort hint is on/off only. The profile keeps `effort` documented (SGLang honours it where a template takes one); for this model a person should declare no `effort_levels`, or `none` only.
+- **Cap:** no working cap, from source. Chat Completions has no field. Messages accepts `budget_tokens` (floor 1,024: `budget_tokens: 64` → 400 `thinking.budget_tokens must be >= 1024`, `error-messages-budget.json`) and does not enforce it: `anthropic/serving.py` logs "accepted for SDK compatibility but the local backend has no equivalent hard-cap knob". `cap` is documented false, from that source.
+- **Parsing needs the flag.** Without `--reasoning-parser`, SGLang returns `False` from `_get_reasoning_from_request` for every request: thinking arrives inline in `content` as `…</think>answer` and `reasoning_content` stays empty, so a sweep reads 0 at every level. This is from the source, not a measurement: the first sweep here died with the server, so it says nothing about parsing. The launch script now sets `--reasoning-parser qwen3` (`auto` picks `deepseek-r1` for this template, which toggles the same way).
+- **lulu's reading line** said "the reasoning differs between levels with no trend" for six identical answers plus `none`: the reading compares `none` with the rest. Listed in `docs/backlog.md`.
+
+### Not measured (still documented or unknown)
+
+- Out of memory (`error-oom.json`) and queue full (`error-busy.json`): not provoked.
+- `--allow-auto-truncate`: the head-keeping cut, and `/server_info` as the only sign of it.
+- `cached_tokens` and prefill speed, on a config with the radix cache on.
+- A second model with another chat template, for the thinking rows and the effort answer.
+- Everything on a CUDA build of SGLang proper (v0.5.21): this run is the Metal fork.
+
+## Open for the live check
+
+The spec's questions, with the answers from this run:
+
+- `GET /server_info` layout: **flat** (535 top-level keys; `context_length`, `allow_auto_truncate`, `max_req_input_len` at the top). Answered.
+- Is `max_req_input_len` stable after start-up: two reads a minute apart gave 32,762. One rank only; not checked across DP ranks.
+- `GET /` returns the JSON-quoted string with `content-type: application/json`. Answered.
+- Streaming overflow from the scheduler: HTTP 200, the error is the first event, `[DONE]` follows, nothing between. Answered.
+- `/tokenize` `max_model_len` vs `/v1/models`: 262,144 vs 32,768 on this model. Answered.
+- `Server` header: `uvicorn`. Answered.
+
+## Fixtures
+
+In `sdk/providers/tests/fixtures/engines/sglang/`, provenance `live` unless said otherwise:
+
+- `root.json` (`GET /`), `models.json`, `server-info.json` (trimmed, see its provenance), `model-info.json`, `tokenize.json`, `count-anthropic.json`.
+- `error-overflow-prompt.json` (prompt alone), `error-overflow.json` (prompt + `max_tokens`, Chat Completions), `error-overflow-anthropic.json` (same over Messages), `error-overflow-scheduler.sse` (the KV-limited bound, streaming).
+- `chat-stop-at-window.json`, `chat-effort-{none,minimal,low,medium,high,xhigh,max}.json`.
+- `messages-thinking-disabled.json`, `messages-thinking-enabled.json`, `error-messages-budget.json`.
+- `ollama-show.json`, `ollama-tags.json` (the Ollama emulation).
+- `error-oom.json`, `error-busy.json`: `source` drafts, not reproduced.

@@ -398,7 +398,7 @@ mod tests {
             ("vllm/error-overflow.json", 32_768),
             ("omlx/error-overflow.json", 262_144),
             ("generic/localai-error-overflow.json", 8_192),
-            ("sglang/error-overflow.json", 40_960),
+            ("sglang/error-overflow.json", 32_768),
             ("lmstudio/error-overflow.txt", 30_000),
             ("generic/tgi-error-overflow.json", 32_768),
         ] {

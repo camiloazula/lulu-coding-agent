@@ -1,3 +1,3 @@
-provenance: source
-version: v0.5.21
-from: python/sglang/srt/entrypoints/http_server.py:841-874 + managers/scheduler.py:1827-1840 + managers/tp_worker.py:538-557@v0.5.21 (a KV pool of 30720 tokens under a 40960 window: max_req_input_len = min(40959, 30719) - 5; the nesting of server args is a live-check question)
+provenance: live (lulu engine check), trimmed
+version: 0.0.0.dev1+gb2cb24995.d20261008 (Metal fork, SGLANG_USE_MLX=1)
+from: GET http://127.0.0.1:30000/server_info (HTTP 200), model /Users/camilo/Development/sglang/overlays/ornith35-text, on 2026-10-14. The live answer is flat with 535 keys (launch command, env, internal state among them); kept are the keys lulu reads (max_req_input_len, version) and the ones that identify the server, the same set as the earlier source draft.

@@ -2,8 +2,8 @@
 //! where it came from (`docs/design/engines.md`, "Engine profiles").
 //!
 //! A fact is **measured** only where a `live` fixture or the design doc's
-//! measurements record it (oMLX's, vLLM's and `mlx_lm`'s rows); **documented** where the engine's
-//! file in `docs/design/engines/` states it from docs or source; **unknown**
+//! measurements record it (oMLX's, vLLM's, `mlx_lm`'s and `SGLang`'s rows); **documented**
+//! where the engine's file in `docs/design/engines/` states it from docs or source; **unknown**
 //! otherwise, and unknown means today's behaviour: nothing here changes a
 //! request. Turning documented into measured is epic #230.
 
@@ -171,23 +171,33 @@ const fn vllm() -> EngineProfile {
     }
 }
 
-/// `SGLang` v0.5.21: rejects prompt plus `max_new_tokens` over the window;
-/// `--allow-auto-truncate` makes it cut instead. Thinking, documented
-/// (`docs/design/engines/sglang.md`, `protocol.py` 899-911):
-/// `reasoning_effort` accepts `none`, which sets `enable_thinking=false`, and
-/// the chat request takes `chat_template_kwargs`. No cap is documented.
+/// `SGLang`, measured live on 2026-10-14 (#224, a Metal-fork dev build with
+/// one model, `docs/design/engines/sglang.md` "Measured"): a prompt plus
+/// `max_tokens` over the window is refused up front on both routes, and a
+/// prompt alone over it too; with no `max_tokens` a reply stops at the window
+/// (`finish_reason: length` at 32,766 of 32,768); `/tokenize` and
+/// `/v1/messages/count_tokens` both count a request. Those are the server's
+/// own checks, the same for every model this build serves (the spec was
+/// read from v0.5.21; the run was a Metal-fork dev build). The stop at the
+/// window was checked on Chat Completions only, so it stays unknown here.
+/// `--allow-auto-truncate` (off by default) makes it cut instead: documented,
+/// the flag was not toggled. No cap: Chat Completions has no field, and Messages accepts
+/// `budget_tokens` without enforcing it (`anthropic/serving.py`, logged as
+/// unenforced). The thinking rows stay documented (`protocol.py` 899-911):
+/// `none` did turn thinking off on the one model run, but a profile row is
+/// per engine and the template decides, so a second model confirms it.
 const fn sglang() -> EngineProfile {
     EngineProfile {
-        enforcement: Fact::Documented(Enforcement::RejectsPromptAndReply),
+        enforcement: Fact::Measured(Enforcement::RejectsPromptAndReply),
         stops_at_window: Fact::Unknown,
         silent_cut: Fact::Documented(SilentCut::Configurable),
-        counts_requests: Fact::Documented(true),
+        counts_requests: Fact::Measured(true),
         cost: TokenCost::UNKNOWN,
         thinking: ThinkingControl {
             off: Fact::Documented(true),
+            cap: Fact::Documented(false),
             effort: Fact::Documented(true),
             toggle: Fact::Documented(true),
-            ..ThinkingControl::UNKNOWN
         },
     }
 }
@@ -354,7 +364,7 @@ mod tests {
             Engine::Omlx => (M(true), M(true), M(false), M(true)),
             Engine::LlamaCpp => (D(true), U, D(true), D(true)),
             Engine::MlxLm => (M(true), M(false), M(false), M(true)),
-            Engine::Sglang => (D(true), U, D(true), D(true)),
+            Engine::Sglang => (D(true), D(false), D(true), D(true)),
             Engine::Vllm => (M(true), M(true), M(true), M(true)),
             Engine::Ollama => (U, U, D(true), U),
             _ => (U, U, U, U),
@@ -439,8 +449,9 @@ mod tests {
         }
     }
 
-    /// Only oMLX, vLLM and `mlx_lm` have a measured fact: the live checks done so
-    /// far (epic #230).
+    /// Only oMLX, vLLM, `mlx_lm` and `SGLang` have a measured fact: the live
+    /// checks done so far (epic #230). Ollama's run (#220) is recorded in its
+    /// doc only: its facts were checked over Chat Completions alone, so the profile row stays documented (the promotion rule in docs/design/engines.md, "Engine profiles (#199)").
     #[test]
     fn only_the_checked_engines_have_measured_facts() {
         for engine in Engine::ALL {
@@ -449,7 +460,10 @@ mod tests {
                 .contains(&FactSource::Measured);
             assert_eq!(
                 measured,
-                matches!(engine, Engine::Omlx | Engine::Vllm | Engine::MlxLm),
+                matches!(
+                    engine,
+                    Engine::Omlx | Engine::Vllm | Engine::MlxLm | Engine::Sglang
+                ),
                 "{engine}"
             );
         }

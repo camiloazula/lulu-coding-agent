@@ -917,7 +917,7 @@ mod tests {
             Some(1_874)
         );
         assert_eq!(counted(&json("vllm/tokenize.json"), "count"), Some(55));
-        assert_eq!(counted(&json("sglang/tokenize.json"), "count"), Some(10));
+        assert_eq!(counted(&json("sglang/tokenize.json"), "count"), Some(13));
         assert_eq!(
             counted(&json("anthropic/count.json"), "input_tokens"),
             Some(2_095)
@@ -964,9 +964,14 @@ mod tests {
             served_limits(&json("vllm/models.json"), "RedHatAI/Qwen3.8-27B-INT4"),
             Some(engine(32_768))
         );
+        // Live (#224): SGLang serves the model under the path it was launched
+        // with, at the `--context-length` it was given.
         assert_eq!(
-            served_limits(&json("sglang/models.json"), "Qwen/Qwen3-8B"),
-            Some(engine(40_960))
+            served_limits(
+                &json("sglang/models.json"),
+                "/Users/camilo/Development/sglang/overlays/ornith35-text"
+            ),
+            Some(engine(32_768))
         );
         let lora = serde_json::json!({ "data": [
             { "id": "base", "max_model_len": 32_768, "parent": null },
@@ -980,18 +985,20 @@ mod tests {
     /// the window.
     #[test]
     fn sglang_scheduler_limit_tightens_the_prompt() {
-        let base = engine(40_960);
+        // Live (#224): a 32,768 window and `max_req_input_len` 32,762, the
+        // spec's `context_len - 6`.
+        let base = engine(32_768);
         let info = json("sglang/server-info.json");
         let tightened = sglang_limits(base, Some(&info));
         assert_eq!(tightened.window, base.window);
         assert_eq!(
             tightened.input,
-            Some(model::Limit::new(30_714, LimitSource::Engine))
+            Some(model::Limit::new(32_762, LimitSource::Engine))
         );
-        let roomy = serde_json::json!({ "max_req_input_len": 40_954 });
+        let roomy = serde_json::json!({ "max_req_input_len": 32_766 });
         assert_eq!(
             sglang_limits(base, Some(&roomy)).input,
-            Some(model::Limit::new(40_954, LimitSource::Engine))
+            Some(model::Limit::new(32_766, LimitSource::Engine))
         );
         let none = serde_json::json!({ "max_req_input_len": 50_000 });
         assert_eq!(sglang_limits(base, Some(&none)).input, None);
