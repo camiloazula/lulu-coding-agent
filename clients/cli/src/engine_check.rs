@@ -10,8 +10,8 @@ use agent::providers::engine::check::{
     recording_files, CountCheck, EngineFound, EngineReport, OverflowCheck,
 };
 use agent::providers::engine::effort_sweep::{
-    reasoning_reading, sweep_recording_files, EffortOutcome, EffortSweep, ReasoningReading,
-    SWEEP_LEVELS,
+    reasoning_reading, shows_off_switch_shape, sweep_recording_files, EffortOutcome, EffortSweep,
+    ReasoningReading, SWEEP_LEVELS,
 };
 use anyhow::{anyhow, Context, Result};
 
@@ -250,6 +250,11 @@ fn sweep_lines(sweep: &EffortSweep) -> Vec<String> {
         ReasoningReading::Changed => {
             "the reasoning rose or fell with the level, or stepped between its low and high \
              levels: the engine reads it"
+        }
+        ReasoningReading::Inconclusive if shows_off_switch_shape(&sweep.probes) => {
+            "the lowest accepted level did less reasoning, and every level above it did the same: \
+             that is the shape of an off switch, but one sample of the lowest level cannot tell \
+             a switch from a model that sometimes thinks less; repeat the sweep"
         }
         ReasoningReading::Inconclusive => {
             "the reasoning differs between levels with no trend through them: one sample per \

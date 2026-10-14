@@ -47,7 +47,8 @@ pub struct Reading {
     /// The tokens the server reports for the reply, reasoning included.
     pub completion_tokens: Option<u64>,
     /// The part of them it reports as reasoning, when it reports one
-    /// (`completion_tokens_details.reasoning_tokens`).
+    /// (`completion_tokens_details.reasoning_tokens`, or `SGLang`'s top-level
+    /// `usage.reasoning_tokens`).
     pub reasoning_tokens: Option<u64>,
     /// The characters of reasoning in the answer (`reasoning`,
     /// `reasoning_content`, or Messages `thinking` blocks).
@@ -259,10 +260,13 @@ fn read(provider: BackendProtocol, text: &str) -> Reading {
             };
             Reading {
                 completion_tokens: number("completion_tokens"),
+                // SGLang reports the count at the top level of `usage`; a server
+                // that sends both gets the detailed one.
                 reasoning_tokens: usage
                     .and_then(|usage| usage.get("completion_tokens_details"))
                     .and_then(|details| details.get("reasoning_tokens"))
-                    .and_then(Value::as_u64),
+                    .and_then(Value::as_u64)
+                    .or_else(|| number("reasoning_tokens")),
                 reasoning_chars: chars("reasoning").max(chars("reasoning_content")),
                 answer_chars: chars("content"),
             }
@@ -464,6 +468,27 @@ pub fn reasoning_reading(probes: &[EffortProbe]) -> ReasoningReading {
     }
 }
 
+/// Whether the lowest level did less reasoning than every other accepted level,
+/// and those all did the same: the shape of an off switch. One sweep cannot
+/// tell that from a model that sometimes thinks less (see
+/// `a_lone_zero_at_none_is_not_a_switch`), so [`reasoning_reading`] stays
+/// `Inconclusive` for it; the printed reading says what the shape is.
+#[must_use]
+pub fn shows_off_switch_shape(probes: &[EffortProbe]) -> bool {
+    let readings = accepted_readings(probes);
+    if readings.len() < MIN_LEVELS_TO_COMPARE {
+        return false;
+    }
+    let amounts = reasoning_amounts(&readings);
+    let Some((lowest, rest)) = amounts.split_first() else {
+        return false;
+    };
+    let Some(top) = rest.first() else {
+        return false;
+    };
+    rest.iter().all(|amount| amount == top) && lowest < top
+}
+
 /// The files a sweep's recording writes, relative to the fixtures directory:
 /// each answer under `<engine>/` and its `.provenance` sidecar (`live`, the
 /// engine's version, the request that got it and the day it was recorded),
@@ -568,6 +593,142 @@ mod tests {
             .zip(amounts)
             .map(|(level, amount)| accepted(level, *amount))
             .collect()
+    }
+
+    #[test]
+    fn the_reasoning_tokens_are_read_where_sglang_reports_them() {
+        let top_level = serde_json::json!({
+            "choices": [{"message": {"content": "27", "reasoning_content": "abc"}}],
+            "usage": {"completion_tokens": 333, "reasoning_tokens": 198}
+        });
+        assert_eq!(
+            read(BackendProtocol::OpenAi, &top_level.to_string()).reasoning_tokens,
+            Some(198)
+        );
+        // Where a server sends both, the detailed count wins.
+        let both = serde_json::json!({
+            "choices": [{"message": {"content": "27"}}],
+            "usage": {
+                "completion_tokens": 333,
+                "reasoning_tokens": 198,
+                "completion_tokens_details": {"reasoning_tokens": 31}
+            }
+        });
+        assert_eq!(
+            read(BackendProtocol::OpenAi, &both.to_string()).reasoning_tokens,
+            Some(31)
+        );
+    }
+
+    #[test]
+    fn the_off_switch_shape_is_named_but_not_read_from_one_sweep() {
+        // `none` did least, and the other six did the same: the shape of a switch.
+        let switch = series_of_both(
+            &[
+                Some(0),
+                Some(198),
+                Some(198),
+                Some(198),
+                Some(198),
+                Some(198),
+                Some(198),
+            ],
+            &[0, 532, 532, 532, 532, 532, 532],
+        );
+        assert!(shows_off_switch_shape(&switch));
+        // The reading stays `Inconclusive`: one sample of `none` cannot tell a
+        // switch from a model that sometimes thinks less (see
+        // `a_lone_zero_at_none_is_not_a_switch`).
+        assert_eq!(reasoning_reading(&switch), ReasoningReading::Inconclusive);
+        // The others not all the same: not the shape.
+        let spread = series_of_both(
+            &[
+                Some(0),
+                Some(198),
+                Some(200),
+                Some(198),
+                Some(198),
+                Some(198),
+                Some(198),
+            ],
+            &[0, 532, 540, 532, 532, 532, 532],
+        );
+        assert!(!shows_off_switch_shape(&spread));
+        // The lowest level did more than the rest: not the shape.
+        let inverse = series_of_both(
+            &[
+                Some(198),
+                Some(0),
+                Some(0),
+                Some(0),
+                Some(0),
+                Some(0),
+                Some(0),
+            ],
+            &[532, 0, 0, 0, 0, 0, 0],
+        );
+        assert!(!shows_off_switch_shape(&inverse));
+        // Fewer than four accepted levels are too few to name a shape.
+        assert!(!shows_off_switch_shape(&switch[..3]));
+        // A lowest amount under the token floor (5 under 8) counts as none, so
+        // against 198 above it is the shape, and against the same 5 it is a tie.
+        let below_floor = series_of_both(
+            &[
+                Some(5),
+                Some(198),
+                Some(198),
+                Some(198),
+                Some(198),
+                Some(198),
+                Some(198),
+            ],
+            &[0; 7],
+        );
+        assert!(shows_off_switch_shape(&below_floor));
+        let tie = series_of_both(
+            &[
+                Some(5),
+                Some(5),
+                Some(5),
+                Some(5),
+                Some(5),
+                Some(5),
+                Some(5),
+            ],
+            &[0; 7],
+        );
+        assert!(!shows_off_switch_shape(&tie));
+    }
+
+    /// `SGLang` on one model (#224): `none` gave no reasoning, and the six other
+    /// levels gave the same 198 tokens each, read from the recorded answers.
+    #[test]
+    fn the_recorded_sglang_sweep_has_the_off_switch_shape() {
+        let answers = [
+            include_str!("../../tests/fixtures/engines/sglang/chat-effort-none.json"),
+            include_str!("../../tests/fixtures/engines/sglang/chat-effort-minimal.json"),
+            include_str!("../../tests/fixtures/engines/sglang/chat-effort-low.json"),
+            include_str!("../../tests/fixtures/engines/sglang/chat-effort-medium.json"),
+            include_str!("../../tests/fixtures/engines/sglang/chat-effort-high.json"),
+            include_str!("../../tests/fixtures/engines/sglang/chat-effort-xhigh.json"),
+            include_str!("../../tests/fixtures/engines/sglang/chat-effort-max.json"),
+        ];
+        let probes: Vec<EffortProbe> = SWEEP_LEVELS
+            .iter()
+            .zip(answers)
+            .map(|(level, text)| EffortProbe {
+                level,
+                outcome: EffortOutcome::Accepted(read(BackendProtocol::OpenAi, text)),
+                elapsed: Duration::ZERO,
+            })
+            .collect();
+        assert!(shows_off_switch_shape(&probes));
+        assert_eq!(reasoning_reading(&probes), ReasoningReading::Inconclusive);
+        // SGLang reports the count at the top level: the reply to `minimal` had 198.
+        assert!(matches!(
+            &probes[1].outcome,
+            EffortOutcome::Accepted(reading) if reading.reasoning_tokens == Some(198)
+        ));
     }
 
     /// The probes for `chars` of reasoning text, one per level in order, from a
