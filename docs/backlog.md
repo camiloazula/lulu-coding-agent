@@ -531,19 +531,6 @@ command once the larger `timeout` and the advice are in front of it.
 
 ## Left by the SGLang live check (#224)
 
-- **lulu does not read SGLang's reasoning token count.** SGLang reports
-  `usage.reasoning_tokens` at the top level of `usage`; lulu's effort sweep reads
-  `completion_tokens_details.reasoning_tokens`, so the sweep prints "not reported"
-  for every level on SGLang (`chat-effort-*.json` in `sdk/providers/tests/fixtures/engines/sglang/`).
-  *Where:* `sdk/providers/src/engine/effort_sweep.rs` (the `reasoning_tokens` read) and
-  the usage decoder. *Done when:* the top-level field is read too, with a test on the
-  recorded fixture, and the sweep table prints the count for SGLang.
-- **The sweep's reading says "differs between levels" when the answers are identical.**
-  On SGLang the six non-`none` levels gave byte-identical answers and reasoning, and
-  the reading still said "the reasoning differs between levels with no trend". The
-  reading compares `none` with the rest and does not check for identical answers.
-  *Where:* `sdk/providers/src/engine/effort_sweep.rs` (`reasoning_reading`). *Done
-  when:* identical readings say so, with a test.
 - **SGLang's cached tokens are not measured.** The launch config has the radix cache
   off (it crashes on this hybrid model under MLX), so `cached_tokens` is never set.
   *Where:* a run with the cache on, or a CUDA build. *Done when:* `cached_tokens` and
