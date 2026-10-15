@@ -521,13 +521,13 @@ fn an_idle_prompt_writes_nothing_between_ticks() {
         }
         assert_eq!(terminal.backend().written().len(), written);
         assert_eq!(terminal.backend().cursor_calls().len(), calls);
-        terminal.backend().cursor_calls().to_vec()
+        terminal.backend().cursor_calls()
     };
     let calls = idle(&mut terminal, &mut app);
     assert!(
         matches!(
             calls.as_slice(),
-            [.., CursorCall::Show, CursorCall::MoveTo(..)]
+            [.., CursorCall::MoveTo(..), CursorCall::Show]
         ),
         "{calls:?}"
     );
@@ -538,7 +538,7 @@ fn an_idle_prompt_writes_nothing_between_ticks() {
     assert!(
         matches!(
             calls[before..],
-            [.., CursorCall::Show, CursorCall::MoveTo(..)]
+            [.., CursorCall::MoveTo(..), CursorCall::Show]
         ),
         "{calls:?}"
     );

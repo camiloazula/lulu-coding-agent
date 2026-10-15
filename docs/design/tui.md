@@ -105,7 +105,14 @@ border asks for attention and is not focus.
   quit, a signal, a panic. Only on a terminal; a pipe keeps its own.
   A terminal restarts the blink whenever the cursor is shown or moved, so
   a frame that writes no cell and keeps it in place sends nothing for it:
-  idle at the prompt, it keeps blinking.
+  idle at the prompt, it keeps blinking. A frame is one write: the cells,
+  with any viewport change or lines printed into scrollback queued before
+  them, then the cursor moved into place and shown, sent together
+  (`Terminal::send`). A terminal that paints between writes (Windows
+  ConPTY does) would otherwise show the cursor on the cell being written,
+  or gone while it is, twelve times a second while text streams. The
+  cursor is hidden before the cells and shown after them, so a write too
+  large for one send still never shows it travelling.
 
 ## 5. Glyphs
 

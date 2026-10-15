@@ -9,16 +9,48 @@ pub(crate) struct CaptureBackend {
     output: Vec<u8>,
     size: Size,
     cursor: Position,
-    /// The cursor commands sent, in order: they write nothing to `output`.
-    cursor_calls: Vec<CursorCall>,
+    /// How much of `output` the last `take_cursor_calls` took.
+    taken: usize,
+    /// How many writes `output` arrived in.
+    writes: usize,
 }
 
-/// One cursor command a [`CaptureBackend`] was sent.
+/// One cursor command written to a [`CaptureBackend`], read off its bytes:
+/// `MoveTo` is every CUP, the cells' included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CursorCall {
     Hide,
     Show,
     MoveTo(u16, u16),
+}
+
+/// The cursor commands in `bytes`, in order: DECTCEM reset and set, and
+/// every CUP (`CSI row ; col H`) as a zero-based `MoveTo`.
+fn cursor_calls_in(bytes: &[u8]) -> Vec<CursorCall> {
+    let mut calls = Vec::new();
+    let mut rest = bytes;
+    while let Some(at) = rest.iter().position(|&b| b == 0x1b) {
+        rest = &rest[at + 1..];
+        if rest.starts_with(b"[?25l") {
+            calls.push(CursorCall::Hide);
+        } else if rest.starts_with(b"[?25h") {
+            calls.push(CursorCall::Show);
+        } else if let Some(cup) = rest.strip_prefix(b"[") {
+            let end = cup
+                .iter()
+                .position(|b| !b.is_ascii_digit() && *b != b';')
+                .unwrap_or(cup.len());
+            if cup.get(end) == Some(&b'H') {
+                let body = std::str::from_utf8(&cup[..end]).unwrap_or_default();
+                if let Some((row, col)) = body.split_once(';') {
+                    if let (Ok(row), Ok(col)) = (row.parse::<u16>(), col.parse::<u16>()) {
+                        calls.push(CursorCall::MoveTo(col - 1, row - 1));
+                    }
+                }
+            }
+        }
+    }
+    calls
 }
 
 impl CaptureBackend {
@@ -27,18 +59,26 @@ impl CaptureBackend {
             output: Vec::new(),
             size: Size { width, height },
             cursor: Position { x: 0, y: 0 },
-            cursor_calls: Vec::new(),
+            taken: 0,
+            writes: 0,
         }
     }
 
-    /// The cursor commands sent since the last call.
+    /// The cursor commands written since the last call.
     pub(crate) fn take_cursor_calls(&mut self) -> Vec<CursorCall> {
-        std::mem::take(&mut self.cursor_calls)
+        let calls = self.cursor_calls();
+        self.taken = self.output.len();
+        calls
     }
 
-    /// The cursor commands sent so far (or since the last take).
-    pub(crate) fn cursor_calls(&self) -> &[CursorCall] {
-        &self.cursor_calls
+    /// The cursor commands written so far (or since the last take).
+    pub(crate) fn cursor_calls(&self) -> Vec<CursorCall> {
+        cursor_calls_in(&self.output[self.taken..])
+    }
+
+    /// How many writes everything arrived in.
+    pub(crate) fn writes(&self) -> usize {
+        self.writes
     }
 
     /// Everything written so far, escapes included.
@@ -84,6 +124,8 @@ fn the_alternate_screen_keeps_the_inline_viewport() {
     term.backend_mut().resize(80, 30);
     term.leave_alternate_screen().unwrap();
     assert!(!term.in_alternate_screen());
+    // Its rows are cleared with the frame that follows.
+    term.send().unwrap();
     let cleared: Vec<String> = (20..30)
         .map(|y| format!("\x1b[{};1H\x1b[2K", y + 1))
         .collect();
@@ -199,6 +241,7 @@ fn switching_screens_keeps_the_cursor() {
 impl Write for CaptureBackend {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.output.extend_from_slice(buf);
+        self.writes += 1;
         Ok(buf.len())
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -217,27 +260,23 @@ impl Backend for CaptureBackend {
     fn append_lines(&mut self, _line_count: u16) -> io::Result<()> {
         Ok(())
     }
+    // The cursor is driven through `Write`, never through these.
     fn hide_cursor(&mut self) -> io::Result<()> {
-        self.cursor_calls.push(CursorCall::Hide);
-        Ok(())
+        unreachable!("the terminal writes the cursor's commands itself")
     }
     fn show_cursor(&mut self) -> io::Result<()> {
-        self.cursor_calls.push(CursorCall::Show);
-        Ok(())
+        unreachable!("the terminal writes the cursor's commands itself")
     }
     fn get_cursor_position(&mut self) -> io::Result<Position> {
         Ok(self.cursor)
     }
-    fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> io::Result<()> {
-        self.cursor = position.into();
-        self.cursor_calls
-            .push(CursorCall::MoveTo(self.cursor.x, self.cursor.y));
-        Ok(())
+    fn set_cursor_position<P: Into<Position>>(&mut self, _position: P) -> io::Result<()> {
+        unreachable!("the terminal writes the cursor's commands itself")
     }
     fn clear(&mut self) -> io::Result<()> {
         Ok(())
     }
-    fn clear_region(&mut self, _clear_type: RClearType) -> io::Result<()> {
+    fn clear_region(&mut self, _clear_type: ratatui::backend::ClearType) -> io::Result<()> {
         Ok(())
     }
     fn size(&self) -> io::Result<Size> {
@@ -295,6 +334,7 @@ fn insert_before_emits_every_row_when_content_exceeds_screen() {
     term.set_viewport_area(Rect::new(0, 0, 20, 2));
     let lines: Vec<Line<'static>> = (0..10).map(|i| Line::from(format!("L{i:02}"))).collect();
     insert_before(&mut term, lines).unwrap();
+    term.send().unwrap();
 
     let written = String::from_utf8_lossy(&term.backend().output);
     for i in 0..10 {
@@ -328,6 +368,7 @@ fn insert_before_never_prints_terminal_controls_from_a_tool_result() {
     let mut term = Terminal::with_options(CaptureBackend::new(80, 10)).unwrap();
     term.set_viewport_area(Rect::new(0, 7, 80, 3));
     insert_before(&mut term, block_to_lines(&block, 80)).unwrap();
+    term.send().unwrap();
 
     let written = String::from_utf8_lossy(&term.backend().output);
     assert!(!written.contains("\x1b]0;x\x07"), "{written:?}");
@@ -345,6 +386,7 @@ fn insert_before_strips_controls_from_lines_that_skipped_the_block_renderer() {
     term.set_viewport_area(Rect::new(0, 4, 40, 2));
     let lines = vec![Line::from("a\x1b[2Jb\u{202e}c\u{200b}d")];
     insert_before(&mut term, lines).unwrap();
+    term.send().unwrap();
 
     let written = String::from_utf8_lossy(&term.backend().output);
     assert!(!written.contains("\x1b[2J"), "{written:?}");
@@ -354,8 +396,9 @@ fn insert_before_strips_controls_from_lines_that_skipped_the_block_renderer() {
 }
 
 /// Draw `text` on the viewport's first row with the cursor at `cursor`
-/// (hidden for `None`): the cursor commands that frame sent. Read off the
-/// backend itself: `backend_mut` counts as a write and would send it again.
+/// (hidden for `None`): the cursor commands that frame sent, with whatever
+/// was queued for it. Read off the backend itself: `backend_mut` counts as
+/// a write and would send it again.
 fn draw_with(
     term: &mut Terminal<CaptureBackend>,
     text: &str,
@@ -380,8 +423,16 @@ fn idle_terminal() -> Terminal<CaptureBackend> {
     term
 }
 
+/// What ends a write that places the cursor: moved while hidden, then
+/// shown, so a write painted in pieces never shows it on the last cell.
 fn placed(x: u16, y: u16) -> [CursorCall; 2] {
-    [CursorCall::Show, CursorCall::MoveTo(x, y)]
+    [CursorCall::MoveTo(x, y), CursorCall::Show]
+}
+
+/// Whether `calls` are a write that moves the cursor (cells, clears, lines
+/// printed) and places it: hidden before the first, placed after the last.
+fn hidden_then_placed(calls: &[CursorCall], x: u16, y: u16) -> bool {
+    calls.first() == Some(&CursorCall::Hide) && calls.ends_with(&placed(x, y))
 }
 
 /// The cursor keeps blinking at an idle prompt (§4 Cursor): a terminal
@@ -392,15 +443,20 @@ fn placed(x: u16, y: u16) -> [CursorCall; 2] {
 #[test]
 fn an_unchanged_frame_sends_nothing_for_the_cursor() {
     let mut term = idle_terminal();
-    assert_eq!(draw_with(&mut term, "> hi", Some((4, 7))), placed(4, 7));
+    // The first frame sends the viewport's clears with its cells.
+    let calls = draw_with(&mut term, "> hi", Some((4, 7)));
+    assert!(hidden_then_placed(&calls, 4, 7), "{calls:?}");
     let mark = term.backend().written().len();
+    let writes = term.backend().writes();
     for _ in 0..3 {
         assert_eq!(draw_with(&mut term, "> hi", Some((4, 7))), []);
     }
     assert_eq!(term.backend().written().len(), mark, "nothing written");
+    assert_eq!(term.backend().writes(), writes, "not even an empty write");
 
     // A cell changes: the cursor is put back where it was.
-    assert_eq!(draw_with(&mut term, "> ho", Some((4, 7))), placed(4, 7));
+    let calls = draw_with(&mut term, "> ho", Some((4, 7)));
+    assert!(hidden_then_placed(&calls, 4, 7), "{calls:?}");
     assert_eq!(draw_with(&mut term, "> ho", Some((4, 7))), []);
 
     // The cursor moves.
@@ -411,6 +467,56 @@ fn an_unchanged_frame_sends_nothing_for_the_cursor() {
     assert_eq!(draw_with(&mut term, "> ho", None), [CursorCall::Hide]);
     assert_eq!(draw_with(&mut term, "> ho", None), []);
     assert_eq!(draw_with(&mut term, "> ho", Some((2, 7))), placed(2, 7));
+}
+
+/// A frame is one write (§4 Cursor): a terminal that paints between writes
+/// (Windows `ConPTY` does) would otherwise show the cursor on the cell
+/// being written, or gone while it is. The cells go out hidden, the cursor
+/// moved and then shown after them, all in one write; lines printed above
+/// the prompt and a viewport change wait for the frame that follows and go
+/// out with it; a hidden cursor is not hidden again.
+#[test]
+fn a_frame_is_one_write() {
+    let mut term = idle_terminal();
+    draw_with(&mut term, "> hi", Some((4, 7)));
+    let writes = term.backend().writes();
+
+    // A changed cell, the cursor placed.
+    let calls = draw_with(&mut term, "> ho", Some((4, 7)));
+    assert_eq!(term.backend().writes(), writes + 1);
+    assert!(hidden_then_placed(&calls, 4, 7), "{calls:?}");
+    assert_eq!(
+        calls.iter().filter(|c| **c == CursorCall::Hide).count(),
+        1,
+        "{calls:?}"
+    );
+
+    // Lines printed above the prompt, then a frame that changes no cell.
+    insert_before(&mut term, vec![Line::from("printed")]).unwrap();
+    assert_eq!(term.backend().writes(), writes + 1, "nothing sent yet");
+    let calls = draw_with(&mut term, "> ho", Some((4, 7)));
+    assert_eq!(term.backend().writes(), writes + 2);
+    assert!(hidden_then_placed(&calls, 4, 7), "{calls:?}");
+    assert!(term.backend().written().contains("printed"));
+
+    // A viewport that grew, then its first frame.
+    term.set_viewport_area(Rect::new(0, 6, 40, 4));
+    assert_eq!(term.backend().writes(), writes + 2, "nothing sent yet");
+    let calls = draw_with(&mut term, "> ho", Some((4, 6)));
+    assert_eq!(term.backend().writes(), writes + 3);
+    assert!(hidden_then_placed(&calls, 4, 6), "{calls:?}");
+
+    // Hidden already (no cursor in the frame): hidden no further.
+    assert_eq!(draw_with(&mut term, "> ho", None), [CursorCall::Hide]);
+    insert_before(&mut term, vec![Line::from("more")]).unwrap();
+    let calls = draw_with(&mut term, "> ho", None);
+    assert_eq!(term.backend().writes(), writes + 5);
+    assert_eq!(calls.last(), Some(&CursorCall::Hide), "{calls:?}");
+    assert_eq!(
+        calls.iter().filter(|c| **c == CursorCall::Hide).count(),
+        1,
+        "{calls:?}"
+    );
 }
 
 /// Whatever else writes to the terminal moves its cursor or may reset it
@@ -455,13 +561,13 @@ fn a_write_outside_the_frame_sends_the_cursor_again() {
         write(&mut term);
         let (x, y) = prompt(&term);
         let calls = draw_with(&mut term, "> hi", Some((x, y)));
-        assert_eq!(calls.last(), Some(&CursorCall::MoveTo(x, y)), "{name}");
+        assert!(calls.ends_with(&placed(x, y)), "{name}: {calls:?}");
         assert_eq!(draw_with(&mut term, "> hi", Some((x, y))), [], "{name}");
 
         draw_with(&mut term, "> hi", None);
         write(&mut term);
         let calls = draw_with(&mut term, "> hi", None);
-        assert_eq!(calls, [CursorCall::Hide], "{name}");
+        assert_eq!(calls.last(), Some(&CursorCall::Hide), "{name}: {calls:?}");
     }
 }
 
