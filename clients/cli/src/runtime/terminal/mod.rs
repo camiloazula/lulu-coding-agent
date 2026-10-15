@@ -49,12 +49,12 @@ mod style;
 use std::io::{self, Write};
 
 use crossterm::{
-    cursor::MoveTo,
+    cursor::{Hide, MoveTo, Show},
     queue,
     terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use ratatui::{
-    backend::{Backend, ClearType as RClearType},
+    backend::Backend,
     buffer::Buffer,
     layout::{Position, Rect, Size},
 };
@@ -75,12 +75,24 @@ where
 {
     /// The backend used to interface with the terminal.
     backend: B,
+    /// Everything queued for the terminal and not sent yet. Nothing is
+    /// written to the backend but by [`Self::send`], which writes it all
+    /// at once: a terminal paints between writes (Windows `ConPTY` does
+    /// after each), so a frame sent in pieces would show the cursor at the
+    /// cell being written, or gone while it is. A draw sends; a viewport
+    /// change and lines printed above it wait for the draw that follows.
+    pending: Vec<u8>,
     /// Front/back diff buffers — current frame is compared against the
     /// previous frame, only changed cells are written to the backend.
     buffers: [Buffer; 2],
     /// Index of the current buffer in `buffers`.
     current: usize,
-    /// Whether the cursor is currently hidden.
+    /// Whether the cursor is currently hidden. Every write that moves the
+    /// cursor (a frame's cells, a clear, a scroll, lines printed above the
+    /// viewport) hides it first ([`Self::hide_while_writing`]): a write too
+    /// large for one send, or a terminal that paints mid-write, would
+    /// otherwise show it travelling to every cell written. The next draw
+    /// shows it in place.
     hidden_cursor: bool,
     /// Whether the terminal's cursor is as the last draw left it: at
     /// `last_known_cursor_pos`, shown unless `hidden_cursor`. Whatever
@@ -129,6 +141,7 @@ where
         if self.hidden_cursor {
             let _ = self.show_cursor();
         }
+        let _ = self.send();
     }
 }
 
@@ -149,6 +162,7 @@ where
         });
         Ok(Self {
             backend,
+            pending: Vec::new(),
             buffers: [Buffer::empty(Rect::ZERO), Buffer::empty(Rect::ZERO)],
             current: 0,
             hidden_cursor: false,
@@ -172,16 +186,16 @@ where
         let screen = self.backend.size()?;
         let full = Rect::new(0, 0, screen.width, screen.height);
         if self.inline_area.is_none() {
-            queue!(self.backend, EnterAlternateScreen)?;
-            self.backend.write_all(self.cursor_style.as_bytes())?;
+            queue!(self.pending, EnterAlternateScreen)?;
+            self.pending.extend_from_slice(self.cursor_style.as_bytes());
             ALTERNATE_SCREEN.store(true, std::sync::atomic::Ordering::Relaxed);
             self.inline_area = Some(self.viewport_area);
         } else if self.viewport_area == full {
             return Ok(());
         }
         self.cursor_synced = false;
-        queue!(self.backend, Clear(ClearType::All))?;
-        <B as Write>::flush(&mut self.backend)?;
+        queue!(self.pending, Clear(ClearType::All))?;
+        self.send()?;
         self.current_buffer_mut().reset();
         self.previous_buffer_mut().reset();
         self.current_buffer_mut().resize(full);
@@ -201,9 +215,9 @@ where
             return Ok(());
         };
         self.cursor_synced = false;
-        queue!(self.backend, LeaveAlternateScreen)?;
-        self.backend.write_all(self.cursor_style.as_bytes())?;
-        <B as Write>::flush(&mut self.backend)?;
+        queue!(self.pending, LeaveAlternateScreen)?;
+        self.pending.extend_from_slice(self.cursor_style.as_bytes());
+        self.send()?;
         ALTERNATE_SCREEN.store(false, std::sync::atomic::Ordering::Relaxed);
         let screen = self.backend.size()?;
         let height = inline.height.min(screen.height);
@@ -306,26 +320,24 @@ where
         // (matches our `insert_before` usage). Region top at 1 is what
         // makes content scroll into native scrollback rather than
         // disappear.
-        queue!(self.backend, SetScrollRegion(1..region_bottom))?;
-        queue!(self.backend, ScrollUp(delta))?;
-        queue!(self.backend, ResetScrollRegion)?;
-        <B as Write>::flush(&mut self.backend)?;
+        self.hide_while_writing()?;
+        queue!(self.pending, SetScrollRegion(1..region_bottom))?;
+        queue!(self.pending, ScrollUp(delta))?;
+        queue!(self.pending, ResetScrollRegion)?;
         Ok(())
     }
 
     /// Move the cursor to (0, y) for each row in [`start`, `end`) and clear
     /// the line. Used by `set_viewport_area` on shrink to wipe abandoned
-    /// rows.
+    /// rows. Sent with the draw that follows.
     fn clear_rows(&mut self, start: u16, end: u16) -> io::Result<()> {
         if start < end {
             self.cursor_synced = false;
+            self.hide_while_writing()?;
         }
         for y in start..end {
-            queue!(self.backend, MoveTo(0, y), Clear(ClearType::CurrentLine))?;
+            queue!(self.pending, MoveTo(0, y), Clear(ClearType::CurrentLine))?;
         }
-        // Disambiguate from ratatui's `Backend::flush` — we want the
-        // underlying writer flush.
-        <B as Write>::flush(&mut self.backend)?;
         Ok(())
     }
 
@@ -356,12 +368,35 @@ where
     pub(crate) fn backend(&self) -> &B {
         &self.backend
     }
-    /// Mutable backend access — needed by `insert_before` to write
-    /// scroll-region escapes directly through the backend writer. What is
-    /// written through it moves the cursor: the next draw sends it again.
+    /// Mutable backend access, for what is written straight to the
+    /// terminal on the way out (`teardown`). What is written through it
+    /// moves the cursor: the next draw sends it again.
     pub(crate) fn backend_mut(&mut self) -> &mut B {
         self.cursor_synced = false;
         &mut self.backend
+    }
+
+    /// What is queued for the terminal, to append to: `insert_before`
+    /// writes its scroll-region escapes and lines here, sent with the draw
+    /// that follows. What is written through it moves the cursor: the next
+    /// draw sends it again.
+    pub(super) fn pending_mut(&mut self) -> &mut Vec<u8> {
+        self.cursor_synced = false;
+        &mut self.pending
+    }
+
+    /// Write everything queued to the backend, as one write, and flush it.
+    /// Nothing when nothing is queued: an idle frame writes nothing.
+    pub(crate) fn send(&mut self) -> io::Result<()> {
+        if self.pending.is_empty() {
+            return Ok(());
+        }
+        let result = self.backend.write_all(&self.pending);
+        self.pending.clear();
+        result?;
+        // Disambiguate from ratatui's `Backend::flush` — we want the
+        // underlying writer flush.
+        <B as Write>::flush(&mut self.backend)
     }
 
     /// Query backend screen size.
@@ -433,7 +468,9 @@ where
         Ok(())
     }
 
-    /// Draw a single frame: autoresize → run callback → diff → flush → swap.
+    /// Draw a single frame: autoresize → run callback → diff → paint →
+    /// place the cursor → swap → send it all as one write (with whatever
+    /// a viewport change or `insert_before` queued before it).
     pub(crate) fn draw<F>(&mut self, render_callback: F) -> io::Result<()>
     where
         F: FnOnce(&mut Frame),
@@ -444,18 +481,16 @@ where
         render_callback(&mut frame);
         let cursor_position = frame.cursor_position;
 
-        // Write diff to the backend.
-        let wrote = self.flush()?;
+        let wrote = self.paint()?;
         self.place_cursor(cursor_position, wrote)?;
 
         self.swap_buffers();
-        Backend::flush(&mut self.backend)?;
-        Ok(())
+        self.send()
     }
 
-    /// Diff the previous buffer against the current and write changes;
-    /// whether anything was written (and so the terminal's cursor moved).
-    pub(crate) fn flush(&mut self) -> io::Result<bool> {
+    /// Diff the previous buffer against the current and queue the changes;
+    /// whether any (and so the terminal's cursor will have moved).
+    fn paint(&mut self) -> io::Result<bool> {
         let updates = diff_buffers(self.previous_buffer(), self.current_buffer());
         if updates.is_empty() {
             // Not even the closing style reset: an idle frame writes nothing.
@@ -466,8 +501,22 @@ where
         if let Some(&DrawCommand::Put { x, y, .. }) = updates.iter().rfind(|c| c.is_put()) {
             self.last_known_cursor_pos = Position { x, y };
         }
-        draw(&mut self.backend, updates.into_iter())?;
+        // Hidden while the cells go out, in case the write is painted in
+        // pieces; `place_cursor` shows it where the frame asked, after them.
+        self.hide_while_writing()?;
+        draw(&mut self.pending, updates.into_iter())?;
         Ok(true)
+    }
+
+    /// Hide the cursor before a write that would move it, unless it is
+    /// hidden already. The next draw's [`Self::place_cursor`] shows it again
+    /// where the frame asks (`cursor_synced` is cleared by every such write,
+    /// and a frame that wrote cells places it anyway).
+    pub(super) fn hide_while_writing(&mut self) -> io::Result<()> {
+        if !self.hidden_cursor {
+            self.hide_cursor()?;
+        }
+        Ok(())
     }
 
     /// Show the cursor at `position`, or hide it, sending only what the
@@ -476,6 +525,10 @@ where
     /// frame would hold it solid. Sent again when the frame `wrote` cells
     /// (writing moves the terminal's cursor), when the position or the
     /// visibility changes, or after anything else wrote to the terminal.
+    ///
+    /// Moved first, shown second, so that a write painted in pieces never
+    /// shows the cursor on the last cell written: moved while hidden, it
+    /// appears only in place.
     fn place_cursor(&mut self, position: Option<Position>, wrote: bool) -> io::Result<()> {
         let synced = self.cursor_synced;
         match position {
@@ -487,8 +540,8 @@ where
                     && !self.hidden_cursor
                     && position == self.last_known_cursor_pos => {}
             Some(position) => {
-                self.show_cursor()?;
                 self.set_cursor_position(position)?;
+                self.show_cursor()?;
             }
         }
         self.cursor_synced = true;
@@ -503,14 +556,16 @@ where
 
     // ─── Cursor management ────────────────────────────────────────────────
 
+    /// Queue the cursor hidden; sent with the write it precedes.
     pub(crate) fn hide_cursor(&mut self) -> io::Result<()> {
-        self.backend.hide_cursor()?;
+        queue!(self.pending, Hide)?;
         self.hidden_cursor = true;
         Ok(())
     }
 
+    /// Queue the cursor shown; sent with the write it ends.
     pub(crate) fn show_cursor(&mut self) -> io::Result<()> {
-        self.backend.show_cursor()?;
+        queue!(self.pending, Show)?;
         self.hidden_cursor = false;
         Ok(())
     }
@@ -521,8 +576,8 @@ where
     pub(crate) fn set_cursor_style(&mut self, sequence: String) -> io::Result<()> {
         self.cursor_synced = false;
         self.cursor_style = sequence;
-        self.backend.write_all(self.cursor_style.as_bytes())?;
-        <B as Write>::flush(&mut self.backend)
+        self.pending.extend_from_slice(self.cursor_style.as_bytes());
+        self.send()
     }
 
     /// The user's cursor shape and colour back ([`cursor::restore_sequence`]),
@@ -533,18 +588,19 @@ where
             return Ok(());
         }
         self.cursor_synced = false;
-        self.backend
-            .write_all(cursor::restore_sequence().as_bytes())?;
-        <B as Write>::flush(&mut self.backend)?;
+        self.pending
+            .extend_from_slice(cursor::restore_sequence().as_bytes());
+        self.send()?;
         // Given back: a later `Drop` sends nothing. A failed write leaves it
         // owed, so `Drop` tries again.
         self.cursor_style.clear();
         Ok(())
     }
 
+    /// Queue the cursor's move; sent with the write it ends.
     pub(crate) fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> io::Result<()> {
         let position = position.into();
-        self.backend.set_cursor_position(position)?;
+        queue!(self.pending, MoveTo(position.x, position.y))?;
         self.last_known_cursor_pos = position;
         Ok(())
     }
@@ -555,9 +611,10 @@ where
             return Ok(());
         }
         self.cursor_synced = false;
-        self.backend
-            .set_cursor_position(self.viewport_area.as_position())?;
-        self.backend.clear_region(RClearType::AfterCursor)?;
+        self.hide_while_writing()?;
+        let Position { x, y } = self.viewport_area.as_position();
+        queue!(self.pending, MoveTo(x, y), Clear(ClearType::FromCursorDown))?;
+        self.send()?;
         // Reset back buffer so the next diff repaints everything.
         self.previous_buffer_mut().reset();
         Ok(())
@@ -574,8 +631,9 @@ where
         // view's (a queued `/clear` can run while it is open).
         self.leave_alternate_screen()?;
         self.cursor_synced = false;
-        queue!(self.backend, Clear(ClearType::All), MoveTo(0, 0))?;
-        <B as Write>::flush(&mut self.backend)?;
+        self.hide_while_writing()?;
+        queue!(self.pending, Clear(ClearType::All), MoveTo(0, 0))?;
+        self.send()?;
         let screen = self.backend.size()?;
         self.anchor_top_to(screen);
         Ok(())
@@ -620,14 +678,15 @@ where
         // scrollback rebuilt is the main screen's, never the detail view's.
         self.leave_alternate_screen()?;
         self.cursor_synced = false;
+        self.hide_while_writing()?;
         queue!(
-            self.backend,
+            self.pending,
             MoveTo(0, 0),
             Clear(ClearType::Purge),
             Clear(ClearType::All),
             MoveTo(0, 0),
         )?;
-        <B as Write>::flush(&mut self.backend)?;
+        self.send()?;
         let screen = self.backend.size()?;
         self.anchor_top_to(screen);
         Ok(())

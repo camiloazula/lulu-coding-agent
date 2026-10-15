@@ -123,6 +123,7 @@ fn reflow_restores_the_welcome_before_retained_transcript() {
     });
 
     assert_eq!(reflow_now(&mut terminal, &mut app).unwrap(), 80);
+    terminal.send().unwrap();
 
     let written = String::from_utf8_lossy(&terminal.backend().output);
     let welcome_at = written
@@ -140,6 +141,7 @@ fn reflow_restores_the_welcome_when_transcript_is_empty() {
     let mut app = test_app();
 
     reflow_now(&mut terminal, &mut app).unwrap();
+    terminal.send().unwrap();
 
     let written = String::from_utf8_lossy(&terminal.backend().output);
     assert!(written.contains("Model   "), "the welcome block");

@@ -146,7 +146,10 @@ where
     let screen_size = terminal.backend().size().unwrap_or(Size::new(0, 0));
     let mut area = terminal.viewport_area();
     let last_cursor_pos = terminal.last_known_cursor_pos();
-    let writer = terminal.backend_mut();
+    // Hidden while the lines go out (the cursor walks every one of them);
+    // the draw that follows shows it in place again, and sends all of it.
+    terminal.hide_while_writing()?;
+    let writer = terminal.pending_mut();
 
     let wrap_width = area.width.max(1) as usize;
     let wrapped_lines = lines.len() as u16;
