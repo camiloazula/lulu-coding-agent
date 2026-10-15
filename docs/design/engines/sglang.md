@@ -138,6 +138,15 @@ documented until a second model confirms them.
 - A second model with another chat template, for the thinking rows and the effort answer.
 - Everything on a CUDA build of SGLang proper (v0.5.21): this run is the Metal fork.
 
+## Second model (live, 2026-10-15, #224 follow-up)
+
+The thinking and effort rows need a second model with a different chat template before the profile records them. Two were tried on the same server (SGLang Metal fork, same flags as above):
+
+- **NVIDIA Nemotron 3.5 Lightning 30B-A3B (MLX 4-bit): does not load.** SGLang's MLX backend fails at start-up with `No attention attribute in layer type NemotronHBlock`. SGLang has a `nemotron_h` model implementation, but not for this checkpoint's MLX layout. Not a template result; nothing was measured.
+- **Qwen3.8 35B-A3B Distill (MLX 4-bit, `qwen3_5_moe`): loads, and its thinking matches ornith.** Same window (32,768), input bound (32,762) and count (13). `reasoning_effort: "none"` gave zero reasoning; `minimal` through `max` gave identical answers (141 reasoning tokens, 394 characters) in one sweep. The fixtures are in `sdk/providers/tests/fixtures/engines/sglang/qwen38-distill/`, marked `live`.
+
+The Distill model's chat template differs from ornith's in one place only: how earlier assistant turns render their thinking (`preserve_thinking` handling). The generation prompt, where the thinking switch sits, is the same. So this run confirms the off switch on different weights, but it is not a different template, and the rule in `docs/design/engines.md` ("a fact that depends on the chat template needs a second model") still is not met. The profile rows stay documented.
+
 ## Open for the live check
 
 The spec's questions, with the answers from this run:
@@ -159,3 +168,4 @@ In `sdk/providers/tests/fixtures/engines/sglang/`, provenance `live` unless said
 - `messages-thinking-disabled.json`, `messages-thinking-enabled.json`, `error-messages-budget.json`.
 - `ollama-show.json`, `ollama-tags.json` (the Ollama emulation).
 - `error-oom.json`, `error-busy.json`: `source` drafts, not reproduced.
+- `qwen38-distill/`: the effort sweep of the Qwen3.8 35B-A3B Distill model (second model, #224 follow-up), live; not the same template, see "Second model".
