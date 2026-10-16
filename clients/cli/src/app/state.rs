@@ -288,12 +288,33 @@ impl App {
         self.turn.stream_out_tokens = 0;
         // The request is on its way: the engine reads it first.
         self.turn.phase = crate::app::Phase::Reading;
+        self.turn.phase_at = std::time::Instant::now();
         self.turn.started_tools.clear();
         self.turn.settled_calls.clear();
         // What `/copy` carried on belonged to the last turn.
         self.conversation.copy_continues = false;
         // A new turn answers the last one's problem, whatever it was.
         self.turn.redo = None;
+    }
+
+    /// Move the turn to `phase` (§7). A new word restarts the light's sweep;
+    /// the same word (a second call being written) carries it on.
+    pub(crate) fn set_phase(&mut self, phase: crate::app::Phase) {
+        if phase.label() != self.turn.phase.label() {
+            self.turn.phase_at = std::time::Instant::now();
+        }
+        self.turn.phase = phase;
+    }
+
+    /// Put the light on the live line's word at rest, half a rest from either
+    /// sweep, so a test that reads the word's colours reads them still.
+    #[cfg(test)]
+    pub(crate) fn rest_the_light(&mut self) {
+        let frames = crate::tui::resting_frame(self.turn.phase.label().chars().count());
+        let ago = std::time::Duration::from_millis(crate::tui::FRAME_MS * frames as u64);
+        if let Some(at) = std::time::Instant::now().checked_sub(ago) {
+            self.turn.phase_at = at;
+        }
     }
 
     /// Record the active step as started at `at`, as its `ToolStart` would.
@@ -311,6 +332,7 @@ impl App {
         ) = (&self.conversation.active_block, at)
         {
             self.turn.phase = crate::app::Phase::Running;
+            self.turn.phase_at = at;
             self.turn.started_tools.insert(
                 call_id.clone(),
                 crate::app::StartedTool {

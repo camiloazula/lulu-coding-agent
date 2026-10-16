@@ -1101,13 +1101,14 @@ fn without_colour_each_mode_keeps_its_own_glyph() {
 }
 
 /// While a turn runs, the live line sits above the input:
-/// `⠋ Writing  0s · 3.1k tokens · esc stop`, the activity in `accent`.
+/// `⠋ Writing  0s · 3.1k tokens · esc stop`, the word in bold `accent`.
 #[test]
 fn the_live_line_shows_time_tokens_and_the_stop_key() {
     let mut app = status_app();
     app.start_stream();
     app.turn.stream_out_tokens = 3_150;
     app.turn.phase = crate::app::Phase::Writing;
+    app.rest_the_light();
     for width in [120, 80, 50] {
         let buffer = live_area_buffer(&mut app, width);
         let y = (0..buffer.area.height)
@@ -1124,8 +1125,72 @@ fn the_live_line_shows_time_tokens_and_the_stop_key() {
             .find(|cell| cell.symbol() == "W")
             .unwrap();
         assert_eq!(label.style().fg, Some(crate::theme::theme().accent));
+        assert!(label
+            .style()
+            .add_modifier
+            .contains(ratatui::style::Modifier::BOLD));
         assert!(last_row(&buffer).starts_with("  ● default"));
     }
+}
+
+/// The cells of `word` on the live line, by column.
+fn word_cells(buffer: &Buffer, word: &str) -> Vec<ratatui::buffer::Cell> {
+    let want: Vec<String> = word.chars().map(String::from).collect();
+    for y in 0..buffer.area.height {
+        let row: Vec<&ratatui::buffer::Cell> =
+            (0..buffer.area.width).map(|x| &buffer[(x, y)]).collect();
+        if let Some(x) = (0..row.len()).find(|x| {
+            row[*x..].len() >= want.len()
+                && row[*x..*x + want.len()]
+                    .iter()
+                    .zip(&want)
+                    .all(|(cell, ch)| cell.symbol() == ch)
+        }) {
+            return row[x..x + want.len()]
+                .iter()
+                .map(|cell| (*cell).clone())
+                .collect();
+        }
+    }
+    panic!("no {word:?}:\n{:#?}", rows(buffer));
+}
+
+/// A light crosses the live line's word while lulu works (§7): mid-sweep
+/// some of its cells are `glint`, every one bold. While an approval waits on
+/// you the word is still, all `accent`.
+#[test]
+fn the_light_crosses_the_word_and_stops_while_you_are_asked() {
+    let theme = crate::theme::theme();
+    assert_ne!(theme.glint, theme.accent, "the light is its own colour");
+    let mut app = status_app();
+    app.start_stream();
+    app.turn.phase = crate::app::Phase::Running;
+    // Three frames into a sweep: lit for the next six frames however long
+    // the draw takes.
+    app.turn.phase_at = std::time::Instant::now()
+        .checked_sub(std::time::Duration::from_millis(3 * crate::tui::FRAME_MS))
+        .unwrap();
+    let cells = word_cells(&live_area_buffer(&mut app, 120), "Running");
+    assert!(cells.iter().all(|cell| cell
+        .style()
+        .add_modifier
+        .contains(ratatui::style::Modifier::BOLD)));
+    assert!(
+        cells.iter().any(|cell| cell.fg == theme.glint),
+        "{:?}",
+        cells.iter().map(|cell| cell.fg).collect::<Vec<_>>()
+    );
+
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+        1,
+        "bash",
+        serde_json::json!({ "command": "cargo test" }),
+    ));
+    let cells = word_cells(&live_area_buffer(&mut app, 120), "Running");
+    assert!(
+        cells.iter().all(|cell| cell.fg == theme.accent),
+        "still while you are asked"
+    );
 }
 
 // ── the input box and its hint row (design spec §9.1, §9.2) ──

@@ -51,7 +51,8 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             }
             _ => !app.turn.started_tools.is_empty(),
         };
-        app.turn.phase = std::mem::take(&mut app.turn.phase).after(&ev, tools_running);
+        let next = app.turn.phase.clone().after(&ev, tools_running);
+        app.set_phase(next);
     }
 
     match ev {

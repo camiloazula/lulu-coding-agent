@@ -34,7 +34,7 @@ fn thinking() -> TurnBlock {
 
 #[test]
 fn narrow_working_row_keeps_interrupt_hint() {
-    let line = working_line("⠋", "Working", "12s", 1_024, stop(), 36);
+    let line = working_line("⠋", "Working", 0..0, "12s", 1_024, stop(), 36);
     let text = line
         .spans
         .iter()
@@ -54,6 +54,7 @@ fn wide_working_row_reads_counts_through_the_token_formatter() {
     let line = working_line(
         Glyph::spinner(0),
         "Working",
+        0..0,
         &crate::format::whole_seconds(14),
         3_150,
         stop(),
@@ -73,7 +74,7 @@ fn wide_working_row_reads_counts_through_the_token_formatter() {
 fn a_turn_that_just_started_reads_zero_seconds() {
     let elapsed = working_elapsed(Some(std::time::Instant::now()));
     assert_eq!(elapsed, "0s");
-    let line = working_line(Glyph::spinner(0), "Working", &elapsed, 0, stop(), 120);
+    let line = working_line(Glyph::spinner(0), "Working", 0..0, &elapsed, 0, stop(), 120);
     let text = line
         .spans
         .iter()
@@ -704,4 +705,44 @@ fn the_reasoning_tail_gives_up_its_rows_before_the_thinking_row() {
     };
     assert_eq!(drawn(2), ["  ◇ Thinking…", "    three"]);
     assert_eq!(drawn(1), ["  ◇ Thinking…"]);
+}
+
+/// The light enters a word on the left one cell a frame, leaves on the
+/// right, then rests before the next sweep (§7).
+#[test]
+fn the_light_sweeps_a_word_then_rests() {
+    let bands: Vec<_> = (0..10).map(|frame| glint_band(7, frame)).collect();
+    assert_eq!(
+        bands,
+        [0..1, 0..2, 0..3, 1..4, 2..5, 3..6, 4..7, 5..7, 6..7, 0..0]
+    );
+    let cycle = 9 + 15;
+    assert!((9..cycle).all(|frame| glint_band(7, frame).is_empty()));
+    assert_eq!(glint_band(7, cycle), 0..1, "the next sweep");
+    assert!(glint_band(7, resting_frame(7)).is_empty());
+    assert!(glint_band(0, 0).is_empty());
+}
+
+/// The word is bold `accent`; the cells under the light are bold `glint`.
+#[test]
+fn the_word_under_the_light_is_bold_glint() {
+    let spans = activity_spans("⠋", "Reading", 2..5);
+    let text: Vec<(&str, ratatui::style::Color)> = spans
+        .iter()
+        .map(|span| (span.content.as_ref(), span.style.fg.unwrap()))
+        .collect();
+    let theme = theme();
+    assert_eq!(
+        text,
+        [
+            ("⠋ ", theme.accent),
+            ("Re", theme.accent),
+            ("adi", theme.glint),
+            ("ng", theme.accent),
+        ]
+    );
+    assert!(spans[1..]
+        .iter()
+        .all(|span| span.style.add_modifier.contains(Modifier::BOLD)));
+    assert_eq!(activity_spans("⠋", "Reading", 0..0).len(), 2, "no light");
 }
