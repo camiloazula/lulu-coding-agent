@@ -60,13 +60,7 @@ fn each_event_names_what_the_turn_does_now() {
             (text(), false),
         ]),
         [
-            "Reading",
-            "Thinking",
-            "Writing",
-            "Calling",
-            "Working",
-            "Running",
-            "Reading the result",
+            "Reading", "Thinking", "Writing", "Calling", "Working", "Running", "Reading",
             "Writing",
         ]
     );
@@ -98,7 +92,7 @@ fn a_gauge_leaves_the_phase_as_it_is() {
 #[test]
 fn the_result_is_read_once_no_call_runs() {
     assert_eq!(Phase::Running.after(&end(), true), Phase::Running);
-    assert_eq!(Phase::Running.after(&end(), false), Phase::ReadingResult);
+    assert_eq!(Phase::Running.after(&end(), false), Phase::Reading);
 }
 
 /// The run sends its request again after a rejected draft, a thought cut

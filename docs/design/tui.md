@@ -226,12 +226,11 @@ The live area, top to bottom, each part only when present:
 
    | Word | When |
    |---|---|
-   | `Reading` | a request is sent and nothing of its reply has come back (the engine reads it: on a local model, most of the wait); again after a rejected draft, a thinking cut-off or a compaction inside the turn |
+   | `Reading` | a request is sent and nothing of its reply has come back (the engine reads it: on a local model, most of the wait); again once the last tool running ended (its result ends the next request, and the step row above names it), and after a rejected draft, a thinking cut-off or a compaction inside the turn |
    | `Thinking` | reasoning streams |
    | `Writing` | answer text streams (whitespace alone keeps it, and otherwise reads `Working`: it ends a thought or the read without showing text) |
    | `Calling` | the model writes a tool call, its arguments still streaming (`ToolCalling`) |
    | `Running` | a tool runs; also while it waits on an approval |
-   | `Reading the result` | the last tool running ended, and nothing of the next reply has come back |
    | `Compacting` | the conversation is being compacted |
    | `Working` | anything else: a reply is over and no event yet says what follows |
 

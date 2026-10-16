@@ -11,7 +11,9 @@ use agent::AgentEvent;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Phase {
     /// A request is sent and nothing of its reply has come back: the engine
-    /// is reading it, which on a local model is most of the wait.
+    /// is reading it, which on a local model is most of the wait. The first
+    /// of a turn, or the next once the last tool running ended: its result
+    /// is the end of that request, and the step row above says what it was.
     Reading,
     /// Reasoning is streaming.
     Thinking,
@@ -26,9 +28,6 @@ pub(crate) enum Phase {
     },
     /// A tool runs, and nothing streams.
     Running,
-    /// A tool's result went back to the model, and nothing of its reply has
-    /// come back yet.
-    ReadingResult,
     /// The conversation is being compacted to make room.
     Compacting,
     /// Anything no event names.
@@ -45,7 +44,6 @@ impl Phase {
             Self::Writing => "Writing",
             Self::Calling { .. } => "Calling",
             Self::Running => "Running",
-            Self::ReadingResult => "Reading the result",
             Self::Compacting => "Compacting",
             Self::Working => "Working",
         }
@@ -74,7 +72,7 @@ impl Phase {
             },
             AgentEvent::ToolStart { .. } => Self::Running,
             AgentEvent::ToolEnd { .. } if tools_running => Self::Running,
-            AgentEvent::ToolEnd { .. } => Self::ReadingResult,
+            AgentEvent::ToolEnd { .. } => Self::Reading,
             // The run sends the request again: a draft it rejected, a
             // thought cut off, a compaction inside the turn.
             AgentEvent::DraftRejected { .. }
