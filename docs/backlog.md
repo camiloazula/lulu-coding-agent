@@ -209,6 +209,11 @@ Not planned. Each reopens only if its reason changes.
   *From:* engines PR 2.
 - **A moving gauge is pinned only by tests.** One-shot shows no meter.
   *From:* engines PR 3, PR 12.
+- **Saved `!cmd` output is not shed.** It goes in a user message (#439), and
+  shedding reaches only old tool results, so a saved run stays in the
+  conversation until compaction; the window's tool-output budget bounds its
+  size. Reopens if long sessions show saved runs crowding the window.
+  *From:* #439.
 - **No generation rate on the live line.** OpenAI-compatible engines report
   their tokens only when a reply ends (`stream_options.include_usage`), so a
   rate while it streams would be an estimate, and the live line says only

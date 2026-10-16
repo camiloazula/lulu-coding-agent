@@ -53,6 +53,20 @@ fn keeps_only_text_from_a_mixed_user_message() {
     assert_eq!(session_user_prompts(&messages), vec!["look at this"]);
 }
 
+/// A saved `!cmd` run is a text part after the words typed (§9.18): history
+/// recalls the words, never the run.
+#[test]
+fn recalls_the_typed_words_not_a_saved_shell_run() {
+    let messages = vec![msg(
+        Role::User,
+        vec![
+            text("fix it"),
+            text("The user ran a shell command before this message; it failed."),
+        ],
+    )];
+    assert_eq!(session_user_prompts(&messages), vec!["fix it"]);
+}
+
 #[test]
 fn queued_turn_waits_for_deferred_config_rebuild_reply() {
     let mut app = App::new(

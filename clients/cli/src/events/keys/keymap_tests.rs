@@ -39,6 +39,42 @@ fn type_text(app: &mut App, text: &str) {
     }
 }
 
+/// The step block a `!cmd` run of `cmd` ends with.
+fn shell_run(cmd: &str) -> crate::turn::TurnBlock {
+    crate::turn::local_tool_block(
+        crate::turn::step::LOCAL_RUN,
+        serde_json::json!({ "value": cmd }),
+        crate::turn::ToolStatus::Done,
+        "out",
+        Some(5),
+    )
+}
+
+/// The shell card (§9.18): `enter` on the empty input saves its runs, and
+/// `esc` leaves them out, before it closes the aside card or stops the
+/// turn; with the card gone, `esc` goes on down the ladder.
+#[test]
+fn enter_saves_and_esc_leaves_out_the_shell_card_first() {
+    let mut app = test_app();
+    app.shell_run_finished(shell_run("ls"));
+    press(&mut app, KeyCode::Enter);
+    assert!(!app.shell.is_asking());
+    assert_eq!(app.shell.saved.len(), 1, "saved for the next message");
+
+    let mut app = test_app();
+    app.start_stream();
+    app.open_aside("why?");
+    app.shell_run_finished(shell_run("ls"));
+    assert_eq!(escape_step(&app), Escape::Shell);
+    assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
+    assert!(
+        !app.shell.is_asking() && app.shell.saved.is_empty(),
+        "left out"
+    );
+    assert!(app.aside.is_some(), "the aside is next");
+    assert_eq!(escape_step(&app), Escape::Aside);
+}
+
 fn ask(app: &mut App) {
     app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
         7,
@@ -83,7 +119,7 @@ fn row(app: &App) -> String {
 /// Everything a key can change that a user would see.
 fn snapshot(app: &App) -> String {
     format!(
-        "{:?} | {:?} | {:?} {} {} {} {:?} {:?} {} | {:?} {:?} {} | {:?} | {:?}",
+        "{:?} | {:?} | {:?} {} {} {} {:?} {:?} {} | {:?} {:?} {} | {:?} | {:?} | {:?}",
         app.detail,
         app.panel,
         app.composer.input_buf,
@@ -101,6 +137,7 @@ fn snapshot(app: &App) -> String {
         app.turn.is_streaming,
         app.settings.global_config,
         app.aside,
+        app.shell,
     )
 }
 
@@ -724,6 +761,20 @@ fn states() -> Vec<Setup> {
         ("input, empty, try again", || {
             let mut app = test_app();
             app.turn.redo = Some(crate::keymap::Redo::TryAgain);
+            app
+        }),
+        // The shell card (§9.18): `enter save` on the empty input and `esc
+        // leave out`, before the aside's keys and before `esc stop`.
+        ("shell, asking", || {
+            let mut app = test_app();
+            app.shell_run_finished(shell_run("ls"));
+            app
+        }),
+        ("shell, asking, running, an aside", || {
+            let mut app = test_app();
+            app.start_stream();
+            app.open_aside("why?");
+            app.shell_run_finished(shell_run("ls"));
             app
         }),
         // The aside card (§9.17): `esc dismiss` while it thinks, `enter

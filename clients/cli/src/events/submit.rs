@@ -127,8 +127,9 @@ pub(crate) async fn handle_submit(
     // Anything else starting with '/' is a path, or prose that happens to
     // start with a slash: fall through to chat.
 
-    // Attachment-free !cmd — run shell command locally. Output goes to
-    // scrollback only; with an attachment, the full submission falls through
+    // Attachment-free !cmd: run the shell command locally. Its output asks
+    // to be saved into the conversation or left out (`app::shell`, §9.18);
+    // with an attachment, the full submission falls through
     // to chat so content is never discarded silently. We do NOT round-trip
     // an attachment-free command through the model. The user typed the command
     // themselves, so it is authorized by definition — no approval gate (a
@@ -143,6 +144,11 @@ pub(crate) async fn handle_submit(
         }
     }
 
+    // Saved `!cmd` runs go with this message, after its words: a card still
+    // up counts as saved (sending is saving). Taken before the message is
+    // echoed, so a run still unprinted lands above it.
+    let mut images = images;
+    images.extend(app.take_shell_parts());
     // Normal chat: echo the user input as its own block (lands in scrollback
     // immediately), then kick the agent. The model's response blocks will
     // stream into the viewport's active region from here on.
@@ -584,6 +590,47 @@ mod tests {
             op_rx.recv().await,
             Some(AgentOp::Chat { text, images, .. }) if text == "hello" && images.is_empty()
         ));
+    }
+
+    /// A saved `!cmd` run goes with the next message, as a text part after
+    /// its words; the message bar shows only the words typed (§9.18).
+    #[tokio::test]
+    async fn a_saved_shell_run_goes_with_the_next_message() {
+        let mut app = test_app();
+        let (op_tx, mut op_rx) = crate::app::state::answering_agent(4);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        app.shell_run_finished(local_tool_block(
+            crate::turn::step::LOCAL_RUN,
+            serde_json::json!({ "value": "cargo test" }),
+            ToolStatus::Error,
+            "exit 101: 1 failed",
+            Some(5),
+        ));
+
+        handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            "fix it".to_string(),
+            Vec::new(),
+        )
+        .await;
+
+        assert!(matches!(
+            app.conversation.pending_blocks.last(),
+            Some(TurnBlock::UserBar { text }) if text == "fix it"
+        ));
+        let Some(AgentOp::Chat { text, images, .. }) = op_rx.recv().await else {
+            panic!("a chat");
+        };
+        assert_eq!(text, "fix it");
+        assert!(matches!(
+            images.as_slice(),
+            [Part::Text { content }] if content.contains("$ cargo test") && content.contains("1 failed")
+        ));
+        assert!(!app.shell.is_asking(), "sending is saving");
     }
 
     /// Every chat names its session. The first turn of a conversation

@@ -87,10 +87,14 @@ pub(crate) async fn dispatch_key_action(
                 // The dim row above the input confirms it; it dispatches
                 // when the turn (and earlier queued messages) finish, or
                 // once the load lands, under the session it loaded.
-                SubmitRoute::Queue => app
-                    .turn
-                    .pending_user_msgs
-                    .push_back(PendingMsg { text, images }),
+                // Queueing is sending: a shell card up is saved, and its runs
+                // go with this message when it is sent (§9.18).
+                SubmitRoute::Queue => {
+                    app.save_shell_runs();
+                    app.turn
+                        .pending_user_msgs
+                        .push_back(PendingMsg { text, images });
+                }
                 SubmitRoute::QueueFull => sys_msg(
                     app,
                     format!(
