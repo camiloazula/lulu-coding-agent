@@ -4,7 +4,7 @@
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::Style,
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, BorderType, Clear, Paragraph},
 };
@@ -473,15 +473,25 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     if let Some(a) = working_area {
         let elapsed = working_elapsed(app.turn.stream_start);
         let bar_row = a;
-        let phase = (app.app_start.elapsed().as_millis() / 80) as usize;
-        let spinner = Glyph::spinner(phase);
+        let step = (app.app_start.elapsed().as_millis() / u128::from(FRAME_MS)) as usize;
+        let spinner = Glyph::spinner(step);
+        let label = app.turn.phase.label();
+        // The light passes while lulu works, and stops while a turn waits
+        // on you: an approval is your move. A new word starts a sweep (§7).
+        let glint = if app.turn.approval_prompt.is_some() {
+            0..0
+        } else {
+            let frame = app.turn.phase_at.elapsed().as_millis() / u128::from(FRAME_MS);
+            glint_band(label.chars().count(), frame as usize)
+        };
         // `esc stop` only while `esc` would stop the turn: with a list, a
         // sheet or a question open, `esc` deals with that first (§6.2).
         let stop = crate::events::keys::keymap(app).binding(Action::Stop);
         frame.render_widget(
             Paragraph::new(working_line(
                 spinner,
-                app.turn.phase.label(),
+                label,
+                glint,
                 &elapsed,
                 app.turn.stream_out_tokens,
                 stop,
@@ -585,8 +595,68 @@ fn working_elapsed(stream_start: Option<std::time::Instant>) -> String {
         .unwrap_or_default()
 }
 
-/// The live line (§7): `⠋ Working  14s · 3.1k tokens · esc stop`. The
-/// spinner and label in `accent`, the facts in `hint`, then the key that
+/// One frame of the live area's motion: the redraw tick while a turn
+/// streams, the spinner's step and the light's step across the word.
+pub(crate) const FRAME_MS: u64 = 80;
+/// The light's width on the live line's word, in cells (§7).
+const GLINT_CELLS: usize = 3;
+/// Frames the word rests between two sweeps of the light: a glint, not a
+/// constant motion.
+const GLINT_PAUSE_FRAMES: usize = 15;
+
+/// The cells of a `len`-cell word the light covers `frame` frames after the
+/// word was set (§7): it enters on the left one cell a frame and leaves on
+/// the right, then the word rests [`GLINT_PAUSE_FRAMES`] before the next
+/// sweep. Empty while it rests.
+pub(crate) fn glint_band(len: usize, frame: usize) -> std::ops::Range<usize> {
+    let sweep = len + GLINT_CELLS - 1;
+    let head = frame % (sweep + GLINT_PAUSE_FRAMES);
+    if len == 0 || head >= sweep {
+        return 0..0;
+    }
+    head.saturating_sub(GLINT_CELLS - 1)..(head + 1).min(len)
+}
+
+/// A frame in the middle of the light's rest after a sweep of a `len`-cell
+/// word: tests draw the word still, half a rest away from either sweep.
+#[cfg(test)]
+pub(crate) const fn resting_frame(len: usize) -> usize {
+    len + GLINT_CELLS - 1 + GLINT_PAUSE_FRAMES / 2
+}
+
+/// The live line's spinner and word: the spinner in `accent`, the word in
+/// bold `accent`, and its cells under the light (`glint`, a range of its
+/// characters; empty for none) in bold `glint`.
+fn activity_spans(spinner: &str, label: &str, glint: std::ops::Range<usize>) -> Vec<Span<'static>> {
+    let word = Style::default()
+        .fg(theme().accent)
+        .add_modifier(Modifier::BOLD);
+    let light = Style::default()
+        .fg(theme().glint)
+        .add_modifier(Modifier::BOLD);
+    let chars: Vec<char> = label.chars().collect();
+    let end = glint.end.min(chars.len());
+    let start = glint.start.min(end);
+    let part = |from: usize, to: usize| chars[from..to].iter().collect::<String>();
+    let mut spans = vec![Span::styled(
+        format!("{spinner} "),
+        Style::default().fg(theme().accent),
+    )];
+    for (text, style) in [
+        (part(0, start), word),
+        (part(start, end), light),
+        (part(end, chars.len()), word),
+    ] {
+        if !text.is_empty() {
+            spans.push(Span::styled(text, style));
+        }
+    }
+    spans
+}
+
+/// The live line (§7): `⠋ Reading  14s · 3.1k tokens · esc stop`. The
+/// spinner in `accent`, the word in bold `accent` with the light (`glint`)
+/// passing over it ([`activity_spans`]), the facts in `hint`, then the key that
 /// stops the turn (`stop`, from the keymap; absent while `esc` has something
 /// else to do first). The count is the tokens the model has written this
 /// turn (`out_tok`); what it reads is the status line's meter. When the row
@@ -594,24 +664,24 @@ fn working_elapsed(stream_start: Option<std::time::Instant>) -> String {
 fn working_line(
     spinner: &str,
     label: &str,
+    glint: std::ops::Range<usize>,
     elapsed: &str,
     out_tok: u32,
     stop: Option<Binding>,
     width: usize,
 ) -> Line<'static> {
-    let activity = format!("{spinner} {label}");
+    let activity = activity_spans(spinner, label, glint);
     let token_text =
         (out_tok > 0).then(|| format!("{} tokens", crate::format::tokens(u64::from(out_tok))));
     let elapsed = (!elapsed.is_empty()).then(|| elapsed.to_string());
     let hint = Style::default().fg(theme().hint);
-    let accent = Style::default().fg(theme().accent);
 
     let candidate = |facts: Vec<String>| {
         let mut spans = vec![
             // Align with the input cursor at column 2 (after "❯ ").
             Span::raw(GUTTER),
-            Span::styled(activity.clone(), accent),
         ];
+        spans.extend(activity.iter().cloned());
         if facts.is_empty() && stop.is_none() {
             return Line::from(spans);
         }
@@ -642,7 +712,7 @@ fn working_line(
     let mut spans = vec![Span::raw(GUTTER)];
     match stop {
         Some(stop) => spans.extend(crate::keymap::hint_spans(stop)),
-        None => spans.push(Span::styled(activity, accent)),
+        None => spans.extend(activity),
     }
     crate::ui_text::fit_line_to_width(Line::from(spans), width)
 }

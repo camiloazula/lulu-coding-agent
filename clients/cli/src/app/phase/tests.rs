@@ -152,3 +152,28 @@ fn whitespace_alone_is_not_writing() {
     assert_eq!(Phase::Thinking.after(&blank, false), Phase::Working);
     assert_eq!(Phase::Reading.after(&blank, false), Phase::Working);
 }
+
+/// A new word starts a fresh sweep of the light; the same word, such as a
+/// second call being written, carries the sweep on (§7).
+#[test]
+fn only_a_new_word_restarts_the_light() {
+    let mut app = crate::app::App::new(
+        Some(agent::ModelRef::new(agent::ProviderName::openai(), "m")),
+        std::sync::Arc::new(agent::Config::default()),
+        std::sync::Arc::new(agent::Config::default()),
+        None,
+        Vec::new(),
+    );
+    let past = std::time::Instant::now()
+        .checked_sub(std::time::Duration::from_secs(5))
+        .unwrap();
+    app.turn.phase = Phase::Calling {
+        verb: None,
+        since: past,
+    };
+    app.turn.phase_at = past;
+    app.set_phase(Phase::Reading.after(&calling(Some("Edit")), false));
+    assert_eq!(app.turn.phase_at, past, "still Calling");
+    app.set_phase(Phase::Running);
+    assert!(app.turn.phase_at > past, "a new word");
+}

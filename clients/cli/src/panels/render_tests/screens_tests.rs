@@ -256,7 +256,7 @@ impl Screen {
                 ("−1", Fg(Err)),
                 ("fn run", Fg(Hint)),
                 ("⊙ Run", Fg(Accent)),
-                ("Running", Fg(Accent)),
+                ("Running", Bold(Accent)),
                 ("also mention", Fg(Text)),
                 ("enter", Bold(Text)),
                 ("▰", Fg(Accent)),
@@ -302,7 +302,7 @@ impl Screen {
                 ("not saved", Fg(Hint)),
                 ("what does", Fg(Muted)),
                 ("esc", Bold(Text)),
-                ("Running", Fg(Accent)),
+                ("Running", Bold(Accent)),
                 ("❯", Fg(Accent)),
             ],
             Screen::Palette => &[
@@ -441,7 +441,7 @@ impl Screen {
                 ("…/slash/status.rs", Fg(Muted)),
                 ("−    ", Bg(DiffDel)),
                 ("⊙ Run", Fg(Accent)),
-                ("Running", Fg(Accent)),
+                ("Running", Bold(Accent)),
                 ("● default", Fg(ModeDefault)),
             ],
             Screen::ProviderEngineUnset => &[
@@ -914,6 +914,7 @@ fn working(size: Size) -> App {
     app.turn.stream_out_tokens = 3_100;
     // A step runs: the live line says so, as the step's `ToolStart` set it.
     app.turn.phase = crate::app::Phase::Running;
+    app.rest_the_light();
     if size == FULL {
         set_input(&mut app, "also mention it in --help");
     }
@@ -972,6 +973,7 @@ fn approval() -> App {
     let mut app = question_tests::asking(question_tests::run_tests());
     // The run waits on the card: the live line says it runs.
     app.turn.phase = crate::app::Phase::Running;
+    app.rest_the_light();
     app.turn.context_used_tokens = 31_000;
     app.conversation.pending_blocks = vec![
         message("Run the status tests and fix anything that fails."),
@@ -1027,6 +1029,7 @@ fn aside() -> App {
     app.turn.stream_out_tokens = 3_100;
     // A step runs: the live line says so, as the step's `ToolStart` set it.
     app.turn.phase = crate::app::Phase::Running;
+    app.rest_the_light();
     let id = app.open_aside("what does --no-verify do?");
     app.settle_aside(
         id,

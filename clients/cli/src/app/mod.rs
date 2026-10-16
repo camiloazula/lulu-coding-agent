@@ -135,6 +135,9 @@ pub(crate) struct TurnState {
     /// live line's label and the pending step row (§7). Reset when a turn
     /// starts and ends.
     pub(crate) phase: Phase,
+    /// When the live line's word last changed: the light's sweep counts
+    /// its frames from here, so a new word starts a fresh sweep (§7).
+    pub(crate) phase_at: Instant,
     /// The tool calls this turn started, by call id: what each says and when
     /// it started, so a `ToolEnd` lands as its own step even after its block
     /// left the active area. Cleared when a turn starts.
@@ -507,6 +510,7 @@ impl App {
                 context_window_tokens: 0,
                 thinking_started_at: None,
                 phase: Phase::default(),
+                phase_at: Instant::now(),
                 started_tools: HashMap::new(),
                 settled_calls: HashSet::new(),
                 approval_prompt: None,

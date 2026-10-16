@@ -76,6 +76,7 @@ tokens! {
     hint => Hint,
     accent => Accent,
     accent_soft => AccentSoft,
+    glint => Glint,
     ok => Ok,
     warn => Warn,
     err => Err,

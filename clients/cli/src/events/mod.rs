@@ -152,7 +152,11 @@ pub(crate) async fn run_loop(
         // A pending reflow takes precedence: if its debounce deadline is
         // sooner than the default, shrink the tick to wake at the
         // deadline so the rebuild fires without waiting up to 500ms.
-        let default_tick_ms: u64 = if app.turn.is_streaming { 80 } else { 500 };
+        let default_tick_ms: u64 = if app.turn.is_streaming {
+            tui::FRAME_MS
+        } else {
+            500
+        };
         // The detail view holds a reflow back until it closes: its deadline
         // must not spin the loop meanwhile.
         let reflow_deadline = app

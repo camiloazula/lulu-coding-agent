@@ -70,6 +70,7 @@ value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
 | `hint` | Tertiary text: meta on the right, hint actions, placeholders, group headings; the border of the one box that has the keyboard |
 | `accent` | Lulu orange (`#FF7033` dark, `#B63C0A` light): `❯`, `▌`, `›`, `⠋`, `⊙`, the active tab, the meter |
 | `accent_soft` | Background of inline code and search matches |
+| `glint` | The light that crosses the live line's word (§7): a pale orange over `accent` (`#FFC6A8` dark, `#F2905E` light, where `text` is near-black and would read as a shadow) |
 | `ok` / `warn` / `err` | Done, needs attention, failed |
 | `mode_default` / `mode_auto` / `mode_bypass` | The permission mode's icon and word (§9.3): green `#B5D46A`, blue `#5B9CFF`, red `#FF5C5C` dark; `#5E7F12`, `#2563EB`, `#D92D20` light |
 | `diff_*`, `sign_*` | Row and word tints and the sign cell, derived from `ok` and `err` (§9.7) |
@@ -238,6 +239,15 @@ The live area, top to bottom, each part only when present:
    `Calling` until the reply is over (its `ContextUsage`). No generation
    rate: OpenAI-compatible engines report their tokens only when a reply
    ends, so a rate while it streams would be a guess.
+
+   The word is bold `accent`, and a light crosses it while lulu works: a
+   band of 3 cells (`GLINT_CELLS`) in bold `glint` enters on the left one
+   cell a frame (`FRAME_MS`, 80 ms, the spinner's and the redraw's
+   clock), leaves on the right, then the word rests 15 frames
+   (`GLINT_PAUSE_FRAMES`) before the next sweep. A new word starts a fresh
+   sweep; the same word carries it on. While an approval waits on you the
+   light is gone and the word is still: a still word is your move. Under
+   `NO_COLOR` nothing is painted, so the bold word alone remains.
 4. A question card (§9.11) and its keys.
 5. The aside card (§9.17) and its keys row, under a question when both are
    open.
