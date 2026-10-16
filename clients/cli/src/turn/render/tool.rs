@@ -135,6 +135,20 @@ pub(super) fn render_tool_call_block(
     out
 }
 
+/// The call the model is writing, while its arguments stream (§9.6): the
+/// verb its tool declares, `…` where the target will be, and how long it has
+/// been written (`writing 4s`). Short of room the meta goes, as a step's does.
+pub(super) fn render_pending_call(verb: &str, elapsed_ms: u64, width: usize) -> Line<'static> {
+    let meta = format!("writing {}", format::whole_seconds(elapsed_ms / 1000));
+    step_line(
+        Glyph::StepRunning.span(),
+        verb,
+        |_| vec![Span::styled("…", Style::default().fg(theme().muted))],
+        &hint_meta(&meta),
+        width,
+    )
+}
+
 /// Three or more reads or searches in a row as one row:
 /// `✓ Read    3 files  ▸   31ms`, with the time their calls took together.
 /// The verb is the first step's own (they fold by kind, so they share it).

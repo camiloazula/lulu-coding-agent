@@ -667,3 +667,41 @@ fn a_short_screen_keeps_the_asides_question() {
         assert_eq!(at(Section::Status), 1, "{short} short");
     }
 }
+
+/// Short of rows, the reasoning's live tail gives up its oldest rows first:
+/// the `◇ Thinking…` row and the newest reasoning stay, and with one row
+/// left only the `Thinking…` row does (§7).
+#[test]
+fn the_reasoning_tail_gives_up_its_rows_before_the_thinking_row() {
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+
+    let mut app = test_app();
+    app.turn.is_streaming = true;
+    app.conversation.active_block = Some(TurnBlock::Thinking {
+        text: "one\ntwo\nthree".into(),
+        elapsed_ms: None,
+    });
+    let lines = active_lines(&app, 40);
+    let tail = active::tail_rows(&app, 40);
+    assert_eq!(tail, 3);
+    assert_eq!(lines.len(), 4);
+
+    let drawn = |height: u16| {
+        let area = Rect::new(0, 0, 40, height);
+        let mut buffer = Buffer::empty(area);
+        let mut frame = crate::runtime::terminal::Frame::for_test(&mut buffer);
+        render_active(&mut frame, area, lines.clone(), tail);
+        (0..height)
+            .map(|y| {
+                (0..40)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(drawn(2), ["  ◇ Thinking…", "    three"]);
+    assert_eq!(drawn(1), ["  ◇ Thinking…"]);
+}

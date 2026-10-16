@@ -15,7 +15,7 @@
 
   ⊙ Run     cargo test -p lulu status                               running 4s
 
-  ⠋ Working  14s · 3.1k tokens · esc stop
+  ⠋ Running  14s · 3.1k tokens · esc stop
 
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ ❯  Ask Lulu anything                                                         │

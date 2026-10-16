@@ -109,6 +109,12 @@ async fn forward_agent_events(
                     })
                     .await;
             }
+            // The call's text is the model's too: what the filter holds is
+            // let go first, so the answer before the call stays whole.
+            RunEvent::ToolCalling { verb } => {
+                flush_text(&mut filter, &tx).await;
+                let _ = tx.send(AgentEvent::ToolCalling { verb }).await;
+            }
             RunEvent::ToolEnd { call_id, result } => {
                 let _ = tx.send(AgentEvent::ToolEnd { call_id, result }).await;
             }

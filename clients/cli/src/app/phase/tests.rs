@@ -1,0 +1,160 @@
+use agent::AgentEvent;
+
+use super::Phase;
+
+fn text() -> AgentEvent {
+    AgentEvent::TextDelta { data: "a".into() }
+}
+
+fn calling(verb: Option<&str>) -> AgentEvent {
+    AgentEvent::ToolCalling {
+        verb: verb.map(str::to_string),
+    }
+}
+
+fn start() -> AgentEvent {
+    AgentEvent::ToolStart {
+        name: "read".into(),
+        label: agent::capabilities_core::tool_label("read", &serde_json::json!({})),
+        args: serde_json::json!({}),
+        call_id: "c1".into(),
+    }
+}
+
+fn end() -> AgentEvent {
+    AgentEvent::ToolEnd {
+        call_id: "c1".into(),
+        result: "{}".into(),
+    }
+}
+
+/// The labels a turn walks through, one per event (`Reading` before the
+/// first): what the live line says, in order.
+fn labels(events: &[(AgentEvent, bool)]) -> Vec<&'static str> {
+    let mut phase = Phase::Reading;
+    let mut out = vec![phase.label()];
+    for (event, tools_running) in events {
+        phase = phase.after(event, *tools_running);
+        out.push(phase.label());
+    }
+    out
+}
+
+/// A turn that thinks, writes, calls a tool and reads its result, then
+/// answers: each phase is the last event that proves it.
+#[test]
+fn each_event_names_what_the_turn_does_now() {
+    let thinking = AgentEvent::ThinkingDelta { data: "t".into() };
+    let counted = AgentEvent::ContextUsage {
+        used_tokens: 1,
+        window_tokens: 2,
+    };
+    assert_eq!(
+        labels(&[
+            (thinking, false),
+            (text(), false),
+            (calling(Some("Read")), false),
+            (counted, false),
+            (start(), false),
+            (end(), false),
+            (text(), false),
+        ]),
+        [
+            "Reading",
+            "Thinking",
+            "Writing",
+            "Calling",
+            "Working",
+            "Running",
+            "Reading the result",
+            "Writing",
+        ]
+    );
+}
+
+/// A gauge says nothing of what the turn does: a call being written stays
+/// one until the response is over, its count at the latest.
+#[test]
+fn a_gauge_leaves_the_phase_as_it_is() {
+    let usage = AgentEvent::UsageUpdate {
+        input_tokens: 1,
+        output_tokens: 2,
+    };
+    let phase = Phase::Reading.after(&calling(None), false);
+    let phase = phase.after(&usage, false);
+    assert_eq!(phase.label(), "Calling");
+    let phase = phase.after(
+        &AgentEvent::ContextUsage {
+            used_tokens: 1,
+            window_tokens: 2,
+        },
+        false,
+    );
+    assert_eq!(phase, Phase::Working);
+}
+
+/// A call that ends while another still runs leaves the turn running; the
+/// last one hands the result back to the model.
+#[test]
+fn the_result_is_read_once_no_call_runs() {
+    assert_eq!(Phase::Running.after(&end(), true), Phase::Running);
+    assert_eq!(Phase::Running.after(&end(), false), Phase::ReadingResult);
+}
+
+/// The run sends its request again after a rejected draft, a thought cut
+/// off and a compaction inside the turn: the engine reads it first.
+#[test]
+fn a_request_sent_again_is_read_again() {
+    let again = [
+        AgentEvent::DraftRejected {
+            capability: "grounding".into(),
+            reason: "no".into(),
+            draft_solid_bytes: None,
+        },
+        AgentEvent::ThinkingCut {
+            thought: 2,
+            limit: 1,
+        },
+        AgentEvent::Compacted {
+            before: 4,
+            after: 2,
+            in_turn: true,
+        },
+    ];
+    for event in &again {
+        assert_eq!(
+            Phase::Writing.after(event, false),
+            Phase::Reading,
+            "{event:?}"
+        );
+    }
+    assert_eq!(
+        Phase::Reading.after(&AgentEvent::Compacting, false).label(),
+        "Compacting"
+    );
+}
+
+/// Only a call to one of lulu's own tools has a pending row: one it cannot
+/// name is still `Calling` on the live line, and has none.
+#[test]
+fn only_a_named_call_has_a_pending_row() {
+    let named = Phase::Reading.after(&calling(Some("Edit")), false);
+    assert_eq!(named.pending_call().map(|(verb, _)| verb), Some("Edit"));
+    let unnamed = Phase::Reading.after(&calling(None), false);
+    assert_eq!(unnamed.label(), "Calling");
+    assert!(unnamed.pending_call().is_none());
+    assert!(Phase::Running.pending_call().is_none());
+}
+
+/// Whitespace alone shows nothing: between paragraphs an answer is still
+/// `Writing`, but after a thought or the read it proves no text is being
+/// written (a model sends a blank line before its call).
+#[test]
+fn whitespace_alone_is_not_writing() {
+    let blank = AgentEvent::TextDelta {
+        data: "\n\n".into(),
+    };
+    assert_eq!(Phase::Writing.after(&blank, false), Phase::Writing);
+    assert_eq!(Phase::Thinking.after(&blank, false), Phase::Working);
+    assert_eq!(Phase::Reading.after(&blank, false), Phase::Working);
+}

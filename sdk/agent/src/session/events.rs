@@ -22,6 +22,17 @@ pub enum AgentEvent {
         args: Value,
         call_id: String,
     },
+    /// The model began writing a tool call; its arguments are still
+    /// streaming. `verb` is the verb the tool declares (design spec §9.6),
+    /// `None` when the name is not one of the run's own tools (an MCP tool, a
+    /// tool that does not exist, a name the stream split). It says what is
+    /// happening now, not that a call will run: `ToolStart` follows only once
+    /// the call is whole and dispatched, and never for one the run discards.
+    /// Any later event but a gauge (`UsageUpdate`) ends it; the reply's
+    /// `ContextUsage` at the latest.
+    ToolCalling {
+        verb: Option<String>,
+    },
     ToolEnd {
         call_id: String,
         result: String,

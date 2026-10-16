@@ -465,7 +465,8 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     let status_area = area_of(Section::Status);
 
     // ── active content (conversation stays visible even when a panel is open) ──
-    render_active(frame, active_area, live_lines);
+    let tail = active::tail_rows(app, width);
+    render_active(frame, active_area, live_lines, tail);
 
     // ── the live line (above the input's top border) ─────────────────────────
     // The section is exactly one row; it owns no vertical padding.
@@ -480,7 +481,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
         frame.render_widget(
             Paragraph::new(working_line(
                 spinner,
-                "Working",
+                app.turn.phase.label(),
                 &elapsed,
                 app.turn.stream_out_tokens,
                 stop,

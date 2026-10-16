@@ -127,7 +127,7 @@ attention (a turn stopped early; the mode with no checks).
 | `▌` | accent | Your message (every line of it) |
 | `◇` | hint | The model's reasoning, folded (`▸`) |
 | `✓` | ok | Step done |
-| `⠋` (braille spinner) | accent | Working: the live line, or an aside waiting |
+| `⠋` (braille spinner) | accent | The live line (what the turn does now), or an aside waiting |
 | `⊙` | accent | Step running; still, with `running 4s` beside it |
 | `✗` | err | Failed, followed by a cause and the next step |
 | `⊘` | warn / hint | A question waiting on you (warn), or stopped by you (hint) |
@@ -217,9 +217,28 @@ The live area, top to bottom, each part only when present:
 1. The running step (`⊙ Run …`) and held reads or searches (§9.6). A step
    that streamed text pushed out of the active block stays here, running,
    and is printed once, when it settles.
-2. Assistant text being written (§9.8).
-3. The live line: `⠋ Working  14s · 3.1k tokens · esc stop` (`esc stop`
-   only while `esc` would stop).
+2. Assistant text being written (§9.8), or reasoning: `◇ Thinking…` and
+   its last rows (§9.5); then the call the model is writing (§9.6).
+3. The live line: `⠋ Reading  14s · 3.1k tokens · esc stop` (`esc stop`
+   only while `esc` would stop). Its word is what the turn does now
+   (`app::Phase`), set by the last event that proves it and never guessed
+   from time or tokens:
+
+   | Word | When |
+   |---|---|
+   | `Reading` | a request is sent and nothing of its reply has come back (the engine reads it: on a local model, most of the wait); again after a rejected draft, a thinking cut-off or a compaction inside the turn |
+   | `Thinking` | reasoning streams |
+   | `Writing` | answer text streams (whitespace alone keeps it, and otherwise reads `Working`: it ends a thought or the read without showing text) |
+   | `Calling` | the model writes a tool call, its arguments still streaming (`ToolCalling`) |
+   | `Running` | a tool runs; also while it waits on an approval |
+   | `Reading the result` | the last tool running ended, and nothing of the next reply has come back |
+   | `Compacting` | the conversation is being compacted |
+   | `Working` | anything else: a reply is over and no event yet says what follows |
+
+   A gauge (`UsageUpdate`) changes nothing: a call being written stays
+   `Calling` until the reply is over (its `ContextUsage`). No generation
+   rate: OpenAI-compatible engines report their tokens only when a reply
+   ends, so a rate while it streams would be a guess.
 4. A question card (§9.11) and its keys.
 5. The aside card (§9.17) and its keys row, under a question when both are
    open.
@@ -246,7 +265,8 @@ Heights: a sheet takes at most 60% of the screen. When 60% cannot hold its
 parts and five list rows the terminal is short for it, and it asks for all
 its rows; the live area then gives it everything but the input box and the
 status line. Short of rows the live area gives up, in order
-(`tui::ChromeLayout::shrink_order`): the live block, a list above its least
+(`tui::ChromeLayout::shrink_order`): the live block (the reasoning's tail
+first, its oldest rows, then the block's top rows), a list above its least
 height, the hint row, blank rows, queued messages, the aside card's answer
 rows, the live line, the input down to one row (it scrolls to its caret),
 the list, then a question card down to its title and choices. A sheet
@@ -341,7 +361,11 @@ then `… N more lines` in hint.
 ### 9.5 Reasoning
 
 Folded: `◇ Thought for 3s  ▸` in hint; `ctrl+o` shows it. Live: `◇
-Thinking…`.
+Thinking…` and, under it, the reasoning's last 3 rows (`REASONING_TAIL_ROWS`)
+in hint, from column 4, blank lines skipped, so a slow model shows it is
+working and what it weighs. They are live only: the settled block prints the
+folded row, never the reasoning, and short of rows they go first (§7). A
+call the model starts settles the thought then, not when the call runs.
 
 ### 9.6 Step
 
@@ -372,6 +396,19 @@ follow §8. A URL drops its scheme. A tool that declares nothing (a call to a
 tool that does not exist) shows its name made readable. Meta is the
 result's size and time (`112 lines · 12ms`, `4 matches · 8ms`, a failed
 run's `exit 101`); running, `running 4s`. Short of room the meta goes.
+
+- While the model writes a call to one of lulu's own tools (its arguments
+  still streaming: for an edit or a write, most of the reply), the live
+  area shows it pending: `⊙ Edit    …    writing 4s`, the verb the tool
+  declares and `…` for the target its arguments will give. Its `ToolStart`
+  replaces it with the step's own row. It is never printed and never
+  settles: the run may discard the call, and the next event clears it. A
+  call lulu cannot name before its arguments (an MCP tool, a tool that does
+  not exist, a name split across chunks) has no pending row; the live line
+  says `Calling`. An engine that sends a call whole once it is written
+  (oMLX, measured) gives no event while it is written: the live line says
+  `Working` and the step appears when the call does. One that sends the
+  name first (SGLang, measured) shows the row while the arguments stream.
 
 - Three or more reads (or searches) in a row fold into one row, `✓ Read
   3 files  ▸   31ms`; they wait in the live area while the run may add to

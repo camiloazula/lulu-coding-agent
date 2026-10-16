@@ -191,7 +191,7 @@ fn the_main_screen_is_whole_at_each_size() {
             "the meta ends two cells before the edge"
         );
         assert_eq!(live.rows[at + 1], "", "one blank row between blocks");
-        assert_eq!(live.rows[at + 2], "  ⠋ Working  14s · esc stop");
+        assert_eq!(live.rows[at + 2], "  ⠋ Running  14s · esc stop");
         assert!(live.cursor_row().starts_with("│ ❯"), "{:#?}", live.rows);
         let hints = &live.rows[live.rows.len() - 2];
         assert!(
@@ -582,7 +582,7 @@ fn a_crowded_short_terminal_keeps_the_sheet_usable() {
                     "{at}: {:#?}",
                     live.rows
                 );
-                assert!(!live.rows.iter().any(|row| row.contains("Working")));
+                assert!(!live.rows.iter().any(|row| row.contains("Reading")));
                 let input = live.rows.len() - 1 - sheet.len() - 3;
                 assert!(live.rows[input].starts_with('╭'), "{at}: {:#?}", live.rows);
                 let last = draft.lines().last().unwrap_or_default();

@@ -840,6 +840,8 @@ fn the_approval_row_and_the_live_line_show_what_esc_does() {
     for width in [120, 80] {
         let mut app = live_app();
         app.start_stream();
+        // The call waits on the card: the live line says it runs.
+        app.turn.phase = crate::app::Phase::Running;
         app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
             1,
             "bash",
@@ -851,12 +853,12 @@ fn the_approval_row_and_the_live_line_show_what_esc_does() {
                 .any(|row| row == "  ↑↓ move  ·  enter choose  ·  esc deny"),
             "{width}: {rows:#?}"
         );
-        let working = rows.iter().find(|row| row.contains("Working")).unwrap();
+        let working = rows.iter().find(|row| row.contains("Running")).unwrap();
         assert!(!working.contains("esc"), "{width}: {working}");
 
         app.turn.approval_prompt = None;
         let rows = draw_live_area(&mut app, width);
-        let working = rows.iter().find(|row| row.contains("Working")).unwrap();
+        let working = rows.iter().find(|row| row.contains("Running")).unwrap();
         assert!(working.ends_with("· esc stop"), "{width}: {working}");
         assert!(!rows.iter().any(|row| row.contains("allow")), "{rows:#?}");
     }
@@ -1099,19 +1101,20 @@ fn without_colour_each_mode_keeps_its_own_glyph() {
 }
 
 /// While a turn runs, the live line sits above the input:
-/// `⠋ Working  0s · 3.1k tokens · esc stop`, the activity in `accent`.
+/// `⠋ Writing  0s · 3.1k tokens · esc stop`, the activity in `accent`.
 #[test]
 fn the_live_line_shows_time_tokens_and_the_stop_key() {
     let mut app = status_app();
     app.start_stream();
     app.turn.stream_out_tokens = 3_150;
+    app.turn.phase = crate::app::Phase::Writing;
     for width in [120, 80, 50] {
         let buffer = live_area_buffer(&mut app, width);
         let y = (0..buffer.area.height)
-            .find(|y| row_at(&buffer, *y).contains("Working"))
+            .find(|y| row_at(&buffer, *y).contains("Writing"))
             .unwrap_or_else(|| panic!("{:#?}", rows(&buffer)));
         let live = row_at(&buffer, y);
-        assert!(live.contains(" Working  "), "{width}: {live}");
+        assert!(live.contains(" Writing  "), "{width}: {live}");
         assert!(
             live.ends_with("s · 3.1k tokens · esc stop"),
             "{width}: {live}"

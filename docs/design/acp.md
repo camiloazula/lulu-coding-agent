@@ -39,6 +39,13 @@ words from the tool's label (`Read src/main.rs`, never a tool id), its kind
 from `translate::tool_kind`, status `in_progress`, the arguments as raw
 input. ACP keeps each call's tool, words and start instant.
 
+`ToolCalling`, the model starting to write a call whose arguments still
+stream, is not sent. ACP cannot take back a `tool_call` it announced, and the
+run may discard a call before it runs (a malformed call it asks again for, a
+reply it rejects), so a `pending` call sent for it could stand in the editor
+for good. The call is announced by its `ToolStart`, once it is whole and
+dispatched; the editor shows its own working state meanwhile.
+
 A call's `ToolStart` travels apart from its `ApprovalRequest` (through the
 run's relay) and usually lands after it: a gated call is announced with its
 request (`pending`), and the answer settles it (`in_progress`, or `failed`

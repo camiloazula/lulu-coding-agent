@@ -42,9 +42,11 @@ pub(crate) struct PendingMsg {
 
 pub(crate) mod aside;
 pub(crate) mod detail;
+pub(crate) mod phase;
 pub(crate) mod question;
 pub(crate) use aside::Aside;
 pub(crate) use detail::DetailView;
+pub(crate) use phase::Phase;
 pub(crate) use question::{ApprovalPrompt, Confirmation};
 pub(crate) mod reflow;
 pub(crate) mod state;
@@ -129,6 +131,10 @@ pub(crate) struct TurnState {
     pub(crate) context_used_tokens: usize,
     pub(crate) context_window_tokens: usize,
     pub(crate) thinking_started_at: Option<Instant>,
+    /// What the turn is doing now, from the last event that says so: the
+    /// live line's label and the pending step row (§7). Reset when a turn
+    /// starts and ends.
+    pub(crate) phase: Phase,
     /// The tool calls this turn started, by call id: what each says and when
     /// it started, so a `ToolEnd` lands as its own step even after its block
     /// left the active area. Cleared when a turn starts.
@@ -500,6 +506,7 @@ impl App {
                 context_used_tokens: 0,
                 context_window_tokens: 0,
                 thinking_started_at: None,
+                phase: Phase::default(),
                 started_tools: HashMap::new(),
                 settled_calls: HashSet::new(),
                 approval_prompt: None,

@@ -37,6 +37,23 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         return;
     }
 
+    // What the turn does now (§7). A start or an end for a call settled
+    // already (a deny, a stop) says nothing of it.
+    let settled = matches!(
+        &ev,
+        AgentEvent::ToolStart { call_id, .. } | AgentEvent::ToolEnd { call_id, .. }
+            if app.turn.settled_calls.contains(call_id)
+    );
+    if !settled {
+        let tools_running = match &ev {
+            AgentEvent::ToolEnd { call_id, .. } => {
+                app.turn.started_tools.keys().any(|id| id != call_id)
+            }
+            _ => !app.turn.started_tools.is_empty(),
+        };
+        app.turn.phase = std::mem::take(&mut app.turn.phase).after(&ev, tools_running);
+    }
+
     match ev {
         // Stream deltas: extend the active block, or finalize the previous
         // one and open a fresh block of the correct kind. The boundary flush
@@ -44,6 +61,11 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         // as the model switches mode (e.g. thinking → text).
         AgentEvent::TextDelta { data } => app.append_text(&data),
         AgentEvent::ThinkingDelta { data } => app.append_thinking(&data),
+        // The model began a call: what it wrote before is whole, a thought
+        // included, and settles now rather than when the call is dispatched.
+        // The call itself is drawn from the phase (the pending step row,
+        // §9.6), never printed: the run may discard it.
+        AgentEvent::ToolCalling { .. } => app.flush_active(),
         // The answer streamed so far was a draft a capability sent back:
         // fold it into one collapsed row before the retry streams.
         AgentEvent::DraftRejected {
@@ -2637,5 +2659,111 @@ mod tests {
                 "{call_id}"
             );
         }
+    }
+    // ── the live area says what the turn does now (design spec §7, §9.5, §9.6) ──
+
+    fn thinking(data: &str) -> AgentEvent {
+        AgentEvent::ThinkingDelta {
+            data: data.to_string(),
+        }
+    }
+
+    fn calling(verb: Option<&str>) -> AgentEvent {
+        AgentEvent::ToolCalling {
+            verb: verb.map(str::to_string),
+        }
+    }
+
+    /// Reasoning shows its last rows live under `◇ Thinking…`; blank lines
+    /// are not rows. Settled, only the `◇ Thought for` row is printed, never
+    /// the reasoning itself.
+    #[tokio::test]
+    async fn the_reasoning_shows_its_last_rows_live_and_prints_none() {
+        let mut app = test_app();
+        app.start_stream();
+        let mut printed = flush(&mut app);
+        handle_agent_event(
+            &mut app,
+            thinking(
+                "First I read the file.\n\nThen the test.\nThe test fails on line 4.\nSo the fix",
+            ),
+        )
+        .await;
+        printed.extend(flush(&mut app));
+        assert_eq!(
+            live(&app),
+            [
+                "  ◇ Thinking…",
+                "    Then the test.",
+                "    The test fails on line 4.",
+                "    So the fix",
+            ]
+        );
+        assert!(printed.is_empty(), "nothing settled yet: {printed:?}");
+        assert_eq!(app.turn.phase.label(), "Thinking");
+
+        handle_agent_event(&mut app, text_delta("Done.")).await;
+        printed.extend(flush(&mut app));
+        assert!(
+            printed.iter().any(|row| row.contains("Thought for")),
+            "{printed:?}"
+        );
+        assert!(
+            printed.iter().all(|row| !row.contains("the fix")),
+            "the reasoning is the detail view's: {printed:?}"
+        );
+    }
+
+    /// While the model writes a call to one of lulu's own tools, the live
+    /// area shows its pending row under what came before it, which settles
+    /// at once (a thought included); the step's own row takes its place at
+    /// `ToolStart`, and only that one is printed.
+    #[tokio::test]
+    async fn a_call_being_written_shows_a_pending_row_until_it_starts() {
+        let mut app = test_app();
+        app.start_stream();
+        let mut printed = flush(&mut app);
+        handle_agent_event(&mut app, thinking("I should run it.")).await;
+        handle_agent_event(&mut app, calling(Some("Run"))).await;
+        printed.extend(flush(&mut app));
+        assert!(
+            printed.iter().any(|row| row.contains("Thought for")),
+            "the thought settles as the call begins: {printed:?}"
+        );
+        let rows = live(&app);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert!(rows[0].starts_with("  ⊙ Run"), "{rows:?}");
+        assert!(rows[0].contains('…'), "{rows:?}");
+        assert!(rows[0].ends_with("writing 0s"), "{rows:?}");
+        assert_eq!(app.turn.phase.label(), "Calling");
+
+        handle_agent_event(&mut app, start_bash("c1")).await;
+        let rows = live(&app);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert!(rows[0].contains("echo hi"), "{rows:?}");
+        assert!(!rows[0].contains("writing"), "{rows:?}");
+        assert_eq!(app.turn.phase.label(), "Running");
+        assert!(
+            flush(&mut app).iter().all(|row| !row.contains('…')),
+            "a pending row is never printed"
+        );
+    }
+
+    /// A call the model writes to a tool lulu cannot name (an MCP tool, one
+    /// that does not exist) has no pending row: the live line says
+    /// `Calling`. One the run discards leaves nothing behind.
+    #[tokio::test]
+    async fn a_call_without_a_verb_or_never_run_leaves_no_row() {
+        let mut app = test_app();
+        app.start_stream();
+        handle_agent_event(&mut app, calling(None)).await;
+        assert!(live(&app).is_empty(), "{:?}", live(&app));
+        assert_eq!(app.turn.phase.label(), "Calling");
+
+        handle_agent_event(&mut app, calling(Some("Edit"))).await;
+        assert_eq!(live(&app).len(), 1);
+        handle_agent_event(&mut app, draft_rejected()).await;
+        assert!(live(&app).is_empty(), "{:?}", live(&app));
+        assert_eq!(app.turn.phase.label(), "Reading");
     }
 }

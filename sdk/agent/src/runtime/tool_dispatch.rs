@@ -4,7 +4,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
-use model::{Decision, ToolLabel, Usage};
+use model::{Decision, ToolLabel, ToolTarget, Usage};
 
 use super::capability_set::{panic_message, GateOutcome};
 use super::tool_recovery::tool_alias;
@@ -33,6 +33,26 @@ where
                 || capabilities_core::tool_label(name, args),
                 |tool| tool.def.label(args),
             )
+    }
+
+    /// The verb a call of `name` shows while its arguments stream: the one
+    /// its tool declares (design spec §9.6), after the same alias resolution
+    /// dispatch applies. `None` for a name that is not one of the run's own
+    /// tools, and for an MCP tool, whose label needs its arguments: what is
+    /// not known is not guessed.
+    pub(super) fn calling_verb(&self, name: &str) -> Option<String> {
+        let name = self.resolve_tool_name(name);
+        let display = self
+            .tools
+            .iter()
+            .find(|tool| tool.def.name == name)?
+            .def
+            .display
+            .as_ref()?;
+        match display.target {
+            ToolTarget::Remote(_) | ToolTarget::RemoteCall => None,
+            _ => Some(display.verb.to_string()),
+        }
     }
 
     /// Map a (possibly hallucinated) tool name to a real one. An exact match is

@@ -1608,6 +1608,9 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
             args: serde_json::json!({}),
             call_id: "c1".into(),
         },
+        AgentEvent::ToolCalling {
+            verb: Some("Edit".into()),
+        },
         AgentEvent::ToolEnd {
             call_id: "c1".into(),
             result: "{}".into(),
@@ -1686,6 +1689,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 AgentEvent::TextDelta { .. } => "TextDelta",
                 AgentEvent::ThinkingDelta { .. } => "ThinkingDelta",
                 AgentEvent::ToolStart { .. } => "ToolStart",
+                AgentEvent::ToolCalling { .. } => "ToolCalling",
                 AgentEvent::ToolEnd { .. } => "ToolEnd",
                 AgentEvent::DraftRejected { .. } => "DraftRejected",
                 AgentEvent::TurnIncomplete { .. } => "TurnIncomplete",

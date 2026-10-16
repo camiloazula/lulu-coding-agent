@@ -197,6 +197,10 @@ where
                         // duplicate into `tc_order`, emitting two
                         // `ToolStart`s and dispatching the call twice (M4).
                         if !tc_starts.contains_key(&id) {
+                            // Shown while its arguments stream: for an edit
+                            // or a write, most of the reply.
+                            let verb = self.calling_verb(&name);
+                            let _ = tx.send(RunEvent::ToolCalling { verb }).await;
                             tc_starts.insert(id.clone(), name);
                             tc_args.insert(id.clone(), String::new());
                             tc_order.push(id);

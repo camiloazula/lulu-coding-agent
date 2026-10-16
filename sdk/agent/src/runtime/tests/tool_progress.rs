@@ -507,3 +507,92 @@ async fn a_tool_start_carries_the_label_its_tool_declares() {
     let _ = handle.await;
     assert_eq!(labels, ["Map workspace", "Frob nicate"]);
 }
+
+/// A call the model starts writing is named at once, before its arguments
+/// are whole: one `ToolCalling` per call, a start repeated across chunks
+/// included, each before any `ToolStart`. Its verb is the one its tool
+/// declares, and none for an MCP tool or a tool that does not exist.
+#[tokio::test]
+async fn a_call_is_named_while_its_arguments_stream() {
+    fn start(id: &str, name: &str) -> StreamEvent {
+        StreamEvent::ToolCallStart {
+            id: id.into(),
+            name: name.into(),
+        }
+    }
+    fn args(id: &str, fragment: &str) -> StreamEvent {
+        StreamEvent::ToolCallArgsDelta {
+            id: id.into(),
+            fragment: fragment.into(),
+        }
+    }
+    let first = vec![
+        start("c0", "map_folder"),
+        args("c0", "{\"path\""),
+        // The name lands in a second chunk too (M4): still one call.
+        start("c0", "map_folder"),
+        args("c0", ":\".\"}"),
+        StreamEvent::ToolCallEnd { id: "c0".into() },
+        start("c1", "search_issues"),
+        args("c1", "{}"),
+        StreamEvent::ToolCallEnd { id: "c1".into() },
+        start("c2", "frob_nicate"),
+        args("c2", "{}"),
+        StreamEvent::ToolCallEnd { id: "c2".into() },
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::ToolUse),
+        },
+    ];
+    let turns = vec![first, text_turn("done")];
+    let tool = |name: &'static str, display: model::ToolDisplay| {
+        Tool::from_def(
+            ToolDef::new(
+                name,
+                "test tool",
+                serde_json::json!({"type": "object", "properties": {"path": {"type": "string"}}}),
+            )
+            .with_display(display),
+            |(): (), _args| Box::pin(async move { Ok("{}".to_string()) }),
+        )
+        .read_only()
+    };
+    let agent = Arc::new(
+        Runner::<(), String>::builder()
+            .model_arc(Arc::new(ScriptedModel::new(turns)))
+            .system_prompt("sys")
+            .tool(tool(
+                "map_folder",
+                model::ToolDisplay::new("Map", model::ToolTarget::Folder("path")),
+            ))
+            .tool(tool(
+                "search_issues",
+                model::ToolDisplay::remote("github", "search_issues"),
+            ))
+            .max_iterations(5)
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    let (mut rx, handle) = agent.run_stream((), "go", vec![]);
+    let mut seen = Vec::new();
+    while let Some(event) = rx.recv().await {
+        match event {
+            RunEvent::ToolCalling { verb } => seen.push(format!("calling {verb:?}")),
+            RunEvent::ToolStart { call_id, .. } => seen.push(format!("start {call_id}")),
+            _ => {}
+        }
+    }
+    let _ = handle.await;
+    assert_eq!(
+        seen,
+        [
+            "calling Some(\"Map\")",
+            "calling None",
+            "calling None",
+            "start c0",
+            "start c1",
+            "start c2",
+        ]
+    );
+}

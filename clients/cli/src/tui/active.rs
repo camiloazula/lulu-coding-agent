@@ -10,13 +10,16 @@ use ratatui::{
 };
 
 use crate::app::App;
-use crate::turn::render::{active_block_to_lines, block_to_lines};
+use crate::turn::render::{
+    active_block_to_lines, block_to_lines, pending_call_lines, reasoning_tail,
+};
 use crate::turn::{ToolStatus, TurnBlock};
 
 /// Renderable rows for the live blocks: the reads or searches held back for
 /// folding (`scrollback::fold`), the steps still running that streamed text
 /// pushed out of the active block, then the current block: the assistant text
-/// not yet printed (§9.8), the `◇ Thinking…` row, or a step. Viewport sizing
+/// not yet printed (§9.8), the `◇ Thinking…` row and the reasoning's last
+/// rows, or a step; then the call the model is still writing. Viewport sizing
 /// and drawing share this, so the live area is exactly as tall as what it
 /// draws. A running step shows how long it has run (`running 4s`).
 pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
@@ -52,14 +55,41 @@ pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
         Some(active) => lines.extend(active_block_to_lines(active, width)),
         None => {}
     }
+    // The call the model is writing, under what it wrote before it (§9.6).
+    if let Some((verb, since)) = app.turn.phase.pending_call() {
+        lines.extend(pending_call_lines(
+            verb,
+            since.elapsed().as_millis() as u64,
+            width,
+        ));
+    }
     lines
 }
 
+/// How many of [`active_lines`]' last rows are the reasoning's live tail
+/// (§9.5): the first rows the live area gives up when it is short (§7).
+pub(crate) fn tail_rows(app: &App, width: usize) -> usize {
+    match &app.conversation.active_block {
+        Some(TurnBlock::Thinking { text, .. }) if app.turn.phase.pending_call().is_none() => {
+            reasoning_tail(text, width).len()
+        }
+        _ => 0,
+    }
+}
+
+/// Draw the live rows into `active_area`. Short of rows, the reasoning's tail
+/// (the last `tail` of `lines`, [`tail_rows`]) gives up its oldest rows
+/// first, so the `◇ Thinking…` row stays; then the oldest rows go, so the
+/// bottom of the live block stays.
 pub(crate) fn render_active(
     frame: &mut crate::runtime::terminal::Frame,
     active_area: Rect,
-    lines: Vec<Line<'static>>,
+    mut lines: Vec<Line<'static>>,
+    tail: usize,
 ) {
+    let over = lines.len().saturating_sub(active_area.height as usize);
+    let from = lines.len().saturating_sub(tail);
+    lines.drain(from..from + over.min(tail));
     // We only render the single in-flight block here. Everything else
     // has already been pushed to scrollback by `pending_lines`. This is
     // the core of the stacking feel: the viewport is just a mutable

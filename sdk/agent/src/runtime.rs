@@ -116,6 +116,16 @@ pub enum RunEvent<O> {
         args: serde_json::Value,
         call_id: String,
     },
+    /// The model began writing a call to `name`: its arguments are still
+    /// streaming, and `ToolStart` follows only once they are whole and the
+    /// call is dispatched (never, when the run discards it). `verb` is the
+    /// verb the tool declares (design spec §9.6) when the name is one of the
+    /// run's own tools; `None` for an MCP tool, a tool that does not exist or
+    /// a name the stream split. Sent once per call; any later event but a
+    /// `UsageUpdate` ends it, the reply's `RequestCounted` at the latest.
+    ToolCalling {
+        verb: Option<String>,
+    },
     ToolEnd {
         call_id: String,
         result: String,
