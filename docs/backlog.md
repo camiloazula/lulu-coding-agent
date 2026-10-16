@@ -209,6 +209,11 @@ Not planned. Each reopens only if its reason changes.
   *From:* engines PR 2.
 - **A moving gauge is pinned only by tests.** One-shot shows no meter.
   *From:* engines PR 3, PR 12.
+- **No generation rate on the live line.** OpenAI-compatible engines report
+  their tokens only when a reply ends (`stream_options.include_usage`), so a
+  rate while it streams would be an estimate, and the live line says only
+  what the events prove. Reopens if lulu asks an engine for counts per chunk.
+  *From:* #435.
 
 ## 5. For the day there is a release
 

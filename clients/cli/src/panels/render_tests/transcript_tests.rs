@@ -145,7 +145,7 @@ fn the_transcript_matches_the_working_mockup() {
         .iter()
         .position(|row| *row == run)
         .unwrap_or_else(|| panic!("{rows:#?}"));
-    assert_eq!(rows[at + 1], "  ⠋ Working  14s · 3.1k tokens · esc stop");
+    assert_eq!(rows[at + 1], "  ⠋ Running  14s · 3.1k tokens · esc stop");
     assert!(
         rows.iter()
             .any(|row| row.starts_with("  enter queue for after this turn")),
@@ -399,6 +399,8 @@ fn streaming_text_is_drawn_live_until_its_block_closes() {
     app.start_stream();
     app.turn.stream_start = Instant::now().checked_sub(Duration::from_secs(14));
     app.turn.stream_out_tokens = 3_100;
+    // Text streams: its deltas set the live line to `Writing`.
+    app.turn.phase = crate::app::Phase::Writing;
     app.append_text("**Done.** `lulu status --json` prints the report.\n\n- Added a `json` flag");
     assert_eq!(
         printed(&mut app),
@@ -411,7 +413,7 @@ fn streaming_text_is_drawn_live_until_its_block_closes() {
         text[..2],
         [
             "    • Added a json flag",
-            "  ⠋ Working  14s · 3.1k tokens · esc stop"
+            "  ⠋ Writing  14s · 3.1k tokens · esc stop"
         ],
         "{text:#?}"
     );

@@ -5,7 +5,7 @@
 
   The status tests live in slash/tests.rs. I'll run them first.
 
-  ⠋ Working  14s
+  ⠋ Running  14s
 
   ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ ⊘ Run a command?                                                               default mode asks before commands │

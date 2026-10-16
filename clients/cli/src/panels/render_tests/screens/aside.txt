@@ -7,7 +7,7 @@
 
   ⊙ Run     cargo test -p lulu status                                                                       running 4s
 
-  ⠋ Working  14s · 3.1k tokens
+  ⠋ Running  14s · 3.1k tokens
 
   ╭ Aside ──────────────────────────────────────────────────────────────────────────────────────────────── not saved ╮
   │ what does --no-verify do?                                                                                        │

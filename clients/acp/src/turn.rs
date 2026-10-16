@@ -570,6 +570,7 @@ impl AcpState {
                 }
                 // Never forwarded to a turn (`is_turn_event` says why each).
                 AgentEvent::UsageUpdate { .. }
+                | AgentEvent::ToolCalling { .. }
                 | AgentEvent::ContextUsage { .. }
                 | AgentEvent::SlashCommandsUpdated { .. }
                 | AgentEvent::SessionSaved { .. }
@@ -1194,6 +1195,10 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         // Gauges with no ACP wire equivalent: the token count and the
         // context meter.
         AgentEvent::UsageUpdate { .. } | AgentEvent::ContextUsage { .. } => false,
+        // A call still being written: ACP cannot take back a tool call it
+        // announced, and the run may discard this one before it runs. Its
+        // `ToolStart` announces it once it is whole and dispatched.
+        AgentEvent::ToolCalling { .. } => false,
         // Persistence and boundaries: the editor names its own session.
         AgentEvent::SessionSaved { .. } | AgentEvent::SessionCleared => false,
         // The router answers these itself, turn or no turn.

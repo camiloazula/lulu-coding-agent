@@ -286,6 +286,8 @@ impl App {
         self.disarm_double_presses();
         self.turn.stream_start = Some(std::time::Instant::now());
         self.turn.stream_out_tokens = 0;
+        // The request is on its way: the engine reads it first.
+        self.turn.phase = crate::app::Phase::Reading;
         self.turn.started_tools.clear();
         self.turn.settled_calls.clear();
         // What `/copy` carried on belonged to the last turn.
@@ -308,6 +310,7 @@ impl App {
             Some(at),
         ) = (&self.conversation.active_block, at)
         {
+            self.turn.phase = crate::app::Phase::Running;
             self.turn.started_tools.insert(
                 call_id.clone(),
                 crate::app::StartedTool {
@@ -324,6 +327,7 @@ impl App {
     pub(crate) fn finish_stream(&mut self) {
         self.release_running_steps();
         self.turn.is_streaming = false;
+        self.turn.phase = crate::app::Phase::default();
         self.turn.started_tools.clear();
         self.turn.settled_calls.clear();
         self.turn.stream_start = None;

@@ -344,22 +344,24 @@ fn live_text_lines(text: &str, width: usize) -> Vec<Line<'static>> {
 // being written, drawn as it will be printed. Blocks that closed are already
 // in scrollback (`scrollback::collect_streaming_lines` peels them off the
 // active block's text), so no row is ever both here and there. Reasoning
-// shows only its `◇ Thinking…` row; tool calls show their step row.
+// shows its `◇ Thinking…` row and its last rows; tool calls show their step
+// row, and a call still being written its pending row.
 
 pub(crate) fn active_block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'static>> {
     sanitize_lines(match block {
         TurnBlock::Text { text } => live_text_lines(text, width),
-        TurnBlock::Thinking { .. } => {
-            // Live indicator while the model reasons: a single status
-            // row, not the streaming text. The reasoning content stays in
-            // `active_block.text` and only renders into scrollback once
-            // the block settles (via `flush_active` → compact
-            // `◇ Thought for Xs` row).
-            vec![Line::from(vec![
+        TurnBlock::Thinking { text, .. } => {
+            // Live while the model reasons: the `◇ Thinking…` row and the
+            // reasoning's last rows under it. Once the block settles only
+            // the compact `◇ Thought for Xs` row is printed (`flush_active`);
+            // the whole text is the detail view's.
+            let mut lines = vec![Line::from(vec![
                 Span::raw("  "),
                 Glyph::Reasoning.span(),
                 Span::styled("Thinking…", Style::default().fg(theme().hint)),
-            ])]
+            ])];
+            lines.extend(reasoning_tail(text, width));
+            lines
         }
         TurnBlock::ToolCall {
             name,
@@ -380,6 +382,57 @@ pub(crate) fn active_block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line
         }
         _ => Vec::new(),
     })
+}
+
+/// Rows of reasoning drawn live under `◇ Thinking…` (§9.5): the sentence
+/// being written and some of the one before. More would push the input down
+/// for text that is gone once the block settles.
+pub(crate) const REASONING_TAIL_ROWS: usize = 3;
+
+/// The last [`REASONING_TAIL_ROWS`] rows of `text` wrapped at `width`, in
+/// `hint`, under the `Thinking…` word. Blank lines are not rows. Only the
+/// end of the text is wrapped, so a long thought costs a frame no more than
+/// a short one. Too narrow for a readable row, there is none.
+pub(crate) fn reasoning_tail(text: &str, width: usize) -> Vec<Line<'static>> {
+    // `  ◇ ` comes off the row's width, and the right margin.
+    let indent = LEFT_GUTTER as usize + crate::ui_text::display_width(&Glyph::Reasoning.marker());
+    let budget = width.saturating_sub(indent + RIGHT_MARGIN as usize);
+    if budget < 12 {
+        return Vec::new();
+    }
+    // A paragraph's end, a few times the bytes the tail's rows can hold: the
+    // row it starts on is cut mid-word and falls outside the tail.
+    let keep = budget * (REASONING_TAIL_ROWS + 1) * 4;
+    let mut rows: Vec<String> = Vec::new();
+    'lines: for line in text.lines().rev().map(str::trim).filter(|l| !l.is_empty()) {
+        let start = line.len().saturating_sub(keep);
+        let start = (start..line.len())
+            .find(|&at| line.is_char_boundary(at))
+            .unwrap_or(line.len());
+        for piece in textwrap::wrap(&line[start..], budget).into_iter().rev() {
+            rows.push(piece.into_owned());
+            if rows.len() == REASONING_TAIL_ROWS {
+                break 'lines;
+            }
+        }
+    }
+    let style = Style::default().fg(theme().hint);
+    rows.into_iter()
+        .rev()
+        .map(|row| {
+            Line::from(vec![
+                Span::raw(" ".repeat(indent)),
+                Span::styled(row, style),
+            ])
+        })
+        .collect()
+}
+
+/// The call the model is writing, while its arguments stream (§9.6):
+/// `⊙ Edit    …    writing 4s`. Only the live area draws it; the step's own
+/// row takes its place once the call is whole and dispatched.
+pub(crate) fn pending_call_lines(verb: &str, elapsed_ms: u64, width: usize) -> Vec<Line<'static>> {
+    sanitize_lines(vec![tool::render_pending_call(verb, elapsed_ms, width)])
 }
 
 #[cfg(test)]

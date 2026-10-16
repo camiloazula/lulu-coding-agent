@@ -219,6 +219,9 @@ impl Frame {
                 after,
                 notice: agent::present::compacted(before, after),
             }),
+            // A call still being written: its `ToolStart` frame names it once
+            // it is whole and dispatched, and a discarded one never is.
+            RunEvent::ToolCalling { .. } => None,
             RunEvent::FinalOutput(_)
             | RunEvent::Deferred(_)
             | RunEvent::TurnIncomplete(_)

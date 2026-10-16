@@ -1231,9 +1231,13 @@ async fn run_one_shot_to(
                     Problem::AgentGone.title()
                 ));
             }
-            // Reasoning and tool results are not the answer: stdout carries
-            // only the answer text.
-            Some(agent::AgentEvent::ThinkingDelta { .. } | agent::AgentEvent::ToolEnd { .. }) => {}
+            // Reasoning, a call being written and tool results are not the
+            // answer: stdout carries only the answer text.
+            Some(
+                agent::AgentEvent::ThinkingDelta { .. }
+                | agent::AgentEvent::ToolCalling { .. }
+                | agent::AgentEvent::ToolEnd { .. },
+            ) => {}
             // Gauges for a status line one-shot does not have.
             Some(
                 agent::AgentEvent::UsageUpdate { .. } | agent::AgentEvent::ContextUsage { .. },
@@ -1809,6 +1813,47 @@ mod cli_tests {
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
     }
 
+    /// A call being written is not the answer: stdout holds the text before
+    /// it and after it, nothing of the call, and nothing reaches `err`.
+    #[tokio::test]
+    async fn one_shot_prints_nothing_for_a_call_being_written() {
+        let (op_tx, _op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(8);
+        for event in [
+            AgentEvent::TextDelta {
+                data: "Looking.".to_string(),
+            },
+            AgentEvent::ToolCalling {
+                verb: Some("Read".to_string()),
+            },
+            AgentEvent::ToolCalling { verb: None },
+            AgentEvent::TextDelta {
+                data: " Done.".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "look".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("the turn answers");
+        assert_eq!(String::from_utf8(out).unwrap(), "Looking. Done.\n");
+        assert!(err.is_empty(), "{}", String::from_utf8_lossy(&err));
+    }
+
     #[tokio::test]
     async fn one_shot_waits_for_true_idle_after_output_done() {
         let (op_tx, mut op_rx) = mpsc::channel(4);
@@ -2324,6 +2369,9 @@ mod cli_tests {
                 args: serde_json::json!({}),
                 call_id: "c1".to_string(),
             },
+            AgentEvent::ToolCalling {
+                verb: Some("Read".to_string()),
+            },
             AgentEvent::ToolEnd {
                 call_id: "c1".to_string(),
                 result: "{}".to_string(),
@@ -2404,6 +2452,7 @@ mod cli_tests {
                 AgentEvent::TextDelta { .. } => "TextDelta",
                 AgentEvent::ThinkingDelta { .. } => "ThinkingDelta",
                 AgentEvent::ToolStart { .. } => "ToolStart",
+                AgentEvent::ToolCalling { .. } => "ToolCalling",
                 AgentEvent::ToolEnd { .. } => "ToolEnd",
                 AgentEvent::DraftRejected { .. } => "DraftRejected",
                 AgentEvent::TurnIncomplete { .. } => "TurnIncomplete",
@@ -2426,7 +2475,7 @@ mod cli_tests {
             .collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 21, "one of each variant");
+        assert_eq!(names.len(), 22, "one of each variant");
 
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(events.len());
