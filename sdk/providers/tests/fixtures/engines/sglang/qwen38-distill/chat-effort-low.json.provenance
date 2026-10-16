@@ -1,0 +1,3 @@
+provenance: live (lulu engine check --efforts)
+version: 0.0.0.dev1+gb2cb24995.d20261008
+from: POST http://127.0.0.1:30000/v1/chat/completions (HTTP 200), model /Users/camilo/Development/sglang/overlays/qwen38-distill-text, on 2026-10-15
