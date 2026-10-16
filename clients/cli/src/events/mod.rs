@@ -48,9 +48,11 @@ pub(crate) async fn agent_reply<T>(
 }
 
 /// The user's typed prompts, chronological, pulled from a loaded session's
-/// messages for seeding the input history. Only `User` messages carrying `Text`
-/// count: tool-result turns are also `User` role but carry `ToolResult` parts
-/// (no `Text`), and assistant/system messages are skipped. Note a prompt that
+/// messages for seeding the input history: each message's first `Text` part,
+/// the words typed. A saved `!cmd` run is a text part after them (§9.18), never
+/// a prompt to recall. Only `User` messages carrying `Text` count: tool-result
+/// turns are also `User` role but carry `ToolResult` parts (no `Text`), and
+/// assistant/system messages are skipped. Note a prompt that
 /// used `@file` mentions is stored post-expansion, so its recalled form is what
 /// was actually sent, not the raw `@` shorthand.
 fn session_user_prompts(messages: &[Message]) -> Vec<String> {
@@ -58,14 +60,14 @@ fn session_user_prompts(messages: &[Message]) -> Vec<String> {
         .iter()
         .filter(|m| m.role == Role::User)
         .filter_map(|m| {
-            let text: String = m
+            let text = m
                 .parts
                 .iter()
-                .filter_map(|p| match p {
+                .find_map(|p| match p {
                     Part::Text { content } => Some(content.as_ref()),
                     _ => None,
                 })
-                .collect();
+                .unwrap_or_default();
             let trimmed = text.trim();
             (!trimmed.is_empty()).then(|| trimmed.to_string())
         })
@@ -259,12 +261,14 @@ pub(crate) async fn run_loop(
                 schedule_reflow_if_needed(terminal, app)?;
             }
 
-            // Output from a spawned `!cmd` shell escape. Push it straight
-            // into scrollback; draining extras coalesces a burst.
+            // A spawned `!cmd` shell escape ended: printed now between turns,
+            // held in the shell card during one, and asking either way to be
+            // saved into the conversation or left out (§9.18). Draining
+            // extras coalesces a burst.
             Some(block) = local_rx.recv() => {
-                app.conversation.pending_blocks.push(block);
+                app.shell_run_finished(block);
                 while let Ok(block) = local_rx.try_recv() {
-                    app.conversation.pending_blocks.push(block);
+                    app.shell_run_finished(block);
                 }
             }
 

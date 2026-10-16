@@ -75,6 +75,9 @@ pub(crate) enum Escape {
     Deny,
     /// Step 3: answer the open confirmation with its safe choice.
     Keep,
+    /// Step 4: leave the shell card's runs out of the conversation (§9.18).
+    /// The turn goes on.
+    Shell,
     /// Step 4: close the aside card. The turn goes on.
     Aside,
     /// Step 5: stop the running turn. The typed text stays.
@@ -122,6 +125,8 @@ pub(crate) fn escape_step(app: &App) -> Escape {
         Escape::Deny
     } else if app.confirmation.is_some() {
         Escape::Keep
+    } else if app.shell.is_asking() {
+        Escape::Shell
     } else if app.aside.is_some() {
         Escape::Aside
     } else if app.turn.is_streaming {
@@ -198,6 +203,7 @@ pub(crate) fn input_keymap(app: &App) -> Keymap {
             .aside
             .as_ref()
             .is_some_and(|aside| matches!(aside.status, AsideStatus::Answered(_))),
+        shell: app.shell.is_asking(),
         redo: app.turn.redo,
         step: app.has_detail_step(),
     })
@@ -302,6 +308,10 @@ fn escape(app: &mut App) -> KeyAction {
         Escape::Deny => answer_approval(app, Choice::Deny),
         Escape::Keep => {
             app.confirmation = None;
+            KeyAction::None
+        }
+        Escape::Shell => {
+            app.leave_out_shell_runs();
             KeyAction::None
         }
         Escape::Aside => {
@@ -569,6 +579,8 @@ fn input_action(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
         Action::CycleMode => return KeyAction::CyclePermissions,
         Action::ClearInput => app.clear_input(),
         Action::KeepAnswer => app.keep_aside(),
+        Action::SaveRun => app.save_shell_runs(),
+        Action::LeaveOut => app.leave_out_shell_runs(),
         Action::Move => {
             // `palette_idx` counts moves from where the focus starts.
             let (matches, focus) = cmd_focus(app);

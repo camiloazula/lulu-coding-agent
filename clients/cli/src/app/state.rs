@@ -210,6 +210,8 @@ impl App {
         // was about (§9.17); an answer still on its way is dropped by id.
         self.detail = None;
         self.aside = None;
+        // `!cmd` runs asking or saved went with that conversation (§9.18).
+        self.shell = crate::app::shell::ShellRuns::default();
         self.conversation.last_response.clear();
         self.conversation.copy_continues = false;
         self.turn.pending_user_msgs.clear();
@@ -349,6 +351,8 @@ impl App {
     pub(crate) fn finish_stream(&mut self) {
         self.release_running_steps();
         self.turn.is_streaming = false;
+        // The `!cmd` runs saved while it ran, after its own rows (§9.18).
+        self.print_saved_shell_runs();
         self.turn.phase = crate::app::Phase::default();
         self.turn.started_tools.clear();
         self.turn.settled_calls.clear();

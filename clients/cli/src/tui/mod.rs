@@ -23,6 +23,7 @@ pub(crate) mod focus;
 pub(crate) mod input;
 pub(crate) mod palette;
 pub(crate) mod question;
+pub(crate) mod shell;
 pub(crate) mod status;
 
 use active::{active_lines, render_active};
@@ -90,8 +91,15 @@ pub(crate) enum Section {
     /// The question card (§9.11): an approval or a confirmation (blank ·
     /// card · an approval's keys row · blank).
     Question,
+    /// One blank row above the shell card when nothing else supplies it, as
+    /// for the aside card.
+    ShellSep,
+    /// The shell card (§9.18): the `!cmd` runs asking to be saved or left
+    /// out, with its keys row under it.
+    Shell,
     /// One blank row above the aside card when nothing else supplies it: no
-    /// live line over it, and scrollback does not end in a blank.
+    /// live line over it, and scrollback does not end in a blank; and always
+    /// under a shell card.
     AsideSep,
     /// The aside card (§9.17): a side question and its answer, with its keys
     /// row under it.
@@ -122,10 +130,11 @@ pub(crate) enum Section {
 
 impl Section {
     /// The blank rows between blocks.
-    const BLANKS: [Section; 5] = [
+    const BLANKS: [Section; 6] = [
         Section::ActiveSep,
         Section::WorkingSep,
         Section::WorkingTailSep,
+        Section::ShellSep,
         Section::AsideSep,
         Section::InputMargin,
     ];
@@ -190,6 +199,7 @@ impl ChromeLayout {
         order.extend(Section::BLANKS.map(|blank| (blank, 0)));
         order.extend([
             (Section::Queue, 0),
+            (Section::Shell, self.least_of(Section::Shell)),
             (Section::Aside, self.least_of(Section::Aside)),
             (Section::Working, 0),
             (Section::Input, 1),
@@ -317,15 +327,27 @@ pub(crate) fn compute_chrome(
     // The aside card sits above the input with a blank row between them. Its
     // own blank above comes from the live line's tail separator while a turn
     // runs, from the question's trailing blank, or from scrollback's.
-    let aside_sep: u16 = u16::from(
-        aside_rows > 0
-            && !app.turn.is_streaming
-            && question_h == 0
-            && (active_rows > 0 || !app.conversation.last_pushed_was_blank),
-    );
+    // The shell card (§9.18) sits above the aside card, set off the same way;
+    // under it the aside card always needs its own blank.
+    let shell_rows = shell::height(app);
+    let card_sep = |rows: u16| {
+        u16::from(
+            rows > 0
+                && !app.turn.is_streaming
+                && question_h == 0
+                && (active_rows > 0 || !app.conversation.last_pushed_was_blank),
+        )
+    };
+    let shell_sep = card_sep(shell_rows);
+    let aside_sep: u16 = if shell_rows > 0 {
+        u16::from(aside_rows > 0)
+    } else {
+        card_sep(aside_rows)
+    };
     let input_margin: u16 = u16::from(
         queue_h > 0
             || aside_rows > 0
+            || shell_rows > 0
             || (question_h == 0
                 && working_tail_sep == 0
                 && (active_rows > 0 || !app.conversation.last_pushed_was_blank)),
@@ -359,6 +381,8 @@ pub(crate) fn compute_chrome(
         (Section::Working, working_h),
         (Section::WorkingTailSep, working_tail_sep),
         (Section::Question, question_h),
+        (Section::ShellSep, shell_sep),
+        (Section::Shell, shell_rows),
         (Section::AsideSep, aside_sep),
         (Section::Aside, aside_rows),
         (Section::Queue, queue_h),
@@ -379,6 +403,7 @@ pub(crate) fn compute_chrome(
         (Section::Palette, palette_least_height(app)),
         (Section::FilePicker, file_picker_least_height(app)),
         (Section::Question, question::least_height(app)),
+        (Section::Shell, shell::least_height(app)),
         (Section::Aside, aside::least_height(app)),
     ];
     ChromeLayout {
@@ -454,6 +479,7 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     let active_area = area_of(Section::Active).unwrap_or_default();
     let working_area = area_of(Section::Working);
     let question_area = area_of(Section::Question);
+    let shell_area = area_of(Section::Shell);
     let aside_area = area_of(Section::Aside);
     let queue_area = area_of(Section::Queue);
     let sep_top_area = area_of(Section::SepTop).unwrap_or_default();
@@ -504,6 +530,11 @@ pub(crate) fn render(app: &mut App, frame: &mut crate::runtime::terminal::Frame)
     // ── the question card (above the input chrome, §9.11) ───────────────────
     if let Some(a) = question_area {
         question::render(app, frame, a);
+    }
+
+    // ── the shell card (above the aside card, §9.18) ─────────────────────────
+    if let Some(a) = shell_area {
+        shell::render(app, frame, a);
     }
 
     // ── the aside card (above the input, §9.17) ──────────────────────────────

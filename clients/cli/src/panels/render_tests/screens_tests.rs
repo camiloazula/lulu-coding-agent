@@ -53,6 +53,8 @@ enum Screen {
     Diffs,
     Approval,
     Aside,
+    /// A `!cmd` run that ended during a turn, asking to be saved (§9.18).
+    Shell,
     Palette,
     Model,
     /// The same tab with keys lulu holds and will not use (a project config
@@ -107,13 +109,14 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 30] = [
+    const ALL: [Screen; 31] = [
         Screen::Welcome,
         Screen::Working,
         Screen::Done,
         Screen::Diffs,
         Screen::Approval,
         Screen::Aside,
+        Screen::Shell,
         Screen::Palette,
         Screen::Model,
         Screen::ModelNoKey,
@@ -148,6 +151,7 @@ impl Screen {
             Screen::Diffs => "diffs",
             Screen::Approval => "approval",
             Screen::Aside => "aside",
+            Screen::Shell => "shell",
             Screen::Palette => "palette",
             Screen::Model => "model",
             Screen::ModelNoKey => "model-no-key",
@@ -294,6 +298,20 @@ impl Screen {
                 ("›", Fg(Accent)),
                 ("Allow once", Bg(Raised)),
                 ("Answer the question", Fg(Hint)),
+            ],
+            Screen::Shell => &[
+                // The input keeps the keyboard: the card's border is `line`.
+                ("╭", Fg(Rule)),
+                ("Shell", Bold(Text)),
+                ("goes with your next message", Fg(Hint)),
+                ("✗", Fg(Err)),
+                ("cargo test -p lulu status", Fg(Muted)),
+                ("31 lines", Fg(Hint)),
+                ("… 22 more lines", Fg(Hint)),
+                ("test result: FAILED", Fg(Muted)),
+                ("enter", Bold(Text)),
+                ("leave out", Fg(Hint)),
+                ("Running", Bold(Accent)),
             ],
             Screen::Aside => &[
                 // The input keeps the keyboard: the card's border is `line`.
@@ -481,6 +499,7 @@ impl Screen {
             }
             Screen::Approval => terminal(&mut approval(), Vec::new(), size),
             Screen::Aside => terminal(&mut aside(), Vec::new(), size),
+            Screen::Shell => terminal(&mut shell(), Vec::new(), size),
             Screen::Palette => {
                 let mut app = after_a_turn(model_cfg());
                 set_input(&mut app, "/mo");
@@ -988,6 +1007,28 @@ fn approval() -> App {
             text: "The status tests live in `slash/tests.rs`. I'll run them first.".to_string(),
         },
     ];
+    app
+}
+
+/// The shell card over the aside mockup's running turn: `!cargo test` ended
+/// while it ran, so it waits in the card with its output's last rows rather
+/// than landing between the agent's steps (§9.18).
+fn shell() -> App {
+    let mut app = aside();
+    app.dismiss_aside();
+    let log: String = (1..=30)
+        .map(|n| format!("test status::case_{n:02} ... ok\n"))
+        .chain(std::iter::once(
+            "test result: FAILED. 29 passed; 1 failed".to_string(),
+        ))
+        .collect();
+    app.shell_run_finished(crate::turn::local_tool_block(
+        crate::turn::step::LOCAL_RUN,
+        serde_json::json!({ "value": "cargo test -p lulu status" }),
+        ToolStatus::Error,
+        format!("exit 101: {log}"),
+        Some(6_200),
+    ));
     app
 }
 

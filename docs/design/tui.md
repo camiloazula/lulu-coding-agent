@@ -192,7 +192,8 @@ so bare letters act there and nowhere else. The detail view: `↑↓` scroll,
 2. Close the detail view, the file picker, the palette or the sheet (one
    level: a sub-screen goes back to its list).
 3. Answer an open question with its safe choice.
-4. Close the aside card (§9.17). The turn goes on.
+4. Leave the shell card's runs out (§9.18), then close the aside card
+   (§9.17). The turn goes on.
 5. Stop the running turn. Your typed text stays.
 6. Clear the input, on the second press in a row within two seconds: the
    first only arms it (the status line says `press esc again to clear`),
@@ -249,8 +250,8 @@ The live area, top to bottom, each part only when present:
    light is gone and the word is still: a still word is your move. Under
    `NO_COLOR` nothing is painted, so the bold word alone remains.
 4. A question card (§9.11) and its keys.
-5. The aside card (§9.17) and its keys row, under a question when both are
-   open.
+5. The shell card (§9.18), then the aside card (§9.17), each with its
+   keys row, under a question when one is open.
 6. Queued messages: `↳ …`, then `… N more`.
 7. The input box (rounded border, 1–8 text rows).
 8. The hint row for the input. A sheet, the palette and the file picker
@@ -276,8 +277,8 @@ its rows; the live area then gives it everything but the input box and the
 status line. Short of rows the live area gives up, in order
 (`tui::ChromeLayout::shrink_order`): the live block (the reasoning's tail
 first, its oldest rows, then the block's top rows), a list above its least
-height, the hint row, blank rows, queued messages, the aside card's answer
-rows, the live line, the input down to one row (it scrolls to its caret),
+height, the hint row, blank rows, queued messages, the shell card's
+output rows (from their top), the aside card's answer rows, the live line, the input down to one row (it scrolls to its caret),
 the list, then a question card down to its title and choices. A sheet
 short of rows gives up its spacing before any row of its list, filter,
 detail or hints: first the blank rows between its groups, then the blank
@@ -1089,6 +1090,57 @@ printed into scrollback, so it leaves nothing behind when it closes.
   in what it reads, and it records nothing. It never enters the session
   agent's op queue, so it can hold up neither an approval nor a stop.
   An editor asks it over ACP too, with the same words (`acp.md` §9.17).
+
+### 9.18 Shell card
+
+`!cmd` runs your own shell command (`events/submit.rs`). Each run ends with a
+choice, made with its output in front of you: `enter` saves it into the
+conversation, `esc` leaves it out. Save is the default (`app/shell.rs`,
+`tui/shell.rs`).
+
+```
+  ╭ Shell ─────────────────────────────── goes with your next message ╮
+  │ ✗ cargo test -p lulu status  31 lines                              │
+  │                                                                    │
+  │ … 22 more lines                                                    │
+  │ test result: FAILED. 29 passed; 1 failed                           │
+  ╰────────────────────────────────────────────────────────────────────╯
+  enter save  ·  esc leave out
+```
+
+- **When it ends**: between turns its step row (§9.6) is printed at once.
+  During a turn it waits in the card, never printed between the agent's own
+  steps, and the card shows the last 10 rows of its output (`OUTPUT_ROWS`),
+  after `… N more lines` when there are more.
+- **Card**: like the aside card (§9.17): in the content column above it, a
+  `line` border (the input keeps the keyboard), `Shell` bold on the left and
+  `goes with your next message` in `hint` on the right, then a row per run
+  asking: its glyph, the command in `muted`, its size in `hint`. Its keys
+  row comes from the keymap of the moment (§6.3). Short of rows the output
+  gives up its rows from the top; the runs' rows stay.
+- **Keys**: `enter save` on an empty input; `esc leave out`, rung 4 of the
+  esc ladder (§6.2), before the aside card and before the turn stops.
+  Sending a message, or queueing one during a turn, with the card up saves
+  it: the common flow, `!cargo test` then "fix it", costs no key, and
+  leaving output out is always a deliberate `esc`.
+- **Saved**: a run that waited out a turn is printed when the turn ends,
+  after the turn's rows. Every saved run goes with the next message sent,
+  in the order they ran, as a text part of its own after the message's
+  words: the command, whether it succeeded, and its output, cut to the
+  window's tool-output budget (`spill::offload_budget`), head and tail kept,
+  the cut named. Nothing is appended to the conversation by itself, and
+  `@` mentions in the output are never expanded. A run that ended during a
+  turn is marked as such, since it may show files as they were then. The
+  message bar shows only the words typed, and input history recalls only
+  them. `/retry` keeps the runs, with the question they went with.
+- **Left out**: a printed run gets a notice (§9.9), `!cmd was left out of
+  the conversation`; one that waited out a turn leaves nothing behind.
+- **A conversation left**: `/clear` and `/resume` drop the runs asking or
+  saved, with the conversation they belonged to; so does quitting.
+- **Not shed**: saved output is part of a user message, so the shedding of
+  old tool output does not reach it; the budget cut is its bound.
+- **TUI only**: ACP editors run commands in their own terminal, and
+  one-shot has no `!`.
 
 ## 10. Commands
 

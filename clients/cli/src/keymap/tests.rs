@@ -9,10 +9,10 @@ fn text(line: &Line<'_>) -> String {
         .collect()
 }
 
-/// Every input state: each combination of the seven facts, with each redo.
+/// Every input state: each combination of the eight facts, with each redo.
 fn input_states() -> Vec<InputState> {
     let mut states = Vec::new();
-    for bits in 0..128_u8 {
+    for bits in 0..=255_u8 {
         for redo in [None, Some(Redo::Resume), Some(Redo::TryAgain)] {
             states.push(InputState {
                 running: bits & 1 != 0,
@@ -21,6 +21,7 @@ fn input_states() -> Vec<InputState> {
                 history: bits & 8 != 0,
                 aside: bits & 32 != 0,
                 answered: bits & 64 != 0,
+                shell: bits & 128 != 0,
                 redo,
                 step: bits & 16 != 0,
             });
@@ -237,6 +238,7 @@ fn esc_is_bound_only_where_the_ladder_gives_it_a_step() {
             history: false,
             aside: false,
             answered: false,
+            shell: false,
             redo: None,
             step: false,
         })
@@ -264,9 +266,10 @@ fn esc_is_bound_only_where_the_ladder_gives_it_a_step() {
         Some(Action::CancelEdit)
     );
     // `esc` clears only the last step of the ladder: an idle input with
-    // text and nothing open over it.
+    // text and nothing open over it (no list, no shell card, no aside).
     for state in input_states() {
-        let clears = !state.empty && !state.running && !state.commands_open && !state.aside;
+        let clears =
+            !state.empty && !state.running && !state.commands_open && !state.shell && !state.aside;
         let keymap = Keymap::input(state);
         assert_eq!(
             keymap.resolve(esc) == Some(Action::ClearInput),
@@ -502,6 +505,7 @@ fn the_rows_read_as_the_spec_writes_them() {
         history: true,
         aside: false,
         answered: false,
+        shell: false,
         redo: None,
         step: false,
     });
