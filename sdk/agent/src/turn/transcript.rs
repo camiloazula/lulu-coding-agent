@@ -175,6 +175,10 @@ pub struct Transcript {
     /// The answer text of an incomplete turn that was narration, in solid
     /// bytes, until a consumer takes it ([`Transcript::take_narration`]).
     pub(super) narration_solid: usize,
+    /// The lines each settled edit added and removed, by call id: reading
+    /// them is a parse and a diff of the file, and [`Transcript::turns`]
+    /// is asked again after every event.
+    pub(super) line_counts: std::sync::Mutex<HashMap<String, (usize, usize)>>,
 }
 
 impl Default for Transcript {
@@ -201,6 +205,7 @@ impl Transcript {
             dropped: 0,
             marks: Vec::new(),
             narration_solid: 0,
+            line_counts: std::sync::Mutex::default(),
         }
     }
 
@@ -335,6 +340,9 @@ impl Transcript {
         self.running_steps.clear();
         self.live.redo = None;
         self.live.thinking_began = None;
+        if let Ok(mut counts) = self.line_counts.lock() {
+            counts.clear();
+        }
         self.clear_reply();
     }
 

@@ -101,6 +101,36 @@ fn a_done_turn_summarises_its_answer_steps_and_changes() {
     assert!(first.elapsed_ms.is_some());
 }
 
+/// A settled edit's lines are read once, not on every call: the answer is
+/// the same however often the turns are asked for, and a new conversation
+/// forgets them.
+#[test]
+fn the_lines_an_edit_changed_are_the_same_every_time_they_are_asked() {
+    let mut turn = idle();
+    ask(&mut turn, "rename it");
+    for event in edit("a.rs", "one\n", "2\nthree\n") {
+        turn.apply(&event);
+    }
+    end(&mut turn);
+    for _ in 0..3 {
+        let [first] = turn.turns().try_into().expect("one turn");
+        assert_eq!((first.added, first.removed), (2, 1));
+    }
+    turn.clear();
+    assert!(turn.turns().is_empty());
+    ask(&mut turn, "again");
+    for event in edit("a.rs", "one\n", "one\n") {
+        turn.apply(&event);
+    }
+    end(&mut turn);
+    let [again] = turn.turns().try_into().expect("one turn");
+    assert_eq!(
+        (again.added, again.removed),
+        (0, 0),
+        "a new conversation does not read the old call's lines"
+    );
+}
+
 /// Folded reads are counted as the steps they are.
 #[test]
 fn steps_folded_into_a_block_still_count() {

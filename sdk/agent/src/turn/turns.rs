@@ -9,6 +9,8 @@
 //! It is for a consumer that keeps what it takes ([`Transcript::mark_taken`]);
 //! one that takes blocks away for good (ACP, one-shot) reads the stream.
 
+use std::collections::HashMap;
+use std::sync::Mutex;
 use std::time::Instant;
 
 use capabilities_core::ToolIdentity;
@@ -80,6 +82,7 @@ impl Transcript {
                     mark.message.as_deref(),
                     blocks,
                     mark.ended.map(|ended| elapsed_ms(mark.began, ended)),
+                    &self.line_counts,
                 )
             })
             .collect()
@@ -90,11 +93,17 @@ fn elapsed_ms(began: Instant, ended: Instant) -> u64 {
     u64::try_from(ended.saturating_duration_since(began).as_millis()).unwrap_or(u64::MAX)
 }
 
-fn view<'a>(message: Option<&'a str>, blocks: Vec<&'a Block>, took: Option<u64>) -> TurnView<'a> {
+fn view<'a>(
+    message: Option<&'a str>,
+    blocks: Vec<&'a Block>,
+    took: Option<u64>,
+    counts: &Mutex<HashMap<String, (usize, usize)>>,
+) -> TurnView<'a> {
     let mut steps = 0;
     let (mut added, mut removed) = (0, 0);
     let mut count = |step: &Block| {
         if let Block::ToolCall {
+            call_id,
             name,
             status,
             result,
@@ -102,11 +111,25 @@ fn view<'a>(message: Option<&'a str>, blocks: Vec<&'a Block>, took: Option<u64>)
         } = step
         {
             steps += 1;
-            let change = ToolIdentity::parse(name)
-                .filter(|_| *status == ToolStatus::Done)
-                .zip(result.as_deref())
-                .and_then(|(tool, result)| present::file_change(tool, result));
-            if let Some((a, r)) = change.map(|change| change.line_changes()) {
+            if *status != ToolStatus::Done {
+                return;
+            }
+            let Some((tool, result)) = ToolIdentity::parse(name).zip(result.as_deref()) else {
+                return;
+            };
+            // A settled step never changes: read its file once.
+            let known = counts
+                .lock()
+                .ok()
+                .and_then(|counts| counts.get(call_id).copied());
+            let lines = known.or_else(|| {
+                let lines = present::file_change(tool, result)?.line_changes();
+                if let Ok(mut counts) = counts.lock() {
+                    counts.insert(call_id.clone(), lines);
+                }
+                Some(lines)
+            });
+            if let Some((a, r)) = lines {
                 added += a;
                 removed += r;
             }
