@@ -26,7 +26,7 @@ pub(crate) use catalog::{
 pub(crate) use dispatch::{handle_slash, SlashAction};
 pub(crate) use feedback::{error_msg, outcome, sys_msg};
 
-pub(super) use dispatch::command_parts;
+pub(super) use agent::commands::command_parts;
 
 #[cfg(test)]
 mod settings_tests;

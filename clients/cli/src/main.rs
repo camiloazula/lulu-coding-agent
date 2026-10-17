@@ -3,18 +3,18 @@
 
 mod app;
 mod aside;
-mod boot_keys;
-mod config_writer;
 mod engine_check;
 mod events;
 mod file_picker;
 mod format;
 mod glyph;
 mod home;
+mod key_source;
 mod keymap;
 mod keys_forget;
 mod markdown;
 mod panels;
+#[cfg(test)]
 mod registration;
 mod runtime;
 mod sanitize;
@@ -319,7 +319,7 @@ async fn main() -> Result<std::process::ExitCode> {
         let ignored_keys = tokio::task::spawn_blocking(agent::config::ignored_api_keys)
             .await
             .map_err(|error| anyhow!("reading the config files failed unexpectedly: {error}"))?;
-        for notice in boot_keys::ignored_key_notices(&ignored_keys) {
+        for notice in agent::boot_keys::ignored_key_notices(&ignored_keys) {
             eprintln!("{notice}");
         }
         return engine_check::run(
@@ -394,17 +394,18 @@ async fn main() -> Result<std::process::ExitCode> {
     // frontend that lists its capabilities. Each entry stores a factory;
     // nothing is constructed until discovery runs with a config. Order
     // defines slot fallbacks and peer hook order, and three dependencies on
-    // it are pinned by `registration`'s tests: the sanitizer cleans a tool
+    // it are pinned by `lulu_sdk::capabilities`'s docs and `registration`'s tests: the sanitizer cleans a tool
     // result, then redaction masks it, before grounding records it as
     // evidence (all in `after_tool`), and `web-search-ddg` is the default
     // `web-search` pick because it is the first candidate registered.
     // Mandatory redaction also runs as a final request-boundary pass,
     // independent of this list.
-    let registry = std::sync::Arc::new(registration::capability_registry(
+    let shared: [std::sync::Arc<dyn agent::Capability>; 3] = [
         memory_capability.clone(),
         mcp_capability.clone(),
         browser_capability.clone(),
-    ));
+    ];
+    let registry = std::sync::Arc::new(lulu_sdk::capabilities::registry(shared));
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
     }
@@ -425,7 +426,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // lists models: fetch the keys of the providers the global file marks (and
     // no others: a provider that never had a key never touches the keyring). An
     // `api_key:` line a config file still holds is ignored, with one notice.
-    let key_source = boot_keys::KeySource::from_env().selecting(cli.model.clone());
+    let key_source = key_source::from_env().selecting(cli.model.clone());
     let credentials = key_source.run_store();
     // A run with nobody to answer a prompt (`-1`, `acp`) gives the keyring a
     // bounded time; the TUI waits for the user.
@@ -434,12 +435,12 @@ async fn main() -> Result<std::process::ExitCode> {
         .await
         .map_err(|error| anyhow!("reading the config files failed unexpectedly: {error}"))?;
     let booted = match run_headless_until_termination(
-        boot_keys::prepare_off_thread(
+        agent::boot_keys::prepare_off_thread(
             cfg,
             global_cfg,
             key_source,
             &ignored_keys,
-            headless.then_some(boot_keys::HEADLESS_WAIT),
+            headless.then_some(agent::boot_keys::HEADLESS_WAIT),
         ),
         termination.recv(),
     )

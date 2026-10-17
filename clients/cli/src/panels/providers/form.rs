@@ -10,23 +10,17 @@
 use std::sync::Arc;
 
 use agent::config::{BackendProtocol, Config, ProviderName};
-use agent::credentials::{
-    bound_key, key_address, provider_account, same_key_address, ExposeSecret, SecretString,
-};
+use agent::config_writer::ConfigWriter;
+use agent::credentials::{provider_account, SecretString};
 use agent::model::{Engine, EngineChoice};
+use agent::provider_ops::connection_test::Test;
+use agent::provider_ops::{self, Created, Effect, NameCheck, NewProvider, Settled};
 
-use super::key_job::{
-    commit_creation, commit_rename, failed_words, renamed_words, timed_out_words, Edit, KeyJob,
-    Settled,
-};
-use crate::config_writer::ConfigWriter;
 use crate::format::Unset;
 use crate::panels::sheet::{Row, Scope, Sheet, SheetEvent};
-use crate::panels::{apply_config_change, PanelAction, SettingsTab};
-use connection_test::Test;
+use crate::panels::{PanelAction, SettingsTab};
 
 mod connection_test;
-mod rename;
 
 /// The form's row ids.
 pub(crate) const NAME: &str = "name";
@@ -74,38 +68,9 @@ impl Answer {
     }
 }
 
-/// A provider that does not exist yet: what has been typed so far.
-#[derive(Debug)]
-struct Draft {
-    name: Option<ProviderName>,
-    protocol: BackendProtocol,
-    base_url: Option<String>,
-    /// Typed before the provider exists; held in memory only, zeroized on drop.
-    key: Option<SecretString>,
-    /// The `api_key_env` typed so far (a valid variable name).
-    key_env: Option<String>,
-    /// `None`: the endpoint's default.
-    strict: Option<bool>,
-    engine: EngineChoice,
-}
-
-impl Default for Draft {
-    fn default() -> Self {
-        Self {
-            name: None,
-            protocol: BackendProtocol::OpenAi,
-            base_url: None,
-            key: None,
-            key_env: None,
-            strict: None,
-            engine: EngineChoice::Auto,
-        }
-    }
-}
-
 #[derive(Debug)]
 enum Mode {
-    New(Draft),
+    New(NewProvider),
     Edit(ProviderName),
 }
 
@@ -158,7 +123,7 @@ struct View {
 impl ProviderForm {
     /// The form of a provider that does not exist yet.
     pub(crate) fn new_provider(cfg: &Config) -> Self {
-        let mode = Mode::New(Draft::default());
+        let mode = Mode::New(NewProvider::default());
         let mut form =
             Sheet::new("New provider", Scope::Saved, rows(&mode, cfg, false)).going_back();
         form.set_focus(NAME);
@@ -230,7 +195,7 @@ impl ProviderForm {
         // until the keyring answers.
         self.form.set_busy(self.saving);
         let mut form_rows = rows(&self.mode, cfg, self.saving);
-        self.test.show(&mut form_rows);
+        self.show_test(&mut form_rows);
         self.form.set_rows(form_rows);
         match (&mut self.sub, &self.mode) {
             (Some(Sub::Protocol(sheet)), mode) => {
@@ -391,52 +356,14 @@ impl ProviderForm {
     ) -> PanelAction {
         match &mut self.mode {
             Mode::New(draft) => {
-                draft.protocol = protocol;
-                if draft
-                    .engine
-                    .named()
-                    .is_some_and(|engine| !agent::providers::engine::serves(engine, protocol))
-                {
-                    draft.engine = EngineChoice::Auto;
-                }
+                draft.set_protocol(protocol);
                 PanelAction::None
             }
             Mode::Edit(provider) => {
-                if cfg.protocol_of(provider) == Some(protocol) {
-                    return PanelAction::None;
-                }
-                // With no base URL the provider talks to its protocol's own
-                // cloud: its key must never be sent to another vendor's.
-                if let Some(message) =
-                    cloud_guard(provider, protocol, cfg.provider_base_url(provider))
-                {
-                    return PanelAction::Message(message);
-                }
                 let provider = provider.clone();
-                self.repoint(
-                    &provider.clone(),
-                    Edit::new(move |config| {
-                        // Only a real change claims the mark: confirming what is
-                        // there says nothing about where the key goes.
-                        if config.protocol_of(&provider) != Some(protocol) {
-                            config.claim_key_mark(&provider);
-                        }
-                        let section = config.provider_mut(&provider);
-                        section.protocol = Some(protocol);
-                        if section
-                            .engine
-                            .and_then(EngineChoice::named)
-                            .is_some_and(|engine| {
-                                !agent::providers::engine::serves(engine, protocol)
-                            })
-                        {
-                            section.engine = None;
-                        }
-                    }),
-                    cfg,
-                    global_cfg,
-                    writer,
-                )
+                let effect =
+                    provider_ops::set_protocol(&provider, protocol, cfg, global_cfg, writer);
+                self.started(effect)
             }
         }
     }
@@ -452,48 +379,13 @@ impl ProviderForm {
     ) -> PanelAction {
         match &mut self.mode {
             Mode::New(draft) => {
-                draft.engine = choice;
-                if draft.base_url.is_none() {
-                    draft.base_url = choice
-                        .named()
-                        .and_then(|engine| {
-                            agent::providers::engine::preset_base_url(engine, draft.protocol)
-                        })
-                        .map(str::to_string);
-                }
+                draft.set_engine(choice);
                 PanelAction::None
             }
             Mode::Edit(provider) => {
-                // Whether the base URL is empty is the merged config's answer,
-                // the one the person sees: a project's base URL is not
-                // overwritten in the global file behind it.
-                let preset = choice
-                    .named()
-                    .filter(|_| cfg.provider_base_url(provider).is_none())
-                    .zip(cfg.protocol_of(provider))
-                    .and_then(|(engine, protocol)| {
-                        agent::providers::engine::preset_base_url(engine, protocol)
-                    });
                 let provider = provider.clone();
-                self.repoint(
-                    &provider.clone(),
-                    Edit::new(move |config| {
-                        // Claimed before the address moves, and only if it does.
-                        if preset.is_some_and(|url| {
-                            config.provider_base_url(&provider).as_deref() != Some(url)
-                        }) {
-                            config.claim_key_mark(&provider);
-                        }
-                        let section = config.provider_mut(&provider);
-                        section.engine = choice.named().map(EngineChoice::Named);
-                        if let Some(url) = preset {
-                            section.base_url = Some(url.to_string());
-                        }
-                    }),
-                    cfg,
-                    global_cfg,
-                    writer,
-                )
+                let effect = provider_ops::set_engine(&provider, choice, cfg, global_cfg, writer);
+                self.started(effect)
             }
         }
     }
@@ -506,18 +398,13 @@ impl ProviderForm {
     ) -> PanelAction {
         match &mut self.mode {
             Mode::New(draft) => {
-                let current = draft.strict.unwrap_or_else(|| {
-                    agent::providers::strict_tools_default(draft.base_url.is_some())
-                });
-                draft.strict = Some(!current);
+                draft.toggle_strict_tools();
                 PanelAction::None
             }
             Mode::Edit(provider) => {
-                let on = !strict_tools(provider, cfg);
-                apply_config_change(cfg, global_cfg, writer, |config| {
-                    config.provider_mut(provider).constrain_tools = Some(on);
-                });
-                PanelAction::ReloadConfig
+                let provider = provider.clone();
+                let effect = provider_ops::toggle_strict_tools(&provider, cfg, global_cfg, writer);
+                self.started(effect)
             }
         }
     }
@@ -548,16 +435,11 @@ impl ProviderForm {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let name = match ProviderName::new(value) {
-            Ok(name) => name,
-            Err(error) => return PanelAction::Message(format!("Provider name: {error}.")),
+        let name = match provider_ops::check_name(value, self.provider(), cfg, global_cfg) {
+            NameCheck::Free(name) => name,
+            NameCheck::Same => return PanelAction::None,
+            NameCheck::Refused(words) => return PanelAction::Message(words),
         };
-        if cfg.providers.contains_key(&name) || global_cfg.providers.contains_key(&name) {
-            if self.provider() == Some(&name) {
-                return PanelAction::None;
-            }
-            return PanelAction::Message(format!("A provider named {name} already exists."));
-        }
         match &mut self.mode {
             Mode::New(draft) => {
                 draft.name = Some(name);
@@ -565,116 +447,14 @@ impl ProviderForm {
             }
             Mode::Edit(old) => {
                 let old = old.clone();
-                self.rename(&old, name, cfg, global_cfg, writer)
-            }
-        }
-    }
-
-    /// Rename `old` to `new`: the keyring entry moves first (copied, read back),
-    /// then the config (the provider, the model in use, the saved effort) is
-    /// written; the old keyring entry goes last. Any step that fails puts the
-    /// earlier ones back and says so. A provider with a saved key does it as a
-    /// key write, off the event loop ([`KeyJob::rename`], with the order kept);
-    /// one without a key touches no keyring, and is renamed at once.
-    fn rename(
-        &mut self,
-        old: &ProviderName,
-        new: ProviderName,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        let Some(section) = global_cfg.providers.get(old) else {
-            return PanelAction::Message(format!(
-                "{old} comes from this project's config; rename it there."
-            ));
-        };
-        // A project that also sets this provider (or the model on it) keeps the
-        // old name there: renaming here would leave it pointing at nothing.
-        if rename::project_sets_provider(cfg, global_cfg, old) {
-            return PanelAction::Message(format!(
-                "{old} is also set in this project's config: rename it there first."
-            ));
-        }
-        if section.has_keyring_secret {
-            // The session's copy of the key, as an entry bound to the address the
-            // section has: what stands in for one the keyring has none of.
-            let held = global_cfg.resolved_keys.get(old).and_then(|held| {
-                let held = SecretString::from(held.expose_secret().to_string());
-                bound_key(global_cfg, old, held)
-                    .ok()
-                    .and_then(|bound| bound.encode().ok())
-            });
-            self.saving = true;
-            return PanelAction::WriteKey(Box::new(KeyJob::rename(old.clone(), new, held)));
-        }
-        match commit_rename(old, &new, cfg, global_cfg, writer) {
-            Ok(()) => {}
-            // The write may still land: the file may name either provider.
-            Err(error @ crate::config_writer::FlushError::TimedOut(_)) => {
-                return PanelAction::Message(timed_out_words(old, &error));
-            }
-            Err(error) => return PanelAction::Message(failed_words(old, &error)),
-        }
-        let message = renamed_words(old, &new);
-        self.mode = Mode::Edit(new.clone());
-        PanelAction::ProviderRenamed {
-            from: old.clone(),
-            to: new,
-            message,
-        }
-    }
-
-    /// Re-point `provider` (`edit` changes its address or protocol). A provider
-    /// with a saved key keeps it: the key's entry is rewritten for the new
-    /// address off the event loop, the edit is saved when that is done, and a
-    /// save that fails puts the old address back ([`KeyJob::repoint`]). The key
-    /// is only ever used where its entry says it was entered, so the order of the
-    /// two writes can leave a key unused but never sent to the wrong server.
-    ///
-    /// With no saved key, or a keyring known to be unreachable, the edit is made
-    /// at once, as for any setting: an unreachable keyring leaves the entry at the
-    /// old address, and the next start says the key is to be entered again.
-    fn repoint(
-        &mut self,
-        provider: &ProviderName,
-        edit: Edit,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        let saved = global_cfg
-            .providers
-            .get(provider)
-            .is_some_and(|section| section.has_keyring_secret);
-        if saved && !cfg.keyring_unavailable() {
-            let from = key_address(global_cfg, provider);
-            let to = {
-                let mut after = (**global_cfg).clone();
-                edit.apply(&mut after);
-                after.inherit_protocols(cfg);
-                key_address(&after, provider)
-            };
-            if let (Some(from), Some(to)) = (from, to) {
-                if !same_key_address(&from, &to) {
-                    self.saving = true;
-                    return PanelAction::WriteKey(Box::new(KeyJob::repoint(
-                        provider.clone(),
-                        from,
-                        to,
-                        edit,
-                    )));
+                let effect = provider_ops::rename_provider(&old, name, cfg, global_cfg, writer);
+                // A rename done at once names the form's provider anew.
+                if let Effect::Renamed { to, .. } = &effect {
+                    self.mode = Mode::Edit(to.clone());
                 }
+                self.started(effect)
             }
         }
-        apply_config_change(cfg, global_cfg, writer, |config| edit.apply(config));
-        if saved && cfg.keyring_unavailable() {
-            return PanelAction::ReloadConfigWithMessage(format!(
-                "The OS keyring is unavailable, so the saved key of {provider} stays recorded for \
-                 its old address: enter it again in /provider once the keyring is back."
-            ));
-        }
-        PanelAction::ReloadConfig
     }
 
     fn save_base_url(
@@ -688,19 +468,8 @@ impl ProviderForm {
             Mode::New(draft) => draft.name.clone(),
             Mode::Edit(provider) => Some(provider.clone()),
         };
-        if !value.is_empty() {
-            // Refused here with the words the resolver would use at the first
-            // request: a plain `http` URL outside the local network.
-            let stand_in = ProviderName::new("new provider").ok();
-            let provider = named.as_ref().or(stand_in.as_ref());
-            if let Some(provider) = provider {
-                let allow = cfg.allow_insecure_http(provider);
-                if let Err(message) =
-                    agent::providers::resolver::check_base_url_transport(provider, value, allow)
-                {
-                    return PanelAction::Message(message);
-                }
-            }
+        if let Err(message) = provider_ops::check_base_url(named.as_ref(), value, cfg) {
+            return PanelAction::Message(message);
         }
         let value = (!value.is_empty()).then(|| value.to_string());
         match &mut self.mode {
@@ -709,36 +478,15 @@ impl ProviderForm {
                 PanelAction::None
             }
             Mode::Edit(provider) => {
-                // Clearing it would send the provider's key to its protocol's
-                // own cloud, which a custom provider is not.
-                if value.is_none() {
-                    if let Some(protocol) = cfg.protocol_of(provider) {
-                        if let Some(message) = cloud_guard(provider, protocol, None) {
-                            return PanelAction::Message(message);
-                        }
-                    }
-                }
                 let provider = provider.clone();
-                self.repoint(
-                    &provider.clone(),
-                    Edit::new(move |config| {
-                        // Only a real change claims the mark: the editor opens
-                        // filled, so confirming it unchanged is not a re-pointing.
-                        if config.provider_base_url(&provider) != value {
-                            config.claim_key_mark(&provider);
-                        }
-                        config.provider_mut(&provider).base_url.clone_from(&value);
-                    }),
-                    cfg,
-                    global_cfg,
-                    writer,
-                )
+                let effect = provider_ops::set_base_url(&provider, value, cfg, global_cfg, writer);
+                self.started(effect)
             }
         }
     }
 
     /// An empty key keeps the saved one (never cleared by accident). A key goes
-    /// to the OS keyring first, off the event loop (a [`KeyJob`]); when it
+    /// to the OS keyring first, off the event loop (a `KeyJob`); when it
     /// cannot be written nothing changes and the sheet stays open with the
     /// reason.
     fn save_key(&mut self, value: &str, cfg: &Config, global_cfg: &Config) -> PanelAction {
@@ -749,11 +497,8 @@ impl ProviderForm {
             Mode::New(draft) => draft.name.clone(),
             Mode::Edit(provider) => Some(provider.clone()),
         };
-        if cfg.keyring_unavailable() {
-            let for_note = named.or_else(|| ProviderName::new("this provider").ok());
-            return PanelAction::Message(for_note.map_or_else(String::new, |provider| {
-                cfg.keyring_unavailable_note(&provider)
-            }));
+        if let Some(words) = provider_ops::keyring_refusal(named.as_ref(), cfg) {
+            return PanelAction::Message(words);
         }
         let key = SecretString::from(value.to_string());
         match &mut self.mode {
@@ -762,52 +507,8 @@ impl ProviderForm {
                 PanelAction::None
             }
             Mode::Edit(provider) => {
-                // A provider with no protocol could not have its mark saved, so
-                // its key would sit in the keyring and never be fetched.
-                if let Err(error) = agent::credentials::ensure_recordable(cfg, provider) {
-                    return PanelAction::Message(format!(
-                        "Could not save the API key for {provider}: {error}."
-                    ));
-                }
-                // Bound to the address the file will have for it: the global
-                // document, which holds the mark. A provider only a project file
-                // declares gets a section there that takes its protocol along (see
-                // `apply_config_change`), without the address.
-                let mut document = global_cfg.clone();
-                document.provider_mut(provider);
-                document.inherit_protocols(cfg);
-                // The form shows the address the project gave. A key is saved for
-                // the address in the user's own file, and outside this project
-                // that is where it would go: when the two differ the key is not
-                // stored (it would be bound to an address the person never saw).
-                let own = key_address(&document, provider);
-                if !own
-                    .zip(key_address(cfg, provider))
-                    .is_some_and(|(own, shown)| same_key_address(&own, &shown))
-                {
-                    let file = cfg.key_withheld(provider).map_or_else(
-                        || "a project config".to_string(),
-                        |withheld| crate::sanitize::path_text(&withheld.file),
-                    );
-                    let words = format!(
-                        "Set the Base URL here first: this provider's address comes from {file}; \
-                         a key is saved for the address in your own config."
-                    );
-                    return PanelAction::Message(
-                        crate::sanitize::sanitize_text(&words).into_owned(),
-                    );
-                }
-                let bound = match bound_key(&document, provider, key) {
-                    Ok(bound) => bound,
-                    Err(error) => {
-                        return PanelAction::Message(format!(
-                            "Could not save the API key for {provider}: {error}."
-                        ));
-                    }
-                };
-                let provider = provider.clone();
-                self.saving = true;
-                PanelAction::WriteKey(Box::new(KeyJob::record(provider, bound)))
+                let effect = provider_ops::save_key(provider, key, cfg, global_cfg);
+                self.started(effect)
             }
         }
     }
@@ -821,42 +522,20 @@ impl ProviderForm {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        if !value.is_empty() && !agent::config::is_key_variable_name(value) {
-            return PanelAction::Message(
-                "API key variable: use letters, digits and `_`, not starting with a digit, and not a \
-                 system variable such as PATH or HOME."
-                    .to_string(),
-            );
-        }
-        let value = (!value.is_empty()).then(|| value.to_string());
+        let value = match provider_ops::check_key_variable(value) {
+            Ok(value) => value,
+            Err(words) => return PanelAction::Message(words),
+        };
         match &mut self.mode {
             Mode::New(draft) => {
                 draft.key_env = value;
                 PanelAction::None
             }
             Mode::Edit(provider) => {
-                apply_config_change(cfg, global_cfg, writer, |config| {
-                    config
-                        .providers
-                        .entry(provider.clone())
-                        .or_default()
-                        .api_key_env
-                        .clone_from(&value);
-                });
-                // The name is the user's, saved in their own file, for the address
-                // that file gives. A provider whose address only a project file sets
-                // has none there, and the next start withholds the variable like a
-                // key; no reload re-reads the files before that, so the same route
-                // test decides here (not whether the file has a section: any other
-                // edit gives it one), and the session withholds it too.
-                let withheld = Arc::make_mut(cfg).withhold_by_route(global_cfg, provider);
-                match withheld
-                    .then(|| crate::boot_keys::withheld_key_notice_for(cfg, global_cfg, provider))
-                    .flatten()
-                {
-                    Some(notice) => PanelAction::ReloadConfigWithMessage(notice),
-                    None => PanelAction::ReloadConfig,
-                }
+                let provider = provider.clone();
+                let effect =
+                    provider_ops::set_key_variable(&provider, value, cfg, global_cfg, writer);
+                self.started(effect)
             }
         }
     }
@@ -872,74 +551,11 @@ impl ProviderForm {
         let Mode::New(draft) = &self.mode else {
             return Answer::stay(PanelAction::None);
         };
-        let refuse = |words: &str| Answer::stay(PanelAction::Message(words.to_string()));
-        let Some(name) = draft.name.clone() else {
-            return refuse("Name the provider first.");
-        };
-        if cfg.providers.contains_key(&name) || global_cfg.providers.contains_key(&name) {
-            return refuse(&format!("A provider named {name} already exists."));
-        }
-        // The engine's usual address stands in for a base URL not typed.
-        let base_url = draft.base_url.clone().or_else(|| {
-            draft
-                .engine
-                .named()
-                .and_then(|engine| {
-                    agent::providers::engine::preset_base_url(engine, draft.protocol)
-                })
-                .map(str::to_string)
-        });
-        // The two names with an official cloud need none.
-        if base_url.is_none() && name.legacy_protocol() != Some(draft.protocol) {
-            return refuse(
-                "A base URL is needed: the server this provider talks to (or pick an engine \
-                 with a usual address).",
-            );
-        }
-        let protocol = draft.protocol;
-        let key_env = draft.key_env.clone();
-        let engine = draft.engine.named().map(EngineChoice::Named);
-        let strict = (protocol == BackendProtocol::OpenAi)
-            .then_some(draft.strict)
-            .flatten();
-        let section = agent::config::schema::ProviderConfig {
-            protocol: Some(protocol),
-            base_url,
-            api_key_env: key_env,
-            engine,
-            constrain_tools: strict,
-            ..Default::default()
-        };
-        // A key typed before the provider existed goes to the keyring first,
-        // off the event loop; the file follows when the keyring has taken it
-        // ([`KeyJob`]). Without one the file is the only write.
-        if let Some(key) = &draft.key {
-            if cfg.keyring_unavailable() {
-                return Answer::stay(PanelAction::Message(cfg.keyring_unavailable_note(&name)));
-            }
-            let key = SecretString::from(key.expose_secret().to_string());
-            // Bound to the address the new section has.
-            let mut document = Config::default();
-            document.add_provider(name.clone(), section.clone());
-            let bound = match bound_key(&document, &name, key) {
-                Ok(bound) => bound,
-                Err(error) => {
-                    return refuse(&format!("Could not save the API key for {name}: {error}."));
-                }
-            };
-            self.saving = true;
-            return Answer::stay(PanelAction::WriteKey(Box::new(KeyJob::create(
-                name, section, bound,
-            ))));
-        }
-        if let Err(error) = commit_creation(&name, &section, None, cfg, global_cfg, writer) {
-            return refuse(&format!(
-                "Could not save {name}: {error}. Nothing was created."
-            ));
-        }
+        let Created { effect, created } =
+            provider_ops::create_provider(draft, cfg, global_cfg, writer);
         Answer {
-            action: PanelAction::ReloadConfigWithMessage(format!("Created provider {name}.")),
-            outcome: Outcome::Created(name),
+            action: self.started(effect),
+            outcome: created.map_or(Outcome::Stay, Outcome::Created),
         }
     }
 
@@ -953,14 +569,9 @@ impl ProviderForm {
             return Answer::stay(PanelAction::None);
         };
         let provider = provider.clone();
-        let (action, deleted) = super::delete_provider(&provider, cfg, global_cfg, writer);
-        // A provider with a saved key is deleted as a key write, off the event
-        // loop: the form says `saving…` until the keyring answers.
-        if matches!(action, PanelAction::WriteKey(_)) {
-            self.saving = true;
-        }
+        let (effect, deleted) = provider_ops::delete_provider(&provider, cfg, global_cfg, writer);
         Answer {
-            action,
+            action: self.started(effect),
             outcome: if deleted {
                 Outcome::Deleted
             } else {
@@ -968,54 +579,17 @@ impl ProviderForm {
             },
         }
     }
-}
 
-/// Why `provider` may not be left without a base URL on `protocol`: it has
-/// no cloud of its own there (only `anthropic` and `openai` do, on their own
-/// protocol), so an empty one would send its key to another vendor's server.
-/// `None` when a base URL is set or the provider is that vendor's.
-fn cloud_guard(
-    provider: &ProviderName,
-    protocol: BackendProtocol,
-    base_url: Option<String>,
-) -> Option<String> {
-    if base_url.is_some() || provider.legacy_protocol() == Some(protocol) {
-        return None;
+    /// The panel action of `effect`. A key written (or a provider with a saved
+    /// key renamed, re-pointed or deleted, the same steps in the same order)
+    /// is a job off the event loop: the form says `saving…` until the keyring
+    /// answers.
+    fn started(&mut self, effect: Effect) -> PanelAction {
+        if matches!(effect, Effect::WriteKey(_)) {
+            self.saving = true;
+        }
+        PanelAction::from(effect)
     }
-    let vendor = match protocol {
-        BackendProtocol::OpenAi => "OpenAI",
-        BackendProtocol::Anthropic => "Anthropic",
-    };
-    Some(format!(
-        "Set a base URL first: without one, {provider} talks to {vendor}'s own cloud."
-    ))
-}
-
-/// Why a named engine is not the server requests reach: with no base URL a
-/// provider talks to its protocol's own cloud, which no engine but that
-/// cloud's is. `None` when the engine is `auto`, a base URL is set, or the
-/// engine is that cloud's.
-fn engine_without_address(
-    engine: EngineChoice,
-    protocol: Option<BackendProtocol>,
-    base_url: Option<&str>,
-) -> Option<String> {
-    let engine = engine.named()?;
-    let (vendor, cloud) = match protocol? {
-        BackendProtocol::OpenAi => ("OpenAI", Engine::OpenAi),
-        BackendProtocol::Anthropic => ("Anthropic", Engine::Anthropic),
-    };
-    if base_url.is_some() || engine == cloud {
-        return None;
-    }
-    let named = if engine == Engine::Generic {
-        "a server of your own".to_string()
-    } else {
-        engine.label().to_string()
-    };
-    Some(format!(
-        "No base URL, so requests go to {vendor}'s own cloud, not to {named}. Set the Base URL."
-    ))
 }
 
 /// The form's title: the provider's name, or `New provider`.
@@ -1030,14 +604,6 @@ fn title(mode: &Mode) -> String {
 /// calls. A protocol is the provider's setting, never read from its name.
 fn is_openai(protocol: Option<BackendProtocol>) -> bool {
     protocol == Some(BackendProtocol::OpenAi)
-}
-
-/// Whether `provider`'s tool calls are constrained to their schemas: the
-/// saved choice, else the default for its endpoint.
-pub(crate) fn strict_tools(provider: &ProviderName, cfg: &Config) -> bool {
-    let custom_endpoint = cfg.provider_base_url(provider).is_some();
-    cfg.constrain_tools(provider)
-        .unwrap_or_else(|| agent::providers::strict_tools_default(custom_endpoint))
 }
 
 /// How the form reads an environment variable: the process's, or a test's own.
@@ -1086,13 +652,13 @@ fn view_in(mode: &Mode, cfg: &Config, env: EnvReader) -> View {
                 let words = format!(
                     "{} changes the {}",
                     crate::sanitize::path_text(&withheld.file),
-                    crate::boot_keys::settings_words(&withheld.changed)
+                    agent::boot_keys::settings_words(&withheld.changed)
                 );
                 crate::sanitize::sanitize_text(&words).into_owned()
             }),
             key_lost: cfg.key_withheld_in_use_in(provider, env).is_some(),
             refused: cfg.refused_keys.get(provider).copied(),
-            strict: strict_tools(provider, cfg),
+            strict: provider_ops::strict_tools(provider, cfg),
             engine: cfg.provider_engine(provider),
         },
     }
@@ -1231,7 +797,11 @@ fn rows_in(mode: &Mode, cfg: &Config, saving: bool, env: EnvReader) -> Vec<Row> 
         "The server behind the base URL: auto detects it from its answers; naming one skips detection.",
     );
     rows.push(
-        match engine_without_address(view.engine, view.protocol, view.base_url.as_deref()) {
+        match provider_ops::engine_without_address(
+            view.engine,
+            view.protocol,
+            view.base_url.as_deref(),
+        ) {
             Some(words) => engine_row.detail(&words).failing(),
             None => engine_row,
         },
@@ -1249,7 +819,7 @@ fn rows_in(mode: &Mode, cfg: &Config, saving: bool, env: EnvReader) -> Vec<Row> 
         Mode::Edit(provider) => rows.push(
             Row::action(DELETE, "Delete this provider", true)
                 .asking(&format!("Delete provider {provider}"))
-                .noting(&super::delete_consequence(provider, cfg)),
+                .noting(&provider_ops::delete_consequence(provider, cfg)),
         ),
     }
     rows

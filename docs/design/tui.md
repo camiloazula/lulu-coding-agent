@@ -537,7 +537,7 @@ and about 600 tokens of the loop dropped`; the loop that had streamed is taken
 off the screen (printed paragraphs are reprinted without it), so the notice
 stands for it, and `/copy` and the saved reply end before it. Errors from a command take the problem shape without keys.
 
-The boot's key notices (`boot_keys`) are the first notices of the session,
+The boot's key notices (`agent::boot_keys`) are the first notices of the session,
 above the first prompt, in the same muted `→ ` shape (nothing broke, so no
 warn/problem shape). A config file that still holds an `api_key:` line under a
 provider (the global file or the project's) gets one notice of its own,
@@ -760,7 +760,8 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   a key; in the Providers tab the value is drawn in `err`. A key that lived in the environment of a
   legacy name (`OPENAI_API_KEY`) whose protocol a project changed counts: the mark records that a
   key was there to lose. A machine with no keyring still says the keyring words first.
-- The provider form (`panels/providers/form.rs`) is what `enter` on a
+- The provider form (`panels/providers/form.rs`; the rules it keeps, the key and
+  address ones included, are `agent::provider_ops`'s) is what `enter` on a
   provider and `Add provider` open, and what the Model tab's `ctrl+e` opens: a
   sub-screen titled with the provider's name (`Settings › Providers › Work
   OpenAI`) or `New provider`, one row each for Name (value), Protocol (link:
@@ -919,7 +920,8 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   A panic a task's join handle catches (tokio's `spawn`) is not lulu's catch, and
   still restores the terminal while the TUI goes on.
 - `Test connection` (an action row after `Engine`, before `Create provider`
-  or the end of an existing provider's form; `panels/providers/form/connection_test.rs`)
+  or the end of an existing provider's form; `panels/providers/form/connection_test.rs`; the test is
+  `agent::provider_ops::connection_test`)
   asks the server for its models, the request `/model` makes, and says what
   came back on its detail line. It runs as a task of its own (the screen goes
   on drawing and answering keys) and takes no pending slot: it changes

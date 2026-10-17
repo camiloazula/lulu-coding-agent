@@ -14,8 +14,8 @@ use agent::ContextBreakdown;
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
-use crate::config_writer::ConfigWriter;
 use crate::format::{self, FACT_SEPARATOR};
+use agent::config_writer::ConfigWriter;
 
 #[derive(Debug)]
 pub(crate) struct ContextSheet {

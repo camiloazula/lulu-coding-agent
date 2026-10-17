@@ -565,7 +565,7 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
     cfg.telemetry.endpoint = Some(endpoint);
     let cfg = std::sync::Arc::new(cfg);
     let mut global = std::sync::Arc::clone(&cfg);
-    let writer = crate::config_writer::ConfigWriter::test_sink();
+    let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut panel = telemetry_sheet(&cfg);
     let mut press = |panel: &mut LogsSheet, code| {
         SheetOwner::handle_key(
@@ -785,7 +785,7 @@ fn a_panels_hint_row_is_its_keymap() {
     use crossterm::event::{KeyCode, KeyEvent};
     let shared = std::sync::Arc::new(crate::app::test_config());
     let mut global = std::sync::Arc::clone(&shared);
-    let writer = crate::config_writer::ConfigWriter::test_sink();
+    let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut panel = telemetry_sheet(&cfg);
     for code in [KeyCode::Down, KeyCode::Down, KeyCode::Enter] {
         SheetOwner::handle_key(

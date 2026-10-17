@@ -15,8 +15,10 @@
 //! backend, is a dependency of [`SESSIONS_OWNER`] alone, whatever the
 //! folder. `lulu-sdk` is the umbrella an agent
 //! is built on: the one `sdk/` crate that may depend on `capabilities/`
-//! (it turns them on with feature flags), used only by clients, and a client
-//! that uses it uses no other crate of this repository.
+//! (it turns them on with feature flags, and holds the registry every
+//! frontend shares), used only by clients. An example agent that uses it uses
+//! no other crate of this repository; a frontend (`lulu`, the app) uses it
+//! beside `agent`, for the registry.
 //!
 //! Second rule: nothing in `sdk/` implements `Capability`; SDK-owned settings
 //! (the reasoning effort, the profile) are live settings, not capabilities.
@@ -56,7 +58,8 @@ const SESSIONS_OWNER: &str = "capability-memory";
 const FRONT_DOORS: &[&str] = &["agent", UMBRELLA];
 
 /// The SDK umbrella: the curated API plus the capabilities behind feature
-/// flags. An agent that depends on it depends on nothing else here.
+/// flags and Lulu's registry. An example agent that depends on it depends on
+/// nothing else here; a frontend takes it beside `agent`.
 const UMBRELLA: &str = "lulu-sdk";
 
 /// The example agent that proves an agent builds on [`UMBRELLA`] alone.
@@ -267,7 +270,7 @@ fn dependency_violations(packages: &[Package], client_edges: &[(&str, &str)]) ->
             ));
             continue;
         };
-        let on_umbrella = package.deps.contains(UMBRELLA);
+        let on_umbrella = package.deps.contains(UMBRELLA) && from == Folder::Examples;
         for dep in &package.deps {
             let Some(Some(to)) = folder_of.get(dep.as_str()).copied() else {
                 continue; // a dependency outside the folders is reported on its own

@@ -29,15 +29,15 @@ pub(crate) async fn run(
     let global = agent::config::load_global_config();
     // The provider's key is in the OS keyring (only providers the global file
     // marks are asked); fetch it off the async workers.
-    let source = crate::boot_keys::KeySource::from_env().selecting(model.clone());
+    let source = crate::key_source::from_env().selecting(model.clone());
     if let Some(warning) = source.warning() {
         eprintln!("{warning}");
     }
-    let (mut cfg, global) = crate::boot_keys::hydrate_pair_off_thread(
+    let (mut cfg, global) = agent::boot_keys::hydrate_pair_off_thread(
         cfg,
         global,
         source,
-        crate::boot_keys::HEADLESS_WAIT,
+        agent::boot_keys::HEADLESS_WAIT,
     )
     .await
     .map_err(|error| anyhow!(error))?;
@@ -52,7 +52,7 @@ pub(crate) async fn run(
     // A key a project config took away is said here too (after the flag, which
     // may have put its address back): without it the check would end in a
     // refusal nobody can explain.
-    for notice in crate::boot_keys::withheld_key_notices(&cfg, &global, None) {
+    for notice in agent::boot_keys::withheld_key_notices(&cfg, &global, None) {
         eprintln!("{notice}");
     }
     if let (true, Some(url)) = (withheld, &base_url) {

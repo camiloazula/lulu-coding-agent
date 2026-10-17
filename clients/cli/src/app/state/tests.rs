@@ -58,7 +58,7 @@ fn runtime_save_persists_global_doc_not_project_merged_view() {
         Vec::new(),
     );
     let path = unique_tmp_path();
-    app.settings.config_writer = crate::config_writer::ConfigWriter::new(path.clone());
+    app.settings.config_writer = agent::config_writer::ConfigWriter::new(path.clone());
 
     app.persist_config("permission mode", |cfg| cfg.set_permission_mode("bypass"));
 
@@ -197,7 +197,7 @@ fn a_mark_the_writer_dropped_does_not_come_back_with_the_next_save() {
         None,
         Vec::new(),
     );
-    app.settings.config_writer = crate::config_writer::ConfigWriter::new(path.clone());
+    app.settings.config_writer = agent::config_writer::ConfigWriter::new(path.clone());
 
     app.persist_config("key", |cfg| {
         cfg.apply_key_change(&y, Some(SecretString::from("k2".to_string())));
@@ -235,7 +235,7 @@ fn app_over(path: &std::path::Path, global: agent::Config) -> App {
         None,
         Vec::new(),
     );
-    app.settings.config_writer = crate::config_writer::ConfigWriter::new(path.to_path_buf());
+    app.settings.config_writer = agent::config_writer::ConfigWriter::new(path.to_path_buf());
     app
 }
 
@@ -294,7 +294,7 @@ fn a_failed_save_leaves_no_claim_to_license_a_mark_later() {
     let bad = std::env::temp_dir()
         .join(format!("lulu-no-such-dir-{}", std::process::id()))
         .join("config.yaml");
-    app.settings.config_writer = crate::config_writer::ConfigWriter::new(bad);
+    app.settings.config_writer = agent::config_writer::ConfigWriter::new(bad);
 
     app.persist_config("key and address", |cfg| {
         cfg.claim_key_mark(&y);
@@ -311,7 +311,7 @@ fn a_failed_save_leaves_no_claim_to_license_a_mark_later() {
     let mut other = agent::config::read_config_file(&good).unwrap();
     other.apply_key_change(&y, Some(SecretString::from("k2".to_string())));
     agent::config::save_config_to_path(&good, &other).unwrap();
-    app.settings.config_writer = crate::config_writer::ConfigWriter::new(good.clone());
+    app.settings.config_writer = agent::config_writer::ConfigWriter::new(good.clone());
     app.persist_config("mode", |cfg| cfg.set_permission_mode("bypass"));
 
     let saved = agent::config::read_config_file(&good).unwrap();

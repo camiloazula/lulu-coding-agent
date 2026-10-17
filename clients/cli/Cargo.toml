@@ -19,6 +19,14 @@ workspace = true
 [dependencies]
 acp                = { path = "../acp" }
 agent              = { path = "../../sdk/agent" }
+# The registry: the capabilities `lulu` registers, in their order, one list the
+# terminal UI and the app share (`lulu_sdk::capabilities::registry`).
+lulu-sdk           = { path = "../../sdk/lulu-sdk", features = [
+    "io", "code", "permission", "compaction", "sanitizer", "redaction",
+    "workspace-context", "memory", "grounding", "tool-search", "skills",
+    "browser", "mcp", "vision", "web-fetch",
+    "web-search-ddg", "web-search-exa", "web-search-tavily", "web-search-langsearch",
+] }
 capability-io            = { path = "../../capabilities/io" }
 capability-code          = { path = "../../capabilities/code" }
 ratatui      = { workspace = true }
@@ -75,6 +83,8 @@ rustix = { version = "1", default-features = false, features = ["std", "event"] 
 rustix = { version = "1", default-features = false, features = ["std", "event", "pty", "termios"] }
 
 [dev-dependencies]
+# The test doubles of the config writer (a throwaway path, in-memory keys).
+agent = { path = "../../sdk/agent", features = ["test-support"] }
 serde_yaml = { workspace = true }
 tempfile = "3"
 # A scripted model for the side agent's tests (`src/aside.rs`).

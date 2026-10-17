@@ -8,7 +8,7 @@ use crate::app::App;
 use crate::panels::SettingsTab;
 
 use super::feedback::{error_msg, sys_msg};
-use super::permissions::split_save_flag;
+use super::permissions::{plan, Ask};
 
 /// `/profile`: open Settings › Profile. `/profile <profile>` switches the current
 /// session, applied by the agent at once (the next model request reads that
@@ -16,33 +16,12 @@ use super::permissions::split_save_flag;
 /// written to the config. `--save` also makes it the configured default;
 /// `/profile --save` alone saves the current one.
 pub(crate) async fn profile(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
-    let (words, save) = split_save_flag(arg);
-    if words.is_empty() && !save {
-        super::info::open(app, SettingsTab::Profile, None);
-        return;
+    match plan::profile(arg, app.profile()) {
+        Ask::Open { .. } => super::info::open(app, SettingsTab::Profile, None),
+        Ask::Set { value, save } => set_profile(app, op_tx, value, save).await,
+        Ask::Notice(words) => sys_msg(app, words),
+        Ask::Error(words) => error_msg(app, words),
     }
-    let profile = match words.as_slice() {
-        [] => Some(app.profile()),
-        [word] => Profile::parse(word),
-        _ => None,
-    };
-    let Some(profile) = profile else {
-        let names: Vec<&str> = Profile::ALL
-            .iter()
-            .map(|profile| profile.as_str())
-            .collect();
-        error_msg(
-            app,
-            agent::present::unknown_setting(
-                agent::present::Setting::Profile,
-                &words.join(" "),
-                None,
-                &names,
-            ),
-        );
-        return;
-    };
-    set_profile(app, op_tx, profile, save).await;
 }
 
 /// Switch the current session to `profile` and, with `save`, make it the
@@ -57,10 +36,7 @@ pub(crate) async fn set_profile(
     // The palette refresh below waits for the agent, which answers at once
     // unless a rebuild is in flight; a turn never blocks it.
     if let Some(label) = app.config_change_blocker() {
-        sys_msg(
-            app,
-            format!("Still waiting for {label}; the profile is unchanged."),
-        );
+        sys_msg(app, plan::profile_waiting(label));
         return;
     }
     if !app.request_profile(op_tx, profile).await {
@@ -68,17 +44,11 @@ pub(crate) async fn set_profile(
         return;
     }
     super::dispatch::refresh_agent_commands(app, op_tx).await;
-    let message = if save {
+    if save {
         app.save_profile(op_tx, profile).await;
-        agent::present::saved_as_default(agent::present::Setting::Profile, profile.as_str(), None)
-    } else {
-        agent::present::for_this_session(agent::present::Setting::Profile, profile.as_str())
-    };
+    }
     // One line (§9.9): what the profile reads.
-    sys_msg(
-        app,
-        format!("{message}; {}", agent::present::profile_reads(profile)),
-    );
+    sys_msg(app, plan::profile_message(profile, save));
 }
 
 /// After a session boundary, which returns the session to the configured

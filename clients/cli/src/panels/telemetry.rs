@@ -13,8 +13,8 @@ use std::sync::Arc;
 use agent::Config;
 
 use super::sheet::{Row, RowId, SheetEvent};
-use crate::config_writer::ConfigWriter;
 use crate::format::Unset;
+use agent::config_writer::ConfigWriter;
 
 /// The rows, each its id and label, in order; `/telemetry` opens on the
 /// first.
@@ -78,23 +78,27 @@ pub(super) fn answer(
     writer: &ConfigWriter,
 ) -> bool {
     match event {
-        SheetEvent::Toggle(row) if row == ENABLED.id => super::apply_config_change_with(
-            cfg,
-            global_cfg,
-            writer,
-            |c| c.telemetry.enabled = Some(!c.telemetry.enabled()),
-            |c| agent::telemetry::apply_telemetry(&c.telemetry),
-        ),
-        SheetEvent::Toggle(row) if row == PAYLOADS.id => super::apply_config_change_with(
-            cfg,
-            global_cfg,
-            writer,
-            |c| c.telemetry.capture_payloads = Some(!c.telemetry.capture_payloads()),
-            |c| agent::providers::set_trace_payloads(c.telemetry.capture_payloads()),
-        ),
+        SheetEvent::Toggle(row) if row == ENABLED.id => {
+            agent::config_writer::apply_config_change_with(
+                cfg,
+                global_cfg,
+                writer,
+                |c| c.telemetry.enabled = Some(!c.telemetry.enabled()),
+                |c| agent::telemetry::apply_telemetry(&c.telemetry),
+            );
+        }
+        SheetEvent::Toggle(row) if row == PAYLOADS.id => {
+            agent::config_writer::apply_config_change_with(
+                cfg,
+                global_cfg,
+                writer,
+                |c| c.telemetry.capture_payloads = Some(!c.telemetry.capture_payloads()),
+                |c| agent::providers::set_trace_payloads(c.telemetry.capture_payloads()),
+            );
+        }
         SheetEvent::Save { row, value } if row == ENDPOINT.id || row == EXPERIMENT.id => {
             let value = value.trim().to_string();
-            super::apply_config_change_with(
+            agent::config_writer::apply_config_change_with(
                 cfg,
                 global_cfg,
                 writer,

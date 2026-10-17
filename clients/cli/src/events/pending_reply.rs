@@ -57,8 +57,8 @@ pub(super) enum PendingReplyPayload {
     /// when the wait was stopped or the session changed: the keyring has the
     /// key by then.
     ProviderKey {
-        job: Box<crate::panels::providers::KeyJob>,
-        result: Result<crate::panels::providers::KeyAnswer, agent::credentials::CredentialError>,
+        job: Box<agent::provider_ops::KeyJob>,
+        result: Result<agent::provider_ops::KeyAnswer, agent::credentials::CredentialError>,
     },
     /// The thread that read the config files and fetched the keys for an external
     /// edit answered (`events::config_reload`).
@@ -99,7 +99,7 @@ impl ConfigCommit {
     /// Whether this process saved its config after these documents were read:
     /// they are older than the live ones then, and replacing the live ones
     /// would take that save's settings out of memory (and out of the next save).
-    pub(crate) fn is_stale(&self, writer: &crate::config_writer::ConfigWriter) -> bool {
+    pub(crate) fn is_stale(&self, writer: &agent::config_writer::ConfigWriter) -> bool {
         writer.saves() != self.saves_at_read
     }
 }

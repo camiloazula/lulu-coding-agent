@@ -9,12 +9,13 @@
 
 use std::sync::Arc;
 
-use agent::config::IgnoredApiKeys;
-use agent::credentials::{
+use crate::credentials::{
     hydrate_pair_for, CredentialError, CredentialStore, KeyRefusal, KeyringStore, MemoryStore,
     SecretString,
 };
-use agent::{Config, ProviderName};
+use crate::{Config, ProviderName};
+use capabilities_core::sanitize_text;
+use config::IgnoredApiKeys;
 
 /// The environment variable that keeps provider keys in memory only: nothing is
 /// read from or written to the OS keyring.
@@ -25,38 +26,32 @@ use agent::{Config, ProviderName};
 /// (for tests of that path, and CI that must never reach one): nothing is
 /// stored and the keys come from the environment. Any other value is
 /// reported and the keyring is used.
-pub(crate) const KEYRING_ENV: &str = "LULU_KEYRING";
+pub const KEYRING_ENV: &str = "LULU_KEYRING";
 
 /// Where this process keeps provider keys.
-pub(crate) struct KeySource {
-    pub(crate) store: Arc<dyn CredentialStore>,
+pub struct KeySource {
+    pub store: Arc<dyn CredentialStore>,
     /// Whether keys typed at run time can be kept: `false` in memory mode.
     writable: bool,
     /// A one-time notice about how this source was chosen.
     warning: Option<String>,
     /// The model this run uses when it is not the config's (`--model`).
-    selected: Option<agent::ModelRef>,
+    selected: Option<crate::ModelRef>,
 }
 
 impl KeySource {
-    /// The OS keyring, unless [`KEYRING_ENV`] says `memory` or `unavailable`.
-    /// Under the service of the Lulu home in force: every home, the default
-    /// one included, has one of its own, so a sandbox (`--home`, `LULU_HOME`,
-    /// or only another `HOME`) neither reads nor overwrites the user's keys.
-    pub(crate) fn from_env() -> Self {
-        Self::from_setting_in(
-            std::env::var(KEYRING_ENV).ok().as_deref(),
-            home_keyring_service(),
-        )
-    }
-
     #[cfg(test)]
     fn from_setting(value: Option<&str>) -> Self {
         Self::from_setting_in(value, "lulu-coding-agent:/test-home".to_string())
     }
 
-    /// [`Self::from_env`] with the keyring `service` and the setting given.
-    pub(crate) fn from_setting_in(value: Option<&str>, service: String) -> Self {
+    /// The OS keyring under `service`, unless the setting (the client reads
+    /// [`KEYRING_ENV`]) says `memory` or `unavailable`. The service names the
+    /// Lulu home in force (`credentials::service_for_home`): every home, the
+    /// default one included, has one of its own, so a sandbox neither reads nor
+    /// overwrites the user's keys. The SDK picks no location: the client chooses
+    /// the home and the variable.
+    pub fn from_setting_in(value: Option<&str>, service: String) -> Self {
         let mut warning = None;
         match value {
             Some("memory") => {
@@ -94,7 +89,7 @@ impl KeySource {
     /// Say which model this run uses when it is not the config's: it decides
     /// whether the keyring is probed.
     #[must_use]
-    pub(crate) fn selecting(mut self, selected: Option<agent::ModelRef>) -> Self {
+    pub fn selecting(mut self, selected: Option<crate::ModelRef>) -> Self {
         self.selected = selected;
         self
     }
@@ -102,7 +97,7 @@ impl KeySource {
     /// The store a running session writes keys to: the keyring, or in memory
     /// mode one that refuses ("no OS keyring is available") so a key typed in
     /// a settings sheet fails loudly instead of being marked as kept in a file.
-    pub(crate) fn run_store(&self) -> Arc<dyn CredentialStore> {
+    pub fn run_store(&self) -> Arc<dyn CredentialStore> {
         if self.writable {
             Arc::clone(&self.store)
         } else {
@@ -111,7 +106,7 @@ impl KeySource {
     }
 
     /// The warning about how this source was chosen, if there is one.
-    pub(crate) fn warning(&self) -> Option<&str> {
+    pub fn warning(&self) -> Option<&str> {
         self.warning.as_deref()
     }
 }
@@ -180,12 +175,6 @@ impl CredentialStore for UnavailableStore {
     }
 }
 
-/// The keyring service of the Lulu home in force: every home, the default one
-/// included, has `lulu-coding-agent:<canonical path of the home>`.
-pub(crate) fn home_keyring_service() -> String {
-    agent::credentials::service_for_home(agent::StorageDirs::lulu_home().root())
-}
-
 /// The one-time notice for each config file that still holds an `api_key:`
 /// under a provider. The line does nothing: a key is read from the OS keyring
 /// only, and lulu never reads, moves or copies it. A project file is never
@@ -193,14 +182,14 @@ pub(crate) fn home_keyring_service() -> String {
 /// lulu, and the line goes with its next save (the start that announces it
 /// never saves that file). The text is untrusted (it holds a path and names
 /// from a file), so it passes through the sanitiser.
-pub(crate) fn ignored_key_notices(ignored: &[IgnoredApiKeys]) -> Vec<String> {
+pub fn ignored_key_notices(ignored: &[IgnoredApiKeys]) -> Vec<String> {
     ignored
         .iter()
         .map(|file| {
             let names: Vec<&str> = file.providers.iter().map(ProviderName::as_str).collect();
             let what = format!(
                 "`api_key` in {} ({}) is ignored",
-                crate::sanitize::path_text(&file.path),
+                crate::text::path_text(&file.path),
                 names.join(", ")
             );
             let notice = if file.global {
@@ -211,7 +200,7 @@ pub(crate) fn ignored_key_notices(ignored: &[IgnoredApiKeys]) -> Vec<String> {
             } else {
                 format!("{what}; enter the key in /provider and remove the line.")
             };
-            crate::sanitize::sanitize_text(&notice).into_owned()
+            sanitize_text(&notice).into_owned()
         })
         .collect()
 }
@@ -225,11 +214,7 @@ pub(crate) fn ignored_key_notices(ignored: &[IgnoredApiKeys]) -> Vec<String> {
 /// already had. The text holds a path from a project file, so it passes through
 /// the sanitiser; provider names are validated `ProviderName`s and a variable
 /// name from a file is never shown.
-pub(crate) fn withheld_key_notices(
-    cfg: &Config,
-    global: &Config,
-    known: Option<&Config>,
-) -> Vec<String> {
+pub fn withheld_key_notices(cfg: &Config, global: &Config, known: Option<&Config>) -> Vec<String> {
     let mut notices = withheld_notices(cfg, global, known);
     notices.extend(key_variable_notices(cfg, global, known));
     notices.extend(refused_key_notices(cfg, known));
@@ -237,7 +222,7 @@ pub(crate) fn withheld_key_notices(
 }
 
 /// The settings a project changed, as a phrase: `base_url`, or `base_url and protocol`.
-pub(crate) fn settings_words(changed: &[&str]) -> String {
+pub fn settings_words(changed: &[&str]) -> String {
     match changed.split_last() {
         None => String::new(),
         Some((last, [])) => (*last).to_string(),
@@ -248,7 +233,7 @@ pub(crate) fn settings_words(changed: &[&str]) -> String {
 /// The notice for `provider` alone when a project config took its key away and
 /// it had one to lose, whether or not it was announced before: what `/provider`
 /// says when a key is saved for a provider whose key is withheld.
-pub(crate) fn withheld_key_notice_for(
+pub fn withheld_key_notice_for(
     cfg: &Config,
     global: &Config,
     provider: &ProviderName,
@@ -288,7 +273,7 @@ fn refused_key_notices(cfg: &Config, known: Option<&Config>) -> Vec<String> {
                 _ => "Enter it again in /provider.",
             };
             let notice = format!("The saved key for {name} {why}, so it was not used. {advice}");
-            crate::sanitize::sanitize_text(&notice).into_owned()
+            sanitize_text(&notice).into_owned()
         })
         .collect()
 }
@@ -318,10 +303,10 @@ fn withheld_entries<'a>(
             let notice = format!(
                 "{} changes the {} of {name}, so the key held for {name} was not used. Set them \
                  in your own config file, or give this project a provider of its own.",
-                crate::sanitize::path_text(&withheld.file),
+                crate::text::path_text(&withheld.file),
                 settings_words(&withheld.changed)
             );
-            (name, crate::sanitize::sanitize_text(&notice).into_owned())
+            (name, sanitize_text(&notice).into_owned())
         })
         .collect()
 }
@@ -347,7 +332,7 @@ fn key_variable_notices(cfg: &Config, global: &Config, known: Option<&Config>) -
         .map(|(name, asked)| {
             let whose = asked.file.as_ref().map_or_else(
                 || "A project config".to_string(),
-                |file| crate::sanitize::path_text(file),
+                |file| crate::text::path_text(file),
             );
             format!(
                 "{whose} sets api_key_env for {name}, which lulu ignores: which environment \
@@ -367,14 +352,14 @@ fn key_variable_notices(cfg: &Config, global: &Config, known: Option<&Config>) -
         });
     ignored
         .chain(invalid)
-        .map(|notice| crate::sanitize::sanitize_text(&notice).into_owned())
+        .map(|notice| sanitize_text(&notice).into_owned())
         .collect()
 }
 
 /// Fetch the keys of the providers the global file marks into `cfg` (the merged
 /// runtime config) and `global`, and no others. It writes nothing: no config
 /// file, no keyring entry.
-pub(crate) fn prepare(cfg: &mut Config, global: &mut Config, source: &KeySource) {
+pub fn prepare(cfg: &mut Config, global: &mut Config, source: &KeySource) {
     let outcome = hydrate_pair_for(cfg, global, source.store.as_ref(), source.selected.as_ref());
     if !outcome.is_complete() {
         tracing::warn!(?outcome, "some provider keys could not be fetched");
@@ -388,7 +373,7 @@ pub(crate) fn prepare(cfg: &mut Config, global: &mut Config, source: &KeySource)
 /// behaviour is documented in the README: a keyring with no UI to prompt
 /// answers "unavailable" at once, so this bound is for the one that neither
 /// answers nor refuses.
-pub(crate) const HEADLESS_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+pub const HEADLESS_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// [`prepare`] on its own OS thread (not the runtime's blocking pool, whose
 /// shutdown waits for it: a keyring call that never returns must not keep the
@@ -397,7 +382,7 @@ pub(crate) const HEADLESS_WAIT: std::time::Duration = std::time::Duration::from_
 /// back with them: how the key source was chosen, one for each config file
 /// holding an ignored `api_key:` (`ignored`), one for each provider a project config
 /// took its key from ([`withheld_key_notices`]), and the timeout.
-pub(crate) async fn prepare_off_thread(
+pub async fn prepare_off_thread(
     cfg: Config,
     global: Config,
     source: KeySource,
@@ -451,7 +436,7 @@ pub(crate) async fn prepare_off_thread(
 /// own file, so that is the document it is checked against; `cfg` takes it by
 /// the same rule as at boot ([`prepare`]). Past the limit both come back without
 /// keys, the keyring marked unavailable.
-pub(crate) async fn hydrate_pair_off_thread(
+pub async fn hydrate_pair_off_thread(
     cfg: Config,
     global: Config,
     source: KeySource,

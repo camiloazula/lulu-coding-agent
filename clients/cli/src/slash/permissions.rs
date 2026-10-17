@@ -10,63 +10,31 @@ use crate::panels::SettingsTab;
 
 use super::feedback::{error_msg, sys_msg};
 
-pub(super) use agent::commands::split_save_flag;
+pub(super) use agent::commands::plan::{self, Ask};
+use agent::commands::split_save_flag;
 use agent::present::{self, Setting};
 
 /// `/effort`: open Settings › Effort. `/effort <level>` switches the current
 /// session's reasoning effort for the selected provider, applied by the
 /// agent at once (the next model request carries it, mid-turn included) and
 /// never written to the config. `--save` also makes it the configured
-/// default; `/effort --save` alone saves the current one.
+/// default; `/effort --save` alone saves the current one. What a typed line
+/// asks is `agent::commands::plan::effort`'s, the same for every frontend.
 pub(crate) async fn effort(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
-    let (words, save) = split_save_flag(arg);
-    if words.is_empty() && !save {
-        super::info::open(app, SettingsTab::Effort, None);
-        return;
-    }
-    // Effort is per provider, and the selection carries its provider: no
-    // selection means there is nothing to configure.
-    let Some(model) = app.settings.model.clone() else {
-        sys_msg(
-            app,
-            "Choose a model first with /model: the effort levels are its provider's.",
-        );
-        return;
-    };
-    let provider = model.provider.clone();
-    // Checked before validating: while a rebuild is pending, `levels` may be
-    // the outgoing provider's, not the one the agent will check against.
-    if effort_change_blocked(app) {
-        return;
-    }
-    if let Some(reason) = agent::effort_unavailable(&app.settings.config, &model) {
-        error_msg(app, reason.notice());
-        return;
-    }
-    let levels: Vec<&'static str> = agent::effort_levels_for(&app.settings.config, &model);
     let current = app.effort_level();
-    let requested = match words.as_slice() {
-        [] => Some(current.as_str()),
-        [word] => Some(*word),
-        _ => None,
+    let blocker = app.config_change_blocker();
+    let state = plan::EffortState {
+        model: app.settings.model.as_ref(),
+        cfg: &app.settings.config,
+        current: &current,
+        blocker,
     };
-    // Validate against THIS provider's levels, so `max` is rejected on
-    // OpenAI rather than silently clamped.
-    let level =
-        requested.and_then(|requested| levels.iter().find(|l| l.eq_ignore_ascii_case(requested)));
-    let Some(&level) = level else {
-        error_msg(
-            app,
-            present::unknown_setting(
-                Setting::Effort,
-                &words.join(" "),
-                Some(provider.as_str()),
-                &levels,
-            ),
-        );
-        return;
-    };
-    set_effort(app, op_tx, level, save).await;
+    match plan::effort(arg, &state) {
+        Ask::Open { .. } => super::info::open(app, SettingsTab::Effort, None),
+        Ask::Set { value, save } => set_effort(app, op_tx, value, save).await,
+        Ask::Notice(words) => sys_msg(app, words),
+        Ask::Error(words) => error_msg(app, words),
+    }
 }
 
 /// Switch the current session's effort to `level` and, with `save`, make it
@@ -78,45 +46,38 @@ pub(crate) async fn set_effort(
     level: &str,
     save: bool,
 ) {
-    let Some(model) = app.settings.model.clone() else {
+    let current = app.effort_level();
+    let blocker = app.config_change_blocker();
+    let state = plan::EffortState {
+        model: app.settings.model.as_ref(),
+        cfg: &app.settings.config,
+        current: &current,
+        blocker,
+    };
+    let level = match plan::check_effort(level, &state) {
+        Ok(level) => level,
+        Err(refusal) => return refuse(app, refusal),
+    };
+    let Some(provider) = app
+        .settings
+        .model
+        .as_ref()
+        .map(|model| model.provider.clone())
+    else {
         return;
     };
-    let provider = model.provider.clone();
-    if effort_change_blocked(app) {
-        return;
-    }
-    if let Some(reason) = agent::effort_unavailable(&app.settings.config, &model) {
-        error_msg(app, reason.notice());
-        return;
-    }
-    // The tab's levels may be an earlier model's: check against the
-    // provider in use, as `/effort <level>` does.
-    let levels = agent::effort_levels_for(&app.settings.config, &model);
-    if !levels.contains(&level) {
-        error_msg(
-            app,
-            present::unknown_setting(Setting::Effort, level, Some(provider.as_str()), &levels),
-        );
-        return;
-    }
     if !app.request_effort(op_tx, level).await {
         error_msg(app, "The agent is not running; the effort is unchanged.");
         return;
     }
     let thinking_off = app.thinking_state().as_deref() == Some("off");
-    let message = if save {
+    if save {
         app.save_effort(op_tx, &provider, level).await;
-        saved_effort_notice(level, &provider)
-    } else {
-        present::for_this_session(Setting::Effort, level)
-    };
-    // Stored while thinking is off, and used again when it is on.
-    let message = if thinking_off {
-        present::applies_when_thinking_is_on(&message)
-    } else {
-        message
-    };
-    sys_msg(app, message);
+    }
+    sys_msg(
+        app,
+        plan::effort_message(level, provider.as_str(), save, thinking_off),
+    );
 }
 
 /// `/thinking`: open Settings › Effort. `/thinking on` and `/thinking off`
@@ -126,49 +87,25 @@ pub(crate) async fn set_effort(
 /// it the configured default. Where the engine has no independent thinking
 /// switch it says so, rather than map `on` or `off` onto an effort level.
 pub(crate) async fn thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
-    let (words, save) = split_save_flag(arg);
-    if words.is_empty() && !save {
-        // Open on the Thinking group's chosen row where there is one.
-        let focus = app
-            .thinking_state()
-            .map(|state| format!("thinking:{state}"));
-        super::info::open(app, SettingsTab::Effort, focus.as_deref());
-        return;
-    }
-    if app.settings.model.is_none() {
-        sys_msg(
-            app,
-            "Choose a model first with /model: thinking is its engine's.",
-        );
-        return;
-    }
-    if reasoning_change_blocked(app, "thinking") {
-        return;
-    }
     let current = app.thinking_state();
-    let requested = match words.as_slice() {
-        [] => current.as_deref(),
-        [word] => Some(*word),
-        _ => None,
-    };
-    let state = requested.and_then(|requested| {
-        ["on", "off"]
-            .into_iter()
-            .find(|state| state.eq_ignore_ascii_case(requested))
-    });
-    let Some(state) = state else {
-        // No state given and no switch to read, or a word that is neither.
-        if requested.is_none() && !app.has_thinking_switch() {
-            error_msg(app, present::THINKING_UNSUPPORTED);
-        } else {
-            error_msg(
-                app,
-                present::unknown_setting(Setting::Thinking, &words.join(" "), None, &["on", "off"]),
-            );
-        }
-        return;
-    };
-    set_thinking(app, op_tx, state, save).await;
+    let state = thinking_state(app, current.as_deref());
+    match plan::thinking(arg, &state) {
+        // Open on the Thinking group's chosen row where there is one.
+        Ask::Open { focus } => super::info::open(app, SettingsTab::Effort, focus.as_deref()),
+        Ask::Set { value, save } => set_thinking(app, op_tx, value, save).await,
+        Ask::Notice(words) => sys_msg(app, words),
+        Ask::Error(words) => error_msg(app, words),
+    }
+}
+
+/// What `/thinking` reads of the session.
+fn thinking_state<'a>(app: &'a App, current: Option<&'a str>) -> plan::ThinkingState<'a> {
+    plan::ThinkingState {
+        has_model: app.settings.model.is_some(),
+        current,
+        has_switch: app.has_thinking_switch(),
+        blocker: app.config_change_blocker(),
+    }
 }
 
 /// Turn the current session's thinking `on` or `off` and, with `save`, make
@@ -188,56 +125,27 @@ pub(crate) async fn set_thinking(
     else {
         return;
     };
-    if reasoning_change_blocked(app, "thinking") {
-        return;
-    }
-    // There is a thinking switch only where the engine's profile records an
-    // off switch; anywhere else this says so instead of picking an effort
-    // level for `on` or `off`.
-    if !app.has_thinking_switch() {
-        error_msg(app, present::THINKING_UNSUPPORTED);
-        return;
+    let current = app.thinking_state();
+    if let Err(refusal) = plan::check_thinking(&thinking_state(app, current.as_deref())) {
+        return refuse(app, refusal);
     }
     if !app.request_thinking(op_tx, state).await {
         error_msg(app, "The agent is not running; thinking is unchanged.");
         return;
     }
-    let message = if save {
+    if save {
         app.save_thinking(op_tx, &provider, state).await;
-        present::saved_as_default(Setting::Thinking, state, Some(provider.as_str()))
-    } else {
-        present::for_this_session(Setting::Thinking, state)
-    };
-    sys_msg(app, message);
+    }
+    sys_msg(app, plan::thinking_message(state, provider.as_str(), save));
 }
 
-/// The notice `/effort <level> --save` prints (§9.9): the level and the
-/// provider it is saved for.
-pub(crate) fn saved_effort_notice(level: &str, provider: &agent::ProviderName) -> String {
-    present::saved_as_default(Setting::Effort, level, Some(provider.as_str()))
-}
-
-/// Whether an effort change must wait for a rebuild in flight, saying so in
-/// the transcript. The valid levels and the `effort.<provider>` slot the agent
-/// stores a level under both follow the provider it is rebuilding for, which
-/// the TUI learns only from the reply; checking against the outgoing one
-/// could report success for a level the agent then rejects, or file an
-/// accepted one under the wrong provider. A turn never blocks it: only a
-/// model, config or MCP rebuild does, so mid-turn changes still apply.
-fn effort_change_blocked(app: &mut App) -> bool {
-    reasoning_change_blocked(app, "effort")
-}
-
-/// [`effort_change_blocked`] for the setting `noun` (`effort` or `thinking`).
-fn reasoning_change_blocked(app: &mut App, noun: &str) -> bool {
-    let Some(label) = app.config_change_blocker() else {
-        return false;
-    };
-    sys_msg(
-        app,
-        format!("Still waiting for {label}; the {noun} is unchanged."),
-    );
-    true
+/// Say why a change was refused.
+fn refuse(app: &mut App, refusal: plan::Refusal) {
+    match refusal {
+        plan::Refusal::Silent => {}
+        plan::Refusal::Notice(words) => sys_msg(app, words),
+        plan::Refusal::Error(words) => error_msg(app, words),
+    }
 }
 
 /// `/mode`: open Settings › Permissions. `/mode <mode>|cycle` switches the

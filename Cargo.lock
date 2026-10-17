@@ -75,12 +75,14 @@ dependencies = [
  "schemars 1.2.2",
  "serde",
  "serde_json",
+ "serde_norway",
  "telemetry",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "tracing-opentelemetry",
+ "unicode-width",
 ]
 
 [[package]]
@@ -3054,6 +3056,7 @@ dependencies = [
  "crossterm",
  "futures",
  "image",
+ "lulu-sdk",
  "pulldown-cmark",
  "ratatui",
  "rustix",

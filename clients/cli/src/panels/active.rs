@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use crate::config_writer::ConfigWriter;
 use crate::keymap::{Action, Keymap};
 use crate::runtime::terminal::Frame;
+use agent::config_writer::ConfigWriter;
 use agent::Config;
 use crossterm::event::KeyEvent;
 use ratatui::layout::Rect;

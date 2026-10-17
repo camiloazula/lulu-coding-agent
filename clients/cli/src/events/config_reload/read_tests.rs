@@ -12,11 +12,11 @@ use agent::AgentOp;
 use crossterm::event::{KeyCode, KeyEvent};
 
 use super::*;
-use crate::config_writer::ConfigWriter;
 use crate::events::keys::{handle_key, KeyAction};
 use crate::events::pending_reply::off_loop::tests::{BlockingStore, Waits, WAIT};
 use crate::events::pending_reply::{handle_pending_reply, PendingReplyEvent};
 use crate::turn::TurnBlock;
+use agent::config_writer::ConfigWriter;
 
 const KEY: &str = "sk-reading-CANARY-0123456789";
 

@@ -1,124 +1,25 @@
-//! The capabilities `lulu` registers, in order.
-//!
-//! Registration order is behaviour: it is the order the dispatcher runs the
-//! ordered hooks in (`before_request` and `after_tool` are pipelines over one
-//! working copy), and a slot with no configured pick falls back to its first
-//! registered candidate. Three dependencies on it are pinned by this module's
-//! tests:
-//!
-//! - `redaction` before `grounding`: redaction masks secrets in a tool result
-//!   in `after_tool`, and grounding records that result as evidence in the
-//!   same pipeline, so it must only ever see the masked copy.
-//! - `sanitizer` before both: it cleans noisy tool output in `after_tool`, so
-//!   redaction scrubs the cleaned text (a colour code inside a secret hides it
-//!   from every rule until it is stripped), and grounding records what the
-//!   model is shown. Its answer clean-up needs no position: `after_finish`
-//!   runs only after every `before_finish` (grounding's included) has judged
-//!   the raw answer, whatever the order.
-//! - `web-search-ddg` first among the `web-search` candidates: it is the
-//!   default search backend only because it is registered first, and it is
-//!   the one that works with no API key (offline-first).
-//!
-//! The `redaction` engine also runs as a final request-boundary pass inside
-//! the agent, independent of this list.
+//! What the tests of the terminal UI need from the capabilities `lulu`
+//! registers: their registry, and the label a call of a registered tool
+//! carries. The registry itself, and the order it registers in, are
+//! `lulu_sdk::capabilities` (one list for every frontend); the tests below
+//! pin what the order and the registered tools must keep.
 
 use std::sync::Arc;
 
 use agent::capabilities_core::{Capability, Registry};
-use capability_io::LocalIo;
 
-/// A registry factory: builds a capability for a config.
-type CapabilityFactory = Box<dyn Fn(&agent::Config) -> Arc<dyn Capability> + Send + Sync>;
-
-/// Every registered capability's name, in registration order. The tests keep
-/// it equal to what [`capability_factories`] builds.
-pub(crate) const REGISTRATION_ORDER: &[&str] = &[
-    "io-local",
-    "code",
-    "permission",
-    "compaction",
-    "sanitizer",
-    "redaction",
-    "workspace-context",
-    "memory",
-    "grounding",
-    "web-search-ddg",
-    "web-search-exa",
-    "web-search-tavily",
-    "web-search-langsearch",
-    "web-fetch-direct",
-    "tool-search",
-    "skills",
-    "mcp",
-    "vision",
-    "browser",
-];
-
-/// `lulu`'s registry: every capability, in [`REGISTRATION_ORDER`]. There is no
-/// process-global registry; `main` builds this one and hands it to the agent
-/// and the frontends. Each entry is a factory; nothing is constructed until
-/// discovery runs with a config. `memory`, `mcp`, and `browser` are the
-/// instances the frontends also hold, so every factory hands out the same one.
+/// `lulu`'s registry as the tests build it: `lulu_sdk::capabilities::registry`
+/// over the instances the frontends also hold.
 pub(crate) fn capability_registry(
     memory: Arc<dyn Capability>,
     mcp: Arc<dyn Capability>,
     browser: Arc<dyn Capability>,
 ) -> Registry {
-    let factories = capability_factories(memory, mcp, browser);
-    debug_assert_eq!(
-        factories.len(),
-        REGISTRATION_ORDER.len(),
-        "REGISTRATION_ORDER must name every registered capability"
-    );
-    let registry = Registry::new();
-    for factory in factories {
-        agent::capabilities_core::register_capability(&registry, factory);
-    }
-    registry
-}
-
-/// The factories [`capability_registry`] registers, in order.
-fn capability_factories(
-    memory: Arc<dyn Capability>,
-    mcp: Arc<dyn Capability>,
-    browser: Arc<dyn Capability>,
-) -> Vec<CapabilityFactory> {
-    let shared = |capability: Arc<dyn Capability>| -> CapabilityFactory {
-        Box::new(move |_cfg| Arc::clone(&capability))
-    };
-    vec![
-        Box::new(|_cfg| Arc::new(LocalIo::new()) as Arc<dyn Capability>),
-        Box::new(|_cfg| capability_code::register()),
-        Box::new(|_cfg| capability_permission::register()),
-        Box::new(|_cfg| capability_compaction::register()),
-        // Before redaction and grounding: see the module docs.
-        Box::new(|_cfg| capability_sanitizer::register()),
-        // Before grounding: see the module docs.
-        Box::new(|_cfg| capability_redaction::register()),
-        Box::new(|_cfg| capability_workspace_context::register()),
-        shared(memory),
-        Box::new(|_cfg| capability_grounding::register()),
-        // The first web-search candidate is the default pick: see the module
-        // docs.
-        Box::new(|_cfg| capability_web_search_ddg::register()),
-        Box::new(|_cfg| capability_web_search_exa::register()),
-        Box::new(|_cfg| capability_web_search_tavily::register()),
-        Box::new(|_cfg| capability_web_search_langsearch::register()),
-        Box::new(|_cfg| capability_web_fetch::register()),
-        Box::new(|_cfg| capability_tool_search::register()),
-        Box::new(|_cfg| capability_skills::register()),
-        shared(mcp),
-        Box::new(|_cfg| capability_vision::register()),
-        // Browser control drives the user's installed Chrome. Its tools are
-        // deferred (loaded on demand via search_tools); toggle the whole
-        // capability at runtime via /capabilities, like every other one.
-        shared(browser),
-    ]
+    lulu_sdk::capabilities::registry([memory, mcp, browser])
 }
 
 /// The definition of every tool the binary registers, built once: what a
 /// test labels a call with, as the agent's `ToolStart` would.
-#[cfg(test)]
 pub(crate) fn registered_tool_defs() -> &'static [agent::ToolDef] {
     static DEFS: std::sync::OnceLock<Vec<agent::ToolDef>> = std::sync::OnceLock::new();
     DEFS.get_or_init(|| {
@@ -137,7 +38,6 @@ pub(crate) fn registered_tool_defs() -> &'static [agent::ToolDef] {
 
 /// The label the agent sends with a call of `name(args)`: its registered
 /// tool's own, the user's `!cmd` row's, else the name made readable.
-#[cfg(test)]
 pub(crate) fn label_of(name: &str, args: &serde_json::Value) -> agent::ToolLabel {
     if name == crate::turn::step::LOCAL_RUN {
         let command = args
@@ -263,7 +163,7 @@ mod tests {
     }
 
     fn position(name: &str) -> usize {
-        REGISTRATION_ORDER
+        lulu_sdk::capabilities::order()
             .iter()
             .position(|registered| *registered == name)
             .unwrap_or_else(|| panic!("`{name}` is not registered"))
@@ -300,7 +200,7 @@ mod tests {
     fn registration_order_names_what_is_registered() {
         let caps = registered();
         let names: Vec<&str> = caps.iter().map(|cap| cap.name()).collect();
-        assert_eq!(names, REGISTRATION_ORDER);
+        assert_eq!(names, lulu_sdk::capabilities::order());
     }
 
     /// Every setting a capability declares (its `settings()` and its

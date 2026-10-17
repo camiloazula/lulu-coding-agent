@@ -87,7 +87,7 @@ pub(crate) fn run(request: &Forget) -> ExitCode {
         .home
         .as_deref()
         .map_or_else(|| (Vec::new(), None), marked_providers);
-    let setting = match std::env::var(crate::boot_keys::KEYRING_ENV) {
+    let setting = match std::env::var(agent::boot_keys::KEYRING_ENV) {
         Ok(value) => Some(value),
         Err(std::env::VarError::NotPresent) => None,
         Err(std::env::VarError::NotUnicode(value)) => Some(value.to_string_lossy().into_owned()),
@@ -138,13 +138,13 @@ pub(crate) fn run(request: &Forget) -> ExitCode {
 pub(crate) fn open_source(
     setting: Option<&str>,
     service: &str,
-) -> Result<crate::boot_keys::KeySource, String> {
-    let source = crate::boot_keys::KeySource::from_setting_in(setting, service.to_string());
+) -> Result<agent::boot_keys::KeySource, String> {
+    let source = agent::boot_keys::KeySource::from_setting_in(setting, service.to_string());
     if source.warning().is_some() {
         return Err(format!(
             "{}={} is not recognised; refusing to touch the OS keyring (use `memory` or \
              `unavailable`, or unset it)",
-            crate::boot_keys::KEYRING_ENV,
+            agent::boot_keys::KEYRING_ENV,
             setting.unwrap_or_default()
         ));
     }

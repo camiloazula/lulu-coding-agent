@@ -9,9 +9,13 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::super::{ProviderForm, API_KEY, BASE_URL, NAME, TEST_CONNECTION};
 use super::*;
-use crate::config_writer::ConfigWriter;
 use crate::panels::sheet::SheetEvent;
 use agent::config::schema::ProviderConfig;
+use agent::config::{BackendProtocol, ProviderName};
+use agent::config_writer::ConfigWriter;
+use agent::provider_ops::connection_test::{Outcome, Standing, Test, TIMEOUT, WIDEST};
+use agent::providers::ProbeError;
+use std::sync::Mutex;
 
 const TYPED: &str = "typed-key-0123456789";
 const STORED: &str = "stored-key-9876543210";
@@ -214,8 +218,15 @@ impl Harness {
 
     /// Wait for the test's answer and give the row it shows.
     async fn answered(&mut self) -> Row {
-        let run = self.form.test.run.as_ref().expect("a test was started");
-        until("the test's answer", || run.outcome().is_some()).await;
+        assert_ne!(
+            self.form.test.standing(),
+            Standing::Idle,
+            "a test was started"
+        );
+        until("the test's answer", || {
+            matches!(self.form.test.standing(), Standing::Answered(_))
+        })
+        .await;
         self.form.refresh(&self.cfg);
         self.row()
     }
@@ -483,7 +494,7 @@ async fn a_form_with_nowhere_to_ask_says_what_is_missing() {
         PanelAction::Message(words) => assert!(words.contains("base URL"), "{words}"),
         other => panic!("{other:?}"),
     }
-    assert!(harness.form.test.run.is_none());
+    assert_eq!(harness.form.test.standing(), Standing::Idle);
 }
 
 #[tokio::test]
@@ -492,16 +503,7 @@ async fn a_task_that_ended_without_an_answer_is_a_failure_not_a_wait_without_end
     let mut harness = Harness::typed("Typed", &format!("{}/v1", silent.root), Some(TYPED));
     harness.press_test();
     // The task dies without writing anything (a panic would do the same).
-    harness
-        .form
-        .test
-        .run
-        .as_ref()
-        .unwrap()
-        .task
-        .as_ref()
-        .unwrap()
-        .abort();
+    harness.form.test.abort_task();
     let row = harness.answered().await;
     assert_eq!(row.detail, "the test ended without an answer");
     assert!(row.failed);

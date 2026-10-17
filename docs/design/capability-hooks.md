@@ -20,7 +20,7 @@ the dispatcher.
 - A slash verb has one target.
 - A panicking hook is caught and counts as its fail-safe value.
 
-Registration order in `registration.rs` still decides the ordered pipelines and
+Registration order in `sdk/lulu-sdk/src/capabilities.rs` still decides the ordered pipelines and
 a slot's default pick. Its tests pin what depends on it: for `after_tool`,
 sanitizer, then redaction, then grounding; and `web-search-ddg` first. A new
 order dependency gets a pin there.

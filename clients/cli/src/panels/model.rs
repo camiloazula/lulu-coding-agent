@@ -16,15 +16,15 @@
 //! shows one `Provider` row saying why (loading, none, or its error in
 //! `err`), which opens its details.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError};
 
 use super::providers::form::{self, ProviderForm};
 use super::providers::Settled;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
-use crate::config_writer::ConfigWriter;
-use crate::format::{Unset, FACT_SEPARATOR};
-use agent::config::{BackendProtocol, Config, ModelRef, ProviderName};
+use agent::config::{Config, ModelRef, ProviderName};
+use agent::config_writer::ConfigWriter;
+use agent::model_ops::{provider_note, sync_lists, ModelList, ModelListState};
 
 mod settings;
 
@@ -36,31 +36,6 @@ const PROVIDER: &str = "provider:";
 const SETTINGS: &str = "settings";
 /// The link to what is known of the model in use's engine and limits.
 const LIMITS: &str = "limits";
-
-#[derive(Debug)]
-enum ModelListState {
-    Loading,
-    /// Bare model names for this provider (no `provider:` prefix).
-    Loaded(Vec<String>),
-    Error(String),
-}
-
-/// One provider's live model-list fetch. The fetch is aborted on drop, so
-/// closing the sheet cancels requests in flight.
-#[derive(Debug)]
-struct ProviderEntry {
-    provider: ProviderName,
-    state: Arc<Mutex<ModelListState>>,
-    fetch: Option<tokio::task::JoinHandle<()>>,
-}
-
-impl Drop for ProviderEntry {
-    fn drop(&mut self) {
-        if let Some(fetch) = self.fetch.take() {
-            fetch.abort();
-        }
-    }
-}
 
 /// The sub-screen open over the list.
 #[derive(Debug)]
@@ -76,7 +51,7 @@ enum Sub {
 
 #[derive(Debug)]
 pub(crate) struct ModelSheet {
-    providers: Vec<ProviderEntry>,
+    providers: Vec<ModelList>,
     list: Sheet,
     sub: Option<Sub>,
 }
@@ -86,15 +61,7 @@ impl ModelSheet {
         let providers = cfg
             .provider_names()
             .into_iter()
-            .map(|provider| {
-                let state = Arc::new(Mutex::new(ModelListState::Loading));
-                let fetch = spawn_models_fetch(Arc::clone(&state), &provider, cfg);
-                ProviderEntry {
-                    provider,
-                    state,
-                    fetch,
-                }
-            })
+            .map(|provider| ModelList::start(provider, cfg))
             .collect();
         Self::with_providers(providers, cfg)
     }
@@ -113,9 +80,9 @@ impl ModelSheet {
                     .find(|(listed, _)| *listed == provider)
                     .map(|(_, ids)| ids.clone())
                     .unwrap_or_default();
-                ProviderEntry {
+                ModelList {
                     provider,
-                    state: Arc::new(Mutex::new(ModelListState::Loaded(loaded))),
+                    state: Arc::new(std::sync::Mutex::new(ModelListState::Loaded(loaded))),
                     fetch: None,
                 }
             })
@@ -131,7 +98,11 @@ impl ModelSheet {
         let sheet = Self::with_loaded_models(cfg, models);
         for entry in &sheet.providers {
             if agent::providers::resolver::api_key_missing(&entry.provider, cfg) {
-                let none = spawn_models_fetch(Arc::clone(&entry.state), &entry.provider, cfg);
+                let none = agent::model_ops::spawn_models_fetch(
+                    Arc::clone(&entry.state),
+                    &entry.provider,
+                    cfg,
+                );
                 assert!(none.is_none(), "an unasked list spawns no fetch");
             }
         }
@@ -147,9 +118,9 @@ impl ModelSheet {
         let providers = cfg
             .provider_names()
             .into_iter()
-            .map(|provider| ProviderEntry {
+            .map(|provider| ModelList {
                 provider,
-                state: Arc::new(Mutex::new(ModelListState::Loading)),
+                state: Arc::new(std::sync::Mutex::new(ModelListState::Loading)),
                 fetch: None,
             })
             .collect();
@@ -177,7 +148,7 @@ impl ModelSheet {
     }
 
     /// Open focused on the model in use.
-    fn with_providers(providers: Vec<ProviderEntry>, cfg: &Config) -> Self {
+    fn with_providers(providers: Vec<ModelList>, cfg: &Config) -> Self {
         let mut list = Sheet::new("Model", Scope::Saved, Vec::new()).editing_provider();
         list.set_empty("no providers yet: add one in the Providers tab", false);
         let mut sheet = Self {
@@ -345,21 +316,7 @@ impl ModelSheet {
     /// Keep the providers listed as `cfg` has them: one deleted or renamed
     /// elsewhere goes, one the config gained starts its model-list fetch.
     fn sync_providers(&mut self, cfg: &Config) {
-        let names = cfg.provider_names();
-        self.providers
-            .retain(|entry| names.contains(&entry.provider));
-        for name in names {
-            if !self.providers.iter().any(|entry| entry.provider == name) {
-                let state = Arc::new(Mutex::new(ModelListState::Loading));
-                let fetch = spawn_models_fetch(Arc::clone(&state), &name, cfg);
-                self.providers.push(ProviderEntry {
-                    provider: name,
-                    state,
-                    fetch,
-                });
-            }
-        }
-        self.providers.sort_by(|a, b| a.provider.cmp(&b.provider));
+        sync_lists(&mut self.providers, cfg);
     }
 
     /// Restart one provider's model-list fetch after its details changed: a
@@ -370,11 +327,7 @@ impl ModelSheet {
             .iter_mut()
             .find(|entry| entry.provider == *provider)
         {
-            if let Some(old) = entry.fetch.take() {
-                old.abort();
-            }
-            *entry.state.lock().unwrap_or_else(PoisonError::into_inner) = ModelListState::Loading;
-            entry.fetch = spawn_models_fetch(Arc::clone(&entry.state), provider, cfg);
+            entry.restart(cfg);
         }
     }
 }
@@ -387,31 +340,6 @@ fn model_id(model: &ModelRef) -> String {
 /// The id of the row a provider without models shows.
 fn provider_id(provider: &ProviderName) -> String {
     format!("{PROVIDER}{provider}")
-}
-
-/// Whether the provider speaks the `OpenAI` protocol: the one with strict tool
-/// calls. A protocol is the provider's setting, never read from its name.
-fn is_openai(provider: &ProviderName, cfg: &Config) -> bool {
-    cfg.protocol_of(provider) == Some(BackendProtocol::OpenAi)
-}
-
-/// A provider's rows' detail line: what `ctrl+e` edits, as it stands.
-pub(super) fn provider_note(provider: &ProviderName, cfg: &Config) -> String {
-    let base_url = cfg
-        .provider_base_url(provider)
-        .unwrap_or_else(|| Unset::Default(None).render());
-    let key = agent::present::provider_key_words(cfg, provider);
-    let mut facts = vec![format!("base URL {base_url}"), key];
-    // The Anthropic protocol has no strict tool calls.
-    if is_openai(provider, cfg) {
-        let calls = if form::strict_tools(provider, cfg) {
-            "strict"
-        } else {
-            "native"
-        };
-        facts.push(format!("{calls} tool calls"));
-    }
-    format!("Provider  {}", facts.join(FACT_SEPARATOR))
 }
 
 /// What is known of `model`'s engine and limits, a fact each, in the words
@@ -566,57 +494,6 @@ impl SheetOwner for ModelSheet {
         self.refresh(cfg, global_cfg);
         action
     }
-}
-
-/// How long the sheet waits for a provider's model list before reporting a
-/// timeout. Interactive budget, deliberately short: the user is looking at
-/// the row it would fill.
-const MODEL_LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
-
-/// Spawn the live model-list fetch for one provider, writing bare model names
-/// into `state`. Returns `None` (and sets the error) when the official cloud
-/// has no API key, so the fetch never starts; a custom `base_url` may be
-/// keyless and is always asked.
-fn spawn_models_fetch(
-    state: Arc<Mutex<ModelListState>>,
-    provider: &ProviderName,
-    cfg: &Config,
-) -> Option<tokio::task::JoinHandle<()>> {
-    spawn_models_fetch_within(state, provider, cfg, MODEL_LIST_TIMEOUT)
-}
-
-/// [`spawn_models_fetch`] with an explicit deadline, so a test can exercise the
-/// timeout branch without waiting the interactive budget.
-fn spawn_models_fetch_within(
-    state: Arc<Mutex<ModelListState>>,
-    provider: &ProviderName,
-    cfg: &Config,
-    timeout: std::time::Duration,
-) -> Option<tokio::task::JoinHandle<()>> {
-    if agent::providers::resolver::api_key_missing(provider, cfg) {
-        let words = if cfg.keyring_unavailable() {
-            cfg.keyring_unavailable_note(provider)
-        } else if let Some(unused) = agent::present::KeyNotUsed::of(cfg, provider) {
-            unused.line().to_string()
-        } else {
-            "No API key: ctrl+e to add one.".to_string()
-        };
-        *state.lock().unwrap_or_else(PoisonError::into_inner) = ModelListState::Error(words);
-        return None;
-    }
-    let cfg = cfg.clone();
-    let provider = provider.clone();
-    Some(tokio::spawn(async move {
-        // The sheet is interactive, so it needs a deadline the transport does
-        // not give it; the helper explains a timeout in terms of the endpoint.
-        let next = match agent::providers::resolver::list_models(&provider, &cfg, timeout).await {
-            Ok(ids) => ModelListState::Loaded(ids),
-            Err(message) => ModelListState::Error(message),
-        };
-        if let Ok(mut guard) = state.lock() {
-            *guard = next;
-        }
-    }))
 }
 
 #[cfg(test)]

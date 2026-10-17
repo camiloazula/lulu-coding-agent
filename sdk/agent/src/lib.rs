@@ -103,21 +103,26 @@ pub use telemetry;
 
 pub mod aside;
 pub mod at_expand;
+pub mod boot_keys;
 pub mod builder;
 pub mod bundle;
 pub mod commands;
+pub mod config_writer;
 pub mod context_report;
 pub mod conversation;
 pub mod effort;
 pub mod model_facts;
+pub mod model_ops;
 pub mod panics;
 pub mod present;
+pub mod provider_ops;
 pub mod runtime;
 pub mod session;
 pub mod session_states;
 pub mod status_report;
 pub mod stream_filter;
 pub mod system_prompt;
+pub mod text;
 pub mod tool_offload;
 #[cfg(test)]
 mod window_plan_tests;

@@ -1,8 +1,8 @@
 //! A provider's key written off the event loop (§9.12).
 //!
 //! The OS keyring can wait as long as the person does (a Keychain prompt), so
-//! the form never calls it on the loop. It hands out a [`KeyJob`] instead
-//! ([`PanelAction::WriteKey`](crate::panels::PanelAction)); the run loop runs
+//! a form never calls it on the loop. It hands out a [`KeyJob`] instead
+//! ([`Effect::WriteKey`](super::Effect)); the run loop runs
 //! its [`KeyWrite`], the one call that touches the keyring, on a thread of its
 //! own, and when the keyring has answered the job's other half,
 //! [`KeyJob::finish`], runs back on the loop: it is the one that changes the
@@ -25,12 +25,12 @@
 
 use std::sync::Arc;
 
-use agent::config::schema::ProviderConfig;
-use agent::config::{Config, ProviderName};
-use agent::credentials::{
+use crate::credentials::{
     read_provider_key, same_key_address, write_provider_key, BoundKey, CredentialError,
     CredentialStore, ExposeSecret, KeyAddress, SecretString,
 };
+use config::schema::ProviderConfig;
+use config::{Config, ProviderName};
 
 use crate::config_writer::ConfigWriter;
 
@@ -41,20 +41,20 @@ mod write;
 pub(super) use removal::{commit_deletion, deleted_words};
 use rename::Dropped;
 pub(super) use rename::{commit_rename, failed_words, renamed_words, timed_out_words};
-pub(in crate::panels::providers) use write::commit_creation;
+pub(crate) use write::commit_creation;
 
 /// A change to the config that a re-pointing makes: it runs on the runtime and
 /// the global documents once the keyring has moved the key.
 #[derive(Clone)]
-pub(crate) struct Edit(Arc<dyn Fn(&mut Config) + Send + Sync>);
+pub struct Edit(Arc<dyn Fn(&mut Config) + Send + Sync>);
 
 impl Edit {
-    pub(crate) fn new(change: impl Fn(&mut Config) + Send + Sync + 'static) -> Self {
+    pub fn new(change: impl Fn(&mut Config) + Send + Sync + 'static) -> Self {
         Self(Arc::new(change))
     }
 
     /// Make the change in `config`.
-    pub(crate) fn apply(&self, config: &mut Config) {
+    pub fn apply(&self, config: &mut Config) {
         (self.0)(config);
     }
 }
@@ -122,7 +122,7 @@ enum Op {
 
 /// What the keyring half learned, for the loop's half.
 #[derive(Debug)]
-pub(crate) enum KeyAnswer {
+pub enum KeyAnswer {
     /// The entry is as the job wanted it.
     Done,
     /// A rename's copy: the entry as it stands under the new name (`None`: there
@@ -142,14 +142,14 @@ pub(crate) enum KeyAnswer {
 
 /// A keyring write and what follows it. The key never shows in `Debug`.
 #[derive(Debug)]
-pub(crate) struct KeyJob {
+pub struct KeyJob {
     provider: ProviderName,
     op: Op,
     then: Then,
 }
 
 /// The keyring half of a [`KeyJob`]: owned, so a thread can take it.
-pub(crate) struct KeyWrite {
+pub struct KeyWrite {
     provider: ProviderName,
     op: Op,
 }
@@ -157,7 +157,7 @@ pub(crate) struct KeyWrite {
 impl KeyWrite {
     /// Write the key, or delete the entry, or move it to its new address, or
     /// whatever else the job is. Blocking: never on the event loop.
-    pub(crate) fn run(&self, store: &dyn CredentialStore) -> Result<KeyAnswer, CredentialError> {
+    pub fn run(&self, store: &dyn CredentialStore) -> Result<KeyAnswer, CredentialError> {
         match &self.op {
             Op::Write(key) => {
                 write_provider_key(store, &self.provider, key.as_ref()).map(|()| KeyAnswer::Done)
@@ -201,24 +201,24 @@ fn rebind(
 
 /// How a job ended, for the form that started it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Settled {
-    pub(crate) provider: ProviderName,
+pub struct Settled {
+    pub provider: ProviderName,
     /// The key is saved (and a new provider exists).
-    pub(crate) saved: bool,
+    pub saved: bool,
     /// The provider did not exist before the job and does now.
-    pub(crate) created: bool,
+    pub created: bool,
     /// The provider has this name now (a rename).
-    pub(crate) renamed_to: Option<ProviderName>,
+    pub renamed_to: Option<ProviderName>,
     /// The provider is gone.
-    pub(crate) deleted: bool,
+    pub deleted: bool,
     /// Another step of the change is still to run (a rename's old entry going):
     /// the form keeps saying `saving…`, under the name it has now.
-    pub(crate) step_left: bool,
+    pub step_left: bool,
 }
 
 impl Settled {
     /// A job that ended with `saved` and `created`, and changed no name.
-    pub(crate) fn new(provider: ProviderName, saved: bool, created: bool) -> Self {
+    pub fn new(provider: ProviderName, saved: bool, created: bool) -> Self {
         Self {
             provider,
             saved,
@@ -232,7 +232,7 @@ impl Settled {
 
 /// What the loop does after a job's last step.
 #[derive(Debug)]
-pub(crate) enum Next {
+pub enum Next {
     /// The agent rebuilds from the new config, saying the message when it has.
     Reload(Option<String>),
     /// The agent rebuilds from the config with `from` named `to`, saying the
@@ -250,15 +250,15 @@ pub(crate) enum Next {
 }
 
 #[derive(Debug)]
-pub(crate) struct Finished {
-    pub(crate) settled: Settled,
-    pub(crate) next: Next,
+pub struct Finished {
+    pub settled: Settled,
+    pub next: Next,
 }
 
 impl KeyJob {
     /// Save `key` (bound to the address it is entered for) as `provider`'s key;
     /// the provider is configured.
-    pub(crate) fn record(provider: ProviderName, key: BoundKey) -> Self {
+    pub fn record(provider: ProviderName, key: BoundKey) -> Self {
         Self {
             provider,
             op: Op::Write(Some(key)),
@@ -267,7 +267,7 @@ impl KeyJob {
     }
 
     /// Create `provider` from `section`, with `key` as its key.
-    pub(crate) fn create(provider: ProviderName, section: ProviderConfig, key: BoundKey) -> Self {
+    pub fn create(provider: ProviderName, section: ProviderConfig, key: BoundKey) -> Self {
         Self {
             provider,
             op: Op::Write(Some(key)),
@@ -277,12 +277,7 @@ impl KeyJob {
 
     /// Re-point `provider`, which has a saved key: move the key's recorded
     /// address from `from` to `to`, then make `edit` (the change of address).
-    pub(crate) fn repoint(
-        provider: ProviderName,
-        from: KeyAddress,
-        to: KeyAddress,
-        edit: Edit,
-    ) -> Self {
+    pub fn repoint(provider: ProviderName, from: KeyAddress, to: KeyAddress, edit: Edit) -> Self {
         Self {
             provider,
             op: Op::Rebind {
@@ -297,7 +292,7 @@ impl KeyJob {
     /// under the new name, then write the config. `held` is the key this
     /// session holds, bound to the address the section has, as an entry: it
     /// stands in for an entry the keyring has none of.
-    pub(crate) fn rename(old: ProviderName, new: ProviderName, held: Option<SecretString>) -> Self {
+    pub fn rename(old: ProviderName, new: ProviderName, held: Option<SecretString>) -> Self {
         Self {
             provider: old,
             op: Op::Copy {
@@ -310,7 +305,7 @@ impl KeyJob {
 
     /// Delete `provider`, which has a saved key: remove its entry, then its
     /// section.
-    pub(crate) fn remove(provider: ProviderName) -> Self {
+    pub fn remove(provider: ProviderName) -> Self {
         Self {
             provider,
             op: Op::Remove,
@@ -318,13 +313,13 @@ impl KeyJob {
         }
     }
 
-    pub(crate) fn provider(&self) -> &ProviderName {
+    pub fn provider(&self) -> &ProviderName {
         &self.provider
     }
 
     /// What is said when the job could not start because another operation
     /// holds the loop's pending slot.
-    pub(crate) fn not_started(&self) -> &'static str {
+    pub fn not_started(&self) -> &'static str {
         match self.then {
             Then::Repoint { .. } | Then::Rename { .. } | Then::Delete => "nothing was changed.",
             _ => "the API key was not saved.",
@@ -332,7 +327,7 @@ impl KeyJob {
     }
 
     /// The keyring half, to run off the loop.
-    pub(crate) fn write(&self) -> KeyWrite {
+    pub fn write(&self) -> KeyWrite {
         KeyWrite {
             provider: self.provider.clone(),
             op: self.op.clone(),
@@ -340,7 +335,7 @@ impl KeyJob {
     }
 
     /// The loop's half, once the keyring answered `result`.
-    pub(crate) fn finish(
+    pub fn finish(
         self,
         result: Result<KeyAnswer, CredentialError>,
         cfg: &mut Arc<Config>,
@@ -379,12 +374,12 @@ fn copy(key: &SecretString) -> SecretString {
     SecretString::from(key.expose_secret().to_string())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl KeyJob {
     /// The job run to its end on this thread, the way the run loop does it
     /// across a thread and a message: the keyring half, the loop's half, and
     /// the steps it may ask for. How it ended, and what the loop would do next.
-    pub(crate) fn run_to_end(
+    pub fn run_to_end(
         self,
         store: &dyn CredentialStore,
         cfg: &mut Arc<Config>,
@@ -399,24 +394,6 @@ impl KeyJob {
                 Next::Step(next) => job = next,
                 next => return (finished.settled, next),
             }
-        }
-    }
-}
-
-#[cfg(test)]
-impl Next {
-    /// The panel action the same outcome had when the form wrote its key on
-    /// the loop itself.
-    pub(crate) fn into_action(self) -> crate::panels::PanelAction {
-        use crate::panels::PanelAction;
-        match self {
-            Next::Reload(None) => PanelAction::ReloadConfig,
-            Next::Reload(Some(message)) => PanelAction::ReloadConfigWithMessage(message),
-            Next::Renamed { from, to, message } => {
-                PanelAction::ProviderRenamed { from, to, message }
-            }
-            Next::Refused(words) => PanelAction::Message(words),
-            Next::Step(_) => PanelAction::None,
         }
     }
 }

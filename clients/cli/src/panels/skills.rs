@@ -11,7 +11,7 @@ use capability_skills::{Skill, SkillRoot, SkillTrustState, SkillsConfigExt};
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
-use crate::config_writer::ConfigWriter;
+use agent::config_writer::ConfigWriter;
 
 /// The reload row's id; a skill's is `root:name`.
 const RELOAD: &str = "reload";
@@ -83,12 +83,12 @@ impl SkillsSheet {
         let hash = found.skill.content_hash.clone();
         match found.trust {
             SkillTrustState::Trusted => {
-                super::apply_config_change(cfg, global_cfg, writer, |c| {
+                agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| {
                     c.remove_skill_trust_pin(&key);
                 });
             }
             SkillTrustState::Session | SkillTrustState::Untrusted => {
-                super::apply_config_change(cfg, global_cfg, writer, |c| {
+                agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| {
                     c.set_skill_trust_pin(key.clone(), hash.clone());
                 });
             }

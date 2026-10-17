@@ -13,9 +13,9 @@ use std::sync::Arc;
 use agent::Config;
 
 use super::sheet::{Row, RowId, Scope, Sheet, SheetEvent, SheetOwner};
-use super::{apply_config_change_with, PanelAction};
-use crate::config_writer::ConfigWriter;
+use super::PanelAction;
 use crate::format::Unset;
+use agent::config_writer::ConfigWriter;
 
 /// The setting rows, each its id and label.
 const HEADLESS: RowId = RowId {
@@ -145,7 +145,7 @@ impl SheetOwner for BrowserSheet {
             _ => return PanelAction::None,
         };
         let browser = Arc::clone(&self.browser);
-        apply_config_change_with(
+        agent::config_writer::apply_config_change_with(
             cfg,
             global_cfg,
             writer,

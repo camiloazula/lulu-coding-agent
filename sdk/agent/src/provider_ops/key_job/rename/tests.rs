@@ -1,4 +1,4 @@
-use agent::credentials::{CredentialError, MemoryStore};
+use crate::credentials::{CredentialError, MemoryStore};
 
 use super::*;
 

@@ -19,13 +19,7 @@ use ratatui::text::Line;
 #[cfg(test)]
 pub(crate) use agent::capabilities_core::is_hostile;
 pub(crate) use agent::capabilities_core::sanitize_text;
-
-/// A file path as a notice shows it: each terminal control character shown as
-/// U+FFFD, not removed. Removing one could read as another real directory
-/// (`/tmp/a<RLO>b` as `/tmp/ab`).
-pub(crate) fn path_text(path: &std::path::Path) -> String {
-    agent::capabilities_core::mark_hostile(&path.display().to_string()).into_owned()
-}
+pub(crate) use agent::text::path_text;
 
 /// [`sanitize_text`] over every span of every line, keeping styles intact.
 pub(crate) fn sanitize_lines(mut lines: Vec<Line<'static>>) -> Vec<Line<'static>> {

@@ -65,7 +65,7 @@ pub(crate) enum PanelAction {
     /// (`events::pending_reply`): the keyring can wait on the person, so the loop
     /// never calls it. The form that returned it shows `saving…` until the answer
     /// reaches [`SheetOwner::key_write_settled`](super::sheet::SheetOwner).
-    WriteKey(Box<super::providers::KeyJob>),
+    WriteKey(Box<agent::provider_ops::KeyJob>),
     /// Skills panel changed durable trust or reloaded the skill roots. Refresh the
     /// running agent bundle and keep the panel open.
     SkillsRefresh,
@@ -99,4 +99,42 @@ pub(crate) enum PanelAction {
     /// `/browser` Stop: close the running Chrome. The CLI awaits
     /// active browser capability's `stop`.
     BrowserStop,
+}
+
+impl From<agent::provider_ops::Effect> for PanelAction {
+    /// What a panel does after a provider operation, as the TUI says it.
+    fn from(effect: agent::provider_ops::Effect) -> Self {
+        use agent::provider_ops::Effect;
+        match effect {
+            Effect::Nothing => Self::None,
+            Effect::Reload => Self::ReloadConfig,
+            Effect::ReloadWith(message) => Self::ReloadConfigWithMessage(message),
+            Effect::Renamed { from, to, message } => Self::ProviderRenamed { from, to, message },
+            Effect::WriteKey(job) => Self::WriteKey(job),
+            Effect::Say(words) => Self::Message(words),
+        }
+    }
+}
+
+/// What a panel did when a key write ended: the action the same outcome had
+/// when the form wrote its key on the loop itself.
+#[cfg(test)]
+pub(crate) trait NextAction {
+    fn into_action(self) -> PanelAction;
+}
+
+#[cfg(test)]
+impl NextAction for agent::provider_ops::Next {
+    fn into_action(self) -> PanelAction {
+        use agent::provider_ops::Next;
+        match self {
+            Next::Reload(None) => PanelAction::ReloadConfig,
+            Next::Reload(Some(message)) => PanelAction::ReloadConfigWithMessage(message),
+            Next::Renamed { from, to, message } => {
+                PanelAction::ProviderRenamed { from, to, message }
+            }
+            Next::Refused(words) => PanelAction::Message(words),
+            Next::Step(_) => PanelAction::None,
+        }
+    }
 }

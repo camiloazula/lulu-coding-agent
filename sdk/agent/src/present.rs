@@ -26,6 +26,55 @@ pub mod glyph {
 /// Between facts on one row: `5.4s · 1.8k in · 312 out`.
 pub const FACT_SEPARATOR: &str = " · ";
 
+/// A secret's stored value, never shown.
+pub const SECRET_MASK: &str = "••••••••";
+
+/// A count of models, as the connection test says what a server offers:
+/// `1 model`, `12 models`.
+#[must_use]
+pub fn models(count: usize) -> String {
+    match count {
+        1 => "1 model".to_string(),
+        n => format!("{n} models"),
+    }
+}
+
+/// A setting with no value of its own, in exactly one of the words the design
+/// spec (§8) allows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unset<'a> {
+    /// Unset, so the default applies; with the default's value when known.
+    Default(Option<&'a str>),
+    /// Unset, with no default.
+    NotSet,
+    /// A secret that is set: its mask, then `set`.
+    Secret,
+    /// A key a provider does without (a web search provider's).
+    NoKeyNeeded,
+    /// A key that cannot be kept: the OS keyring is unavailable.
+    KeyringUnavailable,
+    /// A key being written to the OS keyring right now (the write is off the
+    /// event loop, so the row says so until the keyring answers).
+    Saving,
+}
+
+impl Unset<'_> {
+    /// `default` or `60 seconds  default`, `not set`, `••••••••  set`, `no
+    /// key needed`, `keyring unavailable`, `saving…`.
+    #[must_use]
+    pub fn render(self) -> String {
+        match self {
+            Unset::Default(None) => "default".to_string(),
+            Unset::Default(Some(value)) => format!("{value}  default"),
+            Unset::NotSet => "not set".to_string(),
+            Unset::Secret => format!("{SECRET_MASK}  set"),
+            Unset::NoKeyNeeded => "no key needed".to_string(),
+            Unset::KeyringUnavailable => "keyring unavailable".to_string(),
+            Unset::Saving => "saving…".to_string(),
+        }
+    }
+}
+
 /// A duration given in milliseconds: `12ms` under a second, `1.2s` under a
 /// minute (a whole second drops its `.0`: `14s`), `2m 05s` after. Rounds
 /// down, so a value never reads as the next unit early.
