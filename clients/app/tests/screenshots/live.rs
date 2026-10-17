@@ -7,11 +7,11 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use agent::turn::Block;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, HeadlessAppContext};
 use lulu_app::bridge::Bridge;
-use lulu_app::conversation::Block;
 use lulu_app::views::{Link, Workspace};
 use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -193,7 +193,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
         cx.run_until_parked();
         let done = cx.update(|cx| {
             let state = ws.read(cx);
-            !state.conversation.running && state.current.is_some() && !state.sessions.is_empty()
+            !state.conversation.running() && state.current.is_some() && !state.sessions.is_empty()
         });
         if done {
             break;
@@ -204,14 +204,29 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
         .unwrap();
     cx.update(|cx| {
         let state = ws.read(cx);
-        let turn = &state.conversation.turns[0];
-        assert_eq!(turn.prompt, "say hello", "the typed message was sent");
+        let turns = state.conversation.turns();
+        let turn = &turns[0];
         assert_eq!(
-            turn.blocks,
-            [Block::Answer(ANSWER.concat())],
-            "the streamed answer, whole"
+            turn.message,
+            Some("say hello"),
+            "the typed message was sent"
         );
-        assert!(turn.footer.is_some(), "the turn's footer");
+        assert!(turn.done, "the turn ended");
+        let answer: Vec<&str> = turn
+            .blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(answer, [ANSWER.concat()], "the streamed answer, whole");
+        assert!(
+            turn.blocks
+                .iter()
+                .any(|block| matches!(block, Block::Stats { .. })),
+            "the turn's footer"
+        );
         assert_eq!(
             state.sessions[0].title, "say hello",
             "the saved session is listed under its first message"

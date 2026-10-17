@@ -36,24 +36,26 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoEl
                 title: row.title.clone(),
                 when: row.when.clone(),
                 current,
-                running: current && ws.conversation.running,
+                running: current && ws.conversation.running(),
             }
         })
         .collect();
     // The conversation in front is a row from the first message on, saved
     // or not yet.
     if !rows.iter().any(|row| row.current) {
-        let title = ws.conversation.turns.first().map_or_else(
-            || "New session".to_string(),
-            |turn| first_line(&turn.prompt),
-        );
+        let title = ws
+            .conversation
+            .turns()
+            .first()
+            .and_then(|turn| turn.message)
+            .map_or_else(|| "New session".to_string(), first_line);
         rows.insert(
             0,
             Row {
                 title,
                 when: String::new(),
                 current: true,
-                running: ws.conversation.running,
+                running: ws.conversation.running(),
             },
         );
     }

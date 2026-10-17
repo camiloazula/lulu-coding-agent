@@ -160,7 +160,7 @@ mod macos {
         let workspace = workspace_entity.unwrap();
         cx.update(|cx| {
             let ws = workspace.read(cx);
-            assert!(!ws.conversation.running, "the scripted turn ended");
+            assert!(!ws.conversation.running(), "the scripted turn ended");
             assert_eq!(ws.facts.percent(), Some(42));
         });
         let image = cx

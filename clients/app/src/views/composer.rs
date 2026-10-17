@@ -28,7 +28,7 @@ pub(super) fn render(
 ) -> impl IntoElement {
     let t = *tokens(cx);
     let focused = ws.composer.read(cx).focus_handle(cx).is_focused(window);
-    let running = ws.conversation.running;
+    let running = ws.conversation.running();
     let waiting = ws.conversation.waiting.is_some();
     div().px(px(16.)).pb(px(16.)).pt(px(4.)).child(
         v_flex()

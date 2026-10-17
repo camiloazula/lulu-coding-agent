@@ -185,7 +185,7 @@ impl Workspace {
     /// Send what the composer holds, as a new turn. Empty text, or a turn
     /// already running, sends nothing (queueing is #455's).
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.conversation.running {
+        if self.conversation.running() {
             return;
         }
         let text = self.composer.read(cx).value().trim().to_string();

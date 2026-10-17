@@ -1,67 +1,18 @@
-//! The conversation the window shows: your messages, the streamed answers,
-//! the steps between them, and the notices and problems the agent reports,
-//! in the words `agent::present` gives every frontend (`app.md` §8).
+//! The conversation the window shows: the SDK's turn reducer
+//! (`agent::turn::Transcript`, the one every frontend reads) and the little
+//! the window adds around it: whether a question waits on you, and the clock
+//! the turns are timed by.
 //!
-//! It holds no GPUI type, so its tests run without a window. The turn
-//! reducer every frontend will share is #452; this is the app's first,
-//! smallest copy of what that reducer does.
+//! The reducer decides what a turn is (its blocks, steps, drafts, problems
+//! and footer); `views::transcript` only draws its `turns()`. It holds no
+//! GPUI type, so its tests run without a window.
 
-use agent::present::{self, Problem};
-use agent::{AgentErrorSource, AgentEvent};
+use std::time::Instant;
+
+use agent::turn::{Block, Transcript, TurnView, UserMessage};
+use agent::AgentEvent;
 
 use crate::clock::Clock;
-
-/// Where a step stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StepState {
-    Running,
-    Done,
-    Failed,
-}
-
-/// One tool call, as its tool labels it (§9.6): the verb and its target.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Step {
-    pub call_id: String,
-    pub verb: String,
-    pub target: String,
-    pub state: StepState,
-}
-
-/// One thing a turn shows, in the order it happened.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Block {
-    /// Answer text, streamed; Markdown.
-    Answer(String),
-    Step(Step),
-    /// A line in muted (§9.9).
-    Notice(String),
-    /// A problem block (§9.10): its title and its cause.
-    Problem {
-        failed: bool,
-        title: String,
-        cause: String,
-    },
-}
-
-/// Your message and everything the agent did for it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Turn {
-    pub prompt: String,
-    pub blocks: Vec<Block>,
-    /// `3.1s · ↑ 2.4k ↓ 310` once the model is done.
-    pub footer: Option<String>,
-}
-
-impl Turn {
-    /// The answer text being streamed now: the last block, when it is one.
-    fn streaming(&mut self) -> Option<&mut String> {
-        match self.blocks.last_mut() {
-            Some(Block::Answer(text)) => Some(text),
-            _ => None,
-        }
-    }
-}
 
 /// What applying an event asks of the window beyond a redraw.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,199 +23,123 @@ pub enum Effect {
 }
 
 /// The current session's conversation.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default)]
 pub struct Conversation {
-    pub turns: Vec<Turn>,
-    /// A turn runs: the send button is Stop.
-    pub running: bool,
-    /// A question waits on you; the words say what it is about.
+    transcript: Transcript,
+    /// A question waits on you; the words name the step it is about.
     pub waiting: Option<String>,
-    started: Option<std::time::Instant>,
-    /// Times each turn's footer.
     clock: Clock,
+    /// The instant a still clock reads, for every turn and event.
+    still_at: Option<Instant>,
 }
 
 impl Conversation {
-    /// Time the turns' footers with `clock`.
+    /// Time the turns with `clock`: a still clock makes every turn take no
+    /// time, so a render reads the same on every run.
     pub fn set_clock(&mut self, clock: Clock) {
         self.clock = clock;
+        self.still_at = (clock == Clock::Still).then(Instant::now);
+    }
+
+    /// The instant an event happens at, as the clock reads it.
+    fn now(&self) -> Instant {
+        self.still_at.unwrap_or_else(Instant::now)
     }
 
     /// A new turn for `prompt`, running.
     pub fn begin(&mut self, prompt: String) {
-        self.turns.push(Turn {
-            prompt,
-            blocks: Vec::new(),
-            footer: None,
-        });
-        self.running = true;
         self.waiting = None;
-        self.started = Some(std::time::Instant::now());
+        let now = self.now();
+        self.transcript.begin_at(
+            Some(UserMessage {
+                text: prompt,
+                verb_len: None,
+            }),
+            now,
+        );
     }
 
-    /// Apply one event of the agent's to the last turn.
+    /// A turn runs: the send button is Stop.
+    pub fn running(&self) -> bool {
+        self.transcript.live.streaming
+    }
+
+    /// The conversation's turns, oldest first, as the reducer groups them.
+    pub fn turns(&self) -> Vec<TurnView<'_>> {
+        self.transcript.turns()
+    }
+
+    /// Apply one event of the agent's.
     pub fn apply(&mut self, event: &AgentEvent) -> Effect {
-        if let AgentEvent::SessionSaved { session_id } = event {
-            return Effect::Saved(session_id.clone());
-        }
-        if matches!(event, AgentEvent::SessionCleared) {
-            *self = Self {
-                clock: self.clock,
-                ..Self::default()
-            };
-            return Effect::None;
-        }
-        let clock = self.clock;
-        let elapsed = self.started.map_or(0, |started| clock.elapsed_ms(started));
-        let Some(turn) = self.turns.last_mut() else {
-            return Effect::None;
-        };
         match event {
-            AgentEvent::TextDelta { data } => match turn.streaming() {
-                Some(text) => text.push_str(data),
-                None => turn.blocks.push(Block::Answer(data.clone())),
-            },
-            AgentEvent::ToolStart { label, call_id, .. } => {
+            AgentEvent::SessionSaved { session_id } => return Effect::Saved(session_id.clone()),
+            AgentEvent::SessionCleared => {
+                self.transcript.clear();
                 self.waiting = None;
-                turn.blocks.push(Block::Step(Step {
-                    call_id: call_id.clone(),
-                    verb: label.verb.clone(),
-                    target: target_words(&label.target),
-                    state: StepState::Running,
-                }));
-            }
-            AgentEvent::ToolEnd { call_id, result } => {
-                self.waiting = None;
-                for block in turn.blocks.iter_mut().rev() {
-                    if let Block::Step(step) = block {
-                        if step.call_id == *call_id {
-                            step.state = if agent::capabilities_core::is_error_result(result) {
-                                StepState::Failed
-                            } else {
-                                StepState::Done
-                            };
-                            break;
-                        }
-                    }
-                }
-            }
-            AgentEvent::DraftRejected {
-                capability,
-                reason,
-                draft_solid_bytes,
-            } => {
-                // The draft is all the answer since the last step, or only
-                // its end: what came before it is kept (§9.4).
-                if let Some(text) = turn.streaming() {
-                    match draft_solid_bytes {
-                        Some(solid) => drop(present::take_draft(text, *solid)),
-                        None => text.clear(),
-                    }
-                }
-                if matches!(turn.blocks.last(), Some(Block::Answer(text)) if text.is_empty()) {
-                    turn.blocks.pop();
-                }
-                turn.blocks.push(Block::Notice(format!(
-                    "{capability} rejected this draft: {}",
-                    agent::first_line(reason)
-                )));
-            }
-            AgentEvent::TurnIncomplete { ending } => {
-                // Unfinished narration is never the answer: the problem
-                // stands in its place.
-                if matches!(turn.blocks.last(), Some(Block::Answer(_))) {
-                    turn.blocks.pop();
-                }
-                let problem = Problem::incomplete(ending);
-                turn.blocks.push(Block::Problem {
-                    failed: false,
-                    title: problem.title().to_string(),
-                    cause: present::sentence(&ending.detail()),
-                });
-            }
-            AgentEvent::PromptCut { expected, reported } => turn
-                .blocks
-                .push(Block::Notice(present::prompt_cut(*expected, *reported))),
-            AgentEvent::ThinkingCut { thought, limit } => turn
-                .blocks
-                .push(Block::Notice(present::thinking_cut(*thought, *limit))),
-            AgentEvent::RepeatCut { dropped, bytes } => {
-                if let Some(text) = turn.streaming() {
-                    present::drop_tail(text, *bytes);
-                }
-                turn.blocks
-                    .push(Block::Notice(present::repeat_cut(*dropped)));
-            }
-            AgentEvent::Compacted { before, after, .. } => turn
-                .blocks
-                .push(Block::Notice(present::compacted(*before, *after))),
-            AgentEvent::Done {
-                input_tokens,
-                output_tokens,
-            } => {
-                turn.footer = Some(present::footer(
-                    elapsed,
-                    u64::from(*input_tokens),
-                    u64::from(*output_tokens),
-                ));
-            }
-            AgentEvent::Error { message, source } => {
-                self.waiting = None;
-                match Problem::of_error(*source) {
-                    Some(problem) => turn.blocks.push(Block::Problem {
-                        failed: true,
-                        title: problem.title().to_string(),
-                        cause: present::sentence(message),
-                    }),
-                    None => debug_assert_eq!(*source, AgentErrorSource::Cancel),
-                }
+                return Effect::None;
             }
             AgentEvent::ApprovalRequest {
                 tool_name, call_id, ..
             } => {
                 // The step it gates is already shown: name it by its label,
                 // never by the tool's id.
-                let label = turn.blocks.iter().rev().find_map(|block| match block {
-                    Block::Step(step) if step.call_id == *call_id => {
-                        Some(format!("{} {}", step.verb, step.target).trim().to_string())
-                    }
-                    _ => None,
-                });
-                self.waiting = Some(label.unwrap_or_else(|| tool_name.clone()));
+                self.waiting = Some(
+                    self.step_label(call_id)
+                        .unwrap_or_else(|| tool_name.clone()),
+                );
+                return Effect::None;
             }
-            AgentEvent::TurnIdle => {
-                self.running = false;
-                self.waiting = None;
-                self.started = None;
-            }
-            // The tray's (`facts`) and the sidebar's, or not drawn yet: the
-            // reasoning row and the live line are #454's.
-            AgentEvent::ThinkingDelta { .. }
-            | AgentEvent::ToolCalling { .. }
-            | AgentEvent::UsageUpdate { .. }
-            | AgentEvent::Compacting
-            | AgentEvent::ContextUsage { .. }
-            | AgentEvent::SlashCommandsUpdated { .. }
-            | AgentEvent::SessionSettingChanged { .. }
-            | AgentEvent::SessionSaved { .. }
-            | AgentEvent::SessionCleared => {}
+            AgentEvent::ToolStart { .. }
+            | AgentEvent::ToolEnd { .. }
+            | AgentEvent::TurnIdle
+            | AgentEvent::Error { .. } => self.waiting = None,
+            _ => {}
+        }
+        let now = self.now();
+        let applied = self.transcript.apply_at(event, now);
+        // The window keeps every block it is given (the reducer's contract
+        // for a consumer that draws the whole conversation).
+        for block in self.transcript.take_pending() {
+            self.transcript.mark_taken(block);
+        }
+        if applied.finished {
+            self.waiting = None;
         }
         Effect::None
+    }
+
+    /// The step `call_id` names, in words: its verb and its target.
+    fn step_label(&self, call_id: &str) -> Option<String> {
+        let turns = self.transcript.turns();
+        let blocks = &turns.last()?.blocks;
+        blocks.iter().rev().find_map(|block| match block {
+            Block::ToolCall {
+                call_id: id, label, ..
+            } if id == call_id => Some(
+                format!("{} {}", label.verb, target_words(&label.target))
+                    .trim()
+                    .to_string(),
+            ),
+            _ => None,
+        })
     }
 }
 
 /// A step's target in words: a path as the call gave it, or the text.
-fn target_words(target: &agent::model::LabelTarget) -> String {
+pub fn target_words(target: &agent::model::LabelTarget) -> String {
     match target {
         agent::model::LabelTarget::None => String::new(),
-        agent::model::LabelTarget::Path(path) | agent::model::LabelTarget::Text(path) => {
-            path.clone()
+        agent::model::LabelTarget::Path(text) | agent::model::LabelTarget::Text(text) => {
+            text.clone()
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use agent::turn::ToolStatus;
+    use agent::AgentErrorSource;
+
     use super::*;
 
     fn text(data: &str) -> AgentEvent {
@@ -273,11 +148,36 @@ mod tests {
         }
     }
 
+    fn step(call: &str) -> AgentEvent {
+        AgentEvent::ToolStart {
+            name: "read".to_string(),
+            label: agent::ToolLabel {
+                verb: "Read".to_string(),
+                target: agent::model::LabelTarget::Path("src/lib.rs".to_string()),
+            },
+            args: serde_json::json!({"path": "src/lib.rs"}),
+            call_id: call.to_string(),
+        }
+    }
+
+    /// The blocks of the last turn after the person's message.
+    fn after_message(conversation: &Conversation) -> Vec<Block> {
+        let turns = conversation.turns();
+        turns
+            .last()
+            .unwrap()
+            .blocks
+            .iter()
+            .skip(1)
+            .map(|block| (*block).clone())
+            .collect()
+    }
+
     #[test]
-    fn a_streamed_answer_grows_one_block_and_the_turn_ends_idle() {
+    fn a_streamed_answer_is_one_text_block_and_the_turn_ends_idle() {
         let mut conversation = Conversation::default();
         conversation.begin("hello".to_string());
-        assert!(conversation.running);
+        assert!(conversation.running());
         conversation.apply(&text("Hi"));
         conversation.apply(&text(", **there**."));
         conversation.apply(&AgentEvent::Done {
@@ -291,113 +191,85 @@ mod tests {
             Effect::Saved("s-1".to_string())
         );
         conversation.apply(&AgentEvent::TurnIdle);
-        let turn = &conversation.turns[0];
-        assert_eq!(turn.prompt, "hello");
-        assert_eq!(turn.blocks, [Block::Answer("Hi, **there**.".to_string())]);
-        assert!(turn.footer.as_deref().is_some_and(|f| f.contains("2.4k")));
-        assert!(!conversation.running);
+        assert!(!conversation.running());
+        let turns = conversation.turns();
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].message, Some("hello"));
+        assert!(turns[0].done);
+        let blocks = after_message(&conversation);
+        assert!(
+            matches!(&blocks[0], Block::Text { text } if text == "Hi, **there**."),
+            "{blocks:?}"
+        );
+        assert!(blocks.iter().any(|block| matches!(
+            block,
+            Block::Stats {
+                in_tok: 2_400,
+                out_tok: 310,
+                ..
+            }
+        )));
     }
 
     #[test]
-    fn a_step_splits_the_answer_and_ends_done_or_failed() {
+    fn a_failed_step_and_a_failed_run_read_as_the_reducer_says() {
         let mut conversation = Conversation::default();
         conversation.begin("read it".to_string());
-        conversation.apply(&text("Reading."));
-        for (call, result) in [
-            ("a", "{\"ok\":true}"),
-            ("b", "{\"error\":\"no such file\"}"),
-        ] {
-            conversation.apply(&AgentEvent::ToolStart {
-                name: "read".to_string(),
-                label: agent::ToolLabel {
-                    verb: "Read".to_string(),
-                    target: agent::model::LabelTarget::Path("src/lib.rs".to_string()),
-                },
-                args: serde_json::json!({}),
-                call_id: call.to_string(),
-            });
-            conversation.apply(&AgentEvent::ToolEnd {
-                call_id: call.to_string(),
-                result: result.to_string(),
-            });
-        }
-        conversation.apply(&text("Done."));
-        let blocks = &conversation.turns[0].blocks;
-        assert_eq!(blocks.len(), 4);
-        assert!(
-            matches!(&blocks[1], Block::Step(s) if s.state == StepState::Done && s.target == "src/lib.rs")
-        );
-        assert!(matches!(&blocks[2], Block::Step(s) if s.state == StepState::Failed));
-        assert_eq!(blocks[3], Block::Answer("Done.".to_string()));
+        conversation.apply(&step("a"));
+        conversation.apply(&AgentEvent::ToolEnd {
+            call_id: "a".to_string(),
+            result: "{\"error\":\"no such file\"}".to_string(),
+        });
+        conversation.apply(&AgentEvent::Error {
+            message: "connection refused".to_string(),
+            source: AgentErrorSource::Run,
+        });
+        let blocks = after_message(&conversation);
+        assert!(blocks.iter().any(|block| matches!(
+            block,
+            Block::ToolCall {
+                status: ToolStatus::Error,
+                ..
+            }
+        )));
+        assert!(blocks
+            .iter()
+            .any(|block| matches!(block, Block::Failed { .. })));
     }
 
     #[test]
-    fn a_still_clock_times_every_turn_at_nothing_even_after_a_clear() {
+    fn a_question_names_its_step_and_waits_until_the_turn_moves_on() {
+        let mut conversation = Conversation::default();
+        conversation.begin("q".to_string());
+        conversation.apply(&step("c"));
+        conversation.apply(&AgentEvent::ApprovalRequest {
+            approval_id: 1,
+            tool_name: "read".to_string(),
+            args: serde_json::json!({}),
+            call_id: "c".to_string(),
+            session_rule: None,
+        });
+        assert_eq!(conversation.waiting.as_deref(), Some("Read src/lib.rs"));
+        conversation.apply(&AgentEvent::TurnIdle);
+        assert_eq!(conversation.waiting, None);
+    }
+
+    #[test]
+    fn a_still_clock_times_every_turn_at_nothing() {
         let mut conversation = Conversation::default();
         conversation.set_clock(Clock::Still);
-        conversation.apply(&AgentEvent::SessionCleared);
         conversation.begin("q".to_string());
         std::thread::sleep(std::time::Duration::from_millis(5));
         conversation.apply(&AgentEvent::Done {
             input_tokens: 10,
             output_tokens: 2,
         });
-        let footer = conversation.turns[0].footer.clone().unwrap();
-        assert!(footer.starts_with("0ms"), "{footer}");
-    }
-
-    #[test]
-    fn a_rejected_draft_is_taken_back_with_a_notice() {
-        let mut conversation = Conversation::default();
-        conversation.begin("q".to_string());
-        conversation.apply(&text("a draft"));
-        conversation.apply(&AgentEvent::DraftRejected {
-            capability: "grounding".to_string(),
-            reason: "cite the file\nmore".to_string(),
-            draft_solid_bytes: None,
-        });
-        conversation.apply(&text("the answer"));
-        assert_eq!(
-            conversation.turns[0].blocks,
-            [
-                Block::Notice("grounding rejected this draft: cite the file".to_string()),
-                Block::Answer("the answer".to_string()),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_failure_is_a_problem_and_a_cancel_is_not() {
-        let mut conversation = Conversation::default();
-        conversation.begin("q".to_string());
-        conversation.apply(&AgentEvent::Error {
-            message: "connection refused".to_string(),
-            source: AgentErrorSource::Run,
-        });
-        conversation.apply(&AgentEvent::Error {
-            message: "cancelled".to_string(),
-            source: AgentErrorSource::Cancel,
-        });
-        let blocks = &conversation.turns[0].blocks;
-        assert_eq!(blocks.len(), 1, "{blocks:?}");
+        let blocks = after_message(&conversation);
         assert!(
-            matches!(&blocks[0], Block::Problem { failed: true, title, .. } if title == "The turn failed")
+            blocks
+                .iter()
+                .any(|block| matches!(block, Block::Stats { elapsed_ms: 0, .. })),
+            "{blocks:?}"
         );
-    }
-
-    #[test]
-    fn a_question_waits_until_the_turn_moves_on() {
-        let mut conversation = Conversation::default();
-        conversation.begin("q".to_string());
-        conversation.apply(&AgentEvent::ApprovalRequest {
-            approval_id: 1,
-            tool_name: "bash".to_string(),
-            args: serde_json::json!({}),
-            call_id: "c".to_string(),
-            session_rule: None,
-        });
-        assert_eq!(conversation.waiting.as_deref(), Some("bash"));
-        conversation.apply(&AgentEvent::TurnIdle);
-        assert_eq!(conversation.waiting, None);
     }
 }
