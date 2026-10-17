@@ -426,3 +426,192 @@ fn a_key_that_wrote_nothing_does_not_swallow_an_edit() {
     assert!(watcher_would_reload(&app, &path));
     std::fs::remove_file(path).ok();
 }
+
+fn trace(lines: usize) -> String {
+    (1..=lines)
+        .map(|n| format!("  at frame {n}\n"))
+        .collect::<Vec<_>>()
+        .concat()
+}
+
+/// The text of the paste chip in the input, from the first `[` to the `]`.
+fn chip_in(app: &App) -> String {
+    let buf = &app.composer.input_buf;
+    let start = buf.find('[').expect("a chip");
+    buf[start..=buf.find(']').expect("a chip")].to_string()
+}
+
+#[test]
+fn a_short_paste_goes_in_as_it_is() {
+    let mut app = test_app();
+    app.paste_into_input("one\ntwo\nthree");
+    assert_eq!(app.composer.input_buf, "one\ntwo\nthree");
+    assert!(app.composer.pastes.is_empty());
+}
+
+#[test]
+fn a_long_paste_shows_a_chip_and_keeps_the_text() {
+    let mut app = test_app();
+    let pasted = trace(212);
+    app.paste_into_input(&pasted);
+    assert_eq!(app.composer.input_buf, "[Pasted text #1 · 212 lines]");
+    assert_eq!(
+        app.composer.cursor_pos,
+        app.composer.input_buf.chars().count()
+    );
+    assert_eq!(app.expand_pastes(&app.composer.input_buf), pasted);
+}
+
+#[test]
+fn a_paste_with_windows_line_ends_is_held_with_unix_ones() {
+    let mut app = test_app();
+    app.paste_into_input(&"row\r\n".repeat(10));
+    assert_eq!(app.expand_pastes(&chip_in(&app)), "row\n".repeat(10));
+}
+
+#[test]
+fn the_text_lands_where_the_chip_sits() {
+    let mut app = test_app();
+    app.paste_into_input(&"x".repeat(900));
+    let chip = chip_in(&app);
+    let message = format!("look at {chip}, then fix it");
+    assert_eq!(
+        app.expand_pastes(&message),
+        format!("look at {}, then fix it", "x".repeat(900))
+    );
+}
+
+#[test]
+fn each_paste_has_its_own_chip_even_for_the_same_text() {
+    let mut app = test_app();
+    app.paste_into_input(&trace(5));
+    app.insert_str(" ");
+    app.paste_into_input(&trace(5));
+    assert_eq!(
+        app.composer.input_buf,
+        "[Pasted text #1 · 5 lines] [Pasted text #2 · 5 lines]"
+    );
+    assert_eq!(
+        app.expand_pastes(&app.composer.input_buf),
+        format!("{} {}", trace(5), trace(5))
+    );
+}
+
+#[test]
+fn chips_share_their_numbers_with_images() {
+    let mut app = test_app();
+    app.composer.next_attachment_id = 4;
+    app.paste_into_input(&trace(9));
+    assert_eq!(app.composer.input_buf, "[Pasted text #4 · 9 lines]");
+    assert_eq!(app.composer.next_attachment_id, 5);
+}
+
+#[test]
+fn an_edited_chip_is_text_again() {
+    let mut app = test_app();
+    app.paste_into_input(&trace(9));
+    let edited = chip_in(&app).replace("9 lines", "8 lines");
+    assert_eq!(app.expand_pastes(&edited), edited);
+    let unknown = "[Pasted text #7 · 9 lines]";
+    assert_eq!(app.expand_pastes(unknown), unknown);
+}
+
+#[test]
+fn a_chip_inside_a_pasted_text_is_that_text_not_another_paste() {
+    let mut app = test_app();
+    app.paste_into_input(&trace(9));
+    let first = chip_in(&app);
+    // A second paste that quotes the first one's chip.
+    let quoting = format!("{first}\n{}", trace(9));
+    app.paste_into_input(&quoting);
+    let second = app.composer.input_buf[app.composer.input_buf.rfind('[').unwrap()..].to_string();
+    assert_eq!(app.expand_pastes(&second), quoting);
+}
+
+#[test]
+fn backspace_after_a_chip_removes_all_of_it() {
+    let mut app = test_app();
+    app.insert_str("why ");
+    app.paste_into_input(&trace(9));
+    app.delete_before();
+    assert_eq!(app.composer.input_buf, "why ");
+    assert_eq!(app.composer.cursor_pos, 4);
+}
+
+#[test]
+fn delete_before_a_chip_removes_all_of_it() {
+    let mut app = test_app();
+    app.insert_str("why ");
+    app.paste_into_input(&trace(9));
+    app.insert_str(" now");
+    app.composer.cursor_pos = 4;
+    app.delete_after();
+    assert_eq!(app.composer.input_buf, "why  now");
+    assert_eq!(app.composer.cursor_pos, 4);
+}
+
+#[test]
+fn backspace_inside_a_chip_takes_a_char_and_the_chip_is_text_again() {
+    let mut app = test_app();
+    app.paste_into_input(&trace(9));
+    app.composer.cursor_pos = app.composer.input_buf.chars().count() - 1;
+    app.delete_before();
+    assert!(app
+        .paste_chip_ranges(&app.composer.input_buf.chars().collect::<Vec<_>>())
+        .is_empty());
+}
+
+#[test]
+fn a_chip_recalled_from_history_still_names_its_text() {
+    let mut app = test_app();
+    app.paste_into_input(&trace(9));
+    app.insert_str(" fix it");
+    let sent = app.take_input();
+    app.history_up();
+    assert_eq!(app.composer.input_buf, sent);
+    assert_eq!(
+        app.expand_pastes(&app.composer.input_buf),
+        format!("{} fix it", trace(9))
+    );
+}
+
+#[test]
+fn a_short_paste_leaves_the_held_attachments_alone() {
+    let mut app = test_app();
+    app.composer.attachments.push(img(1));
+    app.composer.next_attachment_id = 2;
+    app.paste_into_input("no image here, only a few words");
+    assert_eq!(app.composer.input_buf, "no image here, only a few words");
+    assert_eq!(app.composer.attachments.len(), 1);
+}
+
+#[test]
+fn clearing_the_input_drops_the_chip_but_a_sent_one_keeps_its_text() {
+    let mut app = test_app();
+    app.paste_into_input(&trace(9));
+    let sent = app.take_input();
+    app.paste_into_input(&trace(7));
+    app.clear_input();
+    assert!(app.composer.input_buf.is_empty());
+    app.history_up();
+    assert_eq!(app.composer.input_buf, sent);
+    assert_eq!(app.expand_pastes(&sent), trace(9));
+}
+
+#[test]
+fn a_paste_never_picks_the_command() {
+    let mut app = test_app();
+    app.paste_into_input(&trace(9));
+    let chip = chip_in(&app);
+    for glued in [format!("/{chip}"), format!("/compact{chip}")] {
+        assert_eq!(app.expand_pastes_after_verb(&glued), glued);
+    }
+    assert_eq!(
+        app.expand_pastes_after_verb(&format!("/aside {chip}")),
+        format!("/aside {}", trace(9))
+    );
+    assert_eq!(
+        app.expand_pastes_after_verb(&format!("/aside why {chip}")),
+        format!("/aside why {}", trace(9))
+    );
+}

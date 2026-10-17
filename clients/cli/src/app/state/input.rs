@@ -161,6 +161,10 @@ impl App {
         if self.composer.cursor_pos == 0 {
             return;
         }
+        if let Some(chip) = self.chip_at_caret(true) {
+            self.remove_chars(chip);
+            return;
+        }
         let byte = self
             .composer
             .input_buf
@@ -173,6 +177,10 @@ impl App {
 
     pub(crate) fn delete_after(&mut self) {
         if self.composer.cursor_pos >= self.composer.input_buf.chars().count() {
+            return;
+        }
+        if let Some(chip) = self.chip_at_caret(false) {
+            self.remove_chars(chip);
             return;
         }
         let byte = self

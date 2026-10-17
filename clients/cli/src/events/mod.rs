@@ -235,13 +235,11 @@ pub(crate) async fn run_loop(
                     // keyboard and stray text must not leak into input.
                     //
                     // A pure image-file drop becomes a structured attachment +
-                    // an `[Image #N]` chip rather than a raw path; anything else
-                    // (text, mixed text+path, multi-file) inserts verbatim and,
-                    // for paths, is still picked up by `@`/bare-path expansion.
-                    match app.try_attach_dropped_image(&s) {
-                        Some(chip) => app.insert_str(&chip),
-                        None => app.insert_str(&s),
-                    }
+                    // an `[Image #N]` chip rather than a raw path, and a long text
+                    // a `[Pasted text #N · …]` chip (§9.1); anything else (short
+                    // text, mixed text+path, multi-file) inserts verbatim and, for
+                    // paths, is still picked up by `@`/bare-path expansion.
+                    app.paste_into_input(&s);
                     app.refresh_file_picker();
                 }
             }
