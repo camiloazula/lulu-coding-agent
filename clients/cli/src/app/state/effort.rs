@@ -198,31 +198,25 @@ impl App {
     }
 
     /// The reasoning the session runs at, in the words every frontend shows
-    /// (`agent::present::reasoning`): `thinking: on · effort: low`,
-    /// `thinking: off`, or `effort: low` where the engine has no switch;
-    /// empty for a provider with no effort levels.
+    /// (`agent::reasoning_shown`, the app's tray reads the same):
+    /// `thinking: on · effort: low`, `thinking: off`, or `effort: low` where
+    /// the engine has no switch; empty for a provider with no effort levels.
     pub(crate) fn reasoning_words(&self) -> String {
-        agent::present::reasoning(
-            self.thinking_state().as_deref(),
-            self.shown_effort().as_deref(),
+        let model = self.settings.model.as_ref();
+        let chosen_effort = model.and_then(|model| self.chosen_effort(&model.provider));
+        let chosen_thinking = model.and_then(|model| {
+            self.session_value(
+                agent::THINKING_SETTING,
+                |value| Some(value.to_string()),
+                || self.settings.session_thinking.get(&model.provider).cloned(),
+            )
+        });
+        agent::reasoning_shown(
+            &self.settings.config,
+            model,
+            chosen_effort.as_deref(),
+            chosen_thinking.as_deref(),
         )
-    }
-
-    /// The effort to show: [`Self::effort_level`], but for a provider with no
-    /// effort levels (`agent::effort_setting` is `None`: its protocol cannot
-    /// be resolved) only what the session itself chose, never the default it
-    /// does not run at, and for an engine that ignores effort
-    /// (`agent::effort_unavailable`) nothing at all. `not set` with no model, as
-    /// ever.
-    fn shown_effort(&self) -> Option<String> {
-        let Some(model) = self.settings.model.as_ref() else {
-            return Some(self.effort_level());
-        };
-        match agent::effort_setting(&self.settings.config, &model.provider) {
-            Some(_) if agent::effort_unavailable(&self.settings.config, model).is_some() => None,
-            Some(_) => Some(self.effort_level()),
-            None => self.chosen_effort(&model.provider),
-        }
     }
 
     /// Ask the agent to turn the current session's thinking `on` or `off`.

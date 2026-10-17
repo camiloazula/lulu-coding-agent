@@ -94,6 +94,28 @@ pub fn duration(ms: u64) -> String {
     format!("{}m {:02}s", secs / 60, secs % 60)
 }
 
+/// How long ago something happened, `secs` seconds back: `just now`, `5m
+/// ago`, `2h ago`, `yesterday`, `3 days ago`. Rounds down.
+#[must_use]
+pub fn ago(secs: u64) -> String {
+    match secs {
+        0..=59 => "just now".to_string(),
+        60..=3_599 => format!("{}m ago", secs / 60),
+        3_600..=86_399 => format!("{}h ago", secs / 3_600),
+        86_400..=172_799 => "yesterday".to_string(),
+        _ => format!("{} days ago", secs / 86_400),
+    }
+}
+
+/// [`ago`] for an RFC 3339 `timestamp` (a saved session's) seen at `now`;
+/// `None` when it does not parse. A time ahead of `now` is `just now`.
+#[must_use]
+pub fn since(timestamp: &str, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
+    let then = chrono::DateTime::parse_from_rfc3339(timestamp).ok()?;
+    let secs = now.signed_duration_since(then).num_seconds().max(0);
+    Some(ago(u64::try_from(secs).unwrap_or_default()))
+}
+
 /// A token count: `312`, `1.8k`, `38k`, `1.2M`. One decimal below ten of a
 /// unit, none above; rounds down, and a whole value drops its `.0`.
 #[must_use]

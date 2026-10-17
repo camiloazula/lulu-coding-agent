@@ -39,6 +39,8 @@ thiserror          = { workspace = true }
 unicode-width      = "0.2"
 # Counts the lines an edit added and removed (a turn's `+A −D`).
 similar            = "3"
+# When a saved session was last used (`present::since`).
+chrono             = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }

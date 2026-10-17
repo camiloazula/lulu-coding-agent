@@ -274,6 +274,45 @@ pub(crate) fn forget_session_reasoning(states: &crate::SessionStates, gone: &[Pr
     }
 }
 
+/// The reasoning a session runs at for `model`, in the words every
+/// frontend shows (`present::reasoning`): `thinking: on · effort: low`,
+/// `thinking: off`, or `effort: low` where the engine has no independent
+/// switch; empty for a provider with neither. `chosen_effort` and
+/// `chosen_thinking` are what the session itself chose for the model's
+/// provider, if anything; otherwise the configured defaults apply. The effort
+/// shown is the level the model takes (`effort_shown`); a provider with no
+/// effort levels shows only an effort the session chose, an engine that
+/// ignores effort shows none, and no model shows `not set`. One copy for the
+/// TUI's status line and the app's tray.
+#[must_use]
+pub fn reasoning_shown(
+    cfg: &Config,
+    model: Option<&model::ModelRef>,
+    chosen_effort: Option<&str>,
+    chosen_thinking: Option<&str>,
+) -> String {
+    let Some(model) = model else {
+        return crate::present::reasoning(None, Some(&crate::present::Unset::NotSet.render()));
+    };
+    let thinking = crate::model_facts::ModelFacts::has_thinking_switch(model, cfg)
+        .then(|| {
+            chosen_thinking.map(str::to_string).or_else(|| {
+                thinking_setting(cfg, &model.provider).map(|setting| setting.default.to_string())
+            })
+        })
+        .flatten();
+    let effort = match effort_setting(cfg, &model.provider) {
+        Some(_) if effort_unavailable(cfg, model).is_some() => None,
+        Some(setting) => Some(effort_shown(
+            cfg,
+            model,
+            chosen_effort.unwrap_or(setting.default),
+        )),
+        None => chosen_effort.map(str::to_string),
+    };
+    crate::present::reasoning(thinking.as_deref(), effort.as_deref())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,6 +320,19 @@ mod tests {
 
     fn setting(cfg: &Config, name: &ProviderName) -> LiveSetting {
         effort_setting(cfg, name).expect("the protocol resolves")
+    }
+
+    /// The words the TUI's status line and the app's tray share. With no
+    /// model there is no provider whose level applies, and it says so; the
+    /// configured cases are pinned by the TUI's tests of `reasoning_words`,
+    /// which reads this function.
+    #[test]
+    fn reasoning_shown_says_not_set_with_no_model() {
+        let cfg = Config::default();
+        assert_eq!(
+            reasoning_shown(&cfg, None, Some("high"), Some("on")),
+            "effort: not set"
+        );
     }
 
     #[test]
