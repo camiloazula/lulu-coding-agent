@@ -311,7 +311,7 @@ fn escape(app: &mut App) -> KeyAction {
             KeyAction::None
         }
         Escape::Shell => {
-            app.leave_out_shell_runs();
+            app.skip_shell_runs();
             KeyAction::None
         }
         Escape::Aside => {
@@ -580,7 +580,7 @@ fn input_action(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
         Action::ClearInput => app.clear_input(),
         Action::KeepAnswer => app.keep_aside(),
         Action::SaveRun => app.save_shell_runs(),
-        Action::LeaveOut => app.leave_out_shell_runs(),
+        Action::Skip => app.skip_shell_runs(),
         Action::Move => {
             // `palette_idx` counts moves from where the focus starts.
             let (matches, focus) = cmd_focus(app);

@@ -206,8 +206,9 @@ pub(crate) enum Action {
     /// `enter` on an empty input saves the shell card's runs into the
     /// conversation (§9.18).
     SaveRun,
-    /// `esc` leaves the shell card's runs out of the conversation (§9.18).
-    LeaveOut,
+    /// `esc` skips the shell card's runs: they stay out of the conversation
+    /// (§9.18).
+    Skip,
     Resume,
     TryAgain,
     // ── lists: the slash-command list, the file picker, sheets ──
@@ -274,7 +275,7 @@ impl Action {
             Self::Dismiss => "dismiss",
             Self::KeepAnswer => "keep",
             Self::SaveRun => "save",
-            Self::LeaveOut => "leave out",
+            Self::Skip => "skip",
             Self::Resume => "resume",
             Self::TryAgain => "try again",
             Self::Move => "move",
@@ -588,7 +589,7 @@ impl Keymap {
             // close before the turn stops, and the turn stops before the text
             // clears.
             if state.shell {
-                Some(Action::LeaveOut)
+                Some(Action::Skip)
             } else if state.aside {
                 Some(Action::Dismiss)
             } else if state.running {

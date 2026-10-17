@@ -360,7 +360,7 @@ pub(crate) struct App {
     pub(crate) aside: Option<Aside>,
     /// How many asides have been asked: the next one's id is one more.
     pub(crate) aside_serial: u64,
-    /// Finished `!cmd` runs waiting on save or leave out, and the saved ones
+    /// Finished `!cmd` runs waiting on save or skip, and the saved ones
     /// that go with the next message (§9.18).
     pub(crate) shell: shell::ShellRuns,
     /// The full-screen detail view (§9.15), while it is open.

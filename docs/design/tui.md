@@ -1138,7 +1138,7 @@ printed into scrollback, so it leaves nothing behind when it closes.
 
 `!cmd` runs your own shell command (`events/submit.rs`). Each run ends with a
 choice, made with its output in front of you: `enter` saves it into the
-conversation, `esc` leaves it out. Save is the default (`app/shell.rs`,
+conversation, `esc` skips it. Save is the default (`app/shell.rs`,
 `tui/shell.rs`).
 
 ```
@@ -1148,7 +1148,7 @@ conversation, `esc` leaves it out. Save is the default (`app/shell.rs`,
   │ … 22 more lines                                                    │
   │ test result: FAILED. 29 passed; 1 failed                           │
   ╰────────────────────────────────────────────────────────────────────╯
-  enter save  ·  esc leave out
+  enter save  ·  esc skip
 ```
 
 - **When it ends**: between turns its step row (§9.6) is printed at once.
@@ -1161,7 +1161,9 @@ conversation, `esc` leaves it out. Save is the default (`app/shell.rs`,
   asking: its glyph, the command in `muted`, its size in `hint`. Its keys
   row comes from the keymap of the moment (§6.3). Short of rows the output
   gives up its rows from the top; the runs' rows stay.
-- **Keys**: `enter save` on an empty input; `esc leave out`, rung 4 of the
+- **Keys**: `enter save` on an empty input; `esc skip` (one verb, like every
+  key in a hint row; what is skipped is the saving, the output is already on
+  screen), rung 4 of the
   esc ladder (§6.2), before the aside card and before the turn stops.
   Sending a message, or queueing one during a turn, with the card up saves
   it: the common flow, `!cargo test` then "fix it", costs no key, and
@@ -1176,8 +1178,8 @@ conversation, `esc` leaves it out. Save is the default (`app/shell.rs`,
   turn is marked as such, since it may show files as they were then. The
   message bar shows only the words typed, and input history recalls only
   them. `/retry` keeps the runs, with the question they went with.
-- **Left out**: a printed run gets a notice (§9.9), `!cmd was left out of
-  the conversation`; one that waited out a turn leaves nothing behind.
+- **Skipped**: a printed run gets a notice (§9.9), `!cmd skipped, not saved
+  into the conversation`; one that waited out a turn leaves nothing behind.
 - **A conversation left**: `/clear` and `/resume` drop the runs asking or
   saved, with the conversation they belonged to; so does quitting.
 - **Not shed**: saved output is part of a user message, so the shedding of

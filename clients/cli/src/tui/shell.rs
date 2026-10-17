@@ -1,5 +1,5 @@
 //! The shell card (design spec §9.18): the `!cmd` runs that ask to be saved
-//! into the conversation or left out, drawn above the input like the aside
+//! into the conversation or skipped, drawn above the input like the aside
 //! card (§9.17) and never printed into scrollback.
 //!
 //! ```text
@@ -9,7 +9,7 @@
 //!   │ … 402 more lines                                                 │
 //!   │ test result: FAILED. 11 passed; 1 failed                         │
 //!   ╰──────────────────────────────────────────────────────────────────╯
-//!   enter save  ·  esc leave out
+//!   enter save  ·  esc skip
 //! ```
 //!
 //! One row per run asking. A run that ended while a turn ran is not printed
@@ -194,7 +194,7 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
     );
     // The card's keys, from the keymap of the context that has the keyboard:
     // `enter save` while the input binds it (an empty input), and what `esc`
-    // does now: leave out, or the ladder's earlier step while a sheet, a
+    // does now: skip, or the ladder's earlier step while a sheet, a
     // list or a question is over the card.
     let keymap = crate::events::keys::keymap(app);
     let bindings: Vec<Binding> = keymap

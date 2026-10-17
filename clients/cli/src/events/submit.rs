@@ -133,7 +133,7 @@ pub(crate) async fn handle_submit(
     // start with a slash: fall through to chat.
 
     // Attachment-free !cmd: run the shell command locally. Its output asks
-    // to be saved into the conversation or left out (`app::shell`, §9.18);
+    // to be saved into the conversation or skipped (`app::shell`, §9.18);
     // with an attachment, the full submission falls through
     // to chat so content is never discarded silently. We do NOT round-trip
     // an attachment-free command through the model. The user typed the command

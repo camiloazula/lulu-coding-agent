@@ -3,7 +3,7 @@ use std::sync::Arc;
 use agent::Part;
 use serde_json::json;
 
-use super::{left_out, ShellRun};
+use super::{skipped, ShellRun};
 use crate::app::App;
 use crate::turn::{local_tool_block, step::LOCAL_RUN, ToolStatus, TurnBlock};
 
@@ -79,14 +79,14 @@ fn a_run_between_turns_is_printed_then_saved_with_the_next_message() {
 /// `esc` leaves a printed run out: a notice says so, and nothing goes with
 /// the next message.
 #[test]
-fn a_run_left_out_says_so_and_is_never_sent() {
+fn a_run_skipped_says_so_and_is_never_sent() {
     let mut app = app();
     app.shell_run_finished(run("env", ToolStatus::Done, "TOKEN=x"));
-    app.leave_out_shell_runs();
+    app.skip_shell_runs();
     assert!(!app.shell.is_asking());
     assert!(matches!(
         app.conversation.pending_blocks.last(),
-        Some(TurnBlock::System { text }) if *text == left_out("env")
+        Some(TurnBlock::System { text }) if *text == skipped("env")
     ));
     assert!(app.take_shell_parts().is_empty());
 }
@@ -125,13 +125,13 @@ fn a_run_during_a_turn_waits_and_is_printed_when_the_turn_ends() {
     );
 }
 
-/// Left out during a turn, a run leaves nothing behind.
+/// Skipped during a turn, a run leaves nothing behind.
 #[test]
-fn a_run_left_out_during_a_turn_leaves_nothing() {
+fn a_run_skipped_during_a_turn_leaves_nothing() {
     let mut app = app();
     app.start_stream();
     app.shell_run_finished(run("env", ToolStatus::Done, "TOKEN=x"));
-    app.leave_out_shell_runs();
+    app.skip_shell_runs();
     app.finish_stream();
     assert!(app.conversation.pending_blocks.is_empty());
     assert!(app.take_shell_parts().is_empty());
