@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lulu, problems with buttons, cards, and an attachment</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./lulu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Geist+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>body{margin:0;background:#161719;color:#e3e4e6;font-family:Inter,system-ui,sans-serif}a{color:#8a8d93}a:hover{color:#e3e4e6}</style>
+</helmet>
+<div class="win" style="display: flex; flex-direction: column; width: 100%; height: 100vh">
+  <div class="body" style="display: flex; flex: 1; min-height: 0">
+    <nav class="sidebar" aria-label="Workspaces and sessions">
+      <div class="lights top" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="search" role="search"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="5" cy="5" r="3.5"/><path d="M8 8l3 3"/></svg><span>Search sessions</span><span style="margin-left: auto"><kbd>⌘⇧F</kbd></span></div>
+      <div class="ws"><span class="wsname">LULU-CODING-AGENT</span><span class="wsbranch">main</span><button class="icon-btn" aria-label="New session"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 2v10M2 7h10"/></svg></button></div>
+      <div class="sess cur"><span class="st stop">▲</span><span class="t">Shell card says esc skip</span><span class="m warn">stopped early</span></div>
+      <div class="sess"><span class="st"></span><span class="t">Chips take syn_* colours</span><span class="m">yesterday</span></div>
+      <div class="ws"><span class="wsname">COCO-MCP-INSPECTOR</span><span class="wsbranch">bridge-rewrite</span></div>
+      <div class="sess"><span class="st"></span><span class="t">Refactor the bridge</span><span class="m">1h ago</span></div>
+      <div class="grow"></div>
+      <div class="nav">
+        <a href="#open"><span>Open workspace…</span><span class="k"><kbd>⌘O</kbd></span></a>
+        <a href="Settings.dc.html"><span>Settings</span><span class="k"><kbd>⌘,</kbd></span></a>
+        <a href="#skills"><span>Skills</span></a>
+        <a href="Help.dc.html"><span>Help</span></a>
+      </div>
+    </nav>
+    <main class="centre" style="display: flex; flex-direction: column; flex: 1; min-width: 0">
+      <div class="transcript">
+        <div class="col">
+          <div class="row notice"><span class="g">→</span><span class="target">Permission mode is bypass for this session</span></div>
+          <div class="row notice"><span class="g">→</span><span class="target">Compacted 42 messages → 6</span></div>
+          <div class="row notice"><span class="g">→</span><span class="target">The model thought for 2.5k tokens, past its 2k limit; asked again without thinking</span></div>
+          <div class="turn open">
+            <div class="you"><div class="bar"></div><div class="txt"><span class="cmd"><span class="b">/retry</span></span></div></div>
+            <div class="steps">
+              <div class="row done clickable"><span class="g">✓</span><span class="verb">Read</span><span class="target"><a href="#open-in-editor">clients/cli/src/tui/shell.rs</a></span><span class="meta">212 lines · 4ms</span></div>
+              <div class="row thought redo clickable"><span class="g">↻</span><span class="target">Draft rejected by grounding: cites a function the file does not hold</span><span class="meta"><i class="ic chev"></i></span></div>
+              <div class="row fail clickable"><span class="g">✗</span><span class="verb">Run</span><span class="target">cargo test -p lulu shell_card</span><span class="meta">exit 101 · 18.2s · output in the pane</span></div>
+              <div class="row sub"><span class="g">└</span><span class="target">assertion `left == right` failed: "esc leave out" != "esc skip"</span></div>
+              <div class="row sub"><span class="g">└</span><span class="target">test result: FAILED. 29 passed; 1 failed</span></div>
+            </div>
+            <div class="problem">
+              <div class="row"><span class="g warn">▲</span><span class="b warn">Stopped before finishing</span></div>
+              <div class="row sub"><span class="g"></span><span class="target">The reply ended at the length limit while a tool call was being written.</span></div>
+              <div class="bar"><button class="btn primary">Resume</button><button class="btn">Start over</button><button class="btn">Try another model…</button></div>
+            </div>
+          </div>
+          <div class="row"><span class="g hint">⊘</span><span class="target">Stopped by you after 12s</span></div>
+          <div class="problem">
+            <div class="row"><span class="g err">✗</span><span class="b err">The server ran out of memory</span></div>
+            <div class="row sub"><span class="g"></span><span class="target">[prefill] 9,412 tokens exceed the 8,192-token guard</span></div>
+            <div class="bar"><button class="btn primary">Try again</button><button class="btn">Compact the conversation</button><button class="btn">Cap the context window…</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="live">
+        <div class="col">
+          <div class="card" role="group" aria-label="Shell">
+            <div class="chead"><span class="title">Shell</span><span class="scope">goes with your next message</span></div>
+            <div class="row fail"><span class="g">✗</span><span class="target mono">cargo test -p lulu status</span><span class="meta">31 lines · <a href="Working.dc.html" style="color: var(--hint)">open in the pane</a></span></div>
+            <div class="preview hint">… 22 more lines<br>test result: FAILED. 29 passed; 1 failed</div>
+            <div class="dbar"><button class="btn primary">Save into the conversation</button><button class="btn">Skip</button></div>
+          </div>
+          <div class="card" role="group" aria-label="Aside">
+            <div class="chead"><span class="title">Aside</span><span class="scope">not saved</span></div>
+            <div class="muted mono">what does --no-verify do?</div>
+            <div class="prose"><p>It skips the pre-commit and commit-msg hooks, so a commit goes through even when a check would have failed.</p></div>
+            <div class="dbar"><button class="btn">Keep in the conversation</button><button class="btn">Dismiss</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="composer-wrap">
+        <div class="composer focus">
+          <div class="attach"><span class="thumb"><i aria-hidden="true"></i>failing-test.png<span class="x">×</span></span><span class="thumb"><i aria-hidden="true" style="background: var(--line)"></i>cargo.log · 4,100 chars<span class="x">×</span></span></div>
+          <div class="line"><span class="text">this is what I see when it fails<span class="caret"></span></span><button class="send" aria-label="Send"></button></div>
+          <div class="tray"><div class="tl"><a class="fact mode bypass" href="#mode"><i class="ic shield-off"></i>bypass</a><span class="sep"></span><a class="fact" href="ModelPop.dc.html">nemotron-3.5-lightning</a><span class="sep"></span><a class="fact" href="#effort">effort: low</a><span class="sep"></span><a class="fact" href="#profile">default profile</a></div><div class="tr"><a class="fact warn" href="Context.dc.html"><span class="meter warn" aria-hidden="true"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span>82%</a><span class="sep"></span><a class="fact" href="Palette.dc.html"><kbd>⌘K</kbd>&nbsp;Commands</a></div></div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

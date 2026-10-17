@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lulu, a finished turn with the Changes tab open</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./lulu.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Geist+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>body{margin:0;background:#161719;color:#e3e4e6;font-family:Inter,system-ui,sans-serif}a{color:#8a8d93}a:hover{color:#e3e4e6}</style>
+</helmet>
+<div class="win" style="display: flex; flex-direction: column; width: 100%; height: 100vh">
+  <div class="body" style="display: flex; flex: 1; min-height: 0">
+    <nav class="sidebar" aria-label="Workspaces and sessions">
+      <div class="lights top" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="search" role="search"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="5" cy="5" r="3.5"/><path d="M8 8l3 3"/></svg><span>Search sessions</span><span style="margin-left: auto"><kbd>⌘⇧F</kbd></span></div>
+      <div class="ws"><span class="wsname">LULU-CODING-AGENT</span><span class="wsbranch">main</span><button class="icon-btn" aria-label="New session"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 2v10M2 7h10"/></svg></button></div>
+      <div class="sess cur"><span class="st done">✓</span><span class="t">Shell card says esc skip</span><span class="m">now</span></div>
+      <div class="sess"><span class="st"></span><span class="t">Chips take syn_* colours</span><span class="m">yesterday</span></div>
+      <div class="sess"><span class="st"></span><span class="t">Long paste as a chip</span><span class="m">2d ago</span></div>
+      <div class="ws"><span class="wsname">COCO-MCP-INSPECTOR</span><span class="wsbranch">bridge-rewrite</span></div>
+      <div class="sess"><span class="st"></span><span class="t">Refactor the bridge</span><span class="m">1h ago</span></div>
+      <div class="grow"></div>
+      <div class="nav">
+        <a href="#open"><span>Open workspace…</span><span class="k"><kbd>⌘O</kbd></span></a>
+        <a href="Settings.dc.html"><span>Settings</span><span class="k"><kbd>⌘,</kbd></span></a>
+        <a href="#skills"><span>Skills</span></a>
+        <a href="Help.dc.html"><span>Help</span></a>
+      </div>
+    </nav>
+    <main class="centre" style="display: flex; flex-direction: column; flex: 1; min-width: 0">
+      <div class="transcript">
+        <div class="col">
+          <div class="turn folded"><span class="g">▸</span><span class="q">map the TUI's shell card code</span><span class="sum">The card lives in tui/shell.rs with its state in app/shell.rs; the keys row is built in keys_row.</span><span class="meta">3 steps · 8.1s</span></div>
+          <div class="turn folded"><span class="g">▸</span><span class="q">why does esc say leave out?</span><span class="sum">The verb was chosen before the one-verb rule; the hint row, the keys sheet and the golden all read it from one place.</span><span class="meta">2 steps · 5.4s</span></div>
+          <div class="turn open">
+            <div class="you"><div class="bar"></div><div class="txt">the shell card should say <span class="path">@clients/cli/src/tui/shell.rs</span> esc skip, not esc leave out. one verb per key, like every hint row</div></div>
+            <div class="steps">
+              <div class="row thought clickable"><span class="g">◇</span><span class="target">Thought for 3s</span><span class="meta"><i class="ic chev"></i></span></div>
+              <div class="row done clickable"><span class="g">✓</span><span class="verb">Read</span><span class="target">3 files</span><span class="meta"><i class="ic chev"></i> 31ms</span></div>
+              <div class="row done clickable"><span class="g">✓</span><span class="verb">Edit</span><span class="target"><a href="#open-in-editor">clients/cli/src/tui/shell.rs</a></span><span class="meta"><span class="ok">+1</span> <span class="err">−1</span> · 12ms</span></div>
+              <div class="row done clickable"><span class="g">✓</span><span class="verb">Edit</span><span class="target"><a href="#open-in-editor">clients/cli/src/tui/tests.rs</a></span><span class="meta"><span class="ok">+2</span> <span class="err">−2</span> · 9ms</span></div>
+              <div class="row done clickable"><span class="g">✓</span><span class="verb">Run</span><span class="target">cargo test -p lulu shell_card</span><span class="meta">41 lines · 18.2s</span></div>
+            </div>
+            <div class="prose">
+              <p>The card's keys row now reads <code>enter save · esc skip</code>. The change is in one place, the keys row builder, so the hint row, the keys sheet and the golden all follow it.</p>
+              <ul>
+                <li>The wording test in <code>tui/tests.rs</code> pins the new verb and would fail on a hand-written row.</li>
+                <li>The esc ladder is untouched: rung 4 still leaves the runs out before the aside card closes.</li>
+              </ul>
+              <p>Both tests pass. The golden <code>states.txt</code> changed by two cells, which is the card's keys row and nothing else.</p>
+            </div>
+            <div class="footer">24.8s<span class="sep"></span>6.1k in<span class="sep"></span>412 out<span class="sep"></span><a href="Done.dc.html" style="color: var(--muted)">2 files changed</a></div>
+          </div>
+        </div>
+      </div>
+      <div class="composer-wrap">
+        <div class="composer focus">
+          <div class="line"><span class="text"><span class="caret"></span><span class="ph">Ask Lulu anything, or drop files here</span></span><button class="send" aria-label="Send"></button></div>
+          <div class="tray"><div class="tl"><a class="fact mode default" href="#mode"><i class="ic shield"></i>default</a><span class="sep"></span><a class="fact" href="ModelPop.dc.html">nemotron-3.5-lightning</a><span class="sep"></span><a class="fact" href="#effort">effort: low</a><span class="sep"></span><a class="fact" href="#profile">default profile</a></div><div class="tr"><a class="fact" href="Context.dc.html"><span class="meter" aria-hidden="true"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i><i></i><i></i><i></i></span>47%</a><span class="sep"></span><a class="fact" href="Palette.dc.html"><kbd>⌘K</kbd>&nbsp;Commands</a></div></div>
+        </div>
+      </div>
+    </main>
+    <aside class="detail" aria-label="Review pane">
+      <div class="ptabs"><a href="Working.dc.html">Steps<span class="cnt">5</span></a><a class="cur" href="Done.dc.html">Changes<span class="cnt">2</span></a><span class="sp"></span><button class="icon-btn" aria-label="Close the pane"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button></div>
+      <div class="dbody">
+        <div class="changes" role="list" aria-label="Files changed in this session">
+          <div class="chg cur" role="listitem"><span class="k m">M</span><span class="p">clients/cli/src/tui/shell.rs</span><span class="n"><span class="ok">+1</span> <span class="err">−1</span></span></div>
+          <div class="chg" role="listitem"><span class="k m">M</span><span class="p">clients/cli/src/tui/tests.rs</span><span class="n"><span class="ok">+2</span> <span class="err">−2</span></span></div>
+        </div>
+        <div class="diff">
+          <div class="hunk">⋯ fn keys_row · lines 35–46</div>
+          <div class="l"><span class="n">35</span><span class="s"></span><span class="c"><span class="kw">pub fn</span> <span class="fn">keys_row_for</span>(card: &amp;ShellCard) -&gt; Line {</span></div>
+          <div class="l"><span class="n">36</span><span class="s"></span><span class="c">    <span class="cm">// One verb per key, as every hint row (§6.3).</span></span></div>
+          <div class="l"><span class="n">37</span><span class="s"></span><span class="c">    <span class="kw">let</span> _ = card;</span></div>
+          <div class="l"><span class="n">38</span><span class="s"></span><span class="c">    <span class="kw">let</span> save = hint(<span class="str">"enter"</span>, <span class="str">"save"</span>);</span></div>
+          <div class="l del"><span class="n">39</span><span class="s">−</span><span class="c">    <span class="kw">let</span> skip = hint(<span class="str">"esc"</span>, <span class="str">"<span class="dw">leave out</span>"</span>);</span></div>
+          <div class="l add"><span class="n">39</span><span class="s">+</span><span class="c">    <span class="kw">let</span> skip = hint(<span class="str">"esc"</span>, <span class="str">"<span class="aw">skip</span>"</span>);</span></div>
+          <div class="l"><span class="n">40</span><span class="s"></span><span class="c">    keys_row(&amp;[save, skip])</span></div>
+          <div class="l"><span class="n">41</span><span class="s"></span><span class="c">}</span></div>
+        </div>
+        <div class="dbar" style="padding-top: 12px"><button class="btn">Open in editor</button><button class="btn">Revert file</button><span style="flex: 1"></span><button class="btn primary">Commit 2 files…</button></div>
+      </div>
+      <div class="dfoot"><span class="k"><kbd>↑↓</kbd>file</span><span class="k"><kbd>enter</kbd>open in editor</span><span class="k"><kbd>⌘⏎</kbd>commit</span><span class="k"><kbd>esc</kbd>back</span></div>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

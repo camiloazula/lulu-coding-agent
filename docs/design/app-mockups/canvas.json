@@ -1,0 +1,31 @@
+{
+  "v": 3,
+  "createdOnFiles": {"v": 1, "at": "2026-10-17T18:30:00Z"},
+  "title": "Lulu app design",
+  "launch": {"view": "canvas"},
+  "pages": [],
+  "boards": {
+    "Main.dc.html":      {"x": 0,    "y": 0,    "w": 1440, "h": 900, "title": "Welcome: workspaces and sessions", "expand": "fill"},
+    "Working.dc.html":   {"x": 1520, "y": 0,    "w": 1440, "h": 900, "title": "Working: folded turns, output streaming in the pane", "expand": "fill"},
+    "Done.dc.html":      {"x": 3040, "y": 0,    "w": 1440, "h": 900, "title": "Done: the Changes tab", "expand": "fill"},
+    "Approval.dc.html":  {"x": 4560, "y": 0,    "w": 1440, "h": 900, "title": "Approval, and another session asking", "expand": "fill"},
+    "ModelPop.dc.html":  {"x": 0,    "y": 1320, "w": 1440, "h": 900, "title": "Model popover from the tray", "expand": "fill"},
+    "Context.dc.html":   {"x": 1520, "y": 1320, "w": 1440, "h": 900, "title": "Context inspector from the meter", "expand": "fill"},
+    "States.dc.html":    {"x": 3040, "y": 1320, "w": 1440, "h": 900, "title": "Problems with buttons, cards, an attachment", "expand": "fill"},
+    "Palette.dc.html":   {"x": 4560, "y": 1320, "w": 1440, "h": 900, "title": "Palette (⌘K)", "expand": "fill"},
+    "Settings.dc.html":  {"x": 0,    "y": 2640, "w": 1040, "h": 720, "title": "Settings window: Providers"},
+    "Help.dc.html":      {"x": 1120, "y": 2640, "w": 1040, "h": 720, "title": "Help window: Keys"},
+    "Light.dc.html":     {"x": 2240, "y": 2640, "w": 1440, "h": 900, "title": "Done, light theme", "expand": "fill"}
+  },
+  "order": [
+    "Main.dc.html", "Working.dc.html", "Done.dc.html", "Approval.dc.html",
+    "ModelPop.dc.html", "Context.dc.html", "States.dc.html", "Palette.dc.html",
+    "Settings.dc.html", "Help.dc.html", "Light.dc.html"
+  ],
+  "notes": {
+    "t1": {"x": 0, "y": -300, "text": "Conversation: sessions, turns, review", "kind": "title1", "maxW": 6000},
+    "t2": {"x": 0, "y": 1020, "text": "Choosing and asking without leaving the conversation", "kind": "title1", "maxW": 6000},
+    "t3": {"x": 0, "y": 2340, "text": "Windows of their own, and light", "kind": "title1", "maxW": 6000}
+  },
+  "designSystems": []
+}
