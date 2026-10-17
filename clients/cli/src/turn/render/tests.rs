@@ -1043,3 +1043,18 @@ fn a_wrapped_chip_keeps_its_colour_on_both_rows() {
         }
     }
 }
+
+/// A prompt with Windows line ends (one recalled from a saved session) keeps
+/// its colours on the lines after the first: the stripped `\r` still counts.
+#[test]
+fn a_crlf_message_keeps_its_colours_on_later_lines() {
+    let t = theme();
+    let lines = render_user_bar("first\r\nsee @src/x.rs now", None, 80);
+    assert_eq!(lines.len(), 2);
+    let path = lines[1]
+        .spans
+        .iter()
+        .find(|span| span.content == "@src/x.rs")
+        .unwrap_or_else(|| panic!("{:?}", lines[1]));
+    assert_eq!(path.style.fg, Some(t.tag_path));
+}

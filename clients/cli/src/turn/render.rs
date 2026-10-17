@@ -115,8 +115,8 @@ fn render_user_bar(text: &str, verb_len: Option<usize>, width: usize) -> Vec<Lin
     // line, found from where the row before it ended.
     let mut rows: Vec<Vec<Span<'static>>> = Vec::new();
     let mut line_chars = 0;
-    for line in text.split('\n') {
-        let line = line.strip_suffix('\r').unwrap_or(line);
+    for raw in text.split('\n') {
+        let line = raw.strip_suffix('\r').unwrap_or(raw);
         if line.trim().is_empty() {
             rows.push(Vec::new());
         } else {
@@ -130,7 +130,8 @@ fn render_user_bar(text: &str, verb_len: Option<usize>, width: usize) -> Vec<Lin
                 from = at + row.len();
             }
         }
-        line_chars += line.chars().count() + 1;
+        // The `\r` a line was stripped of still counts: the styles cover it.
+        line_chars += raw.chars().count() + 1;
     }
     let mut more = None;
     if rows.len() > MESSAGE_MAX_ROWS {

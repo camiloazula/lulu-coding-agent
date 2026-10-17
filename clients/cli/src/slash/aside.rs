@@ -23,6 +23,10 @@ fn question_pair(app: &App, question: &str) -> Option<(String, String)> {
         return None;
     }
     let asked = app.expand_pastes(shown).trim().to_string();
+    // A chip of blank lines is a question with nothing in it.
+    if asked.is_empty() {
+        return None;
+    }
     Some((shown.to_string(), asked))
 }
 
@@ -103,6 +107,14 @@ mod tests {
         assert_eq!(shown, typed.trim());
         assert_eq!(asked, format!("what is {pasted}?"));
         assert_eq!(question_pair(&app, "  "), None);
+        app.paste_into_input(&"\n".repeat(20));
+        let blank_chip = app.composer.input_buf.clone();
+        app.composer.input_buf.clear();
+        assert_eq!(
+            question_pair(&app, &blank_chip),
+            None,
+            "a paste of blank lines asks nothing"
+        );
 
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
         aside(&mut app, &pending_tx, &typed);

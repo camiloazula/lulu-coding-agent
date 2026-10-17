@@ -780,9 +780,9 @@ fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, ar
         let first = msg.text.lines().next().unwrap_or("");
         let prefix = Glyph::Queued.marker();
         let body_budget = usable_w.saturating_sub(crate::ui_text::display_width(&prefix));
-        let body: Vec<char> = crate::ui_text::truncate_to_width(first, body_budget)
-            .chars()
-            .collect();
+        let shown = crate::ui_text::truncate_to_width(first, body_budget);
+        let cut = shown != first;
+        let body: Vec<char> = shown.chars().collect();
         let mut styles = typed::styles(&typed::Typed {
             text: first,
             base: style,
@@ -791,7 +791,7 @@ fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, ar
         });
         // A cut row ends in `…`, which is the row's, not a chip's.
         styles.truncate(body.len());
-        if body.len() < first.chars().count() {
+        if cut {
             styles.pop();
         }
         styles.resize(body.len(), style);
