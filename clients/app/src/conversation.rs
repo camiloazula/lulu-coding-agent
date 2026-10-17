@@ -7,9 +7,9 @@
 //! and footer); `views::transcript` only draws its `turns()`. It holds no
 //! GPUI type, so its tests run without a window.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use agent::turn::{Block, Transcript, TurnView, UserMessage};
+use agent::turn::{Block, Live, Transcript, TurnView, UserMessage};
 use agent::AgentEvent;
 
 use crate::clock::Clock;
@@ -44,6 +44,38 @@ impl Conversation {
     /// The instant an event happens at, as the clock reads it.
     fn now(&self) -> Instant {
         self.still_at.unwrap_or_else(Instant::now)
+    }
+
+    /// Let `by` pass on a still clock, so a scripted session gives its steps
+    /// and its turn the times a screenshot reads (`31ms`, `14s`). The wall
+    /// clock passes by itself and ignores this.
+    pub fn advance(&mut self, by: Duration) {
+        if let Some(at) = &mut self.still_at {
+            *at += by;
+        }
+    }
+
+    /// What the turn does now: its phase, the time it began and the tokens
+    /// it has streamed.
+    pub fn live(&self) -> &Live {
+        &self.transcript.live
+    }
+
+    /// How long the running turn has run, as the clock reads it.
+    pub fn turn_elapsed_ms(&self) -> Option<u64> {
+        let began = self.transcript.live.began.filter(|_| self.running())?;
+        Some(
+            u64::try_from(self.now().saturating_duration_since(began).as_millis())
+                .unwrap_or(u64::MAX),
+        )
+    }
+
+    /// How long the step `call_id` has been running, as the clock reads it.
+    pub fn running_ms(&self, call_id: &str) -> Option<u64> {
+        let at = self.transcript.started(call_id)?.at;
+        Some(
+            u64::try_from(self.now().saturating_duration_since(at).as_millis()).unwrap_or(u64::MAX),
+        )
     }
 
     /// A new turn for `prompt`, running.
@@ -259,7 +291,7 @@ mod tests {
         let mut conversation = Conversation::default();
         conversation.set_clock(Clock::Still);
         conversation.begin("q".to_string());
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(5));
         conversation.apply(&AgentEvent::Done {
             input_tokens: 10,
             output_tokens: 2,

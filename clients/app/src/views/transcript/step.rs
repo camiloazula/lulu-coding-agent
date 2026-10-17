@@ -1,0 +1,466 @@
+//! A step is one row (`app.md` §9.6): its state's icon, the verb bold, the
+//! target muted, the meta hint on the right. A path in the target is a link
+//! that opens the file in the editor; hovering the row shows open and copy;
+//! three reads are one row that unfolds; an edit's chevron shows its diff
+//! (§9.7); a failure's reasons sit under it behind a rule.
+
+use agent::model::LabelTarget;
+use agent::present;
+use agent::turn::{steps, Block, ToolStatus, Verb};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    div, px, AnyElement, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+};
+
+use super::button::{copy_path, icon_button, open_in_editor};
+use super::diff::{self, EditInfo};
+use super::Paint;
+use crate::conversation::target_words;
+
+/// The icon of a step in `status`, and the token it is painted in (§5). A
+/// running step is the ring, turning unless the clock is held still.
+fn state_icon(p: &Paint, status: ToolStatus) -> AnyElement {
+    let t = p.t;
+    match status {
+        ToolStatus::Running if p.still => Icon::new(IconName::LoaderCircle)
+            .small()
+            .text_color(t.accent)
+            .into_any_element(),
+        ToolStatus::Running => Spinner::new()
+            .icon(Icon::new(IconName::LoaderCircle))
+            .small()
+            .color(t.accent)
+            .into_any_element(),
+        ToolStatus::Done => Icon::new(IconName::CircleCheck)
+            .small()
+            .text_color(t.ok)
+            .into_any_element(),
+        ToolStatus::Error => Icon::new(IconName::CircleX)
+            .small()
+            .text_color(t.err)
+            .into_any_element(),
+    }
+}
+
+/// The words on the right of a settled or running step: `+1 −1 · 12ms`,
+/// `112 lines · 12ms`, `running 14s · output in the pane`.
+fn meta_text(p: &Paint, block: &Block, edit: Option<&EditInfo>) -> String {
+    let Block::ToolCall {
+        call_id,
+        name,
+        status,
+        result,
+        elapsed_ms,
+        ..
+    } = block
+    else {
+        return String::new();
+    };
+    if *status == ToolStatus::Running {
+        let mut words = format!(
+            "running {}",
+            present::duration(p.running.get(call_id).copied().unwrap_or_default())
+        );
+        if Verb::of(name) == Some(Verb::Run) {
+            words.push_str(present::FACT_SEPARATOR);
+            words.push_str("output in the pane");
+        }
+        return words;
+    }
+    match edit {
+        Some(edit) => present::with_meta(
+            &format!("+{} −{}", edit.added, edit.removed),
+            &elapsed_ms.map(present::duration).unwrap_or_default(),
+        ),
+        None => steps::meta(name, *status, result.as_deref(), *elapsed_ms),
+    }
+}
+
+/// [`meta_text`], with an edit's added and removed lines in their tokens.
+fn meta(p: &Paint, block: &Block, edit: Option<&EditInfo>) -> AnyElement {
+    let t = p.t;
+    let Some(edit) = edit else {
+        return div()
+            .text_color(t.hint)
+            .child(meta_text(p, block, None))
+            .into_any_element();
+    };
+    let time = match block {
+        Block::ToolCall { elapsed_ms, .. } => elapsed_ms.map(present::duration),
+        _ => None,
+    };
+    h_flex()
+        .gap(px(6.))
+        .text_color(t.hint)
+        .child(div().text_color(t.ok).child(format!("+{}", edit.added)))
+        .child(div().text_color(t.err).child(format!("−{}", edit.removed)))
+        .children(time.map(|time| format!("{}{time}", present::FACT_SEPARATOR.trim_start())))
+        .into_any_element()
+}
+
+/// The target, with a path as a link: it opens the file in the editor.
+fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
+    let t = p.t;
+    let Block::ToolCall { label, .. } = block else {
+        return div().into_any_element();
+    };
+    let words: SharedString = target_words(&label.target).into();
+    match &label.target {
+        LabelTarget::Path(path) => {
+            let (workspace, path) = (p.workspace.clone(), path.clone());
+            div()
+                .id(("link", ix))
+                .cursor_pointer()
+                .truncate()
+                .underline()
+                .text_decoration_color(t.hint)
+                .hover(move |link| link.text_color(t.text))
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    open_in_editor(&workspace, &path);
+                })
+                .child(words)
+                .into_any_element()
+        }
+        _ => div().truncate().child(words).into_any_element(),
+    }
+}
+
+/// Open in editor and copy, which a row shows under the pointer. Keys for
+/// both arrive with the keymap (#461); until then they are the pointer's.
+fn hover_actions(p: &Paint, ix: usize, group: &SharedString, path: &str) -> AnyElement {
+    let t = p.t;
+    let (workspace, open_path, copy) = (p.workspace.clone(), path.to_string(), path.to_string());
+    h_flex()
+        .flex_none()
+        .gap(px(2.))
+        .ml(px(6.))
+        .invisible()
+        .group_hover(group.clone(), gpui_kit::Styled::visible)
+        .child(icon_button(
+            ("open", ix),
+            Icon::new(IconName::ExternalLink),
+            "Open in editor",
+            &t,
+            move |_, _, cx| {
+                cx.stop_propagation();
+                open_in_editor(&workspace, &open_path);
+            },
+        ))
+        .child(icon_button(
+            ("copy", ix),
+            Icon::new(IconName::Copy),
+            "Copy path",
+            &t,
+            move |_, _, cx| {
+                cx.stop_propagation();
+                copy_path(cx, &copy);
+            },
+        ))
+        .into_any_element()
+}
+
+/// The reasons under a failed step, or the output of your own `!cmd`: each
+/// row behind a 2 px `line` rule (§5, `└`).
+fn output_rows(p: &Paint, block: &Block) -> Option<AnyElement> {
+    let t = p.t;
+    let Block::ToolCall {
+        name,
+        status,
+        result,
+        ..
+    } = block
+    else {
+        return None;
+    };
+    let rows = steps::output(name, *status, result.as_deref());
+    if rows.is_empty() {
+        return None;
+    }
+    Some(
+        v_flex()
+            .ml(px(6.))
+            .pl(px(14.))
+            .border_l_2()
+            .border_color(t.line)
+            .text_color(t.hint)
+            .children(rows.into_iter().map(|(text, error)| {
+                div()
+                    .text_color(if error { t.err } else { t.hint })
+                    .child(if text.is_empty() {
+                        " ".to_string()
+                    } else {
+                        text
+                    })
+            }))
+            .into_any_element(),
+    )
+}
+
+/// A single step's row, with its diff and its output under it. `nested`:
+/// it sits inside an unfolded run of reads, one level in.
+pub(super) fn step_row(p: &Paint, ix: usize, block: &Block, nested: bool) -> AnyElement {
+    let t = p.t;
+    let Block::ToolCall {
+        call_id,
+        name,
+        label,
+        status,
+        result,
+        ..
+    } = block
+    else {
+        return div().into_any_element();
+    };
+    let edit = (*status == ToolStatus::Done)
+        .then(|| p.edit(call_id, name, result.as_deref()))
+        .flatten();
+    let diff_open = edit.is_some() && p.opened.diffs.contains(call_id);
+    let group: SharedString = format!("step-{ix}").into();
+    let path = matches!(label.target, LabelTarget::Path(_)).then(|| target_words(&label.target));
+    let toggle = edit.is_some().then(|| {
+        let id = call_id.clone();
+        p.act(move |state| state.toggle_diff(&id))
+    });
+    let row = h_flex()
+        .id(("step", ix))
+        .test_support()
+        .group(group.clone())
+        .aria_label(format!("{} {}", label.verb, target_words(&label.target)))
+        .aria_value(meta_text(p, block, edit.as_deref()))
+        .when(edit.is_some(), |row| row.aria_expanded(diff_open))
+        .items_center()
+        .gap(px(10.))
+        .mx(px(-8.))
+        .px(px(8.))
+        .rounded(px(4.))
+        .font_family(p.mono.clone())
+        .text_size(px(12.5))
+        .line_height(px(20.))
+        .when(nested, |row| row.ml(px(18.)))
+        .hover(move |row| row.bg(t.raised))
+        .when_some(toggle, |row, toggle| row.cursor_pointer().on_click(toggle))
+        .child(div().w(px(14.)).flex_none().child(state_icon(p, *status)))
+        .child(
+            div()
+                .min_w(px(64.))
+                .flex_none()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(t.text)
+                .child(label.verb.clone()),
+        )
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .text_color(t.muted)
+                .child(target(p, ix, block))
+                .when_some(path.as_deref(), |row, path| {
+                    row.child(hover_actions(p, ix, &group, path))
+                }),
+        )
+        .child(div().flex_none().child(meta(p, block, edit.as_deref())))
+        .when(edit.is_some(), |row| {
+            row.child(
+                Icon::new(if diff_open {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                })
+                .small()
+                .text_color(t.hint),
+            )
+        });
+    let mut column = v_flex().gap(px(4.)).child(row);
+    if diff_open {
+        if let Some(edit) = &edit {
+            let shown = edit.block(&p.highlight, &t);
+            let id = call_id.clone();
+            let whole = p.opened.whole_diffs.contains(call_id);
+            column = column.child(diff::render(
+                ("diff", ix),
+                &shown,
+                whole,
+                &t,
+                &p.mono,
+                p.act(move |state| state.open_whole_diff(&id)),
+            ));
+        }
+    }
+    if let Some(rows) = output_rows(p, block) {
+        column = column.child(rows);
+    }
+    column
+        .when(nested, |column| column.pl(px(0.)))
+        .into_any_element()
+}
+
+/// Three or more reads in a row, folded into one (§9.6): `✓ Read 3 files ▸
+/// 31ms`; a click unfolds them.
+pub(super) fn fold_row(
+    p: &Paint,
+    ix: usize,
+    turn: usize,
+    at: usize,
+    members: &[Block],
+) -> AnyElement {
+    let t = p.t;
+    let open = p.opened.folds.contains(&(turn, at));
+    let verb = members.first().and_then(|first| match first {
+        Block::ToolCall { label, name, .. } => Some((label.verb.clone(), Verb::of(name))),
+        _ => None,
+    });
+    let (word, noun) = verb
+        .map(|(word, kind)| {
+            let noun = kind
+                .and_then(Verb::fold_noun)
+                .map_or("steps", |(_, many)| many);
+            (word, format!("{} {noun}", members.len()))
+        })
+        .unwrap_or_default();
+    let total: u64 = members
+        .iter()
+        .filter_map(|member| match member {
+            Block::ToolCall { elapsed_ms, .. } => *elapsed_ms,
+            _ => None,
+        })
+        .sum();
+    h_flex()
+        .id(("fold", ix))
+        .test_support()
+        .aria_label(format!("{word} {noun}"))
+        .aria_expanded(open)
+        .cursor_pointer()
+        .items_center()
+        .gap(px(10.))
+        .mx(px(-8.))
+        .px(px(8.))
+        .rounded(px(4.))
+        .font_family(p.mono.clone())
+        .text_size(px(12.5))
+        .line_height(px(20.))
+        .hover(move |row| row.bg(t.raised))
+        .on_click(p.act(move |state| state.toggle_fold(turn, at)))
+        .child(
+            div()
+                .w(px(14.))
+                .flex_none()
+                .child(state_icon(p, ToolStatus::Done)),
+        )
+        .child(
+            div()
+                .min_w(px(64.))
+                .flex_none()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(t.text)
+                .child(word),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_color(t.muted)
+                .child(noun),
+        )
+        .child(
+            h_flex()
+                .flex_none()
+                .gap(px(6.))
+                .text_color(t.hint)
+                .child(
+                    Icon::new(if open {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    })
+                    .small(),
+                )
+                .child(present::duration(total)),
+        )
+        .into_any_element()
+}
+
+/// `◇ Thought for 3s ▸` in hint; while it streams, `◇ Thinking…` and its
+/// last three rows (§9.5). A click reads all of it.
+pub(super) fn thought_row(
+    p: &Paint,
+    ix: usize,
+    turn: usize,
+    at: usize,
+    text: &str,
+    elapsed_ms: Option<u64>,
+) -> AnyElement {
+    let t = p.t;
+    let open = p.opened.thoughts.contains(&(turn, at));
+    let words = elapsed_ms.map_or_else(
+        || "Thinking…".to_string(),
+        |ms| format!("Thought for {}", present::duration(ms)),
+    );
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    let shown: &[&str] = if open {
+        &lines
+    } else if elapsed_ms.is_none() {
+        &lines[lines.len().saturating_sub(3)..]
+    } else {
+        &[]
+    };
+    v_flex()
+        .gap(px(4.))
+        .child(
+            h_flex()
+                .id(("thought", ix))
+                .test_support()
+                .aria_label(words.clone())
+                .aria_expanded(open)
+                .cursor_pointer()
+                .items_center()
+                .gap(px(10.))
+                .mx(px(-8.))
+                .px(px(8.))
+                .rounded(px(4.))
+                .font_family(p.mono.clone())
+                .text_size(px(12.5))
+                .line_height(px(20.))
+                .text_color(t.hint)
+                .hover(move |row| row.bg(t.raised))
+                .on_click(p.act(move |state| state.toggle_thought(turn, at)))
+                .child(
+                    div()
+                        .w(px(14.))
+                        .flex_none()
+                        .child(Icon::new(IconName::Sparkles).small().text_color(t.hint)),
+                )
+                .child(words)
+                .child(
+                    Icon::new(if open {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    })
+                    .small(),
+                ),
+        )
+        .when(!shown.is_empty(), |column| {
+            column.child(
+                v_flex()
+                    .ml(px(6.))
+                    .pl(px(14.))
+                    .border_l_2()
+                    .border_color(t.line)
+                    .font_family(p.mono.clone())
+                    .text_size(px(12.5))
+                    .line_height(px(20.))
+                    .text_color(t.hint)
+                    .children(shown.iter().map(|line| div().child((*line).to_string()))),
+            )
+        })
+        .into_any_element()
+}

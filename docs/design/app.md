@@ -1,10 +1,12 @@
 # The app design ("calm desktop")
 
 Status: the foundation is built (#451): `clients/app`, one window with the
-sidebar listing this workspace's sessions, the transcript with your message
-and the streamed answer as Markdown, steps, notices and problems, and the
-composer with its tray and the send/stop button; the tokens of §4 in
-`theme.rs`; one headless screenshot test. Everything else here is design
+sidebar listing this workspace's sessions, the composer with its tray and the
+send/stop button, the tokens of §4 in `theme.rs`. The transcript is built
+(#454, §9.4 to §9.9 and §15 say how it departs from the boards, and why):
+folded turns, steps, diffs, Markdown, the live line, the queue, a virtual
+list; the Working and Done boards have headless screenshot tests.
+Everything else here is design
 (2026-10-17, revised the same day on the rethink below). The work is epic
 #449, milestone "Lulu app", tickets #451 to #464. The mockups are the canvas "Lulu app design"
 (https://claude.ai/artifact/B4TSmDY9zxQPLZtNjDZiby), eleven boards, dark
@@ -280,6 +282,72 @@ gpui-component widget behind it (gpui-kit 0.6.1 → gpui-component 0.6.1).
 Steps' words, the problem titles, footers and notices are `agent::present`'s;
 the app says nothing of its own except its chrome.
 
+## 15. The transcript as built (#454)
+
+Where the built transcript departs from the boards, and what it adds:
+
+- **Rows, not turns.** The list (`MessageScroller`, gpui-component's virtual
+  list that follows its tail and offers a jump button) holds one row per
+  folded turn, per block of an open turn and per step, so a session of two
+  thousand steps costs the rows in view. `plan.rs` says which rows exist and
+  how much space sits above each (18 px between turns, 12 inside a turn, 6
+  between steps); after an event only the rows that changed are measured
+  again. The reducer's turns are read once per batch of events into a frame
+  that shares every block the batch left alone (`frame.rs`), because
+  `Transcript::turns` costs the whole conversation per call.
+- **Folding.** A done turn that is not the last and ended well folds to `▸`,
+  your words cut to 36% of the width behind the `accent` bar, the answer's
+  first sentence in muted, `N steps · +A −D · time`. A click unfolds it; its
+  message then carries a `▾` in the gutter that folds it again. The last turn
+  and a turn with a problem never fold. The window folds three or more
+  settled reads or searches in a row itself (`steps::fold`'s rule, over the
+  whole turn, since it redraws what it drew); the fold row is `✓ Read 3
+  files ▸ 31ms` and a click opens the members one level in.
+- **Steps.** The meta is `present`'s: `+1 −1 · 12ms` for an edit (the lines
+  from the call's own result), `112 lines · 12ms`, `running 14s · output in
+  the pane` for a `Run`. A settled `Run` shows its time only, not the
+  board's `41 lines · 18.2s`: no size is defined for a run that worked.
+  A failure's reasons sit under the row behind a 2 px `line` rule. Hover
+  shows open in editor and copy on a row whose target is a path; the path
+  itself is a link. Until Settings names an editor (#461) both open with the
+  system's `open`. A click on a step opens it in the pane once the pane
+  exists (#456); until then a click on an edit shows its diff under it.
+- **Diffs** (§9.7) are drawn under their edit when the person asks for
+  them (chevron or click), closed by default: the Done board shows them
+  closed, the Light board open, and the app does both. Each hunk's header is
+  `⋯ lines a–b` (the board adds the enclosing function's name, which needs a
+  symbol query the highlighter does not give); context is three lines; a diff
+  past twelve rows folds, `⋯ N more rows` shows the rest. Syntax colours are
+  gpui-component's tree-sitter highlighter over the file as the call saw it
+  and as it left it, for the grammars `Cargo.toml` enables (Rust, Bash,
+  Python, JavaScript, TypeScript, TSX, Go, C, C++, Java, CSS, HTML, TOML,
+  diff; JSON always); any other file is drawn in `text`. Enabling them holds
+  `capability-io`'s ast-grep at 0.44, which shares tree-sitter 0.26 with
+  gpui-component (the `links` key allows one tree-sitter in the lockfile).
+- **Answer** (§9.8). Inline code is on `accent_soft` in `accent`, in the
+  interface face: the library's inline-code style takes a colour and a
+  background but no font. A code span that names an existing file of the
+  workspace (`path` or `path:line`) is a link that opens it; a span that
+  does not stays code. Fenced code is on `surface` with the syntax colours.
+- **Footer.** `24.8s · 6.1k in · 412 out`, and on the last turn
+  ` · N files changed` from the io capability's record (`AgentOp::WorkingSet`,
+  asked when a turn ends). It is the session's count, so earlier turns do not
+  carry it. It links to the Changes tab when the pane exists (#456).
+- **Reasoning** (§9.5). `◇ Thought for 3s ▸`; a click reads all of it inline
+  (the pane's Steps tab takes over with #456); live, `◇ Thinking…` and the
+  last three rows.
+- **Live area.** Under the list while a turn runs: the ring, the word for what
+  the turn does (`agent::turn::Phase`) with the glint crossing it, the time
+  and the tokens, and Stop. Messages queued behind the turn are rows under it
+  with edit (the text goes back to the composer, ahead of what is typed) and
+  remove. `Workspace::queue_message` holds one; sending the queue when the
+  turn ends is the composer's (#455).
+- **Scripted sessions.** A window on a held clock does not spin or sweep, and
+  `Workspace::advance_clock` lets a script give its steps the times a board
+  reads, so the screenshots are the same on every run. The tests assert on
+  the rows by id, on their `aria` label, value and expanded state, and on what
+  a click does.
+
 ## 10. Commands, Settings and Help
 
 tui.md §10's enum is the app's: one list in `sdk/agent`; the palette and
@@ -326,8 +394,10 @@ dark:
 | Help window | 1040 × 720: the sections, Keys by context with the key first on each row |
 | Light | Done in the light tokens, with the diff inline |
 
-When the app is built each board gets a headless screenshot test on Coco's
-pattern (`tests/screenshots.rs`, macOS, `harness = false`), compared the
+Working and Done have theirs (#454: `target/screenshots/app-working-dark.png`,
+`app-done-dark.png`, and `app-done-light-diff.png` for the Light board's diff
+inline); the others get theirs with their tickets. Each board gets a headless
+screenshot test on Coco's pattern (`tests/screenshots.rs`, macOS, `harness = false`), compared the
 way the TUI's goldens are.
 
 ## 12. What the window adds, and what it does not

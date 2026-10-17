@@ -6,6 +6,8 @@ mod composer;
 mod sidebar;
 mod transcript;
 
+pub use transcript::TranscriptState;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -16,9 +18,8 @@ use futures::StreamExt as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::{
-    div, px, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, ScrollHandle, Styled as _, Subscription, TestSupportExt as _,
-    Window,
+    div, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Styled as _, Subscription, TestSupportExt as _, Window,
 };
 
 use crate::bridge::{drain_ready, Bridge};
@@ -40,6 +41,14 @@ pub struct Link {
 pub struct Workspace {
     link: Option<Link>,
     pub conversation: Conversation,
+    /// The transcript's list and what the person opened in it.
+    pub transcript: TranscriptState,
+    /// Messages sent while a turn runs, held to go behind it (the live area
+    /// shows them with edit and remove).
+    pub queue: Vec<String>,
+    /// How many files the session's tools have changed, from the io
+    /// capability's record: the last turn's footer says so.
+    pub files_changed: usize,
     pub facts: Facts,
     /// This workspace's saved sessions, newest first.
     pub sessions: Vec<SessionRow>,
@@ -51,7 +60,6 @@ pub struct Workspace {
     workspace: PathBuf,
     clock: Clock,
     composer: Entity<TextareaState>,
-    scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -101,6 +109,9 @@ impl Workspace {
         let mut this = Self {
             link,
             conversation: Conversation::default(),
+            transcript: TranscriptState::new(cx),
+            queue: Vec::new(),
+            files_changed: 0,
             facts,
             sessions: Vec::new(),
             current: None,
@@ -108,7 +119,6 @@ impl Workspace {
             workspace,
             clock: Clock::default(),
             composer,
-            scroll: ScrollHandle::new(),
             _subscriptions: vec![enter],
         };
         this.refresh_sessions(cx);
@@ -122,25 +132,22 @@ impl Workspace {
         self.conversation.set_clock(Clock::Still);
     }
 
-    /// The transcript's scroll position, for a test that reads where the
-    /// reader is.
-    pub fn transcript_scroll(&self) -> &ScrollHandle {
-        &self.scroll
+    /// Whether the clock is held still (a scripted window): nothing turns or
+    /// sweeps, so a render reads the same on every run.
+    pub fn is_clock_still(&self) -> bool {
+        self.clock == Clock::Still
     }
 
-    /// Whether the transcript shows its end: a reader there follows what
-    /// streams in, and one who scrolled up to read stays where they are.
-    fn at_bottom(&self) -> bool {
-        // The offset grows negative as the view scrolls down; a few pixels
-        // of slack keep a reader who is nearly at the end following.
-        let hidden_below = self.scroll.max_offset().y + self.scroll.offset().y;
-        hidden_below <= px(4.)
+    /// Let `by` pass on the held clock, so a scripted turn gives its steps the
+    /// times a screenshot reads.
+    pub fn advance_clock(&mut self, by: std::time::Duration) {
+        self.conversation.advance(by);
     }
 
     /// Apply the agent's events, in order.
     pub fn apply_events(&mut self, events: Vec<AgentEvent>, cx: &mut Context<Self>) {
-        let follow = self.at_bottom();
         let mut saved = false;
+        let mut idle = false;
         for event in &events {
             match event {
                 AgentEvent::SessionSettingChanged {
@@ -158,7 +165,12 @@ impl Workspace {
                     used_tokens,
                     window_tokens,
                 } => self.facts.context_usage(*used_tokens, *window_tokens),
-                AgentEvent::SessionCleared => self.facts.reset_settings(),
+                AgentEvent::SessionCleared => {
+                    self.facts.reset_settings();
+                    self.files_changed = 0;
+                    self.queue.clear();
+                }
+                AgentEvent::TurnIdle => idle = true,
                 _ => {}
             }
             if let Effect::Saved(id) = self.conversation.apply(event) {
@@ -169,16 +181,53 @@ impl Workspace {
         if saved {
             self.refresh_sessions(cx);
         }
-        if follow {
-            self.scroll.scroll_to_bottom();
+        if idle {
+            self.refresh_files_changed(cx);
         }
+        // The list follows the end by itself while the reader is there.
+        self.transcript.touch();
         cx.notify();
+    }
+
+    /// Ask the io capability's record how many files this session's tools
+    /// have changed (the last turn's footer says it).
+    fn refresh_files_changed(&mut self, cx: &mut Context<Self>) {
+        let (Some(link), Some(session_id)) = (&self.link, self.current.clone()) else {
+            return;
+        };
+        let op_tx = link.op_tx.clone();
+        let asked = link.bridge.run(async move {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            op_tx
+                .send(AgentOp::WorkingSet { session_id, reply })
+                .await
+                .ok()?;
+            answer.await.ok()
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Some(files)) = asked.await {
+                let _ = this.update(cx, |ws, cx| {
+                    ws.files_changed = files.len();
+                    ws.transcript.touch();
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Show `count` files changed in the last turn's footer; for a scripted
+    /// window.
+    pub fn set_files_changed(&mut self, count: usize) {
+        self.files_changed = count;
+        self.transcript.touch();
     }
 
     /// Show `prompt` as your message and a turn running for it, as sending
     /// does; for a scripted window.
     pub fn begin_turn(&mut self, prompt: &str, cx: &mut Context<Self>) {
         self.conversation.begin(prompt.to_string());
+        self.transcript.touch();
         cx.notify();
     }
 
@@ -195,7 +244,8 @@ impl Workspace {
         self.composer
             .update(cx, |state, cx| state.set_value("", window, cx));
         self.conversation.begin(text.clone());
-        self.scroll.scroll_to_bottom();
+        self.transcript.touch();
+        self.transcript.follow(cx);
         cx.notify();
         let Some(link) = self.link.clone() else {
             return;
@@ -239,6 +289,7 @@ impl Workspace {
             source: agent::AgentErrorSource::Agent,
         });
         self.conversation.apply(&AgentEvent::TurnIdle);
+        self.transcript.touch();
         cx.notify();
     }
 

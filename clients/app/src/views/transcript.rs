@@ -1,286 +1,338 @@
-//! The transcript (`app.md` §9.4): the turn reducer's turns
-//! (`agent::turn::Transcript::turns`), each your message behind the `accent`
-//! bar, then what the agent did, in the reducer's order: the answer as
-//! Markdown (`TextView`), its steps as rows, notices and problems, and the
-//! footer, in `agent::present`'s words.
+//! The transcript (`app.md` §9.4): a virtual list of rows over the turn
+//! reducer's turns (`agent::turn::Transcript::turns`). A finished turn that
+//! is not the last folds to one row; an open turn is your message behind the
+//! `accent` bar, its steps, its answer as Markdown and its footer, each its
+//! own row, so that two thousand steps cost the few rows in view. The list
+//! follows what streams in while the reader is at the end, and a button
+//! brings back one who scrolled up. Under it, the live area (`live`).
+//!
 //! Content is 880 px wide at most, left-aligned with a 40 px gutter.
-//! Folding a finished turn to one row is #454's.
 
-use gpui_kit::component::text::TextView;
-use gpui_kit::component::{h_flex, v_flex, Icon, IconName, Sizable as _};
+mod button;
+mod diff;
+mod frame;
+mod live;
+mod plan;
+mod prose;
+mod step;
+mod turn;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use agent::turn::Block;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::highlighter::HighlightTheme;
+use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
+use gpui_kit::component::text::TextViewStyle;
+use gpui_kit::component::v_flex;
 use gpui_kit::{
-    div, px, relative, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _,
+    div, px, AnyElement, App, AppContext as _, ClickEvent, Context, Entity,
+    InteractiveElement as _, IntoElement, ParentElement as _, SharedString, StyleRefinement,
+    Styled as _, TestSupportExt as _, WeakEntity, Window,
 };
 
-use agent::present::{self, Problem};
-use agent::turn::{Block, Failure, ToolStatus, TurnView};
-
+use self::diff::Edits;
+use self::frame::Frame;
+use self::plan::{Opened, Place, Row};
 use super::Workspace;
-use crate::conversation::target_words;
-use crate::theme::{mono, tokens, Tokens};
+use crate::conversation::Conversation;
+use crate::theme::{self, tokens, Tokens};
 
 /// The widest the transcript's content gets.
 const CONTENT_WIDTH: f32 = 880.;
 /// The left gutter.
 const GUTTER: f32 = 40.;
 
-pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
+/// What the transcript remembers between frames: its list, the reducer's
+/// turns as the list reads them, the rows, and what the person opened.
+pub struct TranscriptState {
+    list: Entity<MessageScrollerState>,
+    frame: Rc<Frame>,
+    rows: Rc<Vec<Row>>,
+    opened: Rc<Opened>,
+    edits: Rc<RefCell<Edits>>,
+    /// The conversation or what is open changed: read the turns again
+    /// before the next frame.
+    stale: bool,
+}
+
+impl TranscriptState {
+    pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
+        Self {
+            list: cx.new(|cx| MessageScrollerState::new(0, cx)),
+            frame: Rc::new(Frame::default()),
+            rows: Rc::new(Vec::new()),
+            opened: Rc::new(Opened::default()),
+            edits: Rc::new(RefCell::new(Edits::new())),
+            stale: true,
+        }
+    }
+
+    /// The conversation moved on: read its turns again before the next frame.
+    pub(super) fn touch(&mut self) {
+        self.stale = true;
+    }
+
+    /// The list's scroll state: whether the reader follows the end, whether
+    /// they scrolled up.
+    pub fn list(&self) -> &Entity<MessageScrollerState> {
+        &self.list
+    }
+
+    /// How many rows the list shows now.
+    pub fn row_count(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// Read the turns again if anything changed, and tell the list which of
+    /// its rows are new or show something else.
+    fn sync(
+        &mut self,
+        conversation: &Conversation,
+        notices: usize,
+        waiting: bool,
+        cx: &mut Context<Workspace>,
+    ) {
+        if !self.stale {
+            return;
+        }
+        self.stale = false;
+        let turns = conversation.turns();
+        if turns.len() < self.frame.turns.len() {
+            // A new conversation: nothing opened before belongs to it.
+            self.opened = Rc::new(Opened::default());
+            self.edits.borrow_mut().clear();
+        }
+        Rc::make_mut(&mut self.frame).sync(&turns);
+        drop(turns);
+        let rows = plan::plan(&self.frame, notices, waiting, &self.opened);
+        let change = plan::change(&self.rows, &rows);
+        self.rows = Rc::new(rows);
+        self.list.update(cx, |list, cx| {
+            if let Some((old, count)) = change.splice {
+                list.splice(old, count, cx);
+            }
+            for at in change.remeasure {
+                list.remeasure_items(at..at + 1, cx);
+            }
+        });
+    }
+
+    /// Show the end of the conversation and follow it again.
+    pub(super) fn follow(&self, cx: &mut Context<Workspace>) {
+        self.list.update(cx, MessageScrollerState::scroll_to_end);
+    }
+
+    fn opened_mut(&mut self) -> &mut Opened {
+        self.stale = true;
+        Rc::make_mut(&mut self.opened)
+    }
+
+    /// Fold a turn the person unfolded, or unfold one that is folded.
+    pub(super) fn toggle_turn(&mut self, at: usize) {
+        let opened = self.opened_mut();
+        if !opened.turns.remove(&at) {
+            opened.turns.insert(at);
+        }
+    }
+
+    pub(super) fn toggle_fold(&mut self, turn: usize, block: usize) {
+        let opened = self.opened_mut();
+        if !opened.folds.remove(&(turn, block)) {
+            opened.folds.insert((turn, block));
+        }
+    }
+
+    pub(super) fn toggle_thought(&mut self, turn: usize, block: usize) {
+        let opened = self.opened_mut();
+        if !opened.thoughts.remove(&(turn, block)) {
+            opened.thoughts.insert((turn, block));
+        }
+    }
+
+    pub(super) fn toggle_diff(&mut self, call_id: &str) {
+        let opened = self.opened_mut();
+        if !opened.diffs.remove(call_id) {
+            opened.diffs.insert(call_id.to_string());
+        }
+    }
+
+    pub(super) fn open_whole_diff(&mut self, call_id: &str) {
+        self.opened_mut().whole_diffs.insert(call_id.to_string());
+    }
+
+    /// Open the diff of the step `call_id`, for a scripted window.
+    pub fn show_diff(&mut self, call_id: &str) {
+        self.opened_mut().diffs.insert(call_id.to_string());
+    }
+
+    /// Unfold the turn `at`, for a scripted window.
+    pub fn unfold_turn(&mut self, at: usize) {
+        self.opened_mut().turns.insert(at);
+    }
+}
+
+/// What a row needs to be drawn, taken once per frame.
+pub(super) struct Paint {
+    t: Tokens,
+    mono: SharedString,
+    sans: SharedString,
+    workspace: PathBuf,
+    view: WeakEntity<Workspace>,
+    /// The clock is held still: nothing turns or sweeps.
+    still: bool,
+    frame: Rc<Frame>,
+    opened: Rc<Opened>,
+    notices: Rc<Vec<String>>,
+    waiting: Option<String>,
+    /// How long each running step has run, by call id.
+    running: HashMap<String, u64>,
+    edits: Rc<RefCell<Edits>>,
+    highlight: Arc<HighlightTheme>,
+    text_style: TextViewStyle,
+    /// What the session's tools wrote, from the io capability's record.
+    files_changed: usize,
+}
+
+impl Paint {
+    /// A click handler that changes what is open and draws again.
+    fn act(
+        &self,
+        change: impl Fn(&mut TranscriptState) + 'static,
+    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let view = self.view.clone();
+        move |_, _, cx| {
+            let _ = view.update(cx, |ws, cx| {
+                change(&mut ws.transcript);
+                ws.transcript.stale = true;
+                cx.notify();
+            });
+        }
+    }
+
+    /// The edit the successful step `call_id` made, if it made one; read
+    /// from its result once.
+    fn edit(&self, call_id: &str, name: &str, result: Option<&str>) -> Option<Rc<diff::EditInfo>> {
+        self.edits
+            .borrow_mut()
+            .entry(call_id.to_string())
+            .or_insert_with(|| result.and_then(|result| diff::EditInfo::of(name, result)))
+            .clone()
+    }
+}
+
+pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
+    ws.transcript.sync(
+        &ws.conversation,
+        ws.notices.len(),
+        ws.conversation.waiting.is_some(),
+        cx,
+    );
     let t = *tokens(cx);
-    let turns: Vec<AnyElement> = ws
-        .conversation
-        .turns()
-        .iter()
-        .enumerate()
-        .map(|(at, turn)| render_turn(at, turn, &t, cx))
-        .collect();
-    // The start's one-time notices (§9.9), above the conversation.
-    let notices: Vec<AnyElement> = ws
-        .notices
-        .iter()
-        .map(|words| {
-            notice_row(
-                Icon::new(IconName::Info).text_color(t.muted),
-                words.clone(),
-                t.muted,
-            )
+    let mono = theme::mono(cx);
+    let running = ws
+        .transcript
+        .frame
+        .turns
+        .last()
+        .into_iter()
+        .flat_map(|turn| &turn.blocks)
+        .filter_map(|entry| match &*entry.block {
+            Block::ToolCall { call_id, .. } if entry.block.is_running_step() => ws
+                .conversation
+                .running_ms(call_id)
+                .map(|ms| (call_id.clone(), ms)),
+            _ => None,
         })
         .collect();
-    let waiting = ws.conversation.waiting.as_ref().map(|label| {
-        notice_row(
-            Icon::new(gpui_kit::assets::IconName::CircleQuestionMark).text_color(t.warn),
-            format!(
-                "Waiting on you: {label}. This window cannot answer a question yet; Stop ends the turn."
-            ),
-            t.muted,
-        )
-    });
-    div()
+    let paint = Paint {
+        t,
+        mono: mono.clone(),
+        sans: theme::sans(cx),
+        workspace: ws.workspace.clone(),
+        view: cx.weak_entity(),
+        still: ws.is_clock_still(),
+        frame: ws.transcript.frame.clone(),
+        opened: ws.transcript.opened.clone(),
+        notices: Rc::new(ws.notices.clone()),
+        waiting: ws.conversation.waiting.clone(),
+        running,
+        edits: ws.transcript.edits.clone(),
+        highlight: theme::highlight_theme(cx),
+        text_style: theme::text_view_style(cx),
+        files_changed: ws.files_changed,
+    };
+    let rows = ws.transcript.rows.clone();
+    let list = ws.transcript.list.clone();
+    let scroller = MessageScroller::new("transcript-list", list, move |ix, _, _| {
+        row_view(&paint, ix, &rows[ix])
+    })
+    // The rows carry their own gutter and spacing (`plan::Row::gap`).
+    .with_list_style(StyleRefinement::default().pt(px(24.)).pb(px(16.)))
+    .with_row_style(
+        StyleRefinement::default()
+            .pl(px(GUTTER))
+            .pr(px(24.))
+            .pb(px(0.))
+            .max_w(px(CONTENT_WIDTH + GUTTER + 24.)),
+    )
+    .with_bottom_fade(t.bg);
+    let live = live::area(ws, &t, &mono, cx);
+    v_flex()
         .id("transcript")
         .test_support()
         .flex_1()
         .min_h_0()
-        .overflow_y_scroll()
-        .track_scroll(&ws.scroll)
-        .child(
-            v_flex()
-                .max_w(px(CONTENT_WIDTH + GUTTER))
-                .pl(px(GUTTER))
-                .pr(px(24.))
-                .pt(px(24.))
-                .pb(px(16.))
-                .gap(px(20.))
-                .children(notices)
-                .children(turns)
-                .children(waiting),
-        )
+        .child(div().flex_1().min_h_0().child(scroller))
+        .children(live)
 }
 
-fn render_turn(
-    at: usize,
-    turn: &TurnView<'_>,
-    t: &Tokens,
-    cx: &mut Context<Workspace>,
-) -> AnyElement {
-    let blocks: Vec<AnyElement> = turn
-        .blocks
-        .iter()
-        .enumerate()
-        .filter_map(|(block_at, block)| render_block(at, block_at, block, t, cx))
-        .collect();
-    v_flex()
-        .id(("turn", at))
-        .test_support()
-        .gap(px(10.))
-        .children(blocks)
-        .into_any_element()
-}
-
-/// One block of the reducer's, drawn; `None` for what the app does not draw
-/// yet (the reasoning row is #454's).
-fn render_block(
-    turn: usize,
-    at: usize,
-    block: &Block,
-    t: &Tokens,
-    cx: &mut Context<Workspace>,
-) -> Option<AnyElement> {
-    Some(match block {
-        // Your message, behind a 3 px `accent` bar (§5).
-        Block::UserBar { text, .. } => h_flex()
-            .items_start()
-            .gap(px(12.))
-            .child(div().w(px(3.)).h_full().min_h(px(20.)).bg(t.accent))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(14.))
-                    .line_height(relative(1.6))
-                    .text_color(t.text)
-                    .child(text.clone()),
-            )
-            .into_any_element(),
-        Block::Text { text } => div()
-            .id(SharedString::from(format!("answer-{turn}-{at}")))
-            .test_support()
-            .pl(px(15.))
-            .child(
-                TextView::markdown(
-                    SharedString::from(format!("answer-md-{turn}-{at}")),
-                    SharedString::from(text.clone()),
-                )
-                .selectable(true),
-            )
-            .into_any_element(),
-        Block::ToolCall { .. } => step_row(block, t, cx)?,
-        // Three or more reads in a row, folded by the reducer; drawn one row
-        // each until #454 draws the fold.
-        Block::Steps { steps } => v_flex()
-            .gap(px(10.))
-            .children(steps.iter().filter_map(|step| step_row(step, t, cx)))
-            .into_any_element(),
-        Block::RejectedDraft {
-            capability, reason, ..
-        } => notice_row(
-            Icon::new(IconName::Info).text_color(t.muted),
+/// One row of the list, with the space above it.
+fn row_view(p: &Paint, ix: usize, row: &Row) -> AnyElement {
+    let element = match row.place {
+        Place::Notice(at) => prose::notice(
+            IconName::Info,
+            p.t.muted,
+            p.notices.get(at).cloned().unwrap_or_default(),
+            ix,
+        ),
+        Place::Folded(at) => turn::folded(p, ix, at, &p.frame.turns[at]),
+        Place::Block(turn, block) => block_view(p, ix, turn, block),
+        Place::Member(turn, block, member) => match &*p.frame.turns[turn].blocks[block].block {
+            Block::Steps { steps } => step::step_row(p, ix, &steps[member], true),
+            _ => div().into_any_element(),
+        },
+        Place::Waiting => prose::notice(
+            IconName::CircleQuestionMark,
+            p.t.warn,
             format!(
-                "{capability} rejected this draft: {}",
-                agent::first_line(reason)
+                "Waiting on you: {}. This window cannot answer a question yet; Stop ends the turn.",
+                p.waiting.clone().unwrap_or_default()
             ),
-            t.muted,
+            ix,
         ),
-        Block::System { text } => notice_row(
-            Icon::new(IconName::Info).text_color(t.muted),
-            text.clone(),
-            t.muted,
-        ),
-        // The footer.
-        Block::Stats {
-            in_tok,
-            out_tok,
-            elapsed_ms,
-        } => div()
-            .pl(px(15.))
-            .text_size(px(12.))
-            .text_color(t.hint)
-            .child(present::footer(
-                *elapsed_ms,
-                u64::from(*in_tok),
-                u64::from(*out_tok),
-            ))
-            .into_any_element(),
-        Block::Cancelled { elapsed_ms } => notice_row(
-            Icon::new(IconName::CircleX).text_color(t.hint),
-            present::stopped_by_you(*elapsed_ms),
-            t.hint,
-        ),
-        Block::Incomplete { ending } => problem_block(
-            false,
-            Problem::incomplete(ending).title(),
-            &present::sentence(&ending.detail()),
-            t,
-        ),
-        Block::Failed { failure, message } => {
-            let problem = match failure {
-                Failure::Run => Problem::Failed,
-                Failure::OutOfMemory => Problem::OutOfMemory,
-                Failure::Session => Problem::NotRun,
-            };
-            problem_block(true, problem.title(), &present::sentence(message), t)
+    };
+    div().pt(px(row.gap)).child(element).into_any_element()
+}
+
+fn block_view(p: &Paint, ix: usize, turn: usize, at: usize) -> AnyElement {
+    let block = &*p.frame.turns[turn].blocks[at].block;
+    match block {
+        Block::UserBar { text, verb_len } => {
+            let refold = p.opened.turns.contains(&turn) && plan::foldable(&p.frame, turn);
+            turn::user_bar(p, ix, turn, text, *verb_len, refold)
         }
-        // The TUI's words for it (`turn/render/problem.rs`).
-        Block::AgentGone => problem_block(
-            true,
-            Problem::AgentGone.title(),
-            "Exit and restart lulu.",
-            t,
-        ),
-        Block::Error { text } => problem_block(
-            true,
-            agent::first_line(text),
-            &present::sentence(&text.lines().skip(1).collect::<Vec<_>>().join(" ")),
-            t,
-        ),
-        Block::Thinking { .. } => return None,
-    })
-}
-
-/// A step's row (§9.6): its state's icon, the verb bold, the target muted.
-fn step_row(block: &Block, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
-    let Block::ToolCall { label, status, .. } = block else {
-        return None;
-    };
-    let (icon, colour) = match status {
-        ToolStatus::Running => (IconName::LoaderCircle, t.accent),
-        ToolStatus::Done => (IconName::CircleCheck, t.ok),
-        ToolStatus::Error => (IconName::CircleX, t.err),
-    };
-    Some(
-        h_flex()
-            .pl(px(15.))
-            .gap(px(8.))
-            .font_family(mono(cx))
-            .text_size(px(12.5))
-            .child(Icon::new(icon).small().text_color(colour))
-            .child(
-                div()
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(t.text)
-                    .child(label.verb.clone()),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(t.muted)
-                    .child(target_words(&label.target)),
-            )
-            .into_any_element(),
-    )
-}
-
-/// A problem block (§9.10): its icon and bold title in its colour, the
-/// cause under it.
-fn problem_block(failed: bool, title: &str, cause: &str, t: &Tokens) -> AnyElement {
-    let (icon, colour) = if failed {
-        (IconName::CircleX, t.err)
-    } else {
-        (IconName::TriangleAlert, t.warn)
-    };
-    v_flex()
-        .pl(px(15.))
-        .gap(px(4.))
-        .child(
-            h_flex()
-                .gap(px(8.))
-                .child(Icon::new(icon).small().text_color(colour))
-                .child(
-                    div()
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(colour)
-                        .child(title.to_string()),
-                ),
-        )
-        .child(
-            div()
-                .pl(px(22.))
-                .text_size(px(13.))
-                .text_color(t.muted)
-                .child(cause.to_string()),
-        )
-        .into_any_element()
-}
-
-/// A line in muted after its icon (§9.9).
-fn notice_row(icon: Icon, words: String, colour: gpui_kit::Hsla) -> AnyElement {
-    h_flex()
-        .pl(px(15.))
-        .gap(px(8.))
-        .text_size(px(13.))
-        .text_color(colour)
-        .child(icon.small())
-        .child(words)
-        .into_any_element()
+        Block::Thinking { text, elapsed_ms } => {
+            step::thought_row(p, ix, turn, at, text, *elapsed_ms)
+        }
+        Block::Text { text } => prose::answer(p, ix, turn, at, text),
+        Block::ToolCall { .. } => step::step_row(p, ix, block, false),
+        Block::Steps { steps } => step::fold_row(p, ix, turn, at, steps),
+        other => prose::aside(p, ix, other, turn + 1 == p.frame.turns.len())
+            .unwrap_or_else(|| div().into_any_element()),
+    }
 }

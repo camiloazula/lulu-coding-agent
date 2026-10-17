@@ -40,6 +40,9 @@ serde_json = { workspace = true }
 tracing = { workspace = true }
 # When a saved session was last used (`2h ago`), in the sidebar.
 chrono = { workspace = true }
+# The lines and words an edit changed, for its diff (`app.md` §9.7); the same
+# crate `agent::present` counts an edit's lines with.
+similar = "3"
 
 # The registry: the capabilities `lulu` registers, in their order, the one
 # list the terminal UI and the app share (`lulu_sdk::capabilities::registry`).

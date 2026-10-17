@@ -14,8 +14,12 @@
 mod live;
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/boards.rs"]
+mod boards;
+
+#[cfg(target_os = "macos")]
 mod macos {
-    use super::live;
+    use super::{boards, live};
     use std::path::PathBuf;
 
     use agent::{AgentEvent, ToolLabel};
@@ -148,8 +152,12 @@ mod macos {
                 assert!(window.try_find(part).is_some(), "{part} is drawn");
             }
             assert!(
-                window.try_find(("turn", 0usize)).is_some(),
-                "the turn is drawn"
+                window.try_find(("user", 0usize)).is_some(),
+                "your message is drawn"
+            );
+            assert!(
+                window.try_find(("answer", 2usize)).is_some(),
+                "the answer is drawn"
             );
             assert!(
                 window.try_find(("session", 0usize)).is_some(),
@@ -172,7 +180,7 @@ mod macos {
     }
 
     /// A reader at the end follows what streams in; one who scrolled up to
-    /// read stays where they are (§9.4).
+    /// read stays where they are, with a button to come back (§9.4).
     fn a_reader_who_scrolled_up_stays_there() {
         let mut cx = context();
         let facts = Facts::new(agent::Config::default(), None);
@@ -195,21 +203,21 @@ mod macos {
             cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
                 .unwrap();
         };
-        let offset = |cx: &mut HeadlessAppContext| {
-            cx.update(|cx| workspace.read(cx).transcript_scroll().offset().y)
-        };
+        let list = cx.update(|cx| workspace.read(cx).transcript.list().clone());
         render(&mut cx);
         render(&mut cx);
-        assert!(
-            offset(&mut cx) < px(0.),
-            "the view followed the answer down"
-        );
+        cx.update(|cx| {
+            assert!(
+                list.read(cx).is_following_tail(),
+                "the view follows the answer down"
+            );
+            assert!(!list.read(cx).is_scrolled_up());
+        });
         // The reader scrolls back to the top; more text streams in.
         cx.update(|cx| {
-            workspace
-                .read(cx)
-                .transcript_scroll()
-                .set_offset(gpui_kit::point(px(0.), px(0.)));
+            list.update(cx, |list, cx| {
+                list.scroll_to_item(0, cx);
+            });
         });
         render(&mut cx);
         cx.update(|cx| {
@@ -217,11 +225,25 @@ mod macos {
         });
         render(&mut cx);
         render(&mut cx);
-        assert_eq!(
-            offset(&mut cx),
-            px(0.),
-            "the reader stays where they scrolled"
-        );
+        cx.update(|cx| {
+            assert!(
+                !list.read(cx).is_following_tail(),
+                "the reader stays where they scrolled"
+            );
+            assert!(
+                list.read(cx).is_scrolled_up(),
+                "and the way back is offered"
+            );
+        });
+        // The way back: the view follows again.
+        cx.update(|cx| {
+            list.update(
+                cx,
+                gpui_kit::component::message_scroller::MessageScrollerState::scroll_to_end,
+            );
+        });
+        render(&mut cx);
+        cx.update(|cx| assert!(list.read(cx).is_following_tail()));
     }
 
     pub(crate) fn run() {
@@ -229,6 +251,10 @@ mod macos {
         capture("app-turn-dark", true);
         capture("app-turn-light", false);
         live::turn(context(), out_dir());
+        boards::working(context(), &out_dir());
+        boards::done_board(context(), &out_dir(), true, false);
+        boards::done_board(context(), &out_dir(), false, true);
+        boards::two_thousand_steps(context(), &out_dir());
     }
 }
 

@@ -15,6 +15,10 @@ gpui_kit::assets::icon_assets!(
         CircleQuestionMark,
         CornerDownRight,
         Sparkles,
+        Pencil,
+        X,
+        RotateCcw,
+        CirclePause,
     ]
 );
 
@@ -55,6 +59,12 @@ mod tests {
             "icons/loader-circle.svg",
             "icons/circle-x.svg",
             "icons/info.svg",
+            "icons/pencil.svg",
+            "icons/x.svg",
+            "icons/rotate-ccw.svg",
+            "icons/circle-pause.svg",
+            "icons/sparkles.svg",
+            "icons/corner-down-right.svg",
         ] {
             let svg = AppAssets.load(path).unwrap();
             assert!(svg.is_some_and(|svg| svg.starts_with(b"<svg")), "{path}");
