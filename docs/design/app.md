@@ -1,7 +1,8 @@
 # The app design ("calm desktop")
 
 Status: design only (2026-10-17, revised the same day on the rethink
-below). Nothing is built. The mockups are the canvas "Lulu app design"
+below). Nothing is built. The work is epic #449, milestone "Lulu app",
+tickets #451 to #464. The mockups are the canvas "Lulu app design"
 (https://claude.ai/artifact/B4TSmDY9zxQPLZtNjDZiby), eleven boards, dark
 and light; this file says what they show and the rules they keep. When the
 app is built this file becomes its spec the way [tui.md](tui.md) is the
