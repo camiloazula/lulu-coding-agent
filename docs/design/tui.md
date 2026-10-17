@@ -75,7 +75,7 @@ value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
 | `mode_default` / `mode_auto` / `mode_bypass` | The permission mode's icon and word (§9.3): green `#B5D46A`, blue `#5B9CFF`, red `#FF5C5C` dark; `#5E7F12`, `#2563EB`, `#D92D20` light |
 | `tag_path` | An `@path` you typed (§9.1): the `syn_number` periwinkle, `#86AAF5` dark, `#1E4ED0` light |
 | `chip_image` | An `[Image #N]` chip: the `syn_function` peach, `#F2C4A2` dark, `#7A3514` light, in the accent's family |
-| `chip_paste` | A `[Pasted text #N · …]` chip: a teal at the family's saturation, `#7FCFC8` dark, `#1F7A73` light |
+| `chip_paste` | A `[Pasted text #N · …]` chip: a teal at the family's saturation, `#7FCFC8` dark, `#146E68` light |
 | `diff_*`, `sign_*` | Row and word tints and the sign cell, derived from `ok` and `err` (§9.7) |
 | `syn_*` | Syntax colours for code and diffs |
 

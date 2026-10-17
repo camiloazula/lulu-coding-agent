@@ -252,7 +252,7 @@ fn each_chip_token_has_its_value_at_every_depth() {
         (Mode::Dark, Token::ChipPaste, [0x7F, 0xCF, 0xC8], 116),
         (Mode::Light, Token::TagPath, [0x1E, 0x4E, 0xD0], 26),
         (Mode::Light, Token::ChipImage, [0x7A, 0x35, 0x14], 94),
-        (Mode::Light, Token::ChipPaste, [0x1F, 0x7A, 0x73], 29),
+        (Mode::Light, Token::ChipPaste, [0x14, 0x6E, 0x68], 23),
     ];
     for (mode, token, [r, g, b], index) in table {
         let name = token.as_str();

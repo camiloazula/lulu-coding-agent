@@ -117,7 +117,7 @@ const fn light(token: Token) -> Swatch {
         Token::ModeBypass => Swatch::new(0xD92D20, 160),
         Token::TagPath => Swatch::new(0x1E4ED0, 26),
         Token::ChipImage => Swatch::new(0x7A3514, 94),
-        Token::ChipPaste => Swatch::new(0x1F7A73, 29),
+        Token::ChipPaste => Swatch::new(0x146E68, 23),
         Token::DiffAdd => Swatch::new(0xE0EAE1, 194),
         Token::DiffDel => Swatch::new(0xF2E1DD, 224),
         Token::DiffAddWord => Swatch::new(0xC5D9CC, 151),
