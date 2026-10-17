@@ -929,6 +929,7 @@ async fn clear_slash_resets_view_and_requests_screen_clear() {
     );
     app.conversation.pending_blocks.push(TurnBlock::UserBar {
         text: "old prompt".to_string(),
+        verb_len: None,
     });
     app.push_transcript_cell(TurnBlock::System {
         text: "old transcript".to_string(),
@@ -1821,4 +1822,45 @@ async fn an_undeclared_engine_offers_no_effort_until_the_person_declares_levels(
         ["none", "low", "medium", "high", "xhigh"]
     );
     assert_eq!(context.effort_unavailable, None);
+}
+
+/// A skill's arguments get their pastes back; the verb is what was typed, so a
+/// paste can never be the command (§9.1).
+#[tokio::test]
+async fn an_agent_command_gets_its_arguments_expanded() {
+    let mut app = App::new(
+        Some(agent::ModelRef::new(
+            agent::ProviderName::openai(),
+            "test-model",
+        )),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
+        None,
+        vec![SlashCommandSpec::new(
+            "manual-test",
+            "Manual smoke-test skill",
+        )],
+    );
+    let pasted: String = (1..=9)
+        .map(|n| format!("step {n}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    app.paste_into_input(&pasted);
+    let typed = format!("/manual-test follow {}", app.composer.input_buf);
+    app.composer.input_buf.clear();
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    let expected = format!("follow {pasted}");
+    let responder = tokio::spawn(async move {
+        match op_rx.recv().await.unwrap() {
+            AgentOp::Slash { arg, reply, .. } => {
+                assert_eq!(arg, expected.trim_end());
+                reply.send(Err("no".to_string())).unwrap();
+            }
+            other => panic!("expected agent slash dispatch, got {other:?}"),
+        }
+    });
+    handle_slash(&mut app, &op_tx, &pending_tx, &typed).await;
+    responder.await.unwrap();
 }

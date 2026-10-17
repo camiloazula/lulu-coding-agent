@@ -432,7 +432,7 @@ fn errors_are_red_and_notices_muted() {
 /// terminal's own background (§9.4, §4: `bg` is never painted).
 #[test]
 fn user_bar_is_marked_as_your_message() {
-    let line = render_user_bar("hi", 10).remove(0);
+    let line = render_user_bar("hi", None, 10).remove(0);
     assert_eq!(line.spans[0].content, "  ");
     assert_eq!(line.spans[1].content, "▌ ");
     assert_eq!(line.spans[1].style.fg, Some(theme().accent));
@@ -446,7 +446,10 @@ fn user_bar_is_marked_as_your_message() {
 #[test]
 fn a_multi_line_message_is_shown_in_full() {
     let text = "Add a --json flag to the status command.\n\nKeep the table as the default.";
-    let rows: Vec<String> = render_user_bar(text, 80).iter().map(line_text).collect();
+    let rows: Vec<String> = render_user_bar(text, None, 80)
+        .iter()
+        .map(line_text)
+        .collect();
     assert_eq!(
         rows,
         [
@@ -458,7 +461,10 @@ fn a_multi_line_message_is_shown_in_full() {
     // A long line wraps inside the content column; each row keeps `▌`.
     let long = "Add a --json flag to the status command. Keep the table as the default output, \
                 and cover it with a test.";
-    let rows: Vec<String> = render_user_bar(long, 70).iter().map(line_text).collect();
+    let rows: Vec<String> = render_user_bar(long, None, 70)
+        .iter()
+        .map(line_text)
+        .collect();
     assert_eq!(
         rows,
         [
@@ -472,9 +478,9 @@ fn a_multi_line_message_is_shown_in_full() {
 #[test]
 fn a_message_over_six_rows_folds_after_five() {
     let six = "1\n2\n3\n4\n5\n6";
-    assert_eq!(render_user_bar(six, 80).len(), 6);
+    assert_eq!(render_user_bar(six, None, 80).len(), 6);
     let seven = "1\n2\n3\n4\n5\n6\n7";
-    let lines = render_user_bar(seven, 80);
+    let lines = render_user_bar(seven, None, 80);
     let rows: Vec<String> = lines.iter().map(line_text).collect();
     assert_eq!(
         rows,
@@ -501,7 +507,7 @@ fn a_cancelled_turn_is_halted_not_failed() {
 
 #[test]
 fn user_bar_uses_terminal_cells_for_wide_text() {
-    let lines = render_user_bar("你好abcdef", 12);
+    let lines = render_user_bar("你好abcdef", None, 12);
     let rows: Vec<String> = lines.iter().map(line_text).collect();
     assert_eq!(rows, ["  ▌ 你好", "  ▌ abcdef"]);
     for line in &lines {
@@ -524,6 +530,7 @@ fn finalized_turn_blocks_share_left_gutter() {
     let blocks = [
         TurnBlock::UserBar {
             text: "a question\nover two lines".into(),
+            verb_len: None,
         },
         TurnBlock::Thinking {
             text: "reasoning".into(),
@@ -609,6 +616,7 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
     let blocks = vec![
         TurnBlock::UserBar {
             text: hostile.to_string(),
+            verb_len: None,
         },
         TurnBlock::Thinking {
             text: hostile.to_string(),
@@ -961,5 +969,77 @@ fn a_table_lines_up_at_every_width_with_emoji_sequences() {
             rows.iter().all(|(_, cells)| *cells == table_width),
             "{width}: {rows:#?}"
         );
+    }
+}
+
+/// Your message keeps the input's colours (§9.4): a chip by its shape, an
+/// `@path`, a `!cmd` in red, and the command only when submit said it was one,
+/// so a pasted path is never dressed as a command.
+#[test]
+fn your_message_keeps_the_colours_it_was_typed_in() {
+    let t = theme();
+    let fg_of = |line: &Line<'static>, text: &str| {
+        line.spans
+            .iter()
+            .find(|span| span.content.contains(text))
+            .unwrap_or_else(|| panic!("{text:?} in {line:?}"))
+            .style
+    };
+    let line = render_user_bar(
+        "fix @src/a.rs with [Pasted text #1 · 9 lines] and [Image #2]",
+        None,
+        120,
+    )
+    .remove(0);
+    assert_eq!(fg_of(&line, "fix").fg, Some(t.text));
+    assert_eq!(fg_of(&line, "@src/a.rs").fg, Some(t.tag_path));
+    assert_eq!(
+        fg_of(&line, "[Pasted text #1 · 9 lines]").fg,
+        Some(t.chip_paste)
+    );
+    assert_eq!(fg_of(&line, "[Image #2]").fg, Some(t.chip_image));
+
+    let shell = render_user_bar("!pwd [Image #1]", None, 80).remove(0);
+    assert_eq!(fg_of(&shell, "!pwd").fg, Some(t.err));
+    assert!(fg_of(&shell, "!pwd").add_modifier.contains(Modifier::BOLD));
+    assert_eq!(fg_of(&shell, "[Image #1]").fg, Some(t.chip_image));
+
+    let command = render_user_bar("/status [Image #1]", Some(7), 80).remove(0);
+    assert_eq!(fg_of(&command, "/status").fg, Some(t.accent));
+    assert!(fg_of(&command, "/status")
+        .add_modifier
+        .contains(Modifier::BOLD));
+    let path = render_user_bar("/Users/me/shot.png please", None, 80).remove(0);
+    assert_eq!(fg_of(&path, "/Users/me/shot.png").fg, Some(t.text));
+}
+
+/// A chip that wraps keeps its colour on both rows, and every char of the
+/// message is drawn once.
+#[test]
+fn a_wrapped_chip_keeps_its_colour_on_both_rows() {
+    let t = theme();
+    let text = "see [Pasted text #1 · 212 lines] now";
+    let lines = render_user_bar(text, None, 2 + 2 + 24 + 2);
+    assert!(lines.len() >= 2, "{lines:?}");
+    let drawn: String = lines
+        .iter()
+        .flat_map(|line| {
+            line.spans
+                .iter()
+                .skip(2)
+                .map(|span| span.content.to_string())
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert_eq!(drawn.split_whitespace().collect::<Vec<_>>().join(" "), text);
+    for line in &lines {
+        for span in line.spans.iter().skip(2) {
+            let in_chip = span.content.starts_with('[')
+                || span.content.ends_with(']')
+                || span.content.contains("text #");
+            if in_chip {
+                assert_eq!(span.style.fg, Some(t.chip_paste), "{span:?}");
+            }
+        }
     }
 }

@@ -34,7 +34,12 @@ pub(crate) async fn handle_slash(
     pending_tx: &PendingReplySender,
     cmd: &str,
 ) -> SlashAction {
-    let (verb, arg) = command_parts(cmd);
+    // `cmd` is as typed, so a paste can never be the verb (§9.1); the
+    // arguments get their pastes back here, and `/aside` alone also keeps
+    // what was typed, for its card (§9.17).
+    let (verb, typed_arg) = command_parts(cmd);
+    let expanded = app.expand_pastes(typed_arg);
+    let arg = expanded.trim();
     let verb = verb.to_lowercase();
     let bare = verb.trim_start_matches('/');
 
@@ -47,7 +52,7 @@ pub(crate) async fn handle_slash(
     }
 
     if let Some(command) = builtin_for_verb(&verb) {
-        dispatch_builtin(command.handler, app, op_tx, pending_tx, arg).await
+        dispatch_builtin(command.handler, app, op_tx, pending_tx, arg, typed_arg).await
     } else {
         error_msg(
             app,
@@ -115,9 +120,10 @@ async fn dispatch_builtin(
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
     arg: &str,
+    typed_arg: &str,
 ) -> SlashAction {
     match handler {
-        BuiltinHandler::Aside => aside::aside(app, pending_tx, arg),
+        BuiltinHandler::Aside => aside::aside(app, pending_tx, typed_arg),
         BuiltinHandler::Browser => info::browser(app),
         BuiltinHandler::Capabilities => info::capabilities(app),
         BuiltinHandler::Clear => {

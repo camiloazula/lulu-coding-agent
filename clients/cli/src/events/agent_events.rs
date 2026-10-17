@@ -2024,6 +2024,7 @@ mod tests {
         });
         app.push_transcript_cell(TurnBlock::UserBar {
             text: "count them".to_string(),
+            verb_len: None,
         });
         app.start_stream();
         handle_agent_event(&mut app, text_delta("There are 12.\n\nAll in ")).await;

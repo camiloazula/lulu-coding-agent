@@ -63,23 +63,20 @@ impl App {
         out
     }
 
-    /// A slash command with its pastes put back in the arguments. The verb is
-    /// what was typed: when a chip touches it (`/` then a paste, `/compact`
-    /// then a paste that starts the next word), the text is left as typed, so a
-    /// paste can never pick the command.
-    pub(crate) fn expand_pastes_after_verb(&self, text: &str) -> String {
-        let chars: Vec<char> = text.chars().collect();
-        let chips = self.paste_chip_ranges(&chars);
-        let in_chip = |at: usize| chips.iter().any(|chip| chip.contains(&at));
-        let verb_end = (0..chars.len())
-            .find(|&at| chars[at].is_whitespace() && !in_chip(at))
-            .unwrap_or(chars.len());
-        if chips.iter().any(|chip| chip.start < verb_end) {
-            return text.to_string();
+    /// Whether `chip`, written as `text`, stands for content this composer
+    /// holds: an image attachment still here, a paste whose chip reads exactly
+    /// so (`tui::typed`, the input colours only a held chip).
+    pub(crate) fn holds_chip(&self, chip: crate::tui::typed::Chip, text: &str) -> bool {
+        match chip {
+            crate::tui::typed::Chip::Image(id) => {
+                self.composer.attachments.iter().any(|held| held.id == id)
+            }
+            crate::tui::typed::Chip::Paste(id) => self
+                .composer
+                .pastes
+                .get(&id)
+                .is_some_and(|held| held.chip == text),
         }
-        let verb: String = chars[..verb_end].iter().collect();
-        let rest: String = chars[verb_end..].iter().collect();
-        format!("{verb}{}", self.expand_pastes(&rest))
     }
 
     /// Where the chips of held pastes sit in `chars`.

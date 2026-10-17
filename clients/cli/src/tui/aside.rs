@@ -75,12 +75,18 @@ fn body(app: &App, width: usize) -> Vec<Line<'static>> {
         return Vec::new();
     };
     let t = theme();
+    // The question as typed, its chips and tags in their colours over the
+    // muted words (`tui::typed`): the side agent got the text they stand for.
     let question = sanitize_text(&aside.question).replace('\n', " ");
+    let styles = crate::tui::typed::styles(&crate::tui::typed::Typed {
+        text: &question,
+        base: Style::default().fg(t.muted),
+        verb_len: None,
+        held: crate::tui::typed::EVERY_CHIP,
+    });
+    let chars: Vec<char> = question.chars().collect();
     let mut lines = vec![
-        fit_line_to_width(
-            Line::from(Span::styled(question, Style::default().fg(t.muted))),
-            width,
-        ),
+        fit_line_to_width(Line::from(crate::tui::typed::spans(&chars, &styles)), width),
         Line::default(),
     ];
     match &aside.status {
@@ -268,6 +274,24 @@ mod tests {
     #[test]
     fn no_aside_takes_no_rows() {
         assert_eq!(height(&test_app(), 100), 0);
+    }
+
+    /// The question keeps the colours it was typed in (§9.17): a chip in its
+    /// own colour over the muted words.
+    #[test]
+    fn the_question_colours_its_chips() {
+        let app = answered("is [Pasted text #1 · 9 lines] the same bug?", "Yes.");
+        let buffer = drawn(&app, 70);
+        let row = &rows(&buffer)[1];
+        assert!(
+            row.starts_with("  │ is [Pasted text #1 · 9 lines] the same bug?"),
+            "{row:?}"
+        );
+        let t = theme();
+        assert_eq!(buffer[(4, 1)].fg, t.muted, "the words");
+        assert_eq!(buffer[(7, 1)].fg, t.chip_paste, "the chip's `[`");
+        assert_eq!(buffer[(32, 1)].fg, t.chip_paste, "the chip's `]`");
+        assert_eq!(buffer[(34, 1)].fg, t.muted, "the words after it");
     }
 
     /// The spec's card (§9.17): the title with `not saved`, the question in

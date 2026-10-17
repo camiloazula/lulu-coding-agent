@@ -151,9 +151,11 @@ fn reflow_restores_the_welcome_when_transcript_is_empty() {
 fn user_bar_trailing_blank_separates_consecutive_prompts() {
     let first = TurnBlock::UserBar {
         text: "first prompt".to_string(),
+        verb_len: None,
     };
     let second = TurnBlock::UserBar {
         text: "second prompt".to_string(),
+        verb_len: None,
     };
     let mut combined = Vec::new();
     let mut last_blank = true;
@@ -187,6 +189,7 @@ fn user_bar_trailing_blank_separates_consecutive_prompts() {
 fn user_bar_trailing_blank_dedups_before_system_output() {
     let command = TurnBlock::UserBar {
         text: "tell me the cwd".to_string(),
+        verb_len: None,
     };
     let mut combined = Vec::new();
     let mut last_blank = true;

@@ -40,6 +40,7 @@ fn three_steps() -> App {
     let mut app = test_app();
     app.push_transcript_cell(TurnBlock::UserBar {
         text: "go".to_string(),
+        verb_len: None,
     });
     app.push_transcript_cell(run("first", 3));
     app.push_transcript_cell(TurnBlock::Text {

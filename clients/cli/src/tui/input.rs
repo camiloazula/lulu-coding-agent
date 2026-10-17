@@ -2,7 +2,8 @@
 //! the input has the keyboard; `line` again while a list under it takes the
 //! moves, though typing still lands here), the `❯ ` prompt on the first row
 //! and a two-column indent on continuation rows, the placeholder when empty,
-//! a known `/command` in accent bold and an `@path` in accent. While a
+//! typed text in its colours (`tui::typed`: a `/command`, a `!cmd`, an `@path`
+//! and each chip). While a
 //! question is open the box is disabled: its own placeholder, all in `hint`.
 //!
 //! The text is laid out here and the (col, row) of the caret returned, so the
@@ -10,15 +11,15 @@
 //! rather than drawing one.
 
 use ratatui::{
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
 };
 use unicode_width::UnicodeWidthChar;
 
 use crate::app::App;
-use crate::slash;
 use crate::theme::theme;
 use crate::tui::focus::Focus;
+use crate::tui::typed;
 
 /// Width of the row prefix (`❯ ` or `  `). The cursor's x offset
 /// includes this — `cursor_x = PREFIX_WIDTH + cursor_col`.
@@ -215,12 +216,12 @@ pub(crate) fn build_input_lines(app: &App, width: u16) -> (Vec<Line<'static>>, (
     }
 
     let styles = if look.takes_typing() {
-        char_styles(
-            &app.composer.input_buf,
-            slash_token_match(app),
-            &app.paste_chip_ranges(&app.composer.input_buf.chars().collect::<Vec<_>>()),
-            Style::default().fg(theme().text),
-        )
+        typed::styles(&typed::Typed {
+            text: &app.composer.input_buf,
+            base: Style::default().fg(theme().text),
+            verb_len: typed::known_verb_len(app, &app.composer.input_buf),
+            held: &|chip, text| app.holds_chip(chip, text),
+        })
     } else {
         vec![hint; app.composer.input_buf.chars().count()]
     };
@@ -235,11 +236,10 @@ pub(crate) fn build_input_lines(app: &App, width: u16) -> (Vec<Line<'static>>, (
                 "  ".to_string()
             };
             let mut spans = vec![Span::styled(prefix, prompt_style)];
-            push_row_spans(
-                &mut spans,
+            spans.extend(typed::spans(
                 &row_chars,
                 &styles[start..start + row_chars.len()],
-            );
+            ));
             Line::from(spans)
         })
         .collect();
@@ -263,88 +263,9 @@ pub(crate) fn visual_row_count(app: &App, width: u16) -> u16 {
     u16::try_from(rows).unwrap_or(u16::MAX)
 }
 
-/// If the input starts with `/verb` and `verb` matches a known slash
-/// command (built-in or capability-contributed), return the character
-/// length of `/verb` (i.e. how many leading chars to style). Otherwise
-/// `None`. Matches strictly on the complete verb — partial typing
-/// produces no highlight, but trailing arguments do not suppress it.
-fn slash_token_match(app: &App) -> Option<usize> {
-    let buf = &app.composer.input_buf;
-    let first = buf.lines().next()?;
-    if !first.starts_with('/') {
-        return None;
-    }
-    let verb_end = first.find(char::is_whitespace).unwrap_or(first.len());
-    let bare = &first[1..verb_end];
-    if bare.is_empty() {
-        return None;
-    }
-    if !slash::is_known_verb(app, bare) {
-        return None;
-    }
-    // verb_end is a byte index but `first` is ASCII up to the verb
-    // (slash commands are all ASCII), so byte and char counts agree.
-    Some(verb_end)
-}
-
-/// The style of each char of `input`: the known `/verb` (its first
-/// `verb_len` chars) in accent bold, each `@path` in accent, each held
-/// paste's chip (`chips`, char ranges) in accent, the rest `text`.
-/// An `@path` is an `@` at the start of a word with at least one more char
-/// before the next blank, so an address like `a@b.c` stays plain.
-fn char_styles(
-    input: &str,
-    verb_len: Option<usize>,
-    chips: &[std::ops::Range<usize>],
-    text: Style,
-) -> Vec<Style> {
-    let chars: Vec<char> = input.chars().collect();
-    let mut styles = vec![text; chars.len()];
-    let accent = Style::default().fg(theme().accent);
-    let mut at = 0;
-    while at < chars.len() {
-        let word_start = at == 0 || chars[at - 1].is_whitespace();
-        let has_path = chars.get(at + 1).is_some_and(|ch| !ch.is_whitespace());
-        if chars[at] == '@' && word_start && has_path {
-            let end = chars[at..]
-                .iter()
-                .position(|ch| ch.is_whitespace())
-                .map_or(chars.len(), |len| at + len);
-            styles[at..end].fill(accent);
-            at = end;
-        } else {
-            at += 1;
-        }
-    }
-    for chip in chips {
-        styles[chip.start.min(chars.len())..chip.end.min(chars.len())].fill(accent);
-    }
-    let verb = verb_len.unwrap_or(0).min(chars.len());
-    styles[..verb].fill(accent.add_modifier(Modifier::BOLD));
-    styles
-}
-
-/// Push one row's chars as spans, one span per run of the same style.
-fn push_row_spans(spans: &mut Vec<Span<'static>>, row_chars: &[char], styles: &[Style]) {
-    let mut start = 0;
-    while start < row_chars.len() {
-        let style = styles[start];
-        let end = styles[start..]
-            .iter()
-            .position(|other| *other != style)
-            .map_or(row_chars.len(), |len| start + len);
-        spans.push(Span::styled(
-            row_chars[start..end].iter().collect::<String>(),
-            style,
-        ));
-        start = end;
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{char_styles, wrap_rows};
-    use ratatui::style::{Modifier, Style};
+    use super::wrap_rows;
 
     fn rows(input: &str, cursor: usize, width: usize) -> (Vec<String>, (usize, usize)) {
         let r = wrap_rows(input, cursor, width);
@@ -411,36 +332,5 @@ mod tests {
         assert_eq!(wrap_rows("abcdef", 6, 3).starts, vec![0, 3, 6]);
         assert_eq!(wrap_rows("ab\ncd", 5, 20).starts, vec![0, 3]);
         assert_eq!(wrap_rows("", 0, 20).starts, vec![0]);
-    }
-
-    /// An `@path` starts a word and has a path after the `@`; an address or a
-    /// bare `@` stays plain, and the known verb is bold.
-    #[test]
-    fn at_paths_and_the_verb_take_their_styles() {
-        let text = Style::default();
-        let accent = Style::default().fg(crate::theme::theme().accent);
-        let styles = char_styles("/model x @src/a.rs a@b.c @", Some(6), &[], text);
-        let styled = |range: std::ops::Range<usize>| &styles[range];
-        assert!(styled(0..6)
-            .iter()
-            .all(|style| *style == accent.add_modifier(Modifier::BOLD)));
-        assert!(styled(6..9).iter().all(|style| *style == text));
-        assert!(styled(9..18).iter().all(|style| *style == accent));
-        assert_eq!(styles[18], text);
-        assert!(styled(19..26).iter().all(|style| *style == text));
-    }
-
-    /// A held paste's chip is accent, the words around it are not.
-    #[test]
-    fn a_paste_chip_is_accent() {
-        let text = Style::default();
-        let accent = Style::default().fg(crate::theme::theme().accent);
-        let input = "see [Pasted text #1 · 9 lines] now";
-        let chip = 4..30;
-        let styles = char_styles(input, None, std::slice::from_ref(&chip), text);
-        assert!(styles[chip.clone()].iter().all(|style| *style == accent));
-        assert!(styles[..chip.start].iter().all(|style| *style == text));
-        assert!(styles[chip.end..].iter().all(|style| *style == text));
-        assert_eq!(input.chars().nth(chip.end - 1), Some(']'));
     }
 }

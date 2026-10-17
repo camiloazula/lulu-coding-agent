@@ -69,6 +69,7 @@ fn step_row(start: &str, meta: &str) -> String {
 pub(super) fn message(text: &str) -> TurnBlock {
     TurnBlock::UserBar {
         text: text.to_string(),
+        verb_len: None,
     }
 }
 

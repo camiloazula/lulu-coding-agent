@@ -107,10 +107,10 @@ pub(crate) async fn handle_submit(
     images: Vec<Part>,
 ) -> SlashAction {
     let trimmed = text.trim();
-    // What the model and the commands get: each paste chip swapped for its
-    // text (§9.1). What kind of message it is, and what the transcript shows,
-    // stay with the chips, so a pasted `/etc/hosts` is never taken for a
-    // command.
+    // What the model and a `!cmd` get: each paste chip swapped for its text
+    // (§9.1); a slash command gets its arguments back in `handle_slash`. What
+    // kind of message it is, and what the transcript shows, stay with the
+    // chips, so a pasted `/etc/hosts` is never taken for a command.
     let expanded = app.expand_pastes(&text);
     // A leading '/' is a slash command when its verb is one lulu dispatches
     // (`slash::is_known_verb`, the same set as `handle_slash`), or when it is a
@@ -127,8 +127,7 @@ pub(crate) async fn handle_submit(
         // or dispatch agent ops; they should not create a visible conversation
         // turn in the TUI. A prompt with an image is always a model turn, which
         // matches ACP and prevents an attachment from being discarded silently.
-        let command = app.expand_pastes_after_verb(trimmed);
-        return slash::handle_slash(app, op_tx, pending_tx, &command).await;
+        return slash::handle_slash(app, op_tx, pending_tx, trimmed).await;
     }
     // Anything else starting with '/' is a path, or prose that happens to
     // start with a slash: fall through to chat.
@@ -160,9 +159,10 @@ pub(crate) async fn handle_submit(
     // Normal chat: echo the user input as its own block (lands in scrollback
     // immediately), then kick the agent. The model's response blocks will
     // stream into the viewport's active region from here on.
-    app.conversation
-        .pending_blocks
-        .push(TurnBlock::UserBar { text: text.clone() });
+    app.conversation.pending_blocks.push(TurnBlock::UserBar {
+        verb_len: crate::tui::typed::known_verb_len(app, &text),
+        text: text.clone(),
+    });
     // Reserved before the turn starts: the agent answers only when idle.
     let session_id = app.session_for_turn(op_tx).await;
     app.start_stream();
@@ -364,7 +364,7 @@ mod tests {
         assert!(matches!(app.panel, ActivePanel::None));
         assert!(matches!(
             app.conversation.pending_blocks.as_slice(),
-            [TurnBlock::UserBar { text }] if text == "/status"
+            [TurnBlock::UserBar { text, verb_len: Some(7) }] if text == "/status"
         ));
         assert!(matches!(
             op_rx.recv().await,
@@ -592,7 +592,7 @@ mod tests {
         assert_eq!(action, SlashAction::Continue);
         assert!(matches!(
             app.conversation.pending_blocks.as_slice(),
-            [TurnBlock::UserBar { text }] if text == "hello"
+            [TurnBlock::UserBar { text, .. }] if text == "hello"
         ));
         assert!(matches!(
             op_rx.recv().await,
@@ -628,7 +628,7 @@ mod tests {
 
         assert!(matches!(
             app.conversation.pending_blocks.last(),
-            Some(TurnBlock::UserBar { text }) if text == "fix it"
+            Some(TurnBlock::UserBar { text, .. }) if text == "fix it"
         ));
         let Some(AgentOp::Chat { text, images, .. }) = op_rx.recv().await else {
             panic!("a chat");
@@ -834,7 +834,7 @@ mod tests {
             .pending_blocks
             .iter()
             .find_map(|block| match block {
-                TurnBlock::UserBar { text } => Some(text.clone()),
+                TurnBlock::UserBar { text, .. } => Some(text.clone()),
                 _ => None,
             });
         assert_eq!(

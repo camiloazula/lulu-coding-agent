@@ -194,6 +194,7 @@ fn the_steps_are_every_tool_call_thought_and_draft() {
     let blocks = [
         TurnBlock::UserBar {
             text: "go".to_string(),
+            verb_len: None,
         },
         TurnBlock::Thinking {
             text: " ".to_string(),

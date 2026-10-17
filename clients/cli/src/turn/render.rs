@@ -12,6 +12,7 @@ use crate::glyph::Glyph;
 use crate::markdown::render_markdown_block;
 use crate::sanitize::sanitize_lines;
 use crate::theme::theme;
+use crate::tui::typed;
 use ratatui::{
     buffer::{Buffer, CellWidth},
     layout::Rect,
@@ -64,7 +65,7 @@ pub(crate) fn truncate_with_ellipsis(s: &str, max_width: usize) -> String {
 /// scrollback printer or the clipboard.
 pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'static>> {
     sanitize_lines(match block {
-        TurnBlock::UserBar { text } => render_user_bar(text, width),
+        TurnBlock::UserBar { text, verb_len } => render_user_bar(text, *verb_len, width),
         TurnBlock::Thinking { text, elapsed_ms } => render_thinking_block(text, *elapsed_ms),
         TurnBlock::Text { text } => render_text_block(text, width),
         TurnBlock::RejectedDraft {
@@ -96,41 +97,59 @@ pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'stati
 /// Your message (§9.4): every row behind `▌ ` in accent, in the content
 /// column, wrapped and never cut to one row. A message longer than six rows
 /// shows five, then `▌ … N more lines`.
-fn render_user_bar(text: &str, width: usize) -> Vec<Line<'static>> {
+/// Your message (§9.4): each wrapped row behind `▌`, in the colours the input
+/// drew it in (`tui::typed`: the command, a `!cmd`, each `@path` and chip),
+/// the first five rows then `… N more lines` past six.
+fn render_user_bar(text: &str, verb_len: Option<usize>, width: usize) -> Vec<Line<'static>> {
     let marker = crate::ui_text::display_width(&Glyph::YourMessage.marker());
     let body = width.saturating_sub(HORIZ_MARGIN as usize + marker).max(1);
-    let mut rows: Vec<String> = Vec::new();
-    for line in text.trim_end().lines() {
+    let base = Style::default().fg(theme().text);
+    let text = text.trim_end();
+    let styles = typed::styles(&typed::Typed {
+        text,
+        base,
+        verb_len,
+        held: typed::EVERY_CHIP,
+    });
+    // Each row with the styles of its chars: a wrapped row is a slice of its
+    // line, found from where the row before it ended.
+    let mut rows: Vec<Vec<Span<'static>>> = Vec::new();
+    let mut line_chars = 0;
+    for line in text.split('\n') {
+        let line = line.strip_suffix('\r').unwrap_or(line);
         if line.trim().is_empty() {
-            rows.push(String::new());
-            continue;
+            rows.push(Vec::new());
+        } else {
+            let mut from = 0;
+            for row in textwrap::wrap(line, body) {
+                let row: &str = &row;
+                let at = line[from..].find(row).map_or(from, |at| from + at);
+                let start = line_chars + line[..at].chars().count();
+                let chars: Vec<char> = row.chars().collect();
+                rows.push(typed::spans(&chars, &styles[start..start + chars.len()]));
+                from = at + row.len();
+            }
         }
-        rows.extend(
-            textwrap::wrap(line, body)
-                .into_iter()
-                .map(std::borrow::Cow::into_owned),
-        );
+        line_chars += line.chars().count() + 1;
     }
     let mut more = None;
     if rows.len() > MESSAGE_MAX_ROWS {
         more = Some(rows.len() - (MESSAGE_MAX_ROWS - 1));
         rows.truncate(MESSAGE_MAX_ROWS - 1);
     }
-    let row = |text: String, color| {
-        Line::from(vec![
-            Span::raw("  "),
-            Glyph::YourMessage.span(),
-            Span::styled(text, Style::default().fg(color)),
-        ])
+    let row = |spans: Vec<Span<'static>>| {
+        let mut all = vec![Span::raw("  "), Glyph::YourMessage.span()];
+        all.extend(spans);
+        Line::from(all)
     };
     // Pure content — the joiner pass in `pending_lines` inserts the
     // blank line that separates this from the surrounding cells.
-    let mut out: Vec<Line<'static>> = rows
-        .into_iter()
-        .map(|text| row(text, theme().text))
-        .collect();
+    let mut out: Vec<Line<'static>> = rows.into_iter().map(row).collect();
     if let Some(more) = more {
-        out.push(row(format!("… {more} more lines"), theme().hint));
+        out.push(row(vec![Span::styled(
+            format!("… {more} more lines"),
+            Style::default().fg(theme().hint),
+        )]));
     }
     out
 }
