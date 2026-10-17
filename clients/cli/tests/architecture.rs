@@ -24,6 +24,13 @@
 //! (the reasoning effort, the profile) are live settings, not capabilities.
 //! The scan follows each crate's module tree from its library and binary
 //! roots and skips `#[cfg(test)]` items, so test doubles are fine.
+//!
+//! Third rule: the gates never build the desktop app. Only [`APP`] depends
+//! on GPUI, and the `justfile`'s `core` list, which every gate but the app's
+//! own recipes runs on, names every other package with `-p`; no recipe says
+//! `--workspace` or `--all`, no gate recipe names the app or runs one of its
+//! recipes, the `cargo lint` alias leaves the app out, and no other member
+//! reaches a GPUI crate anywhere in the resolved graph.
 
 #![allow(
     clippy::expect_used,
@@ -65,6 +72,9 @@ const UMBRELLA: &str = "lulu-sdk";
 /// The example agent that proves an agent builds on [`UMBRELLA`] alone.
 const SDK_EXAMPLE: &str = "sdk-agent";
 
+/// The desktop app: the one package built on GPUI, by its own recipes only.
+const APP: &str = "lulu-app";
+
 #[test]
 fn every_package_follows_the_folder_rules() {
     let workspace = load_workspace();
@@ -93,6 +103,280 @@ fn the_sdk_example_depends_on_lulu_sdk_alone() {
         [UMBRELLA],
         "`{SDK_EXAMPLE}` must depend on `{UMBRELLA}` and no other crate of this repository"
     );
+}
+
+#[test]
+fn the_gates_never_build_the_app() {
+    let workspace = load_workspace();
+    let justfile = fs::read_to_string(workspace.root.join("justfile")).expect("read the justfile");
+    let mut wanted: Vec<&str> = workspace
+        .packages
+        .iter()
+        .map(|p| p.name.as_str())
+        .filter(|name| *name != APP)
+        .collect();
+    wanted.sort_unstable();
+    let mut core = core_packages(&justfile);
+    core.sort_unstable();
+    assert_eq!(
+        core, wanted,
+        "the justfile's `core` must name every package but `{APP}` with `-p`"
+    );
+    let violations = gate_violations(&justfile);
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+    let alias = fs::read_to_string(workspace.root.join(".cargo/config.toml")).expect("read config");
+    let lint = alias
+        .lines()
+        .find(|line| line.trim_start().starts_with("lint ="))
+        .expect("the `cargo lint` alias");
+    let whole = lint.contains("--workspace") || lint.split_whitespace().any(|w| w == "--all");
+    assert!(
+        !whole || lint.contains(&format!("--exclude {APP}")),
+        "`cargo lint` builds the app: {lint}"
+    );
+    let reaching = members_reaching_gpui();
+    assert!(
+        reaching.is_empty(),
+        "only `{APP}` may reach GPUI, directly or through another crate:\n{}",
+        reaching.join("\n")
+    );
+}
+
+/// The recipes the gates run (`verify` and each gate of CONTRIBUTING.md),
+/// which must never build the app.
+const GATE_RECIPES: &[&str] = &[
+    "verify",
+    "format-check",
+    "lint",
+    "test",
+    "msrv",
+    "coverage",
+    "debt",
+];
+
+/// The app's own recipes: the only ones that build it.
+const APP_RECIPES: &[&str] = &["clippy-app", "test-app", "run-app"];
+
+/// One recipe of a justfile: its name, the recipes it depends on, its body.
+struct Recipe<'a> {
+    name: &'a str,
+    deps: Vec<&'a str>,
+    body: Vec<&'a str>,
+}
+
+/// The recipes of `justfile`: a header is an unindented `name args: deps`
+/// line (not a `name := value` assignment); its body is the indented lines
+/// under it.
+fn recipes(justfile: &str) -> Vec<Recipe<'_>> {
+    let mut out: Vec<Recipe<'_>> = Vec::new();
+    for line in justfile.lines() {
+        if line.starts_with([' ', '\t']) {
+            if let Some(recipe) = out.last_mut() {
+                recipe.body.push(line.trim());
+            }
+            continue;
+        }
+        let code = line.trim();
+        if code.is_empty()
+            || code.starts_with('#')
+            || code.contains(":=")
+            || code.starts_with("set ")
+        {
+            continue;
+        }
+        let Some((head, deps)) = code.split_once(':') else {
+            continue;
+        };
+        let name = head.split_whitespace().next().unwrap_or_default();
+        out.push(Recipe {
+            name,
+            deps: deps.split_whitespace().collect(),
+            body: Vec::new(),
+        });
+    }
+    out
+}
+
+/// What in `justfile` would build the app outside its own recipes: a recipe
+/// that builds the whole workspace (`--workspace`, `--all`), or a gate
+/// recipe that names the app or runs one of its recipes, directly or
+/// through the recipes it depends on.
+fn gate_violations(justfile: &str) -> Vec<String> {
+    let all = recipes(justfile);
+    let mut violations = Vec::new();
+    for recipe in &all {
+        // rustfmt compiles nothing: `cargo fmt --all` formats the app too.
+        for line in recipe
+            .body
+            .iter()
+            .filter(|line| !line.starts_with("cargo fmt"))
+        {
+            if line
+                .split_whitespace()
+                .any(|w| w == "--workspace" || w == "--all")
+            {
+                violations.push(format!(
+                    "`{}` builds the whole workspace, the app with it: {line}",
+                    recipe.name
+                ));
+            }
+        }
+    }
+    for gate in GATE_RECIPES {
+        let mut stack = vec![*gate];
+        let mut seen = BTreeSet::new();
+        while let Some(name) = stack.pop() {
+            if !seen.insert(name) {
+                continue;
+            }
+            if APP_RECIPES.contains(&name) {
+                violations.push(format!(
+                    "the gate `{gate}` runs `{name}`, which builds the app"
+                ));
+                continue;
+            }
+            let Some(recipe) = all.iter().find(|r| r.name == name) else {
+                continue;
+            };
+            for line in &recipe.body {
+                if line.contains("{{app}}") || line.contains(APP) {
+                    violations.push(format!(
+                        "the gate `{gate}` builds the app in `{name}`: {line}"
+                    ));
+                }
+            }
+            stack.extend(recipe.deps.iter().copied());
+        }
+    }
+    violations
+}
+
+#[test]
+fn a_gate_that_would_build_the_app_is_caught() {
+    let fine = "core := \"-p a\"\napp := \"-p lulu-app\"\n\n# Test.\nverify: lint test\nlint:\n    cargo clippy {{core}} --all-targets --all-features\ntest:\n    cargo test {{core}}\ntest-app:\n    cargo test {{app}}\n";
+    assert!(
+        gate_violations(fine).is_empty(),
+        "{:?}",
+        gate_violations(fine)
+    );
+    for (planted, why) in [
+        (
+            fine.replace("verify: lint test", "verify: lint test test-app"),
+            "runs `test-app`",
+        ),
+        (
+            fine.replace("cargo test {{core}}", "cargo test {{core}} {{app}}"),
+            "builds the app in `test`",
+        ),
+        (
+            fine.replace("cargo test {{core}}", "cargo test --all"),
+            "builds the whole workspace",
+        ),
+        (
+            fine.replace("cargo test {{app}}", "cargo test --workspace"),
+            "builds the whole workspace",
+        ),
+    ] {
+        let found = gate_violations(&planted);
+        assert!(found.iter().any(|v| v.contains(why)), "{why}: {found:?}");
+    }
+}
+
+/// The packages the justfile's `core := "-p a -p b"` names.
+fn core_packages(justfile: &str) -> Vec<&str> {
+    let line = justfile
+        .lines()
+        .find(|line| line.starts_with("core :="))
+        .expect("the justfile defines `core`");
+    let list = line
+        .split_once('"')
+        .and_then(|(_, rest)| rest.rsplit_once('"'))
+        .map_or("", |(list, _)| list);
+    let words: Vec<&str> = list.split_whitespace().collect();
+    words
+        .chunks(2)
+        .map(|pair| {
+            assert_eq!(pair[0], "-p", "`core` is `-p <package>` pairs: {list}");
+            pair[1]
+        })
+        .collect()
+}
+
+/// Every workspace member but [`APP`] that reaches a GPUI crate (a package
+/// named `gpui` or `gpui-*`) in the resolved graph, through any kind of
+/// dependency on any platform, with the path it takes.
+fn members_reaching_gpui() -> Vec<String> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let output = Command::new(cargo)
+        .args(["metadata", "--format-version", "1", "--locked"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("run cargo metadata");
+    assert!(
+        output.status.success(),
+        "cargo metadata failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let metadata: Value =
+        serde_json::from_slice(&output.stdout).expect("cargo metadata prints JSON");
+    let name_of: BTreeMap<&str, &str> = metadata["packages"]
+        .as_array()
+        .expect("metadata has packages")
+        .iter()
+        .filter_map(|p| Some((p["id"].as_str()?, p["name"].as_str()?)))
+        .collect();
+    let deps_of: BTreeMap<&str, Vec<&str>> = metadata["resolve"]["nodes"]
+        .as_array()
+        .expect("metadata has a resolve graph")
+        .iter()
+        .filter_map(|node| {
+            let deps = node["deps"]
+                .as_array()?
+                .iter()
+                .filter_map(|dep| dep["pkg"].as_str())
+                .collect();
+            Some((node["id"].as_str()?, deps))
+        })
+        .collect();
+    let is_gpui = |id: &str| {
+        name_of
+            .get(id)
+            .is_some_and(|name| *name == "gpui" || name.starts_with("gpui-"))
+    };
+    let mut reaching = Vec::new();
+    for member in metadata["workspace_members"]
+        .as_array()
+        .expect("metadata has workspace_members")
+        .iter()
+        .filter_map(Value::as_str)
+    {
+        if name_of.get(member) == Some(&APP) {
+            continue;
+        }
+        // Breadth first, remembering how each crate was reached.
+        let mut came_from: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut queue = std::collections::VecDeque::from([member]);
+        while let Some(id) = queue.pop_front() {
+            if is_gpui(id) {
+                let mut path = vec![name_of[id]];
+                let mut at = id;
+                while let Some(from) = came_from.get(at) {
+                    path.push(name_of[from]);
+                    at = from;
+                }
+                path.reverse();
+                reaching.push(path.join(" -> "));
+                break;
+            }
+            for dep in deps_of.get(id).into_iter().flatten() {
+                if *dep != member && !came_from.contains_key(dep) {
+                    came_from.insert(dep, id);
+                    queue.push_back(dep);
+                }
+            }
+        }
+    }
+    reaching
 }
 
 #[test]

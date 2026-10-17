@@ -1,16 +1,28 @@
 # cargo-deny configuration. Enforced locally by `just deny` and in CI.
 #
 # Policy: every dependency must offer a permissive licence (MIT, Apache-2.0,
-# BSD, ISC, Zlib or a public-domain-style dedication). No GPL, LGPL, AGPL,
-# MPL or source-available licence is in the build. cargo-deny parses full
-# SPDX expressions, so a crate offered under a choice of licences passes via
-# its permissive branch. Crates come from crates.io only, and every advisory
-# in the RustSec database fails the check.
+# BSD, ISC, Zlib or a public-domain-style dedication), or MPL-2.0 (below).
+# No GPL, LGPL, AGPL or source-available licence is in the build. cargo-deny
+# parses full SPDX expressions, so a crate offered under a choice of
+# licences passes via its permissive branch. Crates come from crates.io
+# only, and every advisory in the RustSec database fails the check. The
+# licence texts the desktop app ships with are in THIRD-PARTY-NOTICES.md
+# (`just notices`).
 #
 # History: the original `html2md` (GPL-3.0) dependency was replaced with
 # `htmd` (Apache-2.0) before the first public release; this gate exists so a
 # future `cargo update` or new dependency cannot silently reintroduce a
 # copyleft-only crate.
+
+# Audit the platforms lulu is built for. A platform's own dependencies (a
+# keyring store, GPUI's backends) are pulled in only for these targets, so a
+# Windows-only crate is not audited.
+[graph]
+targets = [
+    { triple = "aarch64-apple-darwin" },
+    { triple = "x86_64-apple-darwin" },
+    { triple = "x86_64-unknown-linux-gnu" },
+]
 
 [licenses]
 version = 2
@@ -24,6 +36,14 @@ allow = [
     "ISC",
     "Zlib",
     "BSL-1.0",
+    # Weak, file-level copyleft (as in Coco). MPL-2.0's larger-work clause
+    # (section 3.3) lets lulu, which links these crates unmodified, keep its
+    # own licence; what it asks is that their source stays available (it is,
+    # on crates.io) and that they are credited with their licence, which
+    # THIRD-PARTY-NOTICES.md does. A change to an MPL crate's own files would
+    # be MPL; lulu makes none. In the desktop app's GPUI tree: cbindgen (a
+    # build tool), option-ext (via dirs).
+    "MPL-2.0",
     # Permissive licences outside the classic set. All OSI-approved or
     # public-domain dedications with no copyleft and no use restriction.
     "Unicode-3.0",          # unicode-ident (via proc-macro2/syn), icu_* (via idna/url)
@@ -32,6 +52,7 @@ allow = [
     "MIT-0",
     "Unlicense",
     "CDLA-Permissive-2.0",  # webpki-roots (Mozilla's root store data)
+    "bzip2-1.0.6",          # libbz2-rs-sys, the pure-Rust bzip2 (via GPUI's HTTP client): BSD-style
 ]
 # Per-crate exceptions. Keep this list empty unless a line is justified.
 exceptions = []
@@ -45,6 +66,10 @@ wildcards = "deny"
 allow-wildcard-paths = true   # internal path deps in [workspace.dependencies]
 highlight = "all"
 deny = [
+    # The desktop app is drawn by GPUI, never by a web engine (epic #449).
+    { crate = "wry", reason = "no web view" },
+    { crate = "tao", reason = "no web view" },
+    { crate = "webview2-com", reason = "no web view" },
     # TLS is rustls everywhere; never link OpenSSL.
     { crate = "openssl-sys", reason = "use rustls" },
     { crate = "native-tls", reason = "use rustls" },
@@ -70,4 +95,11 @@ ignore = [
     # nothing else, and never links into the `lulu` binary. Informational
     # "unmaintained" notice, not a vulnerability.
     { id = "RUSTSEC-2026-0192", reason = "dev-only font parser for the screenshot harness" },
+    # Unmaintained crates deep in the desktop app's pinned GPUI tree (as in
+    # Coco, which pins the same gpui-kit). None is a vulnerability, none is
+    # reached from our code, and they leave only when gpui-pre moves; each is
+    # reviewed when the pin does. `ttf-parser` above is in that tree too.
+    { id = "RUSTSEC-2024-0384", reason = "instant: via parking_lot in the GPUI tree" },
+    { id = "RUSTSEC-2024-0436", reason = "paste: a proc-macro of gpui-pre, no runtime code" },
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz: text shaping inside resvg in the GPUI tree" },
 ]

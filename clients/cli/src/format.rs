@@ -7,7 +7,9 @@
 
 use std::path::Path;
 
-pub(crate) use agent::present::{duration, footer, tokens, Unset, FACT_SEPARATOR, SECRET_MASK};
+pub(crate) use agent::present::{
+    duration, footer, since, tokens, Unset, FACT_SEPARATOR, SECRET_MASK,
+};
 
 /// The content column's margin (§7): content starts this far in, and
 /// right-aligned meta ends this far before the edge. Its width is
@@ -117,26 +119,6 @@ pub(crate) fn more(hidden: usize) -> String {
 /// (§9.12). Drawn in `hint`.
 pub(crate) fn above(hidden: usize) -> String {
     format!("… {hidden} above")
-}
-
-/// How long ago something happened, `secs` seconds back: `just now`, `5m
-/// ago`, `2h ago`, `yesterday`, `3 days ago`. Rounds down.
-pub(crate) fn ago(secs: u64) -> String {
-    match secs {
-        0..=59 => "just now".to_string(),
-        60..=3_599 => format!("{}m ago", secs / 60),
-        3_600..=86_399 => format!("{}h ago", secs / 3_600),
-        86_400..=172_799 => "yesterday".to_string(),
-        _ => format!("{} days ago", secs / 86_400),
-    }
-}
-
-/// [`ago`] for an RFC 3339 `timestamp` (a saved session's) seen at `now`;
-/// `None` when it does not parse. A time ahead of `now` is `just now`.
-pub(crate) fn since(timestamp: &str, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
-    let then = chrono::DateTime::parse_from_rfc3339(timestamp).ok()?;
-    let secs = now.signed_duration_since(then).num_seconds().max(0);
-    Some(ago(u64::try_from(secs).unwrap_or_default()))
 }
 
 /// A label in the one style §8 allows: sentence case, words apart, no

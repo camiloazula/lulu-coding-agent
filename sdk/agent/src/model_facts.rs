@@ -133,6 +133,29 @@ impl ModelFacts {
         Self::profile_of(reference, cfg).thinking.has_off_switch()
     }
 
+    /// The plan a frontend's context gauge draws against a `window` the agent
+    /// reported (`AgentEvent::ContextUsage`): the selected model's other
+    /// limits (an engine's input limit, one learned from an out-of-memory
+    /// refusal) shape it as they shape the agent's budget, so the gauge's
+    /// thresholds are where the agent acts. `window` 0 is unknown. One copy
+    /// for the TUI's gauge and the app's meter.
+    #[must_use]
+    pub fn gauge_plan(reference: Option<&ModelRef>, cfg: &Config, window: usize) -> WindowPlan {
+        let mut limits = reference.map_or(ModelLimits::UNKNOWN, |model| {
+            providers::model_limits(model, cfg)
+        });
+        limits.window = (window > 0).then(|| {
+            let source = limits
+                .window
+                .map_or(LimitSource::Engine, |limit| limit.source);
+            model::Limit::new(window, source)
+        });
+        let profile = reference.map_or(model::EngineProfile::UNKNOWN, |model| {
+            Self::profile_of(model, cfg)
+        });
+        WindowPlan::compute(&limits, &profile)
+    }
+
     /// How the engine behind `reference`'s endpoint is known.
     #[must_use]
     pub fn engine_of(reference: &ModelRef, cfg: &Config) -> EngineFound {

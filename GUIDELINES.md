@@ -14,8 +14,9 @@ in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The workspace has three layers:
 
-- `clients/` - the frontends: `cli` (the `lulu` terminal UI) and `acp` (an
-  editor server speaking the Agent Client Protocol).
+- `clients/` - the frontends: `cli` (the `lulu` terminal UI), `acp` (an
+  editor server speaking the Agent Client Protocol) and `app` (the desktop
+  app, drawn by GPUI; [its design](docs/design/app.md)).
 - `sdk/` - what a client builds on: the model interface (`model`), the HTTP
   backends (`providers`), and the agent (`agent`) that drives a turn.
 - `capabilities/` - the features, one `capability-*` crate each: tools,

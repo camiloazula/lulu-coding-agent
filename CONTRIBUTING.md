@@ -28,13 +28,25 @@ fails.
 
 | Recipe | What it checks |
 |---|---|
-| `just verify` | `cargo fmt --all --check`, `cargo lint` (the clippy alias in `.cargo/config.toml`, zero warnings), and `cargo test --workspace --all-features --locked` |
-| `just msrv` | a `cargo check` on Rust 1.95 |
+| `just verify` | `cargo fmt --all --check`, the clippy gate (zero warnings), and the tests, `--all-features --locked`, on every package but the desktop app |
+| `just msrv` | a `cargo check` on Rust 1.95, of every package but the desktop app |
 | `just deny` | the dependency gates in `deny.toml`: permissive licences only, crates.io only, no RustSec advisories |
-| `just coverage` | line coverage against the floor in the `justfile` (`--fail-under-lines`, mirrored in `.github/workflows/coverage.yml`); raise both as coverage lands, never lower them to pass |
+| `just coverage` | line coverage of every package but the desktop app, against the floor in the `justfile` (`--fail-under-lines`, mirrored in `.github/workflows/coverage.yml`); raise both as coverage lands, never lower them to pass |
+| `just clippy-app` | the clippy gate on the desktop app (`clients/app`), zero warnings |
+| `just test-app` | the desktop app's tests: its unit tests and the headless screenshot test (macOS), which renders a scripted turn and a live one against a loopback fake model into `target/screenshots/` |
 
 Run `cargo lint` on its own first: a lint error is cheaper to find before the
 long test build than after it.
+
+The recipes name their packages with `-p` and never build the whole
+workspace: the desktop app (`lulu-app`, `clients/app`) is drawn by GPUI, which
+takes minutes and a Mac to compile, so the TUI and ACP gates never pay for it.
+`core` in the `justfile` lists every other package (`clients/cli/tests/architecture.rs`
+fails when a new crate is missing from it), and `cargo lint` leaves the app out
+too. A change to the app also runs `just clippy-app` and `just test-app`; a
+change that touches `sdk/` or `capabilities/` runs them as well, since the app
+builds on both. `just deny` audits the whole dependency graph, the app's
+included.
 
 `just deny` and `just coverage` need tools `just verify` does not. Install them
 once:
@@ -46,6 +58,13 @@ rustup component add llvm-tools-preview     # for just coverage
 ```
 
 Other recipes:
+
+- `just run-app` opens the desktop app on the configured model (`LULU_HOME`
+  and `LULU_KEYRING` work as for `lulu`).
+- `just notices` writes `THIRD-PARTY-NOTICES.md`, the licences of the crates
+  the desktop app ships with, and `just notices-check` fails when it no longer
+  matches `Cargo.lock`. Run both after a dependency change and commit the file.
+  They need `cargo install cargo-about`.
 
 - `just screenshots` regenerates the README's tour and stills from the headless
   UI tests.

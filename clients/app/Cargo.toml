@@ -1,0 +1,62 @@
+[package]
+publish = false
+name = "lulu-app"
+description = "Builds the lulu desktop app: a native window drawn by GPUI through gpui-kit, on the SDK the way the ACP server is."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "lulu_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lulu-app"
+path = "src/main.rs"
+
+# Renders on the main thread (the macOS platform), like gpui-kit's own
+# rendering tests, so it brings its own `main`.
+[[test]]
+name = "screenshots"
+path = "tests/screenshots.rs"
+harness = false
+
+[lints]
+workspace = true
+
+[dependencies]
+agent = { path = "../../sdk/agent" }
+gpui-kit = { workspace = true }
+gpui = { workspace = true }
+# Only to hold the pin in the workspace manifest (see its comment there).
+gpui-component-macros = { workspace = true }
+tokio = { workspace = true }
+futures = { workspace = true }
+anyhow = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# When a saved session was last used (`2h ago`), in the sidebar.
+chrono = { workspace = true }
+
+# The registry: the capabilities `lulu` registers, in their order, the one
+# list the terminal UI and the app share (`lulu_sdk::capabilities::registry`).
+lulu-sdk = { path = "../../sdk/lulu-sdk", features = [
+    "io", "code", "permission", "compaction", "sanitizer", "redaction",
+    "workspace-context", "memory", "grounding", "tool-search", "skills",
+    "browser", "mcp", "vision", "web-fetch",
+    "web-search-ddg", "web-search-exa", "web-search-tavily", "web-search-langsearch",
+] }
+# The instances the app holds itself (the registry hands out these very ones):
+# memory owns the sessions the sidebar lists; mcp and browser are torn down
+# with the agent. And the permission mode the tray shows.
+capability-memory     = { path = "../../capabilities/memory" }
+capability-mcp        = { path = "../../capabilities/mcp" }
+capability-browser    = { path = "../../capabilities/browser" }
+capability-permission = { path = "../../capabilities/permission" }
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+tempfile = "3"

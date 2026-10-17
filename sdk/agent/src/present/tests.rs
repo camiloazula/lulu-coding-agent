@@ -3,9 +3,9 @@ use capabilities_core::ToolIdentity;
 use serde_json::json;
 
 use super::{
-    allow_for_session, duration, exact_tokens, file_change, footer, meta, model_fact_rows,
-    model_fact_summary, models, output, size, tokens, with_meta, FileChange, OutputRow, Problem,
-    Step,
+    ago, allow_for_session, duration, exact_tokens, file_change, footer, meta, model_fact_rows,
+    model_fact_summary, models, output, since, size, tokens, with_meta, FileChange, OutputRow,
+    Problem, Step,
 };
 
 #[test]
@@ -722,4 +722,36 @@ fn models_are_counted_in_the_singular_and_the_plural() {
     assert_eq!(models(0), "0 models");
     assert_eq!(models(1), "1 model");
     assert_eq!(models(12), "12 models");
+}
+
+#[test]
+fn ages_round_down_to_the_unit_a_person_says() {
+    assert_eq!(ago(0), "just now");
+    assert_eq!(ago(59), "just now");
+    assert_eq!(ago(60), "1m ago");
+    assert_eq!(ago(3_599), "59m ago");
+    assert_eq!(ago(2 * 3_600 + 59), "2h ago");
+    assert_eq!(ago(86_400), "yesterday");
+    assert_eq!(ago(3 * 86_400 + 5), "3 days ago");
+}
+
+#[test]
+fn a_saved_timestamp_reads_as_an_age() {
+    let now = chrono::DateTime::parse_from_rfc3339("2026-09-29T12:00:00Z")
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    assert_eq!(
+        since("2026-09-29T10:00:00Z", now).as_deref(),
+        Some("2h ago")
+    );
+    assert_eq!(
+        since("2026-09-28T11:00:00+00:00", now).as_deref(),
+        Some("yesterday")
+    );
+    assert_eq!(
+        since("2026-09-29T13:00:00Z", now).as_deref(),
+        Some("just now"),
+        "a clock ahead is not the future"
+    );
+    assert_eq!(since("not a time", now), None);
 }

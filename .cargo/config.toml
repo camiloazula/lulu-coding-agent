@@ -2,5 +2,7 @@
 # The clippy gate, in one place. Lint *levels* live in [workspace.lints]
 # (Cargo.toml) + clippy.toml; this alias only promotes every warning to a hard
 # error (`-D warnings`). No lint is allowed through — nothing is hidden.
-# CI and humans run the same `cargo lint`, so the bar never drifts.
-lint = "clippy --workspace --all-targets --all-features -- -D warnings"
+# `just lint` runs the same check on the same packages, so the bar never
+# drifts. The desktop app is left out: it compiles GPUI, and `just clippy-app`
+# lints it on its own.
+lint = "clippy --workspace --exclude lulu-app --all-targets --all-features -- -D warnings"

@@ -47,4 +47,4 @@ jobs:
 
       - name: Measure and enforce the floor
         timeout-minutes: 110
-        run: timeout --signal=TERM 105m cargo llvm-cov --workspace --all-features --locked --fail-under-lines 70
+        run: timeout --signal=TERM 105m cargo llvm-cov --workspace --exclude lulu-app --all-features --locked --fail-under-lines 70

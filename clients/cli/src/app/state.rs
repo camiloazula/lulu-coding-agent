@@ -141,6 +141,7 @@ impl App {
     /// The profile of the engine behind the selected model, the one the agent
     /// plans from (`ModelFacts::profile_of`): the gauge and the agent never
     /// read different ones (#328).
+    #[cfg(test)]
     pub(crate) fn engine_profile(&self) -> agent::model::EngineProfile {
         self.settings
             .model
@@ -150,25 +151,18 @@ impl App {
             })
     }
 
-    /// The plan the gauge draws against a `window` the agent reported: the
-    /// selected model's other limits (an engine's input limit, one learned
-    /// from an out-of-memory refusal) shape it as they shape the budget, so
-    /// the gauge's compaction point is where compaction fires.
+    /// The plan the gauge draws against a `window` the agent reported
+    /// (`ModelFacts::gauge_plan`, which the app's meter reads too): the gauge's
+    /// compaction point is where compaction fires.
     pub(crate) fn window_plan(
         &self,
         window: usize,
     ) -> agent::capabilities_core::budget::WindowPlan {
-        let model = self.settings.model.as_ref();
-        let mut limits = model.map_or(agent::model::ModelLimits::UNKNOWN, |model| {
-            agent::providers::model_limits(model, &self.settings.config)
-        });
-        limits.window = (window > 0).then(|| {
-            let source = limits
-                .window
-                .map_or(agent::model::LimitSource::Engine, |limit| limit.source);
-            agent::model::Limit::new(window, source)
-        });
-        agent::capabilities_core::budget::WindowPlan::compute(&limits, &self.engine_profile())
+        agent::model_facts::ModelFacts::gauge_plan(
+            self.settings.model.as_ref(),
+            &self.settings.config,
+            window,
+        )
     }
 
     /// The selection rendered for display — `not set` when nothing is
