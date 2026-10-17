@@ -127,7 +127,8 @@ pub(crate) async fn handle_submit(
         // or dispatch agent ops; they should not create a visible conversation
         // turn in the TUI. A prompt with an image is always a model turn, which
         // matches ACP and prevents an attachment from being discarded silently.
-        return slash::handle_slash(app, op_tx, pending_tx, expanded.trim()).await;
+        let command = app.expand_pastes_after_verb(trimmed);
+        return slash::handle_slash(app, op_tx, pending_tx, &command).await;
     }
     // Anything else starting with '/' is a path, or prose that happens to
     // start with a slash: fall through to chat.
@@ -840,6 +841,23 @@ mod tests {
             echoed.as_deref(),
             Some("why does [Pasted text #1 · 20 lines] fail?")
         );
+    }
+
+    #[tokio::test]
+    async fn a_paste_glued_to_a_slash_does_not_pick_the_command() {
+        let mut app = test_app();
+        app.paste_into_input(&format!("quit\n{}", trace()));
+        let text = format!("/{}", app.composer.input_buf);
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        let action =
+            handle_submit(&mut app, &op_tx, &local_tx, &pending_tx, text, Vec::new()).await;
+
+        assert!(!matches!(action, SlashAction::Quit), "the paste said quit");
+        drop(op_tx);
+        assert!(op_rx.recv().await.is_none(), "nothing was sent");
     }
 
     #[tokio::test]

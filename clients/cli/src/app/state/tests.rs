@@ -576,7 +576,7 @@ fn a_chip_recalled_from_history_still_names_its_text() {
 }
 
 #[test]
-fn a_dropped_image_still_becomes_its_image_chip() {
+fn a_short_paste_leaves_the_held_attachments_alone() {
     let mut app = test_app();
     app.composer.attachments.push(img(1));
     app.composer.next_attachment_id = 2;
@@ -586,9 +586,32 @@ fn a_dropped_image_still_becomes_its_image_chip() {
 }
 
 #[test]
-fn clearing_the_input_drops_the_chip() {
+fn clearing_the_input_drops_the_chip_but_a_sent_one_keeps_its_text() {
     let mut app = test_app();
     app.paste_into_input(&trace(9));
+    let sent = app.take_input();
+    app.paste_into_input(&trace(7));
     app.clear_input();
     assert!(app.composer.input_buf.is_empty());
+    app.history_up();
+    assert_eq!(app.composer.input_buf, sent);
+    assert_eq!(app.expand_pastes(&sent), trace(9));
+}
+
+#[test]
+fn a_paste_never_picks_the_command() {
+    let mut app = test_app();
+    app.paste_into_input(&trace(9));
+    let chip = chip_in(&app);
+    for glued in [format!("/{chip}"), format!("/compact{chip}")] {
+        assert_eq!(app.expand_pastes_after_verb(&glued), glued);
+    }
+    assert_eq!(
+        app.expand_pastes_after_verb(&format!("/aside {chip}")),
+        format!("/aside {}", trace(9))
+    );
+    assert_eq!(
+        app.expand_pastes_after_verb(&format!("/aside why {chip}")),
+        format!("/aside why {}", trace(9))
+    );
 }

@@ -344,7 +344,8 @@ scrollback (§9.4), the queued row and `↑` history keep the chip, and a chip
 recalled from history still names its text. `backspace` after a chip, or
 `delete` before it, removes all of it; any other edit inside it leaves plain
 text, which is sent as it is. What kind of message it is (a command, a `!cmd`)
-is decided by what you typed, not by the pasted text. A short paste, a paste
+is decided by what you typed, not by the pasted text: a chip that touches a
+`/command`'s verb leaves the text as typed, so a paste never picks the command. A short paste, a paste
 into a sheet, the palette or the file picker, and a dropped image file (still
 `[Image #N]`) are unchanged. There is no way to look at a paste before sending
 it: you just pasted it.
