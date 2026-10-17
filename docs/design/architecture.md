@@ -7,8 +7,8 @@ the one-line rules; this page is the mechanics behind them.
 
 The Cargo workspace has three folders:
 
-- `clients/` holds the two frontends, `cli` (the `lulu` terminal UI) and `acp`
-  (the Agent Client Protocol server for editors).
+- `clients/` holds the frontends: `cli` (the `lulu` terminal UI), `acp` (the
+  Agent Client Protocol server for editors) and `app` (the desktop app).
 - `sdk/` holds what a client builds on: the model interface, the providers,
   the agent and its contracts.
 - `capabilities/` holds the features. A capability's folder drops the
@@ -89,6 +89,12 @@ The seam to understand first is **agent -> capabilities**.
   `Registry` with `lulu_sdk::capabilities::registry`, in the one registration
   order every frontend shares. `acp` is the Agent Client Protocol frontend
   for editors. Both drive `agent::Agent`.
+- `app` - the `lulu-app` desktop window, on GPUI through `gpui-kit` (pinned
+  exactly in the workspace manifest, used by no other crate). It builds on
+  `agent` and `lulu-sdk`'s registry as the TUI does, never on `cli`:
+  `bridge.rs` runs the agent on a tokio runtime of its own and hands calls and
+  events across; `theme.rs` is the one place a colour is named. Only its own
+  `just` recipes build it ([app.md](app.md), [CONTRIBUTING.md](../../CONTRIBUTING.md)).
 - `examples/http-host` - a stateless host (a turn per `POST /turn` in a fresh
   `AgentBundle::stateless_context`).
 - `lulu-sdk` - the one crate an agent here depends on (see

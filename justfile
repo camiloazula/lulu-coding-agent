@@ -1,17 +1,25 @@
 # Run `just <target>`. Install just with `brew install just`.
+#
+# Recipes name their packages with `-p`, never `--workspace`: the desktop app
+# (`lulu-app`) is built on GPUI, which takes minutes and a Mac to compile, so
+# only the app's own recipes (`clippy-app`, `test-app`, `run-app`) build it.
+# `clients/cli/tests/architecture.rs` keeps `core` naming every other package.
+
+core := "-p lulu -p acp -p agent -p model -p providers -p capabilities-core -p config -p secure-storage -p credential-store -p keyed-http -p telemetry -p tool-macro -p redaction -p lulu-sdk -p capability-io -p capability-permission -p capability-memory -p sessions -p capability-redaction -p capability-sanitizer -p capability-grounding -p capability-compaction -p capability-workspace-context -p capability-skills -p capability-code -p capability-browser -p capability-mcp -p capability-tool-search -p capability-vision -p capability-web-fetch -p web-search-core -p capability-web-search-ddg -p capability-web-search-exa -p capability-web-search-langsearch -p capability-web-search-tavily -p http-host -p sdk-agent"
+app := "-p lulu-app"
 
 # Plain `just` lists the available recipes.
 _default:
     @just --list --unsorted
 
-# Full local gate: format, lint, test.
+# Full local gate: format, lint, test. Never builds the app.
 verify: format-check lint test
 
-# The clippy gate (delegates to the `cargo lint` alias in .cargo/config.toml).
+# The clippy gate (the `cargo lint` alias in .cargo/config.toml runs the same).
 lint:
-    cargo lint
+    cargo clippy {{core}} --all-targets --all-features -- -D warnings
 
-# Fail if anything isn't rustfmt-clean.
+# Fail if anything isn't rustfmt-clean (the app included: rustfmt compiles nothing).
 format-check:
     cargo fmt --all --check
 
@@ -21,24 +29,40 @@ format:
 
 # Tests. `--locked`: fail if Cargo.lock would need updating.
 test:
-    cargo test --workspace --all-features --locked
+    cargo test {{core}} --all-features --locked
 
 # `cargo check` on the minimum supported Rust version.
 msrv:
-    rustup run 1.95 cargo check --workspace --all-targets --all-features --locked
+    rustup run 1.95 cargo check {{core}} --all-targets --all-features --locked
 
-# Dependency gates: licences, bans, sources and RustSec advisories (deny.toml).
+# Dependency gates: licences, bans, sources and RustSec advisories (deny.toml),
+# over the whole graph, the app's included (metadata only, no build).
 deny:
     cargo deny check
 
-# Line coverage for the workspace, with the floor main must keep.
+# Line coverage, with the floor main must keep. The app is not counted: its
+# views are checked by its own screenshot test.
 # Needs `cargo install cargo-llvm-cov` and `rustup component add llvm-tools-preview`.
 coverage:
-    cargo llvm-cov --workspace --all-features --locked --fail-under-lines 70
+    cargo llvm-cov {{core}} --all-features --locked --fail-under-lines 70
 
 # See the ratcheted unwrap()/expect() debt that the gate currently defers.
 debt:
-    cargo clippy --workspace --all-targets --all-features 2>&1 | grep -c '^warning:' || true
+    cargo clippy {{core}} --all-targets --all-features 2>&1 | grep -c '^warning:' || true
+
+# Clippy for the desktop app, warnings denied. Slow (GPUI); run on its own.
+clippy-app:
+    cargo clippy {{app}} --all-targets -- -D warnings
+
+# The desktop app's tests: its unit tests, and the headless screenshot test
+# (macOS), which renders a scripted turn and a live one against a loopback fake
+# model into target/screenshots/. Slow (GPUI); run on its own.
+test-app:
+    cargo test {{app}} --locked
+
+# Open the desktop app on the configured model.
+run-app:
+    cargo run {{app}}
 
 # Ask the configured model the context-window question on this repository
 # and check the answer (the dogfood gate; clients/cli/tests/dogfood.rs). Manual:

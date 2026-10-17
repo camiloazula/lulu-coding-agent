@@ -24,6 +24,11 @@
 //! (the reasoning effort, the profile) are live settings, not capabilities.
 //! The scan follows each crate's module tree from its library and binary
 //! roots and skips `#[cfg(test)]` items, so test doubles are fine.
+//!
+//! Third rule: the gates never build the desktop app. Only [`APP`] depends
+//! on GPUI, and the `justfile`'s `core` list, which every gate but the app's
+//! own recipes runs on, names every other package with `-p`; no recipe says
+//! `--workspace`, and the `cargo lint` alias leaves the app out.
 
 #![allow(
     clippy::expect_used,
@@ -65,6 +70,12 @@ const UMBRELLA: &str = "lulu-sdk";
 /// The example agent that proves an agent builds on [`UMBRELLA`] alone.
 const SDK_EXAMPLE: &str = "sdk-agent";
 
+/// The desktop app: the one package built on GPUI, by its own recipes only.
+const APP: &str = "lulu-app";
+
+/// The crates that are GPUI, which only [`APP`] may depend on.
+const GPUI_CRATES: &[&str] = &["gpui-kit", "gpui-pre", "gpui-component-macros"];
+
 #[test]
 fn every_package_follows_the_folder_rules() {
     let workspace = load_workspace();
@@ -93,6 +104,92 @@ fn the_sdk_example_depends_on_lulu_sdk_alone() {
         [UMBRELLA],
         "`{SDK_EXAMPLE}` must depend on `{UMBRELLA}` and no other crate of this repository"
     );
+}
+
+#[test]
+fn the_gates_never_build_the_app() {
+    let workspace = load_workspace();
+    let justfile = fs::read_to_string(workspace.root.join("justfile")).expect("read the justfile");
+    let mut wanted: Vec<&str> = workspace
+        .packages
+        .iter()
+        .map(|p| p.name.as_str())
+        .filter(|name| *name != APP)
+        .collect();
+    wanted.sort_unstable();
+    let mut core = core_packages(&justfile);
+    core.sort_unstable();
+    assert_eq!(
+        core, wanted,
+        "the justfile's `core` must name every package but `{APP}` with `-p`"
+    );
+    let recipes_on_workspace: Vec<&str> = justfile
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .filter(|line| line.contains("--workspace"))
+        .collect();
+    assert!(
+        recipes_on_workspace.is_empty(),
+        "a recipe builds the whole workspace, the app with it: {recipes_on_workspace:?}"
+    );
+    let alias = fs::read_to_string(workspace.root.join(".cargo/config.toml")).expect("read config");
+    let lint = alias
+        .lines()
+        .find(|line| line.trim_start().starts_with("lint ="))
+        .expect("the `cargo lint` alias");
+    assert!(
+        !lint.contains("--workspace") || lint.contains(&format!("--exclude {APP}")),
+        "`cargo lint` builds the app: {lint}"
+    );
+    let users = gpui_users();
+    assert_eq!(users, [APP], "only the app may depend on GPUI");
+}
+
+/// The packages the justfile's `core := "-p a -p b"` names.
+fn core_packages(justfile: &str) -> Vec<&str> {
+    let line = justfile
+        .lines()
+        .find(|line| line.starts_with("core :="))
+        .expect("the justfile defines `core`");
+    let list = line
+        .split_once('"')
+        .and_then(|(_, rest)| rest.rsplit_once('"'))
+        .map_or("", |(list, _)| list);
+    let words: Vec<&str> = list.split_whitespace().collect();
+    words
+        .chunks(2)
+        .map(|pair| {
+            assert_eq!(pair[0], "-p", "`core` is `-p <package>` pairs: {list}");
+            pair[1]
+        })
+        .collect()
+}
+
+/// The workspace packages that depend, in any way, on a crate of GPUI.
+fn gpui_users() -> Vec<String> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let output = Command::new(cargo)
+        .args(["metadata", "--format-version", "1", "--no-deps"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("run cargo metadata");
+    let metadata: Value =
+        serde_json::from_slice(&output.stdout).expect("cargo metadata prints JSON");
+    metadata["packages"]
+        .as_array()
+        .expect("metadata has packages")
+        .iter()
+        .filter(|package| {
+            package["dependencies"].as_array().is_some_and(|deps| {
+                deps.iter().any(|dep| {
+                    dep["name"]
+                        .as_str()
+                        .is_some_and(|n| GPUI_CRATES.contains(&n))
+                })
+            })
+        })
+        .filter_map(|package| package["name"].as_str().map(str::to_owned))
+        .collect()
 }
 
 #[test]

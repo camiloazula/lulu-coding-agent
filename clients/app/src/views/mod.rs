@@ -1,0 +1,302 @@
+//! The one window (`app.md` §7): the sidebar running to the top with the
+//! window controls, the transcript, and the composer with its tray. No
+//! header, no status line, no hint row.
+
+mod composer;
+mod sidebar;
+mod transcript;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use agent::capabilities_core::SessionMemory;
+use agent::{AgentEvent, AgentOp};
+use futures::channel::mpsc::UnboundedReceiver;
+use futures::StreamExt as _;
+use gpui_kit::component::h_flex;
+use gpui_kit::component::input::{InputEvent, TextareaState};
+use gpui_kit::{
+    div, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, ScrollHandle, Styled as _, Subscription, TestSupportExt as _,
+    Window,
+};
+
+use crate::bridge::{drain_ready, Bridge};
+use crate::conversation::{Conversation, Effect};
+use crate::facts::Facts;
+use crate::sessions::{self, SessionRow};
+use crate::theme::tokens;
+
+/// The window's way to the agent: absent when a test draws a scripted turn.
+#[derive(Clone)]
+pub struct Link {
+    pub bridge: Bridge,
+    pub op_tx: tokio::sync::mpsc::Sender<AgentOp>,
+    pub memory: Arc<dyn SessionMemory>,
+}
+
+/// The window's root view.
+pub struct Workspace {
+    link: Option<Link>,
+    pub conversation: Conversation,
+    pub facts: Facts,
+    /// This workspace's saved sessions, newest first.
+    pub sessions: Vec<SessionRow>,
+    /// The session the conversation is saved as; `None` until the first
+    /// message reserves one.
+    pub current: Option<String>,
+    workspace: PathBuf,
+    composer: Entity<TextareaState>,
+    scroll: ScrollHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Workspace {
+    /// The window over `link`'s agent, applying what `events` brings; both
+    /// absent for a scripted window.
+    pub fn new(
+        link: Option<Link>,
+        events: Option<UnboundedReceiver<AgentEvent>>,
+        facts: Facts,
+        workspace: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let composer = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(1, 8)
+                .submit_on_enter(true)
+                .placeholder("Ask Lulu anything, or drop files here")
+        });
+        let enter = cx.subscribe_in(
+            &composer,
+            window,
+            |this, _, event: &InputEvent, window, cx| {
+                if let InputEvent::PressEnter { shift: false, .. } = event {
+                    this.send(window, cx);
+                }
+            },
+        );
+        if let Some(mut events) = events {
+            // Everything already queued when the task wakes is applied in
+            // one update: a burst of streamed text redraws once.
+            cx.spawn(async move |this, cx| {
+                while let Some(first) = events.next().await {
+                    let batch = drain_ready(first, &mut events);
+                    if this
+                        .update(cx, |ws, cx| ws.apply_events(batch, cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+        composer.update(cx, |state, cx| state.focus(window, cx));
+        let mut this = Self {
+            link,
+            conversation: Conversation::default(),
+            facts,
+            sessions: Vec::new(),
+            current: None,
+            workspace,
+            composer,
+            scroll: ScrollHandle::new(),
+            _subscriptions: vec![enter],
+        };
+        this.refresh_sessions(cx);
+        this
+    }
+
+    /// Apply the agent's events, in order.
+    pub fn apply_events(&mut self, events: Vec<AgentEvent>, cx: &mut Context<Self>) {
+        let mut saved = false;
+        for event in &events {
+            match event {
+                AgentEvent::SessionSettingChanged {
+                    session_id,
+                    name,
+                    value,
+                } if self
+                    .current
+                    .as_ref()
+                    .is_none_or(|current| current == session_id) =>
+                {
+                    self.facts.setting_changed(name, value);
+                }
+                AgentEvent::ContextUsage {
+                    used_tokens,
+                    window_tokens,
+                } => self.facts.context_usage(*used_tokens, *window_tokens),
+                AgentEvent::SessionCleared => self.facts.reset_settings(),
+                _ => {}
+            }
+            if let Effect::Saved(id) = self.conversation.apply(event) {
+                self.current.get_or_insert(id);
+                saved = true;
+            }
+        }
+        if saved {
+            self.refresh_sessions(cx);
+        }
+        self.scroll.scroll_to_bottom();
+        cx.notify();
+    }
+
+    /// Show `prompt` as your message and a turn running for it, as sending
+    /// does; for a scripted window.
+    pub fn begin_turn(&mut self, prompt: &str, cx: &mut Context<Self>) {
+        self.conversation.begin(prompt.to_string());
+        cx.notify();
+    }
+
+    /// Send what the composer holds, as a new turn. Empty text, or a turn
+    /// already running, sends nothing (queueing is #455's).
+    fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.conversation.running {
+            return;
+        }
+        let text = self.composer.read(cx).value().trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        self.composer
+            .update(cx, |state, cx| state.set_value("", window, cx));
+        self.conversation.begin(text.clone());
+        self.scroll.scroll_to_bottom();
+        cx.notify();
+        let Some(link) = self.link.clone() else {
+            return;
+        };
+        let current = self.current.clone();
+        let cwd = self.workspace.to_string_lossy().into_owned();
+        let op_tx = link.op_tx.clone();
+        let sent = link.bridge.run(async move {
+            let session_id = match current {
+                Some(id) => id,
+                None => reserve_session_id(&op_tx, cwd).await?,
+            };
+            op_tx
+                .send(AgentOp::Chat {
+                    session_id: session_id.clone(),
+                    text,
+                    images: Vec::new(),
+                })
+                .await
+                .map_err(|_| "the agent stopped".to_string())?;
+            Ok::<_, String>(session_id)
+        });
+        cx.spawn(async move |this, cx| {
+            let outcome = sent.await;
+            let _ = this.update(cx, |ws, cx| match outcome {
+                Some(Ok(id)) => {
+                    ws.current.get_or_insert(id);
+                }
+                Some(Err(why)) => ws.not_sent(why, cx),
+                None => ws.not_sent("the agent stopped".to_string(), cx),
+            });
+        })
+        .detach();
+    }
+
+    /// The turn could not start: say why where its answer would have been.
+    fn not_sent(&mut self, why: String, cx: &mut Context<Self>) {
+        self.conversation.apply(&AgentEvent::Error {
+            message: why,
+            source: agent::AgentErrorSource::Agent,
+        });
+        self.conversation.apply(&AgentEvent::TurnIdle);
+        cx.notify();
+    }
+
+    /// Stop the running turn; the agent ends it and the turn goes idle.
+    fn stop(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = &self.link else {
+            return;
+        };
+        let op_tx = link.op_tx.clone();
+        // The runtime runs it from here; the turn's end comes back as events,
+        // so nothing waits for the send itself.
+        drop(
+            link.bridge
+                .run(async move { op_tx.send(AgentOp::Cancel).await }),
+        );
+        cx.notify();
+    }
+
+    /// Read this workspace's saved sessions again.
+    fn refresh_sessions(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = &self.link else {
+            return;
+        };
+        let memory = Arc::clone(&link.memory);
+        let listed = link
+            .bridge
+            .run(async move { memory.list_sessions(sessions::LIST_LIMIT).await });
+        let workspace = self.workspace.clone();
+        cx.spawn(async move |this, cx| {
+            let Some(listed) = listed.await else {
+                return;
+            };
+            let rows = sessions::rows(listed, &workspace, chrono::Utc::now());
+            let _ = this.update(cx, |ws, cx| {
+                ws.sessions = rows;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Show `rows` as this workspace's sessions; for a scripted window.
+    pub fn set_sessions(&mut self, rows: Vec<SessionRow>, current: Option<String>) {
+        self.sessions = rows;
+        self.current = current;
+    }
+
+    /// The folder's name, for the sidebar's group header.
+    fn workspace_name(&self) -> String {
+        self.workspace.file_name().map_or_else(
+            || self.workspace.to_string_lossy().into_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    }
+}
+
+/// Reserve the id the first turn of a new session is saved under, in `cwd`.
+async fn reserve_session_id(
+    op_tx: &tokio::sync::mpsc::Sender<AgentOp>,
+    cwd: String,
+) -> Result<String, String> {
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::ReserveSessionId { cwd, reply })
+        .await
+        .map_err(|_| "the agent stopped".to_string())?;
+    answer
+        .await
+        .map_err(|_| "the agent dropped the reply".to_string())?
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = *tokens(cx);
+        h_flex()
+            .id("workspace")
+            .test_support()
+            .size_full()
+            .bg(t.bg)
+            .text_color(t.text)
+            .child(sidebar::render(self, cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(transcript::render(self, cx))
+                    .child(composer::render(self, window, cx)),
+            )
+    }
+}

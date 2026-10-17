@@ -1,0 +1,68 @@
+[package]
+publish = false
+name = "lulu-app"
+description = "Builds the lulu desktop app: a native window drawn by GPUI through gpui-kit, on the SDK the way the ACP server is."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "lulu_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lulu-app"
+path = "src/main.rs"
+
+# Renders on the main thread (the macOS platform), like gpui-kit's own
+# rendering tests, so it brings its own `main`.
+[[test]]
+name = "screenshots"
+path = "tests/screenshots.rs"
+harness = false
+
+[lints]
+workspace = true
+
+[dependencies]
+agent = { path = "../../sdk/agent" }
+gpui-kit = { workspace = true }
+gpui = { workspace = true }
+# Only to hold the pin in the workspace manifest (see its comment there).
+gpui-component-macros = { workspace = true }
+tokio = { workspace = true }
+futures = { workspace = true }
+anyhow = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# When a saved session was last used (`2h ago`), in the sidebar.
+chrono = { workspace = true }
+
+# The capabilities `lulu` registers, registered the same way
+# (`src/registration.rs`, until #453 moves registration into the SDK).
+capability-io            = { path = "../../capabilities/io" }
+capability-code          = { path = "../../capabilities/code" }
+capability-permission    = { path = "../../capabilities/permission" }
+capability-compaction    = { path = "../../capabilities/compaction" }
+capability-redaction     = { path = "../../capabilities/redaction" }
+capability-sanitizer     = { path = "../../capabilities/sanitizer" }
+capability-workspace-context = { path = "../../capabilities/workspace-context" }
+capability-memory        = { path = "../../capabilities/memory" }
+capability-grounding     = { path = "../../capabilities/grounding" }
+capability-web-search-ddg = { path = "../../capabilities/web-search-ddg" }
+capability-web-search-exa = { path = "../../capabilities/web-search-exa" }
+capability-web-search-langsearch = { path = "../../capabilities/web-search-langsearch" }
+capability-web-search-tavily = { path = "../../capabilities/web-search-tavily" }
+capability-web-fetch     = { path = "../../capabilities/web-fetch" }
+capability-tool-search   = { path = "../../capabilities/tool-search" }
+capability-skills        = { path = "../../capabilities/skills" }
+capability-mcp           = { path = "../../capabilities/mcp" }
+capability-vision        = { path = "../../capabilities/vision" }
+capability-browser       = { path = "../../capabilities/browser" }
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+tempfile = "3"

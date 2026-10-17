@@ -1,0 +1,507 @@
+//! The design's tokens (`docs/design/app.md` §4), dark and light, applied to
+//! gpui-kit's theme so library widgets match, and kept as a global for the
+//! views the app draws itself.
+//!
+//! This is the one place a colour is named: every view takes its colours
+//! from [`tokens`], and a test fails when another module makes one.
+
+use std::borrow::Cow;
+
+use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeRegistry};
+use gpui_kit::{px, rgb, App, Global, Hsla, Rgba, SharedString, Window};
+use serde_json::json;
+
+/// The design's colour tokens for one mode (`app.md` §4).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tokens {
+    /// The window and the transcript.
+    pub bg: Hsla,
+    /// The sidebar, the pane, a window's title bar.
+    pub sunk: Hsla,
+    /// A card, the composer, a popover, inputs, fenced code.
+    pub surface: Hsla,
+    /// The focused row, hover, the focused choice, the pressed fact.
+    pub raised: Hsla,
+    /// Every 1 px border, the meter's empty cells.
+    pub line: Hsla,
+    /// Labels, typed text, keys.
+    pub text: Hsla,
+    /// Paths, descriptions, notices, summaries, inactive tabs.
+    pub muted: Hsla,
+    /// Meta on the right, placeholders, group headings; the border of the
+    /// one box that has the keyboard.
+    pub hint: Hsla,
+    /// Lulu orange: the meter, the primary button, the current session's
+    /// bar, your message's bar.
+    pub accent: Hsla,
+    /// Inline code, search matches.
+    pub accent_soft: Hsla,
+    /// The light that crosses the live line's word.
+    pub glint: Hsla,
+    /// Done.
+    pub ok: Hsla,
+    /// Needs attention; a session waiting on you.
+    pub warn: Hsla,
+    /// Failed.
+    pub err: Hsla,
+    /// The `default` permission mode's icon and word.
+    pub mode_default: Hsla,
+    /// The `auto` permission mode's icon and word.
+    pub mode_auto: Hsla,
+    /// The `bypass` permission mode's icon and word.
+    pub mode_bypass: Hsla,
+    /// A typed path.
+    pub tag_path: Hsla,
+    /// An image chip.
+    pub chip_image: Hsla,
+    /// A paste chip.
+    pub chip_paste: Hsla,
+    /// An added row's tint.
+    pub diff_add: Hsla,
+    /// A removed row's tint.
+    pub diff_remove: Hsla,
+    /// An added word's tint and the added sign cell.
+    pub sign_add: Hsla,
+    /// A removed word's tint and the removed sign cell.
+    pub sign_remove: Hsla,
+    /// Whether this is the dark set.
+    pub dark: bool,
+}
+
+/// `color` at `share` of its opacity: `app.md` §4's "white 8%", "accent 16%".
+fn at(color: Hsla, share: f32) -> Hsla {
+    color.opacity(share)
+}
+
+#[allow(
+    clippy::unreadable_literal,
+    reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
+)]
+impl Tokens {
+    /// The dark set, the first.
+    pub fn dark() -> Self {
+        let accent: Hsla = rgb(0xff7033).into();
+        let ok: Hsla = rgb(0x8fc26b).into();
+        let err: Hsla = rgb(0xff5c5c).into();
+        Self {
+            bg: rgb(0x161719).into(),
+            sunk: rgb(0x111214).into(),
+            surface: rgb(0x1c1d20).into(),
+            raised: at(rgb(0xffffff).into(), 0.08),
+            line: rgb(0x26282c).into(),
+            text: rgb(0xe3e4e6).into(),
+            muted: rgb(0x8a8d93).into(),
+            hint: rgb(0x5f626a).into(),
+            accent,
+            accent_soft: at(accent, 0.16),
+            glint: rgb(0xffc6a8).into(),
+            ok,
+            warn: rgb(0xe0b24a).into(),
+            err,
+            mode_default: rgb(0xb5d46a).into(),
+            mode_auto: rgb(0x5b9cff).into(),
+            mode_bypass: rgb(0xff5c5c).into(),
+            tag_path: rgb(0x86aaf5).into(),
+            chip_image: rgb(0xf2c4a2).into(),
+            chip_paste: rgb(0x7fcfc8).into(),
+            diff_add: at(ok, 0.12),
+            diff_remove: at(err, 0.12),
+            sign_add: at(ok, 0.32),
+            sign_remove: at(err, 0.32),
+            dark: true,
+        }
+    }
+
+    /// The light set.
+    pub fn light() -> Self {
+        let accent: Hsla = rgb(0xb63c0a).into();
+        let ok: Hsla = rgb(0x3f8f2f).into();
+        let err: Hsla = rgb(0xd92d20).into();
+        Self {
+            bg: rgb(0xfafafa).into(),
+            sunk: rgb(0xf2f2f3).into(),
+            surface: rgb(0xffffff).into(),
+            raised: at(rgb(0x000000).into(), 0.06),
+            line: rgb(0xe0e0e3).into(),
+            text: rgb(0x2a2b2e).into(),
+            muted: rgb(0x75777d).into(),
+            hint: rgb(0x9a9ca3).into(),
+            accent,
+            accent_soft: at(accent, 0.12),
+            glint: rgb(0xf2905e).into(),
+            ok,
+            warn: rgb(0xa66f00).into(),
+            err,
+            mode_default: rgb(0x5e7f12).into(),
+            mode_auto: rgb(0x2563eb).into(),
+            mode_bypass: rgb(0xd92d20).into(),
+            tag_path: rgb(0x1e4ed0).into(),
+            chip_image: rgb(0x7a3514).into(),
+            chip_paste: rgb(0x146e68).into(),
+            diff_add: at(ok, 0.10),
+            diff_remove: at(err, 0.10),
+            sign_add: at(ok, 0.28),
+            sign_remove: at(err, 0.28),
+            dark: false,
+        }
+    }
+
+    /// Nothing at all: a box with no fill.
+    pub fn clear(&self) -> Hsla {
+        at(self.bg, 0.)
+    }
+}
+
+impl Global for Tokens {}
+
+/// The token set in force.
+pub fn tokens(cx: &App) -> &Tokens {
+    cx.global::<Tokens>()
+}
+
+/// The monospace family in force (Geist Mono, embedded).
+pub fn mono(cx: &App) -> SharedString {
+    cx.theme().mono_font_family.clone()
+}
+
+fn hex(color: Hsla) -> String {
+    let Rgba { r, g, b, a } = color.to_rgb();
+    let byte = |v: f32| (v * 255.0).round() as u8;
+    if a >= 0.999 {
+        format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b))
+    } else {
+        format!(
+            "#{:02x}{:02x}{:02x}{:02x}",
+            byte(r),
+            byte(g),
+            byte(b),
+            byte(a)
+        )
+    }
+}
+
+/// gpui-kit's theme JSON for one token set: every colour a library widget
+/// draws, from the tokens.
+fn theme_config(name: &str, t: &Tokens, font: &str, mono: &str) -> serde_json::Value {
+    let clear = hex(t.clear());
+    json!({
+        "name": name,
+        "mode": if t.dark { "dark" } else { "light" },
+        "font.size": 13,
+        "font.family": font,
+        "mono_font.family": mono,
+        "mono_font.size": 12.5,
+        "radius": 6,
+        "radius.lg": 10,
+        "shadow": false,
+        "colors": {
+            "background": hex(t.bg),
+            "foreground": hex(t.text),
+            "border": hex(t.line),
+            "input.border": hex(t.line),
+            "ring": hex(t.hint),
+            "caret": hex(t.accent),
+            "selection.background": hex(t.accent_soft),
+            "muted.background": hex(t.sunk),
+            "muted.foreground": hex(t.muted),
+            "accent.background": hex(t.raised),
+            "accent.foreground": hex(t.text),
+            "primary.background": hex(t.accent),
+            "primary.foreground": hex(t.bg),
+            "primary.hover.background": hex(t.accent),
+            "primary.active.background": hex(t.accent),
+            "secondary.background": hex(t.surface),
+            "secondary.foreground": hex(t.text),
+            "secondary.hover.background": hex(t.raised),
+            "secondary.active.background": hex(t.raised),
+            "button.background": hex(t.surface),
+            "button.foreground": hex(t.text),
+            "button.hover.background": hex(t.raised),
+            "button.active.background": hex(t.raised),
+            "sidebar.background": hex(t.sunk),
+            "sidebar.foreground": hex(t.text),
+            "sidebar.border": hex(t.line),
+            "sidebar.accent.background": hex(t.raised),
+            "sidebar.accent.foreground": hex(t.text),
+            "sidebar.primary.background": hex(t.accent),
+            "sidebar.primary.foreground": hex(t.bg),
+            "title_bar.background": hex(t.sunk),
+            "title_bar.border": hex(t.line),
+            "list.background": hex(t.bg),
+            "list.hover.background": hex(t.raised),
+            "list.active.background": hex(t.raised),
+            "list.active.border": hex(t.line),
+            "popover.background": hex(t.surface),
+            "popover.foreground": hex(t.text),
+            "tab_bar.background": hex(t.sunk),
+            "tab.background": clear,
+            "tab.foreground": hex(t.muted),
+            "tab.active.background": hex(t.bg),
+            "tab.active.foreground": hex(t.text),
+            "danger.background": hex(t.err),
+            "danger.foreground": hex(t.bg),
+            "success.background": hex(t.ok),
+            "warning.background": hex(t.warn),
+            "link": hex(t.tag_path),
+            "scrollbar.background": clear,
+            "scrollbar.thumb.background": hex(t.line),
+            "scrollbar.thumb.hover.background": hex(t.hint),
+            "switch.background": hex(t.line),
+            "skeleton.background": hex(t.surface),
+            "table.background": hex(t.bg),
+            "table.head.background": hex(t.sunk),
+            "table.active.background": hex(t.raised),
+            "table.hover.background": hex(t.raised),
+            "table.row.border": hex(t.line),
+            "window.border": hex(t.line),
+        },
+        // Fenced code in an answer (`TextView`) and, later, the diffs: the
+        // highlighter's colours from the tokens (`syn_*`, §4), so it never
+        // falls back to gpui-component's own palette.
+        "highlight": {
+            "editor.foreground": hex(t.text),
+            "editor.background": hex(t.surface),
+            "editor.active_line.background": hex(t.raised),
+            "editor.line_number": hex(t.hint),
+            "editor.active_line_number": hex(t.muted),
+            "editor.invisible": hex(t.line),
+            "syntax": {
+                "keyword": { "color": hex(t.accent) },
+                "string": { "color": hex(t.chip_paste) },
+                "string.escape": { "color": hex(t.chip_paste) },
+                "number": { "color": hex(t.chip_image) },
+                "boolean": { "color": hex(t.chip_image) },
+                "constant": { "color": hex(t.chip_image) },
+                "type": { "color": hex(t.tag_path) },
+                "function": { "color": hex(t.text) },
+                "property": { "color": hex(t.text) },
+                "punctuation": { "color": hex(t.muted) },
+                "comment": { "color": hex(t.hint), "font_style": "italic" },
+            }
+        }
+    })
+}
+
+/// The embedded faces (`app.md` §4: Inter for the UI, Geist Mono for what
+/// the TUI drew in cells), both under the SIL Open Font License 1.1 (the
+/// texts sit next to the files in `assets/fonts/`). Embedded, as Coco embeds
+/// them, so every Mac draws the same and no system face is assumed.
+const BUNDLED_FONTS: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+    include_bytes!("../assets/fonts/Inter-Medium.ttf"),
+    include_bytes!("../assets/fonts/GeistMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/GeistMono-Medium.ttf"),
+];
+const UI_FONT: &str = "Inter";
+const MONO_FONT: &str = "Geist Mono";
+
+const DARK: &str = "Lulu Dark";
+const LIGHT: &str = "Lulu Light";
+
+/// Register both token sets with gpui-kit and put the dark one in force.
+pub fn install(cx: &mut App) -> anyhow::Result<()> {
+    if let Err(e) = cx
+        .text_system()
+        .add_fonts(BUNDLED_FONTS.iter().map(|b| Cow::Borrowed(*b)).collect())
+    {
+        tracing::warn!("the embedded fonts were not registered: {e}");
+    }
+    let set = json!({
+        "name": "Lulu",
+        "author": "lulu",
+        "themes": [
+            theme_config(DARK, &Tokens::dark(), UI_FONT, MONO_FONT),
+            theme_config(LIGHT, &Tokens::light(), UI_FONT, MONO_FONT),
+        ]
+    });
+    ThemeRegistry::global_mut(cx).load_themes_from_str(&set.to_string())?;
+    let (dark, light) = {
+        let themes = ThemeRegistry::global(cx).themes();
+        (themes.get(DARK).cloned(), themes.get(LIGHT).cloned())
+    };
+    let (Some(dark), Some(light)) = (dark, light) else {
+        anyhow::bail!("the theme was not registered");
+    };
+    {
+        let theme = Theme::global_mut(cx);
+        theme.dark_theme = dark;
+        theme.light_theme = light;
+    }
+    set_dark(true, None, cx);
+    Ok(())
+}
+
+/// Put the dark or the light set in force.
+pub fn set_dark(dark: bool, window: Option<&mut Window>, cx: &mut App) {
+    cx.set_global(if dark {
+        Tokens::dark()
+    } else {
+        Tokens::light()
+    });
+    Theme::change(
+        if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        },
+        window,
+        cx,
+    );
+    // The box that has the keyboard draws its border in `hint` (§4), not an
+    // outer ring; shadows only under popovers, which set their own.
+    let theme = Theme::global_mut(cx);
+    theme.focus_ring = false;
+    theme.shadow = false;
+    theme.radius = px(6.);
+    theme.radius_lg = px(10.);
+    Theme::sync_base(cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::*;
+
+    #[test]
+    fn the_tokens_are_the_spec_values() {
+        let (dark, light) = (Tokens::dark(), Tokens::light());
+        assert_eq!(hex(dark.bg), "#161719");
+        assert_eq!(hex(dark.accent), "#ff7033", "Lulu orange");
+        assert_eq!(hex(light.accent), "#b63c0a");
+        assert_eq!(hex(dark.raised), "#ffffff14", "white 8%");
+        assert_eq!(hex(light.raised), "#0000000f", "black 6%");
+        assert_eq!(hex(dark.accent_soft), "#ff703329", "accent 16%");
+        assert_eq!(hex(light.accent_soft), "#b63c0a1f", "accent 12%");
+        assert_eq!(hex(dark.diff_add), "#8fc26b1f", "ok 12%");
+        assert_eq!(hex(light.sign_remove), "#d92d2047", "err 28%");
+        assert_eq!(hex(light.surface), "#ffffff");
+    }
+
+    #[test]
+    fn both_sets_reach_gpui_kit() {
+        for t in [Tokens::dark(), Tokens::light()] {
+            let config = theme_config("t", &t, UI_FONT, MONO_FONT);
+            assert_eq!(config["colors"]["background"], hex(t.bg));
+            assert_eq!(config["colors"]["primary.background"], hex(t.accent));
+            assert_eq!(config["colors"]["sidebar.background"], hex(t.sunk));
+            assert_eq!(config["highlight"]["editor.background"], hex(t.surface));
+            assert_eq!(config["font.family"], UI_FONT);
+            assert_eq!(config["mono_font.family"], MONO_FONT);
+        }
+        assert_eq!(BUNDLED_FONTS.len(), 4);
+        assert!(
+            BUNDLED_FONTS.iter().all(|f| f.starts_with(b"\0\x01\0\0")),
+            "TrueType"
+        );
+    }
+
+    /// Each way a module could make a colour of its own: a gpui constructor,
+    /// a named colour, a struct literal, a hex code in a string.
+    fn makes_a_colour(code: &str) -> bool {
+        const CONSTRUCTORS: [&str; 14] = [
+            "rgb(",
+            "rgba(",
+            "hsla(",
+            "Hsla {",
+            "Rgba {",
+            "black()",
+            "white()",
+            "red()",
+            "green()",
+            "blue()",
+            "yellow()",
+            "transparent_black()",
+            "transparent_white()",
+            "opacity(",
+        ];
+        if CONSTRUCTORS.iter().any(|call| code.contains(call)) {
+            return true;
+        }
+        // `"#1c1d20"`, `"#fff"`: a hex colour in a string.
+        code.match_indices("\"#").any(|(at, _)| {
+            let digits: String = code[at + 2..]
+                .chars()
+                .take_while(char::is_ascii_hexdigit)
+                .collect();
+            [3, 4, 6, 8].contains(&digits.len()) && code[at + 2 + digits.len()..].starts_with('"')
+        })
+    }
+
+    #[test]
+    fn the_colour_scan_sees_each_way_to_make_one() {
+        for planted in [
+            "div().bg(rgb(0x161719))",
+            "let c = rgba(0xffffff14);",
+            "gpui_kit::hsla(0., 0., 1., 1.)",
+            "Hsla { h: 0., s: 0., l: 1., a: 1. }",
+            "gpui_kit::white()",
+            "t.accent.opacity(0.5)",
+            "\"#ff7033\"",
+        ] {
+            assert!(makes_a_colour(planted), "{planted}");
+        }
+        for fine in [
+            "div().bg(t.surface)",
+            "theme().err",
+            "\"#1\" is a turn",
+            "\"#heading\"",
+        ] {
+            assert!(!makes_a_colour(fine), "{fine}");
+        }
+    }
+
+    fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                rust_files(&path, found);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                found.push(path);
+            }
+        }
+    }
+
+    /// The production lines of a source file: comments skipped, and the file
+    /// ends at its inline `#[cfg(test)] mod … {` block.
+    fn production_lines(source: &str) -> Vec<(usize, &str)> {
+        let lines: Vec<&str> = source.lines().collect();
+        let mut out = Vec::new();
+        for (at, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            let next = lines.get(at + 1).map_or("", |next| next.trim());
+            if trimmed == "#[cfg(test)]" && next.starts_with("mod ") && next.ends_with('{') {
+                break;
+            }
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            out.push((at + 1, line.split(" // ").next().unwrap_or(line)));
+        }
+        out
+    }
+
+    /// `app.md` §4: every colour is a token, and nothing outside this module
+    /// names one.
+    #[test]
+    fn no_other_module_names_a_colour() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        rust_files(&src, &mut files);
+        assert!(files.len() > 5, "{files:?}");
+        let mut offenders = Vec::new();
+        for path in files.iter().filter(|path| !path.ends_with("src/theme.rs")) {
+            let source = std::fs::read_to_string(path).unwrap();
+            for (line, code) in production_lines(&source) {
+                if makes_a_colour(code) {
+                    offenders.push(format!("{}:{line}: {}", path.display(), code.trim()));
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "a colour is named outside theme.rs; add a token there instead:\n{}",
+            offenders.join("\n")
+        );
+    }
+}
