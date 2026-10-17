@@ -30,6 +30,18 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoEl
         .enumerate()
         .map(|(at, turn)| render_turn(at, turn, &t, cx))
         .collect();
+    // The start's one-time notices (§9.9), above the conversation.
+    let notices: Vec<AnyElement> = ws
+        .notices
+        .iter()
+        .map(|words| {
+            notice_row(
+                Icon::new(IconName::Info).text_color(t.muted),
+                words.clone(),
+                t.muted,
+            )
+        })
+        .collect();
     let waiting = ws.conversation.waiting.as_ref().map(|label| {
         notice_row(
             Icon::new(gpui_kit::assets::IconName::CircleQuestionMark).text_color(t.warn),
@@ -54,6 +66,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoEl
                 .pt(px(24.))
                 .pb(px(16.))
                 .gap(px(20.))
+                .children(notices)
                 .children(turns)
                 .children(waiting),
         )

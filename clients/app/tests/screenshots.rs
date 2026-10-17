@@ -5,6 +5,9 @@
 //! reference, board by board (`app.md` §11), is #463's.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
+// As for the binary (`src/main.rs`): Apple's linker notes the size of GPUI's
+// unwind table in a debug build.
+#![allow(linker_messages, reason = "ld notes the size of GPUI's unwind table")]
 
 #[cfg(target_os = "macos")]
 #[path = "screenshots/live.rs"]

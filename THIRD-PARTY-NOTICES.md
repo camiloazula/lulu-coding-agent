@@ -546,6 +546,7 @@ fails when this file no longer matches.
 | signal-hook-registry | 1.4.8 | MIT OR Apache-2.0 |
 | simd-adler32 | 0.3.10 | MIT |
 | simdutf8 | 0.1.5 | MIT OR Apache-2.0 |
+| similar | 3.2.0 | Apache-2.0 |
 | simplecss | 0.2.2 | Apache-2.0 OR MIT |
 | siphasher | 1.0.4 | MIT OR Apache-2.0 |
 | skrifa | 0.40.0 | MIT OR Apache-2.0 |
@@ -1423,6 +1424,7 @@ Used by:
 - gethostname 1.1.0
 - prost-derive 0.14.4
 - prost 0.14.4
+- similar 3.2.0
 
 ```text
                               Apache License

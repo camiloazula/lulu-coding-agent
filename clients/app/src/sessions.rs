@@ -62,7 +62,7 @@ pub fn rows(sessions: Vec<SessionMeta>, now: chrono::DateTime<chrono::Utc>) -> V
                 .title
                 .filter(|title| !title.trim().is_empty())
                 .unwrap_or_else(|| "New session".to_string()),
-            when: since(&meta.timestamp, now).unwrap_or_default(),
+            when: agent::present::since(&meta.timestamp, now).unwrap_or_default(),
             id: meta.id,
         })
         .collect()
@@ -76,27 +76,6 @@ fn same_directory(saved: &str, wanted: &Path) -> bool {
         (Ok(a), Ok(b)) => a == b,
         _ => saved == wanted,
     }
-}
-
-/// How long ago something happened, `secs` seconds back: `just now`, `5m
-/// ago`, `2h ago`, `yesterday`, `3 days ago`, the TUI's words
-/// (`clients/cli/src/format.rs`, until #453 moves them down).
-fn ago(secs: u64) -> String {
-    match secs {
-        0..=59 => "just now".to_string(),
-        60..=3_599 => format!("{}m ago", secs / 60),
-        3_600..=86_399 => format!("{}h ago", secs / 3_600),
-        86_400..=172_799 => "yesterday".to_string(),
-        _ => format!("{} days ago", secs / 86_400),
-    }
-}
-
-/// [`ago`] for an RFC 3339 `timestamp` seen at `now`; `None` when it does
-/// not parse. A time ahead of `now` is `just now`.
-fn since(timestamp: &str, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
-    let then = chrono::DateTime::parse_from_rfc3339(timestamp).ok()?;
-    let secs = now.signed_duration_since(then).num_seconds().max(0);
-    Some(ago(u64::try_from(secs).unwrap_or_default()))
 }
 
 #[cfg(test)]
@@ -184,12 +163,5 @@ mod tests {
             here.path(),
         ));
         assert!(none_here.is_empty(), "a store with no more ends the search");
-    }
-
-    #[test]
-    fn ago_reads_as_the_tui_says_it() {
-        assert_eq!(ago(5), "just now");
-        assert_eq!(ago(300), "5m ago");
-        assert_eq!(ago(3 * 86_400), "3 days ago");
     }
 }

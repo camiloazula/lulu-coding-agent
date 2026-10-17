@@ -5,7 +5,6 @@
 //! `target/screenshots/app-live-turn.png`.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::Root;
@@ -109,11 +108,12 @@ async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<String> {
     }
 }
 
-/// A Lulu home whose config sends the `openai` provider to `base_url`.
+/// A Lulu home whose config sends the `openai` provider to `base_url`. It
+/// still holds an `api_key:` line, which lulu ignores and says so once.
 fn home_for(home: &Path, base_url: &str) {
     let config = format!(
         "model: {{provider: openai, id: fake}}\n\
-         providers: {{openai: {{base_url: {base_url}, models: {{}}}}}}\n"
+         providers: {{openai: {{base_url: {base_url}, api_key: sk-ignored, models: {{}}}}}}\n"
     );
     std::fs::write(home.join("config.yaml"), config).unwrap();
 }
@@ -133,8 +133,11 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     std::env::set_current_dir(&workspace).unwrap();
 
     let bridge = Bridge::new().unwrap();
-    let keys: Arc<dyn agent::credentials::CredentialStore> =
-        Arc::new(agent::credentials::MemoryStore::new());
+    // Keys in memory only: on macOS the Keychain is not scoped by the home.
+    let keys = agent::boot_keys::KeySource::from_setting_in(
+        Some("memory"),
+        "lulu-coding-agent:/app-live-flow".to_string(),
+    );
     let booted = bridge
         .block_on_for(DEADLINE, lulu_app::boot::boot_with(keys))
         .expect("the agent starts in time, without a panic")
@@ -146,6 +149,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
         memory,
         workspace: folder,
         facts,
+        notices,
         telemetry,
     } = booted;
     let events = bridge.forward(events, |event| event);
@@ -165,6 +169,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
                     // The footer's time and the sidebar's `when` read the
                     // same on every run.
                     ws.hold_clock_still();
+                    ws.notices = notices;
                     ws
                 });
                 entity = Some(ws.clone());
@@ -215,7 +220,26 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
             state.current.as_deref(),
             Some(state.sessions[0].id.as_str())
         );
+        // The start's notices reach the window, as the TUI shows them.
+        assert!(
+            state
+                .notices
+                .iter()
+                .any(|n| n.contains("`api_key`") && n.contains("is ignored")),
+            "{:?}",
+            state.notices
+        );
     });
+    // The notice names the temporary home's path; the render leaves it out,
+    // so it reads the same on every run.
+    cx.update(|cx| {
+        ws.update(cx, |state, cx| {
+            state.notices.clear();
+            cx.notify();
+        });
+    });
+    cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+        .unwrap();
     let image = cx
         .capture_screenshot(handle.into())
         .expect("Metal rendering");

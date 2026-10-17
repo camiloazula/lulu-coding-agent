@@ -1,19 +1,19 @@
 //! Starting the agent for the window: the Lulu home, the config, the keys,
 //! the registry, the bundle, and the agent's op and event channels.
 //!
-//! What `clients/cli/src/main.rs` does before its TUI starts, restated for a
-//! client that is not a terminal: the home is `LULU_HOME` or `~/.lulu`, keys
-//! come from the OS keyring under the home's service (`LULU_KEYRING=memory`
-//! or `unavailable` as in the TUI), and nothing here writes a config file.
-//! #453 moves the shared part into the SDK.
+//! The steps the TUI takes before it starts, through the same SDK calls: the
+//! registry from `lulu_sdk::capabilities`, the keys and their notices from
+//! `agent::boot_keys`. The home is `LULU_HOME` or `~/.lulu`, keys come from
+//! the OS keyring under the home's service (`LULU_KEYRING=memory` or
+//! `unavailable` as in the TUI), and nothing here writes a config file.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use agent::capabilities_core::SessionMemory;
-use agent::credentials::{CredentialStore, KeyringStore, MemoryStore};
-use agent::{Agent, AgentEvent, AgentOp, AgentTask, StorageDirs};
+use agent::boot_keys::KeySource;
+use agent::capabilities_core::{Capability, SessionMemory};
+use agent::{Agent, AgentEvent, AgentOp, AgentTask, Config, StorageDirs};
 use tokio::sync::mpsc;
 
 use crate::facts::Facts;
@@ -32,6 +32,10 @@ pub struct Booted {
     pub workspace: PathBuf,
     /// The tray's facts at the configured defaults.
     pub facts: Facts,
+    /// One-time notices from the start (an ignored `api_key:` line, a key a
+    /// project config may not use, what a project config was refused), as
+    /// the TUI shows them.
+    pub notices: Vec<String>,
     /// Keeps the log file open while the app runs.
     pub telemetry: agent::telemetry::TelemetryGuard,
 }
@@ -59,65 +63,84 @@ pub fn apply_home() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Where this process keeps provider keys: the OS keyring under the home's
-/// own service, unless `LULU_KEYRING` says `memory` or `unavailable`.
-fn key_store(home: &Path) -> Arc<dyn CredentialStore> {
-    match std::env::var("LULU_KEYRING").ok().as_deref() {
-        Some("memory") => Arc::new(MemoryStore::new()),
-        Some("unavailable") => Arc::new(MemoryStore::unavailable()),
-        _ => Arc::new(KeyringStore::new(agent::credentials::service_for_home(
-            home,
-        ))),
-    }
+/// Where this process keeps provider keys: the OS keyring under the Lulu
+/// home's own service, unless `LULU_KEYRING` says `memory` or `unavailable`
+/// (the client reads its own environment; the SDK reads none).
+pub fn key_source() -> KeySource {
+    KeySource::from_setting_in(
+        std::env::var(agent::boot_keys::KEYRING_ENV).ok().as_deref(),
+        agent::credentials::service_for_home(StorageDirs::lulu_home().root()),
+    )
 }
 
-/// Build the agent and start it, with keys from the OS keyring. Call on the
+/// Build the agent and start it, with keys from [`key_source`]. Call on the
 /// bridge's runtime: the agent spawns its loop there.
 pub async fn boot() -> anyhow::Result<Booted> {
-    let storage = StorageDirs::lulu_home();
-    boot_with(key_store(storage.root())).await
+    boot_with(key_source()).await
 }
 
-/// [`boot`] with provider keys from `keys`: a test hands it a store in
+/// [`boot`] with provider keys from `keys`: a test hands it a source in
 /// memory, so it never reaches the OS keyring (on macOS the Keychain is not
-/// scoped by the Lulu home). The blocking parts (the config files, the
-/// keys, the capabilities' factories) run on a thread of their own.
-pub async fn boot_with(keys: Arc<dyn CredentialStore>) -> anyhow::Result<Booted> {
+/// scoped by the Lulu home). The config files and the capabilities'
+/// factories are read on threads of their own; the keys are fetched as the
+/// TUI fetches them (`agent::boot_keys::prepare_off_thread`), with the same
+/// one-time notices.
+pub async fn boot_with(keys: KeySource) -> anyhow::Result<Booted> {
     let storage = StorageDirs::lulu_home();
     let memory_capability = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let registry = Arc::new(crate::registration::capability_registry(
+    let shared: [Arc<dyn Capability>; 3] = [
         memory_capability.clone(),
         capability_mcp::register(),
         capability_browser::register(),
-    ));
+    ];
+    let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
+
+    let logs = storage.logs();
+    let (cfg, global, ignored, telemetry) = tokio::task::spawn_blocking(move || {
+        let first_start = !agent::config::user_config_path().exists();
+        let mut cfg = agent::config::load_config();
+        let mut global = agent::config::load_global_config();
+        if first_start {
+            // The first start gets the default providers, as the TUI's does;
+            // the TUI is what writes them to the file.
+            global.with_default_providers();
+            for (name, section) in &global.providers {
+                cfg.providers
+                    .entry(name.clone())
+                    .or_insert_with(|| section.clone());
+            }
+        }
+        let telemetry = agent::telemetry::init(&cfg, &logs);
+        (cfg, global, agent::config::ignored_api_keys(), telemetry)
+    })
+    .await?;
+    let telemetry = telemetry.map_err(|error| anyhow::anyhow!("logging: {error}"))?;
+    let (cfg, global, mut notices) =
+        agent::boot_keys::prepare_off_thread(cfg, global, keys, &ignored, None)
+            .await
+            .map_err(|error| anyhow::anyhow!(error))?;
+    notices.extend(project_notices(cfg.clone(), global).await?);
+
     let (reply, built) = tokio::sync::oneshot::channel();
-    let build_storage = storage.clone();
-    let build_registry = Arc::clone(&registry);
+    let options = agent::BuildAgentOptions {
+        config: Some(cfg),
+        registry: Some(registry),
+        storage: Some(storage),
+        ..agent::BuildAgentOptions::default()
+    };
     std::thread::Builder::new()
         .name("lulu-app-boot".to_string())
         .spawn(move || {
-            let first_start = !agent::config::user_config_path().exists();
-            let mut cfg = agent::config::load_config();
-            if first_start {
-                // The first start gets the default providers, as the TUI's
-                // does; the TUI is what writes them to the file.
-                cfg.with_default_providers();
-            }
-            let telemetry = agent::telemetry::init(&cfg, &build_storage.logs());
-            let options = agent::BuildAgentOptions {
-                config: Some(cfg),
-                registry: Some(build_registry),
-                storage: Some(build_storage.clone()),
-                credentials: Some(keys),
-                ..agent::BuildAgentOptions::default()
-            };
-            let bundle = agent::panics::catch(|| agent::build_agent(options));
-            let _ = reply.send((telemetry, bundle));
+            let _ = reply.send(agent::panics::catch(|| agent::build_agent(options)));
         })?;
-    let (telemetry, bundle) = built.await?;
-    let telemetry = telemetry.map_err(|error| anyhow::anyhow!("logging: {error}"))?;
-    let bundle = bundle
-        .map_err(|_| anyhow::anyhow!("building the agent panicked"))?
+    let bundle = built
+        .await?
+        .map_err(|payload| {
+            anyhow::anyhow!(
+                "building the agent panicked: {}",
+                crate::bridge::panic_message(payload.as_ref())
+            )
+        })?
         .map_err(|error| anyhow::anyhow!("cannot build the agent: {error}"))?;
     let workspace = bundle
         .workspace_dirs()
@@ -136,8 +159,39 @@ pub async fn boot_with(keys: Arc<dyn CredentialStore>) -> anyhow::Result<Booted>
         memory,
         workspace,
         facts,
+        notices: notices.iter().map(|notice| shown(notice)).collect(),
         telemetry,
     })
+}
+
+/// What a project's config tried and was refused, each said once, as the
+/// TUI says it: telemetry it cannot configure, settings it cannot set, and
+/// a slot it switched off for itself.
+async fn project_notices(cfg: Config, global: Config) -> anyhow::Result<Vec<String>> {
+    Ok(tokio::task::spawn_blocking(move || {
+        let path = |path: &Path| path.display().to_string();
+        let mut notices = Vec::new();
+        notices.extend(
+            agent::config::project_telemetry()
+                .map(|ignored| ignored.notice_naming(&path(&ignored.path))),
+        );
+        notices.extend(
+            agent::config::project_settings(&global)
+                .map(|ignored| ignored.notice_naming(&path(&ignored.path))),
+        );
+        notices.extend(
+            agent::config::project_forbids(&cfg)
+                .map(|forbids| forbids.notice_naming(&path(&forbids.path))),
+        );
+        notices
+    })
+    .await?)
+}
+
+/// A notice as the window shows it: it names paths and providers read from
+/// disk, so control characters are dropped before it is drawn.
+fn shown(notice: &str) -> String {
+    notice.chars().filter(|c| !c.is_control()).collect()
 }
 
 /// Ask the agent to tear down and wait for it, for [`SHUTDOWN_LIMIT`] at

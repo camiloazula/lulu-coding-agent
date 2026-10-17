@@ -46,6 +46,8 @@ pub struct Workspace {
     /// The session the conversation is saved as; `None` until the first
     /// message reserves one.
     pub current: Option<String>,
+    /// One-time notices from the start, shown above the conversation.
+    pub notices: Vec<String>,
     workspace: PathBuf,
     clock: Clock,
     composer: Entity<TextareaState>,
@@ -102,6 +104,7 @@ impl Workspace {
             facts,
             sessions: Vec::new(),
             current: None,
+            notices: Vec::new(),
             workspace,
             clock: Clock::default(),
             composer,

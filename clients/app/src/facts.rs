@@ -4,14 +4,14 @@
 //! runs at the configured default, and every change the agent confirms
 //! (`SessionSettingChanged`, `ContextUsage`) moves the fact.
 //!
-//! The rules are the TUI's (`clients/cli/src/app/state/effort.rs`,
-//! `tui/status.rs`), restated here until #453 moves them into the SDK so
-//! both read one copy.
+//! The rules are the SDK's, the ones the TUI's status line reads:
+//! `agent::reasoning_shown` for the reasoning words and
+//! `ModelFacts::gauge_plan` for where the meter turns `warn`.
 
 use std::collections::HashMap;
 
 use agent::config::Config;
-use agent::{ModelRef, ProviderName};
+use agent::ModelRef;
 use capability_permission::{Mode, PermissionConfigExt as _};
 
 /// What the tray shows for one session.
@@ -73,10 +73,15 @@ impl Facts {
     }
 
     /// The reasoning in the words every frontend shows
-    /// (`agent::present::reasoning`); empty for a provider with neither an
+    /// (`agent::reasoning_shown`); empty for a provider with neither an
     /// effort nor a thinking switch.
     pub fn reasoning(&self) -> String {
-        agent::present::reasoning(self.thinking().as_deref(), self.shown_effort().as_deref())
+        agent::reasoning_shown(
+            &self.config,
+            self.model.as_ref(),
+            self.chosen.get(agent::EFFORT_SETTING).map(String::as_str),
+            self.chosen.get(agent::THINKING_SETTING).map(String::as_str),
+        )
     }
 
     /// The profile the session reads conventions by.
@@ -111,59 +116,12 @@ impl Facts {
     }
 
     fn proactive_threshold(&self) -> usize {
-        let model = self.model.as_ref();
-        let mut limits = model.map_or(agent::model::ModelLimits::UNKNOWN, |model| {
-            agent::providers::model_limits(model, &self.config)
-        });
-        let window = self.window_tokens;
-        limits.window = Some({
-            let source = limits
-                .window
-                .map_or(agent::model::LimitSource::Engine, |limit| limit.source);
-            agent::model::Limit::new(window, source)
-        });
-        let profile = model.map_or(agent::model::EngineProfile::UNKNOWN, |model| {
-            agent::model_facts::ModelFacts::profile_of(model, &self.config)
-        });
-        agent::capabilities_core::budget::WindowPlan::compute(&limits, &profile).proactive
-    }
-
-    fn provider(&self) -> Option<&ProviderName> {
-        self.model.as_ref().map(|model| &model.provider)
-    }
-
-    /// `on` or `off` where the engine has an independent thinking switch:
-    /// the session's choice, else the configured default.
-    fn thinking(&self) -> Option<String> {
-        let model = self.model.as_ref()?;
-        if !agent::model_facts::ModelFacts::has_thinking_switch(model, &self.config) {
-            return None;
-        }
-        self.chosen
-            .get(agent::THINKING_SETTING)
-            .cloned()
-            .or_else(|| {
-                agent::thinking_setting(&self.config, &model.provider)
-                    .map(|setting| setting.default.to_string())
-            })
-    }
-
-    /// The effort to show: none for an engine that ignores it, only the
-    /// session's own choice for a provider with no effort levels, else the
-    /// level the model takes (`agent::effort_shown`).
-    fn shown_effort(&self) -> Option<String> {
-        let Some(model) = self.model.as_ref() else {
-            return Some("not set".to_string());
-        };
-        let chosen = self.chosen.get(agent::EFFORT_SETTING).cloned();
-        match agent::effort_setting(&self.config, &model.provider) {
-            Some(_) if agent::effort_unavailable(&self.config, model).is_some() => None,
-            Some(setting) => {
-                let level = chosen.unwrap_or_else(|| setting.default.to_string());
-                Some(agent::effort_shown(&self.config, model, &level))
-            }
-            None => chosen,
-        }
+        agent::model_facts::ModelFacts::gauge_plan(
+            self.model.as_ref(),
+            &self.config,
+            self.window_tokens,
+        )
+        .proactive
     }
 
     /// The config this session's facts are read against.
@@ -173,7 +131,7 @@ impl Facts {
 
     /// Whether a model is selected at all.
     pub fn has_model(&self) -> bool {
-        self.provider().is_some()
+        self.model.is_some()
     }
 }
 

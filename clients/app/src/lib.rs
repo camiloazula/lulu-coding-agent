@@ -15,7 +15,6 @@ pub mod bridge;
 pub mod clock;
 pub mod conversation;
 pub mod facts;
-pub mod registration;
 pub mod sessions;
 pub mod theme;
 pub mod views;
@@ -102,6 +101,7 @@ pub fn run() -> anyhow::Result<()> {
         memory,
         workspace,
         facts,
+        notices,
         telemetry,
     } = booted;
     let events = bridge.forward(events, |event| event);
@@ -145,7 +145,10 @@ pub fn run() -> anyhow::Result<()> {
             let options = window_options(cx);
             let opened = cx.open_window(options, |window, cx| {
                 let workspace = cx.new(|cx| {
-                    Workspace::new(Some(link), Some(events), facts, workspace, window, cx)
+                    let mut ws =
+                        Workspace::new(Some(link), Some(events), facts, workspace, window, cx);
+                    ws.notices = notices;
+                    ws
                 });
                 cx.new(|cx| Root::new(workspace, window, cx))
             });
