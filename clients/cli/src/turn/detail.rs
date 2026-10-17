@@ -90,7 +90,7 @@ pub(crate) fn body(step: &TurnBlock, width: usize) -> Vec<Line<'static>> {
             status,
             result,
             ..
-        } => tool_body(name, args, status, result.as_deref(), width),
+        } => tool_body(name, args, *status, result.as_deref(), width),
         _ => Vec::new(),
     });
     // A blank row is empty (markdown's keep their gutter), and the content
@@ -118,7 +118,7 @@ fn blank(line: &Line<'_>) -> bool {
 fn tool_body(
     name: &str,
     args: &Value,
-    status: &ToolStatus,
+    status: ToolStatus,
     result: Option<&str>,
     width: usize,
 ) -> Vec<Line<'static>> {
@@ -147,12 +147,12 @@ fn tool_body(
 /// What a step returned, each piece in its style: its summary, then its
 /// output (a command's, a read's excerpt, or the result's data), or its
 /// error.
-fn returned(name: &str, status: &ToolStatus, result: Option<&str>) -> Vec<(String, Style)> {
+fn returned(name: &str, status: ToolStatus, result: Option<&str>) -> Vec<(String, Style)> {
     let text = Style::default().fg(theme().text);
     let muted = Style::default().fg(theme().muted);
     let hint = Style::default().fg(theme().hint);
     let err = Style::default().fg(theme().err);
-    let Some(raw) = result.filter(|_| *status != ToolStatus::Running) else {
+    let Some(raw) = result.filter(|_| status != ToolStatus::Running) else {
         return vec![("No output yet".to_string(), hint)];
     };
     let Ok(parsed) = serde_json::from_str::<Value>(raw) else {
@@ -186,7 +186,7 @@ fn returned(name: &str, status: &ToolStatus, result: Option<&str>) -> Vec<(Strin
     } else {
         text
     };
-    if *status == ToolStatus::Error {
+    if status == ToolStatus::Error {
         let error = field("error").or_else(|| field("summary"));
         out.extend(error.map(|error| (error, err)));
     } else {

@@ -15,7 +15,7 @@ use crate::turn::TurnBlock;
 /// care about recent context than the start of the session, and any
 /// scrollback that fell out of the retained set was already past most
 /// terminals' native scrollback retention anyway.
-const TRANSCRIPT_CELL_CAP: usize = 10_000;
+pub(super) const TRANSCRIPT_CELL_CAP: usize = 10_000;
 
 mod effort;
 mod input;
@@ -180,41 +180,27 @@ impl App {
         )
     }
 
-    /// Append a finalized block to the source-of-truth transcript and
-    /// drop the oldest entries when the cap is exceeded. Use this
-    /// instead of pushing to `transcript_cells` directly so the cap is
-    /// enforced in one place.
+    /// Record a printed block as taken: the source of truth a reflow rebuilds
+    /// the scrollback from. The transcript drops the oldest past its cap.
     pub(crate) fn push_transcript_cell(&mut self, block: TurnBlock) {
-        self.conversation
-            .transcript_cells
-            .push(crate::turn::TranscriptCell::new(block));
-        if self.conversation.transcript_cells.len() > TRANSCRIPT_CELL_CAP {
-            let excess = self.conversation.transcript_cells.len() - TRANSCRIPT_CELL_CAP;
-            self.conversation.transcript_cells.drain(0..excess);
-        }
+        self.conversation.mark_taken(block);
     }
 
     /// Reset the TUI-side conversation source of truth for a new session.
     /// This mirrors the agent's `NewSession` history reset so terminal
     /// reflow cannot resurrect blocks that were visible before `/clear`.
     pub(crate) fn clear_conversation_view(&mut self) {
-        self.conversation.pending_blocks.clear();
-        self.conversation.transcript_cells.clear();
-        self.conversation.active_block = None;
-        self.conversation.held_steps.clear();
-        self.conversation.running_steps.clear();
+        self.conversation.clear();
+        self.conversation.render_cache = crate::turn::RenderCache::default();
         self.turn.redo = None;
         self.conversation.last_pushed_was_blank = true;
         self.conversation.last_pushed_kind = None;
-        self.turn.thinking_started_at = None;
         // The steps it showed are gone, and so is the conversation an aside
         // was about (§9.17); an answer still on its way is dropped by id.
         self.detail = None;
         self.aside = None;
         // `!cmd` runs asking or saved went with that conversation (§9.18).
         self.shell = crate::app::shell::ShellRuns::default();
-        self.conversation.last_response.clear();
-        self.conversation.copy_continues = false;
         self.turn.pending_user_msgs.clear();
     }
 
@@ -283,30 +269,18 @@ impl App {
 
     /// Mark a turn as actively streaming and reset the per-turn counters.
     pub(crate) fn start_stream(&mut self) {
-        self.conversation.active_block = None;
+        self.conversation.begin();
         self.turn.is_streaming = true;
         // A press armed before the turn means nothing once it runs.
         self.disarm_double_presses();
-        self.turn.stream_start = Some(std::time::Instant::now());
-        self.turn.stream_out_tokens = 0;
-        // The request is on its way: the engine reads it first.
-        self.turn.phase = crate::app::Phase::Reading;
-        self.turn.phase_at = std::time::Instant::now();
-        self.turn.started_tools.clear();
-        self.turn.settled_calls.clear();
-        // What `/copy` carried on belonged to the last turn.
-        self.conversation.copy_continues = false;
         // A new turn answers the last one's problem, whatever it was.
         self.turn.redo = None;
-    }
-
-    /// Move the turn to `phase` (§7). A new word restarts the light's sweep;
-    /// the same word (a second call being written) carries it on.
-    pub(crate) fn set_phase(&mut self, phase: crate::app::Phase) {
-        if phase.label() != self.turn.phase.label() {
-            self.turn.phase_at = std::time::Instant::now();
-        }
-        self.turn.phase = phase;
+        // The request is on its way: the engine reads it first.
+        let now = std::time::Instant::now();
+        self.turn.stream_start = Some(now);
+        self.turn.stream_out_tokens = 0;
+        self.turn.phase = crate::app::Phase::Reading;
+        self.turn.phase_at = now;
     }
 
     /// Put the light on the live line's word at rest, half a rest from either
@@ -334,29 +308,28 @@ impl App {
             Some(at),
         ) = (&self.conversation.active_block, at)
         {
+            let started = agent::turn::Started {
+                name: name.clone(),
+                label: label.clone(),
+                args: args.clone(),
+                at,
+            };
+            let call_id = call_id.clone();
+            self.conversation.live.phase = crate::app::Phase::Running;
+            self.conversation.live.phase_at = at;
+            self.conversation.record_started(call_id, started);
             self.turn.phase = crate::app::Phase::Running;
             self.turn.phase_at = at;
-            self.turn.started_tools.insert(
-                call_id.clone(),
-                crate::app::StartedTool {
-                    name: name.clone(),
-                    label: label.clone(),
-                    args: args.clone(),
-                    at,
-                },
-            );
         }
     }
 
     /// Tear down streaming state when a turn reaches `TurnIdle` or errors.
     pub(crate) fn finish_stream(&mut self) {
-        self.release_running_steps();
+        self.conversation.finish();
         self.turn.is_streaming = false;
         // The `!cmd` runs saved while it ran, after its own rows (§9.18).
         self.print_saved_shell_runs();
         self.turn.phase = crate::app::Phase::default();
-        self.turn.started_tools.clear();
-        self.turn.settled_calls.clear();
         self.turn.stream_start = None;
     }
 }

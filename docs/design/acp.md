@@ -19,7 +19,9 @@ draft gate, is loaded by default, and ACP cannot take back a chunk it sent.
 Thoughts stream live, except one that arrives behind non-blank held answer
 text, which waits behind that text, in order, so a rejected draft (a gate's,
 or a thinking cut-off) is never sent as a message because a thought or a
-notice followed its first piece.
+notice followed its first piece. What is held, and what may go, is the turn
+reducer's (`agent::turn`, [frontends.md](frontends.md)); ACP maps the blocks it
+releases to chunks.
 
 ## §9.4 Your message
 

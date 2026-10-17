@@ -1,6 +1,6 @@
-use agent::AgentEvent;
+use crate::AgentEvent;
 
-use super::Phase;
+use crate::turn::Phase;
 
 fn text() -> AgentEvent {
     AgentEvent::TextDelta { data: "a".into() }
@@ -15,7 +15,7 @@ fn calling(verb: Option<&str>) -> AgentEvent {
 fn start() -> AgentEvent {
     AgentEvent::ToolStart {
         name: "read".into(),
-        label: agent::capabilities_core::tool_label("read", &serde_json::json!({})),
+        label: capabilities_core::tool_label("read", &serde_json::json!({})),
         args: serde_json::json!({}),
         call_id: "c1".into(),
     }
@@ -157,23 +157,17 @@ fn whitespace_alone_is_not_writing() {
 /// second call being written, carries the sweep on (§7).
 #[test]
 fn only_a_new_word_restarts_the_light() {
-    let mut app = crate::app::App::new(
-        Some(agent::ModelRef::new(agent::ProviderName::openai(), "m")),
-        std::sync::Arc::new(agent::Config::default()),
-        std::sync::Arc::new(agent::Config::default()),
-        None,
-        Vec::new(),
-    );
+    let mut turn = crate::turn::Transcript::new();
     let past = std::time::Instant::now()
         .checked_sub(std::time::Duration::from_secs(5))
         .unwrap();
-    app.turn.phase = Phase::Calling {
+    turn.live.phase = Phase::Calling {
         verb: None,
         since: past,
     };
-    app.turn.phase_at = past;
-    app.set_phase(Phase::Reading.after(&calling(Some("Edit")), false));
-    assert_eq!(app.turn.phase_at, past, "still Calling");
-    app.set_phase(Phase::Running);
-    assert!(app.turn.phase_at > past, "a new word");
+    turn.live.phase_at = past;
+    turn.set_phase(Phase::Reading.after(&calling(Some("Edit")), false));
+    assert_eq!(turn.live.phase_at, past, "still Calling");
+    turn.set_phase(Phase::Running);
+    assert!(turn.live.phase_at > past, "a new word");
 }

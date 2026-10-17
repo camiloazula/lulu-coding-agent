@@ -238,6 +238,15 @@ pub fn unfinished_step(why: &str) -> String {
     serde_json::json!({ "error": why }).to_string()
 }
 
+/// Whether `result` is one a step settled without its own end carries
+/// ([`unfinished_step`]): there is no tool output behind it.
+#[must_use]
+pub fn is_unfinished_step(result: &str) -> bool {
+    [STEP_DENIED, STEP_STOPPED, STEP_NO_RESULT]
+        .into_iter()
+        .any(|why| result == unfinished_step(why))
+}
+
 /// The rows under a settled step (§9.6): only for a failure, where they say
 /// why. A failed run shows the last 3 lines of its output (else of its
 /// error), any other failed step its whole error. The user's own `!cmd`

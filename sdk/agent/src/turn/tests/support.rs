@@ -1,0 +1,164 @@
+//! What the reducer's tests share: a transcript that remembers whether an
+//! event made its consumer draw again, the events a turn is made of, and a
+//! stand-in for a consumer that takes what settles (the TUI prints it).
+
+use std::ops::{Deref, DerefMut};
+
+use crate::turn::{Applied, Block, Transcript};
+use crate::{present, AgentErrorSource, AgentEvent};
+
+/// A transcript with a turn begun, and whether any event reached into blocks
+/// the consumer had taken.
+pub(super) struct Turn {
+    t: Transcript,
+    pub(super) reprinted: bool,
+}
+
+impl Turn {
+    pub(super) fn apply(&mut self, event: &AgentEvent) -> Applied {
+        let applied = self.t.apply(event);
+        self.reprinted |= applied.reprint;
+        applied
+    }
+}
+
+impl Deref for Turn {
+    type Target = Transcript;
+
+    fn deref(&self) -> &Transcript {
+        &self.t
+    }
+}
+
+impl DerefMut for Turn {
+    fn deref_mut(&mut self) -> &mut Transcript {
+        &mut self.t
+    }
+}
+
+/// A transcript in the middle of a turn.
+pub(super) fn turn() -> Turn {
+    let mut t = Transcript::new();
+    t.begin();
+    Turn {
+        t,
+        reprinted: false,
+    }
+}
+
+/// A transcript outside a turn.
+pub(super) fn idle() -> Turn {
+    Turn {
+        t: Transcript::new(),
+        reprinted: false,
+    }
+}
+
+/// A consumer that prints as the TUI does: it takes every settled block, and
+/// peels the active text at its last paragraph break.
+pub(super) fn print(turn: &mut Turn) {
+    for block in turn.take_pending() {
+        turn.mark_taken(block);
+    }
+    let split = match &turn.active_block {
+        Some(Block::Text { text }) => text.rfind("\n\n").map(|at| at + 2),
+        _ => None,
+    };
+    if let Some(stable) = split.and_then(|at| turn.take_text_front(at)) {
+        if !stable.trim().is_empty() {
+            turn.mark_taken(Block::Text { text: stable });
+        }
+    }
+}
+
+/// Everything shown, taken and settled, oldest first.
+pub(super) fn shown_blocks(turn: &Turn) -> Vec<&Block> {
+    turn.transcript_cells
+        .iter()
+        .map(|cell| &cell.block)
+        .chain(turn.pending_blocks.iter())
+        .collect()
+}
+
+pub(super) fn text_delta(data: &str) -> AgentEvent {
+    AgentEvent::TextDelta {
+        data: data.to_string(),
+    }
+}
+
+pub(super) fn thinking(data: &str) -> AgentEvent {
+    AgentEvent::ThinkingDelta {
+        data: data.to_string(),
+    }
+}
+
+/// A capability's rejection of the whole reply.
+pub(super) fn draft_rejected() -> AgentEvent {
+    AgentEvent::DraftRejected {
+        capability: "grounding".to_string(),
+        reason: "unsupported claim\nquote the search".to_string(),
+        draft_solid_bytes: None,
+    }
+}
+
+/// The run's rejection of the one stream it stopped for thinking too long:
+/// `draft`, the end of the text held, is the draft.
+pub(super) fn stream_rejected(draft: &str) -> AgentEvent {
+    AgentEvent::DraftRejected {
+        capability: "lulu".to_string(),
+        reason: "the reply was stopped while the model was still thinking".to_string(),
+        draft_solid_bytes: Some(present::solid_bytes(draft)),
+    }
+}
+
+pub(super) fn start_bash(call_id: &str) -> AgentEvent {
+    let args = serde_json::json!({ "command": "echo hi" });
+    AgentEvent::ToolStart {
+        name: "bash".to_string(),
+        label: capabilities_core::tool_label("bash", &args),
+        args,
+        call_id: call_id.to_string(),
+    }
+}
+
+pub(super) fn done() -> AgentEvent {
+    AgentEvent::Done {
+        input_tokens: 1,
+        output_tokens: 1,
+    }
+}
+
+pub(super) fn stopped() -> AgentEvent {
+    AgentEvent::Error {
+        source: AgentErrorSource::Cancel,
+        message: "Cancelled".to_string(),
+    }
+}
+
+pub(super) fn ask_bash(call_id: &str) -> AgentEvent {
+    AgentEvent::ApprovalRequest {
+        approval_id: 7,
+        call_id: call_id.to_string(),
+        tool_name: "bash".to_string(),
+        args: serde_json::json!({ "command": "echo hi" }),
+        session_rule: None,
+    }
+}
+
+/// The steps the turn left: each call's status and the words under it.
+pub(super) fn steps(turn: &Turn) -> Vec<(String, crate::turn::ToolStatus, Option<String>)> {
+    turn.pending_blocks
+        .iter()
+        .chain(turn.active_block.iter())
+        .chain(turn.running_steps.iter())
+        .filter_map(|block| match block {
+            Block::ToolCall {
+                call_id,
+                status,
+                result,
+                ..
+            } => Some((call_id.clone(), *status, result.clone())),
+            _ => None,
+        })
+        .collect()
+}

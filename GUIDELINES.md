@@ -63,7 +63,8 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
 - **Permission is fail-safe, never fail-open.** [Approvals](docs/design/approvals.md)
 - **Weak-model guards are structural** and the bad-model suite pins each one.
   [Weak-model guards](docs/design/weak-model-guards.md)
-- **Every frontend shows a turn the same way**, in one PR with a test in each.
+- **Every frontend shows a turn the same way**: the rules of a turn live once,
+  in `agent::turn`, and a change is one PR there plus a drawing test per client.
   [Frontends](docs/design/frontends.md)
 - **The system prompt states each fact once**, and a request keeps its start.
   [System prompt](docs/design/system-prompt.md)

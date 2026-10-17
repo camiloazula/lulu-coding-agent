@@ -1,7 +1,7 @@
 //! The `App` struct: all transient TUI state. Methods that mutate this state
 //! live in `state.rs`.
 
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -43,12 +43,11 @@ pub(crate) struct PendingMsg {
 pub(crate) mod aside;
 pub(crate) mod detail;
 pub(crate) mod paste;
-pub(crate) mod phase;
 pub(crate) mod question;
 pub(crate) mod shell;
+pub(crate) use agent::turn::Phase;
 pub(crate) use aside::Aside;
 pub(crate) use detail::DetailView;
-pub(crate) use phase::Phase;
 pub(crate) use question::{ApprovalPrompt, Confirmation};
 pub(crate) mod reflow;
 pub(crate) mod state;
@@ -61,27 +60,33 @@ use reflow::ReflowState;
 /// minutes later.
 pub(crate) const DOUBLE_PRESS_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Durable conversation and scrollback state.
+/// Durable conversation and scrollback state: the SDK's transcript of it
+/// (`agent::turn`, which owns every rule of what a turn is), plus what only a
+/// terminal needs to print it.
+///
+/// It reads and writes through to the transcript (`pending_blocks`,
+/// `active_block`, `last_response` and the rest are the transcript's own).
 pub(crate) struct ConversationState {
-    pub(crate) pending_blocks: Vec<crate::turn::TurnBlock>,
-    pub(crate) transcript_cells: Vec<crate::turn::TranscriptCell>,
-    pub(crate) active_block: Option<crate::turn::TurnBlock>,
-    /// Settled reads or searches in a row, held in the live area until the
-    /// run ends: three or more are printed as one folded row (§9.6).
-    pub(crate) held_steps: Vec<crate::turn::TurnBlock>,
-    /// Steps still running that streamed text or reasoning pushed out of the
-    /// active block: they stay in the live area (§7) until their `ToolEnd`
-    /// settles them, so each is printed once, settled.
-    pub(crate) running_steps: Vec<crate::turn::TurnBlock>,
+    pub(crate) transcript: agent::turn::Transcript,
+    /// What each taken block rendered to (`scrollback::reflow_now`).
+    pub(crate) render_cache: crate::turn::RenderCache,
     pub(crate) last_pushed_was_blank: bool,
     pub(crate) last_pushed_kind: Option<crate::turn::BlockKind>,
-    pub(crate) last_response: String,
-    /// The next text block carries on `last_response` rather than starting it
-    /// over: the reply so far is in it, across a thought or a notice, and across
-    /// a rejected draft that left the earlier part standing (`App::reject_draft`).
-    /// A new turn, a tool call and a whole-reply rejection end it.
-    pub(crate) copy_continues: bool,
     pub(crate) reflow: ReflowState,
+}
+
+impl std::ops::Deref for ConversationState {
+    type Target = agent::turn::Transcript;
+
+    fn deref(&self) -> &Self::Target {
+        &self.transcript
+    }
+}
+
+impl std::ops::DerefMut for ConversationState {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.transcript
+    }
 }
 
 /// Composer, history, command-palette, and file-picker state.
@@ -120,14 +125,6 @@ pub(crate) struct ComposerState {
     pub(crate) esc_armed_at: Option<Instant>,
 }
 
-/// A tool call as its `ToolStart` named it (design spec §9.6).
-pub(crate) struct StartedTool {
-    pub(crate) name: String,
-    pub(crate) label: agent::ToolLabel,
-    pub(crate) args: serde_json::Value,
-    pub(crate) at: Instant,
-}
-
 /// State that exists only while coordinating a model turn.
 pub(crate) struct TurnState {
     pub(crate) is_streaming: bool,
@@ -137,7 +134,6 @@ pub(crate) struct TurnState {
     pub(crate) stream_out_tokens: u32,
     pub(crate) context_used_tokens: usize,
     pub(crate) context_window_tokens: usize,
-    pub(crate) thinking_started_at: Option<Instant>,
     /// What the turn is doing now, from the last event that says so: the
     /// live line's label and the pending step row (§7). Reset when a turn
     /// starts and ends.
@@ -145,14 +141,6 @@ pub(crate) struct TurnState {
     /// When the live line's word last changed: the light's sweep counts
     /// its frames from here, so a new word starts a fresh sweep (§7).
     pub(crate) phase_at: Instant,
-    /// The tool calls this turn started, by call id: what each says and when
-    /// it started, so a `ToolEnd` lands as its own step even after its block
-    /// left the active area. Cleared when a turn starts.
-    pub(crate) started_tools: HashMap<String, StartedTool>,
-    /// The calls this turn settled without their own end (a deny, a stop):
-    /// a `ToolStart` or `ToolEnd` that arrives for one later changes
-    /// nothing. Cleared when a turn starts.
-    pub(crate) settled_calls: HashSet<String>,
     pub(crate) approval_prompt: Option<ApprovalPrompt>,
     pub(crate) suppress_agent_events_until_session_cleared: bool,
     /// What `enter` on the empty input does: the last turn ended on a problem
@@ -480,15 +468,14 @@ impl App {
 
         Self {
             conversation: ConversationState {
-                pending_blocks: Vec::new(),
-                transcript_cells: Vec::new(),
-                active_block: None,
-                held_steps: Vec::new(),
-                running_steps: Vec::new(),
+                transcript: {
+                    let mut transcript = agent::turn::Transcript::new();
+                    transcript.set_taken_cap(state::TRANSCRIPT_CELL_CAP);
+                    transcript
+                },
+                render_cache: crate::turn::RenderCache::default(),
                 last_pushed_was_blank: true,
                 last_pushed_kind: None,
-                last_response: String::new(),
-                copy_continues: false,
                 reflow: ReflowState::default(),
             },
             composer: ComposerState {
@@ -519,11 +506,8 @@ impl App {
                 stream_out_tokens: 0,
                 context_used_tokens: 0,
                 context_window_tokens: 0,
-                thinking_started_at: None,
                 phase: Phase::default(),
                 phase_at: Instant::now(),
-                started_tools: HashMap::new(),
-                settled_calls: HashSet::new(),
                 approval_prompt: None,
                 suppress_agent_events_until_session_cleared: false,
                 redo: None,

@@ -1,72 +1,20 @@
-//! What a tool call is as a step (design spec §9.6): its label's target, the
-//! size its result reports and the rows a failure adds. The words come from
-//! the label the tool declares (`agent::ToolLabel`, carried on `ToolStart`);
-//! the renderer in `render/tool.rs` lays them out; the scrollback joiner
-//! folds runs of reads or searches by [`Verb`].
+//! What a tool call is as a step (design spec §9.6) as the terminal draws it:
+//! its label's target cut to the width. What a step is beyond its words (its
+//! [`Verb`], the meta and the rows a failure adds, which steps fold) is the
+//! SDK's (`agent::turn::steps`); the renderer in `render/tool.rs` lays them
+//! out.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use agent::capabilities_core::ToolIdentity;
 use agent::model::tool_display::WORKSPACE;
-use agent::{present, LabelTarget, ToolLabel};
+use agent::{LabelTarget, ToolLabel};
 
 use crate::format;
 use crate::tui::WidthTier;
-use crate::turn::{ToolStatus, TurnBlock};
 
-/// The name of the user's own `!cmd` row (`events::submit`): a `Run` step
-/// that keeps its output, because the user asked to see it.
-pub(crate) const LOCAL_RUN: &str = "run";
-
-/// Folded rows start at this many steps in a row (§9.6).
-pub(crate) const FOLD_AT: usize = 3;
-
-/// What a step does beyond its words, for the rules that depend on it: which
-/// steps fold, the size a result reports, a failure's rows, a diff, the
-/// question card's title. Never what a row says: that is the tool's label.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Verb {
-    Read,
-    Search,
-    Edit,
-    Create,
-    Run,
-}
-
-impl Verb {
-    /// The kind of the tool `name`, if it is one of these: only a canonical
-    /// tool (`ToolIdentity`) or the user's own `!cmd` ([`LOCAL_RUN`]) has one.
-    pub(crate) fn of(name: &str) -> Option<Self> {
-        match ToolIdentity::parse(name) {
-            Some(ToolIdentity::Read) => Some(Self::Read),
-            Some(ToolIdentity::TextSearch | ToolIdentity::AstSearch | ToolIdentity::WebSearch) => {
-                Some(Self::Search)
-            }
-            Some(ToolIdentity::Edit) => Some(Self::Edit),
-            Some(ToolIdentity::Write) => Some(Self::Create),
-            Some(ToolIdentity::Bash) => Some(Self::Run),
-            Some(
-                ToolIdentity::WebFetch
-                | ToolIdentity::RepoMap
-                | ToolIdentity::DetectLanguages
-                | ToolIdentity::UseSkill,
-            ) => None,
-            None if name == LOCAL_RUN => Some(Self::Run),
-            None => None,
-        }
-    }
-
-    /// What a folded run of this verb counts: `3 files`, `4 searches`.
-    /// `None` for a verb that never folds.
-    pub(crate) const fn fold_noun(self) -> Option<(&'static str, &'static str)> {
-        match self {
-            Self::Read => Some(("file", "files")),
-            Self::Search => Some(("search", "searches")),
-            _ => None,
-        }
-    }
-}
+pub(crate) use agent::turn::steps::{meta, output, Verb, LOCAL_RUN};
 
 /// What the step acted on, cut to `width` cells: its label's target (§9.6),
 /// a path shortened from the left (§8; below the full tier, to its folder
@@ -124,57 +72,6 @@ pub(crate) fn local_run_label(command: &str) -> ToolLabel {
             .map_or(LabelTarget::None, |line| {
                 LabelTarget::Text(line.to_string())
             }),
-    }
-}
-
-/// What a step is to `agent::present`: the user's own `!cmd`, or a call to
-/// the tool `name` (by its identity, when it has one).
-fn present_step(name: &str) -> present::Step {
-    if name == LOCAL_RUN {
-        present::Step::Shell
-    } else {
-        present::Step::Call(ToolIdentity::parse(name))
-    }
-}
-
-/// A settled step's meta: its size, then its time (`112 lines · 12ms`,
-/// `agent::present::meta`).
-pub(crate) fn meta(
-    name: &str,
-    status: &ToolStatus,
-    result: Option<&str>,
-    elapsed_ms: Option<u64>,
-) -> String {
-    present::meta(
-        present_step(name),
-        *status == ToolStatus::Error,
-        result.unwrap_or_default(),
-        elapsed_ms,
-    )
-}
-
-/// The rows under a step (§9.6, `agent::present::output`): only for a
-/// failure, where they say why; the user's own `!cmd` keeps its output.
-/// `(text, is_error)` per row.
-pub(crate) fn output(name: &str, status: &ToolStatus, result: Option<&str>) -> Vec<(String, bool)> {
-    let (Some(raw), false) = (result, *status == ToolStatus::Running) else {
-        return Vec::new();
-    };
-    present::output(present_step(name), *status == ToolStatus::Error, raw)
-        .into_iter()
-        .map(|row| (row.text, row.error))
-        .collect()
-}
-
-/// The verb a settled step folds under: a successful read or search.
-pub(crate) fn fold_verb(block: &TurnBlock) -> Option<Verb> {
-    match block {
-        TurnBlock::ToolCall {
-            name,
-            status: ToolStatus::Done,
-            ..
-        } => Verb::of(name).filter(|verb| verb.fold_noun().is_some()),
-        _ => None,
     }
 }
 

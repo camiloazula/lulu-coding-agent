@@ -1,0 +1,837 @@
+//! The transcript: the blocks a conversation is made of, kept up to date from
+//! the agent's events.
+//!
+//! A frontend feeds every [`AgentEvent`] to [`Transcript::apply`] and draws
+//! (or sends) what comes out. The rules that decide what a turn looks like
+//! live here once, whatever draws it:
+//!
+//! - a rejected draft is never the answer ([`Transcript::collapse_tail`]);
+//! - an incomplete turn's narration is not an answer either, and its problem
+//!   stands in its place;
+//! - a step still running when its turn ends, is denied, or is stopped, is
+//!   settled with the words for it (`present::STEP_*`), once, in start order;
+//! - the live line's word is the last event that proves it ([`Phase`]);
+//! - settled reads fold ([`super::steps::FOLD_AT`]);
+//! - the footer, the notices, the problems and the way forward they offer.
+//!
+//! Blocks move through four places: *active* (the block streaming now),
+//! *running* (steps still running that something else pushed out of the
+//! active block), *pending* (settled, waiting for the consumer to take them)
+//! and *taken* (the consumer drew or sent them; a rejected draft can still
+//! reach back into them, and says so in [`Applied::reprint`]).
+
+use std::collections::{HashMap, HashSet};
+use std::time::Instant;
+
+use model::ToolLabel;
+use serde_json::Value;
+
+use super::{Block, Cell, Failure, Phase, Redo, ToolStatus};
+use crate::{present, AgentErrorSource, AgentEvent};
+
+/// A tool call as its `ToolStart` named it (design spec §9.6).
+#[derive(Debug, Clone)]
+pub struct Started {
+    pub name: String,
+    pub label: ToolLabel,
+    pub args: Value,
+    /// When the call started; its time counts from here.
+    pub at: Instant,
+}
+
+/// What an unstarted call is: its tool, its label and its arguments, for a
+/// step settled before its start arrived.
+pub type Unstarted = (String, ToolLabel, Value);
+
+/// What the turn does and has done, apart from its blocks.
+#[derive(Debug, Clone)]
+pub struct Live {
+    /// A turn is running ([`Transcript::begin`] to [`Transcript::finish`]).
+    pub streaming: bool,
+    /// When the turn began.
+    pub began: Option<Instant>,
+    /// What the turn does now, from the last event that says so.
+    pub phase: Phase,
+    /// When the phase's word last changed.
+    pub phase_at: Instant,
+    /// Output tokens the turn has streamed so far (`UsageUpdate`).
+    pub out_tokens: u32,
+    /// What `enter` on an empty input does: the last turn ended on a problem
+    /// with a way forward (design spec §9.10). Cleared when the next turn
+    /// begins.
+    pub redo: Option<Redo>,
+    started: HashMap<String, Started>,
+    settled: HashSet<String>,
+    thinking_began: Option<Instant>,
+}
+
+impl Live {
+    fn new(now: Instant) -> Self {
+        Self {
+            streaming: false,
+            began: None,
+            phase: Phase::default(),
+            phase_at: now,
+            out_tokens: 0,
+            redo: None,
+            started: HashMap::new(),
+            settled: HashSet::new(),
+            thinking_began: None,
+        }
+    }
+}
+
+/// What one event changed that its consumer must act on.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Applied {
+    /// A rejected draft or a repeating reply reached into blocks the
+    /// consumer had taken: they were replaced, so a consumer that drew them
+    /// must draw them again.
+    pub reprint: bool,
+    /// A step started (its `ToolStart` was not for a call settled already).
+    pub started: Option<String>,
+    /// The event ended the turn (`TurnIdle`, `Error`).
+    pub finished: bool,
+    /// The event set what `enter` offers (`Some(None)`: nothing).
+    pub redo: Option<Option<Redo>>,
+    /// What the turn does now, when the event says ([`Transcript::set_phase`]
+    /// moved it); with when its word last changed.
+    pub phase: Option<(Phase, Instant)>,
+    /// The output tokens streamed so far, when the event reports them.
+    pub out_tokens: Option<u32>,
+}
+
+/// The transcript of a conversation as a frontend shows it.
+#[derive(Debug)]
+pub struct Transcript {
+    /// Settled blocks the consumer has not taken yet, oldest first.
+    pub pending_blocks: Vec<Block>,
+    /// Blocks the consumer took, oldest first.
+    pub transcript_cells: Vec<Cell>,
+    /// The block streaming now.
+    pub active_block: Option<Block>,
+    /// Steps still running that text, reasoning or another step pushed out of
+    /// the active block, in start order: each ends with its own `ToolEnd` and
+    /// is taken once, settled.
+    pub running_steps: Vec<Block>,
+    /// Settled reads or searches in a row, kept while the run may still grow:
+    /// [`Transcript::fold_settle`] releases them as a fold or as they are.
+    pub held_steps: Vec<Block>,
+    /// What the turn is and has done.
+    pub live: Live,
+    pub last_response: String,
+    pub copy_continues: bool,
+    next_id: u64,
+    taken_cap: usize,
+    at: Option<Instant>,
+}
+
+impl Default for Transcript {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Transcript {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            pending_blocks: Vec::new(),
+            transcript_cells: Vec::new(),
+            active_block: None,
+            running_steps: Vec::new(),
+            held_steps: Vec::new(),
+            live: Live::new(Instant::now()),
+            last_response: String::new(),
+            copy_continues: false,
+            next_id: 0,
+            taken_cap: usize::MAX,
+            at: None,
+        }
+    }
+
+    /// Keep at most `cap` taken blocks, the oldest dropping first.
+    pub fn set_taken_cap(&mut self, cap: usize) {
+        self.taken_cap = cap;
+        self.trim_taken();
+    }
+
+    fn now(&self) -> Instant {
+        self.at.unwrap_or_else(Instant::now)
+    }
+
+    fn elapsed_ms(&self, since: Instant) -> u64 {
+        u64::try_from(self.now().saturating_duration_since(since).as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// The last answer, as `/copy` takes it: what the model has written since
+    /// the last tool call, carried across thoughts, notices and a rejected
+    /// draft that left the earlier part standing; empty once a whole-reply
+    /// rejection or an incomplete turn took it back.
+    #[must_use]
+    pub fn reply(&self) -> &str {
+        &self.last_response
+    }
+
+    /// Forget the reply (a new conversation).
+    pub fn clear_reply(&mut self) {
+        self.last_response.clear();
+        self.copy_continues = false;
+    }
+
+    /// Set the reply (a frontend restoring one).
+    pub fn set_reply(&mut self, text: impl Into<String>) {
+        self.last_response = text.into();
+    }
+
+    // ------------------------------------------------------------------
+    // The turn's edges.
+
+    /// A turn begins: the request is on its way and the engine reads it first.
+    pub fn begin(&mut self) {
+        self.begin_at(Instant::now());
+    }
+
+    /// [`Self::begin`] at `now`.
+    pub fn begin_at(&mut self, now: Instant) {
+        self.active_block = None;
+        self.live.streaming = true;
+        self.live.began = Some(now);
+        self.live.out_tokens = 0;
+        self.live.phase = Phase::Reading;
+        self.live.phase_at = now;
+        self.live.started.clear();
+        self.live.settled.clear();
+        // What `/copy` carried on belonged to the last turn.
+        self.copy_continues = false;
+        // A new turn answers the last one's problem, whatever it was.
+        self.live.redo = None;
+    }
+
+    /// The turn is over: steps that never settled are taken as they stand and
+    /// the live state is at rest.
+    pub fn finish(&mut self) {
+        self.release_running_steps();
+        self.live.streaming = false;
+        self.live.phase = Phase::default();
+        self.live.started.clear();
+        self.live.settled.clear();
+        self.live.began = None;
+    }
+
+    /// The agent task exited without a terminal event: the steps still running
+    /// stop, and the agent being gone is the turn's last block. A frontend
+    /// shows one typed failure instead of an endless wait.
+    pub fn agent_gone(&mut self) {
+        self.settle_running_steps(present::STEP_STOPPED);
+        self.flush_active();
+        self.live.redo = None;
+        self.pending_blocks.push(Block::AgentGone);
+        self.finish();
+    }
+
+    /// Forget the whole conversation: a new session.
+    pub fn clear(&mut self) {
+        self.pending_blocks.clear();
+        self.transcript_cells.clear();
+        self.active_block = None;
+        self.held_steps.clear();
+        self.running_steps.clear();
+        self.live.redo = None;
+        self.live.thinking_began = None;
+        self.clear_reply();
+    }
+
+    // ------------------------------------------------------------------
+    // Local blocks and what the consumer takes.
+
+    /// A block the frontend adds itself (the person's message, a command's
+    /// output): settled at once, in order with the rest.
+    pub fn push(&mut self, block: Block) {
+        self.pending_blocks.push(block);
+    }
+
+    /// The settled blocks not yet taken, oldest first.
+    pub fn take_pending(&mut self) -> Vec<Block> {
+        std::mem::take(&mut self.pending_blocks)
+    }
+
+    /// Record `block` as taken (drawn, sent) and give it its id.
+    pub fn mark_taken(&mut self, block: Block) {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.transcript_cells.push(Cell { id, block });
+        self.trim_taken();
+    }
+
+    fn trim_taken(&mut self) {
+        if self.transcript_cells.len() > self.taken_cap {
+            let excess = self.transcript_cells.len() - self.taken_cap;
+            self.transcript_cells.drain(0..excess);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Events.
+
+    /// Apply one event of the turn.
+    pub fn apply(&mut self, event: &AgentEvent) -> Applied {
+        let mut applied = Applied::default();
+        // What the turn does now (§7). A start or an end for a call settled
+        // already (a deny, a stop) says nothing of it.
+        let settled = matches!(
+            event,
+            AgentEvent::ToolStart { call_id, .. } | AgentEvent::ToolEnd { call_id, .. }
+                if self.live.settled.contains(call_id)
+        );
+        if !settled {
+            let tools_running = match event {
+                AgentEvent::ToolEnd { call_id, .. } => {
+                    self.live.started.keys().any(|id| id != call_id)
+                }
+                _ => !self.live.started.is_empty(),
+            };
+            let next = self.live.phase.clone().after(event, tools_running);
+            self.set_phase(next);
+            applied.phase = Some((self.live.phase.clone(), self.live.phase_at));
+        }
+        match event {
+            AgentEvent::TextDelta { data } => self.append_text(data),
+            AgentEvent::ThinkingDelta { data } => self.append_thinking(data),
+            // The model began a call: what it wrote before is whole, a thought
+            // included, and settles now rather than when the call is
+            // dispatched. The call itself shows from the phase, never as a
+            // block: the run may discard it.
+            AgentEvent::ToolCalling { .. } => self.flush_active(),
+            // The answer streamed so far was a draft a capability sent back.
+            AgentEvent::DraftRejected {
+                capability,
+                reason,
+                draft_solid_bytes,
+            } => {
+                applied.reprint =
+                    self.reject_draft(capability.clone(), reason.clone(), *draft_solid_bytes);
+            }
+            // The model stopped before finishing: the narration stays where it
+            // streamed, and the problem closes it where an answer would be.
+            AgentEvent::TurnIncomplete { ending } => {
+                self.settle_running_steps(present::STEP_NO_RESULT);
+                self.flush_active();
+                // `/copy` takes the last answer; the narration is not one.
+                self.last_response.clear();
+                self.copy_continues = false;
+                self.live.redo = (!ending.recovery_spent).then_some(Redo::Resume);
+                applied.redo = Some(self.live.redo);
+                self.pending_blocks.push(Block::Incomplete {
+                    ending: ending.clone(),
+                });
+            }
+            AgentEvent::ToolStart {
+                name,
+                label,
+                args,
+                call_id,
+            } => {
+                if !self.live.settled.contains(call_id) {
+                    self.start_step(name, label, args, call_id);
+                    applied.started = Some(call_id.clone());
+                }
+            }
+            AgentEvent::ToolEnd { call_id, result } => {
+                if !self.live.settled.contains(call_id) {
+                    self.end_step(call_id, result);
+                }
+            }
+            AgentEvent::UsageUpdate { output_tokens, .. } => {
+                self.live.out_tokens = *output_tokens;
+                applied.out_tokens = Some(*output_tokens);
+            }
+            // Model output is complete: flush the answer and add the footer,
+            // but the turn is not over until `TurnIdle`.
+            AgentEvent::Done {
+                input_tokens,
+                output_tokens,
+            } => {
+                // A step that lost its end settles above the footer.
+                self.settle_running_steps(present::STEP_NO_RESULT);
+                self.flush_active();
+                let elapsed = self.live.began.map_or(0, |began| self.elapsed_ms(began));
+                if *input_tokens > 0 || *output_tokens > 0 || elapsed > 0 {
+                    self.pending_blocks.push(Block::Stats {
+                        in_tok: *input_tokens,
+                        out_tok: *output_tokens,
+                        elapsed_ms: elapsed,
+                    });
+                }
+            }
+            AgentEvent::TurnIdle => {
+                self.finish();
+                applied.finished = true;
+            }
+            AgentEvent::Error { message, source } => {
+                self.settle_running_steps(present::STEP_STOPPED);
+                self.flush_active();
+                self.release_running_steps();
+                // A user-initiated cancel arrives on this channel too, but
+                // it is not a failure: it closes the turn in place of the
+                // footer.
+                let failure = match source {
+                    AgentErrorSource::Cancel => {
+                        let elapsed_ms = self.live.began.map_or(0, |began| self.elapsed_ms(began));
+                        self.pending_blocks.push(Block::Cancelled { elapsed_ms });
+                        None
+                    }
+                    AgentErrorSource::Run => Some(Failure::Run),
+                    AgentErrorSource::OutOfMemory => Some(Failure::OutOfMemory),
+                    AgentErrorSource::Agent => Some(Failure::Session),
+                };
+                if let Some(failure) = failure {
+                    self.pending_blocks.push(Block::Failed {
+                        failure,
+                        message: message.clone(),
+                    });
+                    // Only a failed run is worth running again: a
+                    // session-layer failure would fail the same way.
+                    self.live.redo = failure.worth_retrying().then_some(Redo::TryAgain);
+                    applied.redo = Some(self.live.redo);
+                }
+                self.finish();
+                applied.finished = true;
+            }
+            AgentEvent::Compacting => self.notice(present::COMPACTING.to_string()),
+            AgentEvent::Compacted { before, after, .. } => {
+                // Same outcome as a manual `/compact`, so the same notice.
+                self.notice(present::compacted(*before, *after));
+            }
+            AgentEvent::PromptCut { expected, reported } => {
+                self.notice(present::prompt_cut(*expected, *reported));
+            }
+            AgentEvent::ThinkingCut { thought, limit } => {
+                self.notice(present::thinking_cut(*thought, *limit));
+            }
+            // The reply began repeating itself and was stopped. What streamed
+            // of the loop is taken off (the notice says it was dropped, as a
+            // rejected draft's row stands for its text); the saved reply ends
+            // before it, and so does the reply.
+            AgentEvent::RepeatCut { dropped, bytes } => {
+                let mut kept = self.last_response.clone();
+                present::drop_tail(&mut kept, *bytes);
+                let looped = present::solid_bytes(&self.last_response[kept.len()..]);
+                self.last_response = kept;
+                if looped > 0 {
+                    applied.reprint = self.collapse_tail(Some(looped), None);
+                } else {
+                    self.flush_active();
+                }
+                self.pending_blocks.push(Block::System {
+                    text: present::repeat_cut(*dropped),
+                });
+            }
+            // Not the turn's: the frontend's own business (the context
+            // meter belongs to the conversation, not to one turn).
+            AgentEvent::ContextUsage { .. }
+            | AgentEvent::ApprovalRequest { .. }
+            | AgentEvent::SlashCommandsUpdated { .. }
+            | AgentEvent::SessionSaved { .. }
+            | AgentEvent::SessionCleared
+            | AgentEvent::SessionSettingChanged { .. } => {}
+        }
+        applied
+    }
+
+    /// [`Self::apply`] for an event that arrived at `at` rather than now (one
+    /// a frontend held behind a question): a step's time counts from there.
+    pub fn apply_at(&mut self, event: &AgentEvent, at: Instant) -> Applied {
+        self.at = Some(at);
+        let applied = self.apply(event);
+        self.at = None;
+        applied
+    }
+
+    /// Move the turn to `phase`. A new word restarts the light's sweep; the
+    /// same word (a second call being written) carries it on.
+    pub fn set_phase(&mut self, phase: Phase) {
+        if phase.label() != self.live.phase.label() {
+            self.live.phase_at = self.now();
+        }
+        self.live.phase = phase;
+    }
+
+    fn notice(&mut self, text: String) {
+        self.flush_active();
+        self.pending_blocks.push(Block::System { text });
+    }
+
+    /// Whether `call_id` was settled without its own end (denied, stopped, or
+    /// ended without a result): a start or an end for it changes nothing.
+    #[must_use]
+    pub fn is_settled(&self, call_id: &str) -> bool {
+        self.live.settled.contains(call_id)
+    }
+
+    /// The call `call_id` as its `ToolStart` named it, while it has not ended.
+    #[must_use]
+    pub fn started(&self, call_id: &str) -> Option<&Started> {
+        self.live.started.get(call_id)
+    }
+
+    /// Every call started and not yet ended.
+    pub fn started_calls(&self) -> impl Iterator<Item = (&String, &Started)> {
+        self.live.started.iter()
+    }
+
+    /// Put the start of `call_id` at `at` (a frontend's test harness, or a
+    /// call announced by its permission request whose own start arrived).
+    pub fn set_started_at(&mut self, call_id: &str, at: Instant) {
+        if let Some(call) = self.live.started.get_mut(call_id) {
+            call.at = at;
+        }
+    }
+
+    /// Record a call as started without a block: the frontend drew it itself.
+    pub fn record_started(&mut self, call_id: String, started: Started) {
+        self.live.started.insert(call_id, started);
+    }
+
+    /// How long `call_id` has run, if it has started and not ended.
+    #[must_use]
+    pub fn running_ms(&self, call_id: &str) -> Option<u64> {
+        self.live
+            .started
+            .get(call_id)
+            .map(|call| self.elapsed_ms(call.at))
+    }
+
+    // ------------------------------------------------------------------
+    // Streaming blocks.
+
+    /// Finalize the active block. A text or thought with nothing in it is
+    /// dropped; a thought is stamped with how long the model thought.
+    pub fn flush_active(&mut self) {
+        let Some(mut block) = self.active_block.take() else {
+            return;
+        };
+        let drop_empty = match &block {
+            Block::Text { text } | Block::Thinking { text, .. } => text.is_empty(),
+            _ => false,
+        };
+        if let Block::Thinking {
+            elapsed_ms: elapsed_ms @ None,
+            ..
+        } = &mut block
+        {
+            if let Some(began) = self.live.thinking_began.take() {
+                *elapsed_ms = Some(self.elapsed_ms(began));
+            }
+        }
+        if !drop_empty {
+            self.pending_blocks.push(block);
+        }
+    }
+
+    /// Append `data` to the active block when it is already text, or finalize
+    /// whatever else was active and start a new text block.
+    pub fn append_text(&mut self, data: &str) {
+        let starting_new = !matches!(self.active_block, Some(Block::Text { .. }));
+        if starting_new {
+            self.park_running_step();
+            self.flush_active();
+            self.active_block = Some(Block::Text {
+                text: String::new(),
+            });
+            // The reply starts over with this text, unless it carries on the
+            // reply so far (after a thought or a notice, or after a rejected
+            // draft left the earlier part standing).
+            if !self.copy_continues {
+                self.last_response.clear();
+            }
+        }
+        if let Some(Block::Text { text }) = &mut self.active_block {
+            text.push_str(data);
+            self.last_response.push_str(data);
+            self.copy_continues = true;
+        }
+    }
+
+    /// Same shape as [`Self::append_text`], for reasoning.
+    pub fn append_thinking(&mut self, data: &str) {
+        if !matches!(self.active_block, Some(Block::Thinking { .. })) {
+            self.park_running_step();
+            self.flush_active();
+            self.active_block = Some(Block::Thinking {
+                text: String::new(),
+                elapsed_ms: None,
+            });
+            self.live.thinking_began = Some(self.now());
+        }
+        if let Some(Block::Thinking { text, .. }) = &mut self.active_block {
+            text.push_str(data);
+        }
+    }
+
+    /// Take the first `split_at` bytes off the active text, for a consumer
+    /// that prints a block as soon as it closes. The rest stays active.
+    /// Returns what was taken; the consumer records it with
+    /// [`Self::mark_taken`] once it has drawn it.
+    pub fn take_text_front(&mut self, split_at: usize) -> Option<String> {
+        let Some(Block::Text { text }) = &mut self.active_block else {
+            return None;
+        };
+        if split_at > text.len() || !text.is_char_boundary(split_at) {
+            return None;
+        }
+        let tail = text.split_off(split_at);
+        Some(std::mem::replace(text, tail))
+    }
+
+    // ------------------------------------------------------------------
+    // Steps.
+
+    fn start_step(&mut self, name: &str, label: &ToolLabel, args: &Value, call_id: &str) {
+        // A step still running (calls in parallel) stays live.
+        self.park_running_step();
+        self.flush_active();
+        // The text before a call is no longer the start of an answer.
+        self.copy_continues = false;
+        self.live.started.insert(
+            call_id.to_string(),
+            Started {
+                name: name.to_string(),
+                label: label.clone(),
+                args: args.clone(),
+                at: self.now(),
+            },
+        );
+        self.active_block = Some(Block::ToolCall {
+            call_id: call_id.to_string(),
+            name: name.to_string(),
+            label: label.clone(),
+            args: args.clone(),
+            status: ToolStatus::Running,
+            result: None,
+            elapsed_ms: None,
+        });
+    }
+
+    fn end_step(&mut self, call_id: &str, result: &str) {
+        // What the call's `ToolStart` said, taken before the active block is
+        // borrowed mutably below.
+        let started = self.live.started.remove(call_id);
+        let elapsed_ms = started.as_ref().map(|tool| self.elapsed_ms(tool.at));
+        let status = status_of(result);
+        // Most of the time the active block is this call (serial execution).
+        if let Some(Block::ToolCall {
+            call_id: cid,
+            status: state,
+            result: slot,
+            elapsed_ms: block_elapsed,
+            ..
+        }) = &mut self.active_block
+        {
+            if cid == call_id {
+                *state = status;
+                *slot = Some(result.to_string());
+                *block_elapsed = elapsed_ms;
+                self.flush_active();
+                return;
+            }
+        }
+        // The call left the active block when text or reasoning opened one of
+        // its own, and waits running: it settles there and is taken once.
+        if self.settle_running_step(call_id, status, result.to_string(), elapsed_ms) {
+            return;
+        }
+        // Otherwise it lands as a settled step of its own, in the words its
+        // `ToolStart` gave it.
+        self.flush_active();
+        if let Some(tool) = started {
+            self.pending_blocks.push(Block::ToolCall {
+                call_id: call_id.to_string(),
+                name: tool.name,
+                label: tool.label,
+                args: tool.args,
+                status,
+                result: Some(result.to_string()),
+                elapsed_ms,
+            });
+        } else {
+            // An end with no start has no words to show.
+            tracing::warn!(%call_id, "a tool call ended that never started");
+        }
+    }
+
+    /// A step still running when text, reasoning or another step opens a
+    /// block of its own leaves the active block for the running steps rather
+    /// than being taken running: its `ToolEnd` takes it once, settled.
+    fn park_running_step(&mut self) {
+        if matches!(&self.active_block, Some(block) if block.is_running_step()) {
+            if let Some(step) = self.active_block.take() {
+                self.running_steps.push(step);
+            }
+        }
+    }
+
+    /// The step `call_id` settled with `result` after `elapsed`, if it is one
+    /// that was kept running: it leaves to be taken. `false` when no running
+    /// step has that id.
+    fn settle_running_step(
+        &mut self,
+        call_id: &str,
+        status: ToolStatus,
+        result: String,
+        elapsed: Option<u64>,
+    ) -> bool {
+        let Some(at) = self
+            .running_steps
+            .iter()
+            .position(|step| step.call_id() == Some(call_id))
+        else {
+            return false;
+        };
+        let mut step = self.running_steps.remove(at);
+        if let Block::ToolCall {
+            status: s,
+            result: r,
+            elapsed_ms,
+            ..
+        } = &mut step
+        {
+            *s = status;
+            *r = Some(result);
+            *elapsed_ms = elapsed;
+        }
+        // Whatever is active closes first, so the step lands after it; a step
+        // still running there stays live too.
+        self.park_running_step();
+        self.flush_active();
+        self.pending_blocks.push(step);
+        true
+    }
+
+    /// Settle `call_id`'s step without its own end, as a failure that says
+    /// `why` ([`present::STEP_DENIED`]): in the active block, among the
+    /// running steps, or, when its start has not arrived yet, as a new step
+    /// drawn from `unstarted`. A `ToolStart` or `ToolEnd` that arrives for it
+    /// later changes nothing.
+    pub fn settle_unfinished(&mut self, call_id: &str, why: &str, unstarted: Option<Unstarted>) {
+        if !self.live.settled.insert(call_id.to_string()) {
+            return;
+        }
+        let result = present::unfinished_step(why);
+        let elapsed = self
+            .live
+            .started
+            .remove(call_id)
+            .map(|tool| self.elapsed_ms(tool.at));
+        if let Some(Block::ToolCall {
+            call_id: active,
+            status,
+            result: settled,
+            elapsed_ms,
+            ..
+        }) = self.active_block.as_mut()
+        {
+            if active == call_id {
+                *status = ToolStatus::Error;
+                *settled = Some(result);
+                *elapsed_ms = elapsed;
+                self.flush_active();
+                return;
+            }
+        }
+        if self.settle_running_step(call_id, ToolStatus::Error, result.clone(), elapsed) {
+            return;
+        }
+        if let Some((name, label, args)) = unstarted {
+            self.park_running_step();
+            self.flush_active();
+            self.pending_blocks.push(Block::ToolCall {
+                call_id: call_id.to_string(),
+                name,
+                label,
+                args,
+                status: ToolStatus::Error,
+                result: Some(result),
+                elapsed_ms: None,
+            });
+        }
+    }
+
+    /// The steps still running, in the order they started: those kept among
+    /// the running steps (a step is kept when the next one opens), then the
+    /// active block's.
+    fn running_call_ids(&self) -> Vec<String> {
+        let mut running: Vec<String> = self
+            .running_steps
+            .iter()
+            .filter_map(|step| step.call_id().map(str::to_string))
+            .collect();
+        if let Some(block) = &self.active_block {
+            if block.is_running_step() {
+                running.extend(block.call_id().map(str::to_string));
+            }
+        }
+        running
+    }
+
+    /// Every step still running settles without its own end, as a failure
+    /// that says `why` ([`present::STEP_STOPPED`] when the turn stopped,
+    /// [`present::STEP_NO_RESULT`] when it finished), in the order they
+    /// started, so none reads `running` once the turn is over.
+    pub fn settle_running_steps(&mut self, why: &str) {
+        for call_id in self.running_call_ids() {
+            self.settle_unfinished(&call_id, why, None);
+        }
+    }
+
+    /// The person denied `call_id`'s call, which stops the turn. Its step
+    /// settles as denied and every other step still running as stopped, all at
+    /// once and in the order they started, so the rows read in start order
+    /// whichever call was denied. `unstarted` is as for
+    /// [`Self::settle_unfinished`]; a call whose start has not arrived started
+    /// last.
+    pub fn deny(&mut self, call_id: &str, unstarted: Option<Unstarted>) {
+        let running = self.running_call_ids();
+        let at = running
+            .iter()
+            .position(|id| id == call_id)
+            .unwrap_or(running.len());
+        for id in &running[..at] {
+            self.settle_unfinished(id, present::STEP_STOPPED, None);
+        }
+        self.settle_unfinished(call_id, present::STEP_DENIED, unstarted);
+        for id in running.iter().skip(at + 1) {
+            self.settle_unfinished(id, present::STEP_STOPPED, None);
+        }
+    }
+
+    /// The turn ended with steps that never settled: they are taken as they
+    /// stand, with how long they had run.
+    fn release_running_steps(&mut self) {
+        let mut steps = std::mem::take(&mut self.running_steps);
+        for step in &mut steps {
+            if let Block::ToolCall {
+                call_id,
+                elapsed_ms,
+                ..
+            } = step
+            {
+                *elapsed_ms = self.running_ms(call_id);
+            }
+        }
+        self.pending_blocks.extend(steps);
+    }
+}
+
+/// The state of a settled step from its result: a failure (both envelope
+/// shapes, the bare `{"error":…}` of a handler error included) is
+/// [`ToolStatus::Error`]; the classification is shared with every frontend by
+/// [`capabilities_core::is_error_result`].
+#[must_use]
+pub fn status_of(result: &str) -> ToolStatus {
+    if capabilities_core::is_error_result(result) {
+        ToolStatus::Error
+    } else {
+        ToolStatus::Done
+    }
+}

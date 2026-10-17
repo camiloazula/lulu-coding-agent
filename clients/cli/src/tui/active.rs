@@ -35,8 +35,7 @@ pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
             ..
         } = &mut running
         {
-            let started = app.turn.started_tools.get(call_id.as_str());
-            *elapsed_ms = started.map(|tool| tool.at.elapsed().as_millis() as u64);
+            *elapsed_ms = app.conversation.running_ms(call_id);
         }
         running
     };

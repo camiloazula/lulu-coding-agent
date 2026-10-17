@@ -88,7 +88,7 @@ fn renders_write_envelope_matching_actual_sandbox_shape() {
     })
     .to_string();
     assert!(
-        diff("write", &ToolStatus::Done, &result_json, 80).is_some(),
+        diff("write", ToolStatus::Done, &result_json, 80).is_some(),
         "the sandbox's shape must draw a diff, not the plain row"
     );
     let lines = step("write", &result_json, 80);
@@ -130,17 +130,17 @@ fn renders_edit_envelope_matching_actual_sandbox_shape() {
 #[test]
 fn returns_none_for_non_edit_write_tools() {
     let result = r#"{"code":"ok","data":{"path":"x","before":"a","after":"b"}}"#;
-    assert!(diff("bash", &ToolStatus::Done, result, 80).is_none());
-    assert!(!shows_diff("bash", &ToolStatus::Done, Some(result)));
+    assert!(diff("bash", ToolStatus::Done, result, 80).is_none());
+    assert!(!shows_diff("bash", ToolStatus::Done, Some(result)));
 }
 
 #[test]
 fn returns_none_for_error_status() {
     let result = r#"{"code":"ok","data":{"path":"x","before":"a","after":"b"}}"#;
-    assert!(diff("edit", &ToolStatus::Error, result, 80).is_none());
-    assert!(diff("edit", &ToolStatus::Running, result, 80).is_none());
-    assert!(shows_diff("edit", &ToolStatus::Done, Some(result)));
-    assert!(!shows_diff("edit", &ToolStatus::Done, None));
+    assert!(diff("edit", ToolStatus::Error, result, 80).is_none());
+    assert!(diff("edit", ToolStatus::Running, result, 80).is_none());
+    assert!(shows_diff("edit", ToolStatus::Done, Some(result)));
+    assert!(!shows_diff("edit", ToolStatus::Done, None));
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn returns_none_for_truncated_capture() {
     // A capture cut at its limit is `truncated`, one meaning of the code.
     let result =
         r#"{"code":"truncated","data":{"path":"x","before":"a","after":"b","truncated":true}}"#;
-    assert!(diff("edit", &ToolStatus::Done, result, 80).is_none());
+    assert!(diff("edit", ToolStatus::Done, result, 80).is_none());
     // The step is then an ordinary row, not a diff block.
     let text = lines_to_strings(&step("edit", result, 80));
     assert_eq!(
@@ -295,14 +295,14 @@ fn the_whole_diff_has_every_row_and_more_context() {
         text.replacen(&format!("line {at}\n"), &format!("new {at}\n"), 1)
     });
     let result = edit_json("long.txt", &before, &after);
-    let edit = whole("edit", &ToolStatus::Done, &result, 80).unwrap();
+    let edit = whole("edit", ToolStatus::Done, &result, 80).unwrap();
     let text = lines_to_strings(&edit.rows);
     // 20 removed, 20 added, 3 context rows after them; no fold row.
     assert_eq!(text.len(), 43, "{text:#?}");
     assert!(!text.iter().any(|row| row.contains("more line")));
     assert!(text[42].trim_end().ends_with("line 23"), "{text:#?}");
     let created = create_json("new.rs", &numbered(24));
-    let created = whole("write", &ToolStatus::Done, &created, 80).unwrap();
+    let created = whole("write", ToolStatus::Done, &created, 80).unwrap();
     assert_eq!(created.rows.len(), 24, "a new file whole");
 }
 

@@ -72,7 +72,7 @@ pub(crate) struct Diff {
 }
 
 /// Whether a step is drawn as a diff (it is then a block of its own).
-pub(crate) fn shows_diff(name: &str, status: &ToolStatus, result: Option<&str>) -> bool {
+pub(crate) fn shows_diff(name: &str, status: ToolStatus, result: Option<&str>) -> bool {
     result.is_some_and(|result| capture(name, status, result).is_some())
 }
 
@@ -115,19 +115,19 @@ impl Extent {
 
 /// The diff of a settled edit or write step, or `None` when the step is not
 /// one or its result carries no text to compare.
-pub(crate) fn diff(name: &str, status: &ToolStatus, result: &str, width: usize) -> Option<Diff> {
+pub(crate) fn diff(name: &str, status: ToolStatus, result: &str, width: usize) -> Option<Diff> {
     captured(name, status, result, width, Extent::Step)
 }
 
 /// The same step's diff whole, as the detail view shows it (§9.15): not
 /// folded, with three rows of context each side.
-pub(crate) fn whole(name: &str, status: &ToolStatus, result: &str, width: usize) -> Option<Diff> {
+pub(crate) fn whole(name: &str, status: ToolStatus, result: &str, width: usize) -> Option<Diff> {
     captured(name, status, result, width, Extent::Whole)
 }
 
 fn captured(
     name: &str,
-    status: &ToolStatus,
+    status: ToolStatus,
     result: &str,
     width: usize,
     extent: Extent,
@@ -158,8 +158,8 @@ pub(crate) fn preview(
     }
 }
 
-fn capture(name: &str, status: &ToolStatus, result: &str) -> Option<FileChange> {
-    if *status != ToolStatus::Done {
+fn capture(name: &str, status: ToolStatus, result: &str) -> Option<FileChange> {
+    if status != ToolStatus::Done {
         return None;
     }
     present::file_change(ToolIdentity::parse(name)?, result)

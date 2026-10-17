@@ -5,11 +5,11 @@
 
 use std::time::Instant;
 
-use agent::AgentEvent;
+use crate::AgentEvent;
 
 /// The turn's phase, set by each agent event that says what comes next.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Phase {
+pub enum Phase {
     /// A request is sent and nothing of its reply has come back: the engine
     /// is reading it, which on a local model is most of the wait. The first
     /// of a turn, or the next once the last tool running ended: its result
@@ -37,7 +37,7 @@ pub(crate) enum Phase {
 
 impl Phase {
     /// The live line's word for it, in sentence case like a step's verb.
-    pub(crate) const fn label(&self) -> &'static str {
+    pub const fn label(&self) -> &'static str {
         match self {
             Self::Reading => "Reading",
             Self::Thinking => "Thinking",
@@ -54,7 +54,7 @@ impl Phase {
     /// together). A gauge or a saved session says nothing of what the turn
     /// does, so it leaves the phase as it is; a call being written ends with
     /// the next event that is not a gauge, its response's count at the latest.
-    pub(crate) fn after(self, event: &AgentEvent, tools_running: bool) -> Self {
+    pub fn after(self, event: &AgentEvent, tools_running: bool) -> Self {
         match event {
             // Whitespace alone shows nothing: it keeps an answer `Writing`,
             // and otherwise ends what came before (a thought, the read)
@@ -100,7 +100,7 @@ impl Phase {
     /// The verb of the call being written and when it began, when the
     /// model is writing one of lulu's own tools: the pending step row
     /// (§9.6). `None` while it writes a call it cannot name.
-    pub(crate) fn pending_call(&self) -> Option<(&str, Instant)> {
+    pub fn pending_call(&self) -> Option<(&str, Instant)> {
         match self {
             Self::Calling {
                 verb: Some(verb),
@@ -110,6 +110,3 @@ impl Phase {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -239,12 +239,20 @@ impl Session {
         let now = Instant::now();
         self.app.app_start = now;
         if self.app.turn.is_streaming {
-            self.app.turn.stream_start = now.checked_sub(Duration::from_secs(elapsed_s));
+            let began = now.checked_sub(Duration::from_secs(elapsed_s));
+            self.app.conversation.live.began = began;
+            self.app.turn.stream_start = began;
         }
-        for tool in self.app.turn.started_tools.values_mut() {
-            tool.at = now;
+        let calls: Vec<String> = self
+            .app
+            .conversation
+            .started_calls()
+            .map(|(call_id, _)| call_id.clone())
+            .collect();
+        for call_id in calls {
+            self.app.conversation.set_started_at(&call_id, now);
         }
-        let conversation = &mut self.app.conversation;
+        let conversation = &mut self.app.conversation.transcript;
         for block in conversation
             .pending_blocks
             .iter_mut()

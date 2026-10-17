@@ -296,7 +296,7 @@ pub(crate) fn compute_chrome(
                 .or(app.conversation.running_steps.first())
                 .or(app.conversation.active_block.as_ref())
                 .zip(app.conversation.last_pushed_kind)
-                .is_some_and(|(a, k)| a.kind() != k),
+                .is_some_and(|(a, k)| crate::turn::BlockExt::kind(a) != k),
     );
     // Working is one rendered row. Its separator is a distinct section so the
     // layout enforces exactly one blank between rendered items without adding
