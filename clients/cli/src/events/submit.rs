@@ -107,6 +107,11 @@ pub(crate) async fn handle_submit(
     images: Vec<Part>,
 ) -> SlashAction {
     let trimmed = text.trim();
+    // What the model and the commands get: each paste chip swapped for its
+    // text (§9.1). What kind of message it is, and what the transcript shows,
+    // stay with the chips, so a pasted `/etc/hosts` is never taken for a
+    // command.
+    let expanded = app.expand_pastes(&text);
     // A leading '/' is a slash command when its verb is one lulu dispatches
     // (`slash::is_known_verb`, the same set as `handle_slash`), or when it is a
     // bare `/word` that cannot be a path: that is a command attempt, and
@@ -122,7 +127,7 @@ pub(crate) async fn handle_submit(
         // or dispatch agent ops; they should not create a visible conversation
         // turn in the TUI. A prompt with an image is always a model turn, which
         // matches ACP and prevents an attachment from being discarded silently.
-        return slash::handle_slash(app, op_tx, pending_tx, trimmed).await;
+        return slash::handle_slash(app, op_tx, pending_tx, expanded.trim()).await;
     }
     // Anything else starting with '/' is a path, or prose that happens to
     // start with a slash: fall through to chat.
@@ -136,12 +141,14 @@ pub(crate) async fn handle_submit(
     // `!cmd` is the user's own action, not a tool call the model proposed).
     // We still spawn it off the run loop so a slow command can't freeze the
     // UI.
-    if images.is_empty() {
-        if let Some(cmd) = text.trim().strip_prefix('!') {
-            let cmd = cmd.to_string();
-            spawn_local_shell(cmd, local_tx);
-            return SlashAction::Continue;
-        }
+    if images.is_empty() && text.trim().starts_with('!') {
+        let cmd = expanded
+            .trim()
+            .strip_prefix('!')
+            .unwrap_or_default()
+            .to_string();
+        spawn_local_shell(cmd, local_tx);
+        return SlashAction::Continue;
     }
 
     // Saved `!cmd` runs go with this message, after its words: a card still
@@ -161,7 +168,7 @@ pub(crate) async fn handle_submit(
     if op_tx
         .send(AgentOp::Chat {
             session_id,
-            text,
+            text: expanded,
             images,
         })
         .await
@@ -783,5 +790,76 @@ mod tests {
             .map(|span| span.content.as_ref())
             .collect();
         assert_eq!(row.trim(), "→ No step to open yet");
+    }
+
+    fn trace() -> String {
+        (1..=20)
+            .map(|n| format!("  at frame {n}\n"))
+            .collect::<Vec<_>>()
+            .concat()
+    }
+
+    /// Submit what `typed` says once its `{}` holds a pasted `trace`, as the
+    /// run loop does: the chip in the text, the paste held by the composer.
+    async fn submit_with_paste(
+        app: &mut App,
+        typed: &str,
+        pasted: &str,
+    ) -> (Option<AgentOp>, mpsc::UnboundedReceiver<TurnBlock>) {
+        app.paste_into_input(pasted);
+        let chip = app.composer.input_buf.clone();
+        app.composer.input_buf.clear();
+        let text = typed.replace("{}", &chip);
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (local_tx, local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        app.session_id = Some("s-1".to_string());
+        handle_submit(app, &op_tx, &local_tx, &pending_tx, text, Vec::new()).await;
+        drop(op_tx);
+        (op_rx.recv().await, local_rx)
+    }
+
+    #[tokio::test]
+    async fn the_model_gets_the_pasted_text_and_the_transcript_keeps_the_chip() {
+        let mut app = test_app();
+        let pasted = trace();
+        let (op, _local) = submit_with_paste(&mut app, "why does {} fail?", &pasted).await;
+        assert!(matches!(
+            op,
+            Some(AgentOp::Chat { text, .. }) if text == format!("why does {pasted} fail?")
+        ));
+        let echoed = app
+            .conversation
+            .pending_blocks
+            .iter()
+            .find_map(|block| match block {
+                TurnBlock::UserBar { text } => Some(text.clone()),
+                _ => None,
+            });
+        assert_eq!(
+            echoed.as_deref(),
+            Some("why does [Pasted text #1 · 20 lines] fail?")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pasted_slash_path_is_chat_not_a_command() {
+        let mut app = test_app();
+        let pasted = format!("/help\n{}", trace());
+        let (op, _local) = submit_with_paste(&mut app, "{}", &pasted).await;
+        assert!(matches!(
+            op,
+            Some(AgentOp::Chat { text, .. }) if text == pasted
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_shell_command_runs_with_the_pasted_text() {
+        let mut app = test_app();
+        let pasted = format!("{}echo done", "true\n".repeat(5));
+        let (op, mut local) = submit_with_paste(&mut app, "!{}", &pasted).await;
+        assert!(op.is_none(), "a !cmd is not a model turn");
+        let ran = local.recv().await.expect("the run's block");
+        assert!(format!("{ran:?}").contains("done"), "{ran:?}");
     }
 }

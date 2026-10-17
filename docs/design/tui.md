@@ -333,6 +333,22 @@ a turn runs or a `/resume` load is pending, `enter` queues. A question disables 
 the question above to continue`, all `hint`, no caret, typed text kept.
 Under a sheet the empty input shows no placeholder: typing goes to the sheet.
 
+**A long paste is a chip.** A paste of more than 3 lines or 800 characters into
+the input shows as `[Pasted text #1 · 212 lines]` (`· 4,100 chars` when it is
+one line), in accent like an `@path`, and is held apart. It is plain text in the
+input: the caret moves through it, wraps with it and types around it, and the
+number is the one `[Image #N]` counts with, so no two chips repeat. When the
+message is sent, each chip is swapped in place for its text, in what the model
+receives and in what `!cmd` or a `/command` is run with; your message in
+scrollback (§9.4), the queued row and `↑` history keep the chip, and a chip
+recalled from history still names its text. `backspace` after a chip, or
+`delete` before it, removes all of it; any other edit inside it leaves plain
+text, which is sent as it is. What kind of message it is (a command, a `!cmd`)
+is decided by what you typed, not by the pasted text. A short paste, a paste
+into a sheet, the palette or the file picker, and a dropped image file (still
+`[Image #N]`) are unchanged. There is no way to look at a paste before sending
+it: you just pasted it.
+
 ### 9.2 Hint row
 
 `key action` pairs, key in `text` bold, action in `hint`, separated by

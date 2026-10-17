@@ -55,6 +55,8 @@ enum Screen {
     Aside,
     /// A `!cmd` run that ended during a turn, asking to be saved (§9.18).
     Shell,
+    /// A long paste held behind its chip in the input (§9.1).
+    Paste,
     Palette,
     Model,
     /// The same tab with keys lulu holds and will not use (a project config
@@ -109,7 +111,7 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 31] = [
+    const ALL: [Screen; 32] = [
         Screen::Welcome,
         Screen::Working,
         Screen::Done,
@@ -117,6 +119,7 @@ impl Screen {
         Screen::Approval,
         Screen::Aside,
         Screen::Shell,
+        Screen::Paste,
         Screen::Palette,
         Screen::Model,
         Screen::ModelNoKey,
@@ -152,6 +155,7 @@ impl Screen {
             Screen::Approval => "approval",
             Screen::Aside => "aside",
             Screen::Shell => "shell",
+            Screen::Paste => "paste",
             Screen::Palette => "palette",
             Screen::Model => "model",
             Screen::ModelNoKey => "model-no-key",
@@ -312,6 +316,12 @@ impl Screen {
                 ("enter", Bold(Text)),
                 ("leave out", Fg(Hint)),
                 ("Running", Bold(Accent)),
+            ],
+            Screen::Paste => &[
+                // The chip is accent, the words around it plain text.
+                ("why does this fail?", Fg(Text)),
+                ("[Pasted text #1 · 212 lines]", Fg(Accent)),
+                ("and fix it", Fg(Text)),
             ],
             Screen::Aside => &[
                 // The input keeps the keyboard: the card's border is `line`.
@@ -500,6 +510,7 @@ impl Screen {
             Screen::Approval => terminal(&mut approval(), Vec::new(), size),
             Screen::Aside => terminal(&mut aside(), Vec::new(), size),
             Screen::Shell => terminal(&mut shell(), Vec::new(), size),
+            Screen::Paste => terminal(&mut paste(), Vec::new(), size),
             Screen::Palette => {
                 let mut app = after_a_turn(model_cfg());
                 set_input(&mut app, "/mo");
@@ -1029,6 +1040,21 @@ fn shell() -> App {
         format!("exit 101: {log}"),
         Some(6_200),
     ));
+    app
+}
+
+/// The paste screen: a stack trace of 212 lines pasted into the input between
+/// two sentences. The input shows the chip, the words and the caret after
+/// them (§9.1).
+fn paste() -> App {
+    let mut app = after_a_turn(model_cfg());
+    type_text(&mut app, "why does this fail? ");
+    let trace: String = (1..=212)
+        .map(|n| format!("  at lulu::status::case_{n:03} (clients/cli/src/slash/status.rs:{n})\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    app.paste_into_input(&trace);
+    type_text(&mut app, " and fix it");
     app
 }
 

@@ -20,6 +20,7 @@ const TRANSCRIPT_CELL_CAP: usize = 10_000;
 mod effort;
 mod input;
 mod panel;
+mod paste;
 mod permission;
 mod profile;
 mod session;

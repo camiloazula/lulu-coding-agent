@@ -42,6 +42,7 @@ pub(crate) struct PendingMsg {
 
 pub(crate) mod aside;
 pub(crate) mod detail;
+pub(crate) mod paste;
 pub(crate) mod phase;
 pub(crate) mod question;
 pub(crate) mod shell;
@@ -89,6 +90,11 @@ pub(crate) struct ComposerState {
     pub(crate) cursor_pos: usize,
     pub(crate) attachments: Vec<Attachment>,
     pub(crate) next_attachment_id: usize,
+    /// The long pastes the input stands for with a chip, by the id in the chip
+    /// (shared with `[Image #N]`, so no two chips ever repeat). Kept for the
+    /// session: a chip recalled from history, queued behind a turn or sent
+    /// back by a failed load still names its text.
+    pub(crate) pastes: HashMap<usize, paste::PastedText>,
     pub(crate) input_history: Vec<String>,
     /// The images a history entry brings back with it, by the entry's exact
     /// text (see `App::keep_images_in_history`): a failed load's queued message
@@ -490,6 +496,7 @@ impl App {
                 cursor_pos: 0,
                 attachments: Vec::new(),
                 next_attachment_id: 1,
+                pastes: HashMap::new(),
                 input_history: Vec::new(),
                 history_images: HashMap::new(),
                 history_idx: -1,

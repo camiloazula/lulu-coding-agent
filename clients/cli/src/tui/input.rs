@@ -218,6 +218,7 @@ pub(crate) fn build_input_lines(app: &App, width: u16) -> (Vec<Line<'static>>, (
         char_styles(
             &app.composer.input_buf,
             slash_token_match(app),
+            &app.paste_chip_ranges(&app.composer.input_buf.chars().collect::<Vec<_>>()),
             Style::default().fg(theme().text),
         )
     } else {
@@ -287,10 +288,16 @@ fn slash_token_match(app: &App) -> Option<usize> {
 }
 
 /// The style of each char of `input`: the known `/verb` (its first
-/// `verb_len` chars) in accent bold, each `@path` in accent, the rest `text`.
+/// `verb_len` chars) in accent bold, each `@path` in accent, each held
+/// paste's chip (`chips`, char ranges) in accent, the rest `text`.
 /// An `@path` is an `@` at the start of a word with at least one more char
 /// before the next blank, so an address like `a@b.c` stays plain.
-fn char_styles(input: &str, verb_len: Option<usize>, text: Style) -> Vec<Style> {
+fn char_styles(
+    input: &str,
+    verb_len: Option<usize>,
+    chips: &[std::ops::Range<usize>],
+    text: Style,
+) -> Vec<Style> {
     let chars: Vec<char> = input.chars().collect();
     let mut styles = vec![text; chars.len()];
     let accent = Style::default().fg(theme().accent);
@@ -308,6 +315,9 @@ fn char_styles(input: &str, verb_len: Option<usize>, text: Style) -> Vec<Style> 
         } else {
             at += 1;
         }
+    }
+    for chip in chips {
+        styles[chip.start.min(chars.len())..chip.end.min(chars.len())].fill(accent);
     }
     let verb = verb_len.unwrap_or(0).min(chars.len());
     styles[..verb].fill(accent.add_modifier(Modifier::BOLD));
@@ -409,7 +419,7 @@ mod tests {
     fn at_paths_and_the_verb_take_their_styles() {
         let text = Style::default();
         let accent = Style::default().fg(crate::theme::theme().accent);
-        let styles = char_styles("/model x @src/a.rs a@b.c @", Some(6), text);
+        let styles = char_styles("/model x @src/a.rs a@b.c @", Some(6), &[], text);
         let styled = |range: std::ops::Range<usize>| &styles[range];
         assert!(styled(0..6)
             .iter()
@@ -418,5 +428,19 @@ mod tests {
         assert!(styled(9..18).iter().all(|style| *style == accent));
         assert_eq!(styles[18], text);
         assert!(styled(19..26).iter().all(|style| *style == text));
+    }
+
+    /// A held paste's chip is accent, the words around it are not.
+    #[test]
+    fn a_paste_chip_is_accent() {
+        let text = Style::default();
+        let accent = Style::default().fg(crate::theme::theme().accent);
+        let input = "see [Pasted text #1 · 9 lines] now";
+        let chip = 4..30;
+        let styles = char_styles(input, None, std::slice::from_ref(&chip), text);
+        assert!(styles[chip.clone()].iter().all(|style| *style == accent));
+        assert!(styles[..chip.start].iter().all(|style| *style == text));
+        assert!(styles[chip.end..].iter().all(|style| *style == text));
+        assert_eq!(input.chars().nth(chip.end - 1), Some(']'));
     }
 }
