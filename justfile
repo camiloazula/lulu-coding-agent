@@ -64,6 +64,22 @@ test-app:
 run-app:
     cargo run {{app}}
 
+# How cargo-about writes the desktop app's notices: the crates `lulu-app`
+# ships with (normal dependencies, the platforms deny.toml audits) and each
+# licence text once (clients/app/about.toml and about.hbs). It reads
+# Cargo.lock and builds nothing. Needs `cargo install cargo-about`.
+about := "cargo about generate --locked --fail -m clients/app/Cargo.toml -c clients/app/about.toml clients/app/about.hbs"
+
+# Write THIRD-PARTY-NOTICES.md, the desktop app's third-party licences.
+notices:
+    {{about}} -o THIRD-PARTY-NOTICES.md
+
+# Fail when THIRD-PARTY-NOTICES.md is not what `just notices` writes for Cargo.lock.
+notices-check:
+    mkdir -p target
+    {{about}} -o target/THIRD-PARTY-NOTICES.md
+    diff -u THIRD-PARTY-NOTICES.md target/THIRD-PARTY-NOTICES.md
+
 # Ask the configured model the context-window question on this repository
 # and check the answer (the dogfood gate; clients/cli/tests/dogfood.rs). Manual:
 # it needs a model. MODEL=provider:id picks another model.

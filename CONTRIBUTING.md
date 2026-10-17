@@ -61,6 +61,10 @@ Other recipes:
 
 - `just run-app` opens the desktop app on the configured model (`LULU_HOME`
   and `LULU_KEYRING` work as for `lulu`).
+- `just notices` writes `THIRD-PARTY-NOTICES.md`, the licences of the crates
+  the desktop app ships with, and `just notices-check` fails when it no longer
+  matches `Cargo.lock`. Run both after a dependency change and commit the file.
+  They need `cargo install cargo-about`.
 
 - `just screenshots` regenerates the README's tour and stills from the headless
   UI tests.
