@@ -238,20 +238,21 @@ fn nearest_xterm_256(rgb: [u8; 3]) -> u8 {
     u8::try_from(index).unwrap()
 }
 
-/// The chips' and tags' own colours (design spec §4, §9.1): blue for an
-/// `@path`, violet for an image chip, teal for a paste chip, at every depth,
+/// The chips' and tags' own colours (design spec §4, §9.1), from the `syn_*`
+/// family: periwinkle for an `@path`, peach for an image chip, a soft teal for
+/// a paste chip, at every depth,
 /// nothing under `NO_COLOR`, and unlike one another, the accent and `err`,
 /// so each kind of typed text reads as itself.
 #[test]
 fn each_chip_token_has_its_value_at_every_depth() {
     use ratatui::style::Color;
     let table = [
-        (Mode::Dark, Token::TagPath, [0x5B, 0x9C, 0xFF], 75),
-        (Mode::Dark, Token::ChipImage, [0xC7, 0x92, 0xEA], 176),
-        (Mode::Dark, Token::ChipPaste, [0x5F, 0xD1, 0xC9], 80),
-        (Mode::Light, Token::TagPath, [0x25, 0x63, 0xEB], 26),
-        (Mode::Light, Token::ChipImage, [0x7E, 0x22, 0xCE], 92),
-        (Mode::Light, Token::ChipPaste, [0x0F, 0x76, 0x6E], 29),
+        (Mode::Dark, Token::TagPath, [0x86, 0xAA, 0xF5], 111),
+        (Mode::Dark, Token::ChipImage, [0xF2, 0xC4, 0xA2], 223),
+        (Mode::Dark, Token::ChipPaste, [0x7F, 0xCF, 0xC8], 116),
+        (Mode::Light, Token::TagPath, [0x1E, 0x4E, 0xD0], 26),
+        (Mode::Light, Token::ChipImage, [0x7A, 0x35, 0x14], 94),
+        (Mode::Light, Token::ChipPaste, [0x1F, 0x7A, 0x73], 29),
     ];
     for (mode, token, [r, g, b], index) in table {
         let name = token.as_str();
