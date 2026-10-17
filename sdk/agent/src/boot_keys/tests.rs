@@ -399,7 +399,7 @@ fn the_default_home_has_a_service_named_after_its_path() {
         assert_eq!(service_for_home(&link), expected);
     }
 
-    let in_force = home_keyring_service();
+    let in_force = service_for_home(crate::StorageDirs::lulu_home().root());
     assert!(
         in_force.starts_with("lulu-coding-agent:") && in_force != DEFAULT_SERVICE,
         "the service of the home in force names its path: {in_force}"

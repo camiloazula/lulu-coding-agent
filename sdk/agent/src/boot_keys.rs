@@ -40,23 +40,17 @@ pub struct KeySource {
 }
 
 impl KeySource {
-    /// The OS keyring, unless [`KEYRING_ENV`] says `memory` or `unavailable`.
-    /// Under the service of the Lulu home in force: every home, the default
-    /// one included, has one of its own, so a sandbox (`--home`, `LULU_HOME`,
-    /// or only another `HOME`) neither reads nor overwrites the user's keys.
-    pub fn from_env() -> Self {
-        Self::from_setting_in(
-            std::env::var(KEYRING_ENV).ok().as_deref(),
-            home_keyring_service(),
-        )
-    }
-
     #[cfg(test)]
     fn from_setting(value: Option<&str>) -> Self {
         Self::from_setting_in(value, "lulu-coding-agent:/test-home".to_string())
     }
 
-    /// [`Self::from_env`] with the keyring `service` and the setting given.
+    /// The OS keyring under `service`, unless the setting (the client reads
+    /// [`KEYRING_ENV`]) says `memory` or `unavailable`. The service names the
+    /// Lulu home in force (`credentials::service_for_home`): every home, the
+    /// default one included, has one of its own, so a sandbox neither reads nor
+    /// overwrites the user's keys. The SDK picks no location: the client chooses
+    /// the home and the variable.
     pub fn from_setting_in(value: Option<&str>, service: String) -> Self {
         let mut warning = None;
         match value {
@@ -179,12 +173,6 @@ impl CredentialStore for UnavailableStore {
     fn keyring_service(&self) -> Option<&str> {
         Some(&self.service)
     }
-}
-
-/// The keyring service of the Lulu home in force: every home, the default one
-/// included, has `lulu-coding-agent:<canonical path of the home>`.
-pub fn home_keyring_service() -> String {
-    crate::credentials::service_for_home(crate::StorageDirs::lulu_home().root())
 }
 
 /// The one-time notice for each config file that still holds an `api_key:`

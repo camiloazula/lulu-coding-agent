@@ -9,6 +9,7 @@ mod file_picker;
 mod format;
 mod glyph;
 mod home;
+mod key_source;
 mod keymap;
 mod keys_forget;
 mod markdown;
@@ -425,7 +426,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // lists models: fetch the keys of the providers the global file marks (and
     // no others: a provider that never had a key never touches the keyring). An
     // `api_key:` line a config file still holds is ignored, with one notice.
-    let key_source = agent::boot_keys::KeySource::from_env().selecting(cli.model.clone());
+    let key_source = key_source::from_env().selecting(cli.model.clone());
     let credentials = key_source.run_store();
     // A run with nobody to answer a prompt (`-1`, `acp`) gives the keyring a
     // bounded time; the TUI waits for the user.

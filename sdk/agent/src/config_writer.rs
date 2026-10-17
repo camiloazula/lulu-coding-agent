@@ -392,9 +392,13 @@ impl Drop for ConfigWriter {
 fn worker_loop(path: PathBuf, rx: mpsc::Receiver<Cmd>) {
     serve_saves(&path, &rx);
     // A test writer leaves nothing in the temp directory: production keeps its
-    // lock file in the home (unlinking one races another process's lock).
+    // lock file in the home (unlinking one races another process's lock). Only
+    // a lock under the temp directory goes, so a binary built for tests that
+    // is pointed at a real home still leaves that home's lock alone.
     #[cfg(any(test, feature = "test-support"))]
-    let _ = std::fs::remove_file(config::lock_path(&path));
+    if path.starts_with(std::env::temp_dir()) {
+        let _ = std::fs::remove_file(config::lock_path(&path));
+    }
 }
 
 fn serve_saves(path: &Path, rx: &mpsc::Receiver<Cmd>) {
