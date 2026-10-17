@@ -159,12 +159,24 @@ impl Agent {
             | AgentOp::ResetSession { .. }
             | AgentOp::ReserveSessionId { .. }
             | AgentOp::Compact { .. }
+            | AgentOp::RevertChange { .. }
             | AgentOp::Slash { .. }) => {
                 // These operations mutate conversation/capability state and
                 // carry their own reply. Keep FIFO order and retain the sender
                 // until the agent is idle, rather than returning a transient
                 // busy error for a command the user already submitted.
                 self.deferred.push_back(op);
+            }
+            AgentOp::WorkingSet { session_id, reply } => {
+                // Read-only: it reads the files and the record, writes none.
+                let _ = reply.send(self.bundle.working_set_changes(&session_id).await);
+            }
+            AgentOp::FileSides {
+                session_id,
+                path,
+                reply,
+            } => {
+                let _ = reply.send(self.bundle.file_sides(&session_id, &path).await);
             }
             AgentOp::SlashCommands { session_id, reply } => {
                 // Read-only: capabilities are fixed for the in-flight work, so

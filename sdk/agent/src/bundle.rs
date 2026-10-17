@@ -6,8 +6,10 @@ use crate::{
 };
 use capabilities_core::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
-    Registry, SessionMemory, SessionState, SlashCommandSpec, SlashOutcome, StatusRow,
+    Registry, SessionMemory, SessionState, SlashCommandSpec, SlashOutcome, StatusRow, WorkingSet,
+    WorkingSetError,
 };
+use capabilities_core::{ChangedFile, FileSides};
 use config::credentials::CredentialStore;
 use config::{Config, StorageDirs};
 use model::Tool;
@@ -15,6 +17,24 @@ use model::{Model, ModelRef};
 use providers::{resolve_model, unconfigured_model};
 use std::sync::Arc;
 use thiserror::Error;
+
+/// Why [`AgentBundle::revert_change`] did not put a file back.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum RevertError {
+    /// The permission gate refused the write; nothing was written.
+    #[error("revert not allowed: {0}")]
+    Denied(String),
+    /// The gate needs an answer the approval channel did not give; nothing
+    /// was written.
+    #[error("revert needs an approval that was not given")]
+    Deferred,
+    /// There was nothing to revert, or the write failed.
+    #[error(transparent)]
+    Failed(#[from] WorkingSetError),
+}
+
+/// The name the permission gate sees for a revert (not a tool the model has).
+const REVERT_CALL: &str = "revert";
 
 /// First `(tool_name, owner_a, owner_b)` where two entries share a tool name,
 /// or `None` if every name in `tools` (a list of `(tool_name, capability_name)`)
@@ -143,6 +163,83 @@ impl AgentBundle {
     /// by iterating capabilities.
     pub(crate) fn capability_set(&self) -> CapabilitySet {
         self.runner.capability_set().clone()
+    }
+
+    /// The record of the files the session's tools wrote (the io
+    /// capability's). Private to the SDK on purpose: a revert writes, and the
+    /// only way to one is [`Self::revert_change`], which asks the permission
+    /// gate.
+    fn working_set(&self) -> Option<Arc<dyn WorkingSet>> {
+        self.runner.capability_set().working_set()
+    }
+
+    /// The files `session_id`'s tools wrote that now differ from the content
+    /// the session first saw: path, kind, line counts. Empty when no loaded
+    /// capability keeps a record.
+    pub async fn working_set_changes(&self, session_id: &str) -> Vec<ChangedFile> {
+        match self.working_set() {
+            Some(working_set) => working_set.changes(&self.session_context(session_id)).await,
+            None => Vec::new(),
+        }
+    }
+
+    /// One tracked file of `session_id` as the session first saw it and as it
+    /// is now.
+    ///
+    /// # Errors
+    /// [`WorkingSetError`] when no record is kept, the path is not one of the
+    /// session's, or a side cannot be read.
+    pub async fn file_sides(
+        &self,
+        session_id: &str,
+        path: &str,
+    ) -> Result<FileSides, WorkingSetError> {
+        self.working_set()
+            .ok_or(WorkingSetError::NoRecord)?
+            .sides(&self.session_context(session_id), path)
+            .await
+    }
+
+    /// Put `path` back to the content `session_id` first saw (or remove it,
+    /// when the session created it). The revert is a write of the session's:
+    /// it goes through the permission gate like any tool call, as a call named
+    /// `revert` that says whether it restores or removes (so a rule the user
+    /// keeps for it never covers the model's own writes), and `approval`
+    /// answers a question the gate asks. With no gate that allows it, or a
+    /// channel that defers, nothing is written. The record keeps the revert
+    /// like any other write.
+    ///
+    /// # Errors
+    /// [`RevertError`] when no record is kept, the gate does not allow the
+    /// write, there is nothing to revert, or the write fails.
+    pub async fn revert_change(
+        &self,
+        session_id: &str,
+        path: &str,
+        approval: Arc<dyn model::ApprovalProvider>,
+    ) -> Result<(), RevertError> {
+        let working_set = self.working_set().ok_or(WorkingSetError::NoRecord)?;
+        let mut ctx = self.detached_context(session_id, "revert");
+        ctx.approval = approval;
+        ctx.tool_call_id = Arc::from("revert");
+        let plan = working_set.revert_plan(&ctx, path).await?;
+        let mut args = if plan.remove {
+            serde_json::json!({ "path": plan.path, "action": "remove" })
+        } else {
+            serde_json::json!({ "path": plan.path, "action": "restore", "content": plan.content })
+        };
+        match self
+            .runner
+            .capability_set()
+            .gate(&ctx, REVERT_CALL, false, &mut args)
+            .await
+        {
+            crate::runtime::GateOutcome::Allowed => {}
+            crate::runtime::GateOutcome::Denied(reason) => return Err(RevertError::Denied(reason)),
+            crate::runtime::GateOutcome::Deferred => return Err(RevertError::Deferred),
+        }
+        working_set.revert(&ctx, path).await?;
+        Ok(())
     }
 
     /// How many capabilities this bundle loaded.
@@ -562,6 +659,13 @@ impl AgentBundle {
             "session_memory",
             session_memory.iter().map(|(owner, _)| *owner),
         )?;
+        ensure_singleton_resource(
+            "working_set",
+            capabilities
+                .iter()
+                .filter(|capability| capability.working_set().is_some())
+                .map(|capability| capability.name()),
+        )?;
         let code_intelligence = code_intelligence
             .into_iter()
             .next()
@@ -760,6 +864,14 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     ensure_singleton_resource(
         "session_memory",
         session_memory_providers.iter().map(|(owner, _)| *owner),
+    )?;
+
+    ensure_singleton_resource(
+        "working_set",
+        loaded_caps
+            .iter()
+            .filter(|capability| capability.working_set().is_some())
+            .map(|capability| capability.name()),
     )?;
 
     // Validate every tool before mutating a reused capability through
@@ -1812,3 +1924,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod revert_tests;

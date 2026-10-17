@@ -5,12 +5,14 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::changes::{ChangeRecord, Content, Seen};
 use crate::format::sha256_hex;
 use crate::response::{capture_for_diff, ToolResponse, WriteData};
 use crate::state::{err_summary, Inner, ReadOutput, MAX_FILE_BYTES};
 
 pub(crate) async fn run_write(
     inner: &Arc<Inner>,
+    record: &ChangeRecord,
     path: String,
     content: String,
 ) -> ToolResponse<WriteData> {
@@ -19,6 +21,10 @@ pub(crate) async fn run_write(
     // unreadable paths produce `None`, which the renderer treats as
     // "new file" (all green).
     let before = inner.read(Path::new(&path), MAX_FILE_BYTES).await;
+    let key = inner.resolve(Path::new(&path));
+    // Recorded before the file is touched: a turn cut short after the write
+    // still leaves the file in the record.
+    let began = record.begin(&key, Content::of_read(&before)).await;
     // An over-ceiling file existed even though its content is not captured.
     let existed = matches!(before, Ok(ReadOutput::File(_) | ReadOutput::TooLarge(_)));
     let before_str: Option<String> = match before {
@@ -29,8 +35,12 @@ pub(crate) async fn run_write(
     };
 
     if let Err(e) = inner.write(Path::new(&path), content.as_bytes()).await {
+        record.undo(&key, began).await;
         return ToolResponse::error(err_summary(&e), e.to_string());
     }
+    record
+        .settle(&key, Seen::of_bytes(content.as_bytes()))
+        .await;
     let line_count = content.lines().count();
     let bytes = content.len();
     let sha256 = sha256_hex(content.as_bytes());
@@ -91,7 +101,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
         let big = "y".repeat(MAX_CAPTURE_CHARS + 10);
-        let out = run_write(&inner, "big.txt".into(), big.clone()).await;
+        let out = run_write(
+            &inner,
+            &ChangeRecord::default(),
+            "big.txt".into(),
+            big.clone(),
+        )
+        .await;
         assert_eq!(out.code, ToolCode::Truncated, "{}", out.summary);
         let data = out.data.expect("a capped write keeps its data");
         assert!(data.truncated);
@@ -101,7 +117,13 @@ mod tests {
             big
         );
 
-        let small = run_write(&inner, "small.txt".into(), "a\n".into()).await;
+        let small = run_write(
+            &inner,
+            &ChangeRecord::default(),
+            "small.txt".into(),
+            "a\n".into(),
+        )
+        .await;
         assert_eq!(small.code, ToolCode::Ok);
     }
 }

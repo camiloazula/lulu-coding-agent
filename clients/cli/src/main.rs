@@ -2696,6 +2696,60 @@ mod cli_tests {
         assert!(err.is_empty());
     }
 
+    /// One-shot `/status` prints the `changed files` row the io capability
+    /// contributes (#459), counting what the session's tools wrote.
+    #[tokio::test]
+    async fn one_shot_status_counts_the_files_the_session_wrote() {
+        use agent::capabilities_core::{Capability, CapabilityContext};
+
+        let workspace = tempfile::tempdir().unwrap();
+        let io =
+            capability_io::LocalIo::with_workspace(vec![workspace.path().to_path_buf()]).unwrap();
+        let ctx = CapabilityContext::detached();
+        let tools = io.tools();
+        let write = tools.iter().find(|tool| tool.def.name == "write").unwrap();
+        (write.handler)(
+            ctx.clone(),
+            serde_json::json!({"path": "note.txt", "content": "x\n"}),
+        )
+        .await
+        .unwrap();
+
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (_event_tx, mut event_rx) = mpsc::channel(4);
+        let cfg = agent::config::Config::default();
+        let agent = tokio::spawn(async move {
+            let Some(AgentOp::StatusSnapshot { reply, .. }) = op_rx.recv().await else {
+                panic!("a status snapshot, not a turn");
+            };
+            let report = agent::status_report::status_report(
+                &cfg,
+                None,
+                1,
+                io.status_rows(&ctx),
+                None,
+                None,
+            )
+            .await;
+            let _ = reply.send(report);
+        });
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            "s-1".to_string(),
+            "/status".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("the status prints");
+        agent.await.unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains("| changed files | 1 (1 added) |"), "{out}");
+        assert!(err.is_empty());
+    }
+
     /// A compaction inside the turn is the shared notice on stderr, as the
     /// TUI and the editor say it; one after a turn (housekeeping) prints
     /// nothing; stdout carries only the answer either way.

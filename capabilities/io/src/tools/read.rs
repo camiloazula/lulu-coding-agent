@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::changes::ChangeRecord;
 use crate::format::{
     clamp_excerpt_chars, LARGE_FILE_HEAD, LARGE_FILE_TAIL, MAX_EXCERPT_CHARS,
     MAX_FILE_PREVIEW_LINES,
@@ -17,6 +18,7 @@ const DIR_LISTING_CAP: usize = 200;
 
 pub(crate) async fn run_read(
     inner: &Arc<Inner>,
+    record: &ChangeRecord,
     path: String,
     start_line: Option<i64>,
     end_line: Option<i64>,
@@ -74,7 +76,11 @@ pub(crate) async fn run_read(
                 ToolResponse::ok(format!("DIR {path} ({total} entries)"), data)
             }
         }
-        ReadOutput::File(bytes) => format_file(path, bytes, start_line, end_line),
+        ReadOutput::File(bytes) => {
+            // What the session saw, for the base of a later write.
+            record.saw(&inner.resolve(p), &bytes);
+            format_file(path, bytes, start_line, end_line)
+        }
     }
 }
 
@@ -214,7 +220,7 @@ mod tests {
     async fn a_small_file_comes_back_whole_with_numbered_lines() {
         let (inner, dir) = workspace();
         std::fs::write(dir.0.join("a.txt"), "alpha\nbeta\ngamma\n").unwrap();
-        let out = run_read(&inner, "a.txt".into(), None, None).await;
+        let out = run_read(&inner, &ChangeRecord::default(), "a.txt".into(), None, None).await;
         assert_eq!(out.code, ToolCode::Ok);
         assert_eq!(out.summary, "FILE a.txt (lines 1-3 of 3)");
         let data = out.data.unwrap();
@@ -232,16 +238,44 @@ mod tests {
     async fn a_line_range_is_clamped_and_never_panics() {
         let (inner, dir) = workspace();
         std::fs::write(dir.0.join("r.txt"), lines(10)).unwrap();
-        let out = run_read(&inner, "r.txt".into(), Some(3), Some(4)).await;
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "r.txt".into(),
+            Some(3),
+            Some(4),
+        )
+        .await;
         let data = out.data.unwrap();
         assert_eq!(data.excerpt_range, (3, 4));
         assert_eq!(data.excerpt, "   3: line 3\n   4: line 4");
         // Past the end, below one, and inverted all clamp to something sane.
-        let past = run_read(&inner, "r.txt".into(), Some(8), Some(50)).await;
+        let past = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "r.txt".into(),
+            Some(8),
+            Some(50),
+        )
+        .await;
         assert_eq!(past.data.unwrap().excerpt_range, (8, 10));
-        let low = run_read(&inner, "r.txt".into(), Some(-5), Some(2)).await;
+        let low = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "r.txt".into(),
+            Some(-5),
+            Some(2),
+        )
+        .await;
         assert_eq!(low.data.unwrap().excerpt_range, (1, 2));
-        let inverted = run_read(&inner, "r.txt".into(), Some(6), Some(2)).await;
+        let inverted = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "r.txt".into(),
+            Some(6),
+            Some(2),
+        )
+        .await;
         assert_eq!(inverted.code, ToolCode::Ok);
         assert!(inverted.data.unwrap().excerpt.is_empty());
     }
@@ -251,7 +285,14 @@ mod tests {
         let (inner, dir) = workspace();
         let n = MAX_FILE_PREVIEW_LINES + 40;
         std::fs::write(dir.0.join("long.txt"), lines(n)).unwrap();
-        let out = run_read(&inner, "long.txt".into(), None, None).await;
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "long.txt".into(),
+            None,
+            None,
+        )
+        .await;
         assert_eq!(out.code, ToolCode::Truncated);
         let data = out.data.unwrap();
         assert_eq!(data.lines, n);
@@ -264,7 +305,14 @@ mod tests {
         )));
         assert!(data.excerpt.ends_with(&format!("{n}: line {n}")));
         // A range on the same file is served in full.
-        let ranged = run_read(&inner, "long.txt".into(), Some(1), Some(5)).await;
+        let ranged = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "long.txt".into(),
+            Some(1),
+            Some(5),
+        )
+        .await;
         assert_eq!(ranged.code, ToolCode::Ok);
     }
 
@@ -275,7 +323,14 @@ mod tests {
         // there is no content hash; exactly at the cap it is served whole.
         let over = MAX_UNRANGED_READ_BYTES as usize + 1;
         std::fs::write(dir.0.join("huge.bin"), vec![b'x'; over]).unwrap();
-        let out = run_read(&inner, "huge.bin".into(), None, None).await;
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "huge.bin".into(),
+            None,
+            None,
+        )
+        .await;
         assert_eq!(out.code, ToolCode::Truncated);
         assert!(
             out.summary.contains("pass start_line/end_line"),
@@ -287,14 +342,28 @@ mod tests {
         assert!(data.sha256.is_empty() && data.excerpt.is_empty());
         let at_cap = "x".repeat(MAX_UNRANGED_READ_BYTES as usize - 1) + "\n";
         std::fs::write(dir.0.join("at_cap.txt"), &at_cap).unwrap();
-        let out = run_read(&inner, "at_cap.txt".into(), None, None).await;
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "at_cap.txt".into(),
+            None,
+            None,
+        )
+        .await;
         // Served, not refused: its one long line is clamped to the excerpt
         // budget, which makes the read a capped payload, so it is `truncated`.
         assert_eq!(out.code, ToolCode::Truncated);
         assert_eq!(out.data.unwrap().bytes, at_cap.len());
         // A range on the over-cap file is still served (it sits under the
         // hard ceiling), and the ceiling itself is a plain error.
-        let ranged = run_read(&inner, "huge.bin".into(), Some(1), Some(1)).await;
+        let ranged = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "huge.bin".into(),
+            Some(1),
+            Some(1),
+        )
+        .await;
         // Its one line is over the excerpt budget, so the served range is clamped.
         assert_eq!(ranged.code, ToolCode::Truncated);
         assert_eq!(ranged.data.unwrap().bytes, over);
@@ -315,7 +384,14 @@ mod tests {
         // clamped is a capped payload, so the code says `truncated`, not `ok`.
         let (inner, dir) = workspace();
         std::fs::write(dir.0.join("wide.txt"), "x".repeat(MAX_EXCERPT_CHARS * 2)).unwrap();
-        let out = run_read(&inner, "wide.txt".into(), Some(1), Some(1)).await;
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "wide.txt".into(),
+            Some(1),
+            Some(1),
+        )
+        .await;
         assert_eq!(out.code, ToolCode::Truncated, "{}", out.summary);
         assert!(out.summary.contains("narrow the range"), "{}", out.summary);
         let data = out.data.unwrap();
@@ -330,7 +406,7 @@ mod tests {
         for i in 0..=DIR_LISTING_CAP {
             std::fs::write(dir.0.join(format!("many/f{i:03}.txt")), "").unwrap();
         }
-        let out = run_read(&inner, "many".into(), None, None).await;
+        let out = run_read(&inner, &ChangeRecord::default(), "many".into(), None, None).await;
         assert_eq!(out.code, ToolCode::Truncated, "{}", out.summary);
         let data = out.data.unwrap();
         assert_eq!(data.lines, DIR_LISTING_CAP + 1);
@@ -343,7 +419,7 @@ mod tests {
         let (inner, dir) = workspace();
         std::fs::create_dir(dir.0.join("few")).unwrap();
         std::fs::write(dir.0.join("few/a.txt"), "").unwrap();
-        let out = run_read(&inner, "few".into(), None, None).await;
+        let out = run_read(&inner, &ChangeRecord::default(), "few".into(), None, None).await;
         assert_eq!(out.code, ToolCode::Ok);
     }
 
@@ -353,7 +429,7 @@ mod tests {
         std::fs::create_dir(dir.0.join("sub")).unwrap();
         std::fs::write(dir.0.join("sub/one.rs"), "").unwrap();
         std::fs::write(dir.0.join("sub/two.rs"), "").unwrap();
-        let out = run_read(&inner, "sub".into(), None, None).await;
+        let out = run_read(&inner, &ChangeRecord::default(), "sub".into(), None, None).await;
         assert_eq!(out.code, ToolCode::Ok);
         assert_eq!(out.summary, "DIR sub (2 entries)");
         let data = out.data.unwrap();
@@ -364,14 +440,35 @@ mod tests {
     #[tokio::test]
     async fn missing_binary_and_outside_paths_are_errors() {
         let (inner, dir) = workspace();
-        let missing = run_read(&inner, "nope.txt".into(), None, None).await;
+        let missing = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "nope.txt".into(),
+            None,
+            None,
+        )
+        .await;
         assert_eq!(missing.code, ToolCode::Error);
         assert!(missing.error.is_some());
         std::fs::write(dir.0.join("bin.dat"), [0xff, 0xfe, 0x00, 0x80]).unwrap();
-        let binary = run_read(&inner, "bin.dat".into(), None, None).await;
+        let binary = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "bin.dat".into(),
+            None,
+            None,
+        )
+        .await;
         assert_eq!(binary.code, ToolCode::Error);
         assert_eq!(binary.summary, "utf-8 decode");
-        let outside = run_read(&inner, "../../etc/hosts".into(), None, None).await;
+        let outside = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "../../etc/hosts".into(),
+            None,
+            None,
+        )
+        .await;
         assert_eq!(
             outside.code,
             ToolCode::Error,

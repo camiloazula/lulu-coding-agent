@@ -15,7 +15,7 @@ use model::{ApprovalProvider, ModelRef};
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, warn};
 
-use crate::{build_agent, AgentBundle, BuildAgentOptions};
+use crate::{build_agent, AgentBundle, BuildAgentOptions, RevertError};
 use approval::{ApprovalSenders, InlineApprovalProvider};
 
 mod approval;
@@ -23,6 +23,7 @@ mod busy;
 mod compaction;
 mod events;
 mod ops;
+mod revert;
 mod slash;
 pub(crate) mod support;
 mod turn;
@@ -31,7 +32,7 @@ mod turn_flow;
 pub use events::{AgentErrorSource, AgentEvent};
 pub use ops::{AgentOp, ApprovalAnswer};
 
-use support::{build_main_agent_options, CompactOutcome, TurnFlow};
+use support::{build_main_agent_options, BusyResult, CompactOutcome, TurnFlow};
 
 /// Awaitable agent task with an out-of-band shutdown lane.
 ///
@@ -720,6 +721,35 @@ impl Agent {
                 AgentOp::StatusSnapshot { session_id, reply } => {
                     let _ = reply.send(self.bundle.status_report(&session_id).await);
                 }
+
+                AgentOp::WorkingSet { session_id, reply } => {
+                    let _ = reply.send(self.bundle.working_set_changes(&session_id).await);
+                }
+
+                AgentOp::FileSides {
+                    session_id,
+                    path,
+                    reply,
+                } => {
+                    let _ = reply.send(self.bundle.file_sides(&session_id, &path).await);
+                }
+
+                AgentOp::RevertChange {
+                    session_id,
+                    path,
+                    reply,
+                } => match self
+                    .run_revert(&session_id, &path, &mut op_rx, &event_tx)
+                    .await
+                {
+                    BusyResult::Completed(result) => {
+                        let _ = reply.send(result);
+                    }
+                    BusyResult::Cancelled => {
+                        let _ = reply.send(Err(RevertError::Denied("cancelled".into())));
+                    }
+                    BusyResult::Shutdown => break 'agent,
+                },
 
                 AgentOp::SlashCommands { session_id, reply } => {
                     let _ = reply.send(self.slash_command_list(&session_id));

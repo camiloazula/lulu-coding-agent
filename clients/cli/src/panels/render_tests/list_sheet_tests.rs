@@ -251,6 +251,54 @@ fn the_status_sheet_groups_facts_and_opens_on_a_warning() {
     );
 }
 
+/// `/status` shows how many files the session's tools changed (#459): the
+/// io capability's own row for a session that wrote two files and edited one,
+/// drawn in the Capabilities group.
+#[tokio::test]
+async fn the_status_sheet_counts_the_files_the_session_changed() {
+    use agent::capabilities_core::{Capability, CapabilityContext};
+
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::write(workspace.path().join("old.txt"), "one\n").unwrap();
+    let io = capability_io::LocalIo::with_workspace(vec![workspace.path().to_path_buf()]).unwrap();
+    let ctx = CapabilityContext::detached();
+    let tools = io.tools();
+    let call = |name: &'static str, args: serde_json::Value| {
+        let tool = tools.iter().find(|tool| tool.def.name == name).unwrap();
+        (tool.handler)(ctx.clone(), args)
+    };
+    call(
+        "write",
+        serde_json::json!({"path": "new.txt", "content": "x\n"}),
+    )
+    .await
+    .unwrap();
+    call(
+        "edit",
+        serde_json::json!({"path": "old.txt", "old_str": "one", "new_str": "two"}),
+    )
+    .await
+    .unwrap();
+
+    let sheet = StatusSheet::new(agent::StatusReport {
+        workspace: Vec::new(),
+        model: Vec::new(),
+        limits: Vec::new(),
+        openai: Vec::new(),
+        capabilities: io.status_rows(&ctx),
+        checks: Vec::new(),
+        warnings: Vec::new(),
+    });
+    let (_, rows) = inner(&sheet);
+    assert_eq!(line(&rows, "Capabilities").1, " Capabilities", "{rows:#?}");
+    assert!(
+        line(&rows, "Changed files")
+            .1
+            .ends_with("2 (1 modified, 1 added)"),
+        "{rows:#?}"
+    );
+}
+
 /// The keys sheet names the keys that changed: `ctrl+c` and `esc esc`
 /// clear the input, one `esc` stops or closes, `?` opens this sheet,
 /// `ctrl+c` stops; `ctrl+u` clears only a field.

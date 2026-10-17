@@ -2,7 +2,9 @@ use config::Config;
 use model::{ModelRef, Part, ProviderName};
 use tokio::sync::oneshot;
 
-use crate::{ContextBreakdown, SlashCommandSpec, StatusReport};
+use capabilities_core::{ChangedFile, FileSides, WorkingSetError};
+
+use crate::{ContextBreakdown, RevertError, SlashCommandSpec, StatusReport};
 
 /// An operation for the agent.
 ///
@@ -146,6 +148,34 @@ pub enum AgentOp {
     StatusSnapshot {
         session_id: String,
         reply: oneshot::Sender<StatusReport>,
+    },
+    /// The files `session_id`'s tools wrote that now differ from the content
+    /// the session first saw (a review pane's Changes tab). Read-only, so it
+    /// is answered at once, even mid-turn; the list is empty when no
+    /// capability keeps the record. `bash` writes and changes made outside
+    /// the session's tools are not in it.
+    WorkingSet {
+        session_id: String,
+        reply: oneshot::Sender<Vec<ChangedFile>>,
+    },
+    /// One of those files as the session first saw it and as it is now
+    /// (what a diff is drawn from). Read-only, answered at once.
+    FileSides {
+        session_id: String,
+        path: String,
+        reply: oneshot::Sender<Result<FileSides, WorkingSetError>>,
+    },
+    /// Put one of those files back to what the session first saw (a file the
+    /// session created is removed). A revert is a write of the session's:
+    /// it asks the permission gate like a `write` call, through the same
+    /// approval route (`AgentEvent::ApprovalRequest`, answered by
+    /// `ApprovalResponse`), and is recorded like any other write. It is
+    /// ordered against turns: while one runs, the revert waits for it to
+    /// settle, so it can never be undone by a tool still writing the file.
+    RevertChange {
+        session_id: String,
+        path: String,
+        reply: oneshot::Sender<Result<(), RevertError>>,
     },
     /// List the slash commands a non-TUI frontend (e.g. ACP) can run
     /// headlessly: the agent's built-in text/action verbs plus every loaded

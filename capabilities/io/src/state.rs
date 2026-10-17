@@ -108,10 +108,6 @@ pub(crate) struct BashOutput {
 pub(crate) enum SandboxError {
     #[error("not found")]
     NotFound,
-    #[error("path is a directory")]
-    IsDir,
-    #[error("file is too large ({0} bytes)")]
-    TooLarge(u64),
     #[error("pattern matches {0} times — disambiguate")]
     Ambiguous(usize),
     #[error("pattern not found in file")]
@@ -156,6 +152,18 @@ pub(crate) fn locate_unique(text: &str, old: &str) -> SandboxResult<(usize, usiz
         }
         ref many => Err(SandboxError::Ambiguous(many.len())),
     }
+}
+
+/// `bytes` (a file's content) with `old` replaced by `new`: the text an `edit`
+/// writes, or why it cannot.
+pub(crate) fn plan_edit(bytes: Vec<u8>, old: &str, new: &str) -> SandboxResult<String> {
+    let text = String::from_utf8(bytes)?;
+    let (start, end) = locate_unique(&text, old)?;
+    let mut new_text = String::with_capacity(text.len() + new.len());
+    new_text.push_str(&text[..start]);
+    new_text.push_str(new);
+    new_text.push_str(&text[end..]);
+    Ok(new_text)
 }
 
 /// `text` without any whitespace, plus, for every byte of the result, the
@@ -301,19 +309,32 @@ impl Inner {
         Ok(())
     }
 
-    pub(crate) async fn edit(&self, path: &Path, old: &str, new: &str) -> SandboxResult<()> {
-        let bytes = match self.read(path, MAX_FILE_BYTES).await? {
-            ReadOutput::File(b) => b,
-            ReadOutput::Dir(_) => return Err(SandboxError::IsDir),
-            ReadOutput::TooLarge(size) => return Err(SandboxError::TooLarge(size)),
-        };
-        let text = String::from_utf8(bytes)?;
-        let (start, end) = locate_unique(&text, old)?;
-        let mut new_text = String::with_capacity(text.len() + new.len());
-        new_text.push_str(&text[..start]);
-        new_text.push_str(new);
-        new_text.push_str(&text[end..]);
-        self.write(path, new_text.as_bytes()).await
+    /// Remove the file at `path`. No tool offers this: the working set's
+    /// revert of a file the session created is its one caller.
+    pub(crate) async fn remove(&self, path: &Path) -> SandboxResult<()> {
+        let p = self.resolve(path);
+        let resolved = capabilities_core::workspace_fs::resolve_existing(&self.workspace, Some(&p))
+            .map_err(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    SandboxError::NotFound
+                } else {
+                    SandboxError::Io(error)
+                }
+            })?;
+        let relative = resolved.path.strip_prefix(&resolved.root).map_err(|_| {
+            SandboxError::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "workspace target has no containing root",
+            ))
+        })?;
+        let root = resolved.root;
+        let relative = relative.to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            capabilities_core::workspace_fs::remove_workspace_file_nofollow(&root, &relative, "io")
+        })
+        .await
+        .map_err(|error| SandboxError::Io(std::io::Error::other(error.to_string())))??;
+        Ok(())
     }
 
     pub(crate) async fn bash(
@@ -452,8 +473,6 @@ pub(crate) fn normalize_path(path: &Path) -> PathBuf {
 pub(crate) fn err_summary(e: &SandboxError) -> &'static str {
     match e {
         SandboxError::NotFound => "file not found",
-        SandboxError::IsDir => "path is a directory",
-        SandboxError::TooLarge(_) => "file too large",
         SandboxError::Ambiguous(_) => "ambiguous match",
         SandboxError::PatternNotFound => "pattern not found",
         SandboxError::Timeout(_) => "timeout",

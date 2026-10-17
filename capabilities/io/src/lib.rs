@@ -21,6 +21,7 @@
 //! per-session capability context state (kept by the bundle, keyed by session
 //! id) so rebuilding this capability does not reset shell location.
 
+mod changes;
 mod format;
 #[cfg(test)]
 mod golden_schemas;
@@ -29,6 +30,7 @@ mod search;
 mod state;
 mod test_output;
 mod tools;
+mod working_set;
 
 // Public library surface for the sibling `capability-code` crate: the
 // code-intelligence implementations (built on this crate's `search` module) plus
@@ -145,6 +147,16 @@ impl Capability for LocalIo {
 
     fn workspace_dirs(&self) -> Option<Vec<PathBuf>> {
         Some(self.inner.workspace.clone())
+    }
+
+    fn working_set(&self) -> Option<Arc<dyn capabilities_core::WorkingSet>> {
+        Some(Arc::new(working_set::IoWorkingSet {
+            inner: self.inner.clone(),
+        }))
+    }
+
+    fn status_rows(&self, ctx: &CapabilityContext) -> Vec<capabilities_core::StatusRow> {
+        vec![working_set::status_row(&self.inner.workspace, ctx)]
     }
 
     fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
@@ -342,8 +354,20 @@ impl LocalIo {
         read_only
     )]
     #[tracing::instrument(name = "tool.read", skip_all, fields(tool.path = %args.path))]
-    async fn read(&self, args: ReadArgs) -> Result<ToolResponse<ReadData>, String> {
-        Ok(tools::read::run_read(&self.inner, args.path, args.start_line, args.end_line).await)
+    async fn read(
+        &self,
+        ctx: CapabilityContext,
+        args: ReadArgs,
+    ) -> Result<ToolResponse<ReadData>, String> {
+        let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
+        Ok(tools::read::run_read(
+            &self.inner,
+            &record,
+            args.path,
+            args.start_line,
+            args.end_line,
+        )
+        .await)
     }
 
     #[tool(
@@ -353,8 +377,13 @@ impl LocalIo {
                        changing part of a file: use `edit` for that."
     )]
     #[tracing::instrument(name = "tool.write", skip_all, fields(tool.path = %args.path))]
-    async fn write(&self, args: WriteArgs) -> Result<ToolResponse<WriteData>, String> {
-        Ok(tools::write::run_write(&self.inner, args.path, args.content).await)
+    async fn write(
+        &self,
+        ctx: CapabilityContext,
+        args: WriteArgs,
+    ) -> Result<ToolResponse<WriteData>, String> {
+        let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
+        Ok(tools::write::run_write(&self.inner, &record, args.path, args.content).await)
     }
 
     #[tool(
@@ -365,8 +394,16 @@ impl LocalIo {
                        breaks need not match exactly)."
     )]
     #[tracing::instrument(name = "tool.edit", skip_all, fields(tool.path = %args.path))]
-    async fn edit(&self, args: EditArgs) -> Result<ToolResponse<EditData>, String> {
-        Ok(tools::edit::run_edit(&self.inner, args.path, args.old_str, args.new_str).await)
+    async fn edit(
+        &self,
+        ctx: CapabilityContext,
+        args: EditArgs,
+    ) -> Result<ToolResponse<EditData>, String> {
+        let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
+        Ok(
+            tools::edit::run_edit(&self.inner, &record, args.path, args.old_str, args.new_str)
+                .await,
+        )
     }
 
     #[tool(

@@ -855,3 +855,53 @@ async fn a_directory_named_with_control_bytes_reaches_the_editor_clean() {
         assert!(!text.contains(['\u{1b}', '\u{7}']), "{text:?}");
     }
 }
+
+/// `/status` over ACP counts the files the session's tools wrote (#459): a
+/// turn whose `write` is allowed adds one file, and a change made outside the
+/// session is not claimed.
+#[tokio::test]
+async fn status_counts_the_files_the_sessions_tools_wrote() {
+    let fake = FakeOpenAi::start_calling(
+        "write",
+        &json!({"path": "note.txt", "content": "written by the session\n"}),
+    )
+    .await;
+    let home = home_for(&fake.base_url, "default");
+    let workspace = tempfile::tempdir().expect("a workspace");
+    std::fs::write(workspace.path().join("outside.txt"), "not ours\n").expect("outside file");
+
+    let prompts = vec![
+        json!([{"type": "text", "text": "/status"}]),
+        json!([{"type": "text", "text": "write a note"}]),
+        json!([{"type": "text", "text": "/status"}]),
+    ];
+    let seen = tokio::time::timeout(
+        DEADLINE,
+        prompt_in(home.path(), workspace.path(), prompts, "allow"),
+    )
+    .await
+    .expect("the prompts finish");
+
+    assert!(seen[1].permission_requested, "{:?}", seen[1]);
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join("note.txt")).expect("the note"),
+        "written by the session\n"
+    );
+    let row = |status: &str| {
+        status
+            .lines()
+            .find(|line| line.contains("changed files"))
+            .unwrap_or_else(|| panic!("no `changed files` row: {status:?}"))
+            .to_string()
+    };
+    assert!(
+        row(&seen[0].answer).contains("none"),
+        "{:?}",
+        seen[0].answer
+    );
+    assert!(
+        row(&seen[2].answer).contains("1 (1 added)"),
+        "{:?}",
+        seen[2].answer
+    );
+}

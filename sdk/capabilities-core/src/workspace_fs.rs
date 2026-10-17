@@ -461,6 +461,26 @@ pub fn write_workspace_file_atomic_nofollow(
     publish
 }
 
+/// Remove one regular file at a workspace-relative path. A missing file is an
+/// error (`NotFound`), a symlink is refused, and no directory is created or
+/// removed.
+pub fn remove_workspace_file_nofollow(
+    workspace: &Path,
+    relative: &Path,
+    label: &str,
+) -> std::io::Result<()> {
+    validate_relative(relative, label)?;
+    let target = workspace.join(relative);
+    let metadata = metadata_nofollow(&target, label)?;
+    if !metadata.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{label} target is not a regular file: {}", target.display()),
+        ));
+    }
+    std::fs::remove_file(target)
+}
+
 /// Remove an existing workspace-relative directory tree after a no-follow walk.
 /// Missing workspaces or directories are treated as already clean.
 pub fn remove_dir_all_nofollow(

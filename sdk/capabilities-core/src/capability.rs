@@ -3,7 +3,7 @@
 use crate::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
     OutputVerdict, RequestEdit, SessionMemory, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow,
-    ToolGate,
+    ToolGate, WorkingSet,
 };
 use async_trait::async_trait;
 use config::Config;
@@ -493,6 +493,13 @@ pub trait Capability: Send + Sync + 'static {
     /// [`Capability::bind_resources`] instead of depending on that backend's
     /// concrete crate.
     fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
+        None
+    }
+
+    /// The record of the files this session's tools wrote, supplied by the
+    /// active I/O backend. A frontend asks it through
+    /// [`crate::WorkingSet`] what changed and to revert a file.
+    fn working_set(&self) -> Option<Arc<dyn WorkingSet>> {
         None
     }
 

@@ -123,6 +123,16 @@ async fn read_directory_lists_entries() {
     }
 }
 
+/// What the `edit` tool does to a file: read it, plan the replacement, write.
+async fn edit(inner: &Inner, path: &Path, old: &str, new: &str) -> SandboxResult<()> {
+    let ReadOutput::File(bytes) = inner.read(path, MAX_FILE_BYTES).await? else {
+        panic!("not a file");
+    };
+    inner
+        .write(path, plan_edit(bytes, old, new)?.as_bytes())
+        .await
+}
+
 #[tokio::test]
 async fn edit_replaces_unique_occurrence() {
     let (root, _g) = temp_workspace();
@@ -131,8 +141,7 @@ async fn edit_replaces_unique_occurrence() {
         .write(Path::new("f.txt"), b"alpha beta gamma")
         .await
         .unwrap();
-    inner
-        .edit(Path::new("f.txt"), "beta", "BETA")
+    edit(&inner, Path::new("f.txt"), "beta", "BETA")
         .await
         .unwrap();
     match inner
@@ -150,7 +159,9 @@ async fn edit_rejects_ambiguous() {
     let (root, _g) = temp_workspace();
     let inner = inner_at(root);
     inner.write(Path::new("f.txt"), b"x x x").await.unwrap();
-    let err = inner.edit(Path::new("f.txt"), "x", "y").await.unwrap_err();
+    let err = edit(&inner, Path::new("f.txt"), "x", "y")
+        .await
+        .unwrap_err();
     assert!(matches!(err, SandboxError::Ambiguous(3)));
 }
 
@@ -163,14 +174,14 @@ async fn edit_tolerates_whitespace_differences_when_the_match_is_unique() {
         .write(Path::new("f.rs"), file.as_bytes())
         .await
         .unwrap();
-    inner
-        .edit(
-            Path::new("f.rs"),
-            ".min().unwrap_or(0)",
-            ".max().unwrap_or(0)",
-        )
-        .await
-        .unwrap();
+    edit(
+        &inner,
+        Path::new("f.rs"),
+        ".min().unwrap_or(0)",
+        ".max().unwrap_or(0)",
+    )
+    .await
+    .unwrap();
     match inner.read(Path::new("f.rs"), MAX_FILE_BYTES).await.unwrap() {
         ReadOutput::File(b) => assert_eq!(
             String::from_utf8(b).unwrap(),
@@ -207,7 +218,9 @@ async fn edit_rejects_missing_pattern() {
     let (root, _g) = temp_workspace();
     let inner = inner_at(root);
     inner.write(Path::new("f.txt"), b"abc").await.unwrap();
-    let err = inner.edit(Path::new("f.txt"), "z", "y").await.unwrap_err();
+    let err = edit(&inner, Path::new("f.txt"), "z", "y")
+        .await
+        .unwrap_err();
     assert!(matches!(err, SandboxError::PatternNotFound));
 }
 
@@ -324,19 +337,37 @@ async fn write_summary_flags_a_fragment_over_an_existing_file() {
         .collect::<Vec<_>>()
         .join("\n")
         + "\n";
-    let created = run_write(&inner, "f.rs".into(), full.clone()).await;
+    let created = run_write(
+        &inner,
+        &crate::changes::ChangeRecord::default(),
+        "f.rs".into(),
+        full.clone(),
+    )
+    .await;
     assert!(
         created.summary.starts_with("CREATED f.rs (20 lines"),
         "{}",
         created.summary
     );
-    let fragment = run_write(&inner, "f.rs".into(), "line 1\nline 2\n".into()).await;
+    let fragment = run_write(
+        &inner,
+        &crate::changes::ChangeRecord::default(),
+        "f.rs".into(),
+        "line 1\nline 2\n".into(),
+    )
+    .await;
     assert!(
         fragment.summary.contains("was 20 lines") && fragment.summary.contains("`edit`"),
         "{}",
         fragment.summary
     );
-    let rewrite = run_write(&inner, "f.rs".into(), full).await;
+    let rewrite = run_write(
+        &inner,
+        &crate::changes::ChangeRecord::default(),
+        "f.rs".into(),
+        full,
+    )
+    .await;
     assert!(!rewrite.summary.contains("was"), "{}", rewrite.summary);
 }
 
