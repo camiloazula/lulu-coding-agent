@@ -23,7 +23,7 @@ fn compacted_renders_as_a_notice() {
     for in_turn in [false, true] {
         let mut app = idle();
         if in_turn {
-            app.begin();
+            app.begin(None);
         }
 
         app.apply(&AgentEvent::Compacted {

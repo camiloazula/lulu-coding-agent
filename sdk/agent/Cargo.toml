@@ -37,6 +37,8 @@ tracing-opentelemetry = { workspace = true }
 opentelemetry      = { workspace = true }
 thiserror          = { workspace = true }
 unicode-width      = "0.2"
+# Counts the lines an edit added and removed (a turn's `+A −D`).
+similar            = "3"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }

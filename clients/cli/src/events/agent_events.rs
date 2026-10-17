@@ -298,6 +298,29 @@ mod tests {
         assert!(!app.turn.is_streaming);
     }
 
+    /// The message the person sent opens the turn the transcript lists, and
+    /// it is the first block the TUI prints for it.
+    #[tokio::test]
+    async fn a_message_opens_the_turn_the_transcript_lists() {
+        let mut app = test_app();
+        app.start_turn("map the shell card code".to_string(), None);
+        handle_agent_event(
+            &mut app,
+            AgentEvent::TextDelta {
+                data: "It lives in tui/shell.rs. More.".to_string(),
+            },
+        )
+        .await;
+        let transcript = &app.conversation.transcript;
+        let [turn] = transcript.turns().try_into().expect("one turn");
+        assert_eq!(turn.message, Some("map the shell card code"));
+        assert!(!turn.done);
+        assert!(matches!(
+            transcript.pending_blocks.first(),
+            Some(TurnBlock::UserBar { text, .. }) if text == "map the shell card code"
+        ));
+    }
+
     /// The meter follows the turn (§9.3): a count mid-turn moves it, and the
     /// turn keeps streaming.
     #[tokio::test]

@@ -1,9 +1,9 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
 
-use agent::turn::{take_narration, Block, Transcript};
+use agent::turn::{Block, Transcript, Unstarted};
 use agent::{first_line, present, IncompleteReason};
 
 use super::{
@@ -206,6 +206,8 @@ impl AcpState {
                     args,
                     call_id,
                 } => {
+                    // A call announced by its request was shown already.
+                    let announced = wire.turn.announced(call_id).is_some();
                     // A call that was settled already (denied) starts nothing.
                     if wire.turn.apply_at(&event, arrived).started.is_none() {
                         continue;
@@ -215,7 +217,7 @@ impl AcpState {
                     // but its time, which counts from when the start arrived
                     // (held behind the request, it arrived during the wait,
                     // which is part of the call's time).
-                    if wire.announced.remove(call_id).is_some() {
+                    if announced {
                         continue;
                     }
                     // The text leading up to the call is settled.
@@ -272,15 +274,18 @@ impl AcpState {
                     // either can come first. The call is announced here when
                     // it was not yet, so the editor has it before the request
                     // and the answer settles it.
-                    if wire.turn.started(call_id).is_none() && !wire.announced.contains_key(call_id)
+                    if wire.turn.started(call_id).is_none()
+                        && wire.turn.announced(call_id).is_none()
                     {
                         let label = agent::capabilities_core::tool_label(tool_name, args);
                         let call = ToolCall::new(call_id.clone(), label.text())
                             .kind(translate::tool_kind(tool_name))
                             .status(ToolCallStatus::Pending)
                             .raw_input(args.clone());
-                        wire.announced
-                            .insert(call_id.clone(), (tool_name.clone(), label, args.clone()));
+                        wire.turn.announce(
+                            call_id,
+                            Unstarted::new(tool_name.clone(), label, args.clone()),
+                        );
                         self.chunk_or_cancel_turn(cx, sid, SessionUpdate::ToolCall(call), &mut rx)
                             .await?;
                     }
@@ -288,11 +293,7 @@ impl AcpState {
                         .turn
                         .started(call_id)
                         .map(|call| call.label.text())
-                        .or_else(|| {
-                            wire.announced
-                                .get(call_id)
-                                .map(|(_, label, _)| label.text())
-                        })
+                        .or_else(|| wire.turn.announced(call_id).map(|call| call.label.text()))
                         .unwrap_or_default();
                     let ask = PermissionAsk {
                         tool_name: tool_name.clone(),
@@ -321,12 +322,8 @@ impl AcpState {
                             // end, so the editor's call must not wait for it.
                             if answer == ApprovalAnswer::Deny {
                                 stop_reason = StopReason::Cancelled;
-                                let unstarted = wire.announced.remove(call_id);
-                                wire.turn.settle_unfinished(
-                                    call_id,
-                                    present::STEP_DENIED,
-                                    unstarted,
-                                );
+                                wire.turn
+                                    .settle_unfinished(call_id, present::STEP_DENIED, None);
                                 self.send_steps(cx, sid, &mut wire, cwd.as_deref(), &mut rx)
                                     .await?;
                             } else {
@@ -358,7 +355,7 @@ impl AcpState {
                             // Returning drops that request future; the ACP SDK
                             // auto-sends `$/cancel_request` to close its UI.
                             wire.turn.apply(&event);
-                            self.settle_stopped(cx, sid, &mut wire, cwd.as_deref())?;
+                            self.send_final_steps(cx, sid, &mut wire, cwd.as_deref())?;
                             let stop = self.finish_terminal_event(cx, sid, &event);
                             await_idle(event, &mut rx).await;
                             return stop;
@@ -447,7 +444,6 @@ impl AcpState {
                     // stop.
                     wire.turn.apply_at(&event, arrived);
                     self.send_final(cx, sid, &mut wire, cwd.as_deref())?;
-                    self.settle_announced(cx, sid, &mut wire, cwd.as_deref())?;
                     let stop = self.finish_terminal_event(cx, sid, &event);
                     // The `TurnIdle` after the error is this turn's; left
                     // unread, it would end the next prompt before it ran.
@@ -549,10 +545,11 @@ impl AcpState {
         }
     }
 
-    /// The turn stopped (a cancel, a deny's stop, a failed run, the agent
-    /// gone) with calls still running: each settles as stopped, so the editor
-    /// shows none in progress after the turn. The turn is over, so a send
-    /// that fails ends it as any other.
+    /// The agent went away (its event channel closed) with calls still
+    /// running: each settles as stopped, so the editor shows none in
+    /// progress after the turn, and nothing else the turn held is sent: the
+    /// agent will not judge it (`Transcript::abandon`). The turn is over, so
+    /// a send that fails ends it as any other.
     fn settle_stopped(
         &self,
         cx: &ConnectionTo<Client>,
@@ -560,27 +557,27 @@ impl AcpState {
         wire: &mut Wire,
         cwd: Option<&std::path::Path>,
     ) -> Result<()> {
-        wire.turn.settle_running_steps(present::STEP_STOPPED);
-        self.send_final(cx, sid, wire, cwd)?;
-        self.settle_announced(cx, sid, wire, cwd)
+        let steps = wire.turn.abandon();
+        for update in wire.updates(steps, cwd) {
+            self.chunk(cx, sid, update)?;
+        }
+        Ok(())
     }
 
-    /// The calls announced by a permission request whose own start never
-    /// came settle as stopped too.
-    fn settle_announced(
+    /// Send the steps the turn settled, and nothing else it holds, once it
+    /// has ended.
+    fn send_final_steps(
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
         wire: &mut Wire,
         cwd: Option<&std::path::Path>,
     ) -> Result<()> {
-        let mut announced: Vec<_> = wire.announced.drain().collect();
-        announced.sort_by(|a, b| a.0.cmp(&b.0));
-        for (call_id, unstarted) in announced {
-            wire.turn
-                .settle_unfinished(&call_id, present::STEP_STOPPED, Some(unstarted));
+        let steps = wire.turn.take_steps();
+        for update in wire.updates(steps, cwd) {
+            self.chunk(cx, sid, update)?;
         }
-        self.send_final(cx, sid, wire, cwd)
+        Ok(())
     }
 
     pub(super) fn finish_terminal_event(
@@ -756,9 +753,6 @@ const AGENT_GONE_CAUSE: &str = "Restart the agent from your editor.";
 /// been told that the transcript does not know.
 struct Wire {
     turn: Transcript,
-    /// Calls announced to the editor by their permission request, before
-    /// their own start: what a deny or a stop settles them from.
-    announced: HashMap<String, (String, agent::ToolLabel, serde_json::Value)>,
     /// Reasoning blocks sent as they streamed, which are dropped when they
     /// settle.
     streamed_thoughts: usize,
@@ -770,10 +764,9 @@ struct Wire {
 impl Wire {
     fn new(began: Instant) -> Self {
         let mut turn = Transcript::new();
-        turn.begin_at(began);
+        turn.begin_at(None, began);
         Self {
             turn,
-            announced: HashMap::new(),
             streamed_thoughts: 0,
             set_apart: Vec::new(),
         }
@@ -791,7 +784,7 @@ impl Wire {
         let mut last = Vec::new();
         // The model stopped before finishing: what it said it would do goes
         // to the thought stream, whole, ahead of the rest.
-        let narration = take_narration(&mut blocks);
+        let narration = self.turn.take_narration(&mut blocks);
         if !narration.is_empty() {
             said.push(SessionUpdate::AgentThoughtChunk(text_chunk(narration)));
         }
@@ -852,15 +845,16 @@ impl Wire {
                     };
                     said.push(update);
                 }
+                // A step still running has no end to report.
                 Block::ToolCall {
                     call_id,
                     name,
                     label,
-                    status: _,
+                    status,
                     result,
                     elapsed_ms,
                     ..
-                } => {
+                } if status != agent::turn::ToolStatus::Running => {
                     let result = result.unwrap_or_default();
                     let mut fields = step::settled(&name, &label, &result, elapsed_ms, cwd);
                     if !present::is_unfinished_step(&result) {

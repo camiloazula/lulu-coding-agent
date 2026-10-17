@@ -1,0 +1,246 @@
+//! The transcript as turns (design spec §9.4).
+
+use std::time::Instant;
+
+use super::support::*;
+use crate::turn::{Block, UserMessage};
+use crate::{AgentErrorSource, AgentEvent};
+
+fn said(text: &str) -> UserMessage {
+    UserMessage {
+        text: text.to_string(),
+        verb_len: None,
+    }
+}
+
+fn ask(turn: &mut Turn, text: &str) {
+    turn.begin_at(Some(said(text)), Instant::now());
+}
+
+fn edit(path: &str, before: &str, after: &str) -> [AgentEvent; 2] {
+    let args = serde_json::json!({ "path": path });
+    [
+        AgentEvent::ToolStart {
+            name: "edit".to_string(),
+            label: capabilities_core::tool_label("edit", &args),
+            args,
+            call_id: "e1".to_string(),
+        },
+        AgentEvent::ToolEnd {
+            call_id: "e1".to_string(),
+            result: serde_json::json!({
+                "code": "ok",
+                "data": { "path": path, "before": before, "after": after },
+            })
+            .to_string(),
+        },
+    ]
+}
+
+fn end(turn: &mut Turn) {
+    turn.apply(&done());
+    turn.apply(&AgentEvent::TurnIdle);
+}
+
+/// `begin` opens a turn with the person's message, and every block that
+/// follows is that turn's, up to the next `begin`.
+#[test]
+fn begin_opens_a_turn_that_holds_what_follows() {
+    let mut turn = idle();
+    ask(&mut turn, "map the shell card code");
+    turn.apply(&text_delta("It lives in tui/shell.rs. More follows."));
+    end(&mut turn);
+    ask(&mut turn, "why does esc say leave out?");
+    turn.apply(&text_delta("Because."));
+
+    let turns = turn.turns();
+    assert_eq!(turns.len(), 2);
+    assert_eq!(turns[0].message, Some("map the shell card code"));
+    assert!(matches!(
+        turns[0].blocks.first(),
+        Some(Block::UserBar { text, .. }) if text == "map the shell card code"
+    ));
+    assert!(turns[0].done);
+    assert_eq!(turns[1].message, Some("why does esc say leave out?"));
+    assert!(!turns[1].done, "the turn running is not done");
+    // The second turn's text is still streaming.
+    assert!(matches!(turns[1].blocks.last(), Some(Block::Text { .. })));
+}
+
+/// A done turn says what it did in one row: the answer's first sentence, its
+/// steps, the lines it changed, how long it took.
+#[test]
+fn a_done_turn_summarises_its_answer_steps_and_changes() {
+    let mut turn = idle();
+    ask(&mut turn, "rename it");
+    for event in edit("src/a.rs", "one\ntwo\nthree\n", "one\n2\nthree\nfour\n") {
+        turn.apply(&event);
+    }
+    for path in ["a.rs", "b.rs", "c.rs"] {
+        turn.apply(&AgentEvent::ToolStart {
+            name: "read".to_string(),
+            label: capabilities_core::tool_label("read", &serde_json::json!({ "path": path })),
+            args: serde_json::json!({ "path": path }),
+            call_id: path.to_string(),
+        });
+        turn.apply(&AgentEvent::ToolEnd {
+            call_id: path.to_string(),
+            result: r#"{"code":"ok","data":{"lines":3}}"#.to_string(),
+        });
+    }
+    turn.apply(&text_delta(
+        "Renamed `one` to `2` in a.rs. Nothing else needed it.\n\nSecond paragraph.",
+    ));
+    end(&mut turn);
+
+    let [first] = turn.turns().try_into().expect("one turn");
+    assert_eq!(first.steps, 4);
+    assert_eq!((first.added, first.removed), (2, 1));
+    assert_eq!(first.summary, "Renamed `one` to `2` in a.rs.");
+    assert!(first.problem.is_none());
+    assert!(first.elapsed_ms.is_some());
+}
+
+/// Folded reads are counted as the steps they are.
+#[test]
+fn steps_folded_into_a_block_still_count() {
+    let mut turn = idle();
+    ask(&mut turn, "read them");
+    for path in ["a.rs", "b.rs", "c.rs"] {
+        turn.apply(&AgentEvent::ToolStart {
+            name: "read".to_string(),
+            label: capabilities_core::tool_label("read", &serde_json::json!({ "path": path })),
+            args: serde_json::json!({ "path": path }),
+            call_id: path.to_string(),
+        });
+        turn.apply(&AgentEvent::ToolEnd {
+            call_id: path.to_string(),
+            result: r#"{"code":"ok","data":{"lines":3}}"#.to_string(),
+        });
+    }
+    // What a consumer that folds takes now.
+    let pending = turn.take_pending();
+    for block in turn.fold_settle(pending) {
+        turn.mark_taken(block);
+    }
+    let held = turn.held_view();
+    assert!(matches!(held.as_slice(), [Block::Steps { .. }]));
+    assert_eq!(turn.turns()[0].steps, 3);
+}
+
+/// A turn that ended in a problem says the problem's title, and a stop says
+/// that you stopped it.
+#[test]
+fn a_turn_that_ended_in_a_problem_says_its_title() {
+    let cases = [
+        (
+            AgentEvent::Error {
+                message: "boom".to_string(),
+                source: AgentErrorSource::Run,
+            },
+            "The turn failed",
+        ),
+        (
+            AgentEvent::Error {
+                message: "out".to_string(),
+                source: AgentErrorSource::OutOfMemory,
+            },
+            "The server ran out of memory",
+        ),
+        (stopped(), "Stopped by you"),
+        (
+            AgentEvent::TurnIncomplete {
+                ending: crate::TurnIncomplete {
+                    reason: crate::IncompleteReason::Stalled,
+                    promised: String::new(),
+                    recovery_spent: false,
+                },
+            },
+            "Stopped before finishing",
+        ),
+    ];
+    for (event, title) in cases {
+        let mut turn = idle();
+        ask(&mut turn, "go");
+        turn.apply(&text_delta("Let me look at it."));
+        turn.apply(&event);
+        end(&mut turn);
+        let [only] = turn.turns().try_into().expect("one turn");
+        assert_eq!(only.summary, title);
+        assert!(only.problem.is_some(), "{title}");
+    }
+}
+
+/// The agent going away is a problem of the turn it interrupted.
+#[test]
+fn the_agent_going_away_is_the_turns_problem() {
+    let mut turn = idle();
+    ask(&mut turn, "go");
+    turn.agent_gone();
+    let [only] = turn.turns().try_into().expect("one turn");
+    assert_eq!(only.summary, "The agent stopped unexpectedly");
+    assert!(only.done);
+}
+
+/// A turn nobody asked for (`/retry`, a compaction) is a turn of its own,
+/// without a message, and the blocks of a turn do not leak into it.
+#[test]
+fn a_turn_without_a_message_is_still_a_turn() {
+    let mut turn = idle();
+    ask(&mut turn, "first");
+    turn.apply(&text_delta("One."));
+    end(&mut turn);
+    turn.begin(None);
+    turn.apply(&text_delta("Again."));
+    end(&mut turn);
+    let turns = turn.turns();
+    assert_eq!(turns.len(), 2);
+    assert_eq!(turns[1].message, None);
+    assert_eq!(turns[1].summary, "Again.");
+    assert_eq!(turns[0].summary, "One.");
+}
+
+/// Turns are found again after the oldest taken blocks were dropped past the
+/// cap, and after a reflow-style rewrite of the running turn's tail.
+#[test]
+fn turns_survive_the_cap_and_a_rejection() {
+    let mut turn = idle();
+    turn.set_taken_cap(4);
+    for n in 0..3 {
+        ask(&mut turn, &format!("question {n}"));
+        turn.apply(&text_delta("Answer."));
+        end(&mut turn);
+        // The consumer prints everything.
+        for block in turn.take_pending() {
+            turn.mark_taken(block);
+        }
+    }
+    ask(&mut turn, "last");
+    turn.apply(&text_delta("Draft one."));
+    turn.apply(&draft_rejected());
+    turn.apply(&text_delta("Final."));
+    end(&mut turn);
+    let turns = turn.turns();
+    assert_eq!(turns.len(), 4);
+    assert_eq!(turns[3].message, Some("last"));
+    assert!(turns[3]
+        .blocks
+        .iter()
+        .any(|block| matches!(block, Block::RejectedDraft { text, .. } if text == "Draft one.")));
+    assert_eq!(turns[3].summary, "Final.");
+}
+
+/// The first sentence is the first paragraph up to its first full stop that
+/// ends a word.
+#[test]
+fn the_first_sentence_ends_at_a_stop_that_ends_a_word() {
+    use crate::turn::first_sentence;
+    assert_eq!(first_sentence("Done. More."), "Done.");
+    assert_eq!(first_sentence("Use v1.2 here. Then go."), "Use v1.2 here.");
+    assert_eq!(
+        first_sentence("\n\n  No stop here\nat all"),
+        "No stop here at all"
+    );
+    assert_eq!(first_sentence("Why? Because."), "Why?");
+    assert_eq!(first_sentence(""), "");
+}

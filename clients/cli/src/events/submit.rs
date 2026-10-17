@@ -160,16 +160,9 @@ pub(crate) async fn handle_submit(
     // immediately), then kick the agent. The model's response blocks will
     // stream into the viewport's active region from here on.
     let verb_len = crate::tui::typed::known_verb_len(app, &text);
-    app.conversation
-        .transcript
-        .pending_blocks
-        .push(TurnBlock::UserBar {
-            verb_len,
-            text: text.clone(),
-        });
     // Reserved before the turn starts: the agent answers only when idle.
     let session_id = app.session_for_turn(op_tx).await;
-    app.start_stream();
+    app.start_turn(text.clone(), verb_len);
     if op_tx
         .send(AgentOp::Chat {
             session_id,

@@ -39,9 +39,50 @@ pub struct Started {
     pub at: Instant,
 }
 
-/// What an unstarted call is: its tool, its label and its arguments, for a
-/// step settled before its start arrived.
-pub type Unstarted = (String, ToolLabel, Value);
+/// What a call is before its start arrives: its tool, its label and its
+/// arguments, for a step settled (denied, stopped) or announced by its
+/// permission request before then.
+#[derive(Debug, Clone)]
+pub struct Unstarted {
+    pub name: String,
+    pub label: ToolLabel,
+    pub args: Value,
+    /// When the call was announced (its permission request arrived): its
+    /// time counts from here, and a stop settles the calls in this order
+    /// among the started ones. `None` for a call settled at once.
+    pub since: Option<Instant>,
+}
+
+impl Unstarted {
+    #[must_use]
+    pub fn new(name: String, label: ToolLabel, args: Value) -> Self {
+        Self {
+            name,
+            label,
+            args,
+            since: None,
+        }
+    }
+}
+
+/// What the person said to begin a turn: the block that opens it.
+#[derive(Debug, Clone)]
+pub struct UserMessage {
+    pub text: String,
+    /// The chars of the known `/command` it starts with, decided where the
+    /// command set is.
+    pub verb_len: Option<usize>,
+}
+
+/// Where a turn begins in the stream, and when.
+#[derive(Debug, Clone)]
+pub(super) struct Mark {
+    /// The stream index of the turn's first block.
+    pub(super) start: usize,
+    pub(super) message: Option<String>,
+    pub(super) began: Instant,
+    pub(super) ended: Option<Instant>,
+}
 
 /// What the turn does and has done, apart from its blocks.
 #[derive(Debug, Clone)]
@@ -61,6 +102,8 @@ pub struct Live {
     /// begins.
     pub redo: Option<Redo>,
     started: HashMap<String, Started>,
+    /// Calls announced by their permission request whose start has not come.
+    announced: HashMap<String, Unstarted>,
     settled: HashSet<String>,
     thinking_began: Option<Instant>,
 }
@@ -75,6 +118,7 @@ impl Live {
             out_tokens: 0,
             redo: None,
             started: HashMap::new(),
+            announced: HashMap::new(),
             settled: HashSet::new(),
             thinking_began: None,
         }
@@ -124,6 +168,13 @@ pub struct Transcript {
     next_id: u64,
     taken_cap: usize,
     at: Option<Instant>,
+    /// Taken blocks dropped past the cap: the stream index of the first one
+    /// kept.
+    pub(super) dropped: usize,
+    pub(super) marks: Vec<Mark>,
+    /// The answer text of an incomplete turn that was narration, in solid
+    /// bytes, until a consumer takes it ([`Transcript::take_narration`]).
+    pub(super) narration_solid: usize,
 }
 
 impl Default for Transcript {
@@ -147,6 +198,9 @@ impl Transcript {
             next_id: 0,
             taken_cap: usize::MAX,
             at: None,
+            dropped: 0,
+            marks: Vec::new(),
+            narration_solid: 0,
         }
     }
 
@@ -187,34 +241,59 @@ impl Transcript {
     // ------------------------------------------------------------------
     // The turn's edges.
 
-    /// A turn begins: the request is on its way and the engine reads it first.
-    pub fn begin(&mut self) {
-        self.begin_at(Instant::now());
+    /// A turn begins, opened by `message` when the person said one: the
+    /// request is on its way and the engine reads it first. The turn is what
+    /// [`Transcript::turns`] groups from here to [`Transcript::finish`].
+    pub fn begin(&mut self, message: Option<UserMessage>) {
+        self.begin_at(message, Instant::now());
     }
 
     /// [`Self::begin`] at `now`.
-    pub fn begin_at(&mut self, now: Instant) {
+    pub fn begin_at(&mut self, message: Option<UserMessage>, now: Instant) {
         self.active_block = None;
+        // A turn left unfinished ends where this one begins.
+        if let Some(mark) = self.marks.last_mut().filter(|mark| mark.ended.is_none()) {
+            mark.ended = Some(now);
+        }
+        let start = self.stream_len();
+        let text = message.as_ref().map(|message| message.text.clone());
+        if let Some(UserMessage { text, verb_len }) = message {
+            self.pending_blocks.push(Block::UserBar { text, verb_len });
+        }
+        self.marks.push(Mark {
+            start,
+            message: text,
+            began: now,
+            ended: None,
+        });
         self.live.streaming = true;
         self.live.began = Some(now);
         self.live.out_tokens = 0;
         self.live.phase = Phase::Reading;
         self.live.phase_at = now;
         self.live.started.clear();
+        self.live.announced.clear();
         self.live.settled.clear();
+        self.narration_solid = 0;
         // What `/copy` carried on belonged to the last turn.
         self.copy_continues = false;
         // A new turn answers the last one's problem, whatever it was.
         self.live.redo = None;
     }
 
-    /// The turn is over: steps that never settled are taken as they stand and
-    /// the live state is at rest.
+    /// The turn is over: steps still running (the turn ended before their
+    /// end came) settle as stopped, so none is ever left running, and the
+    /// live state is at rest.
     pub fn finish(&mut self) {
-        self.release_running_steps();
+        self.settle_running_steps(present::STEP_STOPPED);
+        let now = self.now();
+        if let Some(mark) = self.marks.last_mut().filter(|mark| mark.ended.is_none()) {
+            mark.ended = Some(now);
+        }
         self.live.streaming = false;
         self.live.phase = Phase::default();
         self.live.started.clear();
+        self.live.announced.clear();
         self.live.settled.clear();
         self.live.began = None;
     }
@@ -230,8 +309,25 @@ impl Transcript {
         self.finish();
     }
 
+    /// The agent went away and the consumer holds the answer back until it is
+    /// judged (ACP, one-shot): the steps stop, and they are all the turn
+    /// leaves to say. Text that may yet have been a rejected draft, and the
+    /// thoughts and notices behind it, are never sent: the agent will not
+    /// judge them. (A frontend that already shows its text calls
+    /// [`Self::agent_gone`] and keeps it.)
+    pub fn abandon(&mut self) -> Vec<Block> {
+        self.settle_running_steps(present::STEP_STOPPED);
+        self.finish();
+        let steps = self.take_steps();
+        self.active_block = None;
+        self.pending_blocks.clear();
+        steps
+    }
+
     /// Forget the whole conversation: a new session.
     pub fn clear(&mut self) {
+        self.dropped = 0;
+        self.marks.clear();
         self.pending_blocks.clear();
         self.transcript_cells.clear();
         self.active_block = None;
@@ -268,6 +364,7 @@ impl Transcript {
         if self.transcript_cells.len() > self.taken_cap {
             let excess = self.transcript_cells.len() - self.taken_cap;
             self.transcript_cells.drain(0..excess);
+            self.dropped += excess;
         }
     }
 
@@ -317,7 +414,10 @@ impl Transcript {
             AgentEvent::TurnIncomplete { ending } => {
                 self.settle_running_steps(present::STEP_NO_RESULT);
                 self.flush_active();
-                // `/copy` takes the last answer; the narration is not one.
+                // The text since the last call was the model saying what it
+                // would do ([`Transcript::take_narration`]); `/copy` takes the
+                // last answer, and the narration is not one.
+                self.narration_solid = present::solid_bytes(self.run_text());
                 self.last_response.clear();
                 self.copy_continues = false;
                 self.live.redo = (!ending.recovery_spent).then_some(Redo::Resume);
@@ -371,7 +471,6 @@ impl Transcript {
             AgentEvent::Error { message, source } => {
                 self.settle_running_steps(present::STEP_STOPPED);
                 self.flush_active();
-                self.release_running_steps();
                 // A user-initiated cancel arrives on this channel too, but
                 // it is not a failure: it closes the turn in place of the
                 // footer.
@@ -414,14 +513,18 @@ impl Transcript {
             // rejected draft's row stands for its text); the saved reply ends
             // before it, and so does the reply.
             AgentEvent::RepeatCut { dropped, bytes } => {
-                let mut kept = self.last_response.clone();
+                self.flush_active();
+                let run = self.run_text().to_string();
+                let mut kept = run.clone();
                 present::drop_tail(&mut kept, *bytes);
-                let looped = present::solid_bytes(&self.last_response[kept.len()..]);
+                let looped = present::solid_bytes(&run[kept.len()..]);
                 self.last_response = kept;
-                if looped > 0 {
+                // The loop is the last `bytes` of the text streamed. Where
+                // that text is all still here it is cut by those bytes, its
+                // indentation with it; what a consumer took (and trimmed) is
+                // found by its non-whitespace bytes.
+                if !self.cut_untaken_tail(*bytes, &run) && looped > 0 {
                     applied.reprint = self.collapse_tail(Some(looped), None);
-                } else {
-                    self.flush_active();
                 }
                 self.pending_blocks.push(Block::System {
                     text: present::repeat_cut(*dropped),
@@ -593,6 +696,8 @@ impl Transcript {
         self.flush_active();
         // The text before a call is no longer the start of an answer.
         self.copy_continues = false;
+        // A call announced by its permission request has started.
+        self.live.announced.remove(call_id);
         self.live.started.insert(
             call_id.to_string(),
             Started {
@@ -708,15 +813,38 @@ impl Transcript {
         true
     }
 
+    /// A call whose permission request came before its start: the frontend
+    /// shows it already, and it is settled with the others if the turn stops
+    /// or it is denied before its start arrives. Its time counts from `since`
+    /// (now when `None`).
+    pub fn announce(&mut self, call_id: &str, mut call: Unstarted) {
+        call.since.get_or_insert_with(|| self.now());
+        self.live.announced.insert(call_id.to_string(), call);
+    }
+
+    /// The call `call_id`, announced by its request, while it has not
+    /// started.
+    #[must_use]
+    pub fn announced(&self, call_id: &str) -> Option<&Unstarted> {
+        self.live.announced.get(call_id)
+    }
+
     /// Settle `call_id`'s step without its own end, as a failure that says
     /// `why` ([`present::STEP_DENIED`]): in the active block, among the
     /// running steps, or, when its start has not arrived yet, as a new step
-    /// drawn from `unstarted`. A `ToolStart` or `ToolEnd` that arrives for it
+    /// drawn from `unstarted` (or from the call announced by its request),
+    /// timed from the request. A `ToolStart` or `ToolEnd` that arrives for it
     /// later changes nothing.
     pub fn settle_unfinished(&mut self, call_id: &str, why: &str, unstarted: Option<Unstarted>) {
         if !self.live.settled.insert(call_id.to_string()) {
             return;
         }
+        let announced = self.live.announced.remove(call_id);
+        let unstarted = unstarted.map(|mut call| {
+            call.since = call.since.or(announced.as_ref().and_then(|a| a.since));
+            call
+        });
+        let unstarted = unstarted.or(announced);
         let result = present::unfinished_step(why);
         let elapsed = self
             .live
@@ -742,24 +870,25 @@ impl Transcript {
         if self.settle_running_step(call_id, ToolStatus::Error, result.clone(), elapsed) {
             return;
         }
-        if let Some((name, label, args)) = unstarted {
+        if let Some(call) = unstarted {
             self.park_running_step();
             self.flush_active();
             self.pending_blocks.push(Block::ToolCall {
                 call_id: call_id.to_string(),
-                name,
-                label,
-                args,
+                name: call.name,
+                label: call.label,
+                args: call.args,
                 status: ToolStatus::Error,
                 result: Some(result),
-                elapsed_ms: None,
+                elapsed_ms: call.since.map(|since| self.elapsed_ms(since)),
             });
         }
     }
 
-    /// The steps still running, in the order they started: those kept among
-    /// the running steps (a step is kept when the next one opens), then the
-    /// active block's.
+    /// The calls still running, in the order they started: those kept among
+    /// the running steps (a step is kept when the next one opens), the
+    /// active block's, and the calls announced by their request, each where
+    /// its time puts it.
     fn running_call_ids(&self) -> Vec<String> {
         let mut running: Vec<String> = self
             .running_steps
@@ -771,7 +900,23 @@ impl Transcript {
                 running.extend(block.call_id().map(str::to_string));
             }
         }
-        running
+        if self.live.announced.is_empty() {
+            return running;
+        }
+        // A call that has not started starts last among those announced with
+        // it; sorted by when each began, stably.
+        let mut timed: Vec<(Option<Instant>, String)> = running
+            .into_iter()
+            .map(|id| (self.live.started.get(&id).map(|call| call.at), id))
+            .collect();
+        timed.extend(
+            self.live
+                .announced
+                .iter()
+                .map(|(id, call)| (call.since, id.clone())),
+        );
+        timed.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        timed.into_iter().map(|(_, id)| id).collect()
     }
 
     /// Every step still running settles without its own end, as a failure
@@ -785,8 +930,8 @@ impl Transcript {
     }
 
     /// The person denied `call_id`'s call, which stops the turn. Its step
-    /// settles as denied and every other step still running as stopped, all at
-    /// once and in the order they started, so the rows read in start order
+    /// settles as denied and every other step still running as stopped, all
+    /// at once and in the order they started, so the rows read in start order
     /// whichever call was denied. `unstarted` is as for
     /// [`Self::settle_unfinished`]; a call whose start has not arrived started
     /// last.
@@ -803,23 +948,6 @@ impl Transcript {
         for id in running.iter().skip(at + 1) {
             self.settle_unfinished(id, present::STEP_STOPPED, None);
         }
-    }
-
-    /// The turn ended with steps that never settled: they are taken as they
-    /// stand, with how long they had run.
-    fn release_running_steps(&mut self) {
-        let mut steps = std::mem::take(&mut self.running_steps);
-        for step in &mut steps {
-            if let Block::ToolCall {
-                call_id,
-                elapsed_ms,
-                ..
-            } = step
-            {
-                *elapsed_ms = self.running_ms(call_id);
-            }
-        }
-        self.pending_blocks.extend(steps);
     }
 }
 

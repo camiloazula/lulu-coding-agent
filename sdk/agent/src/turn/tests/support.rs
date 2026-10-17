@@ -39,7 +39,7 @@ impl DerefMut for Turn {
 /// A transcript in the middle of a turn.
 pub(super) fn turn() -> Turn {
     let mut t = Transcript::new();
-    t.begin();
+    t.begin(None);
     Turn {
         t,
         reprinted: false,

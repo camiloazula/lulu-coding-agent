@@ -21,7 +21,8 @@ text, which waits behind that text, in order, so a rejected draft (a gate's,
 or a thinking cut-off) is never sent as a message because a thought or a
 notice followed its first piece. What is held, and what may go, is the turn
 reducer's (`agent::turn`, [frontends.md](frontends.md)); ACP maps the blocks it
-releases to chunks.
+releases to chunks. If the agent goes away mid-turn, the calls still running
+are settled as stopped and the held text, thoughts and notices are not sent.
 
 ## §9.4 Your message
 

@@ -70,7 +70,7 @@ fn the_token_count_follows_usage() {
     });
     assert_eq!(applied.out_tokens, Some(3_100));
     assert_eq!(turn.live.out_tokens, 3_100);
-    turn.begin();
+    turn.begin(None);
     assert_eq!(turn.live.out_tokens, 0);
 }
 

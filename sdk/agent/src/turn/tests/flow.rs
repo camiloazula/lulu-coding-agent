@@ -79,7 +79,7 @@ fn a_denied_call_settles_in_either_order() {
         let mut turn = turn();
         let unstarted = {
             let args = serde_json::json!({ "command": "echo hi" });
-            (
+            crate::turn::Unstarted::new(
                 "bash".to_string(),
                 capabilities_core::tool_label("bash", &args),
                 args,
@@ -150,7 +150,7 @@ fn a_start_for_a_settled_call_starts_nothing() {
     let mut turn = turn();
     turn.deny(
         "c1",
-        Some((
+        Some(crate::turn::Unstarted::new(
             "bash".to_string(),
             capabilities_core::tool_label("bash", &serde_json::json!({})),
             serde_json::json!({}),
@@ -180,28 +180,87 @@ fn a_started_call_keeps_its_label() {
     ));
 }
 
-/// A step that lost its end settles between the narration and the problem of
-/// an incomplete turn, and the narration is still found.
-#[test]
-fn narration_is_found_past_a_step_that_lost_its_end() {
-    let mut turn = turn();
-    turn.apply(&text_delta("Checking."));
-    turn.apply(&start_bash("c1"));
-    turn.apply(&text_delta("Let me read the rest:"));
-    turn.apply(&AgentEvent::TurnIncomplete {
-        ending: crate::TurnIncomplete {
-            reason: crate::IncompleteReason::Stalled,
-            promised: String::new(),
-            recovery_spent: false,
+fn ask_call(turn: &mut Turn, call_id: &str, command: &str, ago_ms: u64) {
+    let args = serde_json::json!({ "command": command });
+    turn.announce(
+        call_id,
+        crate::turn::Unstarted {
+            name: "bash".to_string(),
+            label: capabilities_core::tool_label("bash", &args),
+            args,
+            since: std::time::Instant::now().checked_sub(std::time::Duration::from_millis(ago_ms)),
         },
-    });
-    let mut blocks = turn.release();
-    assert_eq!(
-        crate::turn::take_narration(&mut blocks),
-        "Checking.Let me read the rest:"
     );
+}
+
+/// A call announced by its permission request and then denied, before its
+/// start arrived, keeps its time: since the request.
+#[test]
+fn a_denied_announced_call_keeps_its_time() {
+    let mut turn = turn();
+    ask_call(&mut turn, "c1", "make", 250);
+    turn.settle_unfinished("c1", present::STEP_DENIED, None);
+    let Some(Block::ToolCall {
+        elapsed_ms: Some(ms),
+        status,
+        result,
+        ..
+    }) = turn.pending_blocks.last()
+    else {
+        panic!("{:?}", turn.pending_blocks);
+    };
+    assert!(*ms >= 250, "{ms}");
+    assert_eq!(*status, ToolStatus::Error);
+    assert_eq!(
+        result.as_deref(),
+        Some(present::unfinished_step(present::STEP_DENIED).as_str())
+    );
+    // Its start, when it comes, changes nothing.
+    assert_eq!(turn.apply(&start_bash("c1")).started, None);
+}
+
+/// A stop settles the started calls and those only announced together, in
+/// the order they began, not in the order of their ids.
+#[test]
+fn a_stop_settles_started_and_announced_calls_in_start_order() {
+    let mut turn = turn();
+    ask_call(&mut turn, "z-first", "one", 900);
+    turn.apply(&start_bash("m-second"));
+    ask_call(&mut turn, "a-third", "three", 0);
+    turn.apply(&stopped());
+    let ids: Vec<String> = steps(&turn).into_iter().map(|(id, ..)| id).collect();
+    assert_eq!(ids, ["z-first", "m-second", "a-third"]);
+}
+
+/// A call announced and then started is a started call.
+#[test]
+fn a_start_ends_the_announcement() {
+    let mut turn = turn();
+    ask_call(&mut turn, "c1", "make", 10);
+    assert!(turn.announced("c1").is_some());
+    turn.apply(&start_bash("c1"));
+    assert!(turn.announced("c1").is_none());
+    assert!(turn.started("c1").is_some());
+}
+
+/// The agent going away leaves the steps, stopped, and nothing of the answer
+/// still held back: it will not be judged, so it is not sent.
+#[test]
+fn an_abandoned_turn_leaves_only_its_stopped_steps() {
+    let mut turn = turn();
+    turn.apply(&text_delta("Settled before the call.\n\n"));
+    turn.apply(&start_bash("c1"));
+    turn.apply(&text_delta("a draft that may be rejected"));
+    turn.apply(&thinking("hm"));
+    let steps = turn.abandon();
     assert!(matches!(
-        blocks.as_slice(),
-        [Block::ToolCall { .. }, Block::Incomplete { .. }]
+        steps.as_slice(),
+        [Block::ToolCall {
+            status: ToolStatus::Error,
+            ..
+        }]
     ));
+    assert!(turn.pending_blocks.is_empty());
+    assert!(turn.active_block.is_none());
+    assert!(!turn.live.streaming);
 }

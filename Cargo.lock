@@ -76,6 +76,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_norway",
+ "similar",
  "telemetry",
  "tempfile",
  "thiserror 2.0.21",

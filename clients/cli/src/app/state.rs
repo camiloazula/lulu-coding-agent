@@ -269,7 +269,17 @@ impl App {
 
     /// Mark a turn as actively streaming and reset the per-turn counters.
     pub(crate) fn start_stream(&mut self) {
-        self.conversation.transcript.begin();
+        self.begin_turn(None);
+    }
+
+    /// Begin the turn the person's `text` asks for: it opens the turn with
+    /// their message, drawn as the input drew it.
+    pub(crate) fn start_turn(&mut self, text: String, verb_len: Option<usize>) {
+        self.begin_turn(Some(agent::turn::UserMessage { text, verb_len }));
+    }
+
+    fn begin_turn(&mut self, message: Option<agent::turn::UserMessage>) {
+        self.conversation.transcript.begin(message);
         self.turn.is_streaming = true;
         // A press armed before the turn means nothing once it runs.
         self.disarm_double_presses();

@@ -278,7 +278,7 @@ fn the_copy_a_cut_carried_on_ends_with_its_turn() {
     assert_eq!(app.last_response, "Hello wor");
 
     // The turn ends (stopped, say) before the retry's text streams.
-    app.begin();
+    app.begin(None);
     app.apply(&text_delta("Next."));
     assert_eq!(app.last_response, "Next.");
 }

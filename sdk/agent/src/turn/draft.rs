@@ -45,78 +45,69 @@ impl Transcript {
         reprint
     }
 
-    /// Take out of the transcript the end of the text held since the last
-    /// block that is none of text, a thought or a notice: all of it (`None`) or
-    /// from where `draft_solid_bytes` bytes that are not whitespace remain.
-    /// With a `row` (a rejected draft's capability and reason) the taken text
-    /// becomes that [`Block::RejectedDraft`]; without one it is dropped, as a
-    /// reply's loop is (the notice that follows says it was). See
-    /// [`Self::reject_draft`] for where the text may sit. `true` when blocks
-    /// the consumer had taken were replaced.
+    /// The answer text the model has streamed since the last tool call: what
+    /// a rejected draft is looked for in, and what an incomplete turn's
+    /// narration is. (Empty once a call has started and no text has followed.)
+    pub(crate) fn run_text(&self) -> &str {
+        if self.copy_continues {
+            &self.last_response
+        } else {
+            ""
+        }
+    }
+
+    /// Take out of the transcript the end of the text streamed since the last
+    /// tool call: all of it (`None`) or from where `draft_solid_bytes` bytes
+    /// that are not whitespace remain. With a `row` (a rejected draft's
+    /// capability and reason) the taken text becomes that
+    /// [`Block::RejectedDraft`]; without one it is dropped, as a reply's loop
+    /// is (the notice that follows says it was). See [`Self::reject_draft`]
+    /// for where the text may sit. `true` when blocks the consumer had taken
+    /// were replaced.
+    ///
+    /// How far back the draft reaches is decided here, by counting that text,
+    /// and never by what a consumer happened to take: a settled step, a
+    /// thought, a notice or a row between the pieces of the text is passed
+    /// over, and only a block that closes a turn's part (the person's message,
+    /// the footer, a problem) stops the reach.
     pub(crate) fn collapse_tail(
         &mut self,
         draft_solid_bytes: Option<usize>,
         row: Option<(String, String)>,
     ) -> bool {
         self.flush_active();
-        // A row that kept an earlier part of the reply before it does not end
-        // the run for a rejection of the whole text.
-        let passes_rows = draft_solid_bytes.is_none();
-        // The run of text, thoughts and notices at the end, oldest first, as
-        // `(block, taken)`: it may sit in the taken blocks and in the blocks
-        // waiting (the active block was just finalized into them).
-        let run_start = self
-            .pending_blocks
-            .iter()
-            .rposition(|block| block.ends_run(passes_rows))
-            .map_or(0, |at| at + 1);
-        let mut items: Vec<(Block, bool)> = self
-            .pending_blocks
-            .split_off(run_start)
-            .into_iter()
-            .map(|block| (block, false))
-            .collect();
-        // Cell blocks are part of the draft only when nothing else is waiting
-        // between them and the tail, and the draft reaches them.
-        let untaken: usize = items
-            .iter()
-            .map(|(block, _)| match block {
-                Block::Text { text } => present::solid_bytes(text.as_str()),
-                _ => 0,
-            })
-            .sum();
-        let reaches_taken = draft_solid_bytes.is_none_or(|solid| solid > untaken);
-        let mut reprint = false;
-        if self.pending_blocks.is_empty() && reaches_taken {
-            let run_start = self
+        let need = draft_solid_bytes.unwrap_or_else(|| present::solid_bytes(self.run_text()));
+        let taken_len = self.transcript_cells.len();
+        let start = {
+            let blocks: Vec<&Block> = self
                 .transcript_cells
                 .iter()
-                .rposition(|entry| entry.block.ends_run(passes_rows))
-                .map_or(0, |at| at + 1);
-            let first_text = self.transcript_cells[run_start..]
-                .iter()
-                .position(|entry| matches!(entry.block, Block::Text { .. }));
-            if let Some(offset) = first_text {
-                reprint = true;
-                let mut taken: Vec<(Block, bool)> = self
-                    .transcript_cells
-                    .split_off(run_start + offset)
+                .map(|cell| &cell.block)
+                .chain(self.pending_blocks.iter())
+                .collect();
+            run_start(&blocks, need)
+        };
+        // The blocks from the first one holding the draft's text on, oldest
+        // first, as `(block, taken)`.
+        let mut body: Vec<(Block, bool)> = Vec::new();
+        let reprint = start < taken_len;
+        if reprint {
+            body.extend(
+                self.transcript_cells
+                    .split_off(start)
                     .into_iter()
-                    .map(|entry| (entry.block, true))
-                    .collect();
-                taken.append(&mut items);
-                items = taken;
-            }
+                    .map(|cell| (cell.block, true)),
+            );
         }
-        // What comes before the run's first text (a thought, a notice) is not
-        // part of the draft: it stays before the row.
-        let first_text = items
-            .iter()
-            .position(|(block, _)| matches!(block, Block::Text { .. }))
-            .unwrap_or(0);
-        let body = items.split_off(first_text);
-        self.pending_blocks
-            .extend(items.into_iter().map(|(block, _)| block));
+        let pending_from = start.saturating_sub(taken_len);
+        if start < taken_len + self.pending_blocks.len() {
+            body.extend(
+                self.pending_blocks
+                    .split_off(pending_from)
+                    .into_iter()
+                    .map(|block| (block, false)),
+            );
+        }
         let mut text: String = body
             .iter()
             .filter_map(|(block, _)| match block {
@@ -209,4 +200,100 @@ impl Transcript {
         }
         reprint
     }
+
+    /// Cut the last `bytes` of the run's text (`run`, a reply that began to
+    /// repeat itself) out of the blocks still waiting, byte for byte: the loop
+    /// is exactly those bytes, the indentation of its first line with them.
+    /// Only when the waiting blocks hold all of `run`; a consumer that took
+    /// part of it (and trimmed what it took) leaves bytes that no longer
+    /// align, and `false` says to find the loop by its non-whitespace bytes.
+    pub(crate) fn cut_untaken_tail(&mut self, bytes: usize, run: &str) -> bool {
+        let mut at = self.pending_blocks.len();
+        let mut have = 0;
+        while at > 0 && have < run.len() {
+            match &self.pending_blocks[at - 1] {
+                Block::Text { text } => have += text.len(),
+                block if block.ends_run() => break,
+                _ => {}
+            }
+            at -= 1;
+        }
+        let joined: String = self.pending_blocks[at..]
+            .iter()
+            .filter_map(|block| match block {
+                Block::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        if have != run.len() || joined != run || bytes > run.len() {
+            return false;
+        }
+        let mut left = bytes;
+        for block in self.pending_blocks[at..].iter_mut().rev() {
+            if left == 0 {
+                break;
+            }
+            if let Block::Text { text } = block {
+                let before = text.len();
+                present::drop_tail(text, left);
+                left = left.saturating_sub(before - text.len());
+            }
+        }
+        self.pending_blocks
+            .retain(|block| !matches!(block, Block::Text { text } if text.is_empty()));
+        true
+    }
+
+    /// Take the unfinished turn's narration out of `blocks` (what the
+    /// transcript released since the turn ended incomplete): the answer text
+    /// streamed since the last tool call was the model saying what it would
+    /// do, never the answer, however the consumer took the blocks before it
+    /// (a settled step between its pieces ends nothing). Returns it joined;
+    /// `blocks` keep everything else, in order.
+    pub fn take_narration(&mut self, blocks: &mut Vec<Block>) -> String {
+        let Some(incomplete) = blocks
+            .iter()
+            .rposition(|block| matches!(block, Block::Incomplete { .. }))
+        else {
+            return String::new();
+        };
+        let need = std::mem::take(&mut self.narration_solid);
+        let refs: Vec<&Block> = blocks[..incomplete].iter().collect();
+        let start = run_start(&refs, need);
+        let mut narration = String::new();
+        let mut kept = Vec::with_capacity(incomplete - start);
+        for block in blocks.drain(start..incomplete) {
+            match block {
+                Block::Text { text } => narration.push_str(&text),
+                other => kept.push(other),
+            }
+        }
+        blocks.splice(start..start, kept);
+        narration
+    }
+}
+
+/// The index in `blocks` of the first answer text that holds any of the last
+/// `need` bytes (that are not whitespace) of the text streamed since the last
+/// call; `blocks.len()` when none does. Steps, thoughts, notices and rows are
+/// passed over; a block that closes part of a turn stops the reach.
+pub(super) fn run_start(blocks: &[&Block], mut need: usize) -> usize {
+    let mut first = blocks.len();
+    for (at, block) in blocks.iter().enumerate().rev() {
+        if need == 0 {
+            break;
+        }
+        match block {
+            Block::Text { text } => {
+                let solid = present::solid_bytes(text);
+                if solid > 0 {
+                    first = at;
+                    need = need.saturating_sub(solid);
+                }
+            }
+            block if block.ends_run() => break,
+            _ => {}
+        }
+    }
+    first
 }

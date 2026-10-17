@@ -9,6 +9,9 @@
 //!   their state and meta, notices, the footer and the problems), the live
 //!   [`Phase`], the token and context gauges and the way forward a problem
 //!   offers ([`Redo`]);
+//! - [`Transcript::begin`] opens a turn with the person's message and
+//!   [`Transcript::turns`] groups the blocks under it, with what a done turn
+//!   says of itself ([`TurnView`]);
 //! - [`Transcript::deny`] settles a denied call and the calls it stops;
 //! - [`steps`] holds what a step is beyond its words and the fold rule.
 //!
@@ -23,6 +26,7 @@ mod fold;
 mod phase;
 mod release;
 pub mod steps;
+mod turns;
 
 mod transcript;
 
@@ -31,6 +35,6 @@ mod tests;
 
 pub use block::{Block, Cell, Failure, Redo, ToolStatus};
 pub use phase::Phase;
-pub use release::take_narration;
 pub use steps::{Verb, FOLD_AT, LOCAL_RUN};
-pub use transcript::{status_of, Applied, Live, Started, Transcript, Unstarted};
+pub use transcript::{status_of, Applied, Live, Started, Transcript, Unstarted, UserMessage};
+pub use turns::{first_sentence, TurnView};

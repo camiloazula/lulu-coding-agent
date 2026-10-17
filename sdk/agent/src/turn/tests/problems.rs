@@ -96,7 +96,7 @@ fn an_incomplete_turn_ends_on_the_problem_not_on_its_narration() {
         "the narration is not the answer"
     );
     assert_eq!(turn.live.redo, Some(Redo::Resume));
-    turn.begin();
+    turn.begin(None);
     assert_eq!(turn.live.redo, None, "the next turn answers it");
 }
 
@@ -182,4 +182,36 @@ fn the_agent_going_away_ends_the_turn_on_a_problem() {
         [Block::ToolCall { .. }, Block::AgentGone]
     ));
     assert!(turn.active_block.is_none());
+}
+
+/// A turn that ends while a step still runs (a `TurnIdle` before `Done`) never
+/// hands the step over running: it settles as stopped.
+#[test]
+fn finishing_settles_the_steps_still_running_as_stopped() {
+    for text_between in [false, true] {
+        let mut turn = turn();
+        turn.apply(&start_bash("c1"));
+        turn.apply(&start_bash("c2"));
+        if text_between {
+            turn.apply(&text_delta("Waiting."));
+        }
+        let applied = turn.apply(&AgentEvent::TurnIdle);
+        assert!(applied.finished);
+        assert!(turn.running_steps.is_empty());
+        assert!(turn
+            .active_block
+            .as_ref()
+            .is_none_or(|b| !b.is_running_step()));
+        let steps = steps(&turn);
+        let ids: Vec<&str> = steps.iter().map(|(id, ..)| id.as_str()).collect();
+        assert_eq!(ids, ["c1", "c2"], "start order: {steps:?}");
+        for (id, status, result) in &steps {
+            assert_eq!(*status, crate::turn::ToolStatus::Error, "{id}");
+            assert_eq!(
+                result.as_deref(),
+                Some(crate::present::unfinished_step(crate::present::STEP_STOPPED).as_str())
+            );
+        }
+        assert!(turn.started("c1").is_none());
+    }
 }

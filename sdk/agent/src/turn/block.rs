@@ -118,18 +118,20 @@ pub enum Block {
 }
 
 impl Block {
-    /// Whether this ends the run of text, thoughts and notices that a
-    /// rejected draft is looked for in. `through_rows` says a rejection of
-    /// the whole reply, which passes over a draft row that kept an earlier
-    /// part of the reply before it.
-    pub(crate) fn ends_run(&self, through_rows: bool) -> bool {
-        match self {
-            Self::Text { .. } | Self::Thinking { .. } | Self::System { .. } => false,
-            Self::RejectedDraft {
-                continues: true, ..
-            } => !through_rows,
-            _ => true,
-        }
+    /// Whether this closes a part of a turn: the answer text before it can
+    /// no longer be part of a draft or of an unfinished turn's narration.
+    /// Text, thoughts, notices, rejected drafts and steps do not (the text
+    /// streamed since the last call is counted, not looked for between
+    /// them).
+    pub(crate) fn ends_run(&self) -> bool {
+        !matches!(
+            self,
+            Self::Text { .. }
+                | Self::Thinking { .. }
+                | Self::System { .. }
+                | Self::RejectedDraft { .. }
+                | Self::ToolCall { .. }
+        )
     }
 
     /// Whether this is a step that has not ended.

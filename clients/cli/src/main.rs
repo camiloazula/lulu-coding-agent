@@ -1106,7 +1106,7 @@ async fn run_one_shot_to(
     // The turn, as the transcript (`agent::turn`) holds it: the answer text
     // waits there until its segment ends.
     let mut turn = agent::turn::Transcript::new();
-    turn.begin();
+    turn.begin(None);
     let mut wrote_text = false;
     let mut output_done = false;
     let mut incomplete: Option<String> = None;
@@ -1167,7 +1167,7 @@ async fn run_one_shot_to(
             // shared notice once the turn is idle.
             Some(agent::AgentEvent::TurnIncomplete { .. }) => {
                 let mut blocks = turn.release();
-                agent::turn::take_narration(&mut blocks);
+                turn.take_narration(&mut blocks);
                 wrote_text |= print_segment(out, &mut answer_of(&blocks));
                 // The problem every frontend shows (§9.10): its title and its
                 // cause, on one line as one-shot's other errors.
@@ -1224,8 +1224,10 @@ async fn run_one_shot_to(
                 let problem = Problem::of_error(source).unwrap_or(Problem::Failed);
                 break Err(anyhow!("{}: {message}", problem.title()));
             }
+            // The agent went away: the answer it held back would never have
+            // been judged, so none of it is printed (`Transcript::abandon`).
             None => {
-                wrote_text |= print_segment(out, &mut answer_of(&turn.release()));
+                let _ = turn.abandon();
                 if wrote_text && !output_done {
                     let _ = writeln!(out);
                 }
@@ -1973,6 +1975,94 @@ mod cli_tests {
         );
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+    }
+
+    /// How far a rejected reply reaches is the transcript's: all the text
+    /// since the last call, though the call's step settled between its pieces.
+    #[tokio::test]
+    async fn one_shot_drops_all_the_text_since_the_call_when_the_reply_is_rejected() {
+        let (op_tx, _op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(16);
+        let args = serde_json::json!({ "path": "a.rs" });
+        for event in [
+            AgentEvent::TextDelta {
+                data: "Before the call.\n\n".to_string(),
+            },
+            AgentEvent::ToolStart {
+                label: registration::label_of("read", &args),
+                name: "read".to_string(),
+                args,
+                call_id: "c1".to_string(),
+            },
+            AgentEvent::TextDelta {
+                data: "partial".to_string(),
+            },
+            AgentEvent::ToolEnd {
+                call_id: "c1".to_string(),
+                result: r#"{"code":"ok","data":{"lines":1}}"#.to_string(),
+            },
+            AgentEvent::TextDelta {
+                data: " draft".to_string(),
+            },
+            AgentEvent::DraftRejected {
+                capability: "grounding".to_string(),
+                reason: "unsupported".to_string(),
+                draft_solid_bytes: None,
+            },
+            AgentEvent::TextDelta {
+                data: "Final.".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("a rejection is a notice, not a failure");
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "Before the call.\n\nFinal.\n"
+        );
+    }
+
+    /// The agent going away judges nothing: the answer held back is not
+    /// printed, only the failure.
+    #[tokio::test]
+    async fn one_shot_prints_nothing_it_held_when_the_agent_goes_away() {
+        let (op_tx, _op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(16);
+        event_tx
+            .send(AgentEvent::TextDelta {
+                data: "a draft the gate may still reject".to_string(),
+            })
+            .await
+            .unwrap();
+        drop(event_tx);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let error = run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect_err("the agent went away");
+        assert!(error.to_string().starts_with(Problem::AgentGone.title()));
+        assert!(out.is_empty(), "{:?}", String::from_utf8(out));
     }
 
     /// The first part of a continued reply is provisional: a gate that then

@@ -10,20 +10,39 @@ key in it, and the words it says come from `agent::present`.
 
 **The rules live once, in the reducer, with their tests there:**
 
+- A turn is a unit: `begin(message)` opens one, `finish` closes it, and
+  `Transcript::turns()` groups the blocks under it with what a done turn says
+  of itself (the answer's first sentence, or the problem's title when it ended
+  in one; its steps, `+A −D` and time). The TUI, ACP and one-shot read the flat
+  stream of blocks; the app reads the turns.
 - A rejected draft (`DraftRejected`) is never the answer. Its text becomes one
-  `RejectedDraft` block, however far back it reaches (text already taken, text
-  settled, the block streaming, past a thought or a notice), and the reply the
-  person copies holds only what the run keeps. With `draft_solid_bytes` only
-  the end of the text is the draft; a rejection of the whole reply takes back
-  the earlier part too.
-- An incomplete turn's words are narration, not the answer. The `Incomplete`
-  block stands in their place, the reply is empty, and `enter` resumes the turn
-  unless that was the second strike.
+  `RejectedDraft` block. How far it reaches is decided by counting the answer
+  text streamed since the last tool call (the event says so), never by which
+  blocks a client happened to take: a settled step, a thought, a notice or a
+  row between the pieces is passed over, and only a block that closes part of
+  a turn (the message, the footer, a problem) stops it. With
+  `draft_solid_bytes` only the end of that text is the draft; a rejection of
+  the whole reply takes the earlier part too. The reply `/copy` holds is only
+  what the run keeps. A repeating reply is cut by the bytes the event names
+  when all of its text is still waiting, by non-whitespace bytes when a client
+  took (and trimmed) part of it.
+- An incomplete turn's words are narration, not the answer: the same count
+  (`take_narration`) finds them, the problem block stands in their place, the
+  reply is empty, and `enter` resumes the turn unless that was the second
+  strike.
 - A step that never gets its own end is settled once, in start order, with the
   words for it: denied by you, stopped before it finished, ended without a
-  result. A start or an end that arrives for it later changes nothing.
+  result. A call announced by its permission request counts from the request
+  and settles among the started ones. A start or an end that arrives for a
+  settled call changes nothing. A turn never ends with a step running:
+  `finish` settles it as stopped (a `TurnIdle` before `Done`, or one that ends a
+  permission wait).
+- When the agent goes away mid-turn (no terminal event) the steps stop and the
+  agent being gone is the problem. A client that holds the answer back until
+  it is judged (ACP, one-shot) sends none of it, nor the thoughts and notices
+  behind it (`Transcript::abandon`); the TUI keeps what it already shows.
 - A failed run offers to try again; a session-layer failure and a turn you
-  stopped offer nothing. A stop says how long the turn ran.
+  stopped offer nothing. A stop closes the turn with how long it ran.
 - Three or more settled reads (or searches) in a row fold into one block.
 - The live line's word is the last event that proves it (`Phase`); nothing is
   guessed from timing or counts.
@@ -46,8 +65,9 @@ How each client takes the blocks is its own, and is not a rule:
   its segment ends (`Transcript::release`, `take_final`): the draft goes to the
   thought stream (ACP) or is dropped with a notice on stderr (one-shot), and
   the narration of an incomplete turn likewise (`take_narration`);
-- the app draws the blocks it is given, folding a finished turn with
-  `steps::fold_runs`.
+- the app draws `Transcript::turns()`, folding a finished turn with
+  `steps::fold_runs`. `turns()` is for a client that keeps what it takes
+  (`mark_taken`); one that takes blocks away for good reads the stream.
 
 ## Harnesses to extend before mocking a neighbour
 
