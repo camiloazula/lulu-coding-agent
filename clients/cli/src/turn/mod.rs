@@ -49,8 +49,14 @@ pub(crate) enum BlockKind {
 /// scrollback, one mutable "active cell" in the inline viewport.
 #[derive(Debug, Clone)]
 pub(crate) enum TurnBlock {
-    /// Echoed user prompt — committed to scrollback at submit time.
-    UserBar { text: String },
+    /// Echoed user prompt — committed to scrollback at submit time. Drawn as
+    /// the input drew it (`tui::typed`, §9.4): `verb_len` is the chars of the
+    /// known `/command` it starts with, decided at submit where the command
+    /// set is, so a reflow draws it the same.
+    UserBar {
+        text: String,
+        verb_len: Option<usize>,
+    },
     /// Model reasoning. During streaming `text` holds the live partial
     /// trailing buffer (same shape as Text); once settled (Thinking →
     /// Text transition, or Done), the full reasoning is retained here

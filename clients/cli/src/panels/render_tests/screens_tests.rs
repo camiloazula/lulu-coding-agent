@@ -55,8 +55,9 @@ enum Screen {
     Aside,
     /// A `!cmd` run that ended during a turn, asking to be saved (§9.18).
     Shell,
-    /// A long paste held behind its chip in the input (§9.1).
-    Paste,
+    /// Typed text in its colours (§9.1): your message with a path and two
+    /// chips, an aside asked with a chip, a `!cmd` in the input.
+    Typed,
     Palette,
     Model,
     /// The same tab with keys lulu holds and will not use (a project config
@@ -119,7 +120,7 @@ impl Screen {
         Screen::Approval,
         Screen::Aside,
         Screen::Shell,
-        Screen::Paste,
+        Screen::Typed,
         Screen::Palette,
         Screen::Model,
         Screen::ModelNoKey,
@@ -155,7 +156,7 @@ impl Screen {
             Screen::Approval => "approval",
             Screen::Aside => "aside",
             Screen::Shell => "shell",
-            Screen::Paste => "paste",
+            Screen::Typed => "typed",
             Screen::Palette => "palette",
             Screen::Model => "model",
             Screen::ModelNoKey => "model-no-key",
@@ -233,8 +234,9 @@ impl Screen {
     fn marks(self) -> &'static [(&'static str, Paint)] {
         use Paint::{Bg, Bold, Fg};
         use Token::{
-            Accent, AccentSoft, DiffAdd, DiffAddWord, DiffDel, DiffDelWord, Err, Hint,
-            Line as Rule, ModeBypass, ModeDefault, Muted, Ok, Raised, SignAdd, SignDel, Text, Warn,
+            Accent, AccentSoft, ChipImage, ChipPaste, DiffAdd, DiffAddWord, DiffDel, DiffDelWord,
+            Err, Hint, Line as Rule, ModeBypass, ModeDefault, Muted, Ok, Raised, SignAdd, SignDel,
+            TagPath, Text, Warn,
         };
         match self {
             Screen::Welcome => &[
@@ -317,11 +319,17 @@ impl Screen {
                 ("leave out", Fg(Hint)),
                 ("Running", Bold(Accent)),
             ],
-            Screen::Paste => &[
-                // The chip is accent, the words around it plain text.
-                ("why does this fail?", Fg(Text)),
-                ("[Pasted text #1 · 212 lines]", Fg(Accent)),
-                ("and fix it", Fg(Text)),
+            Screen::Typed => &[
+                // Your message keeps the input's colours; the aside's question
+                // is muted with its chip coloured; the `!cmd` is red.
+                ("fix the failing", Fg(Text)),
+                ("@clients/cli/src/slash/status.rs", Fg(TagPath)),
+                ("[Pasted text #1 · 212 lines]", Fg(ChipPaste)),
+                ("[Image #2]", Fg(ChipImage)),
+                ("the same bug?", Fg(Muted)),
+                ("[Pasted text #3 · 40 lines]", Fg(ChipPaste)),
+                ("!cargo", Bold(Err)),
+                ("test -p lulu status", Fg(Err)),
             ],
             Screen::Aside => &[
                 // The input keeps the keyboard: the card's border is `line`.
@@ -440,7 +448,7 @@ impl Screen {
             ],
             Screen::Files => &[
                 ("╭", Fg(Rule)),
-                ("@clients/cli/src/tu", Fg(Accent)),
+                ("@clients/cli/src/tu", Fg(TagPath)),
                 ("Files", Bold(Text)),
                 ("folder", Fg(Hint)),
                 ("›", Fg(Accent)),
@@ -510,7 +518,7 @@ impl Screen {
             Screen::Approval => terminal(&mut approval(), Vec::new(), size),
             Screen::Aside => terminal(&mut aside(), Vec::new(), size),
             Screen::Shell => terminal(&mut shell(), Vec::new(), size),
-            Screen::Paste => terminal(&mut paste(), Vec::new(), size),
+            Screen::Typed => terminal(&mut typed(), Vec::new(), size),
             Screen::Palette => {
                 let mut app = after_a_turn(model_cfg());
                 set_input(&mut app, "/mo");
@@ -1043,18 +1051,24 @@ fn shell() -> App {
     app
 }
 
-/// The paste screen: a stack trace of 212 lines pasted into the input between
-/// two sentences. The input shows the chip, the words and the caret after
-/// them (§9.1).
-fn paste() -> App {
+/// The typed screen (§9.1): your message as the input drew it, with a path, a
+/// paste chip and an image chip; an aside asked with a chip; and a `!cmd`
+/// being typed, in red.
+fn typed() -> App {
     let mut app = after_a_turn(model_cfg());
-    type_text(&mut app, "why does this fail? ");
-    let trace: String = (1..=212)
-        .map(|n| format!("  at lulu::status::case_{n:03} (clients/cli/src/slash/status.rs:{n})\n"))
-        .collect::<Vec<_>>()
-        .concat();
-    app.paste_into_input(&trace);
-    type_text(&mut app, " and fix it");
+    app.conversation.pending_blocks.insert(
+        0,
+        message(
+            "fix the failing case in @clients/cli/src/slash/status.rs: \
+             [Pasted text #1 · 212 lines] and [Image #2]",
+        ),
+    );
+    let id = app.open_aside("is [Pasted text #3 · 40 lines] the same bug?");
+    app.settle_aside(
+        id,
+        Ok("Yes: both traces end in `print_table`, called with no report.".to_string()),
+    );
+    type_text(&mut app, "!cargo test -p lulu status");
     app
 }
 

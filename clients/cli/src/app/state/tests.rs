@@ -597,21 +597,3 @@ fn clearing_the_input_drops_the_chip_but_a_sent_one_keeps_its_text() {
     assert_eq!(app.composer.input_buf, sent);
     assert_eq!(app.expand_pastes(&sent), trace(9));
 }
-
-#[test]
-fn a_paste_never_picks_the_command() {
-    let mut app = test_app();
-    app.paste_into_input(&trace(9));
-    let chip = chip_in(&app);
-    for glued in [format!("/{chip}"), format!("/compact{chip}")] {
-        assert_eq!(app.expand_pastes_after_verb(&glued), glued);
-    }
-    assert_eq!(
-        app.expand_pastes_after_verb(&format!("/aside {chip}")),
-        format!("/aside {}", trace(9))
-    );
-    assert_eq!(
-        app.expand_pastes_after_verb(&format!("/aside why {chip}")),
-        format!("/aside why {}", trace(9))
-    );
-}

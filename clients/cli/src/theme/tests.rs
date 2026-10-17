@@ -237,3 +237,51 @@ fn nearest_xterm_256(rgb: [u8; 3]) -> u8 {
         .unwrap();
     u8::try_from(index).unwrap()
 }
+
+/// The chips' and tags' own colours (design spec §4, §9.1): blue for an
+/// `@path`, violet for an image chip, teal for a paste chip, at every depth,
+/// nothing under `NO_COLOR`, and unlike one another, the accent and `err`,
+/// so each kind of typed text reads as itself.
+#[test]
+fn each_chip_token_has_its_value_at_every_depth() {
+    use ratatui::style::Color;
+    let table = [
+        (Mode::Dark, Token::TagPath, [0x5B, 0x9C, 0xFF], 75),
+        (Mode::Dark, Token::ChipImage, [0xC7, 0x92, 0xEA], 176),
+        (Mode::Dark, Token::ChipPaste, [0x5F, 0xD1, 0xC9], 80),
+        (Mode::Light, Token::TagPath, [0x25, 0x63, 0xEB], 26),
+        (Mode::Light, Token::ChipImage, [0x7E, 0x22, 0xCE], 92),
+        (Mode::Light, Token::ChipPaste, [0x0F, 0x76, 0x6E], 29),
+    ];
+    for (mode, token, [r, g, b], index) in table {
+        let name = token.as_str();
+        let at = |depth| Theme::new(mode, depth, DiffPalette::Standard).get(token);
+        assert_eq!(at(Depth::TrueColor), Color::Rgb(r, g, b), "{mode:?} {name}");
+        assert_eq!(at(Depth::Ansi256), Color::Indexed(index), "{mode:?} {name}");
+        assert_eq!(at(Depth::None), Color::Reset, "{mode:?} {name}");
+        assert_eq!(
+            nearest_xterm_256([r, g, b]),
+            index,
+            "{mode:?} {name}: the nearest 256-colour entry"
+        );
+    }
+    for mode in [Mode::Dark, Mode::Light] {
+        let theme = Theme::new(mode, Depth::TrueColor, DiffPalette::Standard);
+        let kinds = [
+            Token::TagPath,
+            Token::ChipImage,
+            Token::ChipPaste,
+            Token::Accent,
+            Token::Err,
+        ];
+        for (at, token) in kinds.iter().enumerate() {
+            for other in &kinds[at + 1..] {
+                assert_ne!(
+                    theme.get(*token),
+                    theme.get(*other),
+                    "{mode:?}: the kinds differ"
+                );
+            }
+        }
+    }
+}

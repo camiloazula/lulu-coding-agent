@@ -5,13 +5,29 @@ use crate::events::pending_reply::{self, PendingReplySender};
 
 use super::feedback::error_msg;
 
+/// `question` is as typed: the card shows it so, its chips in their colours,
+/// and the side agent is asked the text the chips stand for (§9.17).
 pub(crate) fn aside(app: &mut App, pending_tx: &PendingReplySender, question: &str) {
-    let question = question.trim();
-    if question.is_empty() {
+    let Some((shown, asked)) = question_pair(app, question) else {
         error_msg(app, agent::present::ASIDE_NEEDS_QUESTION);
         return;
+    };
+    pending_reply::start_aside(app, pending_tx, &shown, asked);
+}
+
+/// The question as the card shows it and as the side agent is asked it, or
+/// `None` when nothing was asked.
+fn question_pair(app: &App, question: &str) -> Option<(String, String)> {
+    let shown = question.trim();
+    if shown.is_empty() {
+        return None;
     }
-    pending_reply::start_aside(app, pending_tx, question);
+    let asked = app.expand_pastes(shown).trim().to_string();
+    // A chip of blank lines is a question with nothing in it.
+    if asked.is_empty() {
+        return None;
+    }
+    Some((shown.to_string(), asked))
 }
 
 #[cfg(test)]
@@ -72,6 +88,40 @@ mod tests {
             Some("what does --no-verify do?")
         );
         assert_eq!(status(&app), Some(AsideStatus::Waiting));
+    }
+
+    /// The card shows the question as typed, chip and all; the side agent is
+    /// asked the text the chip stands for (§9.17).
+    #[tokio::test]
+    async fn the_card_keeps_the_chip_and_the_agent_gets_the_text() {
+        let mut app = test_app();
+        let pasted: String = (1..=9)
+            .map(|n| format!("line {n}\n"))
+            .collect::<Vec<_>>()
+            .concat();
+        app.paste_into_input(&pasted);
+        let typed = format!(" what is {}? ", app.composer.input_buf);
+        app.composer.input_buf.clear();
+
+        let (shown, asked) = question_pair(&app, &typed).expect("a question");
+        assert_eq!(shown, typed.trim());
+        assert_eq!(asked, format!("what is {pasted}?"));
+        assert_eq!(question_pair(&app, "  "), None);
+        app.paste_into_input(&"\n".repeat(20));
+        let blank_chip = app.composer.input_buf.clone();
+        app.composer.input_buf.clear();
+        assert_eq!(
+            question_pair(&app, &blank_chip),
+            None,
+            "a paste of blank lines asks nothing"
+        );
+
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        aside(&mut app, &pending_tx, &typed);
+        assert_eq!(
+            app.aside.as_ref().map(|aside| aside.question.as_str()),
+            Some(typed.trim())
+        );
     }
 
     /// An aside takes no pending slot, so it neither waits for a model

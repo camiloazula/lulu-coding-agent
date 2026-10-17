@@ -73,6 +73,9 @@ value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
 | `glint` | The light that crosses the live line's word (§7): a pale orange over `accent` (`#FFC6A8` dark, `#F2905E` light, where `text` is near-black and would read as a shadow) |
 | `ok` / `warn` / `err` | Done, needs attention, failed |
 | `mode_default` / `mode_auto` / `mode_bypass` | The permission mode's icon and word (§9.3): green `#B5D46A`, blue `#5B9CFF`, red `#FF5C5C` dark; `#5E7F12`, `#2563EB`, `#D92D20` light |
+| `tag_path` | An `@path` you typed (§9.1): blue `#5B9CFF` dark, `#2563EB` light |
+| `chip_image` | An `[Image #N]` chip: violet `#C792EA` dark, `#7E22CE` light |
+| `chip_paste` | A `[Pasted text #N · …]` chip: teal `#5FD1C9` dark, `#0F766E` light |
 | `diff_*`, `sign_*` | Row and word tints and the sign cell, derived from `ok` and `err` (§9.7) |
 | `syn_*` | Syntax colours for code and diffs |
 
@@ -252,7 +255,8 @@ The live area, top to bottom, each part only when present:
 4. A question card (§9.11) and its keys.
 5. The shell card (§9.18), then the aside card (§9.17), each with its
    keys row, under a question when one is open.
-6. Queued messages: `↳ …`, then `… N more`.
+6. Queued messages: `↳ …` (the words in `hint`, chips and tags in their
+   colours, §9.1), then `… N more`.
 7. The input box (rounded border, 1–8 text rows).
 8. The hint row for the input. A sheet, the palette and the file picker
    carry their own keys row instead.
@@ -327,15 +331,33 @@ has the keyboard, `line` under a sheet, a question, or the `/` palette and
 the `@` file picker (they take the moves; typing still lands here, so the
 caret and the text's colours stay). The caret is the terminal cursor, a
 blinking `accent` block (§4 Cursor). `❯ ` in accent, continuation rows
-indented 2; placeholder `Ask Lulu anything` in hint. A known `/command` at
-the start is accent bold; an `@path` (an `@` starting a word) accent. While
+indented 2; placeholder `Ask Lulu anything` in hint. While
 a turn runs or a `/resume` load is pending, `enter` queues. A question disables it: placeholder `Answer
 the question above to continue`, all `hint`, no caret, typed text kept.
 Under a sheet the empty input shows no placeholder: typing goes to the sheet.
 
+**Typed text has its colours**, the same wherever it is shown (`tui/typed.rs`):
+the input, your message once sent (§9.4), the queued row (§7) and the aside
+card's question (§9.17); the words take the surface's own colour.
+
+| What you typed | Looks like | Colour |
+|---|---|---|
+| A known command | `/compact` at the start | `accent`, the verb bold |
+| A shell command | `!cargo test -p lulu` at the start | `err`: the `!` and the command word bold, its arguments plain, to the end of the line |
+| A path | `@src/main.rs`, an `@` starting a word | `tag_path` |
+| An image chip | `[Image #2]` | `chip_image` |
+| A paste chip | `[Pasted text #1 · 212 lines]` | `chip_paste` |
+
+In the input a chip is coloured only while it is held: an image whose
+attachment is still there, a paste whose text is, written exactly as the chip
+was. Once sent, a chip is coloured by its shape: the composer that held it is
+gone. Whether a leading `/word` is a known command is decided where the
+command set is, at submit, and your message keeps that, so a reflow draws it
+the same and a path like `/Users/me/shot.png` is never dressed as a command.
+
 **A long paste is a chip.** A paste of more than 3 lines or 800 characters into
 the input shows as `[Pasted text #1 · 212 lines]` (`· 4,100 chars` when it is
-one line), in accent like an `@path`, and is held apart. It is plain text in the
+one line), in `chip_paste`, and is held apart. It is plain text in the
 input: the caret moves through it, wraps with it and types around it, and the
 number is the one `[Image #N]` counts with, so no two chips repeat. When the
 message is sent, each chip is swapped in place for its text, in what the model
@@ -344,8 +366,9 @@ scrollback (§9.4), the queued row and `↑` history keep the chip, and a chip
 recalled from history still names its text. `backspace` after a chip, or
 `delete` before it, removes all of it; any other edit inside it leaves plain
 text, which is sent as it is. What kind of message it is (a command, a `!cmd`)
-is decided by what you typed, not by the pasted text: a chip that touches a
-`/command`'s verb leaves the text as typed, so a paste never picks the command. A short paste, a paste
+is decided by what you typed, not by the pasted text: the dispatcher splits
+the verb from the typed text and puts the pastes back in the arguments only,
+so a paste never picks the command. A short paste, a paste
 into a sheet, the palette or the file picker, and a dropped image file (still
 `[Image #N]`) are unchanged. There is no way to look at a paste before sending
 it: you just pasted it.
@@ -382,8 +405,9 @@ half.
 
 ### 9.4 Your message
 
-In full, each wrapped row behind `▌ ` in accent. Over 6 rows: the first 5,
-then `… N more lines` in hint.
+In full, each wrapped row behind `▌ ` in accent, in the colours the input drew
+it in (§9.1: the command, a `!cmd`, each `@path` and chip; the words in
+`text`). Over 6 rows: the first 5, then `… N more lines` in hint.
 
 ### 9.5 Reasoning
 
@@ -1073,7 +1097,9 @@ printed into scrollback, so it leaves nothing behind when it closes.
   borders a box.
 - **Title**: `Aside` (`present::ASIDE`) bold on the left, `not saved` in `hint` on the right,
   so the card says what it is not.
-- **Body**: the question in `muted`, one line, then a blank row, then
+- **Body**: the question as you typed it, in `muted` with its chips and tags
+  in their colours (§9.1; the side agent is asked the text a chip stands
+  for), one line, then a blank row, then
   `⠋ Thinking` (`accent` spinner, `muted` word), or the answer as assistant
   prose (§9.8, markdown, in the terminal's own foreground), or
   `✗ <reason>` for a failure. An answer is cut at 10 rows with `…`. The

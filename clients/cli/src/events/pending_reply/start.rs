@@ -318,13 +318,20 @@ pub(crate) async fn start_context_report(
 /// [`PendingReplyPayload::Aside`] carrying the card's id. It takes no pending
 /// slot and sends the session's agent nothing: it changes nothing, so it
 /// waits for no other operation and none waits for it.
-pub(crate) fn start_aside(app: &mut App, pending_tx: &PendingReplySender, question: &str) {
-    let id = app.open_aside(question);
+/// Open the card for `shown` and ask the side agent `asked`: the same words,
+/// unless a chip in `shown` stands for a pasted text (§9.17).
+pub(crate) fn start_aside(
+    app: &mut App,
+    pending_tx: &PendingReplySender,
+    shown: &str,
+    asked: String,
+) {
+    let id = app.open_aside(shown);
     let cfg = Arc::clone(&app.settings.config);
     let model = app.settings.model.clone();
     let memory = Arc::clone(&app.settings.capabilities.memory);
     let session_id = app.conversation_id();
-    let question = question.to_string();
+    let question = asked;
     let pending_tx = pending_tx.clone();
     tokio::spawn(async move {
         let result = crate::aside::ask(cfg, model, memory, session_id, question).await;

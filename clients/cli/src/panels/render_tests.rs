@@ -1290,10 +1290,10 @@ fn the_empty_input_is_a_rounded_box_with_its_placeholder() {
 }
 
 /// Typing: the text in `text`, a known `/command` at the start in accent
-/// bold, an `@path` in accent, the caret after the last character, and the
-/// hint row says what the keys do with text typed.
+/// bold, an `@path` in `tag_path`, the caret after the last character, and
+/// the hint row says what the keys do with text typed.
 #[test]
-fn typing_shows_a_known_command_and_an_at_path_in_accent() {
+fn typing_shows_a_known_command_and_an_at_path_in_their_colours() {
     let theme = crate::theme::theme();
     let mut app = status_app();
     set_input(&mut app, "/model x @src/main.rs now");
@@ -1301,7 +1301,7 @@ fn typing_shows_a_known_command_and_an_at_path_in_accent() {
     let (top, rows) = input_box(&buffer);
     let y = top + 1;
     assert_eq!(rows[1], boxed("❯ /model x @src/main.rs now", 80));
-    let accent = (Some(theme.accent), false);
+    let path = (Some(theme.tag_path), false);
     let text = (Some(theme.text), false);
     for x in 4..10 {
         assert_eq!(
@@ -1312,7 +1312,7 @@ fn typing_shows_a_known_command_and_an_at_path_in_accent() {
     }
     assert_eq!(look(&buffer, 11, y), text, "x");
     for x in 13..25 {
-        assert_eq!(look(&buffer, x, y), accent, "@src/main.rs at {x}");
+        assert_eq!(look(&buffer, x, y), path, "@src/main.rs at {x}");
     }
     assert_eq!(look(&buffer, 26, y), text, "now");
     assert_eq!(cursor, Some(position(4 + 25, y)));
@@ -1497,4 +1497,92 @@ async fn the_live_line_only_ever_says_working() {
     let drawn = rows(&buffer).join("\n");
     assert!(drawn.contains(" Working"), "{drawn}");
     assert!(!drawn.contains("Finalizing"), "{drawn}");
+}
+
+/// A queued row keeps the colours of what was typed (§7): the words in
+/// `hint`, a chip in its own colour, and a row cut to the width ends in a
+/// `…` that is the row's, not the chip's.
+#[test]
+fn a_queued_row_colours_its_chips() {
+    let mut app = status_app();
+    app.start_stream();
+    app.turn
+        .pending_user_msgs
+        .push_back(crate::app::PendingMsg {
+            text: "fix [Pasted text #1 · 212 lines] please".to_string(),
+            images: Vec::new(),
+        });
+    let (buffer, _) = live_area(&mut app, 100);
+    let (top, _) = input_box(&buffer);
+    assert_eq!(
+        row_at(&buffer, top - 2),
+        "  ↳ fix [Pasted text #1 · 212 lines] please"
+    );
+    let t = crate::theme::theme();
+    assert_eq!(buffer[(4, top - 2)].fg, t.hint, "the words");
+    assert_eq!(buffer[(8, top - 2)].fg, t.chip_paste, "the chip's `[`");
+    assert_eq!(buffer[(35, top - 2)].fg, t.chip_paste, "the chip's `]`");
+    assert_eq!(buffer[(37, top - 2)].fg, t.hint, "the words after it");
+
+    let (buffer, _) = live_area(&mut app, 30);
+    let (top, _) = input_box(&buffer);
+    let row = row_at(&buffer, top - 2);
+    assert!(row.ends_with('…'), "{row:?}");
+    let last = u16::try_from(row.chars().count() - 1).unwrap();
+    assert_eq!(
+        buffer[(last, top - 2)].fg,
+        t.hint,
+        "the ellipsis is the row's"
+    );
+}
+
+/// Typing a `!cmd`: red to the end of the line, the `!` and the command word
+/// bold; a chip is coloured only while the composer holds it (§9.1).
+#[test]
+fn typing_shows_a_shell_command_in_red_and_a_held_chip_in_its_colour() {
+    let theme = crate::theme::theme();
+    let mut app = status_app();
+    set_input(&mut app, "!cargo test -p lulu");
+    let (buffer, _) = live_area(&mut app, 80);
+    let (top, rows) = input_box(&buffer);
+    let y = top + 1;
+    assert_eq!(rows[1], boxed("❯ !cargo test -p lulu", 80));
+    for x in 4..10 {
+        assert_eq!(
+            look(&buffer, x, y),
+            (Some(theme.err), true),
+            "!cargo at {x}"
+        );
+    }
+    for x in 11..23 {
+        assert_eq!(look(&buffer, x, y), (Some(theme.err), false), "args at {x}");
+    }
+
+    let mut app = status_app();
+    app.composer.attachments.push(crate::app::Attachment {
+        id: 1,
+        part: agent::Part::Image {
+            media_type: "image/png".into(),
+            data: "AAAA".into(),
+        },
+    });
+    app.composer.next_attachment_id = 2;
+    set_input(&mut app, "[Image #1] [Image #2]");
+    let (buffer, _) = live_area(&mut app, 80);
+    let (top, _) = input_box(&buffer);
+    let y = top + 1;
+    for x in 4..14 {
+        assert_eq!(
+            look(&buffer, x, y),
+            (Some(theme.chip_image), false),
+            "the held image chip at {x}"
+        );
+    }
+    for x in 15..25 {
+        assert_eq!(
+            look(&buffer, x, y),
+            (Some(theme.text), false),
+            "a chip of no attachment at {x}"
+        );
+    }
 }

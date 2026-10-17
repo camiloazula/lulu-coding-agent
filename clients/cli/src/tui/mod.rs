@@ -25,6 +25,7 @@ pub(crate) mod palette;
 pub(crate) mod question;
 pub(crate) mod shell;
 pub(crate) mod status;
+pub(crate) mod typed;
 
 use active::{active_lines, render_active};
 use file_picker_overlay::{file_picker_height, file_picker_least_height, render_file_picker};
@@ -759,7 +760,8 @@ fn content_column(area: Rect) -> Rect {
     )
 }
 
-/// Render the queued-message stack in hint: `↳ <text>` per parked entry,
+/// Render the queued-message stack: `↳ <text>` per parked entry, its words
+/// in hint and its chips and tags in their colours (`tui::typed`, §7),
 /// truncated to the area's width with a trailing ellipsis. When the
 /// queue exceeds `QUEUE_MAX_VISIBLE`, the final row collapses the
 /// overflow as `… N more` (§7).
@@ -778,12 +780,24 @@ fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, ar
         let first = msg.text.lines().next().unwrap_or("");
         let prefix = Glyph::Queued.marker();
         let body_budget = usable_w.saturating_sub(crate::ui_text::display_width(&prefix));
-        let body = crate::ui_text::truncate_to_width(first, body_budget);
-        lines.push(Line::from(vec![
-            Span::raw(GUTTER),
-            Glyph::Queued.span(),
-            Span::styled(body, style),
-        ]));
+        let shown = crate::ui_text::truncate_to_width(first, body_budget);
+        let cut = shown != first;
+        let body: Vec<char> = shown.chars().collect();
+        let mut styles = typed::styles(&typed::Typed {
+            text: first,
+            base: style,
+            verb_len: typed::known_verb_len(app, first),
+            held: typed::EVERY_CHIP,
+        });
+        // A cut row ends in `…`, which is the row's, not a chip's.
+        styles.truncate(body.len());
+        if cut {
+            styles.pop();
+        }
+        styles.resize(body.len(), style);
+        let mut spans = vec![Span::raw(GUTTER), Glyph::Queued.span()];
+        spans.extend(typed::spans(&body, &styles));
+        lines.push(Line::from(spans));
     }
     if total > visible {
         let overflow = total - visible;
