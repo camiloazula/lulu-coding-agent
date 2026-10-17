@@ -1,7 +1,7 @@
 //! What a rename in the provider form needs besides the config edit: whether a
 //! project config also sets the provider (then the rename is refused).
 
-use agent::config::{Config, ProviderName};
+use config::{Config, ProviderName};
 
 /// Whether this project's config (`cfg`, the merged view) touches `name`: it has
 /// a section for it (even one restating the user's own), or it sets anything
@@ -28,7 +28,7 @@ pub(super) fn project_sets_provider(cfg: &Config, global: &Config, name: &Provid
         value
     };
     let in_project =
-        |check: fn(&agent::ProviderConfig) -> bool| cfg.providers.get(name).is_some_and(check);
+        |check: fn(&crate::ProviderConfig) -> bool| cfg.providers.get(name).is_some_and(check);
     // The model in use is on this provider and is not the user's own choice (the
     // project names the provider, or another model on it), or a project file
     // sets `model` at all while the one in use is on it (even the user's own

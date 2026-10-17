@@ -57,8 +57,8 @@ pub(super) enum PendingReplyPayload {
     /// when the wait was stopped or the session changed: the keyring has the
     /// key by then.
     ProviderKey {
-        job: Box<crate::panels::providers::KeyJob>,
-        result: Result<crate::panels::providers::KeyAnswer, agent::credentials::CredentialError>,
+        job: Box<agent::provider_ops::KeyJob>,
+        result: Result<agent::provider_ops::KeyAnswer, agent::credentials::CredentialError>,
     },
     /// The thread that read the config files and fetched the keys for an external
     /// edit answered (`events::config_reload`).

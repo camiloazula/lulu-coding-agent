@@ -4,7 +4,8 @@ use serde_json::json;
 
 use super::{
     allow_for_session, duration, exact_tokens, file_change, footer, meta, model_fact_rows,
-    model_fact_summary, output, size, tokens, with_meta, FileChange, OutputRow, Problem, Step,
+    model_fact_summary, models, output, size, tokens, with_meta, FileChange, OutputRow, Problem,
+    Step,
 };
 
 #[test]
@@ -713,4 +714,12 @@ fn a_summary_names_why_a_key_is_not_used() {
         had_key: true,
     });
     assert_eq!(words(&cfg), "key not used (project config)");
+}
+
+/// The connection test counts a server's models in the singular too.
+#[test]
+fn models_are_counted_in_the_singular_and_the_plural() {
+    assert_eq!(models(0), "0 models");
+    assert_eq!(models(1), "1 model");
+    assert_eq!(models(12), "12 models");
 }

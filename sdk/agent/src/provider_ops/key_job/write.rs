@@ -4,13 +4,13 @@
 
 use std::sync::Arc;
 
-use agent::config::schema::ProviderConfig;
-use agent::config::{Config, ProviderName};
-use agent::credentials::{CredentialError, SecretString};
+use crate::credentials::{CredentialError, SecretString};
+use config::schema::ProviderConfig;
+use config::{Config, ProviderName};
 
 use super::{copy, Edit, Finished, KeyJob, Next, Op, Settled, Then};
-use agent::config_writer::apply_config_change;
-use agent::config_writer::{ConfigWriter, FlushError};
+use crate::config_writer::apply_config_change;
+use crate::config_writer::{ConfigWriter, FlushError};
 
 /// The loop's half of a job that writes or moves a key, once the keyring
 /// answered `result`.
@@ -69,7 +69,7 @@ pub(super) fn finish(
             // does too, and says why (as for a key withheld already).
             let withheld = Arc::make_mut(cfg).withhold_by_route(global_cfg, &provider);
             let notice = withheld
-                .then(|| agent::boot_keys::withheld_key_notice_for(cfg, global_cfg, &provider))
+                .then(|| crate::boot_keys::withheld_key_notice_for(cfg, global_cfg, &provider))
                 .flatten();
             Finished {
                 settled: settled(true, false),
@@ -146,7 +146,7 @@ pub(super) fn finish(
 /// runtime and global configs and write the file. The one write a creation
 /// waits for: a provider that did not reach the file must not look created,
 /// so the configs only change when it did. The error is the writer's.
-pub(in crate::panels::providers) fn commit_creation(
+pub(crate) fn commit_creation(
     name: &ProviderName,
     section: &ProviderConfig,
     key: Option<&SecretString>,

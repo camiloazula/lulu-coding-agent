@@ -404,7 +404,7 @@ pub(super) fn provider_note(provider: &ProviderName, cfg: &Config) -> String {
     let mut facts = vec![format!("base URL {base_url}"), key];
     // The Anthropic protocol has no strict tool calls.
     if is_openai(provider, cfg) {
-        let calls = if form::strict_tools(provider, cfg) {
+        let calls = if agent::provider_ops::strict_tools(provider, cfg) {
             "strict"
         } else {
             "native"

@@ -18,8 +18,8 @@ use agent::AgentOp;
 use tokio::sync::mpsc;
 
 use crate::app::{App, PendingAgentReplyKind};
-use crate::panels::providers::{KeyAnswer, KeyJob, Next, Settled};
 use crate::slash::{error_msg, sys_msg};
+use agent::provider_ops::{KeyAnswer, KeyJob, Next, Settled};
 
 use super::off_loop::on_thread;
 use super::start::start_config_reload;

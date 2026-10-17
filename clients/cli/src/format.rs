@@ -7,9 +7,7 @@
 
 use std::path::Path;
 
-pub(crate) use agent::present::{
-    duration, footer, models, tokens, Unset, FACT_SEPARATOR, SECRET_MASK,
-};
+pub(crate) use agent::present::{duration, footer, tokens, Unset, FACT_SEPARATOR, SECRET_MASK};
 
 /// The content column's margin (§7): content starts this far in, and
 /// right-aligned meta ends this far before the edge. Its width is

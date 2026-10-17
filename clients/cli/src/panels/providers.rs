@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use agent::config::ProviderName;
 use agent::present::{provider_summaries, ProviderKey};
+use agent::provider_ops::{delete_consequence, delete_provider, not_yours_words};
 use agent::Config;
 
 use super::model::provider_note;
@@ -20,11 +21,10 @@ use crate::format::FACT_SEPARATOR;
 use agent::config_writer::ConfigWriter;
 
 pub(crate) mod form;
-mod key_job;
 
+pub(crate) use agent::provider_ops::Settled;
 use form::Outcome;
 pub(crate) use form::ProviderForm;
-pub(crate) use key_job::{KeyAnswer, KeyJob, Next, Settled};
 
 /// A provider row's id starts with this, then the provider's name.
 const PROVIDER: &str = "provider:";
@@ -61,85 +61,6 @@ impl ProvidersSheet {
     fn open(&mut self, provider: ProviderName, cfg: &Config) {
         self.details = Some(ProviderForm::edit(provider, cfg));
     }
-}
-
-/// Said when a provider only this project's config declares is asked to go.
-fn not_yours_words(provider: &ProviderName) -> String {
-    format!("{provider} comes from this project's config; remove it there.")
-}
-
-/// Delete `provider`: its entry in the OS keyring first (a key the keyring
-/// cannot give up keeps the provider, so no secret is left behind with
-/// nothing to find it by), then its section; and the model in use goes
-/// with it when it was this provider's. The last provider can go too: this
-/// is the user's own action, so the write's fail-safes are told so. Whether it
-/// was deleted comes with the action.
-///
-/// A provider with a saved key is deleted as a key write
-/// ([`KeyJob::remove`]): the keyring can wait on the person, so it runs off the
-/// event loop, and the deletion has not happened when this answers (`false`
-/// with a [`PanelAction::WriteKey`]). One without a key touches no keyring and
-/// is deleted at once.
-pub(super) fn delete_provider(
-    provider: &ProviderName,
-    cfg: &mut Arc<Config>,
-    global_cfg: &mut Arc<Config>,
-    writer: &ConfigWriter,
-) -> (PanelAction, bool) {
-    let Some(section) = global_cfg.providers.get(provider) else {
-        return (PanelAction::Message(not_yours_words(provider)), false);
-    };
-    if section.has_keyring_secret {
-        return (
-            PanelAction::WriteKey(Box::new(KeyJob::remove(provider.clone()))),
-            false,
-        );
-    }
-    match key_job::commit_deletion(provider, cfg, global_cfg, writer) {
-        Ok(cleared_model) => (
-            PanelAction::ReloadConfigWithMessage(key_job::deleted_words(
-                provider,
-                cleared_model,
-                false,
-            )),
-            true,
-        ),
-        // The write may still land: nothing is put back.
-        Err(error @ agent::config_writer::FlushError::TimedOut(_)) => (
-            PanelAction::Message(format!(
-                "The save of the deletion of {provider} did not finish ({error}). It may or may \
-                 not have been deleted."
-            )),
-            false,
-        ),
-        Err(error) => (
-            PanelAction::Message(format!(
-                "Could not save the deletion of {provider}: {error}. It was not deleted."
-            )),
-            false,
-        ),
-    }
-}
-
-/// What deleting `provider` from the user's own config does not undo, for its
-/// question: `anthropic` and `openai` still resolve with no section (their
-/// cloud, no saved key: the "configured providers" rule), and a provider this
-/// project's config also declares is back the next time the config is read. A
-/// provider only the project declares is not asked about at all
-/// ([`ProvidersSheet::handle_key`]). Empty when nothing stays.
-pub(super) fn delete_consequence(provider: &ProviderName, cfg: &Config) -> String {
-    let legacy = provider.legacy_protocol().is_some();
-    let project = cfg
-        .providers
-        .get(provider)
-        .is_some_and(|section| section.in_project_config);
-    match (legacy, project) {
-        (true, true) => "Still resolves: this project declares it too.",
-        (true, false) => "Still resolves: cloud default, no saved key.",
-        (false, true) => "Back next start: this project declares it.",
-        (false, false) => "",
-    }
-    .to_string()
 }
 
 /// Every provider, a link to its details, then `Add provider`.
@@ -300,7 +221,9 @@ impl SheetOwner for ProvidersSheet {
                 PanelAction::None
             }
             SheetEvent::Delete(row) => match row.strip_prefix(PROVIDER).map(ProviderName::new) {
-                Some(Ok(provider)) => delete_provider(&provider, cfg, global_cfg, writer).0,
+                Some(Ok(provider)) => {
+                    PanelAction::from(delete_provider(&provider, cfg, global_cfg, writer).0)
+                }
                 _ => PanelAction::None,
             },
             _ => PanelAction::None,

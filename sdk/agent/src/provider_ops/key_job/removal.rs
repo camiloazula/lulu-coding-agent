@@ -8,14 +8,14 @@
 
 use std::sync::Arc;
 
-use agent::config::{Config, ProviderName, Removal};
-use agent::credentials::{
+use crate::credentials::{
     bound_key, provider_account, write_provider_key, CredentialError, CredentialStore,
     ExposeSecret, SecretString,
 };
+use config::{Config, ProviderName, Removal};
 
 use super::{Finished, KeyAnswer, KeyJob, Next, Op, Settled, Then};
-use agent::config_writer::{ConfigWriter, FlushError};
+use crate::config_writer::{ConfigWriter, FlushError};
 
 /// Said when the keyring could not be reached for a removal.
 const KEY_MAY_REMAIN: &str =
@@ -23,7 +23,7 @@ const KEY_MAY_REMAIN: &str =
      keyring itself.";
 
 /// The entry as the keyring gave it before the key went.
-pub(crate) type Entry = Result<Option<SecretString>, CredentialError>;
+pub(super) type Entry = Result<Option<SecretString>, CredentialError>;
 
 /// The keyring half of a deletion: read the entry (to put it back exactly if
 /// the deletion cannot be saved), then remove it. A keyring that cannot be
@@ -40,7 +40,7 @@ pub(super) fn remove_entry(
 ) -> Result<KeyAnswer, CredentialError> {
     let account = provider_account(provider.as_str());
     let entry = store.get(&account);
-    let removed = agent::panics::catch(|| write_provider_key(store, provider, None));
+    let removed = crate::panics::catch(|| write_provider_key(store, provider, None));
     match removed {
         Ok(Ok(())) => Ok(KeyAnswer::Removed {
             entry,
@@ -70,7 +70,7 @@ pub(super) fn remove_entry(
 /// and a second failure leaves things as they are.
 fn restore_if_gone(store: &dyn CredentialStore, account: &str, entry: &Entry) {
     if let Ok(Some(raw)) = entry {
-        let _ = agent::panics::catch(|| {
+        let _ = crate::panics::catch(|| {
             if !matches!(store.get(account), Ok(Some(_))) {
                 let _ = store.set(account, raw);
             }
@@ -193,7 +193,7 @@ pub(super) fn after_removal(
 /// are told so. The one place a panel waits for the write: a deletion that did
 /// not reach the file must not look done, so the configs only change when it did.
 /// Whether the model in use went with it comes back, or the writer's error.
-pub(in crate::panels::providers) fn commit_deletion(
+pub(crate) fn commit_deletion(
     provider: &ProviderName,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
@@ -236,11 +236,7 @@ pub(in crate::panels::providers) fn commit_deletion(
 }
 
 /// What is said when `provider` is gone.
-pub(in crate::panels::providers) fn deleted_words(
-    provider: &ProviderName,
-    cleared_model: bool,
-    remains: bool,
-) -> String {
+pub(crate) fn deleted_words(provider: &ProviderName, cleared_model: bool, remains: bool) -> String {
     let mut message = format!("Deleted provider {provider}.");
     if cleared_model {
         // No model selected is the state a fresh install starts in; the

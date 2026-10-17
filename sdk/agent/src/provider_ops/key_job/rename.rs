@@ -11,15 +11,15 @@
 
 use std::sync::Arc;
 
-use agent::config::{Config, ProviderName, Removal};
-use agent::credentials::{provider_account, CredentialStore, ExposeSecret, SecretString};
+use crate::credentials::{provider_account, CredentialStore, ExposeSecret, SecretString};
+use config::{Config, ProviderName, Removal};
 
 use super::{copy, Finished, KeyAnswer, KeyJob, Next, Op, Settled, Then};
-use agent::config_writer::{ConfigWriter, FlushError};
+use crate::config_writer::{ConfigWriter, FlushError};
 
 /// Said when a keyring that holds one entry for two spellings of a name lost
 /// the key in a rename and would not take it back.
-pub(crate) const LOST_KEY: &str = " The OS keyring lost its key: enter it again in /provider.";
+pub(super) const LOST_KEY: &str = " The OS keyring lost its key: enter it again in /provider.";
 
 /// The keyring half of a rename: copy the entry of `old` under `new` and read it
 /// back. `held` (the key this session holds, bound to the address the section
@@ -50,7 +50,7 @@ pub(super) fn copy_entry(
     let old_account = provider_account(old.as_str());
     let new_account = provider_account(new.as_str());
     // Reading changes nothing, so a store that blows up here has done no harm.
-    let read = agent::panics::catch(|| store.get(&old_account));
+    let read = crate::panics::catch(|| store.get(&old_account));
     let key = match read {
         Ok(Ok(Some(found))) => Some(found),
         Ok(Ok(None)) => held.map(copy),
@@ -72,11 +72,11 @@ pub(super) fn copy_entry(
     // A store that blows up after it took the write may hold the copy: it is
     // taken out again before the answer, as a copy that does not read back is.
     if let Ok(answer) =
-        agent::panics::catch(|| write_copy(store, old, &old_account, &new_account, &key))
+        crate::panics::catch(|| write_copy(store, old, &old_account, &new_account, &key))
     {
         return answer;
     }
-    let lost = agent::panics::catch(|| {
+    let lost = crate::panics::catch(|| {
         discard_bad_copy(store, &new_account, &old_account, &key) == Dropped::KeyLost
     })
     .unwrap_or(true);
@@ -97,7 +97,7 @@ fn occupied(
     new_account: &str,
     key: Option<&SecretString>,
 ) -> Option<String> {
-    match agent::panics::catch(|| store.get(new_account)) {
+    match crate::panics::catch(|| store.get(new_account)) {
         Ok(Ok(None)) => None,
         Ok(Ok(Some(there)))
             if key.is_some_and(|key| there.expose_secret() == key.expose_secret()) =>
@@ -161,7 +161,7 @@ fn write_copy(
 pub(super) fn after_copy(
     old: ProviderName,
     new: ProviderName,
-    answer: Result<KeyAnswer, agent::credentials::CredentialError>,
+    answer: Result<KeyAnswer, crate::credentials::CredentialError>,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
@@ -244,7 +244,7 @@ pub(super) fn after_copy(
 pub(super) fn after_cleanup(
     from: ProviderName,
     to: ProviderName,
-    answer: &Result<KeyAnswer, agent::credentials::CredentialError>,
+    answer: &Result<KeyAnswer, crate::credentials::CredentialError>,
 ) -> Finished {
     let mut message = renamed_words(&from, &to);
     match answer {
@@ -282,7 +282,7 @@ pub(crate) fn failed_words(old: &ProviderName, error: &FlushError) -> String {
 /// the saved effort and thinking go with it) and write the file. The one write
 /// a rename waits for: the configs only change when the file did. The error is
 /// the writer's.
-pub(in crate::panels::providers) fn commit_rename(
+pub(crate) fn commit_rename(
     old: &ProviderName,
     new: &ProviderName,
     cfg: &mut Arc<Config>,
@@ -315,10 +315,10 @@ pub(super) fn drop_entry_guarded(
     keep: &str,
     key: &SecretString,
 ) -> Dropped {
-    if let Ok(done) = agent::panics::catch(|| drop_entry(store, drop, keep, key)) {
+    if let Ok(done) = crate::panics::catch(|| drop_entry(store, drop, keep, key)) {
         return done;
     }
-    agent::panics::catch(|| {
+    crate::panics::catch(|| {
         let kept =
             holds(store, keep, key) || (store.set(keep, key).is_ok() && holds(store, keep, key));
         if !kept {
@@ -340,7 +340,7 @@ pub(super) fn drop_entry_guarded(
 
 /// What became of a keyring entry [`drop_entry`] was asked to remove.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Dropped {
+pub enum Dropped {
     /// The entry is gone and the one to keep still holds the key.
     Done,
     /// The entry stays (the store would not write the one to keep, or would not

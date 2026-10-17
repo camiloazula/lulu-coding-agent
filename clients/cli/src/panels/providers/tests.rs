@@ -2,7 +2,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
 use crate::panels::sheet::RowKind;
+use crate::panels::NextAction;
 use agent::credentials::{CredentialError, CredentialStore, MemoryStore};
+use agent::provider_ops::{KeyJob, Next};
 
 fn name(value: &str) -> ProviderName {
     ProviderName::new(value).unwrap()

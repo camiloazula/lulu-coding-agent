@@ -114,6 +114,7 @@ pub mod effort;
 pub mod model_facts;
 pub mod panics;
 pub mod present;
+pub mod provider_ops;
 pub mod runtime;
 pub mod session;
 pub mod session_states;

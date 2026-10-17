@@ -5,6 +5,7 @@ use crate::panels::providers::form::{
     API_KEY, API_KEY_ENV, BASE_URL, ENGINE, NAME, PROTOCOL, STRICT_TOOLS, TEST_CONNECTION,
 };
 use crate::panels::sheet::RowKind;
+use crate::panels::NextAction;
 use agent::credentials::ExposeSecret;
 use agent::model::{Engine, EngineChoice};
 

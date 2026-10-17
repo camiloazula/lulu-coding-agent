@@ -45,6 +45,8 @@ pub(crate) use settings::{EffortSheet, LogsSheet, Page, PermissionsSheet, Profil
 pub(crate) use skills::SkillsSheet;
 pub(crate) use status::StatusSheet;
 
+#[cfg(test)]
+pub(crate) use action::NextAction;
 pub(crate) use action::PanelAction;
 pub(crate) use edit::{pad, paste_into_buffer};
 pub(crate) use layout::scroll_offset;
