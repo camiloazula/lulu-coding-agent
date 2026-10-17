@@ -298,7 +298,8 @@ async fn a_tracked_file_that_is_gone_is_deleted_and_a_revert_brings_it_back() {
         session.rows(&ctx).await,
         [("a.txt".to_string(), ChangeKind::Deleted, 0, 1, 1)]
     );
-    assert_eq!(session.status(&ctx), "1 (1 deleted)");
+    // `/status` counts from the record, which a `bash` run did not touch.
+    assert_eq!(session.status(&ctx), "1 (1 modified)");
     session
         .io
         .working_set()
@@ -386,4 +387,58 @@ async fn a_session_with_no_writes_says_none_and_each_session_has_its_own_record(
     // Another session's state (a detached context has none saved) is empty.
     let other = CapabilityContext::detached();
     assert_eq!(session.status(&other), "none");
+}
+
+#[tokio::test]
+async fn a_write_that_fails_leaves_nothing_in_the_record() {
+    let session = Session::new();
+    let ctx = session.ctx(SessionState::new());
+    session
+        .call(
+            &ctx,
+            "write",
+            serde_json::json!({"path": "../outside.txt", "content": "x\n"}),
+        )
+        .await;
+    session
+        .call(
+            &ctx,
+            "edit",
+            serde_json::json!({"path": "missing.txt", "old_str": "a", "new_str": "b"}),
+        )
+        .await;
+    assert_eq!(session.status(&ctx), "none");
+    assert!(session.rows(&ctx).await.is_empty());
+    let resumed = session.ctx(SessionState::new());
+    assert_eq!(session.status(&resumed), "none", "nor was it saved");
+    assert!(session.rows(&resumed).await.is_empty());
+}
+
+/// The saved record sits where the session's own `write` tool can reach it,
+/// so what it names is checked against the workspace when it is loaded.
+#[tokio::test]
+async fn a_saved_record_cannot_claim_a_file_outside_the_workspace() {
+    let session = Session::new();
+    let ctx = session.ctx(SessionState::new());
+    script(&session, &ctx).await;
+    let index = session.file(".lulu/sessions/s1/changes/index.jsonl");
+    let mut text = std::fs::read_to_string(&index).unwrap();
+    text.push_str("{\"op\":\"begin\",\"path\":\"/etc/hosts\",\"base\":\"absent\"}\n");
+    text.push_str("{\"op\":\"begin\",\"path\":\"/etc/passwd\",\"base\":\"unavailable\"}\n");
+    std::fs::write(&index, text).unwrap();
+
+    let resumed = session.ctx(SessionState::new());
+    assert_eq!(session.status(&resumed), "3 (2 modified, 1 added)");
+    let paths: Vec<String> = session
+        .rows(&resumed)
+        .await
+        .into_iter()
+        .map(|row| row.0)
+        .collect();
+    assert_eq!(paths, ["a.txt", "keep.txt", "new.txt"]);
+    let working_set = session.io.working_set().unwrap();
+    assert_eq!(
+        working_set.sides(&resumed, "/etc/hosts").await,
+        Err(WorkingSetError::NotTracked("/etc/hosts".into()))
+    );
 }

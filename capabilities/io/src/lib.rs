@@ -359,7 +359,7 @@ impl LocalIo {
         ctx: CapabilityContext,
         args: ReadArgs,
     ) -> Result<ToolResponse<ReadData>, String> {
-        let record = changes::ChangeRecord::of(&ctx);
+        let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
         Ok(tools::read::run_read(
             &self.inner,
             &record,
@@ -382,7 +382,7 @@ impl LocalIo {
         ctx: CapabilityContext,
         args: WriteArgs,
     ) -> Result<ToolResponse<WriteData>, String> {
-        let record = changes::ChangeRecord::of(&ctx);
+        let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
         Ok(tools::write::run_write(&self.inner, &record, args.path, args.content).await)
     }
 
@@ -399,7 +399,7 @@ impl LocalIo {
         ctx: CapabilityContext,
         args: EditArgs,
     ) -> Result<ToolResponse<EditData>, String> {
-        let record = changes::ChangeRecord::of(&ctx);
+        let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
         Ok(
             tools::edit::run_edit(&self.inner, &record, args.path, args.old_str, args.new_str)
                 .await,

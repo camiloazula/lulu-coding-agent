@@ -73,19 +73,24 @@ pub struct FileSides {
     pub current: Option<Vec<u8>>,
 }
 
-/// What a revert of one file would write, for the permission gate to judge
-/// before anything is written.
+/// What a revert of one file would do, for the permission gate to judge
+/// before anything happens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RevertPlan {
     pub path: String,
+    /// The revert removes a file the session created, rather than writing
+    /// the base back.
+    pub remove: bool,
     /// The text the file gets back (lossy for bytes that are not UTF-8);
-    /// empty when the revert removes a file the session created.
+    /// empty when `remove`.
     pub content: String,
 }
 
 /// Why a working-set query failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkingSetError {
+    /// No loaded capability keeps a record of the session's writes.
+    NoRecord,
     /// The session's tools never wrote this path.
     NotTracked(String),
     /// The file is the same as its base; there is nothing to revert.
@@ -100,6 +105,9 @@ pub enum WorkingSetError {
 impl fmt::Display for WorkingSetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NoRecord => {
+                f.write_str("this agent keeps no record of the files its tools wrote")
+            }
             Self::NotTracked(path) => write!(f, "{path} was not written by this session"),
             Self::Unchanged(path) => write!(f, "{path} is the same as the session first saw it"),
             Self::BaseUnavailable(path) => {
@@ -115,8 +123,11 @@ impl std::error::Error for WorkingSetError {}
 /// The io capability's record of one session's writes, as a frontend asks it.
 ///
 /// A revert is a write of the session's: it goes through the same recording
-/// as a tool's write, and a frontend runs it only after the permission gate
-/// allowed it ([`Self::revert_plan`] says what the gate is asked about).
+/// as a tool's write. This trait is the io capability's side; a frontend never
+/// holds it. It asks the session layer (`AgentOp::WorkingSet`,
+/// `AgentOp::FileSides`, `AgentOp::RevertChange`), which runs a revert only
+/// after the permission gate allowed it ([`Self::revert_plan`] says what the
+/// gate is asked about).
 #[async_trait]
 pub trait WorkingSet: Send + Sync + 'static {
     /// The files whose content now differs from the base, by path. Files the
@@ -138,7 +149,8 @@ pub trait WorkingSet: Send + Sync + 'static {
         path: &str,
     ) -> Result<RevertPlan, WorkingSetError>;
 
-    /// Put `path` back to the base and record that as a write. Callers have
-    /// the permission gate's allowance first; this does not ask.
+    /// Put `path` back to the base and record that as a write. This does not
+    /// ask: the SDK's `AgentBundle::revert_change` is the one caller, after
+    /// the permission gate.
     async fn revert(&self, ctx: &CapabilityContext, path: &str) -> Result<(), WorkingSetError>;
 }

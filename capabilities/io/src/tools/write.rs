@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::changes::{ChangeRecord, Content};
+use crate::changes::{ChangeRecord, Content, Seen};
 use crate::format::sha256_hex;
 use crate::response::{capture_for_diff, ToolResponse, WriteData};
 use crate::state::{err_summary, Inner, ReadOutput, MAX_FILE_BYTES};
@@ -21,7 +21,10 @@ pub(crate) async fn run_write(
     // unreadable paths produce `None`, which the renderer treats as
     // "new file" (all green).
     let before = inner.read(Path::new(&path), MAX_FILE_BYTES).await;
-    let held = Content::of_read(&before);
+    let key = inner.resolve(Path::new(&path));
+    // Recorded before the file is touched: a turn cut short after the write
+    // still leaves the file in the record.
+    let began = record.begin(&key, Content::of_read(&before)).await;
     // An over-ceiling file existed even though its content is not captured.
     let existed = matches!(before, Ok(ReadOutput::File(_) | ReadOutput::TooLarge(_)));
     let before_str: Option<String> = match before {
@@ -32,9 +35,12 @@ pub(crate) async fn run_write(
     };
 
     if let Err(e) = inner.write(Path::new(&path), content.as_bytes()).await {
+        record.undo(&key, began).await;
         return ToolResponse::error(err_summary(&e), e.to_string());
     }
-    record.wrote(inner.resolve(Path::new(&path)), held).await;
+    record
+        .settle(&key, Seen::of_bytes(content.as_bytes()))
+        .await;
     let line_count = content.lines().count();
     let bytes = content.len();
     let sha256 = sha256_hex(content.as_bytes());

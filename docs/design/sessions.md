@@ -55,27 +55,46 @@ made in an editor is not claimed.
 
 - Per path it keeps the **base**: the content the session first saw (what its
   first `read` returned, else what was on disk just before its first write; a
-  file that did not exist has no content), and the number of writes. What a
-  file is now is read from disk when asked, so a diff and a revert are against
-  the truth. A file bigger than 4 MiB is listed but its base is not kept: it
-  can be neither diffed nor reverted.
+  file that did not exist has no content), the number of writes, and a digest
+  of what the session last left there. What a file is now is read from disk
+  when asked, inside the workspace, so a diff and a revert are against the
+  truth. A file bigger than 4 MiB is listed but its base is not kept: it can
+  be neither diffed nor reverted.
 - A file is a change while its content differs from the base: `M` modified,
   `A` added (the path did not exist), `D` deleted (the file is gone). A file
   the session put back is no longer one.
 - **A `bash` run that writes files is not tracked**: the shell is opaque. Nor
   is a change made outside the session's tools.
-- Frontends ask through `capabilities_core::WorkingSet`
-  (`AgentBundle::working_set`): the changed paths with kind and line counts, a
-  file's base and current content, and a revert. A revert is a write of the
-  session's: `AgentBundle::revert_change` runs it through the same permission
-  gate as a `write` call (so it fails safe: no approval channel, no write) and
-  the record keeps it like any other write. Reverting a file the session
-  created removes it.
-- The record is saved with the session (`SessionLayout::changes`, written on
-  every write), so `/resume` keeps the working set. Compaction rewrites only
-  the transcript and never touches it; deleting the session deletes it.
+- A write is recorded **before** the file is touched, so a turn cut short
+  cannot leave a file the record misses; a first write that fails leaves the
+  record again.
+- Frontends reach it through ops, never the bundle: `AgentOp::WorkingSet` (the
+  changed paths with kind and line counts) and `AgentOp::FileSides` (a file's
+  base and current content) are answered at once, even mid-turn;
+  `AgentOp::RevertChange` waits for a running turn to settle, so a tool still
+  writing the file cannot undo it.
+- A revert is a write of the session's. `AgentBundle::revert_change` (the only
+  way to one: the SDK hands out no ungated handle) asks the permission gate
+  for a call named `revert` that says `restore` (with the content) or
+  `remove` (a file the session created), over the session's approval route.
+  It fails safe: no gate that allows it, or a channel that defers, writes
+  nothing. A session rule the user keeps for it covers reverts only, never the
+  model's `write`. The record keeps the revert like any other write.
+- The record is saved with the session (`SessionLayout::changes`, a folder):
+  each base is a file of its own named by its digest, and `index.jsonl` gets a
+  small line per step, so a write never rewrites the record. `/resume` loads
+  the index (not the contents) off the session state's lock; compaction
+  rewrites only the transcript and never touches it; deleting the session
+  deletes it. The folder is writable by the session's own tools, so a loaded
+  line that names a path outside the workspace, or a content file that does
+  not match its digest, is dropped.
+- The working-set provider is a singleton resource (a second one fails
+  assembly, as a second session memory does).
 - `/status` shows a `changed files` row in every frontend: `none`, or the
-  count with its kinds (`3 (2 modified, 1 added)`).
+  count with its kinds (`3 (2 modified, 1 added)`). It is counted from the
+  record alone, with no file read, because `/status` is answered mid-turn: a
+  file changed after the session's last write (by `bash` or an editor) is not
+  seen there, while `AgentOp::WorkingSet` reads the disk.
 
 ## The context budget
 
