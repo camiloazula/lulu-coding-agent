@@ -1178,8 +1178,8 @@ conversation, `esc` skips it. Save is the default (`app/shell.rs`,
   turn is marked as such, since it may show files as they were then. The
   message bar shows only the words typed, and input history recalls only
   them. `/retry` keeps the runs, with the question they went with.
-- **Left out**: a printed run gets a notice (§9.9), `!cmd was left out of
-  the conversation`; one that waited out a turn leaves nothing behind.
+- **Skipped**: a printed run gets a notice (§9.9), `!cmd skipped, not saved
+  into the conversation`; one that waited out a turn leaves nothing behind.
 - **A conversation left**: `/clear` and `/resume` drop the runs asking or
   saved, with the conversation they belonged to; so does quitting.
 - **Not shed**: saved output is part of a user message, so the shedding of
