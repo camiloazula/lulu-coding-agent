@@ -85,7 +85,7 @@ pub(super) fn answer(
                 writer,
                 |c| c.telemetry.enabled = Some(!c.telemetry.enabled()),
                 |c| agent::telemetry::apply_telemetry(&c.telemetry),
-            )
+            );
         }
         SheetEvent::Toggle(row) if row == PAYLOADS.id => {
             agent::config_writer::apply_config_change_with(
@@ -94,7 +94,7 @@ pub(super) fn answer(
                 writer,
                 |c| c.telemetry.capture_payloads = Some(!c.telemetry.capture_payloads()),
                 |c| agent::providers::set_trace_payloads(c.telemetry.capture_payloads()),
-            )
+            );
         }
         SheetEvent::Save { row, value } if row == ENDPOINT.id || row == EXPERIMENT.id => {
             let value = value.trim().to_string();

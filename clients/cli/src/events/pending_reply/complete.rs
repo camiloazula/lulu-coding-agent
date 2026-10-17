@@ -236,7 +236,7 @@ fn commit_reload(app: &mut App, commit: ConfigCommit) {
     // its address) is said once, when the agent has accepted the config: a
     // refused reload says nothing, so a retry cannot repeat it. The ones already
     // withheld at start were announced then.
-    for notice in crate::boot_keys::withheld_key_notices(
+    for notice in agent::boot_keys::withheld_key_notices(
         &commit.runtime,
         &commit.global,
         Some(&app.settings.config),

@@ -852,7 +852,7 @@ impl ProviderForm {
                 // edit gives it one), and the session withholds it too.
                 let withheld = Arc::make_mut(cfg).withhold_by_route(global_cfg, provider);
                 match withheld
-                    .then(|| crate::boot_keys::withheld_key_notice_for(cfg, global_cfg, provider))
+                    .then(|| agent::boot_keys::withheld_key_notice_for(cfg, global_cfg, provider))
                     .flatten()
                 {
                     Some(notice) => PanelAction::ReloadConfigWithMessage(notice),
@@ -1087,7 +1087,7 @@ fn view_in(mode: &Mode, cfg: &Config, env: EnvReader) -> View {
                 let words = format!(
                     "{} changes the {}",
                     crate::sanitize::path_text(&withheld.file),
-                    crate::boot_keys::settings_words(&withheld.changed)
+                    agent::boot_keys::settings_words(&withheld.changed)
                 );
                 crate::sanitize::sanitize_text(&words).into_owned()
             }),

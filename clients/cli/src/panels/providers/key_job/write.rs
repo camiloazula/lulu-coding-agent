@@ -69,7 +69,7 @@ pub(super) fn finish(
             // does too, and says why (as for a key withheld already).
             let withheld = Arc::make_mut(cfg).withhold_by_route(global_cfg, &provider);
             let notice = withheld
-                .then(|| crate::boot_keys::withheld_key_notice_for(cfg, global_cfg, &provider))
+                .then(|| agent::boot_keys::withheld_key_notice_for(cfg, global_cfg, &provider))
                 .flatten();
             Finished {
                 settled: settled(true, false),

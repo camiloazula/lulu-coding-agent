@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use agent::config::IgnoredApiKeys;
-use agent::credentials::{
+use crate::credentials::{
     CredentialError, CredentialStore, ExposeSecret, MemoryStore, SecretString,
 };
-use agent::ProviderName;
+use crate::ProviderName;
+use config::IgnoredApiKeys;
 
 use super::*;
 
@@ -17,16 +17,16 @@ fn secret(value: &str) -> SecretString {
 /// gives it.
 fn keep(store: &dyn CredentialStore, who: &str, value: &str) {
     let (cfg, _) = marked_pair(&[who]);
-    agent::credentials::store_provider_key(store, &cfg, &name(who), secret(value)).unwrap();
+    crate::credentials::store_provider_key(store, &cfg, &name(who), secret(value)).unwrap();
 }
 
 /// The key inside the entry of `who` in `store`.
 fn kept(store: &dyn CredentialStore, who: &str) -> String {
     let stored = store
-        .get(&agent::credentials::provider_account(who))
+        .get(&crate::credentials::provider_account(who))
         .unwrap()
         .unwrap();
-    agent::credentials::BoundKey::decode(&stored)
+    crate::credentials::BoundKey::decode(&stored)
         .unwrap()
         .key()
         .expose_secret()
@@ -91,8 +91,8 @@ fn marked_pair(providers: &[&str]) -> (Config, Config) {
     for provider in providers {
         global.providers.insert(
             name(provider),
-            agent::config::schema::ProviderConfig {
-                protocol: Some(agent::BackendProtocol::OpenAi),
+            config::schema::ProviderConfig {
+                protocol: Some(crate::BackendProtocol::OpenAi),
                 has_keyring_secret: true,
                 ..Default::default()
             },
@@ -148,8 +148,8 @@ fn an_unmarked_provider_never_touches_the_keyring() {
     let (mut cfg, mut global) = (Config::default(), Config::default());
     global.providers.insert(
         name("Local"),
-        agent::config::schema::ProviderConfig {
-            protocol: Some(agent::BackendProtocol::OpenAi),
+        config::schema::ProviderConfig {
+            protocol: Some(crate::BackendProtocol::OpenAi),
             ..Default::default()
         },
     );
@@ -197,7 +197,7 @@ fn an_ignored_key_notice_carries_no_terminal_control() {
         assert!(
             notices[0]
                 .chars()
-                .all(|ch| !crate::sanitize::is_hostile(ch)),
+                .all(|ch| !capabilities_core::is_hostile(ch)),
             "{:?}",
             notices[0]
         );
@@ -354,8 +354,8 @@ async fn engine_check_stops_waiting_for_a_keyring_that_never_answers() {
     let mut cfg = Config::default();
     cfg.providers.insert(
         name("Groq"),
-        agent::config::schema::ProviderConfig {
-            protocol: Some(agent::BackendProtocol::OpenAi),
+        config::schema::ProviderConfig {
+            protocol: Some(crate::BackendProtocol::OpenAi),
             has_keyring_secret: true,
             ..Default::default()
         },
@@ -380,7 +380,7 @@ async fn engine_check_stops_waiting_for_a_keyring_that_never_answers() {
 /// is that of the Lulu home, and no home has the bare prefix.
 #[test]
 fn the_default_home_has_a_service_named_after_its_path() {
-    use agent::credentials::{service_for_home, DEFAULT_SERVICE};
+    use crate::credentials::{service_for_home, DEFAULT_SERVICE};
 
     let root = tempfile::tempdir().expect("a temp dir");
     let default_home = root.path().join("real").join(".lulu");
@@ -424,7 +424,7 @@ fn a_key_set_under_one_home_is_invisible_to_another() {
     let mut store_for = |home: &std::path::Path| -> Arc<MemoryStore> {
         Arc::clone(
             keyring
-                .entry(agent::credentials::service_for_home(home))
+                .entry(crate::credentials::service_for_home(home))
                 .or_insert_with(|| Arc::new(MemoryStore::new())),
         )
     };
@@ -441,26 +441,26 @@ fn a_key_set_under_one_home_is_invisible_to_another() {
     let mut config = Config::default();
     config.providers.insert(
         name("Groq"),
-        agent::config::schema::ProviderConfig {
-            protocol: Some(agent::BackendProtocol::OpenAi),
+        config::schema::ProviderConfig {
+            protocol: Some(crate::BackendProtocol::OpenAi),
             has_keyring_secret: true,
             ..Default::default()
         },
     );
     let mut for_b = config.clone();
-    let outcome = agent::credentials::hydrate_keys(&mut for_b, store_b.as_ref());
+    let outcome = crate::credentials::hydrate_keys(&mut for_b, store_b.as_ref());
     assert_eq!(outcome.missing, [name("Groq")]);
     assert!(for_b.api_key(&name("Groq")).is_none());
 
     // A and the default home each see their own.
     let mut for_a = config.clone();
-    agent::credentials::hydrate_keys(&mut for_a, store_a.as_ref());
+    crate::credentials::hydrate_keys(&mut for_a, store_a.as_ref());
     assert_eq!(
         for_a.api_key(&name("Groq")).unwrap().expose_secret(),
         "sk-a"
     );
     let mut for_default = config;
-    agent::credentials::hydrate_keys(&mut for_default, default_store.as_ref());
+    crate::credentials::hydrate_keys(&mut for_default, default_store.as_ref());
     assert_eq!(
         for_default.api_key(&name("Groq")).unwrap().expose_secret(),
         "sk-real"
@@ -500,7 +500,7 @@ fn redirected(file: &str) -> Config {
     cfg.providers
         .get_mut(&name("Groq"))
         .expect("the provider")
-        .key_withheld = Some(agent::config::schema::WithheldKey {
+        .key_withheld = Some(config::schema::WithheldKey {
         file: PathBuf::from(file),
         changed: vec!["base_url", "protocol"],
         had_key: false,
@@ -589,7 +589,7 @@ fn a_withheld_key_notice_carries_no_terminal_control() {
     assert!(
         notices[0]
             .chars()
-            .all(|ch| !crate::sanitize::is_hostile(ch)),
+            .all(|ch| !capabilities_core::is_hostile(ch)),
         "{:?}",
         notices[0]
     );
@@ -619,11 +619,11 @@ async fn a_boot_announces_a_withheld_key_and_hands_over_no_key() {
 fn project_asked(cfg: &mut Config, provider: &str, asked: &str, file: Option<&str>) {
     cfg.providers
         .entry(name(provider))
-        .or_insert_with(|| agent::config::schema::ProviderConfig {
-            protocol: Some(agent::BackendProtocol::OpenAi),
+        .or_insert_with(|| config::schema::ProviderConfig {
+            protocol: Some(crate::BackendProtocol::OpenAi),
             ..Default::default()
         })
-        .project_api_key_env = Some(agent::config::schema::ProjectKeyVariable {
+        .project_api_key_env = Some(config::schema::ProjectKeyVariable {
         name: asked.to_string(),
         file: file.map(PathBuf::from),
     });
@@ -680,7 +680,7 @@ fn an_ignored_project_key_variable_is_announced_once() {
     held.providers
         .get_mut(&name("Groq"))
         .expect("provider")
-        .key_withheld = Some(agent::config::schema::WithheldKey {
+        .key_withheld = Some(config::schema::WithheldKey {
         file: PathBuf::from("/p/.lulu/config.yaml"),
         changed: vec!["api_key_env"],
         had_key: false,
@@ -710,7 +710,7 @@ fn an_ignored_key_variable_notice_carries_no_terminal_control() {
     assert!(
         notices[0]
             .chars()
-            .all(|ch| !crate::sanitize::is_hostile(ch)),
+            .all(|ch| !capabilities_core::is_hostile(ch)),
         "{:?}",
         notices[0]
     );
@@ -723,8 +723,8 @@ fn an_invalid_key_variable_is_announced_without_its_text() {
     let mut cfg = Config::default();
     cfg.providers.insert(
         name("Groq"),
-        agent::config::schema::ProviderConfig {
-            protocol: Some(agent::BackendProtocol::OpenAi),
+        config::schema::ProviderConfig {
+            protocol: Some(crate::BackendProtocol::OpenAi),
             api_key_env: Some("\u{1b}]0;PWNED\u{7}".to_string()),
             ..Default::default()
         },
@@ -819,7 +819,7 @@ async fn a_boot_uses_a_key_entered_for_the_same_address_spelled_differently() {
     let (mut entered, _) = marked_pair(&["Groq"]);
     entered.providers.get_mut(&name("Groq")).unwrap().base_url =
         Some("https://api.groq.example/v1".to_string());
-    agent::credentials::store_provider_key(&store, &entered, &name("Groq"), secret("sk-groq"))
+    crate::credentials::store_provider_key(&store, &entered, &name("Groq"), secret("sk-groq"))
         .unwrap();
     let (cfg, mut global) = marked_pair(&["Groq"]);
     global.providers.get_mut(&name("Groq")).unwrap().base_url =
@@ -868,7 +868,7 @@ async fn a_refused_key_is_announced_though_a_project_also_moved_the_provider() {
     let (_, mut entered) = marked_pair(&["Groq"]);
     entered.providers.get_mut(&name("Groq")).unwrap().base_url =
         Some("https://elsewhere.example/v1".to_string());
-    agent::credentials::store_provider_key(&store, &entered, &name("Groq"), secret("sk-groq"))
+    crate::credentials::store_provider_key(&store, &entered, &name("Groq"), secret("sk-groq"))
         .unwrap();
     let (_, global) = marked_pair(&["Groq"]);
     let mut cfg = redirected("/work/repo/.lulu/config.yaml");
@@ -927,13 +927,13 @@ async fn engine_check_flag_at_the_saved_address_gives_the_bound_key_back() {
     let (_, mut global) = marked_pair(&["Groq"]);
     global.providers.get_mut(&name("Groq")).unwrap().base_url =
         Some("https://api.groq.example/v1".to_string());
-    agent::credentials::store_provider_key(&store, &global, &name("Groq"), secret("sk-groq"))
+    crate::credentials::store_provider_key(&store, &global, &name("Groq"), secret("sk-groq"))
         .unwrap();
     let mut cfg = global.clone();
     cfg.providers.get_mut(&name("Groq")).unwrap().base_url =
         Some("https://project.example/v1".to_string());
     cfg.providers.get_mut(&name("Groq")).unwrap().key_withheld =
-        Some(agent::config::schema::WithheldKey {
+        Some(config::schema::WithheldKey {
             file: PathBuf::from("/work/repo/.lulu/config.yaml"),
             changed: vec!["base_url"],
             had_key: false,

@@ -36,6 +36,7 @@ tracing            = { workspace = true }
 tracing-opentelemetry = { workspace = true }
 opentelemetry      = { workspace = true }
 thiserror          = { workspace = true }
+unicode-width      = "0.2"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }

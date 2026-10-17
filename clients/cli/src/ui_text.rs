@@ -1,63 +1,9 @@
 //! Terminal-cell-aware text measurement and truncation shared by TUI surfaces.
 
 use ratatui::text::{Line, Span};
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthChar;
 
-pub(crate) fn display_width(text: &str) -> usize {
-    UnicodeWidthStr::width(text)
-}
-
-/// Truncate text to a terminal-cell budget and mark clipped content with `…`.
-pub(crate) fn truncate_to_width(text: &str, max_width: usize) -> String {
-    if display_width(text) <= max_width {
-        return text.to_string();
-    }
-    if max_width == 0 {
-        return String::new();
-    }
-
-    let target = max_width - 1;
-    let mut used = 0usize;
-    let mut out = String::new();
-    for ch in text.chars() {
-        let width = UnicodeWidthChar::width(ch).unwrap_or(0);
-        if used + width > target {
-            break;
-        }
-        out.push(ch);
-        used += width;
-    }
-    out.push('…');
-    out
-}
-
-/// Keep the tail of text within a terminal-cell budget, marking a clipped
-/// prefix with `…`. This is used by single-line editors so the characters next
-/// to the caret remain visible while a long value is being entered.
-pub(crate) fn truncate_start_to_width(text: &str, max_width: usize) -> String {
-    if display_width(text) <= max_width {
-        return text.to_string();
-    }
-    if max_width == 0 {
-        return String::new();
-    }
-
-    let target = max_width - 1;
-    let mut used = 0usize;
-    let mut tail = Vec::new();
-    for ch in text.chars().rev() {
-        let width = UnicodeWidthChar::width(ch).unwrap_or(0);
-        if used + width > target {
-            break;
-        }
-        tail.push(ch);
-        used += width;
-    }
-    tail.reverse();
-    let mut out = String::from("…");
-    out.extend(tail);
-    out
-}
+pub(crate) use agent::text::{display_width, truncate_start_to_width, truncate_to_width};
 
 pub(crate) fn line_width(line: &Line<'_>) -> usize {
     line.spans
@@ -113,20 +59,6 @@ pub(crate) fn fit_line_to_width(line: Line<'static>, max_width: usize) -> Line<'
 mod tests {
     use super::*;
     use ratatui::style::{Color, Style};
-
-    #[test]
-    fn truncation_uses_terminal_cells_for_wide_glyphs() {
-        assert_eq!(truncate_to_width("ab你好", 5), "ab你…");
-        assert_eq!(display_width(&truncate_to_width("ab你好", 5)), 5);
-    }
-
-    #[test]
-    fn tail_truncation_keeps_text_next_to_the_caret() {
-        assert_eq!(truncate_start_to_width("ab你好cd", 6), "…好cd");
-        assert_eq!(display_width(&truncate_start_to_width("ab你好cd", 6)), 5);
-        assert_eq!(truncate_start_to_width("abcdef", 1), "…");
-        assert_eq!(truncate_start_to_width("abcdef", 0), "");
-    }
 
     #[test]
     fn line_truncation_preserves_the_active_span_style() {

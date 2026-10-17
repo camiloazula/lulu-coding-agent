@@ -103,6 +103,7 @@ pub use telemetry;
 
 pub mod aside;
 pub mod at_expand;
+pub mod boot_keys;
 pub mod builder;
 pub mod bundle;
 pub mod commands;
@@ -119,6 +120,7 @@ pub mod session_states;
 pub mod status_report;
 pub mod stream_filter;
 pub mod system_prompt;
+pub mod text;
 pub mod tool_offload;
 #[cfg(test)]
 mod window_plan_tests;
