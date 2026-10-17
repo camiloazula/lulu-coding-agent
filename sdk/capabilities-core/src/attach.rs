@@ -96,6 +96,9 @@ pub enum ImageLoadError {
         /// The lowercased extension the name claimed.
         ext: String,
     },
+    /// Bytes handed over directly (a pasted clipboard image) that carry none of
+    /// the supported formats' signatures.
+    NotImageData,
     /// Larger than [`MAX_IMAGE_BYTES`], measured before or after the read.
     TooLarge {
         /// The observed size, in bytes.
@@ -122,6 +125,7 @@ impl std::fmt::Display for ImageLoadError {
                 f,
                 "named `.{ext}` but the content is not a png, jpeg, gif, or webp image"
             ),
+            Self::NotImageData => write!(f, "the data is not a png, jpeg, gif, or webp image"),
             Self::TooLarge { bytes } => write!(
                 f,
                 "image is {bytes} bytes, over the {MAX_IMAGE_BYTES}-byte limit"
@@ -192,6 +196,26 @@ pub fn try_load_image_part(path: &Path) -> Result<LoadedImage, ImageLoadError> {
     })
 }
 
+/// Encode image bytes already in memory (a clipboard image) as a
+/// [`Part::Image`], under the same size limit and signature check as a file.
+pub fn try_load_image_bytes(bytes: &[u8]) -> Result<LoadedImage, ImageLoadError> {
+    let len = bytes.len() as u64;
+    if len > MAX_IMAGE_BYTES {
+        return Err(ImageLoadError::TooLarge { bytes: len });
+    }
+    let Some(media_type) = sniff_media_type(bytes) else {
+        return Err(ImageLoadError::NotImageData);
+    };
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(LoadedImage {
+        part: Part::Image {
+            media_type: media_type.to_string(),
+            data: data.into(),
+        },
+        media_type,
+    })
+}
+
 /// [`try_load_image_part`] for callers that only branch on success — the
 /// composer and `@`-expansion, which leave a text breadcrumb either way.
 #[must_use]
@@ -249,6 +273,25 @@ mod tests {
     fn is_png_named(out: Option<(String, Part)>, expect_name: &str) -> bool {
         matches!(out, Some((name, Part::Image { media_type, .. }))
                 if name == expect_name && media_type == "image/png")
+    }
+
+    #[test]
+    fn image_bytes_load_like_a_file_and_are_refused_like_one() {
+        let loaded = try_load_image_bytes(PNG_BYTES).unwrap();
+        assert_eq!(loaded.media_type, "image/png");
+        assert!(matches!(
+            loaded.part,
+            Part::Image { ref media_type, .. } if media_type == "image/png"
+        ));
+        assert!(matches!(
+            try_load_image_bytes(b"not an image at all"),
+            Err(ImageLoadError::NotImageData)
+        ));
+        let big = vec![0u8; (MAX_IMAGE_BYTES + 1) as usize];
+        assert!(matches!(
+            try_load_image_bytes(&big),
+            Err(ImageLoadError::TooLarge { .. })
+        ));
     }
 
     #[test]

@@ -24,17 +24,6 @@ mod tabs;
 pub(crate) use tabs::Page;
 pub(crate) use tabs::{every_row, SettingsContext, SettingsSheet, SettingsTab};
 
-/// The one-line blurb for a mode (presentation copy only: spelling and order
-/// stay owned by the enum). An exhaustive match, so a new mode without a
-/// blurb is a compile error rather than a row that never renders.
-pub(crate) fn mode_blurb(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Default => "Confirm every file write/edit and shell command before it runs.",
-        Mode::Auto => "A model screens each write/shell call: routine runs, risky asks.",
-        Mode::Bypass => "Skip all permission checks. Exercise caution.",
-    }
-}
-
 /// `/permissions`: the session's permission mode.
 #[derive(Debug)]
 pub(crate) struct PermissionsSheet {
@@ -46,8 +35,7 @@ impl PermissionsSheet {
         let rows = Mode::ALL
             .iter()
             .map(|mode| {
-                Row::choice(mode.as_str(), mode.as_str(), *mode == current)
-                    .describe(mode_blurb(*mode))
+                Row::choice(mode.as_str(), mode.as_str(), *mode == current).describe(mode.blurb())
             })
             .collect();
         Self {
@@ -87,15 +75,16 @@ impl SheetOwner for PermissionsSheet {
     }
 }
 
-/// The group heading of the thinking rows.
-const THINKING_GROUP: &str = "Thinking";
+use agent::choices::{self, Choice, THINKING_ID};
 
-/// The group heading of the effort levels.
-const EFFORT_GROUP: &str = "Effort";
-
-/// What a thinking row's id starts with (`thinking:on`), so it cannot be
-/// taken for an effort level.
-const THINKING_ID: &str = "thinking:";
+/// A choice of the session's settings as the sheet's row.
+fn row_of(choice: &Choice) -> Row {
+    let row = match choice.locked {
+        Some(why) => Row::locked(&choice.id, &choice.label).describe(why),
+        None => Row::choice(&choice.id, &choice.label, choice.chosen),
+    };
+    row.in_group(choice.group)
+}
 
 /// `/effort` and `/thinking`: the session's reasoning for the active model's
 /// provider, in two groups: **Thinking**, `on` or `off` (only where the
@@ -109,16 +98,13 @@ pub(crate) struct EffortSheet {
 
 impl EffortSheet {
     pub(crate) fn new(levels: &[&'static str], current: &str) -> Self {
-        let rows = levels
+        let rows = choices::effort_levels(levels, current)
             .iter()
-            .map(|level| Row::choice(level, level, *level == current).in_group(EFFORT_GROUP))
+            .map(row_of)
             .collect();
         let mut sheet = Sheet::new("Effort", Scope::Session, rows)
             .saving_default()
-            .with_note(
-                "Thinking turns reasoning on or off; effort is how much it reasons, kept \
-                 while thinking is off.",
-            );
+            .with_note(choices::REASONING_NOTE);
         // The levels are a provider's: without a model there are none.
         sheet.set_empty("no model yet: choose one on the Model tab", false);
         Self { sheet }
@@ -130,9 +116,8 @@ impl EffortSheet {
     /// rows still show. A no-op where there is a reason none.
     pub(crate) fn lacking_effort(mut self, reason: Option<agent::EffortUnavailable>) -> Self {
         if let Some(reason) = reason {
-            self.sheet.set_rows(vec![Row::locked("effort", "effort")
-                .describe(reason.row())
-                .in_group(EFFORT_GROUP)]);
+            self.sheet
+                .set_rows(vec![row_of(&choices::effort_locked(reason))]);
         }
         self
     }
@@ -145,18 +130,7 @@ impl EffortSheet {
         if self.sheet.rows().is_empty() {
             return self;
         }
-        let mut rows: Vec<Row> = match state {
-            Some(state) => ["on", "off"]
-                .into_iter()
-                .map(|value| {
-                    Row::choice(&format!("{THINKING_ID}{value}"), value, value == state)
-                        .in_group(THINKING_GROUP)
-                })
-                .collect(),
-            None => vec![Row::locked("thinking", "thinking")
-                .describe("this engine has no independent switch")
-                .in_group(THINKING_GROUP)],
-        };
+        let mut rows: Vec<Row> = choices::thinking(state).iter().map(row_of).collect();
         rows.extend(self.sheet.rows().iter().cloned());
         self.sheet.set_rows(rows);
         self
@@ -201,19 +175,6 @@ pub(crate) struct ProfileSheet {
     sheet: Sheet,
 }
 
-/// What the Settings sheet says a profile reads: its guide and skill folders, or
-/// that it reads neither (`off`). Pinned by `reads_detail_says_what_off_reads`.
-fn reads_detail(profile: Profile) -> String {
-    if profile.instruction_files().is_empty() && profile.skill_roots().is_empty() {
-        return "Reads no guide and no skills".to_string();
-    }
-    format!(
-        "Reads {} and the skills in {}",
-        profile.instruction_files().join(", "),
-        profile.skill_roots().join(", ")
-    )
-}
-
 impl ProfileSheet {
     pub(crate) fn new(active: Profile) -> Self {
         let rows = Profile::ALL
@@ -221,7 +182,7 @@ impl ProfileSheet {
             .map(|profile| {
                 Row::choice(profile.as_str(), profile.as_str(), *profile == active)
                     .describe(profile.description())
-                    .detail(&reads_detail(*profile))
+                    .detail(&choices::profile_reads(*profile))
             })
             .collect();
         Self {
@@ -357,18 +318,3 @@ impl SheetOwner for LogsSheet {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod reads_detail_tests {
-    use super::reads_detail;
-    use agent::config::Profile;
-
-    #[test]
-    fn reads_detail_says_what_off_reads() {
-        assert_eq!(
-            reads_detail(Profile::Claude),
-            "Reads CLAUDE.md and the skills in .claude/skills"
-        );
-        assert_eq!(reads_detail(Profile::Off), "Reads no guide and no skills");
-    }
-}

@@ -1,15 +1,16 @@
-//! Long pastes in the input (spec §9.1). A paste over the threshold is held
-//! apart and the buffer shows a chip, `[Pasted text #3 · 212 lines]`, in its
-//! place; the chip is swapped back for the text when the message is sent. The
-//! chip is plain buffer text, like `[Image #N]`: it moves, wraps and deletes
-//! with the words around it.
+//! Long pastes in the input (tui.md §9.1, app.md §9.1), the same in every
+//! frontend. A paste over the threshold is held apart and the buffer shows a
+//! chip, `[Pasted text #3 · 212 lines]`, in its place; the chip is swapped
+//! back for the text when the message is sent. The chip is plain buffer text,
+//! like `[Image #N]`: it moves, wraps and deletes with the words around it.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 /// A paste of more lines than this becomes a chip.
-pub(crate) const MAX_INLINE_LINES: usize = 3;
+pub const MAX_INLINE_LINES: usize = 3;
 /// A paste of more characters than this becomes a chip, whatever its lines.
-pub(crate) const MAX_INLINE_CHARS: usize = 800;
+pub const MAX_INLINE_CHARS: usize = 800;
 
 /// What every chip starts with. The id follows, then ` · `, the size, `]`.
 const PREFIX: &str = "[Pasted text #";
@@ -19,28 +20,28 @@ const SEPARATOR: &str = " · ";
 const MAX_CHIP_CHARS: usize = 64;
 
 /// A paste held apart from the buffer, under the chip that stands for it.
-#[derive(Clone)]
-pub(crate) struct PastedText {
-    pub(crate) chip: String,
-    pub(crate) text: String,
+#[derive(Clone, Debug)]
+pub struct PastedText {
+    pub chip: String,
+    pub text: String,
 }
 
 /// Whether `text` is too long to sit in the input as it is: more than
 /// [`MAX_INLINE_LINES`] lines, or more than [`MAX_INLINE_CHARS`] characters.
-pub(crate) fn is_long(text: &str) -> bool {
+pub fn is_long(text: &str) -> bool {
     text.lines().count() > MAX_INLINE_LINES || text.chars().count() > MAX_INLINE_CHARS
 }
 
 /// The chip for paste `id` of `text`: its line count, or its character count
 /// when it is all one line.
-pub(crate) fn chip_label(id: usize, text: &str) -> String {
+pub fn chip_label(id: usize, text: &str) -> String {
     let lines = text.lines().count();
     let size = if lines > 1 {
         format!("{lines} lines")
     } else {
         format!(
             "{} chars",
-            agent::present::exact_tokens(text.chars().count())
+            crate::present::exact_tokens(text.chars().count())
         )
     };
     format!("{PREFIX}{id}{SEPARATOR}{size}]")
@@ -48,14 +49,14 @@ pub(crate) fn chip_label(id: usize, text: &str) -> String {
 
 /// Normalise a paste's line ends as the buffer holds them: `\r\n` and a lone
 /// `\r` become `\n`, so a Windows or classic-Mac clipboard leaves no stray CR.
-pub(crate) fn normalise_newlines(text: &str) -> String {
+pub fn normalise_newlines(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 /// Where chips sit in `chars`, as char ranges with the id each names: every
 /// run shaped like a chip. Whether the id is a paste this composer holds is
 /// the caller's to check.
-pub(crate) fn chip_ranges(chars: &[char]) -> Vec<(Range<usize>, usize)> {
+pub fn chip_ranges(chars: &[char]) -> Vec<(Range<usize>, usize)> {
     let prefix: Vec<char> = PREFIX.chars().collect();
     let separator: Vec<char> = SEPARATOR.chars().collect();
     let mut found = Vec::new();
@@ -91,6 +92,55 @@ pub(crate) fn chip_ranges(chars: &[char]) -> Vec<(Range<usize>, usize)> {
         }
     }
     found
+}
+
+/// The paste whose chip reads exactly `chip`, among the `pastes` held.
+fn held_in<'a>(chip: &[char], pastes: &'a HashMap<usize, PastedText>) -> Option<&'a PastedText> {
+    let id = chip_ranges(chip)
+        .into_iter()
+        .find(|(range, _)| range.start == 0 && range.end == chip.len())
+        .map(|(_, id)| id)?;
+    let held = pastes.get(&id)?;
+    (held.chip.chars().eq(chip.iter().copied())).then_some(held)
+}
+
+/// Where the chips of the `pastes` held sit in `chars`: a chip that was edited
+/// or that names no paste is not among them.
+pub fn held_ranges(chars: &[char], pastes: &HashMap<usize, PastedText>) -> Vec<Range<usize>> {
+    chip_ranges(chars)
+        .into_iter()
+        .filter(|(range, _)| held_in(&chars[range.clone()], pastes).is_some())
+        .map(|(range, _)| range)
+        .collect()
+}
+
+/// `text` with each chip of a paste held swapped for the text it stands for.
+/// One pass, left to right: a chip written inside a pasted text is that text,
+/// not another paste. A chip that was edited, or that names no paste, stays as
+/// it is.
+pub fn expand(text: &str, pastes: &HashMap<usize, PastedText>) -> String {
+    if pastes.is_empty() {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for range in held_ranges(&chars, pastes) {
+        let Some(held) = held_in(&chars[range.clone()], pastes) else {
+            continue;
+        };
+        out.extend(&chars[from..range.start]);
+        out.push_str(&held.text);
+        from = range.end;
+    }
+    out.extend(&chars[from..]);
+    out
+}
+
+/// Whether the chip `text` names paste `id` among the `pastes` held, written
+/// exactly as it was.
+pub fn holds(id: usize, text: &str, pastes: &HashMap<usize, PastedText>) -> bool {
+    pastes.get(&id).is_some_and(|held| held.chip == text)
 }
 
 #[cfg(test)]
@@ -189,5 +239,57 @@ mod tests {
         let found = chip_ranges(&text);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].1, 2);
+    }
+
+    fn held(id: usize, text: &str) -> HashMap<usize, PastedText> {
+        let chip = chip_label(id, text);
+        HashMap::from([(
+            id,
+            PastedText {
+                chip,
+                text: text.to_string(),
+            },
+        )])
+    }
+
+    #[test]
+    fn a_held_chip_is_swapped_for_its_text_and_an_edited_one_stays() {
+        let body = lines(5);
+        let pastes = held(1, &body);
+        let chip = chip_label(1, &body);
+        assert_eq!(
+            expand(&format!("see {chip} now"), &pastes),
+            format!("see {body} now")
+        );
+        let edited = chip.replace("5 lines", "6 lines");
+        assert_eq!(expand(&edited, &pastes), edited, "an edited chip is text");
+        let other = chip_label(2, &body);
+        assert_eq!(expand(&other, &pastes), other, "no paste #2 is held");
+        assert_eq!(expand("plain", &HashMap::new()), "plain");
+    }
+
+    #[test]
+    fn a_chip_inside_a_pasted_text_is_that_text_not_another_paste() {
+        let inner = chip_label(2, &lines(9));
+        let body = format!("{inner}\n{}", lines(4));
+        let mut pastes = held(1, &body);
+        pastes.extend(held(2, &lines(9)));
+        let outer = chip_label(1, &body);
+        assert_eq!(expand(&outer, &pastes), body);
+    }
+
+    #[test]
+    fn holding_reads_the_chip_exactly() {
+        let body = lines(5);
+        let pastes = held(3, &body);
+        let chip = chip_label(3, &body);
+        assert!(holds(3, &chip, &pastes));
+        assert!(!holds(3, "[Pasted text #3 · 6 lines]", &pastes));
+        assert!(!holds(4, &chip, &pastes));
+        let chars = chars(&format!("a {chip} b"));
+        assert_eq!(
+            held_ranges(&chars, &pastes),
+            vec![2..2 + chip.chars().count()]
+        );
     }
 }

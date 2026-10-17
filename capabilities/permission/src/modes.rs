@@ -68,6 +68,18 @@ impl Mode {
         Mode::parse(s).unwrap_or(Mode::Default)
     }
 
+    /// The one-line blurb for the mode (presentation copy only: spelling and
+    /// order stay owned by the enum). An exhaustive match, so a new mode
+    /// without a blurb is a compile error rather than a row that never
+    /// renders.
+    pub fn blurb(self) -> &'static str {
+        match self {
+            Mode::Default => "Confirm every file write/edit and shell command before it runs.",
+            Mode::Auto => "A model screens each write/shell call: routine runs, risky asks.",
+            Mode::Bypass => "Skip all permission checks. Exercise caution.",
+        }
+    }
+
     /// The next mode in cycle order, wrapping around. Backs Shift+Tab and
     /// `/permissions cycle`.
     pub fn next(self) -> Self {
@@ -108,6 +120,13 @@ mod tests {
         assert_eq!(Mode::Default.next(), Mode::Auto);
         assert_eq!(Mode::Auto.next(), Mode::Bypass);
         assert_eq!(Mode::Bypass.next(), Mode::Default);
+    }
+
+    #[test]
+    fn every_mode_has_a_blurb() {
+        for m in Mode::ALL {
+            assert!(m.blurb().ends_with('.'), "{m:?}");
+        }
     }
 
     #[test]
