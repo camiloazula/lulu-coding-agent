@@ -161,14 +161,15 @@ fn a_settled_thought_keeps_its_text_and_time() {
     app.append_thinking("later ");
     app.append_thinking("reasoning");
     app.flush_active();
-    match app.conversation.pending_blocks.last() {
+    match app.conversation.transcript.pending_blocks.last() {
         Some(TurnBlock::Thinking { text, elapsed_ms }) => {
             assert_eq!(text.as_str(), "later reasoning");
             assert!(elapsed_ms.is_some(), "stamped when it settles");
         }
         other => panic!("expected a settled thinking block, got {other:?}"),
     }
-    let rows = crate::turn::render::block_to_lines(&app.conversation.pending_blocks[0], 80);
+    let rows =
+        crate::turn::render::block_to_lines(&app.conversation.transcript.pending_blocks[0], 80);
     assert_eq!(rows.len(), 1, "one row in scrollback: {rows:?}");
 }
 

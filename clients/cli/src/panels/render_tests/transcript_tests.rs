@@ -80,7 +80,7 @@ pub(super) fn message(text: &str) -> TurnBlock {
 fn the_transcript_matches_the_working_mockup() {
     let mut app = status_app();
     app.start_stream();
-    app.conversation.pending_blocks = vec![
+    app.conversation.transcript.pending_blocks = vec![
         message(
             "Add a --json flag to the status command. Keep the table as the\n\
              default output, and cover it with a test.",
@@ -124,7 +124,7 @@ fn the_transcript_matches_the_working_mockup() {
     );
 
     // The step running now, over the live line.
-    app.conversation.active_block = Some(TurnBlock::ToolCall {
+    app.conversation.transcript.active_block = Some(TurnBlock::ToolCall {
         label: crate::registration::label_of(
             "bash",
             &serde_json::json!({ "command": "cargo test -p lulu status" }),
@@ -160,7 +160,7 @@ fn the_transcript_matches_the_working_mockup() {
 fn the_transcript_matches_the_done_mockup() {
     let mut app = status_app();
     app.start_stream();
-    app.conversation.pending_blocks = vec![
+    app.conversation.transcript.pending_blocks = vec![
         step(
             "bash",
             serde_json::json!({ "command": "cargo test -p lulu status" }),
@@ -230,7 +230,7 @@ fn the_transcript_matches_the_done_mockup() {
 #[test]
 fn the_transcript_matches_the_states_mockup() {
     let mut app = status_app();
-    app.conversation.pending_blocks = states_blocks();
+    app.conversation.transcript.pending_blocks = states_blocks();
     let lines = crate::scrollback::pending_lines(&mut app, WIDTH as usize);
     let rows: Vec<String> = crate::scrollback::wrap_rows(lines.clone(), WIDTH)
         .iter()
@@ -377,6 +377,7 @@ fn the_input_row_offers_ctrl_o_expand_once_there_is_a_step() {
         "  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  shift+tab mode"
     );
     app.conversation
+        .transcript
         .pending_blocks
         .push(crate::app::detail::tests::run("cargo test", 3));
     let row = hint_row(&mut app);
@@ -469,7 +470,7 @@ fn http_rs() -> (String, String) {
 /// The diffs mockup as scrollback gets it, and the lines behind the rows.
 fn diffs_mockup() -> (Vec<String>, Vec<Line<'static>>) {
     let mut app = status_app();
-    app.conversation.pending_blocks = diffs_blocks();
+    app.conversation.transcript.pending_blocks = diffs_blocks();
     let lines = crate::scrollback::pending_lines(&mut app, WIDTH as usize);
     let rows = crate::scrollback::wrap_rows(lines.clone(), WIDTH)
         .iter()

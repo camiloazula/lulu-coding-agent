@@ -47,7 +47,10 @@ fn three_steps() -> App {
         text: "between".to_string(),
     });
     app.push_transcript_cell(run("second", 60));
-    app.conversation.pending_blocks.push(run("third", 2));
+    app.conversation
+        .transcript
+        .pending_blocks
+        .push(run("third", 2));
     app
 }
 
@@ -206,8 +209,8 @@ fn a_cleared_conversation_closes_the_view() {
 
     let mut app = three_steps();
     app.open_detail();
-    app.conversation.transcript_cells.clear();
-    app.conversation.pending_blocks.clear();
+    app.conversation.transcript.transcript_cells.clear();
+    app.conversation.transcript.pending_blocks.clear();
     assert!(app.detail_content().is_none());
     assert!(app.detail.is_none());
 }
@@ -218,7 +221,10 @@ fn a_cleared_conversation_closes_the_view() {
 fn a_step_that_settles_meanwhile_joins_the_count() {
     let mut app = three_steps();
     app.open_detail();
-    app.conversation.pending_blocks.push(run("fourth", 1));
+    app.conversation
+        .transcript
+        .pending_blocks
+        .push(run("fourth", 1));
     let (_, count) = app.detail_content().unwrap();
     assert_eq!(count, 4);
     assert_eq!(shown_command(&mut app), "$ third");

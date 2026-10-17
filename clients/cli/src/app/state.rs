@@ -183,14 +183,14 @@ impl App {
     /// Record a printed block as taken: the source of truth a reflow rebuilds
     /// the scrollback from. The transcript drops the oldest past its cap.
     pub(crate) fn push_transcript_cell(&mut self, block: TurnBlock) {
-        self.conversation.mark_taken(block);
+        self.conversation.transcript.mark_taken(block);
     }
 
     /// Reset the TUI-side conversation source of truth for a new session.
     /// This mirrors the agent's `NewSession` history reset so terminal
     /// reflow cannot resurrect blocks that were visible before `/clear`.
     pub(crate) fn clear_conversation_view(&mut self) {
-        self.conversation.clear();
+        self.conversation.transcript.clear();
         self.conversation.render_cache = crate::turn::RenderCache::default();
         self.turn.redo = None;
         self.conversation.last_pushed_was_blank = true;
@@ -269,7 +269,7 @@ impl App {
 
     /// Mark a turn as actively streaming and reset the per-turn counters.
     pub(crate) fn start_stream(&mut self) {
-        self.conversation.begin();
+        self.conversation.transcript.begin();
         self.turn.is_streaming = true;
         // A press armed before the turn means nothing once it runs.
         self.disarm_double_presses();
@@ -306,7 +306,7 @@ impl App {
                 ..
             }),
             Some(at),
-        ) = (&self.conversation.active_block, at)
+        ) = (&self.conversation.transcript.active_block, at)
         {
             let started = agent::turn::Started {
                 name: name.clone(),
@@ -315,9 +315,11 @@ impl App {
                 at,
             };
             let call_id = call_id.clone();
-            self.conversation.live.phase = crate::app::Phase::Running;
-            self.conversation.live.phase_at = at;
-            self.conversation.record_started(call_id, started);
+            self.conversation.transcript.live.phase = crate::app::Phase::Running;
+            self.conversation.transcript.live.phase_at = at;
+            self.conversation
+                .transcript
+                .record_started(call_id, started);
             self.turn.phase = crate::app::Phase::Running;
             self.turn.phase_at = at;
         }
@@ -325,7 +327,7 @@ impl App {
 
     /// Tear down streaming state when a turn reaches `TurnIdle` or errors.
     pub(crate) fn finish_stream(&mut self) {
-        self.conversation.finish();
+        self.conversation.transcript.finish();
         self.turn.is_streaming = false;
         // The `!cmd` runs saved while it ran, after its own rows (§9.18).
         self.print_saved_shell_runs();

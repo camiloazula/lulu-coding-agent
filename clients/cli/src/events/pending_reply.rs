@@ -210,10 +210,14 @@ mod tests {
             "the model change is still pending"
         );
         assert!(
-            !app.conversation.pending_blocks.iter().any(|block| matches!(
-                block,
-                crate::turn::TurnBlock::System { .. } | crate::turn::TurnBlock::Error { .. }
-            )),
+            !app.conversation
+                .transcript
+                .pending_blocks
+                .iter()
+                .any(|block| matches!(
+                    block,
+                    crate::turn::TurnBlock::System { .. } | crate::turn::TurnBlock::Error { .. }
+                )),
             "no stale-reply notice"
         );
     }
@@ -419,7 +423,7 @@ mod tests {
             app.composer.input_buf,
             "delete the build dir\n\nthen rebuild"
         );
-        assert!(app.conversation.pending_blocks.iter().any(|block| matches!(
+        assert!(app.conversation.transcript.pending_blocks.iter().any(|block| matches!(
             block,
             crate::turn::TurnBlock::Error { text }
                 if text == "The 2 queued messages were not sent: the session did not load; they are back in the input."
@@ -551,6 +555,7 @@ mod tests {
 
     fn last_error(app: &App) -> String {
         app.conversation
+            .transcript
             .pending_blocks
             .iter()
             .rev()
@@ -682,12 +687,16 @@ mod tests {
         assert_eq!(app.session_id.as_deref(), Some("old"));
         assert_eq!(app.settings.session_permission_mode, None);
         assert!(
-            app.conversation.pending_blocks.iter().any(|block| matches!(
-                block,
-                crate::turn::TurnBlock::Error { text } if text.contains("did not apply")
-            )),
+            app.conversation
+                .transcript
+                .pending_blocks
+                .iter()
+                .any(|block| matches!(
+                    block,
+                    crate::turn::TurnBlock::Error { text } if text.contains("did not apply")
+                )),
             "{:?}",
-            app.conversation.pending_blocks
+            app.conversation.transcript.pending_blocks
         );
     }
 
@@ -891,7 +900,7 @@ mod tests {
         .await;
 
         assert!(matches!(
-            app.conversation.pending_blocks.last(),
+            app.conversation.transcript.pending_blocks.last(),
             Some(crate::turn::TurnBlock::Error { text })
                 if text.contains("Model change failed: invalid model")
         ));
@@ -1036,7 +1045,7 @@ mod tests {
         assert!(app.settings.config_reload_wanted, "the file is read again");
         assert_eq!(app.settings.config.profile.as_deref(), Some("claude"));
         assert!(matches!(
-            app.conversation.pending_blocks.as_slice(),
+            app.conversation.transcript.pending_blocks.as_slice(),
             [crate::turn::TurnBlock::System { text }] if text == "Renamed provider Work to Home."
         ));
     }
@@ -1127,6 +1136,7 @@ mod tests {
         }
         let notices = |app: &App| {
             app.conversation
+                .transcript
                 .pending_blocks
                 .iter()
                 .filter(|block| {
@@ -1204,6 +1214,7 @@ mod tests {
 
         let notices = app
             .conversation
+            .transcript
             .pending_blocks
             .iter()
             .filter(|block| {
@@ -1286,7 +1297,7 @@ mod tests {
         handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
         assert!(app.pending_reply.pending.is_none());
         assert!(matches!(
-            app.conversation.pending_blocks.last(),
+            app.conversation.transcript.pending_blocks.last(),
             Some(crate::turn::TurnBlock::System { text })
                 if text.contains("MCP reloaded: 3 server(s).")
         ));

@@ -512,7 +512,7 @@ impl Screen {
             Screen::Done => terminal(&mut done(), Vec::new(), size),
             Screen::Diffs => {
                 let mut app = on_model(28);
-                app.conversation.pending_blocks = diffs_blocks();
+                app.conversation.transcript.pending_blocks = diffs_blocks();
                 terminal(&mut app, Vec::new(), size)
             }
             Screen::Approval => terminal(&mut approval(), Vec::new(), size),
@@ -709,7 +709,7 @@ impl Screen {
             Screen::Form => terminal(&mut form(), Vec::new(), size),
             Screen::Files => {
                 let mut app = palette_tests::picker_app();
-                app.conversation.pending_blocks = the_last_answer();
+                app.conversation.transcript.pending_blocks = the_last_answer();
                 app.turn.context_used_tokens = 47_000;
                 terminal(&mut app, Vec::new(), size)
             }
@@ -851,7 +851,7 @@ fn after_a_turn(cfg: Config) -> App {
     );
     app.turn.context_window_tokens = 100_000;
     app.turn.context_used_tokens = 47_000;
-    app.conversation.pending_blocks = the_last_answer();
+    app.conversation.transcript.pending_blocks = the_last_answer();
     app
 }
 
@@ -906,7 +906,7 @@ fn working(size: Size) -> App {
     let mut app = on_model(42);
     app.start_stream();
     let search = r#"{"code":"ok","summary":"","data":{"count":4,"truncated":false}}"#;
-    app.conversation.pending_blocks = vec![
+    app.conversation.transcript.pending_blocks = vec![
         message(
             "Add a --json flag to the status command. Keep the table as the default \
              output, and cover it with a test.",
@@ -924,7 +924,7 @@ fn working(size: Size) -> App {
         ),
     ];
     if size == FULL {
-        app.conversation.pending_blocks.extend([
+        app.conversation.transcript.pending_blocks.extend([
             read("clients/cli/src/slash/mod.rs", 40, 10),
             read("clients/cli/src/main.rs", 900, 11),
             read("clients/cli/src/app/mod.rs", 380, 10),
@@ -935,9 +935,10 @@ fn working(size: Size) -> App {
         ]);
     }
     app.conversation
+        .transcript
         .pending_blocks
         .push(edit(status, status_rs(new), 40));
-    app.conversation.active_block = Some(TurnBlock::ToolCall {
+    app.conversation.transcript.active_block = Some(TurnBlock::ToolCall {
         label: crate::registration::label_of(
             "bash",
             &serde_json::json!({ "command": "cargo test -p lulu status" }),
@@ -971,7 +972,7 @@ fn done() -> App {
             .concat();
         format!("{head}{lines}    json: bool,\n")
     };
-    app.conversation.pending_blocks = vec![
+    app.conversation.transcript.pending_blocks = vec![
         step(
             "bash",
             serde_json::json!({ "command": "cargo test -p lulu status" }),
@@ -1000,7 +1001,10 @@ fn done() -> App {
             18,
         ),
     ];
-    app.conversation.pending_blocks.extend(the_last_answer());
+    app.conversation
+        .transcript
+        .pending_blocks
+        .extend(the_last_answer());
     app.finish_stream();
     app
 }
@@ -1013,7 +1017,7 @@ fn approval() -> App {
     app.turn.phase = crate::app::Phase::Running;
     app.rest_the_light();
     app.turn.context_used_tokens = 31_000;
-    app.conversation.pending_blocks = vec![
+    app.conversation.transcript.pending_blocks = vec![
         message("Run the status tests and fix anything that fails."),
         read("clients/cli/src/slash/status.rs", 112, 12),
         step(
@@ -1056,7 +1060,7 @@ fn shell() -> App {
 /// being typed, in red.
 fn typed() -> App {
     let mut app = after_a_turn(model_cfg());
-    app.conversation.pending_blocks.insert(
+    app.conversation.transcript.pending_blocks.insert(
         0,
         message(
             "fix the failing case in @clients/cli/src/slash/status.rs: \
@@ -1078,7 +1082,7 @@ fn aside() -> App {
     let mut app = on_model(42);
     app.start_stream();
     let search = r#"{"code":"ok","summary":"","data":{"count":4,"truncated":false}}"#;
-    app.conversation.pending_blocks = vec![
+    app.conversation.transcript.pending_blocks = vec![
         message(
             "Add a --json flag to the status command. Keep the table as the default \
              output, and cover it with a test.",
@@ -1095,7 +1099,7 @@ fn aside() -> App {
                 .to_string(),
         },
     ];
-    app.conversation.active_block = Some(TurnBlock::ToolCall {
+    app.conversation.transcript.active_block = Some(TurnBlock::ToolCall {
         label: crate::registration::label_of(
             "bash",
             &serde_json::json!({ "command": "cargo test -p lulu status" }),
@@ -1147,7 +1151,7 @@ fn states() -> App {
     app.session_id = Some("s-1".to_string());
     app.session_setting_changed("s-1", "mode", "bypass");
     app.session_setting_changed("s-1", agent::EFFORT_SETTING, "high");
-    app.conversation.pending_blocks = states_blocks();
+    app.conversation.transcript.pending_blocks = states_blocks();
     app.confirmation = Some(crate::app::Confirmation {
         question: "Delete session 3fa2c1".to_string(),
         detail: "Turns end early: the model announces a tool call".to_string(),
@@ -1174,7 +1178,7 @@ fn terminal(app: &mut App, history: Vec<Line<'static>>, size: Size) -> (Buffer, 
     if app.turn.is_streaming {
         app.turn.stream_start = now.checked_sub(Duration::from_millis(14_400));
     }
-    if app.conversation.active_block.is_some() {
+    if app.conversation.transcript.active_block.is_some() {
         app.start_active_tool_at(now.checked_sub(Duration::from_millis(4_400)));
     }
     let mut live = Buffer::empty(Rect::new(0, 0, size.width, rows));

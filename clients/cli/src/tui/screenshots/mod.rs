@@ -240,17 +240,21 @@ impl Session {
         self.app.app_start = now;
         if self.app.turn.is_streaming {
             let began = now.checked_sub(Duration::from_secs(elapsed_s));
-            self.app.conversation.live.began = began;
+            self.app.conversation.transcript.live.began = began;
             self.app.turn.stream_start = began;
         }
         let calls: Vec<String> = self
             .app
             .conversation
+            .transcript
             .started_calls()
             .map(|(call_id, _)| call_id.clone())
             .collect();
         for call_id in calls {
-            self.app.conversation.set_started_at(&call_id, now);
+            self.app
+                .conversation
+                .transcript
+                .set_started_at(&call_id, now);
         }
         let conversation = &mut self.app.conversation.transcript;
         for block in conversation

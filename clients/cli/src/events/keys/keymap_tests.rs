@@ -686,6 +686,7 @@ fn states() -> Vec<Setup> {
             let mut app = test_app();
             app.composer.input_history.push("earlier".to_string());
             app.conversation
+                .transcript
                 .pending_blocks
                 .push(crate::app::detail::tests::run("cargo test", 3));
             app
@@ -693,6 +694,7 @@ fn states() -> Vec<Setup> {
         ("input, text, running, a step", || {
             let mut app = test_app();
             app.conversation
+                .transcript
                 .pending_blocks
                 .push(crate::app::detail::tests::run("cargo test", 3));
             type_text(&mut app, "draft");
@@ -702,6 +704,7 @@ fn states() -> Vec<Setup> {
         ("input, command list, a step", || {
             let mut app = test_app();
             app.conversation
+                .transcript
                 .pending_blocks
                 .push(crate::app::detail::tests::run("cargo test", 3));
             type_text(&mut app, "/");
@@ -745,6 +748,7 @@ fn states() -> Vec<Setup> {
         ("file picker, a step", || {
             let mut app = test_app();
             app.conversation
+                .transcript
                 .pending_blocks
                 .push(crate::app::detail::tests::run("cargo test", 3));
             index_files(&mut app);
@@ -1434,6 +1438,7 @@ fn enter_keeps_an_answered_aside_only_on_an_empty_input() {
     assert!(app.aside.is_none(), "kept, and closed");
     assert!(app
         .conversation
+        .transcript
         .pending_blocks
         .iter()
         .any(|block| matches!(block, crate::turn::TurnBlock::Text { text } if text == "Because.")));

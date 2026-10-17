@@ -160,10 +160,13 @@ pub(crate) async fn handle_submit(
     // immediately), then kick the agent. The model's response blocks will
     // stream into the viewport's active region from here on.
     let verb_len = crate::tui::typed::known_verb_len(app, &text);
-    app.conversation.pending_blocks.push(TurnBlock::UserBar {
-        verb_len,
-        text: text.clone(),
-    });
+    app.conversation
+        .transcript
+        .pending_blocks
+        .push(TurnBlock::UserBar {
+            verb_len,
+            text: text.clone(),
+        });
     // Reserved before the turn starts: the agent answers only when idle.
     let session_id = app.session_for_turn(op_tx).await;
     app.start_stream();
@@ -338,7 +341,7 @@ mod tests {
 
         assert_eq!(action, SlashAction::Continue);
         assert!(matches!(app.panel, ActivePanel::Keys(_)));
-        assert!(app.conversation.pending_blocks.is_empty());
+        assert!(app.conversation.transcript.pending_blocks.is_empty());
     }
 
     #[tokio::test]
@@ -364,7 +367,7 @@ mod tests {
 
         assert!(matches!(app.panel, ActivePanel::None));
         assert!(matches!(
-            app.conversation.pending_blocks.as_slice(),
+            app.conversation.transcript.pending_blocks.as_slice(),
             [TurnBlock::UserBar { text, verb_len: Some(7) }] if text == "/status"
         ));
         assert!(matches!(
@@ -421,7 +424,7 @@ mod tests {
 
         assert!(!app.turn.is_streaming);
         assert!(matches!(
-            app.conversation.pending_blocks.last(),
+            app.conversation.transcript.pending_blocks.last(),
             Some(TurnBlock::Error { text }) if text.contains("agent is unavailable")
         ));
     }
@@ -480,7 +483,7 @@ mod tests {
         .await;
 
         assert_eq!(action, SlashAction::Continue);
-        assert!(app.conversation.pending_blocks.is_empty());
+        assert!(app.conversation.transcript.pending_blocks.is_empty());
         let block = tokio::time::timeout(Duration::from_secs(2), local_rx.recv())
             .await
             .expect("local shell result timed out")
@@ -592,7 +595,7 @@ mod tests {
 
         assert_eq!(action, SlashAction::Continue);
         assert!(matches!(
-            app.conversation.pending_blocks.as_slice(),
+            app.conversation.transcript.pending_blocks.as_slice(),
             [TurnBlock::UserBar { text, .. }] if text == "hello"
         ));
         assert!(matches!(
@@ -628,7 +631,7 @@ mod tests {
         .await;
 
         assert!(matches!(
-            app.conversation.pending_blocks.last(),
+            app.conversation.transcript.pending_blocks.last(),
             Some(TurnBlock::UserBar { text, .. }) if text == "fix it"
         ));
         let Some(AgentOp::Chat { text, images, .. }) = op_rx.recv().await else {
@@ -696,8 +699,14 @@ mod tests {
     async fn expand_opens_the_detail_view_on_the_last_step() {
         use crate::app::detail::tests::run;
         let mut app = test_app();
-        app.conversation.pending_blocks.push(run("first", 3));
-        app.conversation.pending_blocks.push(run("second", 2));
+        app.conversation
+            .transcript
+            .pending_blocks
+            .push(run("first", 3));
+        app.conversation
+            .transcript
+            .pending_blocks
+            .push(run("second", 2));
         let (op_tx, mut op_rx) = mpsc::channel(1);
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
@@ -715,7 +724,11 @@ mod tests {
         assert_eq!(action, SlashAction::Continue);
         let (content, count) = app.detail_content().expect("the view is open");
         assert_eq!((content.counter.as_str(), count), ("step 2 of 2", 2));
-        assert_eq!(app.conversation.pending_blocks.len(), 2, "nothing printed");
+        assert_eq!(
+            app.conversation.transcript.pending_blocks.len(),
+            2,
+            "nothing printed"
+        );
         assert!(op_rx.try_recv().is_err(), "the agent is not asked");
 
         // `ctrl+o` opens the same view on the same step.
@@ -737,7 +750,10 @@ mod tests {
     async fn expand_mid_turn_opens_at_once() {
         use crate::app::detail::tests::run;
         let mut app = test_app();
-        app.conversation.pending_blocks.push(run("cargo test", 4));
+        app.conversation
+            .transcript
+            .pending_blocks
+            .push(run("cargo test", 4));
         app.start_stream();
         assert!(app.turn.is_streaming);
         assert!(is_local_submission(&app, "/expand", false));
@@ -782,10 +798,11 @@ mod tests {
 
         assert!(app.detail.is_none());
         assert!(matches!(
-            app.conversation.pending_blocks.as_slice(),
+            app.conversation.transcript.pending_blocks.as_slice(),
             [TurnBlock::System { text }] if text == "No step to open yet"
         ));
-        let rows = crate::turn::render::block_to_lines(&app.conversation.pending_blocks[0], 80);
+        let rows =
+            crate::turn::render::block_to_lines(&app.conversation.transcript.pending_blocks[0], 80);
         let row: String = rows[0]
             .spans
             .iter()
@@ -830,14 +847,15 @@ mod tests {
             op,
             Some(AgentOp::Chat { text, .. }) if text == format!("why does {pasted} fail?")
         ));
-        let echoed = app
-            .conversation
-            .pending_blocks
-            .iter()
-            .find_map(|block| match block {
-                TurnBlock::UserBar { text, .. } => Some(text.clone()),
-                _ => None,
-            });
+        let echoed =
+            app.conversation
+                .transcript
+                .pending_blocks
+                .iter()
+                .find_map(|block| match block {
+                    TurnBlock::UserBar { text, .. } => Some(text.clone()),
+                    _ => None,
+                });
         assert_eq!(
             echoed.as_deref(),
             Some("why does [Pasted text #1 · 20 lines] fail?")

@@ -64,8 +64,6 @@ pub(crate) const DOUBLE_PRESS_WINDOW: std::time::Duration = std::time::Duration:
 /// (`agent::turn`, which owns every rule of what a turn is), plus what only a
 /// terminal needs to print it.
 ///
-/// It reads and writes through to the transcript (`pending_blocks`,
-/// `active_block`, `last_response` and the rest are the transcript's own).
 pub(crate) struct ConversationState {
     pub(crate) transcript: agent::turn::Transcript,
     /// What each taken block rendered to (`scrollback::reflow_now`).
@@ -73,20 +71,6 @@ pub(crate) struct ConversationState {
     pub(crate) last_pushed_was_blank: bool,
     pub(crate) last_pushed_kind: Option<crate::turn::BlockKind>,
     pub(crate) reflow: ReflowState,
-}
-
-impl std::ops::Deref for ConversationState {
-    type Target = agent::turn::Transcript;
-
-    fn deref(&self) -> &Self::Target {
-        &self.transcript
-    }
-}
-
-impl std::ops::DerefMut for ConversationState {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.transcript
-    }
 }
 
 /// Composer, history, command-palette, and file-picker state.

@@ -26,7 +26,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
 
     // What a turn is, block by block, is the transcript's: the TUI takes what
     // it settles and draws it.
-    let applied = app.conversation.apply(&ev);
+    let applied = app.conversation.transcript.apply(&ev);
     if let Some((phase, at)) = applied.phase {
         app.turn.phase = phase;
         app.turn.phase_at = at;
@@ -100,6 +100,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             // tool declared, from the `ToolStart` this request follows.
             let label = app
                 .conversation
+                .transcript
                 .started(&call_id)
                 .map(|started| started.label.clone());
             let mut prompt = crate::app::ApprovalPrompt::new(
@@ -124,7 +125,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
 /// one typed failure instead of an endless Working row (or a hot loop on
 /// `recv() -> None`).
 pub(crate) fn handle_agent_disconnect(app: &mut App) {
-    app.conversation.agent_gone();
+    app.conversation.transcript.agent_gone();
     app.turn.suppress_agent_events_until_session_cleared = false;
     app.turn.approval_prompt = None;
     app.turn.redo = None;
@@ -203,7 +204,9 @@ mod tests {
             },
         )
         .await;
-        let Some(TurnBlock::ToolCall { label: shown, .. }) = &app.conversation.active_block else {
+        let Some(TurnBlock::ToolCall { label: shown, .. }) =
+            &app.conversation.transcript.active_block
+        else {
             panic!("the step is live");
         };
         assert_eq!(shown, &label);
@@ -287,7 +290,7 @@ mod tests {
 
         assert!(app.turn.is_streaming);
         assert!(matches!(
-            app.conversation.pending_blocks.first(),
+            app.conversation.transcript.pending_blocks.first(),
             Some(TurnBlock::Text { text }) if text == "answer"
         ));
 
@@ -347,8 +350,8 @@ mod tests {
 
         assert!(app.turn.suppress_agent_events_until_session_cleared);
         assert!(app.turn.is_streaming);
-        assert!(app.conversation.active_block.is_none());
-        assert!(app.conversation.pending_blocks.is_empty());
+        assert!(app.conversation.transcript.active_block.is_none());
+        assert!(app.conversation.transcript.pending_blocks.is_empty());
         assert!(app.session_id.is_none());
 
         handle_agent_event(&mut app, AgentEvent::SessionCleared).await;
@@ -377,11 +380,11 @@ mod tests {
         assert_eq!(app.permission_mode(), capability_permission::Mode::Bypass);
         assert!(app.turn.is_streaming, "the turn keeps streaming");
         assert!(matches!(
-            &app.conversation.active_block,
+            &app.conversation.transcript.active_block,
             Some(TurnBlock::Text { text }) if text == "partial"
         ));
         assert!(
-            app.conversation.pending_blocks.is_empty(),
+            app.conversation.transcript.pending_blocks.is_empty(),
             "no transcript row"
         );
 
@@ -411,10 +414,10 @@ mod tests {
         assert_eq!(app.effort_level(), "xhigh");
         assert!(app.turn.is_streaming, "the turn keeps streaming");
         assert!(matches!(
-            &app.conversation.active_block,
+            &app.conversation.transcript.active_block,
             Some(TurnBlock::Text { text }) if text == "partial"
         ));
-        assert!(app.conversation.pending_blocks.is_empty());
+        assert!(app.conversation.transcript.pending_blocks.is_empty());
 
         handle_agent_event(&mut app, changed("s-2", "none")).await;
         assert_eq!(app.effort_level(), "xhigh", "another session's");
@@ -442,10 +445,10 @@ mod tests {
         assert_eq!(app.profile(), agent::config::Profile::Claude);
         assert!(app.turn.is_streaming, "the turn keeps streaming");
         assert!(matches!(
-            &app.conversation.active_block,
+            &app.conversation.transcript.active_block,
             Some(TurnBlock::Text { text }) if text == "partial"
         ));
-        assert!(app.conversation.pending_blocks.is_empty());
+        assert!(app.conversation.transcript.pending_blocks.is_empty());
 
         handle_agent_event(&mut app, changed("s-2", "agents")).await;
         assert_eq!(
@@ -475,8 +478,9 @@ mod tests {
         assert!(!app.turn.is_streaming);
         assert!(app.turn.pending_user_msgs.is_empty());
         // The §9.10 problem row: title, what to do, and the key out.
-        let Some(block @ TurnBlock::AgentGone) = app.conversation.pending_blocks.last() else {
-            panic!("{:?}", app.conversation.pending_blocks);
+        let Some(block @ TurnBlock::AgentGone) = app.conversation.transcript.pending_blocks.last()
+        else {
+            panic!("{:?}", app.conversation.transcript.pending_blocks);
         };
         assert_eq!(
             rendered(block),
@@ -559,7 +563,7 @@ mod tests {
             live(&app)
         );
         assert!(
-            app.conversation.started_calls().next().is_none(),
+            app.conversation.transcript.started_calls().next().is_none(),
             "the call is settled"
         );
     }
@@ -646,13 +650,14 @@ mod tests {
         handle_agent_event(&mut app, text_delta("There are 12.\n\nAll in ")).await;
         // The first paragraph is printed and peeled into the transcript.
         let _ = crate::scrollback::pending_lines(&mut app, 80);
-        assert_eq!(app.conversation.transcript_cells.len(), 3);
+        assert_eq!(app.conversation.transcript.transcript_cells.len(), 3);
         handle_agent_event(&mut app, text_delta("src.")).await;
 
         handle_agent_event(&mut app, draft_rejected()).await;
 
         let blocks: Vec<&TurnBlock> = app
             .conversation
+            .transcript
             .transcript_cells
             .iter()
             .map(|cell| &cell.block)
@@ -671,10 +676,10 @@ mod tests {
             ),
             "{blocks:?}"
         );
-        assert!(app.conversation.pending_blocks.is_empty());
-        assert!(app.conversation.active_block.is_none());
+        assert!(app.conversation.transcript.pending_blocks.is_empty());
+        assert!(app.conversation.transcript.active_block.is_none());
         assert!(
-            app.conversation.last_response.is_empty(),
+            app.conversation.transcript.last_response.is_empty(),
             "/copy must not hold the draft"
         );
         assert!(
@@ -684,10 +689,10 @@ mod tests {
 
         handle_agent_event(&mut app, text_delta("There are 3.")).await;
         assert!(matches!(
-            &app.conversation.active_block,
+            &app.conversation.transcript.active_block,
             Some(TurnBlock::Text { text }) if text == "There are 3."
         ));
-        assert_eq!(app.conversation.last_response, "There are 3.");
+        assert_eq!(app.conversation.transcript.last_response, "There are 3.");
 
         // `ctrl+o` shows the draft: the rejected draft is the last step.
         assert!(app.open_detail());
@@ -794,11 +799,12 @@ mod tests {
         for (event, redo, expected) in cases {
             let mut app = test_app();
             app.start_stream();
-            app.conversation.live.began =
+            app.conversation.transcript.live.began =
                 std::time::Instant::now().checked_sub(std::time::Duration::from_secs(12));
             handle_agent_event(&mut app, event).await;
             let block = app
                 .conversation
+                .transcript
                 .pending_blocks
                 .iter()
                 .find(|block| {
@@ -830,11 +836,11 @@ mod tests {
         }
         let mut stopped = test_app();
         stopped.start_stream();
-        stopped.conversation.live.began =
+        stopped.conversation.transcript.live.began =
             std::time::Instant::now().checked_sub(std::time::Duration::from_secs(12));
         handle_agent_event(&mut stopped, error(AgentErrorSource::Cancel, "Cancelled")).await;
-        let [block] = stopped.conversation.pending_blocks.as_slice() else {
-            panic!("{:?}", stopped.conversation.pending_blocks);
+        let [block] = stopped.conversation.transcript.pending_blocks.as_slice() else {
+            panic!("{:?}", stopped.conversation.transcript.pending_blocks);
         };
         assert_eq!(rendered(block), ["  ⊘ Stopped by you after 12s"]);
     }
@@ -924,9 +930,13 @@ mod tests {
             | a | b |\n|---|---|\n| 1 | 2 |\n\n\
             Last line.";
         let mut whole = test_app();
-        whole.conversation.pending_blocks.push(TurnBlock::Text {
-            text: ANSWER.to_string(),
-        });
+        whole
+            .conversation
+            .transcript
+            .pending_blocks
+            .push(TurnBlock::Text {
+                text: ANSWER.to_string(),
+            });
         let expected = flush(&mut whole);
 
         let mut app = test_app();
@@ -1011,10 +1021,11 @@ mod tests {
     /// The steps the turn left: each call's status and the words under it.
     fn steps(app: &App) -> Vec<(String, ToolStatus, Option<String>)> {
         app.conversation
+            .transcript
             .pending_blocks
             .iter()
-            .chain(app.conversation.active_block.iter())
-            .chain(app.conversation.running_steps.iter())
+            .chain(app.conversation.transcript.active_block.iter())
+            .chain(app.conversation.transcript.running_steps.iter())
             .filter_map(|block| match block {
                 TurnBlock::ToolCall {
                     call_id,

@@ -110,11 +110,12 @@ impl App {
         let conversation = &self.conversation;
         detail::steps(
             conversation
+                .transcript
                 .transcript_cells
                 .iter()
                 .map(|cell| &cell.block)
-                .chain(&conversation.held_steps)
-                .chain(&conversation.pending_blocks),
+                .chain(&conversation.transcript.held_steps)
+                .chain(&conversation.transcript.pending_blocks),
         )
     }
 
@@ -123,12 +124,14 @@ impl App {
     pub(crate) fn has_detail_step(&self) -> bool {
         let conversation = &self.conversation;
         conversation
+            .transcript
             .pending_blocks
             .iter()
             .rev()
-            .chain(conversation.held_steps.iter().rev())
+            .chain(conversation.transcript.held_steps.iter().rev())
             .chain(
                 conversation
+                    .transcript
                     .transcript_cells
                     .iter()
                     .rev()

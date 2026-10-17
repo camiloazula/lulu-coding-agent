@@ -35,16 +35,16 @@ pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
             ..
         } = &mut running
         {
-            *elapsed_ms = app.conversation.running_ms(call_id);
+            *elapsed_ms = app.conversation.transcript.running_ms(call_id);
         }
         running
     };
     // Steps still running that streamed text pushed out of the active
     // block (§7: the running step comes first).
-    for step in &app.conversation.running_steps {
+    for step in &app.conversation.transcript.running_steps {
         lines.extend(active_block_to_lines(&running(step), width));
     }
-    match &app.conversation.active_block {
+    match &app.conversation.transcript.active_block {
         Some(
             block @ TurnBlock::ToolCall {
                 status: ToolStatus::Running,
@@ -68,7 +68,7 @@ pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
 /// How many of [`active_lines`]' last rows are the reasoning's live tail
 /// (§9.5): the first rows the live area gives up when it is short (§7).
 pub(crate) fn tail_rows(app: &App, width: usize) -> usize {
-    match &app.conversation.active_block {
+    match &app.conversation.transcript.active_block {
         Some(TurnBlock::Thinking { text, .. }) if app.turn.phase.pending_call().is_none() => {
             reasoning_tail(text, width).len()
         }

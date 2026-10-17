@@ -182,7 +182,7 @@ async fn saved_session(
 
 /// The last result: a notice (`true`) or an error (`false`), and its words.
 fn last_command_row(app: &App) -> (bool, String) {
-    match app.conversation.pending_blocks.last() {
+    match app.conversation.transcript.pending_blocks.last() {
         Some(crate::turn::TurnBlock::System { text }) => (true, text.clone()),
         Some(crate::turn::TurnBlock::Error { text }) => (false, text.clone()),
         other => panic!("expected a notice or an error, got {other:?}"),
@@ -321,7 +321,7 @@ async fn deleting_the_active_session_when_idle_starts_a_new_one() {
 
     let mut app = app_with_memory(memory.clone());
     app.session_id = Some(id.clone());
-    app.conversation.last_response = "old answer".to_string();
+    app.conversation.transcript.last_response = "old answer".to_string();
     let (op_tx, mut op_rx) = tokio::sync::mpsc::channel(4);
     delete_after_confirming(&mut app, &memory, &op_tx, &id).await;
 
@@ -329,7 +329,7 @@ async fn deleting_the_active_session_when_idle_starts_a_new_one() {
     // Exactly as `/clear`: the next message must not name the deleted id,
     // and the old conversation is gone from the screen.
     assert_eq!(app.session_id, None);
-    assert!(app.conversation.last_response.is_empty());
+    assert!(app.conversation.transcript.last_response.is_empty());
     assert!(matches!(op_rx.try_recv(), Ok(agent::AgentOp::NewSession)));
     let (notice, message) = last_command_row(&app);
     assert!(notice);
@@ -411,10 +411,13 @@ fn the_detail_view_leaves_the_inline_viewport_intact() {
         None,
         vec![],
     );
-    app.conversation.pending_blocks.push(run("first", 3));
+    app.conversation
+        .transcript
+        .pending_blocks
+        .push(run("first", 3));
     super::flush_and_draw(&mut terminal, &mut app).unwrap();
     let inline = terminal.viewport_area();
-    let printed = app.conversation.transcript_cells.len();
+    let printed = app.conversation.transcript.transcript_cells.len();
     assert_eq!(printed, 1);
 
     handle_key(
@@ -429,14 +432,17 @@ fn the_detail_view_leaves_the_inline_viewport_intact() {
     assert!(written.contains("step 1 of 1"), "{written:?}");
 
     // A step settles: counted, not printed.
-    app.conversation.pending_blocks.push(run("second", 1));
+    app.conversation
+        .transcript
+        .pending_blocks
+        .push(run("second", 1));
     handle_key(&mut app, KeyEvent::from(KeyCode::Right));
     super::flush_and_draw(&mut terminal, &mut app).unwrap();
     let (content, count) = app.detail_content().unwrap();
     assert_eq!((content.counter.as_str(), count), ("step 2 of 2", 2));
     assert!(terminal.in_alternate_screen());
-    assert_eq!(app.conversation.transcript_cells.len(), printed);
-    assert_eq!(app.conversation.pending_blocks.len(), 1);
+    assert_eq!(app.conversation.transcript.transcript_cells.len(), printed);
+    assert_eq!(app.conversation.transcript.pending_blocks.len(), 1);
 
     let mark = terminal.backend().written().len();
     handle_key(&mut app, KeyEvent::from(KeyCode::Esc));
@@ -448,11 +454,11 @@ fn the_detail_view_leaves_the_inline_viewport_intact() {
     assert!(after.contains("\x1b[?1049l"), "{after:?}");
     assert!(after.contains("Ask Lulu anything"), "repainted: {after:?}");
     assert_eq!(
-        app.conversation.transcript_cells.len(),
+        app.conversation.transcript.transcript_cells.len(),
         printed + 1,
         "printed once back"
     );
-    assert!(app.conversation.pending_blocks.is_empty());
+    assert!(app.conversation.transcript.pending_blocks.is_empty());
     assert!(!terminal.in_alternate_screen());
     assert_eq!(terminal.viewport_area().bottom(), 30);
 }
@@ -477,11 +483,17 @@ async fn expand_leaves_the_inline_viewport_intact() {
         None,
         vec![],
     );
-    app.conversation.pending_blocks.push(run("first", 3));
-    app.conversation.pending_blocks.push(run("second", 2));
+    app.conversation
+        .transcript
+        .pending_blocks
+        .push(run("first", 3));
+    app.conversation
+        .transcript
+        .pending_blocks
+        .push(run("second", 2));
     super::flush_and_draw(&mut terminal, &mut app).unwrap();
     let inline = terminal.viewport_area();
-    let printed = app.conversation.transcript_cells.len();
+    let printed = app.conversation.transcript.transcript_cells.len();
 
     let (op_tx, _op_rx) = tokio::sync::mpsc::channel(1);
     let (pending_tx, _pending_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -499,7 +511,7 @@ async fn expand_leaves_the_inline_viewport_intact() {
     super::flush_and_draw(&mut terminal, &mut app).unwrap();
     let after = terminal.backend().written()[mark..].to_string();
     assert!(after.contains("Ask Lulu anything"), "repainted: {after:?}");
-    assert_eq!(app.conversation.transcript_cells.len(), printed);
+    assert_eq!(app.conversation.transcript.transcript_cells.len(), printed);
     assert!(!terminal.in_alternate_screen());
 }
 

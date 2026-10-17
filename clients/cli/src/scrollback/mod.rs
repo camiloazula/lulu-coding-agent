@@ -110,8 +110,8 @@ pub(crate) fn pending_lines(app: &mut App, width: usize) -> Vec<Line<'static>> {
     let mut last_blank = app.conversation.last_pushed_was_blank;
     let mut last_kind = app.conversation.last_pushed_kind;
 
-    let pending = app.conversation.take_pending();
-    let blocks = app.conversation.fold_settle(pending);
+    let pending = app.conversation.transcript.take_pending();
+    let blocks = app.conversation.transcript.fold_settle(pending);
     if !blocks.is_empty() {
         for block in &blocks {
             let mut lines = block_to_lines(block, width);
@@ -137,10 +137,13 @@ pub(crate) fn pending_lines(app: &mut App, width: usize) -> Vec<Line<'static>> {
     }
 
     if let Some(mut streamed) = collect_streaming_lines(app, width as u16) {
-        let is_text = matches!(app.conversation.active_block, Some(TurnBlock::Text { .. }));
+        let is_text = matches!(
+            app.conversation.transcript.active_block,
+            Some(TurnBlock::Text { .. })
+        );
         trim_trailing_blanks(&mut streamed);
         if !streamed.is_empty() {
-            if let Some(active) = &app.conversation.active_block {
+            if let Some(active) = &app.conversation.transcript.active_block {
                 section_separator(
                     &mut combined,
                     &mut last_blank,
@@ -253,7 +256,7 @@ pub(crate) fn wrap_rows(lines: Vec<Line<'static>>, w: u16) -> Vec<Line<'static>>
     buffer_rows_to_lines(&buf)
 }
 
-/// Rebuild terminal scrollback from `app.conversation.transcript_cells` at the
+/// Rebuild terminal scrollback from `app.conversation.transcript.transcript_cells` at the
 /// terminal's current width. Called by the run loop when the reflow
 /// scheduler decides the previously-emitted wrapping is stale (width
 /// change, height grow that exposed previously-hidden rows, …).
@@ -272,7 +275,7 @@ pub(crate) fn wrap_rows(lines: Vec<Line<'static>>, w: u16) -> Vec<Line<'static>>
 ///
 /// Streaming-active blocks (the partial Text/Thinking tail still
 /// arriving from the agent) are intentionally NOT rebuilt here — they
-/// live in `app.conversation.active_block` and render into the live viewport region.
+/// live in `app.conversation.transcript.active_block` and render into the live viewport region.
 /// They become reflowable only once a block boundary peels a stable
 /// prefix into `transcript_cells`.
 pub(crate) fn reflow_now<B>(terminal: &mut Terminal<B>, app: &mut App) -> Result<u16>
@@ -289,7 +292,7 @@ where
     app.conversation.last_pushed_was_blank = true;
     app.conversation.last_pushed_kind = None;
 
-    if app.conversation.transcript_cells.is_empty() {
+    if app.conversation.transcript.transcript_cells.is_empty() {
         return Ok(width as u16);
     }
 
@@ -386,7 +389,7 @@ pub(crate) fn push_with_dedup(
 /// any open fence. Thinking prints nothing while it streams: it lands as one
 /// `◇ Thought for 3s` row when its block settles.
 pub(crate) fn collect_streaming_lines(app: &mut App, width: u16) -> Option<Vec<Line<'static>>> {
-    match &app.conversation.active_block {
+    match &app.conversation.transcript.active_block {
         Some(TurnBlock::Text { .. }) => collect_text_blocks(app, width),
         // Thinking no longer streams per-line into scrollback. The full
         // reasoning accumulates in `active_block.text` and only lands as a
@@ -400,13 +403,13 @@ pub(crate) fn collect_streaming_lines(app: &mut App, width: u16) -> Option<Vec<L
 }
 
 fn collect_text_blocks(app: &mut App, width: u16) -> Option<Vec<Line<'static>>> {
-    let split_at = match &app.conversation.active_block {
+    let split_at = match &app.conversation.transcript.active_block {
         Some(TurnBlock::Text { text }) => find_complete_block_end(text)?,
         _ => return None,
     };
     // The settled front leaves the active block; the block still being
     // written stays.
-    let stable = app.conversation.take_text_front(split_at)?;
+    let stable = app.conversation.transcript.take_text_front(split_at)?;
     if stable.trim().is_empty() {
         // Just whitespace ending: trimmed from the buffer so the viewport's
         // active region doesn't grow unboundedly.

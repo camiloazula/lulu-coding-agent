@@ -7,7 +7,7 @@ use crate::turn::TurnBlock;
 
 /// The held run as the live area draws it: folded once it is long enough.
 pub(crate) fn held(app: &App) -> Vec<TurnBlock> {
-    app.conversation.held_view()
+    app.conversation.transcript.held_view()
 }
 
 #[cfg(test)]

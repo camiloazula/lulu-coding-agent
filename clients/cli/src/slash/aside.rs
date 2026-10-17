@@ -68,6 +68,7 @@ mod tests {
         assert!(app.aside.is_none());
         assert!(app
             .conversation
+            .transcript
             .pending_blocks
             .iter()
             .any(|block| matches!(block, crate::turn::TurnBlock::Error { .. })));

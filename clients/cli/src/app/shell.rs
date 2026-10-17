@@ -137,7 +137,10 @@ impl App {
     pub(crate) fn shell_run_finished(&mut self, block: TurnBlock) {
         let during_turn = self.turn.is_streaming;
         if !during_turn {
-            self.conversation.pending_blocks.push(block.clone());
+            self.conversation
+                .transcript
+                .pending_blocks
+                .push(block.clone());
         }
         self.shell.asking.push(ShellRun {
             block,
@@ -174,7 +177,10 @@ impl App {
         for run in &mut self.shell.saved {
             if !run.printed {
                 run.printed = true;
-                self.conversation.pending_blocks.push(run.block.clone());
+                self.conversation
+                    .transcript
+                    .pending_blocks
+                    .push(run.block.clone());
             }
         }
     }
