@@ -105,6 +105,8 @@ mod macos {
                             window,
                             cx,
                         );
+                        // The footer's time reads the same on every run.
+                        ws.hold_clock_still();
                         ws.set_sessions(
                             vec![
                                 SessionRow {
@@ -166,7 +168,61 @@ mod macos {
         eprintln!("wrote {}", path.display());
     }
 
+    /// A reader at the end follows what streams in; one who scrolled up to
+    /// read stays where they are (§9.4).
+    fn a_reader_who_scrolled_up_stays_there() {
+        let mut cx = context();
+        let facts = Facts::new(agent::Config::default(), None);
+        let mut workspace_entity = None;
+        let handle = cx
+            .open_window(size(px(1100.), px(640.)), |window, cx| {
+                let workspace = cx.new(|cx| {
+                    let mut ws =
+                        Workspace::new(None, None, facts, PathBuf::from("/tmp/x"), window, cx);
+                    ws.begin_turn("a long answer", cx);
+                    ws.apply_events(vec![text(&"A line of the answer.\n\n".repeat(80))], cx);
+                    ws
+                });
+                workspace_entity = Some(workspace.clone());
+                cx.new(|cx| Root::new(workspace, window, cx))
+            })
+            .unwrap();
+        let workspace = workspace_entity.unwrap();
+        let render = |cx: &mut HeadlessAppContext| {
+            cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+                .unwrap();
+        };
+        let offset = |cx: &mut HeadlessAppContext| {
+            cx.update(|cx| workspace.read(cx).transcript_scroll().offset().y)
+        };
+        render(&mut cx);
+        render(&mut cx);
+        assert!(
+            offset(&mut cx) < px(0.),
+            "the view followed the answer down"
+        );
+        // The reader scrolls back to the top; more text streams in.
+        cx.update(|cx| {
+            workspace
+                .read(cx)
+                .transcript_scroll()
+                .set_offset(gpui_kit::point(px(0.), px(0.)));
+        });
+        render(&mut cx);
+        cx.update(|cx| {
+            workspace.update(cx, |ws, cx| ws.apply_events(vec![text("More.\n\n")], cx));
+        });
+        render(&mut cx);
+        render(&mut cx);
+        assert_eq!(
+            offset(&mut cx),
+            px(0.),
+            "the reader stays where they scrolled"
+        );
+    }
+
     pub(crate) fn run() {
+        a_reader_who_scrolled_up_stays_there();
         capture("app-turn-dark", true);
         capture("app-turn-light", false);
         live::turn(context(), out_dir());

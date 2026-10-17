@@ -16,12 +16,13 @@ use futures::StreamExt as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::{
-    div, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    div, px, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, ScrollHandle, Styled as _, Subscription, TestSupportExt as _,
     Window,
 };
 
 use crate::bridge::{drain_ready, Bridge};
+use crate::clock::Clock;
 use crate::conversation::{Conversation, Effect};
 use crate::facts::Facts;
 use crate::sessions::{self, SessionRow};
@@ -46,6 +47,7 @@ pub struct Workspace {
     /// message reserves one.
     pub current: Option<String>,
     workspace: PathBuf,
+    clock: Clock,
     composer: Entity<TextareaState>,
     scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -101,6 +103,7 @@ impl Workspace {
             sessions: Vec::new(),
             current: None,
             workspace,
+            clock: Clock::default(),
             composer,
             scroll: ScrollHandle::new(),
             _subscriptions: vec![enter],
@@ -109,8 +112,31 @@ impl Workspace {
         this
     }
 
+    /// Hold the window's clock still, so a render reads the same on every
+    /// run (`clock::Clock::Still`); for a test, before anything is shown.
+    pub fn hold_clock_still(&mut self) {
+        self.clock = Clock::Still;
+        self.conversation.set_clock(Clock::Still);
+    }
+
+    /// The transcript's scroll position, for a test that reads where the
+    /// reader is.
+    pub fn transcript_scroll(&self) -> &ScrollHandle {
+        &self.scroll
+    }
+
+    /// Whether the transcript shows its end: a reader there follows what
+    /// streams in, and one who scrolled up to read stays where they are.
+    fn at_bottom(&self) -> bool {
+        // The offset grows negative as the view scrolls down; a few pixels
+        // of slack keep a reader who is nearly at the end following.
+        let hidden_below = self.scroll.max_offset().y + self.scroll.offset().y;
+        hidden_below <= px(4.)
+    }
+
     /// Apply the agent's events, in order.
     pub fn apply_events(&mut self, events: Vec<AgentEvent>, cx: &mut Context<Self>) {
+        let follow = self.at_bottom();
         let mut saved = false;
         for event in &events {
             match event {
@@ -140,7 +166,9 @@ impl Workspace {
         if saved {
             self.refresh_sessions(cx);
         }
-        self.scroll.scroll_to_bottom();
+        if follow {
+            self.scroll.scroll_to_bottom();
+        }
         cx.notify();
     }
 
@@ -190,11 +218,12 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let outcome = sent.await;
             let _ = this.update(cx, |ws, cx| match outcome {
-                Some(Ok(id)) => {
+                Ok(Ok(id)) => {
                     ws.current.get_or_insert(id);
                 }
-                Some(Err(why)) => ws.not_sent(why, cx),
-                None => ws.not_sent("the agent stopped".to_string(), cx),
+                Ok(Err(why)) => ws.not_sent(why, cx),
+                // A panic says so, with its message (the bridge logged it).
+                Err(failed) => ws.not_sent(failed.to_string(), cx),
             });
         })
         .detach();
@@ -231,15 +260,20 @@ impl Workspace {
             return;
         };
         let memory = Arc::clone(&link.memory);
-        let listed = link
-            .bridge
-            .run(async move { memory.list_sessions(sessions::LIST_LIMIT).await });
         let workspace = self.workspace.clone();
+        let listed = link.bridge.run(async move {
+            sessions::workspace_sessions(|n| memory.list_sessions(n), &workspace).await
+        });
+        let clock = self.clock;
         cx.spawn(async move |this, cx| {
-            let Some(listed) = listed.await else {
-                return;
+            let listed = match listed.await {
+                Ok(listed) => listed,
+                Err(failed) => {
+                    tracing::warn!(%failed, "the sessions were not listed");
+                    return;
+                }
             };
-            let rows = sessions::rows(listed, &workspace, chrono::Utc::now());
+            let rows = sessions::rows(listed, clock.now_utc());
             let _ = this.update(cx, |ws, cx| {
                 ws.sessions = rows;
                 cx.notify();

@@ -2,11 +2,12 @@
 //! newest first, read-only for now, from the memory capability that owns
 //! them. The app adds nothing to what is saved.
 
+use std::future::Future;
 use std::path::Path;
 
 use agent::capabilities_core::SessionMeta;
 
-/// How many saved sessions the sidebar reads.
+/// How many of this workspace's sessions the sidebar lists.
 pub const LIST_LIMIT: usize = 50;
 
 /// One row of the sidebar.
@@ -20,15 +21,42 @@ pub struct SessionRow {
     pub when: String,
 }
 
-/// The rows of `sessions` that ran in `workspace`, as of `now`.
-pub fn rows(
-    sessions: Vec<SessionMeta>,
-    workspace: &Path,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Vec<SessionRow> {
+/// This workspace's saved sessions, newest first, [`LIST_LIMIT`] at most.
+/// The store lists the newest sessions of every workspace (`list(n)`, as
+/// `SessionMemory::list_sessions` does), so this asks for more of them, four
+/// times as many each time, until enough ran in `workspace` or the store
+/// has no more to give: a folder whose sessions are older than another
+/// folder's latest fifty still shows them.
+pub async fn workspace_sessions<F, Fut>(list: F, workspace: &Path) -> Vec<SessionMeta>
+where
+    F: Fn(usize) -> Fut,
+    Fut: Future<Output = Vec<SessionMeta>>,
+{
+    let mut asked = LIST_LIMIT;
+    let mut last_total = None;
+    loop {
+        let listed = list(asked).await;
+        let total = listed.len();
+        let mut here: Vec<SessionMeta> = listed
+            .into_iter()
+            .filter(|meta| same_directory(&meta.cwd, workspace))
+            .collect();
+        // No more to give: the list did not grow. (Fewer than asked is not
+        // enough to tell: a transcript that cannot be read is left out.)
+        let exhausted = total == 0 || last_total == Some(total);
+        if here.len() >= LIST_LIMIT || exhausted {
+            here.truncate(LIST_LIMIT);
+            return here;
+        }
+        last_total = Some(total);
+        asked = asked.saturating_mul(4);
+    }
+}
+
+/// The sidebar's rows for `sessions`, as of `now`.
+pub fn rows(sessions: Vec<SessionMeta>, now: chrono::DateTime<chrono::Utc>) -> Vec<SessionRow> {
     sessions
         .into_iter()
-        .filter(|meta| same_directory(&meta.cwd, workspace))
         .map(|meta| SessionRow {
             title: meta
                 .title
@@ -95,22 +123,22 @@ mod tests {
             .with_timezone(&chrono::Utc);
         let cwd = here.path().to_string_lossy().into_owned();
         let other = elsewhere.path().to_string_lossy().into_owned();
-        let listed = rows(
-            vec![
-                meta(
-                    "a",
-                    &cwd,
-                    "2026-10-17T10:00:00Z",
-                    Some("map the shell card"),
-                ),
-                meta("b", &other, "2026-10-17T11:59:00Z", Some("elsewhere")),
-                meta("c", &cwd, "2026-10-16T09:00:00Z", None),
-            ],
+        let all = [
+            meta(
+                "a",
+                &cwd,
+                "2026-10-17T10:00:00Z",
+                Some("map the shell card"),
+            ),
+            meta("b", &other, "2026-10-17T11:59:00Z", Some("elsewhere")),
+            meta("c", &cwd, "2026-10-16T09:00:00Z", None),
+        ];
+        let listed = futures::executor::block_on(workspace_sessions(
+            |n| std::future::ready(all.iter().take(n).cloned().collect()),
             here.path(),
-            now,
-        );
+        ));
         assert_eq!(
-            listed,
+            rows(listed, now),
             [
                 SessionRow {
                     id: "a".to_string(),
@@ -124,6 +152,38 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// A folder whose sessions are all older than another folder's newest
+    /// [`LIST_LIMIT`] still lists them, and no more than the limit.
+    #[test]
+    fn sessions_older_than_another_folders_latest_are_still_found() {
+        let here = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let cwd = here.path().to_string_lossy().into_owned();
+        let other = elsewhere.path().to_string_lossy().into_owned();
+        let mut all: Vec<SessionMeta> = (0..300)
+            .map(|n| meta(&format!("other-{n}"), &other, "2026-10-17T10:00:00Z", None))
+            .collect();
+        all.extend((0..70).map(|n| meta(&format!("here-{n}"), &cwd, "2026-10-16T10:00:00Z", None)));
+        let asked = std::cell::RefCell::new(Vec::new());
+        let listed = futures::executor::block_on(workspace_sessions(
+            |n| {
+                asked.borrow_mut().push(n);
+                std::future::ready(all.iter().take(n).cloned().collect())
+            },
+            here.path(),
+        ));
+        assert_eq!(listed.len(), LIST_LIMIT);
+        assert_eq!(listed[0].id, "here-0", "newest first");
+        assert_eq!(*asked.borrow(), [50, 200, 800]);
+
+        let few = [meta("only", &other, "2026-10-17T10:00:00Z", None)];
+        let none_here = futures::executor::block_on(workspace_sessions(
+            |n| std::future::ready(few.iter().take(n).cloned().collect()),
+            here.path(),
+        ));
+        assert!(none_here.is_empty(), "a store with no more ends the search");
     }
 
     #[test]

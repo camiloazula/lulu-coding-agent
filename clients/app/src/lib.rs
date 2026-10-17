@@ -12,6 +12,7 @@
 pub mod assets;
 pub mod boot;
 pub mod bridge;
+pub mod clock;
 pub mod conversation;
 pub mod facts;
 pub mod registration;
@@ -44,6 +45,10 @@ const MIN_SIZE: (f32, f32) = (1100., 640.);
 /// to unlock it first.
 const BOOT_LIMIT: Duration = Duration::from_mins(5);
 
+/// How long quitting waits for the agent's teardown, which bounds itself
+/// at five seconds (`boot::shutdown`).
+const QUIT_LIMIT: Duration = Duration::from_secs(10);
+
 gpui_kit::actions!(lulu, [Quit]);
 
 /// The window's options: the title bar is transparent, so the sidebar runs
@@ -60,14 +65,36 @@ pub fn window_options(cx: &gpui_kit::App) -> WindowOptions {
     }
 }
 
-/// Start the agent, then open the window over it. Returns when the app
-/// quits, after the agent has torn down.
+/// Log every panic, caught or not, before the default hook prints it: a
+/// window started from Finder has no stderr, so the log file is the only
+/// place a panic's message survives.
+fn log_panics() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = bridge::panic_message(info.payload());
+        let at = info
+            .location()
+            .map(|at| format!("{}:{}", at.file(), at.line()))
+            .unwrap_or_default();
+        tracing::error!(panic = %message, at = %at, "panicked");
+        default(info);
+    }));
+}
+
+/// Start the agent, then open the window over it. On macOS the app ends
+/// inside [`gpui_kit::Application::run`] (the system's `terminate:` exits the
+/// process), so everything that must happen on the way out happens in the
+/// app's quit observer: whatever starts the quit (⌘Q, closing the window,
+/// Dock › Quit, logging out), the agent is torn down first, within its
+/// limit, and then the log is flushed.
 pub fn run() -> anyhow::Result<()> {
+    log_panics();
     boot::apply_home()?;
     let bridge = Bridge::new()?;
-    let booted = bridge
-        .block_on_for(BOOT_LIMIT, boot::boot())
-        .ok_or_else(|| anyhow::anyhow!("the agent did not start"))??;
+    let booted = match bridge.block_on_for(BOOT_LIMIT, boot::boot()) {
+        Ok(booted) => booted?,
+        Err(failed) => anyhow::bail!("the agent did not start: {failed}"),
+    };
     let boot::Booted {
         op_tx,
         events,
@@ -83,13 +110,8 @@ pub fn run() -> anyhow::Result<()> {
         op_tx,
         memory,
     };
-    // Taken once, by whichever comes first: the window closing or ⌘Q.
-    let task = Rc::new(RefCell::new(Some(task)));
-    let stop_agent = move || {
-        if let Some(task) = task.borrow_mut().take() {
-            bridge.block_on_for(Duration::from_secs(10), boot::shutdown(task));
-        }
-    };
+    // Taken once, by the quit observer.
+    let teardown = Rc::new(RefCell::new(Some((task, telemetry))));
     gpui_kit::application()
         .with_assets(assets::AppAssets)
         .run(move |cx| {
@@ -97,17 +119,24 @@ pub fn run() -> anyhow::Result<()> {
             if let Err(e) = theme::install(cx) {
                 tracing::error!("theme: {e}");
             }
+            cx.on_app_quit(move |_| {
+                if let Some((task, telemetry)) = teardown.borrow_mut().take() {
+                    if let Err(failed) = bridge.block_on_for(QUIT_LIMIT, boot::shutdown(task)) {
+                        tracing::warn!(%failed, "the agent's teardown did not finish");
+                    }
+                    // Flushes the log file and the trace exporter.
+                    drop(telemetry);
+                }
+                async {}
+            })
+            .detach();
             cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
             cx.set_menus(vec![Menu {
                 name: APP_NAME.into(),
                 items: vec![MenuItem::action(format!("Quit {APP_NAME}"), Quit)],
                 disabled: false,
             }]);
-            let quit_stop = stop_agent.clone();
-            cx.on_action(move |_: &Quit, cx| {
-                quit_stop();
-                cx.quit();
-            });
+            cx.on_action(|_: &Quit, cx| cx.quit());
             let dark = !matches!(
                 cx.window_appearance(),
                 WindowAppearance::Light | WindowAppearance::VibrantLight
@@ -121,12 +150,11 @@ pub fn run() -> anyhow::Result<()> {
                 cx.new(|cx| Root::new(workspace, window, cx))
             });
             match opened {
-                // Closing the window ends the app, after the agent stops.
+                // Closing the window ends the app.
                 Ok(window) => {
                     let main = window.window_id();
                     cx.on_window_closed(move |cx, closed| {
                         if closed == main {
-                            stop_agent();
                             cx.quit();
                         }
                     })
@@ -134,13 +162,11 @@ pub fn run() -> anyhow::Result<()> {
                 }
                 Err(e) => {
                     tracing::error!("open window: {e}");
-                    stop_agent();
                     cx.quit();
                     return;
                 }
             }
             cx.activate(true);
         });
-    drop(telemetry);
     Ok(())
 }

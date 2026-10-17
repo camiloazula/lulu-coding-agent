@@ -40,33 +40,37 @@ impl Bridge {
     }
 
     /// Run `fut` on the tokio runtime; the returned future resolves on
-    /// whichever executor awaits it. Resolves to `None` if the task panicked.
-    pub fn run<F>(&self, fut: F) -> impl Future<Output = Option<F::Output>> + Send + 'static
+    /// whichever executor awaits it. A panic in `fut` is caught, logged and
+    /// handed back as [`Failed::Panicked`] with its message.
+    pub fn run<F>(&self, fut: F) -> impl Future<Output = Result<F::Output, Failed>> + Send + 'static
     where
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
         let (tx, rx) = oneshot::channel();
         self.runtime.spawn(async move {
-            let _ = tx.send(fut.await);
+            let _ = tx.send(caught(fut).await);
         });
-        async move { rx.await.ok() }
+        async move { rx.await.unwrap_or(Err(Failed::Stopped)) }
     }
 
     /// Run `fut` on the runtime and wait for it on this thread, for at most
     /// `limit`. For the few calls that must finish before the app goes on or
-    /// goes away (the boot, the shutdown); `None` past the limit or when the
-    /// task panicked.
-    pub fn block_on_for<F>(&self, limit: Duration, fut: F) -> Option<F::Output>
+    /// goes away (the boot, the shutdown).
+    pub fn block_on_for<F>(&self, limit: Duration, fut: F) -> Result<F::Output, Failed>
     where
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        let handle = self.runtime.spawn(fut);
-        self.runtime
+        let handle = self.runtime.spawn(caught(fut));
+        match self
+            .runtime
             .block_on(async { tokio::time::timeout(limit, handle).await })
-            .ok()?
-            .ok()
+        {
+            Ok(Ok(outcome)) => outcome,
+            Ok(Err(_)) => Err(Failed::Stopped),
+            Err(_) => Err(Failed::TimedOut),
+        }
     }
 
     /// Forward everything `source` receives, as `map` turns it, into a
@@ -88,6 +92,51 @@ impl Bridge {
         });
         rx
     }
+}
+
+/// Why a bridged call gave back no value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failed {
+    /// It panicked; the panic's message.
+    Panicked(String),
+    /// The runtime stopped before it finished.
+    Stopped,
+    /// It did not finish within its limit.
+    TimedOut,
+}
+
+impl std::fmt::Display for Failed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Panicked(message) => write!(f, "it panicked: {message}"),
+            Self::Stopped => f.write_str("the agent's runtime stopped"),
+            Self::TimedOut => f.write_str("it did not finish in time"),
+        }
+    }
+}
+
+/// `fut` with its panic caught (marked as handled, `agent::panics`) and
+/// logged, so a window started from Finder, which has no stderr, still
+/// keeps the message.
+async fn caught<F: Future>(fut: F) -> Result<F::Output, Failed> {
+    agent::panics::catch_async(fut).await.map_err(|payload| {
+        let message = panic_message(payload.as_ref());
+        tracing::error!(panic = %message, "a task on the agent's runtime panicked");
+        Failed::Panicked(message)
+    })
+}
+
+/// The text a panic carried, when it carried text.
+pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| {
+            payload
+                .downcast_ref::<&str>()
+                .map(|text| (*text).to_string())
+        })
+        .unwrap_or_else(|| "a panic with no message".to_string())
 }
 
 /// `first` and every message already queued behind it, in order, without
@@ -130,7 +179,25 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(1)).await;
             40 + 2
         }));
-        assert_eq!(value, Some(42));
+        assert_eq!(value, Ok(42));
+    }
+
+    #[test]
+    fn a_panic_comes_back_as_one_with_its_message() {
+        let bridge = Bridge::new().unwrap();
+        let panicked: Result<(), Failed> =
+            futures::executor::block_on(bridge.run(async { panic!("the store blew up") }));
+        assert_eq!(
+            panicked,
+            Err(Failed::Panicked("the store blew up".to_string()))
+        );
+        let blocked: Result<(), Failed> =
+            bridge.block_on_for(Duration::from_secs(5), async { panic!("boot") });
+        assert_eq!(blocked, Err(Failed::Panicked("boot".to_string())));
+        assert_eq!(
+            Failed::Panicked("boot".to_string()).to_string(),
+            "it panicked: boot"
+        );
     }
 
     #[test]
@@ -138,12 +205,12 @@ mod tests {
         let bridge = Bridge::new().unwrap();
         assert_eq!(
             bridge.block_on_for(Duration::from_secs(5), async { "ok" }),
-            Some("ok")
+            Ok("ok")
         );
         let never = bridge.block_on_for(Duration::from_millis(20), async {
             tokio::time::sleep(Duration::from_mins(1)).await;
         });
-        assert_eq!(never, None);
+        assert_eq!(never, Err(Failed::TimedOut));
     }
 
     #[test]

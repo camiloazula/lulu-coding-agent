@@ -396,15 +396,22 @@ mod tests {
         );
     }
 
-    /// Each way a module could make a colour of its own: a gpui constructor,
-    /// a named colour, a struct literal, a hex code in a string.
+    /// Each way a module could make a colour of its own, or reach one that
+    /// is not a token: a gpui or gpui-component constructor, a named colour,
+    /// a struct literal or path, a derivation of another colour, a hex code
+    /// with or without its `#`, gpui-component's named palette, and the
+    /// library theme itself (`cx.theme()`, whose palette holds colours
+    /// `theme_config` never sets). Views take every colour from [`tokens`].
     fn makes_a_colour(code: &str) -> bool {
-        const CONSTRUCTORS: [&str; 14] = [
+        const WAYS: [&str; 26] = [
             "rgb(",
             "rgba(",
             "hsla(",
+            "hsl(",
             "Hsla {",
             "Rgba {",
+            "Hsla::",
+            "Rgba::",
             "black()",
             "white()",
             "red()",
@@ -414,8 +421,17 @@ mod tests {
             "transparent_black()",
             "transparent_white()",
             "opacity(",
+            ".lighten(",
+            ".darken(",
+            ".mix(",
+            ".invert()",
+            "Colorize",
+            "parse_hex(",
+            "ColorName",
+            ".theme()",
+            "ActiveTheme",
         ];
-        if CONSTRUCTORS.iter().any(|call| code.contains(call)) {
+        if WAYS.iter().any(|way| code.contains(way)) {
             return true;
         }
         // `"#1c1d20"`, `"#fff"`: a hex colour in a string.
@@ -434,18 +450,28 @@ mod tests {
             "div().bg(rgb(0x161719))",
             "let c = rgba(0xffffff14);",
             "gpui_kit::hsla(0., 0., 1., 1.)",
+            "let c = hsl(24., 100., 60.);",
             "Hsla { h: 0., s: 0., l: 1., a: 1. }",
+            "Hsla::transparent_black()",
             "gpui_kit::white()",
             "t.accent.opacity(0.5)",
+            "t.accent.lighten(0.1)",
+            "t.bg.mix(t.text, 0.5)",
+            "use gpui_kit::component::Colorize as _;",
+            "Hsla::parse_hex(\"ff7033\")",
+            "ColorName::Orange.scale(500)",
+            "cx.theme().red",
+            "use gpui_kit::component::ActiveTheme as _;",
             "\"#ff7033\"",
         ] {
             assert!(makes_a_colour(planted), "{planted}");
         }
         for fine in [
             "div().bg(t.surface)",
-            "theme().err",
+            "tokens(cx).err",
             "\"#1\" is a turn",
             "\"#heading\"",
+            "let colour = if near_full { t.warn } else { t.accent };",
         ] {
             assert!(!makes_a_colour(fine), "{fine}");
         }

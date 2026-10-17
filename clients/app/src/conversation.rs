@@ -9,6 +9,8 @@
 use agent::present::{self, Problem};
 use agent::{AgentErrorSource, AgentEvent};
 
+use crate::clock::Clock;
+
 /// Where a step stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepState {
@@ -78,9 +80,16 @@ pub struct Conversation {
     /// A question waits on you; the words say what it is about.
     pub waiting: Option<String>,
     started: Option<std::time::Instant>,
+    /// Times each turn's footer.
+    clock: Clock,
 }
 
 impl Conversation {
+    /// Time the turns' footers with `clock`.
+    pub fn set_clock(&mut self, clock: Clock) {
+        self.clock = clock;
+    }
+
     /// A new turn for `prompt`, running.
     pub fn begin(&mut self, prompt: String) {
         self.turns.push(Turn {
@@ -99,12 +108,14 @@ impl Conversation {
             return Effect::Saved(session_id.clone());
         }
         if matches!(event, AgentEvent::SessionCleared) {
-            *self = Self::default();
+            *self = Self {
+                clock: self.clock,
+                ..Self::default()
+            };
             return Effect::None;
         }
-        let elapsed = self
-            .started
-            .map_or(0, |started| started.elapsed().as_millis() as u64);
+        let clock = self.clock;
+        let elapsed = self.started.map_or(0, |started| clock.elapsed_ms(started));
         let Some(turn) = self.turns.last_mut() else {
             return Effect::None;
         };
@@ -318,6 +329,21 @@ mod tests {
         );
         assert!(matches!(&blocks[2], Block::Step(s) if s.state == StepState::Failed));
         assert_eq!(blocks[3], Block::Answer("Done.".to_string()));
+    }
+
+    #[test]
+    fn a_still_clock_times_every_turn_at_nothing_even_after_a_clear() {
+        let mut conversation = Conversation::default();
+        conversation.set_clock(Clock::Still);
+        conversation.apply(&AgentEvent::SessionCleared);
+        conversation.begin("q".to_string());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        conversation.apply(&AgentEvent::Done {
+            input_tokens: 10,
+            output_tokens: 2,
+        });
+        let footer = conversation.turns[0].footer.clone().unwrap();
+        assert!(footer.starts_with("0ms"), "{footer}");
     }
 
     #[test]

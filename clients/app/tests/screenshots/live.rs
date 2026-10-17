@@ -122,19 +122,22 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     let server = tokio::runtime::Runtime::new().unwrap();
     let base_url = fake_openai(&server);
     let home = tempfile::tempdir().unwrap();
-    let workspace = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    // A fixed name: the sidebar's group header shows it in the render.
+    let workspace = parent.path().join("lulu-coding-agent");
+    std::fs::create_dir(&workspace).unwrap();
     home_for(home.path(), &base_url);
     // The home is chosen once per process, before anything reads a location,
     // as the app's own start does; the workspace is the folder it runs in.
     agent::StorageDirs::set_lulu_home_override(home.path()).unwrap();
-    std::env::set_current_dir(workspace.path()).unwrap();
+    std::env::set_current_dir(&workspace).unwrap();
 
     let bridge = Bridge::new().unwrap();
     let keys: Arc<dyn agent::credentials::CredentialStore> =
         Arc::new(agent::credentials::MemoryStore::new());
     let booted = bridge
         .block_on_for(DEADLINE, lulu_app::boot::boot_with(keys))
-        .expect("the agent starts in time")
+        .expect("the agent starts in time, without a panic")
         .unwrap();
     let lulu_app::boot::Booted {
         op_tx,
@@ -156,8 +159,14 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
         .open_window(
             size(px(lulu_app::WINDOW_SIZE.0), px(lulu_app::WINDOW_SIZE.1)),
             |window, cx| {
-                let ws = cx
-                    .new(|cx| Workspace::new(Some(link), Some(events), facts, folder, window, cx));
+                let ws = cx.new(|cx| {
+                    let mut ws =
+                        Workspace::new(Some(link), Some(events), facts, folder, window, cx);
+                    // The footer's time and the sidebar's `when` read the
+                    // same on every run.
+                    ws.hold_clock_still();
+                    ws
+                });
                 entity = Some(ws.clone());
                 cx.new(|cx| Root::new(ws, window, cx))
             },
@@ -214,6 +223,8 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     image.save(&path).unwrap();
     eprintln!("wrote {}", path.display());
 
-    bridge.block_on_for(DEADLINE, lulu_app::boot::shutdown(task));
+    bridge
+        .block_on_for(DEADLINE, lulu_app::boot::shutdown(task))
+        .expect("the agent stops");
     drop(telemetry);
 }
