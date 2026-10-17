@@ -28,6 +28,9 @@ serde_json         = { workspace = true }
 schemars           = { workspace = true }
 regex              = { workspace = true }
 sha2               = { workspace = true }
+base64             = { workspace = true }
+# Line counts of a file against its base (`+N −M`).
+similar            = "3"
 # Local code search (the `search` module): ast-grep for
 # structural search and ripgrep's matcher over capabilities-core's canonical
 # gitignore-aware workspace walker.

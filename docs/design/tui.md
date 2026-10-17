@@ -320,7 +320,7 @@ One formatter each (`format.rs`):
   Lulu home as `agent::StorageDirs::lulu_home` has it: with `--home` or
   `LULU_HOME` it is that folder instead (`saved to /tmp/x/config.yaml`),
   shortened with `~` under the real home (`format::lulu_home_label`; a golden
-  always reads `~/.lulu`). `/status` has a `home` row with the path.
+  always reads `~/.lulu`). `/status` has a `home` row with the path, and a `Changed files` row in Capabilities (`none`, or `2 (1 modified, 1 added)`: the files this session's tools wrote, [sessions.md](sessions.md)).
 
 ## 9. Components
 

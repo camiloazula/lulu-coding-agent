@@ -6,7 +6,8 @@ use crate::{
 };
 use capabilities_core::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
-    Registry, SessionMemory, SessionState, SlashCommandSpec, SlashOutcome, StatusRow,
+    Registry, SessionMemory, SessionState, SlashCommandSpec, SlashOutcome, StatusRow, WorkingSet,
+    WorkingSetError,
 };
 use config::credentials::CredentialStore;
 use config::{Config, StorageDirs};
@@ -15,6 +16,24 @@ use model::{Model, ModelRef};
 use providers::{resolve_model, unconfigured_model};
 use std::sync::Arc;
 use thiserror::Error;
+
+/// Why [`AgentBundle::revert_change`] did not put a file back.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum RevertError {
+    /// No loaded capability keeps a record of the session's writes.
+    #[error("this agent keeps no record of the files its tools wrote")]
+    NoWorkingSet,
+    /// The permission gate refused the write; nothing was written.
+    #[error("revert not allowed: {0}")]
+    Denied(String),
+    /// The gate needs an answer the approval channel did not give; nothing
+    /// was written.
+    #[error("revert needs an approval that was not given")]
+    Deferred,
+    /// There was nothing to revert, or the write failed.
+    #[error(transparent)]
+    Failed(#[from] WorkingSetError),
+}
 
 /// First `(tool_name, owner_a, owner_b)` where two entries share a tool name,
 /// or `None` if every name in `tools` (a list of `(tool_name, capability_name)`)
@@ -143,6 +162,49 @@ impl AgentBundle {
     /// by iterating capabilities.
     pub(crate) fn capability_set(&self) -> CapabilitySet {
         self.runner.capability_set().clone()
+    }
+
+    /// The record of the files `session_id`'s tools wrote (the io
+    /// capability's), or `None` when no loaded capability keeps one. Ask it
+    /// with [`Self::session_context`] for the session.
+    #[must_use]
+    pub fn working_set(&self) -> Option<Arc<dyn WorkingSet>> {
+        self.runner.capability_set().working_set()
+    }
+
+    /// Put `path` back to the content `session_id` first saw. The revert is a
+    /// write of the session's: it goes through the same permission gate a
+    /// `write` tool call does (`approval` answers a question the gate asks;
+    /// with a channel that defers, nothing is written), and the record keeps
+    /// it like any other write.
+    ///
+    /// # Errors
+    /// [`RevertError`] when no record is kept, the gate does not allow the
+    /// write, there is nothing to revert, or the write fails.
+    pub async fn revert_change(
+        &self,
+        session_id: &str,
+        path: &str,
+        approval: Arc<dyn model::ApprovalProvider>,
+    ) -> Result<(), RevertError> {
+        let working_set = self.working_set().ok_or(RevertError::NoWorkingSet)?;
+        let mut ctx = self.detached_context(session_id, "revert");
+        ctx.approval = approval;
+        ctx.tool_call_id = Arc::from("revert");
+        let plan = working_set.revert_plan(&ctx, path).await?;
+        let mut args = serde_json::json!({ "path": plan.path, "content": plan.content });
+        match self
+            .runner
+            .capability_set()
+            .gate(&ctx, "write", false, &mut args)
+            .await
+        {
+            crate::runtime::GateOutcome::Allowed => {}
+            crate::runtime::GateOutcome::Denied(reason) => return Err(RevertError::Denied(reason)),
+            crate::runtime::GateOutcome::Deferred => return Err(RevertError::Deferred),
+        }
+        working_set.revert(&ctx, path).await?;
+        Ok(())
     }
 
     /// How many capabilities this bundle loaded.
@@ -1812,3 +1874,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod revert_tests;

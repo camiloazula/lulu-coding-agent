@@ -5,12 +5,14 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::changes::{ChangeRecord, Content};
 use crate::format::sha256_hex;
 use crate::response::{capture_for_diff, EditData, ToolResponse};
 use crate::state::{err_summary, Inner, ReadOutput, SandboxError, MAX_FILE_BYTES};
 
 pub(crate) async fn run_edit(
     inner: &Arc<Inner>,
+    record: &ChangeRecord,
     path: String,
     old_str: String,
     new_str: String,
@@ -31,6 +33,7 @@ pub(crate) async fn run_edit(
         Err(e) => return ToolResponse::error(err_summary(&e), e.to_string()),
     };
     let before_str = String::from_utf8_lossy(&before_bytes).into_owned();
+    let held = Content::from_bytes(before_bytes);
 
     if let Err(e) = inner.edit(Path::new(&path), &old_str, &new_str).await {
         let detail = match &e {
@@ -45,6 +48,7 @@ pub(crate) async fn run_edit(
         };
         return ToolResponse::error(err_summary(&e), detail);
     }
+    record.wrote(inner.resolve(Path::new(&path)), held).await;
     let bytes_after = match inner.read(Path::new(&path), MAX_FILE_BYTES).await {
         Ok(ReadOutput::File(b)) => b,
         Ok(ReadOutput::Dir(_)) => {
@@ -141,7 +145,14 @@ mod capture_tests {
         let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
         let big = format!("{}\nMARK\n", "y".repeat(MAX_CAPTURE_CHARS + 10));
         std::fs::write(dir.path().join("big.txt"), &big).unwrap();
-        let out = run_edit(&inner, "big.txt".into(), "MARK".into(), "DONE".into()).await;
+        let out = run_edit(
+            &inner,
+            &ChangeRecord::default(),
+            "big.txt".into(),
+            "MARK".into(),
+            "DONE".into(),
+        )
+        .await;
         assert_eq!(out.code, ToolCode::Truncated, "{}", out.summary);
         assert!(out.data.expect("data").truncated);
         let on_disk = std::fs::read_to_string(dir.path().join("big.txt")).unwrap();

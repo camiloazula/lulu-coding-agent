@@ -46,6 +46,37 @@ rewrite back in one atomic save. The bundle prepares a pass
 (`AgentBundle::history_maintenance`). The session layer only drives it and
 relays `Compacted`; it never holds a snapshot or commits a rewrite.
 
+## The working set: the files a session's tools wrote
+
+The io capability records, per session, every file its `write` and `edit` tools
+changed, in `SessionState` (never a process static). A review pane's Changes
+tab (`app.md` §14) lists exactly this record, never `git status`, so a change
+made in an editor is not claimed.
+
+- Per path it keeps the **base**: the content the session first saw (what its
+  first `read` returned, else what was on disk just before its first write; a
+  file that did not exist has no content), and the number of writes. What a
+  file is now is read from disk when asked, so a diff and a revert are against
+  the truth. A file bigger than 4 MiB is listed but its base is not kept: it
+  can be neither diffed nor reverted.
+- A file is a change while its content differs from the base: `M` modified,
+  `A` added (the path did not exist), `D` deleted (the file is gone). A file
+  the session put back is no longer one.
+- **A `bash` run that writes files is not tracked**: the shell is opaque. Nor
+  is a change made outside the session's tools.
+- Frontends ask through `capabilities_core::WorkingSet`
+  (`AgentBundle::working_set`): the changed paths with kind and line counts, a
+  file's base and current content, and a revert. A revert is a write of the
+  session's: `AgentBundle::revert_change` runs it through the same permission
+  gate as a `write` call (so it fails safe: no approval channel, no write) and
+  the record keeps it like any other write. Reverting a file the session
+  created removes it.
+- The record is saved with the session (`SessionLayout::changes`, written on
+  every write), so `/resume` keeps the working set. Compaction rewrites only
+  the transcript and never touches it; deleting the session deletes it.
+- `/status` shows a `changed files` row in every frontend: `none`, or the
+  count with its kinds (`3 (2 modified, 1 added)`).
+
 ## The context budget
 
 Context-budget thresholds come from `capabilities_core::WindowPlan`. Never

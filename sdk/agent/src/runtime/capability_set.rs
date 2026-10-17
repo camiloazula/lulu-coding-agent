@@ -311,6 +311,13 @@ impl CapabilitySet {
         shutdown_all(retired.cloned(), boundary, CAPABILITY_LIFECYCLE_TIMEOUT).await;
     }
 
+    /// The first loaded capability's [`Capability::working_set`]: the record
+    /// of the files this session's tools wrote.
+    #[must_use]
+    pub fn working_set(&self) -> Option<Arc<dyn capabilities_core::WorkingSet>> {
+        self.caps.iter().find_map(|cap| cap.working_set())
+    }
+
     /// [`Capability::status_rows`] in registration order, concatenated. A
     /// panicking capability is logged and contributes no rows.
     #[must_use]

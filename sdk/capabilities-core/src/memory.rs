@@ -71,6 +71,9 @@ pub struct SessionLayout {
     pub manifest: PathBuf,
     /// JSONL execution journal.
     pub journal: PathBuf,
+    /// The io capability's record of the files this session's tools wrote
+    /// (`changes.json`), saved so `/resume` keeps the working set.
+    pub changes: PathBuf,
 }
 
 impl SessionLayout {
@@ -93,6 +96,7 @@ impl SessionLayout {
             artifacts: root.join("artifacts"),
             manifest: root.join("manifest.jsonl"),
             journal: root.join("events.jsonl"),
+            changes: root.join("changes.json"),
             root,
         })
     }
@@ -219,6 +223,10 @@ mod tests {
         assert_eq!(
             layout.journal,
             Path::new(".lulu/sessions/session-9/events.jsonl")
+        );
+        assert_eq!(
+            layout.changes,
+            Path::new(".lulu/sessions/session-9/changes.json")
         );
     }
 

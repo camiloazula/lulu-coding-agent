@@ -15,8 +15,16 @@ pub(crate) const ANSWER: &str = "The command printed hi.";
 /// (`/aside`).
 pub(crate) const ASIDE_ANSWER: &str = "It skips the commit hooks.";
 
+/// The tool call the fake asks for: a tool's name and its JSON arguments.
+#[derive(Clone)]
+struct Call {
+    name: &'static str,
+    arguments: String,
+}
+
 /// A loopback OpenAI-compatible server. A request with no tool result gets a
-/// `bash` tool call running its command; one with a tool result gets
+/// tool call (`bash` running its command, unless it was started with another
+/// call); one with a tool result gets
 /// [`ANSWER`]. Streaming and plain requests are both served, and every
 /// request body is recorded.
 pub(crate) struct FakeOpenAi {
@@ -34,6 +42,15 @@ pub(crate) struct FakeOpenAi {
 impl FakeOpenAi {
     /// A fake whose tool call runs `bash` with `command`.
     pub(crate) async fn start(command: &'static str) -> Self {
+        Self::start_calling("bash", &json!({"command": command})).await
+    }
+
+    /// A fake whose tool call is `name` with `arguments`.
+    pub(crate) async fn start_calling(name: &'static str, arguments: &Value) -> Self {
+        let call = Call {
+            name,
+            arguments: arguments.to_string(),
+        };
         let listener = TcpListener::bind(("127.0.0.1", 0))
             .await
             .expect("bind the fake server");
@@ -51,7 +68,7 @@ impl FakeOpenAi {
                     record.clone(),
                     heads.clone(),
                     raw.clone(),
-                    command,
+                    call.clone(),
                 ));
             }
         });
@@ -84,7 +101,7 @@ async fn serve(
     requests: Arc<Mutex<Vec<Value>>>,
     authorizations: Arc<Mutex<Vec<Option<String>>>>,
     raw_heads: Arc<Mutex<Vec<String>>>,
-    command: &str,
+    call: Call,
 ) {
     let Some((head, body)) = read_request(&mut socket).await else {
         return;
@@ -107,7 +124,7 @@ async fn serve(
     } else {
         let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
         requests.lock().expect("request log").push(request.clone());
-        completion(&request, command)
+        completion(&request, &call)
     };
     let response = format!(
         "HTTP/1.1 200 OK\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\n\
@@ -148,7 +165,7 @@ async fn read_request(socket: &mut TcpStream) -> Option<(String, Vec<u8>)> {
 }
 
 /// The fake's reply to a chat request: `(content type, body)`.
-fn completion(request: &Value, command: &str) -> (&'static str, String) {
+fn completion(request: &Value, call: &Call) -> (&'static str, String) {
     let has_tool_result = request["messages"]
         .as_array()
         .is_some_and(|messages| messages.iter().any(|m| m["role"] == "tool"));
@@ -160,13 +177,13 @@ fn completion(request: &Value, command: &str) -> (&'static str, String) {
     } else if has_tool_result {
         (json!({"content": ANSWER}), "stop")
     } else {
-        let call = json!({
+        let tool_call = json!({
             "index": 0,
             "id": "call_1",
             "type": "function",
-            "function": {"name": "bash", "arguments": json!({"command": command}).to_string()},
+            "function": {"name": call.name, "arguments": call.arguments},
         });
-        (json!({"tool_calls": [call]}), "tool_calls")
+        (json!({"tool_calls": [tool_call]}), "tool_calls")
     };
     // No prompt count: a fake server has no tokenizer, and a made-up size far
     // below what was sent reads as a silent cut (`RequestCount`).

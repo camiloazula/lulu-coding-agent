@@ -301,6 +301,34 @@ impl Inner {
         Ok(())
     }
 
+    /// Remove the file at `path`. No tool offers this: the working set's
+    /// revert of a file the session created is its one caller.
+    pub(crate) async fn remove(&self, path: &Path) -> SandboxResult<()> {
+        let p = self.resolve(path);
+        let resolved = capabilities_core::workspace_fs::resolve_existing(&self.workspace, Some(&p))
+            .map_err(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    SandboxError::NotFound
+                } else {
+                    SandboxError::Io(error)
+                }
+            })?;
+        let relative = resolved.path.strip_prefix(&resolved.root).map_err(|_| {
+            SandboxError::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "workspace target has no containing root",
+            ))
+        })?;
+        let root = resolved.root;
+        let relative = relative.to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            capabilities_core::workspace_fs::remove_workspace_file_nofollow(&root, &relative, "io")
+        })
+        .await
+        .map_err(|error| SandboxError::Io(std::io::Error::other(error.to_string())))??;
+        Ok(())
+    }
+
     pub(crate) async fn edit(&self, path: &Path, old: &str, new: &str) -> SandboxResult<()> {
         let bytes = match self.read(path, MAX_FILE_BYTES).await? {
             ReadOutput::File(b) => b,

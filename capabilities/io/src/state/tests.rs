@@ -324,19 +324,37 @@ async fn write_summary_flags_a_fragment_over_an_existing_file() {
         .collect::<Vec<_>>()
         .join("\n")
         + "\n";
-    let created = run_write(&inner, "f.rs".into(), full.clone()).await;
+    let created = run_write(
+        &inner,
+        &crate::changes::ChangeRecord::default(),
+        "f.rs".into(),
+        full.clone(),
+    )
+    .await;
     assert!(
         created.summary.starts_with("CREATED f.rs (20 lines"),
         "{}",
         created.summary
     );
-    let fragment = run_write(&inner, "f.rs".into(), "line 1\nline 2\n".into()).await;
+    let fragment = run_write(
+        &inner,
+        &crate::changes::ChangeRecord::default(),
+        "f.rs".into(),
+        "line 1\nline 2\n".into(),
+    )
+    .await;
     assert!(
         fragment.summary.contains("was 20 lines") && fragment.summary.contains("`edit`"),
         "{}",
         fragment.summary
     );
-    let rewrite = run_write(&inner, "f.rs".into(), full).await;
+    let rewrite = run_write(
+        &inner,
+        &crate::changes::ChangeRecord::default(),
+        "f.rs".into(),
+        full,
+    )
+    .await;
     assert!(!rewrite.summary.contains("was"), "{}", rewrite.summary);
 }
 
