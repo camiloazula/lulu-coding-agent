@@ -23,10 +23,10 @@
   │ test status::case_30 ... ok                                                                                      │
   │ test result: FAILED. 29 passed; 1 failed                                                                         │
   ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  enter save  ·  esc leave out
+  enter save  ·  esc skip
 
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ ❯  Ask Lulu anything                                                                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  enter save  ·  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  esc leave out
+  enter save  ·  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  ctrl+o expand  ·  esc skip
   ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  42%

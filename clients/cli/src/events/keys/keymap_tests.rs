@@ -69,7 +69,7 @@ fn enter_saves_and_esc_leaves_out_the_shell_card_first() {
     assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
     assert!(
         !app.shell.is_asking() && app.shell.saved.is_empty(),
-        "left out"
+        "skipped"
     );
     assert!(app.aside.is_some(), "the aside is next");
     assert_eq!(escape_step(&app), Escape::Aside);
@@ -764,7 +764,7 @@ fn states() -> Vec<Setup> {
             app
         }),
         // The shell card (§9.18): `enter save` on the empty input and `esc
-        // leave out`, before the aside's keys and before `esc stop`.
+        // skip`, before the aside's keys and before `esc stop`.
         ("shell, asking", || {
             let mut app = test_app();
             app.shell_run_finished(shell_run("ls"));

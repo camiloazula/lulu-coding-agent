@@ -125,10 +125,10 @@ impl ShellRuns {
     }
 }
 
-/// The notice for a run left out of the conversation after its row was
-/// printed (§9.9).
-pub(crate) fn left_out(command: &str) -> String {
-    format!("!{command} was left out of the conversation")
+/// The notice for a run skipped after its row was printed (§9.9): what
+/// `skip` did, in full.
+pub(crate) fn skipped(command: &str) -> String {
+    format!("!{command} skipped, not saved into the conversation")
 }
 
 impl App {
@@ -157,13 +157,13 @@ impl App {
         }
     }
 
-    /// `esc leave out`: every run asking stays out of the conversation. A
+    /// `esc skip`: every run asking stays out of the conversation. A
     /// printed one gets a notice saying so; one that waited out a turn
     /// leaves nothing behind.
-    pub(crate) fn leave_out_shell_runs(&mut self) {
+    pub(crate) fn skip_shell_runs(&mut self) {
         for run in std::mem::take(&mut self.shell.asking) {
             if run.printed {
-                crate::slash::sys_msg(self, left_out(run.command()));
+                crate::slash::sys_msg(self, skipped(run.command()));
             }
         }
     }

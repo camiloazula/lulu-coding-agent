@@ -261,7 +261,7 @@ pub(crate) async fn run_loop(
 
             // A spawned `!cmd` shell escape ended: printed now between turns,
             // held in the shell card during one, and asking either way to be
-            // saved into the conversation or left out (§9.18). Draining
+            // saved into the conversation or skipped (§9.18). Draining
             // extras coalesces a burst.
             Some(block) = local_rx.recv() => {
                 app.shell_run_finished(block);

@@ -316,7 +316,7 @@ impl Screen {
                 ("… 22 more lines", Fg(Hint)),
                 ("test result: FAILED", Fg(Muted)),
                 ("enter", Bold(Text)),
-                ("leave out", Fg(Hint)),
+                ("skip", Fg(Hint)),
                 ("Running", Bold(Accent)),
             ],
             Screen::Typed => &[
