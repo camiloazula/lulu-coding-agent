@@ -764,3 +764,6 @@ pub fn engine_without_address(
         "No base URL, so requests go to {vendor}'s own cloud, not to {named}. Set the Base URL."
     ))
 }
+
+#[cfg(test)]
+mod tests;

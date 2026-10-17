@@ -10,11 +10,11 @@
 use std::sync::Arc;
 
 use agent::config::ProviderName;
+use agent::model_ops::provider_note;
 use agent::present::{provider_summaries, ProviderKey};
 use agent::provider_ops::{delete_consequence, delete_provider, not_yours_words};
 use agent::Config;
 
-use super::model::provider_note;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
 use crate::format::FACT_SEPARATOR;

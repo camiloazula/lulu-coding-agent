@@ -23,6 +23,20 @@ pub fn split_save_flag(arg: &str) -> (Vec<&str>, bool) {
     (words, !flags.is_empty())
 }
 
+pub mod plan;
+
+/// A command line split at its first whitespace: the verb and the rest,
+/// trimmed (`"/mode  auto"` is `("/mode", "auto")`).
+#[must_use]
+pub fn command_parts(command: &str) -> (&str, &str) {
+    let command = command.trim();
+    if let Some(split_at) = command.find(char::is_whitespace) {
+        (&command[..split_at], command[split_at..].trim())
+    } else {
+        (command, "")
+    }
+}
+
 /// A builtin command under its canonical name (§10), in alphabetical order.
 /// A command is a place or an action, never a provider: a slot with
 /// alternatives (web search) has one command.

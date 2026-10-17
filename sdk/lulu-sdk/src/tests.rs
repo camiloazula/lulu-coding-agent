@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::prelude::*;
+use crate::{Capability, Config};
 
 /// The flags in the manifest's `[features]` table, and the names in its
 /// `default` list.
@@ -96,8 +97,8 @@ fn the_opt_in_flags_are_the_ones_that_reach_outside_the_machine() {
     );
 }
 
-/// Every capability, in the order `lulu` registers them
-/// (`clients/cli/src/registration.rs`, `REGISTRATION_ORDER`).
+/// Every capability, in the order every frontend registers them
+/// (`capabilities::registry`, the one list).
 #[cfg(all(
     feature = "io",
     feature = "code",
@@ -149,6 +150,48 @@ fn every_feature_on_loads_every_capability_in_lulus_order() {
             "browser",
         ]
     );
+}
+
+/// The registry registers what `enabled` builds, in the same order, and the
+/// names `order` gives are the capabilities' own.
+#[test]
+fn the_registry_registers_what_enabled_builds_in_the_same_order() {
+    let names = |capabilities: &[std::sync::Arc<dyn Capability>]| -> Vec<String> {
+        capabilities
+            .iter()
+            .map(|capability| capability.name().to_owned())
+            .collect()
+    };
+    let built = names(&crate::capabilities::enabled());
+    let order: Vec<String> = crate::capabilities::order()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(built, order);
+    let registry = crate::capabilities::registry([]);
+    let config = Config::default();
+    let instances = agent::capabilities_core::instantiate_all(&config, &registry);
+    assert_eq!(names(&instances), built);
+}
+
+/// A frontend that holds an instance (it reads its state, drives it) gets
+/// that very instance from the registry, found by the capability's name.
+#[cfg(feature = "memory")]
+#[test]
+fn a_shared_instance_is_the_one_every_factory_hands_out() {
+    use std::sync::Arc;
+
+    let memory: Arc<dyn Capability> =
+        Arc::new(crate::capabilities::memory::MemoryCapability::default());
+    let registry = crate::capabilities::registry([Arc::clone(&memory)]);
+    let config = Config::default();
+    for _ in 0..2 {
+        let handed = agent::capabilities_core::instantiate_all(&config, &registry)
+            .into_iter()
+            .find(|capability| capability.name() == "memory")
+            .expect("memory is registered");
+        assert!(Arc::ptr_eq(&handed, &memory));
+    }
 }
 
 /// What the test tool takes.

@@ -156,3 +156,165 @@ fn a_spec_carries_the_row() {
     assert_eq!(Builtin::Expand.spec().scope, CommandScope::Tui);
     assert_eq!(Builtin::Clear.spec().input_hint, None);
 }
+
+mod plan {
+    use config::{Config, ModelRef, Profile};
+
+    use crate::commands::command_parts;
+    use crate::commands::plan::{
+        check_thinking, effort, effort_message, profile, profile_message, resume, thinking,
+        thinking_message, Ask, EffortState, Refusal, Resume, ThinkingState,
+    };
+
+    fn effort_state<'a>(
+        model: Option<&'a ModelRef>,
+        cfg: &'a Config,
+        blocker: Option<&'a str>,
+    ) -> EffortState<'a> {
+        EffortState {
+            model,
+            cfg,
+            current: "medium",
+            blocker,
+        }
+    }
+
+    #[test]
+    fn a_line_splits_at_its_first_whitespace() {
+        assert_eq!(
+            command_parts(" /model\topenai:test "),
+            ("/model", "openai:test")
+        );
+        assert_eq!(
+            command_parts("session\nload\tsession-id"),
+            ("session", "load\tsession-id")
+        );
+        assert_eq!(command_parts("/clear"), ("/clear", ""));
+    }
+
+    #[test]
+    fn effort_with_nothing_typed_opens_its_section() {
+        let cfg = Config::default();
+        assert_eq!(
+            effort("", &effort_state(None, &cfg, None)),
+            Ask::Open { focus: None }
+        );
+        // `--save` alone is a request, not a way to open the section.
+        assert!(matches!(
+            effort("--save", &effort_state(None, &cfg, None)),
+            Ask::Notice(words) if words.contains("Choose a model first")
+        ));
+    }
+
+    #[test]
+    fn effort_waits_for_a_rebuild_in_flight() {
+        let cfg = Config::default();
+        let model: ModelRef = "openai:m".parse().expect("a model reference");
+        assert_eq!(
+            effort(
+                "high",
+                &effort_state(Some(&model), &cfg, Some("the model change"))
+            ),
+            Ask::Notice("Still waiting for the model change; the effort is unchanged.".to_string())
+        );
+    }
+
+    #[test]
+    fn thinking_reads_on_and_off_and_says_when_there_is_no_switch() {
+        let state = ThinkingState {
+            has_model: true,
+            current: Some("off"),
+            has_switch: true,
+            blocker: None,
+        };
+        assert_eq!(
+            thinking("", &state),
+            Ask::Open {
+                focus: Some("thinking:off".to_string())
+            }
+        );
+        assert_eq!(
+            thinking("ON --save", &state),
+            Ask::Set {
+                value: "on",
+                save: true
+            }
+        );
+        assert!(
+            matches!(thinking("maybe", &state), Ask::Error(words) if words.contains("Unknown thinking"))
+        );
+        let none = ThinkingState {
+            has_switch: false,
+            current: None,
+            ..state
+        };
+        assert!(
+            matches!(thinking("--save", &none), Ask::Error(words) if words.contains("no independent thinking switch"))
+        );
+        assert_eq!(
+            check_thinking(&none),
+            Err(Refusal::Error(
+                crate::present::THINKING_UNSUPPORTED.to_string()
+            ))
+        );
+        let no_model = ThinkingState {
+            has_model: false,
+            ..state
+        };
+        assert!(matches!(thinking("on", &no_model), Ask::Notice(_)));
+        assert_eq!(check_thinking(&no_model), Err(Refusal::Silent));
+        let waiting = ThinkingState {
+            blocker: Some("a reload"),
+            ..state
+        };
+        assert_eq!(
+            check_thinking(&waiting),
+            Err(Refusal::Notice(
+                "Still waiting for a reload; the thinking is unchanged.".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_profile_is_read_by_name_or_kept_when_only_saved() {
+        assert_eq!(profile("", Profile::Off), Ask::Open { focus: None });
+        assert_eq!(
+            profile("--save", Profile::Off),
+            Ask::Set {
+                value: Profile::Off,
+                save: true
+            }
+        );
+        assert!(
+            matches!(profile("nope", Profile::Off), Ask::Error(words) if words.contains("Unknown profile"))
+        );
+        assert!(profile_message(Profile::Off, false).contains("it reads no guide and no skills"));
+    }
+
+    #[test]
+    fn the_notices_say_session_or_default() {
+        assert!(effort_message("high", "openai", true, false).contains("openai"));
+        assert!(effort_message("high", "openai", false, true).contains("thinking"));
+        assert!(thinking_message("off", "openai", true).contains("default"));
+    }
+
+    #[test]
+    fn resume_reads_its_forms() {
+        assert_eq!(resume(""), Resume::Pick { limit: 50 });
+        assert_eq!(resume("list"), Resume::Pick { limit: 20 });
+        assert_eq!(resume("load abc"), Resume::Load("abc".to_string()));
+        assert_eq!(resume("abc"), Resume::Load("abc".to_string()));
+        assert_eq!(resume("delete abc"), Resume::Delete("abc".to_string()));
+        assert_eq!(
+            resume("load"),
+            Resume::Usage("Usage: /resume <id>".to_string())
+        );
+        assert_eq!(
+            resume("delete"),
+            Resume::Usage("Usage: /resume delete <id>".to_string())
+        );
+        assert!(
+            matches!(resume("what is this"), Resume::Usage(words) if words.contains("Unknown resume argument"))
+        );
+    }
+}

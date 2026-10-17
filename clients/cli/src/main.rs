@@ -13,6 +13,7 @@ mod keymap;
 mod keys_forget;
 mod markdown;
 mod panels;
+#[cfg(test)]
 mod registration;
 mod runtime;
 mod sanitize;
@@ -392,17 +393,18 @@ async fn main() -> Result<std::process::ExitCode> {
     // frontend that lists its capabilities. Each entry stores a factory;
     // nothing is constructed until discovery runs with a config. Order
     // defines slot fallbacks and peer hook order, and three dependencies on
-    // it are pinned by `registration`'s tests: the sanitizer cleans a tool
+    // it are pinned by `lulu_sdk::capabilities`'s docs and `registration`'s tests: the sanitizer cleans a tool
     // result, then redaction masks it, before grounding records it as
     // evidence (all in `after_tool`), and `web-search-ddg` is the default
     // `web-search` pick because it is the first candidate registered.
     // Mandatory redaction also runs as a final request-boundary pass,
     // independent of this list.
-    let registry = std::sync::Arc::new(registration::capability_registry(
+    let shared: [std::sync::Arc<dyn agent::Capability>; 3] = [
         memory_capability.clone(),
         mcp_capability.clone(),
         browser_capability.clone(),
-    ));
+    ];
+    let registry = std::sync::Arc::new(lulu_sdk::capabilities::registry(shared));
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
     }

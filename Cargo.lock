@@ -3056,6 +3056,7 @@ dependencies = [
  "crossterm",
  "futures",
  "image",
+ "lulu-sdk",
  "pulldown-cmark",
  "ratatui",
  "rustix",

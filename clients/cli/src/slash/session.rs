@@ -1,5 +1,6 @@
 //! `/resume`, `/clear`, `/copy`, `/retry`.
 
+use agent::commands::plan;
 use agent::AgentOp;
 use tokio::sync::mpsc;
 
@@ -8,7 +9,6 @@ use crate::events::pending_reply::{self, PendingReplySender};
 use crate::panels::{self, ActivePanel};
 use crate::sanitize::sanitize_text;
 
-use super::command_parts;
 use super::feedback::{error_msg, outcome, sys_msg};
 
 pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
@@ -104,44 +104,19 @@ pub(crate) async fn resume(
     pending_tx: &PendingReplySender,
     arg: &str,
 ) {
-    let (sub, sub_arg) = command_parts(arg);
-    let subcommand = sub.to_ascii_lowercase();
-
-    match subcommand.as_str() {
-        "" => {
+    match plan::resume(arg) {
+        plan::Resume::Pick { limit } => {
             // Open interactive session picker. Loading the list is
             // fast (file metadata only) so we block the slash command
             // briefly rather than splitting load + render.
-            let list = app.settings.capabilities.memory.list_sessions(50).await;
+            let list = app.settings.capabilities.memory.list_sessions(limit).await;
             app.panel = ActivePanel::Session(panels::SessionsSheet::new(list));
         }
-        "list" => {
-            let sessions_list = app.settings.capabilities.memory.list_sessions(20).await;
-            app.panel = ActivePanel::Session(panels::SessionsSheet::new(sessions_list));
+        plan::Resume::Load(id) => {
+            pending_reply::start_session_load(app, op_tx, pending_tx, id).await;
         }
-        "load" => {
-            if sub_arg.is_empty() {
-                error_msg(app, "Usage: /resume <id>");
-            } else {
-                pending_reply::start_session_load(app, op_tx, pending_tx, sub_arg.to_string())
-                    .await;
-            }
-        }
-        "delete" => {
-            if sub_arg.is_empty() {
-                error_msg(app, "Usage: /resume delete <id>");
-            } else {
-                ask_to_delete(app, sub_arg).await;
-            }
-        }
-        // One word: a session's id.
-        _ if sub_arg.is_empty() => {
-            pending_reply::start_session_load(app, op_tx, pending_tx, sub.to_string()).await;
-        }
-        _ => error_msg(
-            app,
-            format!("Unknown resume argument: {arg}. Use /resume [id] or /resume delete <id>."),
-        ),
+        plan::Resume::Delete(id) => ask_to_delete(app, &id).await,
+        plan::Resume::Usage(words) => error_msg(app, words),
     }
 }
 

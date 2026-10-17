@@ -333,10 +333,7 @@ pub(super) fn states_blocks() -> Vec<TurnBlock> {
             text: "Compacted 42 messages → 6".to_string(),
         },
         TurnBlock::System {
-            text: crate::slash::permissions::saved_effort_notice(
-                "high",
-                &agent::ProviderName::openai(),
-            ),
+            text: agent::commands::plan::effort_message("high", "openai", true, false),
         },
     ]
 }

@@ -16,8 +16,8 @@ The Cargo workspace has three folders:
 
 `clients/cli/tests/architecture.rs` enforces the layers:
 
-- A client uses only `agent` (it re-exports the rest) or `lulu-sdk` from
-  `sdk/`.
+- A client uses only `agent` (it re-exports the rest) and `lulu-sdk` from
+  `sdk/`; an example agent that builds on `lulu-sdk` uses nothing else.
 - `sdk/` uses only `sdk/`, bar `lulu-sdk`.
 - Capabilities never use `agent` or `providers`.
 - Only `lulu` uses a client (`acp`).
@@ -49,6 +49,22 @@ The seam to understand first is **agent -> capabilities**.
   - `runtime.rs` - the run loop: `Runner`/`RunnerBuilder` plus `run_loop` (turn
     loop, tool dispatch, structured-output repair), streaming `RunEvent`s.
     `Runner::resume` continues a deferred run.
+
+  Beside the layers sit the operations every frontend shares, with no screen
+  in them, so the terminal and the app consume one copy:
+  - `config_writer` - the serialized writer of the user's `config.yaml` and
+    `apply_config_change` (clone, save, swap). It picks no location: the
+    client passes the path.
+  - `provider_ops` - create, rename, re-point and delete a provider, save its
+    key (a `KeyJob` runs the keyring off the event loop, with its undo), the
+    address-bound key rule, and the connection test. Each answers with an
+    `Effect` the frontend carries out.
+  - `model_ops` - the live model list of each provider and the sampling
+    settings of the model in use.
+  - `boot_keys` - the keyring at boot and the notices about keys.
+  - `commands::plan` - what a typed `/effort`, `/thinking`, `/profile` or
+    `/resume` asks (`/mode` needs the permission capability, which the SDK
+    does not use).
 - `sessions` - `capability-memory`'s transcript file backend; nothing else may
   use it.
 - `capabilities-core` - the `Capability` trait, lifecycle hooks, `Slot`
@@ -69,9 +85,10 @@ The seam to understand first is **agent -> capabilities**.
   - `memory` (mandatory; owns session identity, transcripts and the on-disk
     layout; recalls spills and task state per request).
   - `grounding`.
-- `cli` - the `lulu` TUI and the `lulu acp` entry point. `registration.rs`
-  builds its `Registry`, in `REGISTRATION_ORDER`. `acp` is the Agent Client
-  Protocol frontend for editors. Both drive `agent::Agent`.
+- `cli` - the `lulu` TUI and the `lulu acp` entry point. It builds its
+  `Registry` with `lulu_sdk::capabilities::registry`, in the one registration
+  order every frontend shares. `acp` is the Agent Client Protocol frontend
+  for editors. Both drive `agent::Agent`.
 - `examples/http-host` - a stateless host (a turn per `POST /turn` in a fresh
   `AgentBundle::stateless_context`).
 - `lulu-sdk` - the one crate an agent here depends on (see
@@ -92,7 +109,7 @@ The seam to understand first is **agent -> capabilities**.
 
 - **Add features as capabilities, not as agent edits.** A feature is a
   `capability-*` crate implementing `Capability`, its tools written with
-  `#[tool]` + `Tool::typed`, registered in `registration.rs`.
+  `#[tool]` + `Tool::typed`, registered in `sdk/lulu-sdk/src/capabilities.rs`.
 - **The SDK picks no location.** `Agent::builder()` reads no config file and
   stores only under the `StorageDirs` it is given (a default `MemoryCapability`
   follows them). `~/.lulu`, or the `--home`/`LULU_HOME` override

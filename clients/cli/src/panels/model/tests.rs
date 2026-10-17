@@ -1,13 +1,17 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
+use crate::format::Unset;
 use crate::panels::providers::form::{
     API_KEY, API_KEY_ENV, BASE_URL, ENGINE, NAME, PROTOCOL, STRICT_TOOLS, TEST_CONNECTION,
 };
 use crate::panels::sheet::RowKind;
 use crate::panels::NextAction;
+use agent::config::BackendProtocol;
 use agent::credentials::ExposeSecret;
 use agent::model::{Engine, EngineChoice};
+use agent::model_ops::{spawn_models_fetch, spawn_models_fetch_within};
+use std::sync::Mutex;
 
 fn sheet(cfg: &Config) -> ModelSheet {
     ModelSheet::with_loaded_models(

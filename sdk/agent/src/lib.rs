@@ -112,6 +112,7 @@ pub mod context_report;
 pub mod conversation;
 pub mod effort;
 pub mod model_facts;
+pub mod model_ops;
 pub mod panics;
 pub mod present;
 pub mod provider_ops;

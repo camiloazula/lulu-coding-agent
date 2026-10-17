@@ -10,22 +10,13 @@ use crate::panels::{self, SettingsTab};
 
 use super::catalog::{agent_command_for_verb, builtin_for_verb, is_builtin_verb, BuiltinHandler};
 use super::feedback::{error_msg, sys_msg};
-use super::{aside, compact, context, info, permissions, profile, session, status};
+use super::{aside, command_parts, compact, context, info, permissions, profile, session, status};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SlashAction {
     Continue,
     Quit,
     ClearScreen,
-}
-
-pub(crate) fn command_parts(command: &str) -> (&str, &str) {
-    let command = command.trim();
-    if let Some(split_at) = command.find(char::is_whitespace) {
-        (&command[..split_at], command[split_at..].trim())
-    } else {
-        (command, "")
-    }
 }
 
 pub(crate) async fn handle_slash(
@@ -54,10 +45,7 @@ pub(crate) async fn handle_slash(
     if let Some(command) = builtin_for_verb(&verb) {
         dispatch_builtin(command.handler, app, op_tx, pending_tx, arg, typed_arg).await
     } else {
-        error_msg(
-            app,
-            format!("Unknown command: {verb}. Type /keys to see every command."),
-        );
+        error_msg(app, agent::commands::plan::unknown_command(&verb));
         SlashAction::Continue
     }
 }
@@ -195,9 +183,8 @@ pub(super) async fn apply_outcome(
                 );
             }
         }
-        SlashOutcome::Unhandled => error_msg(
-            app,
-            format!("Capability did not handle {verb}. Type /keys to see every command."),
-        ),
+        SlashOutcome::Unhandled => {
+            error_msg(app, agent::commands::plan::unhandled_command(verb));
+        }
     }
 }
