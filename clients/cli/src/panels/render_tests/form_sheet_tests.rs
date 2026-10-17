@@ -102,7 +102,7 @@ pub(super) fn mcp_with_server() -> McpSheet {
 }
 
 fn press(owner: &mut impl SheetOwner, cfg: &Arc<Config>, key: KeyEvent) -> PanelAction {
-    let writer = crate::config_writer::ConfigWriter::test_sink();
+    let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut global = Arc::clone(cfg);
     SheetOwner::handle_key(owner, key, &mut Arc::clone(cfg), &mut global, &writer)
 }
@@ -222,7 +222,7 @@ fn the_delete_question_says_what_stays() {
         .providers
         .remove(&agent::ProviderName::new("Theirs").unwrap());
     let (cfg, global) = (Arc::new(cfg), Arc::new(global));
-    let writer = crate::config_writer::ConfigWriter::test_sink();
+    let writer = agent::config_writer::ConfigWriter::test_sink();
     let ctrl_d = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL);
     let key = |settings: &mut crate::panels::SettingsSheet, key| {
         SheetOwner::handle_key(
@@ -582,7 +582,7 @@ fn deleting_a_server_asks_first() {
 /// MCP reloads, and the sheet is back on the list, without it.
 #[test]
 fn confirming_the_question_deletes_the_server() {
-    let writer = crate::config_writer::ConfigWriter::test_sink();
+    let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut cfg = Arc::new(model_cfg());
     let mut global = Arc::clone(&cfg);
     let mut sheet = mcp_with_server();

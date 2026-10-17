@@ -12,6 +12,12 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+# `test-support` gives a client's tests the doubles a real writer cannot be:
+# a throwaway-path writer, one that never answers, and in-memory keys. A
+# client turns it on in its `[dev-dependencies]` only.
+[features]
+test-support = []
+
 [dependencies]
 model              = { path = "../model" }
 providers          = { path = "../providers" }
@@ -43,3 +49,4 @@ capability-sanitizer = { path = "../../capabilities/sanitizer" }
 capability-tool-search = { path = "../../capabilities/tool-search" }
 capability-workspace-context = { path = "../../capabilities/workspace-context" }
 base64 = { workspace = true }
+serde_yaml = { workspace = true }

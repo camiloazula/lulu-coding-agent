@@ -11,9 +11,9 @@ use agent::Config;
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
-use crate::config_writer::ConfigWriter;
 use crate::keymap::{Action, Binding, Context, InputState, Keymap};
 use crate::slash::Cmd;
+use agent::config_writer::ConfigWriter;
 
 /// A command row's id starts with this; a key row's with its group.
 const COMMAND: &str = "/";

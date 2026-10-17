@@ -16,9 +16,9 @@ use std::sync::Arc;
 use agent::Config;
 use crossterm::event::{KeyCode, KeyEvent};
 
-use crate::config_writer::ConfigWriter;
 use crate::keymap::{Action, Binding, Key, Keymap, Typing};
 use crate::panels::PanelAction;
+use agent::config_writer::ConfigWriter;
 
 mod render;
 pub(crate) use render::MAX_LABEL;

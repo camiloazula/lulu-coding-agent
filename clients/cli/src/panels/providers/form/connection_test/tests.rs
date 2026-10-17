@@ -9,9 +9,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::super::{ProviderForm, API_KEY, BASE_URL, NAME, TEST_CONNECTION};
 use super::*;
-use crate::config_writer::ConfigWriter;
 use crate::panels::sheet::SheetEvent;
 use agent::config::schema::ProviderConfig;
+use agent::config_writer::ConfigWriter;
 
 const TYPED: &str = "typed-key-0123456789";
 const STORED: &str = "stored-key-9876543210";

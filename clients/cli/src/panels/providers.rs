@@ -16,8 +16,8 @@ use agent::Config;
 use super::model::provider_note;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
-use crate::config_writer::ConfigWriter;
 use crate::format::FACT_SEPARATOR;
+use agent::config_writer::ConfigWriter;
 
 pub(crate) mod form;
 mod key_job;
@@ -105,7 +105,7 @@ pub(super) fn delete_provider(
             true,
         ),
         // The write may still land: nothing is put back.
-        Err(error @ crate::config_writer::FlushError::TimedOut(_)) => (
+        Err(error @ agent::config_writer::FlushError::TimedOut(_)) => (
             PanelAction::Message(format!(
                 "The save of the deletion of {provider} did not finish ({error}). It may or may \
                  not have been deleted."

@@ -14,11 +14,11 @@ use agent::config::Profile;
 use agent::{Config, Registry};
 use capability_permission::Mode;
 
-use crate::config_writer::ConfigWriter;
 use crate::panels::integrations::IntegrationsSheet;
 use crate::panels::providers::Settled;
 use crate::panels::sheet::{Row, Sheet, SheetEvent, SheetOwner};
 use crate::panels::{CapabilitiesSheet, ModelSheet, PanelAction, ProvidersSheet};
+use agent::config_writer::ConfigWriter;
 
 use super::{EffortSheet, LogsSheet, PermissionsSheet, ProfileSheet};
 

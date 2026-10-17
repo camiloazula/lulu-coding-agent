@@ -16,7 +16,7 @@ use capability_permission::Mode;
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
-use crate::config_writer::ConfigWriter;
+use agent::config_writer::ConfigWriter;
 
 mod tabs;
 
@@ -342,7 +342,7 @@ impl SheetOwner for LogsSheet {
             SheetEvent::Close => return PanelAction::Close,
             _ => return PanelAction::None,
         };
-        super::apply_config_change_with(
+        agent::config_writer::apply_config_change_with(
             cfg,
             global_cfg,
             writer,

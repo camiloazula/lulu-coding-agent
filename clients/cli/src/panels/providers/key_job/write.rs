@@ -9,8 +9,8 @@ use agent::config::{Config, ProviderName};
 use agent::credentials::{CredentialError, SecretString};
 
 use super::{copy, Edit, Finished, KeyJob, Next, Op, Settled, Then};
-use crate::config_writer::{ConfigWriter, FlushError};
-use crate::panels::apply_config_change;
+use agent::config_writer::apply_config_change;
+use agent::config_writer::{ConfigWriter, FlushError};
 
 /// The loop's half of a job that writes or moves a key, once the keyring
 /// answered `result`.

@@ -47,7 +47,7 @@ fn style_of(buffer: &Buffer, text: &str) -> ratatui::style::Style {
 fn press(owner: &mut impl SheetOwner, key: KeyEvent) -> crate::panels::PanelAction {
     let cfg = std::sync::Arc::new(Config::default());
     let mut global = std::sync::Arc::clone(&cfg);
-    let writer = crate::config_writer::ConfigWriter::test_sink();
+    let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut cfg = cfg;
     SheetOwner::handle_key(owner, key, &mut cfg, &mut global, &writer)
 }

@@ -19,10 +19,11 @@ use super::key_job::{
     commit_creation, commit_rename, failed_words, renamed_words, timed_out_words, Edit, KeyJob,
     Settled,
 };
-use crate::config_writer::ConfigWriter;
 use crate::format::Unset;
 use crate::panels::sheet::{Row, Scope, Sheet, SheetEvent};
-use crate::panels::{apply_config_change, PanelAction, SettingsTab};
+use crate::panels::{PanelAction, SettingsTab};
+use agent::config_writer::apply_config_change;
+use agent::config_writer::ConfigWriter;
 use connection_test::Test;
 
 mod connection_test;
@@ -611,7 +612,7 @@ impl ProviderForm {
         match commit_rename(old, &new, cfg, global_cfg, writer) {
             Ok(()) => {}
             // The write may still land: the file may name either provider.
-            Err(error @ crate::config_writer::FlushError::TimedOut(_)) => {
+            Err(error @ agent::config_writer::FlushError::TimedOut(_)) => {
                 return PanelAction::Message(timed_out_words(old, &error));
             }
             Err(error) => return PanelAction::Message(failed_words(old, &error)),

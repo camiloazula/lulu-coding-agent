@@ -8,7 +8,7 @@ use agent::{Config, StatusReport, StatusRow};
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
-use crate::config_writer::ConfigWriter;
+use agent::config_writer::ConfigWriter;
 
 #[derive(Debug)]
 pub(crate) struct StatusSheet {

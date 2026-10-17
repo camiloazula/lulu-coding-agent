@@ -15,8 +15,8 @@ use serde_json::{json, Value};
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
-use crate::config_writer::ConfigWriter;
 use crate::format::{Unset, FACT_SEPARATOR};
+use agent::config_writer::ConfigWriter;
 
 mod config_edit;
 

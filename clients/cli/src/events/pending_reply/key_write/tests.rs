@@ -17,7 +17,6 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use super::*;
-use crate::config_writer::ConfigWriter;
 use crate::events::key_action::dispatch_panel_action;
 use crate::events::keys::{handle_key, KeyAction};
 use crate::events::pending_reply::handle_pending_reply;
@@ -25,6 +24,7 @@ use crate::events::pending_reply::off_loop::tests::{BlockingStore, Waits, WAIT};
 use crate::panels::{ActivePanel, PanelAction, ProvidersSheet};
 use crate::runtime::terminal::Frame;
 use crate::turn::TurnBlock;
+use agent::config_writer::ConfigWriter;
 
 const KEY: &str = "sk-waiting-CANARY-0123456789";
 const PROVIDER: &str = "Local Ollama";

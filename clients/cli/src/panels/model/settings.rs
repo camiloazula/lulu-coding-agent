@@ -13,8 +13,8 @@ use agent::config::{Config, ModelRef, ModelSettings, AGENT_DEFAULT_TEMPERATURE};
 
 use super::super::sheet::Row;
 use super::super::PanelAction;
-use crate::config_writer::ConfigWriter;
 use crate::format::Unset;
+use agent::config_writer::ConfigWriter;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Field {
@@ -162,7 +162,7 @@ pub(super) fn save(
         return PanelAction::None;
     }
     // The accessor drops an empty entry, keeping the file clean.
-    super::super::apply_config_change(cfg, global_cfg, writer, |c| {
+    agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| {
         c.set_model_settings(model, settings.clone());
     });
     PanelAction::ReloadConfig

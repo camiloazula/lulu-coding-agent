@@ -106,6 +106,7 @@ pub mod at_expand;
 pub mod builder;
 pub mod bundle;
 pub mod commands;
+pub mod config_writer;
 pub mod context_report;
 pub mod conversation;
 pub mod effort;

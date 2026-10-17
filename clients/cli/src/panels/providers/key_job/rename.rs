@@ -15,7 +15,7 @@ use agent::config::{Config, ProviderName, Removal};
 use agent::credentials::{provider_account, CredentialStore, ExposeSecret, SecretString};
 
 use super::{copy, Finished, KeyAnswer, KeyJob, Next, Op, Settled, Then};
-use crate::config_writer::{ConfigWriter, FlushError};
+use agent::config_writer::{ConfigWriter, FlushError};
 
 /// Said when a keyring that holds one entry for two spellings of a name lost
 /// the key in a rename and would not take it back.

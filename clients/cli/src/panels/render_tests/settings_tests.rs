@@ -305,7 +305,7 @@ fn a_narrow_title_row_drops_the_trail() {
         &cfg,
     );
     let mut panel = ActivePanel::Settings(Box::new(settings));
-    let writer = crate::config_writer::ConfigWriter::test_sink();
+    let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut shared = Arc::new(cfg.clone());
     let mut global = Arc::new(cfg);
     panel.handle_key(

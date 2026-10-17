@@ -6,10 +6,10 @@ use agent::config::{
 };
 use serde_json::{json, Map, Value};
 
-use crate::config_writer::ConfigWriter;
+use agent::config_writer::ConfigWriter;
 
-use super::super::apply_config_change;
 use super::{CONFIG_SERVERS, MCP_CAPABILITY, REDACTED_VALUE};
+use agent::config_writer::apply_config_change;
 
 pub(super) fn apply_mcp_config_change(
     cfg: &mut Arc<Config>,

@@ -15,7 +15,7 @@ use agent::credentials::{
 };
 
 use super::{Finished, KeyAnswer, KeyJob, Next, Op, Settled, Then};
-use crate::config_writer::{ConfigWriter, FlushError};
+use agent::config_writer::{ConfigWriter, FlushError};
 
 /// Said when the keyring could not be reached for a removal.
 const KEY_MAY_REMAIN: &str =

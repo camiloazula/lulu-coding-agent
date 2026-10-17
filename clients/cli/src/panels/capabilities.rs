@@ -20,8 +20,8 @@ use agent::Registry;
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
-use crate::config_writer::ConfigWriter;
 use crate::format::Unset;
+use agent::config_writer::ConfigWriter;
 
 mod view_model;
 
@@ -125,7 +125,7 @@ impl CapabilitiesSheet {
         writer: &ConfigWriter,
         change: impl Fn(&mut Config),
     ) -> PanelAction {
-        super::apply_config_change(cfg, global_cfg, writer, change);
+        agent::config_writer::apply_config_change(cfg, global_cfg, writer, change);
         self.rebuild(cfg);
         PanelAction::ReloadConfig
     }

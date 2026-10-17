@@ -21,7 +21,7 @@ use agent::{Config, Registry};
 use super::capabilities::{setting_of, slot_members, slot_settings_rows, Member};
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::{BrowserSheet, CapabilitiesSheet, McpSheet, PanelAction};
-use crate::config_writer::ConfigWriter;
+use agent::config_writer::ConfigWriter;
 
 /// The rows' ids: `/mcp` and `/browser` open on theirs. A provider's row is
 /// its capability's id.
@@ -170,7 +170,7 @@ impl IntegrationsSheet {
         if !members.iter().any(|member| member.id == id) {
             return PanelAction::None;
         }
-        super::apply_config_change(cfg, global_cfg, writer, |c| {
+        agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| {
             c.set_capability_slot(WEB_SEARCH, id);
             if on {
                 c.capabilities.entry(id.to_string()).or_default().enabled = true;

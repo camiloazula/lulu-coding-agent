@@ -10,9 +10,9 @@ use agent::Config;
 use agent::Part;
 use agent::SlashCommandSpec;
 
-use crate::config_writer::ConfigWriter;
 use crate::file_picker;
 use crate::panels::ActivePanel;
+use agent::config_writer::ConfigWriter;
 
 /// An image attached in the composer via drag-drop. Held as structured state
 /// (not text) so the path never has to be re-parsed out of the input: the
@@ -536,7 +536,7 @@ impl App {
                 workspace_dirs,
                 capabilities,
                 #[cfg(not(test))]
-                config_writer: ConfigWriter::user(),
+                config_writer: ConfigWriter::new(agent::config::user_config_path()),
                 #[cfg(test)]
                 config_writer: ConfigWriter::test_sink(),
                 slash_commands,

@@ -99,7 +99,7 @@ impl ConfigCommit {
     /// Whether this process saved its config after these documents were read:
     /// they are older than the live ones then, and replacing the live ones
     /// would take that save's settings out of memory (and out of the next save).
-    pub(crate) fn is_stale(&self, writer: &crate::config_writer::ConfigWriter) -> bool {
+    pub(crate) fn is_stale(&self, writer: &agent::config_writer::ConfigWriter) -> bool {
         writer.saves() != self.saves_at_read
     }
 }

@@ -75,6 +75,8 @@ rustix = { version = "1", default-features = false, features = ["std", "event"] 
 rustix = { version = "1", default-features = false, features = ["std", "event", "pty", "termios"] }
 
 [dev-dependencies]
+# The test doubles of the config writer (a throwaway path, in-memory keys).
+agent = { path = "../../sdk/agent", features = ["test-support"] }
 serde_yaml = { workspace = true }
 tempfile = "3"
 # A scripted model for the side agent's tests (`src/aside.rs`).

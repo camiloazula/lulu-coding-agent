@@ -4,7 +4,6 @@
 mod app;
 mod aside;
 mod boot_keys;
-mod config_writer;
 mod engine_check;
 mod events;
 mod file_picker;

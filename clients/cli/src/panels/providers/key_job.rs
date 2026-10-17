@@ -32,7 +32,7 @@ use agent::credentials::{
     CredentialStore, ExposeSecret, KeyAddress, SecretString,
 };
 
-use crate::config_writer::ConfigWriter;
+use agent::config_writer::ConfigWriter;
 
 mod removal;
 mod rename;

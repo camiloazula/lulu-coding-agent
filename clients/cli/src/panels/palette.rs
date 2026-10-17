@@ -15,9 +15,9 @@ use agent::Config;
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner, MAX_LABEL};
 use super::{PanelAction, SettingsTab};
-use crate::config_writer::ConfigWriter;
 use crate::format::FACT_SEPARATOR;
 use crate::slash::Cmd;
+use agent::config_writer::ConfigWriter;
 
 pub(crate) mod fuzzy;
 

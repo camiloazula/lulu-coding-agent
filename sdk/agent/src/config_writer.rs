@@ -1,6 +1,6 @@
 //! Serialized writer for the user-global config file.
 //!
-//! The TUI can emit several settings changes in a burst. This worker is the
+//! A frontend can emit several settings changes in a burst. This worker is the
 //! single disk path for runtime saves: it preserves order, coalesces bursts to
 //! the latest cumulative global document, and flushes on shutdown/drop.
 
@@ -14,16 +14,15 @@ use std::{
     time::Duration,
 };
 
-use agent::config::schema::{SessionChanges, Settlement};
-use agent::config::{FileStamp, Removal};
-use agent::credentials::{CredentialStore, MemoryStore};
-use agent::Config;
+use config::credentials::{CredentialStore, MemoryStore};
+use config::schema::{SessionChanges, Settlement};
+use config::{Config, FileStamp, Removal};
 
 const WRITER_RESPONSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Why a flush did not succeed.
 #[derive(Debug)]
-pub(crate) enum FlushError {
+pub enum FlushError {
     /// The write failed (or the worker is gone): nothing was saved.
     Failed(String),
     /// The worker did not answer in time: the write may still land.
@@ -55,7 +54,7 @@ struct Settled {
 /// file's stamp (modification time and inode): the external-edit watcher's
 /// baseline moves to what they left only when nothing else wrote in between.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Writes {
+pub struct Writes {
     /// The file's stamp when the first of them read it (`None`: no file).
     first_read: Option<FileStamp>,
     /// The file's stamp after the last of them.
@@ -101,7 +100,7 @@ impl Writes {
     /// baseline of `None` is "not sampled yet", which the watcher seeds from
     /// the file as it is, an edit by another process included, where `seen`
     /// makes it look again (at worst once, for our own write).
-    pub(crate) fn baseline_after(&self, seen: Option<FileStamp>) -> Option<FileStamp> {
+    pub fn baseline_after(&self, seen: Option<FileStamp>) -> Option<FileStamp> {
         match self.last_written {
             Some(left) if self.follow(seen) => Some(left),
             _ => seen,
@@ -131,7 +130,7 @@ enum Cmd {
     Shutdown(mpsc::Sender<Result<(), String>>),
 }
 
-pub(crate) struct ConfigWriter {
+pub struct ConfigWriter {
     tx: mpsc::Sender<Cmd>,
     handle: Option<thread::JoinHandle<()>>,
     /// Where provider keys are kept: a key is config the YAML cannot hold, so
@@ -152,22 +151,16 @@ pub(crate) struct ConfigWriter {
 }
 
 impl ConfigWriter {
-    /// The production writer for `~/.lulu/config.yaml`. Compiled out of test
-    /// builds entirely so no unit test can even *name* a writer aimed at the
-    /// real user config (see `test_sink` for why).
-    #[cfg(not(test))]
-    pub(crate) fn user() -> Self {
-        Self::new(agent::config::user_config_path())
-    }
-
-    /// A writer aimed at a unique throwaway path. `App::new` installs this
-    /// under `#[cfg(test)]` so no unit test can ever address the real
-    /// `~/.lulu/config.yaml`: a test `App`'s drop-flush once wrote its
-    /// fixture model + empty providers over a live user config, which the
-    /// running instance then hot-reloaded (2026-07-03 incident). Tests that
-    /// assert on written output replace it via `ConfigWriter::new(path)`.
-    #[cfg(test)]
-    pub(crate) fn test_sink() -> Self {
+    /// A writer aimed at a unique throwaway path, for the tests of a client
+    /// (the `test-support` feature) so that none can ever address the real
+    /// `~/.lulu/config.yaml`: a test `App`'s drop-flush once wrote its fixture
+    /// model + empty providers over a live user config, which the running
+    /// instance then hot-reloaded (2026-07-03 incident). The SDK picks no
+    /// location, so there is no constructor for the user's file here either:
+    /// a client passes it to [`Self::new`]. Tests that assert on written
+    /// output replace this one via `ConfigWriter::new(path)`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_sink() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static CTR: AtomicU64 = AtomicU64::new(0);
         let n = CTR.fetch_add(1, Ordering::Relaxed);
@@ -178,7 +171,7 @@ impl ConfigWriter {
         Self::new(std::env::temp_dir().join(format!("lulu-test-sink-{pid}-{nanos}-{n}.yaml")))
     }
 
-    pub(crate) fn new(path: PathBuf) -> Self {
+    pub fn new(path: PathBuf) -> Self {
         let (tx, rx) = mpsc::channel();
         let handle = thread::spawn(move || worker_loop(path, rx));
         Self {
@@ -191,47 +184,48 @@ impl ConfigWriter {
         }
     }
 
-    /// The store a writer has until the process hands it the real one
-    /// (`set_credentials`, from `runtime::run`). A test keeps its keys in
-    /// memory, so it never reaches the OS keyring; the production default is
-    /// an UNAVAILABLE store, so a writer that was never given the keyring
-    /// fails loudly ("no OS keyring is available") instead of quietly keeping a
-    /// typed key in memory while the file records that it is in the keyring.
+    /// The store a writer has until the client hands it the real one
+    /// (`set_credentials`). A test (of this crate, or of a client with the
+    /// `test-support` feature) keeps its keys in memory, so it never reaches
+    /// the OS keyring; the production default is an UNAVAILABLE store, so a
+    /// writer that was never given the keyring fails loudly ("no OS keyring is
+    /// available") instead of quietly keeping a typed key in memory while the
+    /// file records that it is in the keyring.
     fn placeholder_credentials() -> Arc<dyn CredentialStore> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             Arc::new(MemoryStore::new())
         }
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         {
             Arc::new(MemoryStore::unavailable())
         }
     }
 
     /// Where provider keys are kept.
-    pub(crate) fn credentials(&self) -> &Arc<dyn CredentialStore> {
+    pub fn credentials(&self) -> &Arc<dyn CredentialStore> {
         &self.credentials
     }
 
     /// Keep provider keys in `store`.
-    pub(crate) fn set_credentials(&mut self, store: Arc<dyn CredentialStore>) {
+    pub fn set_credentials(&mut self, store: Arc<dyn CredentialStore>) {
         self.credentials = store;
     }
 
-    pub(crate) fn save(&self, cfg: Config) {
+    pub fn save(&self, cfg: Config) {
         self.saves.fetch_add(1, Ordering::Relaxed);
         let _ = self.tx.send(Cmd::Save(Box::new(cfg), Removal::NONE));
     }
 
     /// How many saves were handed to this writer so far.
-    pub(crate) fn saves(&self) -> u64 {
+    pub fn saves(&self) -> u64 {
         self.saves.load(Ordering::Relaxed)
     }
 
     /// [`Self::save`] for a document the user asked to leave without its last
     /// provider or its model (deleting a provider): the write's fail-safes
     /// allow what `removal` says, and nothing else.
-    pub(crate) fn save_removing(&self, cfg: Config, removal: Removal) {
+    pub fn save_removing(&self, cfg: Config, removal: Removal) {
         self.saves.fetch_add(1, Ordering::Relaxed);
         let _ = self.tx.send(Cmd::Save(Box::new(cfg), removal));
     }
@@ -245,7 +239,7 @@ impl ConfigWriter {
     /// Single use: what a write settled is taken, so a later flush that wrote
     /// nothing (a panel key, a reload in between) settles nothing, and never
     /// puts an old write's marks over a document read from disk since.
-    pub(crate) fn settle_documents(&self, global: &mut Arc<Config>, runtime: &mut Arc<Config>) {
+    pub fn settle_documents(&self, global: &mut Arc<Config>, runtime: &mut Arc<Config>) {
         if let Some(settled) = self.take_settlement() {
             Arc::make_mut(global).settle(&settled);
             Arc::make_mut(runtime).settle(&settled);
@@ -257,7 +251,7 @@ impl ConfigWriter {
     /// claims they hold would license a mark the file may not confirm. They
     /// end here: the next save then writes the file's marks, where the address
     /// is the file's, and no other (a dropped mark is the fail-safe).
-    pub(crate) fn abandon_claims(&self, global: &mut Arc<Config>, runtime: &mut Arc<Config>) {
+    pub fn abandon_claims(&self, global: &mut Arc<Config>, runtime: &mut Arc<Config>) {
         let _ = self.take_settlement();
         for document in [global, runtime] {
             if document.changed_this_session != SessionChanges::default() {
@@ -269,7 +263,7 @@ impl ConfigWriter {
     /// Forget what the last write settled: the documents were replaced by ones
     /// read from disk (a reload), which already say what the file says, and
     /// the baseline is the file's stamp the reload read.
-    pub(crate) fn discard_settlement(&self) {
+    pub fn discard_settlement(&self) {
         let _ = self.take_settlement();
         let _ = self.take_writes();
     }
@@ -284,7 +278,7 @@ impl ConfigWriter {
 
     /// What the saves since the last call did to the file's stamp (single use:
     /// the watcher's baseline takes it), `None` when none was written.
-    pub(crate) fn take_writes(&self) -> Option<Writes> {
+    pub fn take_writes(&self) -> Option<Writes> {
         self.settled
             .writes
             .lock()
@@ -292,7 +286,7 @@ impl ConfigWriter {
             .and_then(|mut writes| writes.take())
     }
 
-    pub(crate) fn flush(&self) -> Result<(), String> {
+    pub fn flush(&self) -> Result<(), String> {
         self.flush_checked().map_err(|error| error.to_string())
     }
 
@@ -300,7 +294,7 @@ impl ConfigWriter {
     /// finish in time: the write of the latter may still land, and then
     /// reports nothing (its answer has nobody to go to), so the documents and
     /// the baseline never take what a flush that gave up would have left.
-    pub(crate) fn flush_checked(&self) -> Result<(), FlushError> {
+    pub fn flush_checked(&self) -> Result<(), FlushError> {
         self.flush_within(self.response_timeout)
     }
 
@@ -343,8 +337,8 @@ impl ConfigWriter {
 
     /// A writer whose worker takes every command and answers none, so a flush
     /// times out (for the tests of what a caller does then).
-    #[cfg(test)]
-    pub(crate) fn stalled() -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn stalled() -> Self {
         let (tx, rx) = mpsc::channel::<Cmd>();
         let handle = thread::spawn(move || {
             let mut held = Vec::new();
@@ -364,8 +358,8 @@ impl ConfigWriter {
 
     /// This writer with a flush that gives up after `wait` (for a test of a
     /// write that outlasts it).
-    #[cfg(test)]
-    pub(crate) fn with_response_timeout(mut self, wait: Duration) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_response_timeout(mut self, wait: Duration) -> Self {
         self.response_timeout = wait;
         self
     }
@@ -399,8 +393,8 @@ fn worker_loop(path: PathBuf, rx: mpsc::Receiver<Cmd>) {
     serve_saves(&path, &rx);
     // A test writer leaves nothing in the temp directory: production keeps its
     // lock file in the home (unlinking one races another process's lock).
-    #[cfg(test)]
-    let _ = std::fs::remove_file(agent::config::lock_path(&path));
+    #[cfg(any(test, feature = "test-support"))]
+    let _ = std::fs::remove_file(config::lock_path(&path));
 }
 
 fn serve_saves(path: &Path, rx: &mpsc::Receiver<Cmd>) {
@@ -470,7 +464,7 @@ fn write_config(
     removal: Removal,
     unreported: &mut Unreported,
 ) -> Result<(), String> {
-    let result = agent::config::save_config_to_path_settling(path, cfg, removal);
+    let result = config::save_config_to_path_settling(path, cfg, removal);
     unreported.marks = result.as_ref().ok().cloned();
     // A failed save left the file alone: it adds nothing to what the watcher's
     // baseline is told.
@@ -481,6 +475,51 @@ fn write_config(
         ));
     }
     result.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Clone the active runtime/global configs, apply `mutate`, enqueue the global
+/// doc for persistence, and swap both Arcs. The single path a frontend takes
+/// to change persisted config, so the clone → save → swap contract lives here.
+pub fn apply_config_change(
+    cfg: &mut Arc<Config>,
+    global_cfg: &mut Arc<Config>,
+    writer: &ConfigWriter,
+    mutate: impl Fn(&mut Config),
+) {
+    apply_config_change_with(cfg, global_cfg, writer, mutate, |_| {});
+}
+
+/// Like [`apply_config_change`], but runs `after_save` on the new config
+/// after it is persisted and before the `Arc` swap — for live-apply side
+/// effects (e.g. re-initialising telemetry) that must read the saved values.
+pub fn apply_config_change_with(
+    cfg: &mut Arc<Config>,
+    global_cfg: &mut Arc<Config>,
+    writer: &ConfigWriter,
+    mutate: impl Fn(&mut Config),
+    after_save: impl FnOnce(&Config),
+) {
+    let mut new_cfg = (**cfg).clone();
+    mutate(&mut new_cfg);
+    let mut new_global = (**global_cfg).clone();
+    mutate(&mut new_global);
+    // A provider only the project file declares gets a global section from an
+    // edit: it takes its protocol along, or the global doc would stop loading.
+    new_global.inherit_protocols(&new_cfg);
+    // What the next start would compute for each provider's key: the route test
+    // between the user's file as it now is and the merged view. An edit that
+    // gives a project-defined provider the address in the user's own file (the
+    // advice of the withheld-key notice) frees its key in this session too, and
+    // one that leaves it unfixed keeps it withheld, instead of a stale mark that
+    // lasts until the next start.
+    let providers: Vec<_> = new_cfg.providers.keys().cloned().collect();
+    for provider in &providers {
+        new_cfg.withhold_by_route(&new_global, provider);
+    }
+    writer.save(new_global.clone());
+    after_save(&new_cfg);
+    *global_cfg = Arc::new(new_global);
+    *cfg = Arc::new(new_cfg);
 }
 
 #[cfg(test)]
@@ -537,9 +576,9 @@ mod tests {
             ..Config::default()
         };
         with_provider.providers.insert(
-            agent::ProviderName::new("Groq").unwrap(),
-            agent::config::schema::ProviderConfig {
-                protocol: Some(agent::BackendProtocol::OpenAi),
+            crate::ProviderName::new("Groq").unwrap(),
+            config::schema::ProviderConfig {
+                protocol: Some(crate::BackendProtocol::OpenAi),
                 ..Default::default()
             },
         );
@@ -548,7 +587,7 @@ mod tests {
         writer.flush().expect("the first write lands");
 
         let mut gone = with_provider;
-        gone.remove_provider(&agent::ProviderName::new("Groq").unwrap());
+        gone.remove_provider(&crate::ProviderName::new("Groq").unwrap());
         gone.model = None;
         writer.save_removing(
             gone.clone(),
@@ -570,9 +609,9 @@ mod tests {
         // A plain save on its own is still refused.
         let mut again = Config::default();
         again.providers.insert(
-            agent::ProviderName::new("Groq").unwrap(),
-            agent::config::schema::ProviderConfig {
-                protocol: Some(agent::BackendProtocol::OpenAi),
+            crate::ProviderName::new("Groq").unwrap(),
+            config::schema::ProviderConfig {
+                protocol: Some(crate::BackendProtocol::OpenAi),
                 ..Default::default()
             },
         );
@@ -596,7 +635,7 @@ mod tests {
                     model:\n  provider: Groq\n  id: first\n";
         std::fs::write(&path, text).unwrap();
         let writer = ConfigWriter::new(path.clone());
-        let mut cfg = agent::config::read_config_file(&path).unwrap();
+        let mut cfg = config::read_config_file(&path).unwrap();
         cfg.model = Some("Groq:second".parse().unwrap());
         writer.save(cfg);
         writer.flush().expect("the save lands");
@@ -620,9 +659,9 @@ mod tests {
     #[test]
     fn a_stale_process_does_not_drop_the_mark_or_provider_another_saved() {
         let path = unique_tmp_path();
-        let groq = agent::ProviderName::new("Groq").unwrap();
-        let section = || agent::config::schema::ProviderConfig {
-            protocol: Some(agent::BackendProtocol::OpenAi),
+        let groq = crate::ProviderName::new("Groq").unwrap();
+        let section = || config::schema::ProviderConfig {
+            protocol: Some(crate::BackendProtocol::OpenAi),
             ..Default::default()
         };
         let mut seed = Config {
@@ -634,11 +673,11 @@ mod tests {
         first.save(seed);
         first.flush().unwrap();
 
-        let mut a = agent::config::read_config_file(&path).unwrap();
-        let mut b = agent::config::read_config_file(&path).unwrap();
+        let mut a = config::read_config_file(&path).unwrap();
+        let mut b = config::read_config_file(&path).unwrap();
         a.providers
-            .insert(agent::ProviderName::new("Fast").unwrap(), section());
-        a.apply_key_change(&groq, Some(agent::credentials::SecretString::from("k")));
+            .insert(crate::ProviderName::new("Fast").unwrap(), section());
+        a.apply_key_change(&groq, Some(crate::credentials::SecretString::from("k")));
         first.save(a);
         first.flush().unwrap();
 
@@ -660,12 +699,12 @@ mod tests {
     #[test]
     fn a_settlement_is_single_use_and_can_be_discarded() {
         let path = unique_tmp_path();
-        let y = agent::ProviderName::new("Y").unwrap();
+        let y = crate::ProviderName::new("Y").unwrap();
         let mut doc = Config::default();
         doc.providers.insert(
             y.clone(),
-            agent::config::schema::ProviderConfig {
-                protocol: Some(agent::BackendProtocol::OpenAi),
+            config::schema::ProviderConfig {
+                protocol: Some(crate::BackendProtocol::OpenAi),
                 has_keyring_secret: true,
                 ..Default::default()
             },
@@ -675,7 +714,7 @@ mod tests {
         // The file has Y unmarked: the write drops the mark the document holds.
         let mut seed = doc.clone();
         seed.providers.get_mut(&y).unwrap().has_keyring_secret = false;
-        agent::config::save_config_to_path(&path, &seed).unwrap();
+        config::save_config_to_path(&path, &seed).unwrap();
         writer.save(doc.clone());
         writer.flush().unwrap();
 
@@ -784,7 +823,7 @@ mod tests {
     #[test]
     fn abandoning_claims_ends_them_in_both_documents() {
         let path = unique_tmp_path();
-        let y = agent::ProviderName::new("Y").unwrap();
+        let y = crate::ProviderName::new("Y").unwrap();
         let mut doc = Config::default();
         doc.claim_key_mark(&y);
         let writer = ConfigWriter::new(path.clone());
@@ -864,16 +903,16 @@ mod tests {
     #[test]
     fn a_write_that_lands_after_its_flush_gave_up_settles_nothing() {
         let path = unique_tmp_path();
-        let y = agent::ProviderName::new("Y").unwrap();
+        let y = crate::ProviderName::new("Y").unwrap();
         let mut seed = Config::default();
         seed.providers.insert(
             y.clone(),
-            agent::config::schema::ProviderConfig {
-                protocol: Some(agent::BackendProtocol::OpenAi),
+            config::schema::ProviderConfig {
+                protocol: Some(crate::BackendProtocol::OpenAi),
                 ..Default::default()
             },
         );
-        agent::config::save_config_to_path(&path, &seed).unwrap();
+        config::save_config_to_path(&path, &seed).unwrap();
         // The document believes in a mark the file does not confirm: its write
         // drops it, and settles that.
         let mut doc = seed.clone();
@@ -888,7 +927,7 @@ mod tests {
             .write(true)
             .create(true)
             .truncate(false)
-            .open(agent::config::lock_path(&path))
+            .open(config::lock_path(&path))
             .unwrap();
         lock.lock().unwrap();
         writer.save(doc.clone());

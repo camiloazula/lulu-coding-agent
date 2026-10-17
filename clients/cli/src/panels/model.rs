@@ -22,9 +22,9 @@ use super::providers::form::{self, ProviderForm};
 use super::providers::Settled;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
-use crate::config_writer::ConfigWriter;
 use crate::format::{Unset, FACT_SEPARATOR};
 use agent::config::{BackendProtocol, Config, ModelRef, ProviderName};
+use agent::config_writer::ConfigWriter;
 
 mod settings;
 
