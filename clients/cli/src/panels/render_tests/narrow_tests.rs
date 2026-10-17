@@ -129,7 +129,7 @@ fn assert_whole(live: &Live, width: u16, height: u16, what: &str) {
 fn working() -> crate::app::App {
     let mut app = status_app();
     app.start_stream();
-    app.conversation.active_block = Some(TurnBlock::ToolCall {
+    app.conversation.transcript.active_block = Some(TurnBlock::ToolCall {
         label: crate::registration::label_of(
             "bash",
             &serde_json::json!({ "command": "cargo test -p lulu status" }),
@@ -214,7 +214,7 @@ fn a_narrower_tier_prints_a_steps_path_from_its_folder() {
     ] {
         let mut app = status_app();
         app.start_stream();
-        app.conversation.pending_blocks = vec![
+        app.conversation.transcript.pending_blocks = vec![
             step(
                 "read",
                 serde_json::json!({ "path": "clients/cli/src/slash/status.rs" }),

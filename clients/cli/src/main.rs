@@ -1103,25 +1103,55 @@ async fn run_one_shot_to(
         )
     })?;
 
-    let mut pending = String::new();
+    // The turn, as the transcript (`agent::turn`) holds it: the answer text
+    // waits there until its segment ends.
+    let mut turn = agent::turn::Transcript::new();
+    turn.begin(None);
     let mut wrote_text = false;
     let mut output_done = false;
     let mut incomplete: Option<String> = None;
     let outcome = loop {
-        match event_rx.recv().await {
-            Some(agent::AgentEvent::TextDelta { data }) => pending.push_str(&data),
+        let event = event_rx.recv().await;
+        // What the turn is: every event of it goes to the transcript.
+        match &event {
+            Some(
+                event @ (agent::AgentEvent::TextDelta { .. }
+                | agent::AgentEvent::ThinkingDelta { .. }
+                | agent::AgentEvent::ToolCalling { .. }
+                | agent::AgentEvent::ToolStart { .. }
+                | agent::AgentEvent::ToolEnd { .. }
+                | agent::AgentEvent::DraftRejected { .. }
+                | agent::AgentEvent::TurnIncomplete { .. }
+                | agent::AgentEvent::Done { .. }
+                | agent::AgentEvent::Error { .. }
+                | agent::AgentEvent::Compacting
+                | agent::AgentEvent::Compacted { in_turn: true, .. }
+                | agent::AgentEvent::PromptCut { .. }
+                | agent::AgentEvent::ThinkingCut { .. }
+                | agent::AgentEvent::RepeatCut { .. }),
+            ) => {
+                turn.apply(event);
+            }
+            // A TurnIdle with no Done before it (the agent sends none today)
+            // is not the end: keep waiting for the answer.
+            Some(event @ agent::AgentEvent::TurnIdle) if output_done => {
+                turn.apply(event);
+            }
+            _ => {}
+        }
+        // The shared notices (a compaction, a cut) go to `err`, never stdout:
+        // the answer may lack part of what the model was given.
+        for notice in turn.take_notices() {
+            let _ = writeln!(err, "{}", agent::present::notice(&notice));
+        }
+        match event {
             Some(agent::AgentEvent::DraftRejected {
-                capability,
-                reason,
-                draft_solid_bytes,
+                capability, reason, ..
             }) => {
-                // The draft is all the held text, or only the last stream's:
-                // what came before it is an earlier part of a reply the run
-                // keeps (continued after the length limit), and stays.
-                match draft_solid_bytes {
-                    Some(solid) => drop(agent::present::take_draft(&mut pending, solid)),
-                    None => pending.clear(),
-                }
+                // The draft was taken off the held text by the transcript:
+                // all of it, or only the last stream's (what came before is
+                // an earlier part of a reply the run keeps, continued after
+                // the length limit). It never reaches stdout.
                 let _ = writeln!(
                     err,
                     "{}",
@@ -1135,50 +1165,26 @@ async fn run_one_shot_to(
             // The model stopped before finishing: its narration is not the
             // answer, so it never reaches stdout, and the run fails with the
             // shared notice once the turn is idle.
-            Some(agent::AgentEvent::TurnIncomplete { ending }) => {
-                pending.clear();
+            Some(agent::AgentEvent::TurnIncomplete { .. }) => {
+                let mut blocks = turn.release();
+                turn.take_narration(&mut blocks);
+                wrote_text |= print_segment(out, &mut answer_of(&blocks));
                 // The problem every frontend shows (§9.10): its title and its
                 // cause, on one line as one-shot's other errors.
-                incomplete = Some(format!(
-                    "{}: {}",
-                    Problem::incomplete(&ending).title(),
-                    ending.detail()
-                ));
-            }
-            // The server cut the conversation silently: the answer may lack
-            // part of it, so the shared notice goes to `err`, never stdout.
-            Some(agent::AgentEvent::PromptCut { expected, reported }) => {
-                let _ = writeln!(
-                    err,
-                    "{}",
-                    agent::present::notice(&agent::present::prompt_cut(expected, reported))
-                );
-            }
-            // The model thought past its limit and was asked again: the
-            // shared notice goes to `err` too.
-            Some(agent::AgentEvent::ThinkingCut { thought, limit }) => {
-                let _ = writeln!(
-                    err,
-                    "{}",
-                    agent::present::notice(&agent::present::thinking_cut(thought, limit))
-                );
-            }
-            // The reply repeated itself and was stopped: the shared notice
-            // goes to `err` too.
-            Some(agent::AgentEvent::RepeatCut { dropped, bytes }) => {
-                // The answer on stdout ends where the loop began.
-                agent::present::drop_tail(&mut pending, bytes);
-                let _ = writeln!(
-                    err,
-                    "{}",
-                    agent::present::notice(&agent::present::repeat_cut(dropped))
-                );
+                incomplete = blocks.iter().find_map(|block| match block {
+                    agent::turn::Block::Incomplete { ending } => Some(format!(
+                        "{}: {}",
+                        Problem::incomplete(ending).title(),
+                        ending.detail()
+                    )),
+                    _ => None,
+                });
             }
             Some(agent::AgentEvent::ToolStart { .. }) => {
-                wrote_text |= print_segment(out, &mut pending);
+                wrote_text |= print_segment(out, &mut answer_of(&turn.take_final()));
             }
             Some(agent::AgentEvent::Done { .. }) => {
-                wrote_text |= print_segment(out, &mut pending);
+                wrote_text |= print_segment(out, &mut answer_of(&turn.release()));
                 if !output_done {
                     if wrote_text || incomplete.is_none() {
                         let _ = writeln!(out);
@@ -1192,17 +1198,13 @@ async fn run_one_shot_to(
                     None => Ok(()),
                 };
             }
-            // A live setting (the mode or the effort) changed mid-turn. One-shot
-            // never asks for one and has no status line: not answer text, so
-            // it stays off stdout and the segment in progress is kept whole.
-            Some(agent::AgentEvent::SessionSettingChanged { .. }) => {}
             // One-shot is non-interactive: there is no user at a prompt to
             // answer an approval, so answer it DENY immediately. Ignoring the
             // request (the previous behavior, via the catch-all arm) left the
             // gate awaiting a reply forever — the turn hung instead of
             // finishing with a clean refusal the model can explain.
             Some(agent::AgentEvent::ApprovalRequest { approval_id, .. }) => {
-                wrote_text |= print_segment(out, &mut pending);
+                wrote_text |= print_segment(out, &mut answer_of(&turn.release()));
                 let _ = op_tx
                     .send(AgentOp::ApprovalResponse {
                         approval_id,
@@ -1213,7 +1215,7 @@ async fn run_one_shot_to(
             // The problem's title every frontend shows (§9.10), then its
             // cause.
             Some(agent::AgentEvent::Error { message, source }) => {
-                wrote_text |= print_segment(out, &mut pending);
+                wrote_text |= print_segment(out, &mut answer_of(&turn.release()));
                 if wrote_text && !output_done {
                     let _ = writeln!(out);
                 }
@@ -1222,8 +1224,10 @@ async fn run_one_shot_to(
                 let problem = Problem::of_error(source).unwrap_or(Problem::Failed);
                 break Err(anyhow!("{}: {message}", problem.title()));
             }
+            // The agent went away: the answer it held back would never have
+            // been judged, so none of it is printed (`Transcript::abandon`).
             None => {
-                wrote_text |= print_segment(out, &mut pending);
+                let _ = turn.abandon();
                 if wrote_text && !output_done {
                     let _ = writeln!(out);
                 }
@@ -1232,48 +1236,12 @@ async fn run_one_shot_to(
                     Problem::AgentGone.title()
                 ));
             }
-            // Reasoning, a call being written and tool results are not the
-            // answer: stdout carries only the answer text.
-            Some(
-                agent::AgentEvent::ThinkingDelta { .. }
-                | agent::AgentEvent::ToolCalling { .. }
-                | agent::AgentEvent::ToolEnd { .. },
-            ) => {}
-            // Gauges for a status line one-shot does not have.
-            Some(
-                agent::AgentEvent::UsageUpdate { .. } | agent::AgentEvent::ContextUsage { .. },
-            ) => {}
-            // The turn compacts to make room: the shared notice, on `err`.
-            Some(agent::AgentEvent::Compacting) => {
-                let _ = writeln!(
-                    err,
-                    "{}",
-                    agent::present::notice(agent::present::COMPACTING)
-                );
-            }
-            // The saved conversation was compacted inside the turn to make room:
-            // the shared notice, on `err`, never stdout.
-            Some(agent::AgentEvent::Compacted {
-                before,
-                after,
-                in_turn: true,
-            }) => {
-                let _ = writeln!(
-                    err,
-                    "{}",
-                    agent::present::notice(&agent::present::compacted(before, after))
-                );
-            }
-            // The agent's own housekeeping and persistence: nothing to print.
-            Some(
-                agent::AgentEvent::Compacted { .. }
-                | agent::AgentEvent::SlashCommandsUpdated { .. }
-                | agent::AgentEvent::SessionSaved { .. }
-                | agent::AgentEvent::SessionCleared,
-            ) => {}
-            // A TurnIdle with no Done before it (the agent sends none today):
-            // keep waiting for the answer.
-            Some(agent::AgentEvent::TurnIdle) => {}
+            // Everything else is the transcript's (reasoning, a call being
+            // written, tool results, notices), a gauge for a status line
+            // one-shot does not have, a live setting (the mode or the effort)
+            // changed mid-turn, or the agent's own housekeeping: none of it
+            // is answer text, so it stays off stdout.
+            Some(_) => {}
         }
     };
 
@@ -1282,6 +1250,18 @@ async fn run_one_shot_to(
     // completion behind a full ordinary op queue.
     let _ = op_tx.try_send(AgentOp::Shutdown);
     outcome
+}
+
+/// The answer text of `blocks`: what the model said that is not a thought, a
+/// rejected draft or a notice.
+fn answer_of(blocks: &[agent::turn::Block]) -> String {
+    blocks
+        .iter()
+        .filter_map(|block| match block {
+            agent::turn::Block::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Print a held answer segment to `out`; `true` when there was one.
@@ -1995,6 +1975,94 @@ mod cli_tests {
         );
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Shutdown)));
+    }
+
+    /// How far a rejected reply reaches is the transcript's: all the text
+    /// since the last call, though the call's step settled between its pieces.
+    #[tokio::test]
+    async fn one_shot_drops_all_the_text_since_the_call_when_the_reply_is_rejected() {
+        let (op_tx, _op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(16);
+        let args = serde_json::json!({ "path": "a.rs" });
+        for event in [
+            AgentEvent::TextDelta {
+                data: "Before the call.\n\n".to_string(),
+            },
+            AgentEvent::ToolStart {
+                label: registration::label_of("read", &args),
+                name: "read".to_string(),
+                args,
+                call_id: "c1".to_string(),
+            },
+            AgentEvent::TextDelta {
+                data: "partial".to_string(),
+            },
+            AgentEvent::ToolEnd {
+                call_id: "c1".to_string(),
+                result: r#"{"code":"ok","data":{"lines":1}}"#.to_string(),
+            },
+            AgentEvent::TextDelta {
+                data: " draft".to_string(),
+            },
+            AgentEvent::DraftRejected {
+                capability: "grounding".to_string(),
+                reason: "unsupported".to_string(),
+                draft_solid_bytes: None,
+            },
+            AgentEvent::TextDelta {
+                data: "Final.".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("a rejection is a notice, not a failure");
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "Before the call.\n\nFinal.\n"
+        );
+    }
+
+    /// The agent going away judges nothing: the answer held back is not
+    /// printed, only the failure.
+    #[tokio::test]
+    async fn one_shot_prints_nothing_it_held_when_the_agent_goes_away() {
+        let (op_tx, _op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(16);
+        event_tx
+            .send(AgentEvent::TextDelta {
+                data: "a draft the gate may still reject".to_string(),
+            })
+            .await
+            .unwrap();
+        drop(event_tx);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let error = run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect_err("the agent went away");
+        assert!(error.to_string().starts_with(Problem::AgentGone.title()));
+        assert!(out.is_empty(), "{:?}", String::from_utf8(out));
     }
 
     /// The first part of a continued reply is provisional: a gate that then

@@ -124,6 +124,7 @@ pub mod stream_filter;
 pub mod system_prompt;
 pub mod text;
 pub mod tool_offload;
+pub mod turn;
 #[cfg(test)]
 mod window_plan_tests;
 

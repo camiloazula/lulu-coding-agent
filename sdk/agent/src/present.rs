@@ -230,12 +230,31 @@ pub const STEP_STOPPED: &str = "Stopped before it finished";
 /// incomplete) and the step never reported a result.
 pub const STEP_NO_RESULT: &str = "Ended without a result";
 
+/// The words a turn you stopped closes on (§9.10), before how long it ran:
+/// a choice of yours, not a failure.
+pub const STOPPED_BY_YOU: &str = "Stopped by you";
+
+/// `Stopped by you after 12s`.
+#[must_use]
+pub fn stopped_by_you(elapsed_ms: u64) -> String {
+    format!("{STOPPED_BY_YOU} after {}", duration(elapsed_ms))
+}
+
 /// The result a step settled without its own end carries: a failure whose
 /// error is `why` ([`STEP_DENIED`], [`STEP_STOPPED`], [`STEP_NO_RESULT`]), so
 /// its `└` row reads it the way a failed call's does, in every frontend.
 #[must_use]
 pub fn unfinished_step(why: &str) -> String {
     serde_json::json!({ "error": why }).to_string()
+}
+
+/// Whether `result` is one a step settled without its own end carries
+/// ([`unfinished_step`]): there is no tool output behind it.
+#[must_use]
+pub fn is_unfinished_step(result: &str) -> bool {
+    [STEP_DENIED, STEP_STOPPED, STEP_NO_RESULT]
+        .into_iter()
+        .any(|why| result == unfinished_step(why))
 }
 
 /// The rows under a settled step (§9.6): only for a failure, where they say
@@ -308,6 +327,22 @@ pub struct FileChange {
     /// The file before the call; `None` for a file the call created.
     pub before: Option<String>,
     pub after: String,
+}
+
+impl FileChange {
+    /// The lines the change added and removed, `(+A, −D)`: a created file
+    /// adds all of its lines.
+    #[must_use]
+    pub fn line_changes(&self) -> (usize, usize) {
+        let before = self.before.as_deref().unwrap_or("");
+        similar::TextDiff::from_lines(before, self.after.as_str())
+            .iter_all_changes()
+            .fold((0, 0), |(added, removed), change| match change.tag() {
+                similar::ChangeTag::Insert => (added + 1, removed),
+                similar::ChangeTag::Delete => (added, removed + 1),
+                similar::ChangeTag::Equal => (added, removed),
+            })
+    }
 }
 
 /// The file change a successful `edit` or `write` result reports, or `None`

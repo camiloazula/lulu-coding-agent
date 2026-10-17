@@ -9,6 +9,7 @@ use crate::turn::TurnBlock;
 /// why nothing changed.
 pub(crate) fn sys_msg(app: &mut App, text: impl Into<String>) {
     app.conversation
+        .transcript
         .pending_blocks
         .push(TurnBlock::System { text: text.into() });
 }
@@ -16,6 +17,7 @@ pub(crate) fn sys_msg(app: &mut App, text: impl Into<String>) {
 /// A command that failed.
 pub(crate) fn error_msg(app: &mut App, text: impl Into<String>) {
     app.conversation
+        .transcript
         .pending_blocks
         .push(TurnBlock::Error { text: text.into() });
 }

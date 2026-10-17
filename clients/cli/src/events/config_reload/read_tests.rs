@@ -109,6 +109,7 @@ impl Fixture {
     fn said(&self) -> Vec<String> {
         self.app
             .conversation
+            .transcript
             .pending_blocks
             .iter()
             .filter_map(|block| match block {

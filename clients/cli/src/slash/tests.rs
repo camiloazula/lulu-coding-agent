@@ -317,7 +317,7 @@ async fn help_slash_dispatch_opens_panel_without_output_block() {
 
     assert_eq!(action, SlashAction::Continue);
     assert!(matches!(app.panel, panels::ActivePanel::Keys(_)));
-    assert!(app.conversation.pending_blocks.is_empty());
+    assert!(app.conversation.transcript.pending_blocks.is_empty());
 }
 
 #[tokio::test]
@@ -534,7 +534,7 @@ async fn invalid_profile_is_an_error_and_does_not_refresh_config() {
     assert!(app.settings.global_config.profile.is_none());
     assert!(op_rx.try_recv().is_err());
     assert!(matches!(
-        app.conversation.pending_blocks.as_slice(),
+        app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::Error { text }] if *text == agent::present::unknown_setting(
             agent::present::Setting::Profile,
             "unknown",
@@ -636,7 +636,7 @@ async fn an_effort_change_waits_for_a_pending_model_switch() {
 
     assert!(op_rx.try_recv().is_err(), "nothing sent mid-switch");
     assert!(app.settings.session_effort.is_empty());
-    let blocks = std::mem::take(&mut app.conversation.pending_blocks);
+    let blocks = std::mem::take(&mut app.conversation.transcript.pending_blocks);
     assert_eq!(blocks.len(), 3);
     assert!(blocks.iter().all(|block| matches!(
         block,
@@ -865,7 +865,7 @@ async fn status_slash_dispatch_opens_result_panel() {
 
     assert_eq!(action, SlashAction::Continue);
     assert!(matches!(app.panel, panels::ActivePanel::Status(_)));
-    assert!(app.conversation.pending_blocks.is_empty());
+    assert!(app.conversation.transcript.pending_blocks.is_empty());
 }
 
 #[tokio::test]
@@ -888,7 +888,7 @@ async fn unknown_slash_dispatch_is_an_error_row() {
     assert_eq!(action, SlashAction::Continue);
     assert!(matches!(app.panel, panels::ActivePanel::None));
     assert!(matches!(
-        app.conversation.pending_blocks.as_slice(),
+        app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::Error { text }]
             if text == "Unknown command: /wat. Type /keys to see every command."
     ));
@@ -927,19 +927,22 @@ async fn clear_slash_resets_view_and_requests_screen_clear() {
         Some("session-1".to_string()),
         vec![],
     );
-    app.conversation.pending_blocks.push(TurnBlock::UserBar {
-        text: "old prompt".to_string(),
-        verb_len: None,
-    });
+    app.conversation
+        .transcript
+        .pending_blocks
+        .push(TurnBlock::UserBar {
+            text: "old prompt".to_string(),
+            verb_len: None,
+        });
     app.push_transcript_cell(TurnBlock::System {
         text: "old transcript".to_string(),
     });
-    app.conversation.active_block = Some(TurnBlock::Text {
+    app.conversation.transcript.active_block = Some(TurnBlock::Text {
         text: "streaming".to_string(),
     });
     app.conversation.last_pushed_was_blank = false;
     app.conversation.last_pushed_kind = Some(crate::turn::BlockKind::Text);
-    app.conversation.last_response = "old response".to_string();
+    app.conversation.transcript.last_response = "old response".to_string();
     app.turn.pending_user_msgs.push_back(PendingMsg {
         text: "queued".to_string(),
         images: Vec::new(),
@@ -951,16 +954,16 @@ async fn clear_slash_resets_view_and_requests_screen_clear() {
 
     assert_eq!(action, SlashAction::ClearScreen);
     assert!(matches!(op_rx.try_recv().unwrap(), AgentOp::NewSession));
-    assert!(app.conversation.transcript_cells.is_empty());
-    assert!(app.conversation.active_block.is_none());
+    assert!(app.conversation.transcript.transcript_cells.is_empty());
+    assert!(app.conversation.transcript.active_block.is_none());
     assert!(app.conversation.last_pushed_was_blank);
     assert!(app.conversation.last_pushed_kind.is_none());
-    assert!(app.conversation.last_response.is_empty());
+    assert!(app.conversation.transcript.last_response.is_empty());
     assert!(app.turn.pending_user_msgs.is_empty());
     assert!(app.session_id.is_none());
     assert!(matches!(app.panel, panels::ActivePanel::None));
     assert!(matches!(
-        app.conversation.pending_blocks.as_slice(),
+        app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::System { text }] if text == "Conversation cleared."
     ));
 }
@@ -978,7 +981,7 @@ async fn clear_slash_sends_one_atomic_reset_while_streaming() {
         vec![],
     );
     app.start_stream();
-    app.conversation.active_block = Some(TurnBlock::Text {
+    app.conversation.transcript.active_block = Some(TurnBlock::Text {
         text: "old answer".to_string(),
     });
     let (op_tx, mut op_rx) = mpsc::channel(2);
@@ -991,7 +994,7 @@ async fn clear_slash_sends_one_atomic_reset_while_streaming() {
     assert!(op_rx.try_recv().is_err());
     assert!(app.turn.suppress_agent_events_until_session_cleared);
     assert!(app.turn.is_streaming);
-    assert!(app.conversation.active_block.is_none());
+    assert!(app.conversation.transcript.active_block.is_none());
     assert!(app.session_id.is_none());
 }
 
@@ -1054,7 +1057,7 @@ fn results_are_notices_and_failures_are_errors() {
     error_msg(&mut app, "Broken.");
 
     assert!(matches!(
-        app.conversation.pending_blocks.as_slice(),
+        app.conversation.transcript.pending_blocks.as_slice(),
         [
             TurnBlock::System { text: a },
             TurnBlock::System { text: b },
@@ -1110,7 +1113,7 @@ async fn permissions_change_the_session_and_only_save_writes_the_config() {
         Some("auto")
     );
     assert!(matches!(
-        app.conversation.pending_blocks.last(),
+        app.conversation.transcript.pending_blocks.last(),
         Some(TurnBlock::System { text }) if text == "Saved as default: permission mode auto"
     ));
 }
@@ -1133,7 +1136,7 @@ async fn invalid_permissions_guidance_includes_cycle() {
     assert!(op_rx.try_recv().is_err(), "nothing reaches the agent");
 
     assert!(matches!(
-        app.conversation.pending_blocks.as_slice(),
+        app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::Error { text }] if text.contains("default, auto, bypass, cycle")
     ));
 }
@@ -1163,7 +1166,7 @@ async fn turn_driving_command_send_failure_finishes_with_error() {
 
     assert!(!app.turn.is_streaming);
     assert!(matches!(
-        app.conversation.pending_blocks.last(),
+        app.conversation.transcript.pending_blocks.last(),
         Some(TurnBlock::Error { text }) if text.contains("agent is unavailable")
     ));
 }
@@ -1464,7 +1467,7 @@ async fn skills_subcommands_open_panel_without_mutating_config() {
 
     assert!(matches!(app.panel, panels::ActivePanel::Skills(_)));
     assert!(app.settings.global_config.skills_trusted_pins().is_empty());
-    assert!(app.conversation.pending_blocks.is_empty());
+    assert!(app.conversation.transcript.pending_blocks.is_empty());
 }
 
 #[test]
@@ -1481,7 +1484,8 @@ fn copy_hands_the_clipboard_a_scrubbed_last_response() {
     );
     // A pasted shell line must not carry the escape sequence the TUI never
     // showed, nor a bidi override that reverses what the user reads.
-    app.conversation.last_response = "echo hi\x1b]0;pwned\x07\n\u{202e}rm -rf /".to_string();
+    app.conversation.transcript.last_response =
+        "echo hi\x1b]0;pwned\x07\n\u{202e}rm -rf /".to_string();
     assert_eq!(session::clipboard_text(&app), "echo hi]0;pwned\nrm -rf /");
 }
 
@@ -1543,6 +1547,7 @@ fn thinking_app_declaring(engine: Option<agent::model::Engine>, levels: Option<[
 /// The notices and errors the transcript holds, in order.
 fn system_rows(app: &App) -> Vec<String> {
     app.conversation
+        .transcript
         .pending_blocks
         .iter()
         .filter_map(|block| match block {
@@ -1891,12 +1896,16 @@ async fn a_chip_glued_to_the_verb_is_an_unknown_command() {
         drop(op_tx);
         assert!(op_rx.recv().await.is_none(), "{typed}: nothing sent");
         assert!(
-            app.conversation.pending_blocks.iter().any(|block| matches!(
-                block,
-                TurnBlock::Error { text, .. } if text.starts_with("Unknown command")
-            )),
+            app.conversation
+                .transcript
+                .pending_blocks
+                .iter()
+                .any(|block| matches!(
+                    block,
+                    TurnBlock::Error { text, .. } if text.starts_with("Unknown command")
+                )),
             "{typed}: {:?}",
-            app.conversation.pending_blocks
+            app.conversation.transcript.pending_blocks
         );
     }
 }

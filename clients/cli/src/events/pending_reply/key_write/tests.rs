@@ -268,6 +268,7 @@ impl Fixture {
     fn errors(&self) -> Vec<String> {
         self.app
             .conversation
+            .transcript
             .pending_blocks
             .iter()
             .filter_map(|block| match block {
@@ -484,6 +485,7 @@ async fn a_wait_that_was_stopped_or_invalidated_still_applies_the_result() {
             !fixture
                 .app
                 .conversation
+                .transcript
                 .pending_blocks
                 .iter()
                 .any(|block| matches!(block, TurnBlock::System { text } if text.contains("stale"))),
@@ -506,7 +508,7 @@ async fn a_write_refused_for_a_busy_slot_leaves_the_form_as_it_was() {
 
     assert!(!fixture.the_key_is_in_the_keyring("provider:Local Ollama"));
     assert!(matches!(
-        fixture.app.conversation.pending_blocks.as_slice(),
+        fixture.app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::System { text }] if text.contains("the API key was not saved")
     ));
     let screen = fixture.screen();
@@ -1005,7 +1007,7 @@ async fn a_rename_refused_for_a_busy_slot_changes_nothing() {
     assert!(fixture.configured("Groq") && !fixture.configured("Fast Groq"));
     assert!(fixture.entry("provider:Fast Groq").is_none());
     assert!(matches!(
-        fixture.app.conversation.pending_blocks.as_slice(),
+        fixture.app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::System { text }] if text.contains("nothing was changed")
     ));
     assert!(!fixture.screen().contains("saving…"));

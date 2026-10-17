@@ -392,7 +392,7 @@ fn answer_approval(app: &mut App, choice: Choice) -> KeyAction {
                 if let Some(call_id) = &prompt.call_id {
                     app.deny_step(
                         call_id,
-                        Some((
+                        Some(agent::turn::Unstarted::new(
                             prompt.tool_name.clone(),
                             prompt.label.clone(),
                             prompt.args.clone(),

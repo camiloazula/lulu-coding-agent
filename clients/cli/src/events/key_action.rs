@@ -525,7 +525,7 @@ mod tests {
         assert!(op_rx.try_recv().is_err(), "no config reload");
         assert!(app.settings.config.permission_mode().is_none());
         assert!(matches!(
-            app.conversation.pending_blocks.as_slice(),
+            app.conversation.transcript.pending_blocks.as_slice(),
             [TurnBlock::System { text }] if text == "Permission mode is auto for this session"
         ));
     }
@@ -603,7 +603,7 @@ mod tests {
             agent::config::DEFAULT_EFFORT
         );
         assert!(matches!(
-            app.conversation.pending_blocks.as_slice(),
+            app.conversation.transcript.pending_blocks.as_slice(),
             [TurnBlock::System { text }] if text == "Effort is high for this session"
         ));
     }
@@ -675,7 +675,7 @@ mod tests {
             agent::config::DEFAULT_EFFORT
         );
         assert!(matches!(
-            app.conversation.pending_blocks.as_slice(),
+            app.conversation.transcript.pending_blocks.as_slice(),
             [TurnBlock::Error { text }] if text.starts_with("Unknown effort 'max' for openai")
         ));
     }
@@ -767,7 +767,7 @@ mod tests {
             "it moved, it was not copied"
         );
         assert!(matches!(
-            app.conversation.pending_blocks.as_slice(),
+            app.conversation.transcript.pending_blocks.as_slice(),
             [TurnBlock::System { text }] if text == "Renamed provider Work to Home."
         ));
     }
@@ -840,7 +840,7 @@ mod tests {
             .session_effort
             .contains_key(&agent::ProviderName::new("Work").unwrap()));
         assert!(matches!(
-            app.conversation.pending_blocks.as_slice(),
+            app.conversation.transcript.pending_blocks.as_slice(),
             [TurnBlock::System { text }]
                 if text.starts_with("Still waiting for") && text.ends_with("the config reload follows it.")
         ));
@@ -877,7 +877,7 @@ mod tests {
             .session_effort
             .contains_key(&agent::ProviderName::new("Work").unwrap()));
         assert!(matches!(
-            app.conversation.pending_blocks.last(),
+            app.conversation.transcript.pending_blocks.last(),
             Some(TurnBlock::System { text }) if text == "Renamed provider Work to Home."
         ));
         // Sent once: nothing is left owed.
@@ -928,7 +928,7 @@ mod tests {
         let event = pending_rx.recv().await.unwrap();
         pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
         assert!(matches!(
-            app.conversation.pending_blocks.last(),
+            app.conversation.transcript.pending_blocks.last(),
             Some(TurnBlock::System { text })
                 if text == "Renamed provider Work to Home. Skills refreshed."
         ));
@@ -1068,7 +1068,7 @@ mod tests {
         pending_reply::handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
         assert_eq!(status_reasoning_label(&app), "effort: high");
         assert!(matches!(
-            app.conversation.pending_blocks.last(),
+            app.conversation.transcript.pending_blocks.last(),
             Some(TurnBlock::System { text })
                 if text == "Renamed provider Work to Home. Config reloaded from disk."
         ));
@@ -1112,7 +1112,7 @@ mod tests {
         .await;
 
         assert!(matches!(
-            app.conversation.pending_blocks.as_slice(),
+            app.conversation.transcript.pending_blocks.as_slice(),
             [TurnBlock::System { text }] if text.contains("current turn")
         ));
     }

@@ -113,9 +113,9 @@ async fn three_reads_in_a_row_print_as_one_row() {
     let rows = printed(&mut app);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert!(rows[0].starts_with("  ✓ Read    3 files  ▸"), "{rows:?}");
-    assert!(app.conversation.held_steps.is_empty());
+    assert!(app.conversation.transcript.held_steps.is_empty());
     assert!(matches!(
-        app.conversation.transcript_cells.last().map(|cell| &cell.block),
+        app.conversation.transcript.transcript_cells.last().map(|cell| &cell.block),
         Some(TurnBlock::Steps { steps }) if steps.len() == 3
     ));
     assert!(

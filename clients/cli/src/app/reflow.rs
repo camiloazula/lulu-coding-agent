@@ -4,7 +4,7 @@
 //! lines into it, the terminal owns those rows. When the user resizes
 //! width, the terminal's own rewrap is unreliable for our mixed content
 //! (markdown tables, code-block rules, padded user bars). The reflow path
-//! treats `app.conversation.transcript_cells` as authoritative, wipes terminal
+//! treats `app.conversation.transcript.transcript_cells` as authoritative, wipes terminal
 //! scrollback, and re-emits at the new width.
 //!
 //! This module owns the *when*, not the *how*: when a resize lands we arm

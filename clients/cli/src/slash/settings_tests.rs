@@ -111,7 +111,7 @@ async fn every_name_and_alias_opens_its_tab_with_its_row_focused() {
                 assert_eq!(focused(&app).as_deref(), Some(row), "{command}");
             }
             assert!(
-                app.conversation.pending_blocks.is_empty(),
+                app.conversation.transcript.pending_blocks.is_empty(),
                 "{command} says nothing"
             );
         }
@@ -196,11 +196,12 @@ async fn permissions_bypass_save_still_works() {
     );
     assert!(!app.panel.is_open());
     assert!(matches!(
-        app.conversation.pending_blocks.as_slice(),
+        app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::System { text }] if text == "Saved as default: permission mode bypass"
     ));
     // Drawn as §9.9's notice: `→` and the one line.
-    let lines = crate::turn::render::block_to_lines(&app.conversation.pending_blocks[0], 80);
+    let lines =
+        crate::turn::render::block_to_lines(&app.conversation.transcript.pending_blocks[0], 80);
     let drawn: String = lines[0]
         .spans
         .iter()
@@ -235,7 +236,7 @@ async fn resume_with_an_id_loads_the_session() {
     let mut app = app();
     run(&mut app, "/resume a b").await;
     assert!(matches!(
-        app.conversation.pending_blocks.as_slice(),
+        app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::Error { text }] if text.contains("/resume [id]")
     ));
 }
@@ -255,11 +256,12 @@ async fn no_slash_result_renders_as_a_tool_row() {
             handle_slash(&mut app, &op_tx, &pending_tx, &typed).await;
             assert!(
                 !app.conversation
+                    .transcript
                     .pending_blocks
                     .iter()
                     .any(|block| matches!(block, TurnBlock::ToolCall { .. })),
                 "{typed}: {:?}",
-                app.conversation.pending_blocks
+                app.conversation.transcript.pending_blocks
             );
         }
     }
@@ -281,7 +283,7 @@ async fn no_slash_result_renders_as_a_tool_row() {
     )
     .await;
     assert!(matches!(
-        app.conversation.pending_blocks.as_slice(),
+        app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::System { text }, TurnBlock::Error { .. }] if text == "Reloaded."
     ));
 }

@@ -80,10 +80,14 @@ impl App {
             self.aside = Some(aside);
             return;
         };
-        self.conversation.pending_blocks.push(TurnBlock::System {
-            text: agent::present::aside_notice(&aside.question),
-        });
         self.conversation
+            .transcript
+            .pending_blocks
+            .push(TurnBlock::System {
+                text: agent::present::aside_notice(&aside.question),
+            });
+        self.conversation
+            .transcript
             .pending_blocks
             .push(TurnBlock::Text { text: answer });
     }
@@ -169,7 +173,7 @@ mod tests {
         app.open_aside("why?");
         app.keep_aside();
         assert!(app.aside.is_some(), "nothing to keep yet");
-        assert!(app.conversation.pending_blocks.is_empty());
+        assert!(app.conversation.transcript.pending_blocks.is_empty());
 
         let id = app.open_aside("why?");
         app.settle_aside(id, Ok("Because.".to_string()));
@@ -178,6 +182,7 @@ mod tests {
         assert!(app.aside.is_none());
         let blocks: Vec<(&str, &str)> = app
             .conversation
+            .transcript
             .pending_blocks
             .iter()
             .map(|block| match block {

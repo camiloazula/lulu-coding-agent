@@ -504,6 +504,15 @@ pub(crate) enum Redo {
     TryAgain,
 }
 
+impl From<agent::turn::Redo> for Redo {
+    fn from(redo: agent::turn::Redo) -> Self {
+        match redo {
+            agent::turn::Redo::Resume => Self::Resume,
+            agent::turn::Redo::TryAgain => Self::TryAgain,
+        }
+    }
+}
+
 impl Redo {
     pub(crate) const ALL: [Self; 2] = [Self::Resume, Self::TryAgain];
 

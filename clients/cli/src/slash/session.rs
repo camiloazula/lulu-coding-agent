@@ -76,11 +76,11 @@ async fn start_new_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) -> bool
 /// terminal controls, bidi overrides and zero-width characters stripped, so
 /// a paste into a shell cannot carry an escape sequence the TUI never showed.
 pub(crate) fn clipboard_text(app: &App) -> String {
-    sanitize_text(&app.conversation.last_response).into_owned()
+    sanitize_text(&app.conversation.transcript.last_response).into_owned()
 }
 
 pub(crate) fn copy(app: &mut App) {
-    if app.conversation.last_response.is_empty() {
+    if app.conversation.transcript.last_response.is_empty() {
         sys_msg(app, "Nothing to copy yet.");
     } else {
         let text = clipboard_text(app);

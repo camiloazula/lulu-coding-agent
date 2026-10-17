@@ -1,0 +1,192 @@
+//! The transcript as turns (design spec §9.4): the person's message, the
+//! steps and text and problems that followed, and what a turn that is done
+//! says of itself in one row. [`Transcript::begin`] opens a turn and
+//! [`Transcript::finish`] closes it, so nothing downstream decides where a turn
+//! starts or what ends it.
+//!
+//! This is a view over the blocks the transcript holds (the ones a consumer
+//! took, the ones waiting, the ones running), in the order they are read.
+//! It is for a consumer that keeps what it takes ([`Transcript::mark_taken`]);
+//! one that takes blocks away for good (ACP, one-shot) reads the stream.
+
+use std::time::Instant;
+
+use capabilities_core::ToolIdentity;
+
+use super::{Block, Failure, ToolStatus, Transcript};
+use crate::present::{self, Problem};
+
+/// One turn, as the app lists it.
+#[derive(Debug)]
+pub struct TurnView<'a> {
+    /// What the person said to begin it; `None` for a turn nobody asked
+    /// for (a `/retry`, a compaction).
+    pub message: Option<&'a str>,
+    /// Everything the turn holds, in order, the person's message first.
+    pub blocks: Vec<&'a Block>,
+    /// The turn has ended (`finish`). The last turn of a running
+    /// conversation is not.
+    pub done: bool,
+    /// How many steps it ran, those folded into one block included.
+    pub steps: usize,
+    /// The lines its edits and new files added and removed.
+    pub added: usize,
+    pub removed: usize,
+    /// How long it took, once it is done.
+    pub elapsed_ms: Option<u64>,
+    /// The problem it ended on: a stop, an early end, a failure.
+    pub problem: Option<&'a Block>,
+    /// What a folded turn says: the answer's first sentence, or the problem's
+    /// title when it ended in one.
+    pub summary: String,
+}
+
+impl Transcript {
+    /// The index in the stream of the next block to arrive: blocks taken and
+    /// dropped past the cap, kept, held, waiting, running and streaming.
+    pub(super) fn stream_len(&self) -> usize {
+        self.dropped
+            + self.transcript_cells.len()
+            + self.held_steps.len()
+            + self.pending_blocks.len()
+            + self.running_steps.len()
+            + usize::from(self.active_block.is_some())
+    }
+
+    /// The conversation's turns, oldest first. Blocks pushed between turns
+    /// (a command's output) belong to the turn before them.
+    #[must_use]
+    pub fn turns(&self) -> Vec<TurnView<'_>> {
+        let stream: Vec<&Block> = self
+            .transcript_cells
+            .iter()
+            .map(|cell| &cell.block)
+            .chain(&self.held_steps)
+            .chain(&self.pending_blocks)
+            .chain(&self.running_steps)
+            .chain(self.active_block.as_ref())
+            .collect();
+        let at = |index: usize| index.saturating_sub(self.dropped).min(stream.len());
+        self.marks
+            .iter()
+            .enumerate()
+            .map(|(turn, mark)| {
+                let end = self
+                    .marks
+                    .get(turn + 1)
+                    .map_or(stream.len(), |next| at(next.start));
+                let blocks = stream[at(mark.start).min(end)..end].to_vec();
+                view(
+                    mark.message.as_deref(),
+                    blocks,
+                    mark.ended.map(|ended| elapsed_ms(mark.began, ended)),
+                )
+            })
+            .collect()
+    }
+}
+
+fn elapsed_ms(began: Instant, ended: Instant) -> u64 {
+    u64::try_from(ended.saturating_duration_since(began).as_millis()).unwrap_or(u64::MAX)
+}
+
+fn view<'a>(message: Option<&'a str>, blocks: Vec<&'a Block>, took: Option<u64>) -> TurnView<'a> {
+    let mut steps = 0;
+    let (mut added, mut removed) = (0, 0);
+    let mut count = |step: &Block| {
+        if let Block::ToolCall {
+            name,
+            status,
+            result,
+            ..
+        } = step
+        {
+            steps += 1;
+            let change = ToolIdentity::parse(name)
+                .filter(|_| *status == ToolStatus::Done)
+                .zip(result.as_deref())
+                .and_then(|(tool, result)| present::file_change(tool, result));
+            if let Some((a, r)) = change.map(|change| change.line_changes()) {
+                added += a;
+                removed += r;
+            }
+        }
+    };
+    for block in &blocks {
+        match block {
+            Block::Steps { steps } => steps.iter().for_each(&mut count),
+            other => count(other),
+        }
+    }
+    let problem = blocks.iter().copied().find(|block| {
+        matches!(
+            block,
+            Block::Incomplete { .. }
+                | Block::Failed { .. }
+                | Block::Cancelled { .. }
+                | Block::AgentGone
+        )
+    });
+    let summary = problem.map_or_else(|| answer_summary(&blocks), problem_title);
+    TurnView {
+        message,
+        blocks,
+        done: took.is_some(),
+        steps,
+        added,
+        removed,
+        elapsed_ms: took,
+        problem,
+        summary,
+    }
+}
+
+/// The title of the problem a turn ended on (§9.10).
+fn problem_title(block: &Block) -> String {
+    match block {
+        Block::Incomplete { ending } => Problem::incomplete(ending).title().to_string(),
+        Block::Failed { failure, .. } => match failure {
+            Failure::Run => Problem::Failed,
+            Failure::OutOfMemory => Problem::OutOfMemory,
+            Failure::Session => Problem::NotRun,
+        }
+        .title()
+        .to_string(),
+        Block::Cancelled { .. } => present::STOPPED_BY_YOU.to_string(),
+        _ => Problem::AgentGone.title().to_string(),
+    }
+}
+
+/// The first sentence of the turn's answer: the last text block that is
+/// not a draft or narration.
+fn answer_summary(blocks: &[&Block]) -> String {
+    blocks
+        .iter()
+        .rev()
+        .find_map(|block| match block {
+            Block::Text { text } if !text.trim().is_empty() => Some(first_sentence(text)),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// `text` up to the end of its first sentence: its first paragraph, its
+/// whitespace folded, cut after the first `.`, `!` or `?` that ends a word.
+#[must_use]
+pub fn first_sentence(text: &str) -> String {
+    let paragraph = text
+        .split("\n\n")
+        .map(str::trim)
+        .find(|paragraph| !paragraph.is_empty())
+        .unwrap_or("");
+    let folded = paragraph.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut end = folded.len();
+    let chars: Vec<(usize, char)> = folded.char_indices().collect();
+    for (at, (index, c)) in chars.iter().enumerate() {
+        if matches!(c, '.' | '!' | '?') && chars.get(at + 1).is_none_or(|(_, next)| *next == ' ') {
+            end = index + c.len_utf8();
+            break;
+        }
+    }
+    folded[..end].to_string()
+}

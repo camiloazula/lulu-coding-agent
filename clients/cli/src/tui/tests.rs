@@ -126,7 +126,7 @@ fn the_status_line_is_always_the_last_section() {
 #[test]
 fn a_short_screen_shrinks_the_live_block_then_the_panel() {
     let mut app = test_app();
-    app.conversation.active_block = Some(thinking());
+    app.conversation.transcript.active_block = Some(thinking());
     app.panel = crate::panels::ActivePanel::settings(crate::panels::PermissionsSheet::new(
         capability_permission::Mode::Default,
     ));
@@ -424,7 +424,7 @@ fn idle_input_reuses_existing_scrollback_margin() {
 fn working_has_one_separator_after_active_content() {
     let mut app = test_app();
     app.turn.is_streaming = true;
-    app.conversation.active_block = Some(thinking());
+    app.conversation.transcript.active_block = Some(thinking());
     app.conversation.last_pushed_was_blank = true;
 
     let active_rows = u16::try_from(active_lines(&app, 80).len()).unwrap();
@@ -453,7 +453,7 @@ fn working_reuses_existing_scrollback_separator() {
 #[test]
 fn active_section_absent_without_an_in_flight_block() {
     let app = test_app();
-    assert!(app.conversation.active_block.is_none());
+    assert!(app.conversation.transcript.active_block.is_none());
     let layout = compute_chrome(&app, 1, 0, 0);
     assert_eq!(
         layout.height_of(Section::Active),
@@ -465,7 +465,7 @@ fn active_section_absent_without_an_in_flight_block() {
 #[test]
 fn active_section_present_with_an_in_flight_block() {
     let mut app = test_app();
-    app.conversation.active_block = Some(TurnBlock::ToolCall {
+    app.conversation.transcript.active_block = Some(TurnBlock::ToolCall {
         label: crate::registration::label_of("bash", &Value::Null),
         call_id: "c1".into(),
         name: "bash".into(),
@@ -486,7 +486,7 @@ fn active_section_present_with_an_in_flight_block() {
 fn a_blank_text_tail_reserves_only_one_separator_before_working() {
     let mut app = test_app();
     app.turn.is_streaming = true;
-    app.conversation.active_block = Some(TurnBlock::Text { text: "\n".into() });
+    app.conversation.transcript.active_block = Some(TurnBlock::Text { text: "\n".into() });
     app.conversation.last_pushed_kind = Some(BlockKind::Thinking);
     app.conversation.last_pushed_was_blank = false;
 
@@ -506,7 +506,7 @@ fn a_blank_text_tail_reserves_only_one_separator_before_working() {
 fn streaming_text_is_drawn_live_one_blank_row_from_each_neighbour() {
     let mut app = test_app();
     app.turn.is_streaming = true;
-    app.conversation.active_block = Some(TurnBlock::Text {
+    app.conversation.transcript.active_block = Some(TurnBlock::Text {
         text: "partial response".into(),
     });
     app.conversation.last_pushed_kind = Some(BlockKind::Thinking);
@@ -536,7 +536,7 @@ fn active_sep_skipped_when_scrollback_already_ends_blank() {
     // A thinking block opens right after the echoed prompt, whose
     // mandatory trailing blank already sits in scrollback.
     let mut app = test_app();
-    app.conversation.active_block = Some(thinking());
+    app.conversation.transcript.active_block = Some(thinking());
     app.conversation.last_pushed_kind = Some(BlockKind::UserBar);
     app.conversation.last_pushed_was_blank = true;
     let active_rows = u16::try_from(active_lines(&app, 80).len()).unwrap();
@@ -553,7 +553,7 @@ fn active_sep_fires_when_scrollback_does_not_end_blank() {
     // Previous block was a tool call (no trailing blank), so the active
     // thinking region does need a separator of its own.
     let mut app = test_app();
-    app.conversation.active_block = Some(thinking());
+    app.conversation.transcript.active_block = Some(thinking());
     app.conversation.last_pushed_kind = Some(BlockKind::Steps);
     app.conversation.last_pushed_was_blank = false;
     let active_rows = u16::try_from(active_lines(&app, 80).len()).unwrap();
@@ -679,7 +679,7 @@ fn the_reasoning_tail_gives_up_its_rows_before_the_thinking_row() {
 
     let mut app = test_app();
     app.turn.is_streaming = true;
-    app.conversation.active_block = Some(TurnBlock::Thinking {
+    app.conversation.transcript.active_block = Some(TurnBlock::Thinking {
         text: "one\ntwo\nthree".into(),
         elapsed_ms: None,
     });

@@ -118,10 +118,7 @@ pub(super) fn render_cancelled(elapsed_ms: u64) -> Vec<Line<'static>> {
     vec![Line::from(vec![
         Span::raw("  "),
         Span::styled(Glyph::Halted.marker(), hint),
-        Span::styled(
-            format!("Stopped by you after {}", format::duration(elapsed_ms)),
-            hint,
-        ),
+        Span::styled(agent::present::stopped_by_you(elapsed_ms), hint),
     ])]
 }
 

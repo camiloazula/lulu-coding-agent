@@ -81,7 +81,7 @@ pub(crate) fn approval_summary(name: &str, args: &Value) -> String {
 pub(super) fn render_tool_call_block(
     name: &str,
     label: &ToolLabel,
-    status: &ToolStatus,
+    status: ToolStatus,
     result: Option<&str>,
     elapsed_ms: Option<u64>,
     width: usize,
@@ -154,7 +154,7 @@ pub(super) fn render_pending_call(verb: &str, elapsed_ms: u64, width: usize) -> 
 /// The verb is the first step's own (they fold by kind, so they share it).
 pub(super) fn render_folded_steps(steps: &[TurnBlock], width: usize) -> Vec<Line<'static>> {
     let Some((verb, (one, many))) = steps.first().and_then(|first| {
-        let noun = step::fold_verb(first)?.fold_noun()?;
+        let noun = agent::turn::steps::fold_verb(first)?.fold_noun()?;
         match first {
             TurnBlock::ToolCall { label, .. } => Some((label.verb.as_str(), noun)),
             _ => None,

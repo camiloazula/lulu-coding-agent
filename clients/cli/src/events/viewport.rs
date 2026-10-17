@@ -100,7 +100,7 @@ pub(crate) fn viewport_height(app: &mut App, screen: ratatui::layout::Size) -> u
     app.screen_rows = Some(screen.height);
     let wanted = desired_chrome_height(app, screen.width);
     let room = if matches!(
-        app.conversation.active_block,
+        app.conversation.transcript.active_block,
         Some(crate::turn::TurnBlock::Text { .. })
     ) {
         ROOM_ABOVE_LIVE_TEXT

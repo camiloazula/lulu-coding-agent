@@ -217,6 +217,14 @@ const DYING_PROMPT: &str = "stop the agent";
 /// A prompt whose agent dies with a call running.
 const DYING_MID_CALL_PROMPT: &str = "stop the agent mid call";
 
+/// A prompt at which the agent goes away with answer text, and a thought
+/// behind it, still held back.
+const DYING_WITH_HELD_TEXT_PROMPT: &str = "stop the agent with text held";
+/// A prompt whose turn goes idle (no `Done`) with a call still running.
+const IDLE_WITH_CALL_PROMPT: &str = "go idle with a call running";
+/// A prompt whose turn goes idle while a permission request is open.
+const IDLE_WHILE_ASKING_PROMPT: &str = "go idle while asking";
+
 /// A prompt whose call is a compound command, which no session rule covers.
 const COMPOUND_PROMPT: &str = "run two commands";
 
@@ -385,6 +393,9 @@ fn scripted_agent(
                     let clamped_run = text == CLAMPED_RUN_PROMPT;
                     let dies = text == DYING_PROMPT;
                     let dies_mid_call = text == DYING_MID_CALL_PROMPT;
+                    let dies_with_text = text == DYING_WITH_HELD_TEXT_PROMPT;
+                    let idle_with_call = text == IDLE_WITH_CALL_PROMPT;
+                    let idle_while_asking = text == IDLE_WHILE_ASKING_PROMPT;
                     let compacts = text == COMPACTING_PROMPT;
                     let compacts_in_turn = text == COMPACTING_IN_TURN_PROMPT;
                     let stops_mid_call = text == STOPPED_MID_CALL_PROMPT;
@@ -435,6 +446,49 @@ fn scripted_agent(
                     }
                     if dies {
                         return;
+                    }
+                    if dies_with_text {
+                        for event in [
+                            AgentEvent::TextDelta {
+                                data: "A draft the gate may still reject.".to_string(),
+                            },
+                            AgentEvent::ThinkingDelta {
+                                data: "held behind the text".to_string(),
+                            },
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        return;
+                    }
+                    if idle_with_call {
+                        let args = json!({ "command": "sleep 60" });
+                        for event in [
+                            AgentEvent::ToolStart {
+                                label: agent::capabilities_core::tool_label("bash", &args),
+                                name: "bash".to_string(),
+                                args,
+                                call_id: "call_idle".to_string(),
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
+                    if idle_while_asking {
+                        for event in [
+                            AgentEvent::ApprovalRequest {
+                                approval_id: 77,
+                                tool_name: "bash".to_string(),
+                                args: json!({ "command": "sleep 60" }),
+                                call_id: "call_ask".to_string(),
+                                session_rule: None,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
                     }
                     if dies_mid_call {
                         let args = json!({ "command": "sleep 60" });
@@ -2815,6 +2869,75 @@ async fn a_gone_agent_reads_as_its_problem() {
         agent_messages(&client),
         ["✗ The agent stopped unexpectedly\nRestart the agent from your editor."]
     );
+}
+
+/// The agent gone with answer text held back (a draft its gate has not
+/// judged) sends none of it, nor the thought behind it: only the problem.
+/// The calls it stopped are settled; nothing else the turn held is said.
+#[tokio::test]
+async fn a_gone_agent_sends_nothing_it_held_back() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        let _ = cx
+            .send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(
+                    DYING_WITH_HELD_TEXT_PROMPT,
+                ))],
+            ))
+            .block_task()
+            .await;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client),
+        ["✗ The agent stopped unexpectedly\nRestart the agent from your editor."]
+    );
+    assert!(
+        thought_texts(&client.updates).is_empty(),
+        "{:?}",
+        thought_texts(&client.updates)
+    );
+}
+
+/// A turn that goes idle before `Done` with a call still running settles the
+/// call as stopped: it never reads as completed with an empty result.
+#[tokio::test]
+async fn an_idle_turn_settles_the_call_still_running_as_stopped() {
+    let harness = prompted(IDLE_WITH_CALL_PROMPT, "allow").await;
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        call_statuses(&client.updates, "call_idle"),
+        [json!("in_progress"), json!("failed")]
+    );
+    let stopped = client.updates.iter().any(|update| {
+        matches!(update, SessionUpdate::ToolCallUpdate(update)
+            if update.tool_call_id.0.as_ref() == "call_idle"
+                && serde_json::to_string(&update.fields)
+                    .is_ok_and(|fields| fields.contains(agent::present::STEP_STOPPED)))
+    });
+    assert!(stopped, "the stop says why: {:?}", client.updates);
+}
+
+/// The same when the idle turn ends a permission wait: the call the request
+/// announced settles as stopped, not as a call that completed.
+#[tokio::test]
+async fn an_idle_turn_ending_a_permission_wait_settles_the_asked_call() {
+    let harness = prompted(IDLE_WHILE_ASKING_PROMPT, "allow_late").await;
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        call_statuses(&client.updates, "call_ask"),
+        [json!("pending"), json!("failed")]
+    );
+    let stopped = client.updates.iter().any(|update| {
+        matches!(update, SessionUpdate::ToolCallUpdate(update)
+            if update.tool_call_id.0.as_ref() == "call_ask"
+                && serde_json::to_string(&update.fields)
+                    .is_ok_and(|fields| fields.contains(agent::present::STEP_STOPPED)))
+    });
+    assert!(stopped, "the stop says why: {:?}", client.updates);
 }
 
 /// What ACP advertises is the builtin table less its terminal-only rows,

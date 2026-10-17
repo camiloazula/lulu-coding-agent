@@ -36,6 +36,7 @@ fn texts(parts: &[Part]) -> Vec<String> {
 /// The commands of the `!cmd` rows printed so far.
 fn printed_runs(app: &App) -> Vec<String> {
     app.conversation
+        .transcript
         .pending_blocks
         .iter()
         .filter_map(|block| match block {
@@ -85,7 +86,7 @@ fn a_run_skipped_says_so_and_is_never_sent() {
     app.skip_shell_runs();
     assert!(!app.shell.is_asking());
     assert!(matches!(
-        app.conversation.pending_blocks.last(),
+        app.conversation.transcript.pending_blocks.last(),
         Some(TurnBlock::System { text }) if *text == skipped("env")
     ));
     assert!(app.take_shell_parts().is_empty());
@@ -106,13 +107,16 @@ fn a_run_during_a_turn_waits_and_is_printed_when_the_turn_ends() {
     app.save_shell_runs();
     assert!(printed_runs(&app).is_empty(), "the turn still runs");
 
-    app.conversation.pending_blocks.push(TurnBlock::Text {
-        text: "the turn's answer".into(),
-    });
+    app.conversation
+        .transcript
+        .pending_blocks
+        .push(TurnBlock::Text {
+            text: "the turn's answer".into(),
+        });
     app.finish_stream();
     assert_eq!(printed_runs(&app), ["cargo test"]);
     assert!(matches!(
-        app.conversation.pending_blocks.last(),
+        app.conversation.transcript.pending_blocks.last(),
         Some(TurnBlock::ToolCall { .. })
     ));
     let parts = texts(&app.take_shell_parts());
@@ -133,7 +137,7 @@ fn a_run_skipped_during_a_turn_leaves_nothing() {
     app.shell_run_finished(run("env", ToolStatus::Done, "TOKEN=x"));
     app.skip_shell_runs();
     app.finish_stream();
-    assert!(app.conversation.pending_blocks.is_empty());
+    assert!(app.conversation.transcript.pending_blocks.is_empty());
     assert!(app.take_shell_parts().is_empty());
 }
 

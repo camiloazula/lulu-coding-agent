@@ -1,8 +1,9 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
 
+use agent::turn::{Block, Transcript, Unstarted};
 use agent::{first_line, present, IncompleteReason};
 
 use super::{
@@ -107,26 +108,18 @@ impl AcpState {
 
         let mut rx = self.turn.lock().await;
         let mut output_done = false;
-        // Answer text held back until we know what it is. ACP cannot take a
-        // message chunk back, and a capability's `before_finish` may still
-        // reject the answer being streamed, so text is sent only at the end
-        // of its segment: as a message when a tool call or the end of the run
-        // follows it, or as a thought when it was a rejected draft. Thoughts and
-        // notices that follow held text wait behind it, in order (`Held`), and
-        // a rejection takes back the text of every piece. Editors see each
-        // segment whole instead of token by token.
-        let mut pending = Held::default();
+        // What the turn is, as the transcript (`agent::turn`) holds it. ACP
+        // cannot take a message chunk back, and a capability's `before_finish`
+        // may still reject the answer being streamed, so the transcript keeps
+        // the answer text, and the thoughts and notices that follow it, until
+        // the end of its segment: as a message when a tool call or the end of
+        // the run follows it, or as a thought when it was a rejected draft.
+        // Editors see each segment whole instead of token by token.
+        let mut wire = Wire::new(prompt_start);
         let mut stop_reason = StopReason::EndTurn;
-        // Each call as it started, by call id: its permission request shows
-        // the same words as the `tool_call` the editor already has, and its
-        // end adds its meta to them.
-        let mut started: HashMap<String, Started> = HashMap::new();
         // Events that arrived while a permission request was open, with when
         // each arrived, handled after its answer in the order they came.
         let mut held: VecDeque<(AgentEvent, Instant)> = VecDeque::new();
-        // The calls settled without their own end (a deny): a start or an
-        // end that arrives for one later changes nothing.
-        let mut settled: HashSet<String> = HashSet::new();
         let cwd = self.active_cwd();
         loop {
             let (event, arrived) = if let Some(item) = held.pop_front() {
@@ -134,37 +127,50 @@ impl AcpState {
             } else {
                 let Some(event) = rx.recv().await else {
                     // Nothing will end the calls still running.
-                    self.settle_stopped(cx, sid, &mut started, cwd.as_deref())?;
+                    self.settle_stopped(cx, sid, &mut wire, cwd.as_deref())?;
                     return self.agent_gone_turn(cx, sid);
                 };
                 (event, Instant::now())
             };
-            match event {
-                // Text, thoughts and notices are held in the order they came
-                // and go out together once the text is settled: a later
-                // rejection takes back all the text, whatever came between
-                // its pieces.
-                AgentEvent::TextDelta { data } => pending.push_text(&data),
+            match &event {
+                // Text is held in the transcript until its segment ends.
+                AgentEvent::TextDelta { .. } => {
+                    wire.turn.apply_at(&event, arrived);
+                }
                 // A thought that follows held text waits behind it: the text
                 // may be a draft a capability, or a thinking cut-off, rejects,
                 // and ACP cannot take a message chunk back.
                 AgentEvent::ThinkingDelta { data } => {
-                    if pending.has_text() {
-                        pending.push_thought(&data);
-                    } else {
-                        // Nothing to wait behind: a notice held with no text
-                        // goes out first, then the thought.
-                        if pending.has_notice() {
-                            self.release_message(cx, sid, &mut pending, &mut rx).await?;
-                        }
-                        self.chunk_or_cancel_turn(
-                            cx,
-                            sid,
-                            SessionUpdate::AgentThoughtChunk(text_chunk(data)),
-                            &mut rx,
-                        )
-                        .await?;
+                    wire.turn.apply_at(&event, arrived);
+                    if wire.turn.holds_text() {
+                        continue;
                     }
+                    // Nothing to wait behind: a notice held with no text goes
+                    // out first, then the thought as it streams.
+                    if wire
+                        .turn
+                        .pending_blocks
+                        .iter()
+                        .any(|block| matches!(block, Block::System { .. }))
+                    {
+                        let blocks = wire.turn.take_pending();
+                        self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
+                            .await?;
+                    }
+                    // The block settles later; what it holds is sent already.
+                    if matches!(
+                        &wire.turn.active_block,
+                        Some(Block::Thinking { text, .. }) if text == data
+                    ) {
+                        wire.streamed_thoughts += 1;
+                    }
+                    self.chunk_or_cancel_turn(
+                        cx,
+                        sid,
+                        SessionUpdate::AgentThoughtChunk(text_chunk(data.clone())),
+                        &mut rx,
+                    )
+                    .await?;
                 }
                 // The held-back text was a draft a capability rejected: it
                 // goes to the thought stream, under the reason, so the only
@@ -175,66 +181,21 @@ impl AcpState {
                 // continued): it stays held, not sent, because the reply it is
                 // joined to may still be rejected whole, and goes out with
                 // the retry's text once that is settled.
-                AgentEvent::DraftRejected {
-                    capability,
-                    reason,
-                    draft_solid_bytes,
-                } => {
-                    let (draft, aside) = pending.take_draft(draft_solid_bytes);
-                    let notice = format!(
-                        "\n{} {capability} rejected this draft: {}\n\n{draft}\n",
-                        present::glyph::RETRIED,
-                        first_line(&reason)
-                    );
-                    if pending.parts.is_empty() {
-                        self.chunk_or_cancel_turn(
-                            cx,
-                            sid,
-                            SessionUpdate::AgentThoughtChunk(text_chunk(notice)),
-                            &mut rx,
-                        )
+                AgentEvent::DraftRejected { .. } => {
+                    wire.turn.apply_at(&event, arrived);
+                    let blocks = wire.turn.take_final();
+                    self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
                         .await?;
-                        self.release_parts(cx, sid, aside, &mut rx).await?;
-                    } else {
-                        // An earlier part stays held: the draft's notice and
-                        // the thoughts that came inside it wait behind it, in
-                        // the order they came, as the TUI shows them.
-                        pending.parts.push(Part::Apart(notice));
-                        pending.parts.extend(aside);
-                    }
                 }
                 // The model stopped before finishing: the held-back text is
                 // its narration, so it goes to the thought stream, and the
-                // one message the editor shows is the notice. A reply cut off
-                // at the length limit ends the turn `max_tokens`.
+                // one message the editor shows is the problem. A reply cut
+                // off at the length limit ends the turn `max_tokens`.
                 AgentEvent::TurnIncomplete { ending } => {
-                    let (narration, aside) = pending.take_draft(None);
-                    if !narration.is_empty() {
-                        self.chunk_or_cancel_turn(
-                            cx,
-                            sid,
-                            SessionUpdate::AgentThoughtChunk(text_chunk(narration)),
-                            &mut rx,
-                        )
+                    wire.turn.apply_at(&event, arrived);
+                    let blocks = wire.turn.release();
+                    self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
                         .await?;
-                    }
-                    self.release_parts(cx, sid, aside, &mut rx).await?;
-                    // A call that lost its end settles before the problem, as
-                    // the TUI's step does.
-                    self.settle_ended(cx, sid, &mut started, cwd.as_deref(), &mut rx)
-                        .await?;
-                    // The TUI's problem block (§9.10): glyph and title, the
-                    // cause, the way forward; no resume on a second strike.
-                    let problem = present::Problem::incomplete(&ending);
-                    self.chunk_or_cancel_turn(
-                        cx,
-                        sid,
-                        SessionUpdate::AgentMessageChunk(text_chunk(
-                            problem.text(&ending.detail(), true),
-                        )),
-                        &mut rx,
-                    )
-                    .await?;
                     if ending.reason == IncompleteReason::MaxTokens {
                         stop_reason = StopReason::MaxTokens;
                     }
@@ -245,69 +206,56 @@ impl AcpState {
                     args,
                     call_id,
                 } => {
+                    // A call announced by its request was shown already.
+                    let announced = wire.turn.announced(call_id).is_some();
                     // A call that was settled already (denied) starts nothing.
-                    if settled.contains(&call_id) {
+                    if wire.turn.apply_at(&event, arrived).started.is_none() {
                         continue;
                     }
                     // A call that asked for permission was announced with its
-                    // request (see `ApprovalRequest`); its start adds nothing but
-                    // its time, which counts from when the start arrived, as the
-                    // TUI's does (held behind the request, it arrived during the
-                    // wait, which is part of the call's time).
-                    if let Some(call) = started.get_mut(&call_id) {
-                        if call.from_request {
-                            call.from_request = false;
-                            call.at = arrived;
-                        }
+                    // request (see `ApprovalRequest`); its start adds nothing
+                    // but its time, which counts from when the start arrived
+                    // (held behind the request, it arrived during the wait,
+                    // which is part of the call's time).
+                    if announced {
                         continue;
                     }
-                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                    // The text leading up to the call is settled.
+                    let blocks = wire.turn.take_final();
+                    self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
+                        .await?;
                     // The title is the step as a person reads it (`Read
-                    // src/main.rs`), as the TUI shows it; never the tool id.
-                    let title = label.text();
-                    started.insert(
-                        call_id.clone(),
-                        Started {
-                            name: name.clone(),
-                            label,
-                            at: arrived,
-                            from_request: false,
-                        },
-                    );
-                    let call = ToolCall::new(call_id, title)
-                        .kind(translate::tool_kind(&name))
+                    // src/main.rs`); never the tool id.
+                    let call = ToolCall::new(call_id.clone(), label.text())
+                        .kind(translate::tool_kind(name))
                         .status(ToolCallStatus::InProgress)
-                        .raw_input(args);
+                        .raw_input(args.clone());
                     self.chunk_or_cancel_turn(cx, sid, SessionUpdate::ToolCall(call), &mut rx)
                         .await?;
                 }
                 AgentEvent::ToolEnd { call_id, result } => {
-                    // Its call settled already, from a deny.
-                    if settled.contains(&call_id) {
+                    // An end with no start: its status and summary.
+                    if wire.turn.started(call_id).is_none() && !wire.turn.is_settled(call_id) {
+                        let raw = serde_json::from_str::<serde_json::Value>(result).ok();
+                        let fields = step::unstarted(result).raw_output(raw);
+                        self.chunk_or_cancel_turn(
+                            cx,
+                            sid,
+                            SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+                                call_id.clone(),
+                                fields,
+                            )),
+                            &mut rx,
+                        )
+                        .await?;
                         continue;
                     }
-                    // The step settles as the TUI's row does (§9.6, §9.7):
-                    // its words and meta, its diff or its failure's rows.
-                    let raw = serde_json::from_str::<serde_json::Value>(&result).ok();
-                    let fields = match started.remove(&call_id) {
-                        Some(call) => step::settled(
-                            &call.name,
-                            &call.label,
-                            &result,
-                            Some(elapsed_ms(call.at)),
-                            cwd.as_deref(),
-                        ),
-                        // An end with no start: its status and summary.
-                        None => step::unstarted(&result),
-                    }
-                    .raw_output(raw);
-                    self.chunk_or_cancel_turn(
-                        cx,
-                        sid,
-                        SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call_id, fields)),
-                        &mut rx,
-                    )
-                    .await?;
+                    // The step settles as the TUI's row does (§9.6, §9.7): its
+                    // words and meta, its diff or its failure's rows. One
+                    // settled by a deny stays as it was settled.
+                    wire.turn.apply_at(&event, arrived);
+                    self.send_steps(cx, sid, &mut wire, cwd.as_deref(), &mut rx)
+                        .await?;
                 }
                 AgentEvent::ApprovalRequest {
                     approval_id,
@@ -318,40 +266,41 @@ impl AcpState {
                 } => {
                     // The text leading up to the call belongs before the
                     // permission prompt, not after the user answers it.
-                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
+                    let blocks = wire.turn.release();
+                    self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
+                        .await?;
                     // The call's start reaches us through the run's relay,
                     // its permission request straight from the gate, so
                     // either can come first. The call is announced here when
                     // it was not yet, so the editor has it before the request
                     // and the answer settles it.
-                    if !started.contains_key(&call_id) {
-                        let label = agent::capabilities_core::tool_label(&tool_name, &args);
+                    if wire.turn.started(call_id).is_none()
+                        && wire.turn.announced(call_id).is_none()
+                    {
+                        let label = agent::capabilities_core::tool_label(tool_name, args);
                         let call = ToolCall::new(call_id.clone(), label.text())
-                            .kind(translate::tool_kind(&tool_name))
+                            .kind(translate::tool_kind(tool_name))
                             .status(ToolCallStatus::Pending)
                             .raw_input(args.clone());
-                        started.insert(
-                            call_id.clone(),
-                            Started {
-                                name: tool_name.clone(),
-                                label,
-                                at: Instant::now(),
-                                from_request: true,
-                            },
+                        wire.turn.announce(
+                            call_id,
+                            Unstarted::new(tool_name.clone(), label, args.clone()),
                         );
                         self.chunk_or_cancel_turn(cx, sid, SessionUpdate::ToolCall(call), &mut rx)
                             .await?;
                     }
-                    let title = started
-                        .get(&call_id)
+                    let title = wire
+                        .turn
+                        .started(call_id)
                         .map(|call| call.label.text())
+                        .or_else(|| wire.turn.announced(call_id).map(|call| call.label.text()))
                         .unwrap_or_default();
                     let ask = PermissionAsk {
-                        tool_name,
+                        tool_name: tool_name.clone(),
                         title,
-                        args,
+                        args: args.clone(),
                         call_id: call_id.clone(),
-                        session_rule,
+                        session_rule: session_rule.clone(),
                     };
                     match wait_for_permission_or_terminal(
                         self.request_permission(cx, sid, ask),
@@ -364,40 +313,33 @@ impl AcpState {
                             // A deny stops the turn, as the TUI's `Deny,
                             // and tell Lulu why` does: the user says why in
                             // the next prompt, which resumes it (§9.11).
-                            for op in AgentOp::answer_approval(approval_id, answer) {
+                            for op in AgentOp::answer_approval(*approval_id, answer) {
                                 self.op_tx.send(op).await.map_err(|_| Self::agent_gone())?;
                             }
                             // The answer settles the pending call: it runs,
                             // or it failed, in the TUI's words (§9.11). The
                             // stop after a deny can land before the call's
                             // end, so the editor's call must not wait for it.
-                            let fields = if answer == ApprovalAnswer::Deny {
+                            if answer == ApprovalAnswer::Deny {
                                 stop_reason = StopReason::Cancelled;
-                                settled.insert(call_id.clone());
-                                // Announced above with its request, so it is
-                                // among the started calls.
-                                started.remove(&call_id).map_or_else(
-                                    || ToolCallUpdateFields::new().status(ToolCallStatus::Failed),
-                                    |call| {
-                                        step::settled(
-                                            &call.name,
-                                            &call.label,
-                                            &present::unfinished_step(present::STEP_DENIED),
-                                            Some(elapsed_ms(call.at)),
-                                            cwd.as_deref(),
-                                        )
-                                    },
-                                )
+                                wire.turn
+                                    .settle_unfinished(call_id, present::STEP_DENIED, None);
+                                self.send_steps(cx, sid, &mut wire, cwd.as_deref(), &mut rx)
+                                    .await?;
                             } else {
-                                ToolCallUpdateFields::new().status(ToolCallStatus::InProgress)
-                            };
-                            self.chunk_or_cancel_turn(
-                                cx,
-                                sid,
-                                SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call_id, fields)),
-                                &mut rx,
-                            )
-                            .await?;
+                                let fields =
+                                    ToolCallUpdateFields::new().status(ToolCallStatus::InProgress);
+                                self.chunk_or_cancel_turn(
+                                    cx,
+                                    sid,
+                                    SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+                                        call_id.clone(),
+                                        fields,
+                                    )),
+                                    &mut rx,
+                                )
+                                .await?;
+                            }
                         }
                         PermissionResolution::Client(Err(error)) => {
                             // A failed/disconnected permission UI must not leave
@@ -412,42 +354,27 @@ impl AcpState {
                             // the editor's permission request is still open.
                             // Returning drops that request future; the ACP SDK
                             // auto-sends `$/cancel_request` to close its UI.
-                            self.settle_stopped(cx, sid, &mut started, cwd.as_deref())?;
+                            wire.turn.apply(&event);
+                            self.send_final_steps(cx, sid, &mut wire, cwd.as_deref())?;
                             let stop = self.finish_terminal_event(cx, sid, &event);
                             await_idle(event, &mut rx).await;
                             return stop;
                         }
                         PermissionResolution::ChannelClosed => {
-                            self.settle_stopped(cx, sid, &mut started, cwd.as_deref())?;
+                            self.settle_stopped(cx, sid, &mut wire, cwd.as_deref())?;
                             return Err(Self::agent_gone());
                         }
                     }
                 }
-                AgentEvent::Done {
-                    input_tokens,
-                    output_tokens,
-                } => {
-                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
-                    // A call that lost its end settles above the footer.
-                    self.settle_ended(cx, sid, &mut started, cwd.as_deref(), &mut rx)
+                AgentEvent::Done { .. } => {
+                    wire.turn.apply_at(&event, arrived);
+                    // The answer, a call that lost its end settled above the
+                    // footer, and the turn footer (§9.8) as the turn's last
+                    // thought, never in the message, so a copied answer
+                    // carries none.
+                    let blocks = wire.turn.release();
+                    self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
                         .await?;
-                    // The turn footer (§9.8) as the turn's last thought, never
-                    // in the message, so a copied answer carries none.
-                    let elapsed = elapsed_ms(prompt_start);
-                    if input_tokens > 0 || output_tokens > 0 || elapsed > 0 {
-                        let footer = present::footer(
-                            elapsed,
-                            u64::from(input_tokens),
-                            u64::from(output_tokens),
-                        );
-                        self.chunk_or_cancel_turn(
-                            cx,
-                            sid,
-                            SessionUpdate::AgentThoughtChunk(text_chunk(footer)),
-                            &mut rx,
-                        )
-                        .await?;
-                    }
                     output_done = true;
                 }
                 // The turn's own compaction: inside it, to make room for a
@@ -455,95 +382,51 @@ impl AcpState {
                 // `Done` and `TurnIdle`; the TUI's notice (§9.9). Any other one
                 // before `Done` was a `/compact` between turns, whose reply
                 // already said it.
-                AgentEvent::Compacted {
-                    before,
-                    after,
-                    in_turn,
-                } if output_done || in_turn => {
-                    let notice = present::notice(&present::compacted(before, after));
-                    if !output_done && pending.has_text() {
-                        // The run goes on after compacting, with the held text
-                        // possibly the start of a reply a gate may yet reject:
-                        // the notice waits behind it.
-                        pending.push_notice(notice);
-                        continue;
+                AgentEvent::Compacted { in_turn, .. } if output_done || *in_turn => {
+                    wire.turn.apply_at(&event, arrived);
+                    // The run goes on after compacting, with the held text
+                    // possibly the start of a reply a gate may yet reject:
+                    // the notice waits behind it.
+                    if output_done || !wire.turn.holds_text() {
+                        let blocks = wire.turn.release();
+                        self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
+                            .await?;
                     }
-                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
-                    self.chunk_or_cancel_turn(
-                        cx,
-                        sid,
-                        SessionUpdate::AgentMessageChunk(text_chunk(notice)),
-                        &mut rx,
-                    )
-                    .await?;
                 }
-                // The turn compacts to make room: the TUI's notice (§9.9) as a
-                // thought, since the `Compacted` notice follows it.
-                AgentEvent::Compacting => {
-                    let notice = present::notice(present::COMPACTING);
-                    if pending.has_text() {
-                        pending.parts.push(Part::Apart(notice));
-                        continue;
+                // The turn compacts to make room, a silent cut mid-turn: the
+                // TUI's notices (§9.9), after the text held back so far.
+                AgentEvent::Compacting | AgentEvent::PromptCut { .. } => {
+                    wire.turn.apply_at(&event, arrived);
+                    if !wire.turn.holds_text() {
+                        let blocks = wire.turn.release();
+                        self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
+                            .await?;
                     }
-                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
-                    self.chunk_or_cancel_turn(
-                        cx,
-                        sid,
-                        SessionUpdate::AgentThoughtChunk(text_chunk(notice)),
-                        &mut rx,
-                    )
-                    .await?;
                 }
-                // A silent cut, mid-turn: the TUI's notice (§9.9), after the
-                // text held back so far.
-                AgentEvent::PromptCut { expected, reported } => {
-                    let notice = present::notice(&present::prompt_cut(expected, reported));
-                    if pending.has_text() {
-                        // The text is held until a gate has seen it (the cut is
-                        // reported before the gate runs): the notice waits
-                        // behind it, set apart from a reply that goes on.
-                        pending.push_notice(notice);
-                        continue;
-                    }
-                    self.release_message(cx, sid, &mut pending, &mut rx).await?;
-                    self.chunk_or_cancel_turn(
-                        cx,
-                        sid,
-                        SessionUpdate::AgentMessageChunk(text_chunk(notice)),
-                        &mut rx,
-                    )
-                    .await?;
-                }
-                // The model thought past its limit: the TUI's notice,
-                // after the text held back so far.
+                // The model thought past its limit: the TUI's notice, after
+                // the text held back so far. Text of the reply the run keeps
+                // (continued after the length limit) is still held, and a gate
+                // may yet reject the whole reply: the notice waits behind it,
+                // and the retry's text follows it (maybe mid-word): set apart
+                // by blank lines.
                 AgentEvent::ThinkingCut { thought, limit } => {
-                    let notice = present::notice(&present::thinking_cut(thought, limit));
-                    if pending.has_text() {
-                        // Text of the reply the run keeps (continued after
-                        // the length limit) is still held, and a gate may
-                        // yet reject the whole reply: the notice waits
-                        // behind it, as a repeat cut's does, and the retry's text
-                        // follows it (maybe mid-word): set apart by blank lines.
-                        pending.push_notice(format!("\n\n{notice}\n\n"));
-                    } else {
-                        self.release_message(cx, sid, &mut pending, &mut rx).await?;
-                        self.chunk_or_cancel_turn(
-                            cx,
-                            sid,
-                            SessionUpdate::AgentMessageChunk(text_chunk(notice)),
-                            &mut rx,
-                        )
-                        .await?;
+                    let holds = wire.turn.holds_text();
+                    if holds {
+                        wire.set_apart.push(present::thinking_cut(*thought, *limit));
+                    }
+                    wire.turn.apply_at(&event, arrived);
+                    if !holds {
+                        let blocks = wire.turn.release();
+                        self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
+                            .await?;
                     }
                 }
-                // The reply repeated itself and was stopped: the TUI's notice,
-                // after the text held back so far.
-                AgentEvent::RepeatCut { dropped, bytes } => {
-                    // The held text ends where the loop began. The notice
-                    // waits behind it: a gate may still reject the text,
-                    // and it must not have been sent already.
-                    pending.drop_tail(bytes);
-                    pending.push_notice(present::notice(&present::repeat_cut(dropped)));
+                // The reply repeated itself and was stopped: the held text
+                // ends where the loop began. The notice waits behind it: a
+                // gate may still reject the text, and it must not have been
+                // sent already.
+                AgentEvent::RepeatCut { .. } => {
+                    wire.turn.apply_at(&event, arrived);
                 }
                 AgentEvent::TurnIdle => {
                     if !output_done {
@@ -551,18 +434,20 @@ impl AcpState {
                     }
                     // The run is over: send what is left without the cancel
                     // path, which would wait for a second terminal event.
-                    self.send_message(cx, sid, &mut pending)?;
+                    wire.turn.apply_at(&event, arrived);
+                    self.send_final(cx, sid, &mut wire, cwd.as_deref())?;
                     return Ok(stop_reason);
                 }
-                terminal @ AgentEvent::Error { .. } => {
+                AgentEvent::Error { .. } => {
                     // Text streamed before an error or a cancel is kept, as
-                    // it was when it streamed live.
-                    self.send_message(cx, sid, &mut pending)?;
-                    self.settle_stopped(cx, sid, &mut started, cwd.as_deref())?;
-                    let stop = self.finish_terminal_event(cx, sid, &terminal);
+                    // it was when it streamed live; the calls still running
+                    // stop.
+                    wire.turn.apply_at(&event, arrived);
+                    self.send_final(cx, sid, &mut wire, cwd.as_deref())?;
+                    let stop = self.finish_terminal_event(cx, sid, &event);
                     // The `TurnIdle` after the error is this turn's; left
                     // unread, it would end the next prompt before it ran.
-                    await_idle(terminal, &mut rx).await;
+                    await_idle(event, &mut rx).await;
                     return stop;
                 }
                 AgentEvent::Compacted { .. } => {
@@ -593,46 +478,49 @@ impl AcpState {
         Ok(StopReason::EndTurn)
     }
 
-    /// Send everything held, in the order it came, mid-turn: the text once it
-    /// is settled, with the thoughts and notices that came between.
-    async fn release_message(
+    /// Send what the transcript released, in the words the editor reads: the
+    /// answer as messages, the thoughts and a rejected draft as thoughts, the
+    /// settled steps as updates and the footer or the problem last.
+    async fn send_blocks(
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
-        pending: &mut Held,
+        wire: &mut Wire,
+        blocks: Vec<Block>,
+        cwd: Option<&std::path::Path>,
         rx: &mut mpsc::Receiver<AgentEvent>,
     ) -> Result<()> {
-        let parts = std::mem::take(&mut pending.parts);
-        self.release_parts(cx, sid, parts, rx).await
-    }
-
-    /// Send `parts` in order.
-    async fn release_parts(
-        &self,
-        cx: &ConnectionTo<Client>,
-        sid: &SessionId,
-        parts: Vec<Part>,
-        rx: &mut mpsc::Receiver<AgentEvent>,
-    ) -> Result<()> {
-        for part in parts {
-            if let Some(update) = part.update() {
-                self.chunk_or_cancel_turn(cx, sid, update, rx).await?;
-            }
+        for update in wire.updates(blocks, cwd) {
+            self.chunk_or_cancel_turn(cx, sid, update, rx).await?;
         }
         Ok(())
     }
 
-    /// Send what is held once the turn has ended.
-    fn send_message(
+    /// Send the steps the transcript settled since: each is one update, at
+    /// once, whatever text is held.
+    async fn send_steps(
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
-        pending: &mut Held,
+        wire: &mut Wire,
+        cwd: Option<&std::path::Path>,
+        rx: &mut mpsc::Receiver<AgentEvent>,
     ) -> Result<()> {
-        for part in std::mem::take(&mut pending.parts) {
-            if let Some(update) = part.update() {
-                self.chunk(cx, sid, update)?;
-            }
+        let steps = wire.turn.take_steps();
+        self.send_blocks(cx, sid, wire, steps, cwd, rx).await
+    }
+
+    /// Send everything held once the turn has ended, without the cancel path.
+    fn send_final(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        wire: &mut Wire,
+        cwd: Option<&std::path::Path>,
+    ) -> Result<()> {
+        let blocks = wire.turn.release();
+        for update in wire.updates(blocks, cwd) {
+            self.chunk(cx, sid, update)?;
         }
         Ok(())
     }
@@ -657,36 +545,37 @@ impl AcpState {
         }
     }
 
-    /// The turn stopped (a cancel, a deny's stop, a failed run) with calls
-    /// still running: each settles as stopped ([`unfinished_updates`]). The
-    /// turn is over, so a send that fails ends it as any other.
+    /// The agent went away (its event channel closed) with calls still
+    /// running: each settles as stopped, so the editor shows none in
+    /// progress after the turn, and nothing else the turn held is sent: the
+    /// agent will not judge it (`Transcript::abandon`). The turn is over, so
+    /// a send that fails ends it as any other.
     fn settle_stopped(
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
-        started: &mut HashMap<String, Started>,
+        wire: &mut Wire,
         cwd: Option<&std::path::Path>,
     ) -> Result<()> {
-        for update in unfinished_updates(started, present::STEP_STOPPED, cwd) {
+        let steps = wire.turn.abandon();
+        for update in wire.updates(steps, cwd) {
             self.chunk(cx, sid, update)?;
         }
         Ok(())
     }
 
-    /// The model's turn finished (`Done`, or `TurnIncomplete`) with calls that
-    /// never reported a result: each settles as ended without one. The turn
-    /// goes on to its last events, so a send that fails cancels and drains it
-    /// as the other sends of the turn do.
-    async fn settle_ended(
+    /// Send the steps the turn settled, and nothing else it holds, once it
+    /// has ended.
+    fn send_final_steps(
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
-        started: &mut HashMap<String, Started>,
+        wire: &mut Wire,
         cwd: Option<&std::path::Path>,
-        rx: &mut mpsc::Receiver<AgentEvent>,
     ) -> Result<()> {
-        for update in unfinished_updates(started, present::STEP_NO_RESULT, cwd) {
-            self.chunk_or_cancel_turn(cx, sid, update, rx).await?;
+        let steps = wire.turn.take_steps();
+        for update in wire.updates(steps, cwd) {
+            self.chunk(cx, sid, update)?;
         }
         Ok(())
     }
@@ -860,182 +749,148 @@ impl AcpState {
 /// the editor starts the agent, so it is where to restart it.
 const AGENT_GONE_CAUSE: &str = "Restart the agent from your editor.";
 
-/// One piece of what a turn holds back, in the order it came.
-enum Part {
-    /// Answer text.
-    Text(String),
-    /// A thought that arrived behind held text.
-    Thought(String),
-    /// A thought that stands apart (a rejected draft's notice with the draft, a
-    /// compaction's notice): kept from merging with the thoughts that follow.
-    Apart(String),
-    /// A notice (a cut's, an in-turn compaction's) that came while the text was held.
-    Notice(String),
+/// What ACP keeps beside the transcript for one turn: what the editor has
+/// been told that the transcript does not know.
+struct Wire {
+    turn: Transcript,
+    /// Reasoning blocks sent as they streamed, which are dropped when they
+    /// settle.
+    streamed_thoughts: usize,
+    /// Notices that wait behind held text and are said set apart from it by
+    /// blank lines.
+    set_apart: Vec<String>,
 }
 
-impl Part {
-    /// The update that sends it: text and notices are messages, a thought a
-    /// thought. Nothing for an empty piece.
-    fn update(self) -> Option<SessionUpdate> {
-        match self {
-            Self::Text(text) | Self::Notice(text) if !text.is_empty() => {
-                Some(SessionUpdate::AgentMessageChunk(text_chunk(text)))
-            }
-            Self::Thought(text) | Self::Apart(text) if !text.is_empty() => {
-                Some(SessionUpdate::AgentThoughtChunk(text_chunk(text)))
-            }
-            _ => None,
-        }
-    }
-}
-
-/// What a turn holds back until it knows what it is: answer text, and the
-/// thoughts and notices that came after it, in order. The text may be a
-/// rejected draft, and a message chunk cannot be taken back, so all of it
-/// waits for the end of its segment; a rejection takes back the text of every
-/// piece, whatever came between them.
-#[derive(Default)]
-struct Held {
-    parts: Vec<Part>,
-}
-
-impl Held {
-    fn push_text(&mut self, data: &str) {
-        match self.parts.last_mut() {
-            Some(Part::Text(text)) => text.push_str(data),
-            _ => self.parts.push(Part::Text(data.to_string())),
+impl Wire {
+    fn new(began: Instant) -> Self {
+        let mut turn = Transcript::new();
+        turn.begin_at(None, began);
+        Self {
+            turn,
+            streamed_thoughts: 0,
+            set_apart: Vec::new(),
         }
     }
 
-    fn push_thought(&mut self, data: &str) {
-        match self.parts.last_mut() {
-            Some(Part::Thought(thought)) => thought.push_str(data),
-            _ => self.parts.push(Part::Thought(data.to_string())),
+    /// The updates that say `blocks` to the editor, in order: the answer and
+    /// the thoughts, then the settled steps, then the footer or the problem.
+    fn updates(
+        &mut self,
+        mut blocks: Vec<Block>,
+        cwd: Option<&std::path::Path>,
+    ) -> Vec<SessionUpdate> {
+        let mut said = Vec::new();
+        let mut steps = Vec::new();
+        let mut last = Vec::new();
+        // The model stopped before finishing: what it said it would do goes
+        // to the thought stream, whole, ahead of the rest.
+        let narration = self.turn.take_narration(&mut blocks);
+        if !narration.is_empty() {
+            said.push(SessionUpdate::AgentThoughtChunk(text_chunk(narration)));
         }
-    }
-
-    fn push_notice(&mut self, notice: String) {
-        self.parts.push(Part::Notice(notice));
-    }
-
-    /// Answer text that is more than whitespace is held.
-    fn has_text(&self) -> bool {
-        self.parts
-            .iter()
-            .any(|part| matches!(part, Part::Text(text) if !text.trim().is_empty()))
-    }
-
-    fn has_notice(&self) -> bool {
-        self.parts
-            .iter()
-            .any(|part| matches!(part, Part::Notice(_)))
-    }
-
-    /// The held text ends where a loop began: `bytes` come off the end of the
-    /// text, whatever thoughts or notices sit between its pieces.
-    fn drop_tail(&mut self, bytes: usize) {
-        let mut left = bytes;
-        for part in self.parts.iter_mut().rev() {
-            if left == 0 {
-                break;
+        // Answer text that only a thought sent as it streamed came between is
+        // one message.
+        let mut answer = String::new();
+        for block in blocks {
+            let ends_answer = match &block {
+                Block::Text { .. } | Block::ToolCall { .. } => false,
+                Block::Thinking { .. } => self.streamed_thoughts == 0,
+                _ => true,
+            };
+            if ends_answer && !answer.is_empty() {
+                said.push(SessionUpdate::AgentMessageChunk(text_chunk(
+                    std::mem::take(&mut answer),
+                )));
             }
-            if let Part::Text(text) = part {
-                let before = text.len();
-                present::drop_tail(text, left);
-                left = left.saturating_sub(before - text.len());
-            }
-        }
-    }
-
-    /// The draft the held text holds, and the thoughts and notices that came
-    /// with it, in order, to go out after its notice. `None`: all the text
-    /// (every piece joined). `Some(solid)`: only its end
-    /// ([`present::take_draft`]); the earlier part of the reply stays held,
-    /// and so do the thoughts and notices that sit before the draft began.
-    fn take_draft(&mut self, solid: Option<usize>) -> (String, Vec<Part>) {
-        let mut all: String = self
-            .parts
-            .iter()
-            .filter_map(|part| match part {
-                Part::Text(text) => Some(text.as_str()),
-                _ => None,
-            })
-            .collect();
-        let Some(solid) = solid else {
-            let aside = self
-                .parts
-                .drain(..)
-                .filter(|part| !matches!(part, Part::Text(_)))
-                .collect();
-            return (all, aside);
-        };
-        let draft = present::take_draft(&mut all, solid);
-        // Whitespace alone is no earlier reply.
-        let mut left = if all.trim().is_empty() { 0 } else { all.len() };
-        let (mut kept, mut aside) = (Vec::new(), Vec::new());
-        let mut drafting = false;
-        for part in self.parts.drain(..) {
-            match part {
-                Part::Text(text) if left >= text.len() => {
-                    left -= text.len();
-                    kept.push(Part::Text(text));
-                }
-                Part::Text(mut text) => {
-                    if left > 0 {
-                        text.truncate(left);
-                        kept.push(Part::Text(text));
-                        left = 0;
+            match block {
+                Block::Text { text } => answer.push_str(&text),
+                Block::Thinking { text, .. } => {
+                    if self.streamed_thoughts > 0 {
+                        self.streamed_thoughts -= 1;
+                    } else if !text.is_empty() {
+                        said.push(SessionUpdate::AgentThoughtChunk(text_chunk(text)));
                     }
-                    drafting = true;
                 }
-                other if drafting => aside.push(other),
-                other => kept.push(other),
+                // A draft the capability sent back: a thought, under its
+                // reason, kept from merging with the thoughts that follow.
+                Block::RejectedDraft {
+                    text,
+                    capability,
+                    reason,
+                    ..
+                } => {
+                    let notice = format!(
+                        "\n{} {capability} rejected this draft: {}\n\n{text}\n",
+                        present::glyph::RETRIED,
+                        first_line(&reason)
+                    );
+                    said.push(SessionUpdate::AgentThoughtChunk(text_chunk(notice)));
+                }
+                Block::System { text } => {
+                    let apart = self
+                        .set_apart
+                        .iter()
+                        .position(|held| *held == text)
+                        .map(|at| self.set_apart.remove(at))
+                        .is_some();
+                    let notice = present::notice(&text);
+                    // Compacting is said as a thought: the notice of the
+                    // compaction itself follows it.
+                    let update = if text == present::COMPACTING {
+                        SessionUpdate::AgentThoughtChunk(text_chunk(notice))
+                    } else if apart {
+                        SessionUpdate::AgentMessageChunk(text_chunk(format!("\n\n{notice}\n\n")))
+                    } else {
+                        SessionUpdate::AgentMessageChunk(text_chunk(notice))
+                    };
+                    said.push(update);
+                }
+                // A step still running has no end to report.
+                Block::ToolCall {
+                    call_id,
+                    name,
+                    label,
+                    status,
+                    result,
+                    elapsed_ms,
+                    ..
+                } if status != agent::turn::ToolStatus::Running => {
+                    let result = result.unwrap_or_default();
+                    let mut fields = step::settled(&name, &label, &result, elapsed_ms, cwd);
+                    if !present::is_unfinished_step(&result) {
+                        fields = fields.raw_output(serde_json::from_str(&result).ok());
+                    }
+                    steps.push(SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+                        call_id, fields,
+                    )));
+                }
+                Block::Stats {
+                    in_tok,
+                    out_tok,
+                    elapsed_ms,
+                } => {
+                    let footer = present::footer(elapsed_ms, u64::from(in_tok), u64::from(out_tok));
+                    last.push(SessionUpdate::AgentThoughtChunk(text_chunk(footer)));
+                }
+                // The TUI's problem block (§9.10): glyph and title, the
+                // cause, the way forward; no resume on a second strike.
+                Block::Incomplete { ending } => {
+                    let problem = present::Problem::incomplete(&ending);
+                    last.push(SessionUpdate::AgentMessageChunk(text_chunk(
+                        problem.text(&ending.detail(), true),
+                    )));
+                }
+                // The terminal event says the rest (`finish_terminal_event`).
+                _ => {}
             }
         }
-        self.parts = kept;
-        (draft, aside)
+        if !answer.is_empty() {
+            said.push(SessionUpdate::AgentMessageChunk(text_chunk(answer)));
+        }
+        said.extend(steps);
+        said.extend(last);
+        said
     }
-}
-
-/// A call as it started: its tool, its label and when its `ToolStart` arrived
-/// (a call announced by its permission request counts from there once that
-/// arrives, as the TUI's does; until then, from the request).
-struct Started {
-    name: String,
-    label: agent::ToolLabel,
-    at: Instant,
-    /// Announced by its permission request, its own start not yet seen.
-    from_request: bool,
-}
-
-/// The updates that settle every call in `started` (drained, in the order they
-/// started) as failed saying `why`, in the TUI's words (§9.6), so the editor
-/// shows none in progress after the turn.
-fn unfinished_updates(
-    started: &mut HashMap<String, Started>,
-    why: &str,
-    cwd: Option<&std::path::Path>,
-) -> Vec<SessionUpdate> {
-    let mut running: Vec<(String, Started)> = started.drain().collect();
-    running.sort_by_key(|(_, call)| call.at);
-    running
-        .into_iter()
-        .map(|(call_id, call)| {
-            let fields = step::settled(
-                &call.name,
-                &call.label,
-                &present::unfinished_step(why),
-                Some(elapsed_ms(call.at)),
-                cwd,
-            );
-            SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call_id, fields))
-        })
-        .collect()
-}
-
-/// The milliseconds since `at`.
-fn elapsed_ms(at: Instant) -> u64 {
-    u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// What an `AgentEvent::ApprovalRequest` asks the editor about.

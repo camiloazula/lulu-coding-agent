@@ -5,7 +5,7 @@ use ratatui::style::Modifier;
 fn step_rows(
     name: &str,
     args: &serde_json::Value,
-    status: &ToolStatus,
+    status: ToolStatus,
     result: Option<&str>,
     elapsed_ms: Option<u64>,
     width: usize,
@@ -20,7 +20,7 @@ fn step_rows(
 fn tool_elapsed_formats_ms_seconds_and_minutes() {
     let args = serde_json::json!({ "path": "lib.rs" });
     let meta = |ms| {
-        step_rows("read", &args, &ToolStatus::Done, None, Some(ms), 80)[0]
+        step_rows("read", &args, ToolStatus::Done, None, Some(ms), 80)[0]
             .spans
             .last()
             .unwrap()
@@ -60,12 +60,12 @@ fn the_turn_footer_reads_time_then_tokens_in_and_out() {
 #[test]
 fn a_path_argument_is_shortened_from_the_left_to_fit_the_row() {
     let args = serde_json::json!({ "path": "clients/cli/src/slash/status.rs" });
-    let header = line_text(&step_rows("read", &args, &ToolStatus::Done, None, None, 32)[0]);
+    let header = line_text(&step_rows("read", &args, ToolStatus::Done, None, None, 32)[0]);
     assert_eq!(header, "  ✓ Read    …/slash/status.rs");
     let workspace = std::env::current_dir().unwrap();
     let absolute = workspace.join("src/lib.rs");
     let args = serde_json::json!({ "path": absolute.to_string_lossy() });
-    let header = line_text(&step_rows("read", &args, &ToolStatus::Done, None, None, 80)[0]);
+    let header = line_text(&step_rows("read", &args, ToolStatus::Done, None, None, 80)[0]);
     assert_eq!(
         header, "  ✓ Read    src/lib.rs",
         "relative to the workspace"
@@ -77,7 +77,7 @@ fn status_glyphs_are_distinct_per_tool_state() {
     let args = serde_json::json!({ "path": "lib.rs" });
     // The status glyph is the second header span (after the 2-col gutter).
     let glyph = |status, elapsed| {
-        step_rows("read", &args, &status, None, elapsed, 80)[0].spans[1]
+        step_rows("read", &args, status, None, elapsed, 80)[0].spans[1]
             .content
             .to_string()
     };
@@ -93,7 +93,7 @@ fn each_status_glyph_takes_its_token() {
 
     let args = serde_json::Value::Null;
     let icon_color = |status| {
-        step_rows("command", &args, &status, None, None, 80)[0].spans[1]
+        step_rows("command", &args, status, None, None, 80)[0].spans[1]
             .style
             .fg
     };
@@ -107,7 +107,7 @@ fn each_status_glyph_takes_its_token() {
 fn done_row_ends_with_right_aligned_elapsed() {
     let args = serde_json::json!({ "path": "lib.rs" });
     let width = 80;
-    let line = step_rows("read", &args, &ToolStatus::Done, None, Some(40), width).remove(0);
+    let line = step_rows("read", &args, ToolStatus::Done, None, Some(40), width).remove(0);
     let last = line.spans.last().expect("header has spans");
     assert_eq!(last.content, "40ms");
     // The elapsed's last cell lands at `width - RIGHT_MARGIN`.
@@ -121,7 +121,7 @@ fn long_header_drops_elapsed_instead_of_overflowing() {
     // the row never passes the right margin.
     let path = "a/very/deeply/nested/path/that/eats/the/whole/row/module.rs";
     let args = serde_json::json!({ "path": path });
-    let row = |width| step_rows("read", &args, &ToolStatus::Done, None, Some(40), width).remove(0);
+    let row = |width| step_rows("read", &args, ToolStatus::Done, None, Some(40), width).remove(0);
     let line = row(40);
     assert_eq!(line.spans.last().unwrap().content, "40ms");
     assert!(
@@ -149,9 +149,9 @@ fn long_header_drops_elapsed_instead_of_overflowing() {
 #[test]
 fn a_running_row_says_how_long_it_has_run() {
     let args = serde_json::json!({ "command": "cargo test -p lulu status" });
-    let line = step_rows("bash", &args, &ToolStatus::Running, None, None, 80).remove(0);
+    let line = step_rows("bash", &args, ToolStatus::Running, None, None, 80).remove(0);
     assert_eq!(line_text(&line), "  ⊙ Run     cargo test -p lulu status");
-    let line = step_rows("bash", &args, &ToolStatus::Running, None, Some(4_200), 80).remove(0);
+    let line = step_rows("bash", &args, ToolStatus::Running, None, Some(4_200), 80).remove(0);
     assert!(
         line_text(&line).ends_with("   running 4s"),
         "{}",
@@ -232,7 +232,7 @@ fn a_step_row_is_a_verb_a_target_and_its_meta() {
         ),
     ];
     for (name, args, result, start, meta) in rows {
-        let lines = step_rows(name, &args, &ToolStatus::Done, result, Some(12), 100);
+        let lines = step_rows(name, &args, ToolStatus::Done, result, Some(12), 100);
         assert_eq!(lines.len(), 1, "a done step has no output rows: {name}");
         let text = line_text(&lines[0]);
         assert!(text.starts_with(start), "{name}: {text:?}");
@@ -267,7 +267,7 @@ fn only_a_failed_step_has_output_rows() {
     let lines = step_rows(
         "bash",
         &args,
-        &ToolStatus::Error,
+        ToolStatus::Error,
         Some(&failed),
         Some(6_200),
         100,
@@ -286,7 +286,7 @@ fn only_a_failed_step_has_output_rows() {
 
     let args = serde_json::json!({ "path": "missing.rs" });
     let error = r#"{"code":"error","summary":"not found","error":"missing.rs: no such file"}"#;
-    let lines = step_rows("read", &args, &ToolStatus::Error, Some(error), None, 100);
+    let lines = step_rows("read", &args, ToolStatus::Error, Some(error), None, 100);
     assert_eq!(
         lines.iter().map(line_text).collect::<Vec<_>>(),
         ["  ✗ Read    missing.rs", "    └ missing.rs: no such file"]
@@ -299,7 +299,7 @@ fn only_a_failed_step_has_output_rows() {
         "data": { "exit": 0, "output": output },
     })
     .to_string();
-    let lines = step_rows("bash", &args, &ToolStatus::Done, Some(&done), None, 100);
+    let lines = step_rows("bash", &args, ToolStatus::Done, Some(&done), None, 100);
     assert_eq!(lines.len(), 1, "a run that passed is one row");
 }
 
@@ -347,7 +347,7 @@ fn local_value_arg_renders_as_plain_summary() {
     let lines = step_rows(
         "run",
         &args,
-        &ToolStatus::Done,
+        ToolStatus::Done,
         Some(r#"{"code":"ok","summary":"/tmp/project"}"#),
         Some(12),
         80,
@@ -365,7 +365,7 @@ fn tool_result_body_preserves_newlines() {
     let lines = step_rows(
         "run",
         &args,
-        &ToolStatus::Done,
+        ToolStatus::Done,
         Some(r#"{"code":"ok","summary":"AGENTS.md\nCargo.toml\n\ncrates"}"#),
         Some(12),
         80,
@@ -831,7 +831,7 @@ fn the_detail_view_shows_a_rejected_draft_under_its_row() {
 fn a_diff_step_row_reads_its_label() {
     let result = r#"{"code":"ok","data":{"path":"src/lib.rs","before":"a\n","after":"b\n"}}"#;
     let row = |name: &str, label: &agent::ToolLabel| {
-        let rows = render_tool_call_block(name, label, &ToolStatus::Done, Some(result), None, 80);
+        let rows = render_tool_call_block(name, label, ToolStatus::Done, Some(result), None, 80);
         rows[0]
             .spans
             .iter()
