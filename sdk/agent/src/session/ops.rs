@@ -133,6 +133,18 @@ pub enum AgentOp {
         session_id: String,
         reply: oneshot::Sender<Result<(usize, usize), String>>,
     },
+    /// Shed the old tool output of the conversation saved under `session_id`:
+    /// every tool result but the latest few is replaced by a stub (a result
+    /// spilled to a file keeps its path), and the conversation is saved back.
+    /// The request cycle does the same to a request over the proactive
+    /// threshold, on the copy it sends; this is the person's own request to do
+    /// it to the saved conversation, from the context inspector. Replies with
+    /// what it shed (nothing saved when there was none). Deferred while a turn
+    /// runs, like `Compact`.
+    ShedToolOutput {
+        session_id: String,
+        reply: oneshot::Sender<Result<capabilities_core::budget::ShedEstimate, String>>,
+    },
     /// Compute a context-window breakdown (messages + tool schemas + system
     /// prompt vs. window) of the next request in `session_id` for the
     /// `/context` report. Read-only — does not mutate history. Replies with

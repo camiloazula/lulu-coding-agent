@@ -5,6 +5,8 @@ use capabilities_core::{
     HistoryMaintenanceTrigger, SessionMemory,
 };
 
+use model::{Part, Role};
+
 use super::*;
 
 // --- Test maintainer doubles ------------------------------------------------
@@ -487,4 +489,66 @@ async fn agent_populates_maintenance_context() {
         seen.used_tokens > 0,
         "a request-shaped estimate of the 8 stored messages",
     );
+}
+
+/// `ShedToolOutput` through the agent's own loop: the saved conversation
+/// comes back with its old results stubbed, the gauge is refreshed, and the
+/// reply says what was shed.
+#[tokio::test]
+async fn shed_tool_output_stubs_old_results_and_refreshes_the_gauge() {
+    let fixture = fixture(None, true).await;
+    let mut history = vec![Message::user("question")];
+    for call in 0..5 {
+        history.push(Message::new(
+            Role::Assistant,
+            vec![Part::ToolCall {
+                id: format!("c{call}"),
+                name: "read".into(),
+                args: serde_json::json!({}),
+            }],
+        ));
+        history.push(Message::new(
+            Role::User,
+            vec![Part::ToolResult {
+                call_id: format!("c{call}"),
+                content: "z".repeat(900).into(),
+            }],
+        ));
+    }
+    fixture
+        .store
+        .save_transcript(SESSION, &history, "test-model", ".")
+        .await
+        .unwrap();
+    let store = fixture.store.clone();
+    let (op_tx, mut event_rx, _task) = fixture.agent.start();
+
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::ShedToolOutput {
+            session_id: SESSION.to_string(),
+            reply,
+        })
+        .await
+        .unwrap();
+    let shed = answer.await.unwrap().expect("shed");
+    assert_eq!(shed.sheddable, 2);
+    let saved = store.load_transcript(SESSION).await.unwrap();
+    assert_eq!(saved.len(), history.len());
+    assert!(
+        matches!(&saved[2].parts[0], Part::ToolResult { content, .. }
+            if content.starts_with("[earlier tool output elided")),
+        "the oldest result is a stub"
+    );
+    assert!(
+        matches!(&saved[10].parts[0], Part::ToolResult { content, .. } if content.len() == 900),
+        "the latest result is whole"
+    );
+    let mut refreshed = false;
+    while let Ok(Some(event)) =
+        tokio::time::timeout(std::time::Duration::from_millis(200), event_rx.recv()).await
+    {
+        refreshed |= matches!(event, AgentEvent::ContextUsage { .. });
+    }
+    assert!(refreshed, "the meter follows");
 }

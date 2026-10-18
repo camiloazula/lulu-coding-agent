@@ -325,6 +325,9 @@ impl Workspace {
                     self.open_popover(which, window, cx);
                 }
             }
+            // The meter's inspector, and the compaction it offers.
+            Act::Command(Builtin::Context) => self.open_inspector(window, cx),
+            Act::Command(Builtin::Compact) => self.compact_now(cx),
             // `⇧⇥`: the composer's own path, whoever asked.
             Act::CycleMode => self.cycle_mode(cx),
             Act::ToggleSidebar => {
@@ -349,7 +352,7 @@ impl Workspace {
     }
 
     /// Show one line of notice above the conversation, once.
-    fn notice(&mut self, text: String, cx: &mut Context<Self>) {
+    pub(super) fn notice(&mut self, text: String, cx: &mut Context<Self>) {
         if self.notices.last() != Some(&text) {
             self.notices.push(text);
         }

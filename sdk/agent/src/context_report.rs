@@ -10,8 +10,9 @@
 //! itself from the window and the used total; a headless frontend renders
 //! [`ContextBreakdown::to_markdown`].
 
-use capabilities_core::budget::WindowPlan;
-use model::{estimate, Message, Role, ToolDef};
+use capabilities_core::budget::{ShedEstimate, WindowPlan};
+use capabilities_core::CompactionEstimate;
+use model::{estimate, Message, Part, Role, ToolDef};
 
 /// One row of the breakdown — a named consumer and its estimated token cost.
 #[derive(Debug, Clone)]
@@ -32,6 +33,32 @@ pub struct ContextBreakdown {
     /// What each part of a request may take, beside the window
     /// ([`crate::present::plan_rows`]).
     pub plan: WindowPlan,
+    /// What the segments are made of, and what could be done about it: the
+    /// context inspector's figures, taken from the same request (never a second
+    /// count).
+    pub detail: ContextDetail,
+}
+
+/// The parts the segments of a [`ContextBreakdown`] divide into. Each is a
+/// share of one segment, so no token is counted twice: `workspace_tokens`
+/// is part of the system prompt, `tool_output_tokens` part of the carried
+/// history. They are corrected by the server's counts with the segments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ContextDetail {
+    /// What capabilities add to the system prompt of every request: the
+    /// workspace (its date, folder and branch, the project guide it names,
+    /// not inlines) and the skills. A part of the "System prompt" segment.
+    pub workspace_tokens: usize,
+    /// The bodies of the tool results in the carried history. A part of the
+    /// "Carried history" segment.
+    pub tool_output_tokens: usize,
+    /// The turns in the carried history: the user's own messages.
+    pub turns: usize,
+    /// What shedding old tool output holds, as the run keeps the latest few.
+    pub shed: ShedEstimate,
+    /// What compacting now would fold and free, where a compaction capability
+    /// is loaded and the conversation is long enough to fold.
+    pub compaction: Option<CompactionEstimate>,
 }
 
 /// Assemble the breakdown from a request working copy after the same
@@ -42,6 +69,7 @@ pub(crate) fn build_breakdown_from_request(
     tool_defs: &[ToolDef],
     window_tokens: usize,
     plan: WindowPlan,
+    system_suffix: &str,
 ) -> ContextBreakdown {
     let (system_messages, carried_messages) = match messages.first() {
         Some(first) if first.role == Role::System => messages.split_at(1),
@@ -52,6 +80,22 @@ pub(crate) fn build_breakdown_from_request(
     let tools_tokens = estimate::tooldefs_tokens(tool_defs);
     let system_tokens = estimate::history_tokens(system_messages);
     let used_tokens = messages_tokens + tools_tokens + system_tokens;
+    let detail = ContextDetail {
+        workspace_tokens: estimate::text_tokens(system_suffix).min(system_tokens),
+        tool_output_tokens: estimate::tool_output_tokens(carried_messages),
+        turns: carried_messages
+            .iter()
+            .filter(|message| {
+                message.role == Role::User
+                    && !message
+                        .parts
+                        .iter()
+                        .any(|part| matches!(part, Part::ToolResult { .. }))
+            })
+            .count(),
+        shed: ShedEstimate::default(),
+        compaction: None,
+    };
 
     let segments = vec![
         ContextSegment {
@@ -73,6 +117,7 @@ pub(crate) fn build_breakdown_from_request(
         used_tokens,
         segments,
         plan,
+        detail,
     }
 }
 
@@ -93,6 +138,29 @@ impl ContextBreakdown {
             segment.tokens = count.count(model, segment.tokens);
         }
         self.used_tokens = self.segments.iter().map(|segment| segment.tokens).sum();
+        let detail = &mut self.detail;
+        detail.workspace_tokens = count.count(model, detail.workspace_tokens);
+        detail.tool_output_tokens = count.count(model, detail.tool_output_tokens);
+        detail.shed.freed_tokens = count.count(model, detail.shed.freed_tokens);
+        if let Some(compaction) = &mut detail.compaction {
+            compaction.folded_tokens = count.count(model, compaction.folded_tokens);
+            compaction.summary_tokens = count.count(model, compaction.summary_tokens);
+        }
+        self
+    }
+
+    /// The breakdown with what could be done to the saved conversation
+    /// `history`: what shedding its old tool output (all but the latest
+    /// `keep_recent` results) would free, and `compaction`, what compacting
+    /// would fold.
+    pub(crate) fn with_remedies(
+        mut self,
+        history: &[Message],
+        keep_recent: usize,
+        compaction: Option<CompactionEstimate>,
+    ) -> Self {
+        self.detail.shed = capabilities_core::budget::shed_estimate(history, keep_recent);
+        self.detail.compaction = compaction;
         self
     }
 
@@ -163,6 +231,7 @@ mod tests {
                 },
             ],
             plan: WindowPlan::new(32_768),
+            detail: ContextDetail::default(),
         };
         let count = capabilities_core::budget::RequestCount::default();
         assert_eq!(breakdown().counted(&count, "m").used_tokens, 1_500);
@@ -189,6 +258,7 @@ mod tests {
             used_tokens: 1_000,
             segments: Vec::new(),
             plan,
+            detail: ContextDetail::default(),
         }
         .to_markdown();
         assert!(text.contains("| Plan | May take |"), "{text}");
@@ -208,6 +278,7 @@ mod tests {
             used_tokens: 4_371,
             segments: Vec::new(),
             plan: WindowPlan::new(0),
+            detail: ContextDetail::default(),
         }
         .to_markdown();
 

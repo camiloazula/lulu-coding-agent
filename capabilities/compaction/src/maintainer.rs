@@ -19,7 +19,7 @@
 use async_trait::async_trait;
 use capabilities_core::budget::WindowPlan;
 use capabilities_core::{
-    HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
+    CompactionEstimate, HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
     HistoryMaintenanceTrigger, MemoryError,
 };
 use model::Message;
@@ -96,6 +96,10 @@ impl HistoryMaintainer for CompactionMaintainer {
             before,
             after: candidate.len(),
         }
+    }
+
+    fn estimate(&self, messages: &[Message]) -> Option<CompactionEstimate> {
+        LlmSummaryCompactor.estimate(messages)
     }
 }
 
@@ -554,5 +558,35 @@ mod tests {
         };
         assert!(reason.contains("disk full"), "{reason}");
         assert_eq!(memory.stored().expect("still saved").len(), 20);
+    }
+
+    /// The estimate folds what a manual pass folds (all but the last four
+    /// messages), counts the turns among them, and sizes a summary at the
+    /// top of the length the prompt asks for.
+    #[test]
+    fn the_estimate_says_what_a_pass_would_fold_and_free() {
+        let history = long_history();
+        let estimate = CompactionMaintainer
+            .estimate(&history)
+            .expect("long enough");
+        assert_eq!(estimate.folded_messages, 16, "all but the last four");
+        assert_eq!(estimate.folded_turns, 8, "a turn is the user's message");
+        assert_eq!(
+            estimate.folded_tokens,
+            model::estimate::history_tokens(&history[..16])
+        );
+        assert!(
+            estimate.summary_tokens > 0 && estimate.summary_tokens < estimate.folded_tokens,
+            "{estimate:?}"
+        );
+        assert_eq!(
+            estimate.freed_tokens(),
+            estimate.folded_tokens - estimate.summary_tokens
+        );
+        assert_eq!(
+            CompactionMaintainer.estimate(&history[..5]),
+            None,
+            "too short to fold"
+        );
     }
 }

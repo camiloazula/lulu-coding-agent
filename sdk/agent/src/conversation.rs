@@ -18,6 +18,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use capabilities_core::budget::ShedEstimate;
 use capabilities_core::{
     AsyncCleanupTracker, HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
     HistoryMaintenanceTrigger, MemoryError, SessionMemory,
@@ -476,6 +477,38 @@ impl AgentBundle {
         )
     }
 
+    /// Shed the old tool output of the conversation saved under `session_id`:
+    /// every tool result but the latest few becomes a stub, as the request
+    /// cycle does to a request over the threshold, and the result is saved
+    /// back (the one durable shed, made on the person's request). A result
+    /// spilled to a file keeps its path in the stub. Returns what the pass
+    /// shed; nothing is saved when there is nothing to shed.
+    pub async fn shed_tool_output(&self, session_id: &str) -> Result<ShedEstimate, String> {
+        let memory = self.memory()?;
+        if session_id.is_empty() {
+            return Ok(ShedEstimate::default());
+        }
+        let mut history = self
+            .load_history(session_id)
+            .await
+            .map_err(|error| format!("could not read the conversation: {error}"))?;
+        let keep = crate::runtime::PROACTIVE_KEEP_RECENT;
+        let shed = capabilities_core::budget::shed_estimate(&history, keep);
+        if shed.sheddable == 0 {
+            return Ok(shed);
+        }
+        capabilities_core::budget::shed_stale_tool_results(
+            capabilities_core::budget::ToolResultShedTarget::StoredConversation(&mut history),
+            keep,
+        );
+        let cwd = self.primary_workspace().to_string_lossy().to_string();
+        memory
+            .save_transcript(session_id, &history, &self.model_label(), &cwd)
+            .await
+            .map_err(|error| format!("could not save the conversation: {error}"))?;
+        Ok(shed)
+    }
+
     /// The final answer as it is kept in durable history: spilled to a
     /// session artifact (with provenance from the session's events journal)
     /// when it exceeds the deliverable budget, unchanged otherwise.
@@ -519,12 +552,19 @@ impl AgentBundle {
     }
 
     async fn breakdown_for(&self, session_id: &str, history: &[Message]) -> ContextBreakdown {
-        let (messages, tools) = self.preview_next_request(session_id, history).await;
+        let (messages, tools, suffix) = self.preview_next_request(session_id, history).await;
         let breakdown = build_breakdown_from_request(
             &messages,
             &tools,
             self.context_window(),
             capabilities_core::budget::effective_plan(self.runner.model().as_ref()),
+            &suffix,
+        )
+        .with_remedies(
+            history,
+            crate::runtime::PROACTIVE_KEEP_RECENT,
+            self.history_maintainer()
+                .and_then(|maintainer| maintainer.estimate(history)),
         );
         // No session (the startup gauge asks for `""`): nothing has been
         // reported yet, and `session_context("")` would keep a state forever.
@@ -544,11 +584,11 @@ impl AgentBundle {
         &self,
         session_id: &str,
         history: &[Message],
-    ) -> (Vec<Message>, Vec<ToolDef>) {
+    ) -> (Vec<Message>, Vec<ToolDef>, String) {
         let mut ctx: CapabilityContext = self.detached_context(session_id, "context-preview");
         ctx.step = 1;
         ctx.dry_run = true;
-        self.runner.preview_request(&ctx, history).await
+        self.runner.preview_request_parts(&ctx, history).await
     }
 
     /// Prepare one history-maintenance pass over `session_id` for `trigger`.
@@ -588,12 +628,13 @@ impl AgentBundle {
             warn!(session.id = session_id, %error, "could not read the conversation for the context estimate");
             Vec::new()
         });
-        let (messages, tools) = self.preview_next_request(session_id, &history).await;
+        let (messages, tools, suffix) = self.preview_next_request(session_id, &history).await;
         let estimate = build_breakdown_from_request(
             &messages,
             &tools,
             self.context_window(),
             capabilities_core::budget::effective_plan(self.runner.model().as_ref()),
+            &suffix,
         );
         if session_id.is_empty() {
             return estimate.used_tokens;

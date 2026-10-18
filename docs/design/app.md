@@ -7,7 +7,7 @@ send/stop button, the tokens of §4 in `theme.rs`. The transcript is built
 folded turns, steps, diffs, Markdown, the live line, the queue, a virtual
 list; the Working and Done boards have headless screenshot tests. The
 composer, its attachments, the tray and the four popovers are built (#455,
-"As built" under §9.12). The keymap, the menu bar, the palette and the Help window
+"As built" under §9.12), and the context inspector from the meter (#456, "As built" below it). The keymap, the menu bar, the palette and the Help window
 are built (#461, §6, §9.13, §10). Everything else here is design
 (2026-10-17, revised the same day on the rethink below). The work is epic
 #449, milestone "Lulu app", tickets #451 to #464. The mockups are the canvas "Lulu app design"
@@ -362,6 +362,57 @@ and why:
 - A popover's focused row is `raised` alone (no `›`), and the popover sits
   above the composer's box, level with its left edge.
 
+### As built (#456)
+
+The context inspector (§9.19) is the meter's popover: a press on the meter,
+`/context` (from the composer, the palette or the menu) and the board's
+`app-context-dark.png` / `-light.png` / `app-context-limits.png`. Where it
+departs from the board, and why:
+
+- **The figures are `/context`'s, divided, never counted again.** The report
+  the terminal lists (`ContextBreakdown`: carried history, tool schemas,
+  system prompt, `WindowPlan`) gained a `ContextDetail` taken from the same
+  request: the part of the system prompt capabilities add, the tool output
+  inside the carried history, the turns, what shedding and compacting would do.
+  The bar's five parts add up to the segments of `/context`: system prompt and
+  tools plus workspace is `System prompt` plus `Tool schemas`; tool output plus
+  conversation is `Carried history`; the reply room is the `Reply room` row of
+  `plan_rows`. A test asserts it, and a live test asserts the window's figures
+  equal those of the real agent's report for the same session. The server's
+  counts correct the parts with the segments.
+- **"Workspace and skills", not "Project guide and skills".** The guide is
+  never in the system message: the prompt names it, and the guard makes the model
+  read it, so it is counted as tool output once read. What capabilities add to
+  every request is the workspace (date, folder, branch, the guide's name) and the
+  skills, and that is the second part.
+- **The marks are the plan's, not the board's 80% and 90%.** The title warns at
+  `WindowPlan::proactive` and the paragraph names `compact_trigger`: at a 32k
+  window the proactive mark is the input budget, 75%, and a turn that ends past
+  89% is compacted. The percent rounds down, as the meter's does, so the title
+  and the meter turn `warn` together. An unknown window shows no percent and no
+  mark.
+- **What was shed.** The preview of the next request is taken before the request
+  cycle sheds (shedding works on the copy it sends), so "shed already" counts the
+  results of the saved conversation that are stubs. The Shed old tool output
+  button is the one durable shed: a new `AgentOp::ShedToolOutput` stubs all but
+  the latest three results of the saved conversation (a spilled result keeps its
+  path) and saves it, deferred while a turn runs like `Compact`. Its tooltip
+  says how many it would replace and what that frees.
+- **What compacting would free** is the compaction capability's estimate
+  (`HistoryMaintainer::estimate`): the same split as a manual pass, the summary
+  sized at the top of the length the prompt asks for. Compact now is
+  `AgentOp::Compact`, as `/compact`, which is now built; its `Compacted` notice
+  reaches the transcript from the agent's event. Both buttons are disabled with
+  nothing to fold or shed.
+- **Engine and limits…** opens `/model`'s read-only rows (`model_fact_rows`)
+  inside the popover, rather than a window of their own.
+- The popover hangs from the composer's right edge (the board's 40 px inset is
+  the composer's own margin), shares the shell of §9.12 and has no filter.
+  `esc` closes it, `enter` is Compact now, and the meter, focusing the text or
+  opening a fact's popover close it.
+
+## 10.
+
 ## 10. Commands, Settings and Help
 
 tui.md §10's enum is the app's: one list in `sdk/agent`; the palette and
@@ -408,7 +459,7 @@ dark:
 | Done | The finished turn, its footer linking to the pane's Changes tab: two files, the chosen one's diff, Open in editor, Revert file, Commit 2 files… |
 | Approval | The question card with its three buttons and `why am I asked?`; the sidebar marking this session and another workspace's session as waiting; that session's question as a notification with Allow once / Deny / Open session |
 | Model popover (`app-model-popover-dark.png`, `-light.png`) | The tray's model pressed; the picker over the composer with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
-| Context inspector | The meter at 82% pressed; the stacked bar and its legend, what compacting would free, Compact now |
+| Context inspector (`app-context-dark.png`, `-light.png`, `app-context-limits.png`) | The meter at 82% pressed; the stacked bar and its legend, what compacting would free, Compact now; Engine and limits… opened |
 | States | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray (the composer part is `app-composer-attachments.png`) |
 | Palette | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
 | Settings window | 1040 × 720: the sections, the Providers list, Groq's form with a key that is not used, Test connection answered |

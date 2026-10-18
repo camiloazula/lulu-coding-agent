@@ -40,6 +40,7 @@ impl model::Model for TextModel {
             &req.tools,
             0,
             capabilities_core::budget::WindowPlan::new(0),
+            "",
         )
         .used_tokens;
         Some((estimate as f64 * factor).ceil() as usize)
@@ -708,4 +709,189 @@ async fn the_bundles_contexts_carry_the_models_engine_profile() {
         assert_eq!(ctx.context_window(), 4_096);
         assert_eq!(ctx.engine_profile, text_model_profile());
     }
+}
+
+/// A capability that adds workspace context to every request and a
+/// maintainer that estimates one fold: what the context inspector reads.
+struct Inspected;
+
+#[async_trait::async_trait]
+impl HistoryMaintainer for Inspected {
+    async fn maintain(&self, _ctx: &HistoryMaintenanceContext) -> HistoryMaintenanceOutcome {
+        HistoryMaintenanceOutcome::Unchanged
+    }
+
+    fn estimate(&self, messages: &[Message]) -> Option<capabilities_core::CompactionEstimate> {
+        Some(capabilities_core::CompactionEstimate {
+            folded_messages: messages.len(),
+            folded_turns: 1,
+            folded_tokens: 1_000,
+            summary_tokens: 250,
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl Capability for Inspected {
+    fn name(&self) -> &'static str {
+        "test-inspected"
+    }
+
+    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
+        Some(Arc::new(Inspected))
+    }
+
+    async fn before_request(
+        &self,
+        _ctx: &CapabilityContext,
+        edit: &mut capabilities_core::RequestEdit<'_>,
+    ) {
+        edit.append_system_context(&"workspace and skills ".repeat(30));
+    }
+}
+
+fn tool_exchange(id: &str, body: &str) -> [Message; 2] {
+    [
+        Message::new(
+            Role::Assistant,
+            vec![Part::ToolCall {
+                id: id.into(),
+                name: "read".into(),
+                args: serde_json::json!({}),
+            }],
+        ),
+        Message::new(
+            Role::User,
+            vec![Part::ToolResult {
+                call_id: id.into(),
+                content: body.into(),
+            }],
+        ),
+    ]
+}
+
+/// The breakdown says what its segments are made of, from the same request:
+/// the workspace context a capability adds is part of the system prompt, the
+/// tool output part of the carried history, and the figures add up.
+#[tokio::test]
+async fn the_breakdown_divides_its_segments_without_counting_twice() {
+    let fixture = fixture("", 32_768, vec![Arc::new(Inspected)]);
+    let session = "20261018-inspect";
+    let mut history = vec![Message::user("first question")];
+    for call in 0..5 {
+        history.extend(tool_exchange(&format!("call-{call}"), &"x".repeat(3_000)));
+    }
+    history.push(Message::assistant_text("done"));
+    history.push(Message::user("second question"));
+    fixture
+        .store
+        .save_transcript(session, &history, "m", ".")
+        .await
+        .unwrap();
+
+    let breakdown = fixture.bundle.context_breakdown(session).await;
+    let segment = |label: &str| {
+        breakdown
+            .segments
+            .iter()
+            .find(|segment| segment.label == label)
+            .map(|segment| segment.tokens)
+            .unwrap()
+    };
+    let detail = breakdown.detail;
+    assert_eq!(detail.turns, 2, "the user's messages, not tool results");
+    assert!(detail.workspace_tokens > 150, "{detail:?}");
+    assert!(detail.workspace_tokens < segment("System prompt"));
+    // What the store kept: it spills a long result to a file on save.
+    let saved = fixture.store.load_transcript(session).await.unwrap();
+    assert_eq!(
+        detail.tool_output_tokens,
+        model::estimate::tool_output_tokens(&saved)
+    );
+    assert!(detail.tool_output_tokens < segment("Carried history"));
+    assert_eq!(
+        breakdown.used_tokens,
+        breakdown
+            .segments
+            .iter()
+            .map(|segment| segment.tokens)
+            .sum::<usize>(),
+        "the parts are inside the segments, never beside them"
+    );
+    // Five results, the latest three kept: two are there to shed.
+    assert_eq!(detail.shed.results, 5);
+    assert_eq!(detail.shed.sheddable, 2);
+    assert!(detail.shed.freed_tokens > 1_000, "{detail:?}");
+    assert_eq!(
+        detail.compaction.map(|fold| fold.folded_tokens),
+        Some(1_000)
+    );
+}
+
+/// A conversation with no maintainer has nothing to estimate for compaction.
+#[tokio::test]
+async fn without_a_maintainer_the_breakdown_estimates_no_compaction() {
+    let fixture = fixture("", 32_768, Vec::new());
+    let session = "20261018-plain";
+    fixture
+        .store
+        .save_transcript(session, &[Message::user("hello")], "m", ".")
+        .await
+        .unwrap();
+    let breakdown = fixture.bundle.context_breakdown(session).await;
+    assert_eq!(breakdown.detail.compaction, None);
+    assert_eq!(breakdown.detail.workspace_tokens, 0);
+}
+
+/// Shedding the saved conversation stubs all but the latest results, saves
+/// it, and a second press finds nothing to do.
+#[tokio::test]
+async fn shedding_the_saved_conversation_keeps_the_latest_results() {
+    let fixture = fixture("", 32_768, Vec::new());
+    let session = "20261018-shed";
+    let mut history = vec![Message::user("question")];
+    for call in 0..5 {
+        history.extend(tool_exchange(&format!("call-{call}"), &"y".repeat(3_000)));
+    }
+    fixture
+        .store
+        .save_transcript(session, &history, "m", ".")
+        .await
+        .unwrap();
+    let before = fixture.bundle.context_breakdown(session).await.used_tokens;
+
+    let shed = fixture.bundle.shed_tool_output(session).await.unwrap();
+    assert_eq!(shed.sheddable, 2);
+    let saved = fixture.store.load_transcript(session).await.unwrap();
+    assert_eq!(saved.len(), history.len(), "no message is removed");
+    let stubs = saved
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter(|part| {
+            matches!(part, Part::ToolResult { content, .. }
+                if content.starts_with("[earlier tool output elided"))
+        })
+        .count();
+    assert_eq!(stubs, 2);
+    let after = fixture.bundle.context_breakdown(session).await;
+    assert!(
+        before - after.used_tokens >= shed.freed_tokens.saturating_sub(8),
+        "the gauge fell by what was shed"
+    );
+    assert_eq!(after.detail.shed.shed, 2, "the conversation says so");
+    assert_eq!(
+        fixture
+            .bundle
+            .shed_tool_output(session)
+            .await
+            .unwrap()
+            .sheddable,
+        0,
+        "nothing left to shed"
+    );
+    assert_eq!(
+        fixture.bundle.shed_tool_output("").await.unwrap().sheddable,
+        0,
+        "no session, nothing to shed"
+    );
 }

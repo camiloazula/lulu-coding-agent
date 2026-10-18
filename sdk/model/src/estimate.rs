@@ -57,6 +57,19 @@ pub(crate) fn message_tokens(msg: &Message) -> usize {
     MESSAGE_OVERHEAD_TOKENS + msg.parts.iter().map(part_tokens).sum::<usize>()
 }
 
+/// Estimate for the tool output in a conversation: the bodies of its tool
+/// results alone, without the framing of the messages that carry them. A
+/// part of [`history_tokens`], so a report can say how much of the
+/// conversation is tool output without counting it a second way.
+pub fn tool_output_tokens(messages: &[Message]) -> usize {
+    messages
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter(|part| matches!(part, Part::ToolResult { .. }))
+        .map(part_tokens)
+        .sum()
+}
+
 /// Estimate for a whole conversation history.
 pub fn history_tokens(messages: &[Message]) -> usize {
     messages.iter().map(message_tokens).sum()

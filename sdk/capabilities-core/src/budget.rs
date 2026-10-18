@@ -478,12 +478,17 @@ pub fn over_budget_with_tools_cost(
 pub enum ToolResultShedTarget<'a> {
     TurnTail(&'a mut [Message]),
     RequestWorkingCopy(&'a mut [Message]),
+    /// The saved conversation, when the person asked to shed it (the context
+    /// inspector's button): the one durable use, never made by a run.
+    StoredConversation(&'a mut [Message]),
 }
 
 impl ToolResultShedTarget<'_> {
     fn messages(&mut self) -> &mut [Message] {
         match self {
-            Self::TurnTail(messages) | Self::RequestWorkingCopy(messages) => messages,
+            Self::TurnTail(messages)
+            | Self::RequestWorkingCopy(messages)
+            | Self::StoredConversation(messages) => messages,
         }
     }
 }
@@ -522,6 +527,54 @@ pub fn shed_stale_tool_results(mut target: ToolResultShedTarget<'_>, keep_recent
         }
     }
     changed
+}
+
+/// What shedding a conversation's old tool output holds, counted before it is
+/// done: [`shed_stale_tool_results`] with the same `keep_recent`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ShedEstimate {
+    /// Tool results in the conversation.
+    pub results: usize,
+    /// Results that are a stub already (shed in an earlier request or by an
+    /// earlier press).
+    pub shed: usize,
+    /// Results that shedding would replace now.
+    pub sheddable: usize,
+    /// What replacing them would free.
+    pub freed_tokens: usize,
+}
+
+/// Count what [`shed_stale_tool_results`] would do to `messages` with
+/// `keep_recent`, without changing them.
+pub fn shed_estimate(messages: &[Message], keep_recent: usize) -> ShedEstimate {
+    let stubs = |messages: &[Message]| {
+        messages
+            .iter()
+            .flat_map(|message| &message.parts)
+            .filter(
+                |part| matches!(part, Part::ToolResult { content, .. } if is_shed_stub(content)),
+            )
+            .count()
+    };
+    let results = messages
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter(|part| matches!(part, Part::ToolResult { .. }))
+        .count();
+    let shed = stubs(messages);
+    let mut shedded = messages.to_vec();
+    shed_stale_tool_results(
+        ToolResultShedTarget::StoredConversation(&mut shedded),
+        keep_recent,
+    );
+    let after = stubs(&shedded);
+    ShedEstimate {
+        results,
+        shed,
+        sheddable: after.saturating_sub(shed),
+        freed_tokens: estimate::tool_output_tokens(messages)
+            .saturating_sub(estimate::tool_output_tokens(&shedded)),
+    }
 }
 
 #[cfg(test)]
@@ -595,6 +648,30 @@ mod tests {
         assert!(
             matches!(&h[2].parts[0], Part::ToolResult { content, .. } if content.len() == 5000)
         );
+    }
+
+    #[test]
+    fn the_shed_estimate_counts_what_shedding_would_do_without_doing_it() {
+        let history = vec![
+            tool_result("a", &"x".repeat(3_000)),
+            tool_result("b", &"y".repeat(3_000)),
+            tool_result("c", &"z".repeat(3_000)),
+        ];
+        let estimate = shed_estimate(&history, 1);
+        assert_eq!(estimate.results, 3);
+        assert_eq!(estimate.shed, 0);
+        assert_eq!(estimate.sheddable, 2);
+        assert!(estimate.freed_tokens > 1_800, "{estimate:?}");
+        assert!(
+            matches!(&history[0].parts[0], Part::ToolResult { content, .. } if content.len() == 3_000),
+            "the conversation is as it was"
+        );
+        // Shed for real, then count again: the two are stubs, nothing is left to do.
+        let mut shed = history;
+        shed_stale_tool_results(ToolResultShedTarget::StoredConversation(&mut shed), 1);
+        let after = shed_estimate(&shed, 1);
+        assert_eq!((after.results, after.shed, after.sheddable), (3, 2, 0));
+        assert_eq!(after.freed_tokens, 0);
     }
 
     #[test]
