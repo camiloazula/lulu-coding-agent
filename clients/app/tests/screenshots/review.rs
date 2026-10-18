@@ -174,6 +174,18 @@ fn step_named(
     })
 }
 
+/// Let a setting just chosen reach the agent: the window sends it from a task
+/// of its own (it may first reserve the session's id), and the next op must not
+/// overtake it.
+fn settle(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) {
+    for _ in 0..25 {
+        std::thread::sleep(Duration::from_millis(20));
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+    }
+}
+
 fn click(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, id: impl Into<gpui_kit::ElementId>) {
     let id = id.into();
     cx.update_window(handle, |_, window, cx| {
@@ -191,6 +203,15 @@ pub(crate) fn then_review_the_changes(
 ) {
     // A repository holding two files the model will then change.
     git(workspace, &["init", "-q"]);
+    // The commit the pane makes runs in this repository and uses its settings,
+    // never the machine's identity or signing.
+    for (key, value) in [
+        ("user.name", "Lulu Test"),
+        ("user.email", "test@lulu.invalid"),
+        ("commit.gpgsign", "false"),
+    ] {
+        git(workspace, &["config", key, value]);
+    }
     std::fs::write(workspace.join("a.txt"), "one\n").unwrap();
     std::fs::write(workspace.join("d.txt"), "x\n").unwrap();
     git(workspace, &["add", "a.txt", "d.txt"]);
@@ -243,9 +264,48 @@ pub(crate) fn then_review_the_changes(
         .unwrap()
     });
 
-    // Revert the file the session created: it asks, then it is gone, the
-    // transcript shows the step and the record forgets the file.
+    // In default mode the revert asks, and the question names the pane's step.
+    // This window has no card to answer it with, so `esc` cancels it: nothing
+    // is removed, and the window is not stuck.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Default, false, cx)));
+    settle(cx, handle);
     cx.update(|cx| ws.update(cx, |ws, cx| ws.choose_file("b.txt", cx)));
+    click(cx, handle, "revert-file");
+    click(cx, handle, "revert-confirm");
+    wait(cx, handle, "the revert's question", ws, {
+        let ws = ws.clone();
+        move |cx| cx.update(|cx| ws.read(cx).conversation.waiting.is_some())
+    });
+    assert_eq!(
+        cx.update(|cx| ws.read(cx).conversation.waiting.clone()),
+        Some("Revert b.txt".to_string()),
+        "the question carries the id of the step the pane added"
+    );
+    assert!(
+        workspace.join("b.txt").exists(),
+        "nothing runs before it is answered"
+    );
+    cx.update_window(handle, |_, window, cx| {
+        window.press("escape", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    wait(cx, handle, "the question to be cancelled", ws, {
+        let ws = ws.clone();
+        move |cx| {
+            step_named(cx, &ws, "revert") == Some(ToolStatus::Error)
+                && cx.update(|cx| ws.read(cx).conversation.waiting.is_none())
+        }
+    });
+    assert!(
+        workspace.join("b.txt").exists(),
+        "a cancelled revert removes nothing"
+    );
+
+    // Allowed, it asks nothing: the file is gone, the transcript shows the
+    // step and the record forgets the file.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, false, cx)));
+    settle(cx, handle);
     click(cx, handle, "revert-file");
     click(cx, handle, "revert-confirm");
     wait(cx, handle, "the revert", ws, {

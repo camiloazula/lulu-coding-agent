@@ -17,6 +17,8 @@ use super::{build_agent, AgentBundle, BuildAgentError, BuildAgentOptions, ShellE
 struct Answer {
     decision: ApprovalDecision,
     asked: Mutex<Vec<(String, Value)>>,
+    /// The call id each question carried.
+    calls: Mutex<Vec<String>>,
 }
 
 impl Answer {
@@ -24,21 +26,30 @@ impl Answer {
         Arc::new(Self {
             decision,
             asked: Mutex::new(Vec::new()),
+            calls: Mutex::new(Vec::new()),
         })
     }
 
     fn asked(&self) -> Vec<(String, Value)> {
         self.asked.lock().unwrap().clone()
     }
+
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
 }
 
 #[async_trait]
 impl ApprovalProvider for Answer {
-    async fn approve(&self, tool: &str, args: &Value, _call: &str) -> ApprovalDecision {
+    async fn approve(&self, tool: &str, args: &Value, call: &str) -> ApprovalDecision {
         self.asked.lock().unwrap().push((tool.into(), args.clone()));
+        self.calls.lock().unwrap().push(call.into());
         self.decision.clone()
     }
 }
+
+/// The id a frontend gives its step for the run.
+const CALL: &str = "shell-3";
 
 struct Session {
     dir: tempfile::TempDir,
@@ -86,7 +97,9 @@ impl Session {
         command: &str,
         approval: Arc<dyn ApprovalProvider>,
     ) -> Result<String, ShellError> {
-        self.bundle.run_shell("s", command, 30, approval).await
+        self.bundle
+            .run_shell("s", command, 30, CALL, approval)
+            .await
     }
 }
 
@@ -179,7 +192,7 @@ async fn a_bundle_with_no_shell_says_so() {
     })
     .expect("valid bundle");
     assert_eq!(
-        bare.run_shell("s", "true", 30, Answer::new(ApprovalDecision::Allow))
+        bare.run_shell("s", "true", 30, CALL, Answer::new(ApprovalDecision::Allow))
             .await,
         Err(ShellError::NoShell)
     );
@@ -223,4 +236,14 @@ fn two_shell_providers_are_refused() {
             ..
         }
     ));
+}
+
+/// The question carries the id of the frontend's step, so a frontend's card
+/// names the step and a denial settles it.
+#[tokio::test]
+async fn the_question_carries_the_frontends_call_id() {
+    let session = Session::new(true);
+    let channel = Answer::new(ApprovalDecision::Deny("no".into()));
+    let _ = session.run("touch ran", channel.clone()).await;
+    assert_eq!(channel.calls(), [CALL.to_string()]);
 }

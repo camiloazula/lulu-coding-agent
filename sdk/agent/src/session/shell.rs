@@ -16,6 +16,7 @@ impl Agent {
         session_id: &str,
         command: &str,
         timeout_secs: u32,
+        call_id: &str,
         op_rx: &mut mpsc::Receiver<AgentOp>,
         event_tx: &mpsc::Sender<AgentEvent>,
     ) -> BusyResult<Result<String, ShellError>> {
@@ -25,7 +26,7 @@ impl Agent {
         let bundle = self.bundle.clone();
         let run = std::pin::pin!(async move {
             bundle
-                .run_shell(session_id, command, timeout_secs, approval)
+                .run_shell(session_id, command, timeout_secs, call_id, approval)
                 .await
         });
         self.multiplex_busy(op_rx, run, event_tx).await

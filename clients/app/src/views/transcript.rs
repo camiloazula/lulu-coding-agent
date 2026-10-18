@@ -31,13 +31,14 @@ use gpui_kit::component::text::TextViewStyle;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     div, px, AnyElement, App, AppContext as _, ClickEvent, Context, Entity,
-    InteractiveElement as _, IntoElement, ParentElement as _, SharedString, StyleRefinement,
-    Styled as _, TestSupportExt as _, WeakEntity, Window,
+    InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, TestSupportExt as _, WeakEntity,
+    Window,
 };
 
 pub(in crate::views) use self::button::{icon_button, open_in_editor};
 use self::diff::Edits;
-pub(in crate::views) use self::diff::{render as render_diff, DiffBlock};
+pub(in crate::views) use self::diff::{render as render_diff, DiffBlock, DiffRow, Marks};
 use self::frame::Frame;
 use self::plan::{Opened, Place, Row};
 use self::prose::Linked;
@@ -425,6 +426,18 @@ fn block_view(p: &Paint, ix: usize, turn: usize, at: usize) -> AnyElement {
         },
         Block::ToolCall { .. } => step::step_row(p, ix, turn, block, false),
         Block::Steps { steps } => step::fold_row(p, ix, turn, at, steps),
+        // A rejected draft is a step of the pane too: a click opens it there.
+        Block::RejectedDraft { .. } => div()
+            .id(("draft", ix))
+            .test_support()
+            .aria_label("Open the rejected draft")
+            .cursor_pointer()
+            .on_click(p.open_step(StepKey::Block(turn, at)))
+            .child(
+                prose::aside(p, ix, block, turn + 1 == p.frame.turns.len())
+                    .unwrap_or_else(|| div().into_any_element()),
+            )
+            .into_any_element(),
         other => prose::aside(p, ix, other, turn + 1 == p.frame.turns.len())
             .unwrap_or_else(|| div().into_any_element()),
     }

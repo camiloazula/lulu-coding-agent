@@ -224,7 +224,9 @@ impl AgentBundle {
     /// it goes through the permission gate like any tool call, as a call named
     /// `revert` that says whether it restores or removes (so a rule the user
     /// keeps for it never covers the model's own writes), and `approval`
-    /// answers a question the gate asks. With no gate that allows it, or a
+    /// answers a question the gate asks. `call_id` is the id the frontend shows
+    /// the revert's step under: the question carries it. With no gate that
+    /// allows it, or a
     /// channel that defers, nothing is written. The record keeps the revert
     /// like any other write.
     ///
@@ -235,12 +237,13 @@ impl AgentBundle {
         &self,
         session_id: &str,
         path: &str,
+        call_id: &str,
         approval: Arc<dyn model::ApprovalProvider>,
     ) -> Result<(), RevertError> {
         let working_set = self.working_set().ok_or(WorkingSetError::NoRecord)?;
         let mut ctx = self.detached_context(session_id, "revert");
         ctx.approval = approval;
-        ctx.tool_call_id = Arc::from("revert");
+        ctx.tool_call_id = Arc::from(call_id);
         let plan = working_set.revert_plan(&ctx, path).await?;
         let mut args = if plan.remove {
             serde_json::json!({ "path": plan.path, "action": "remove" })
@@ -266,7 +269,9 @@ impl AgentBundle {
     /// frontend to show as a step. The run is gated as a call named `bash`
     /// with `{"command", "timeout"}` (so the permission mode, the rules and the
     /// session's kept rules judge it as they judge the model's), and `approval`
-    /// answers a question the gate asks. What the gate leaves in `command` (it
+    /// answers a question the gate asks. `call_id` is the id the frontend shows
+    /// the run's step under: the question carries it. What the gate leaves in
+    /// `command` (it
     /// may rewrite it) is what runs. With no gate that allows it, or a channel
     /// that defers, nothing runs.
     ///
@@ -278,6 +283,7 @@ impl AgentBundle {
         session_id: &str,
         command: &str,
         timeout_secs: u32,
+        call_id: &str,
         approval: Arc<dyn model::ApprovalProvider>,
     ) -> Result<String, ShellError> {
         let shell = self
@@ -287,7 +293,7 @@ impl AgentBundle {
             .ok_or(ShellError::NoShell)?;
         let mut ctx = self.detached_context(session_id, "shell");
         ctx.approval = approval;
-        ctx.tool_call_id = Arc::from("shell");
+        ctx.tool_call_id = Arc::from(call_id);
         let mut args = serde_json::json!({ "command": command, "timeout": timeout_secs });
         match self
             .runner

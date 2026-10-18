@@ -99,7 +99,9 @@ impl Session {
         path: &str,
         approval: Arc<dyn ApprovalProvider>,
     ) -> Result<(), RevertError> {
-        self.bundle.revert_change("s", path, approval).await
+        self.bundle
+            .revert_change("s", path, "revert-1", approval)
+            .await
     }
 
     /// `(path, writes)` of the session's changes.
@@ -296,8 +298,13 @@ async fn a_revert_with_nothing_to_revert_is_not_asked_about() {
     })
     .expect("valid bundle");
     assert_eq!(
-        bare.revert_change("s", "a.txt", Answer::new(ApprovalDecision::Allow))
-            .await,
+        bare.revert_change(
+            "s",
+            "a.txt",
+            "revert-1",
+            Answer::new(ApprovalDecision::Allow)
+        )
+        .await,
         Err(RevertError::Failed(WorkingSetError::NoRecord))
     );
     assert!(bare.working_set_changes("s").await.is_empty());

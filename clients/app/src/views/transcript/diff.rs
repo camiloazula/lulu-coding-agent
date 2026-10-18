@@ -137,7 +137,29 @@ pub(super) fn language_of(path: &str) -> &'static str {
     }
 }
 
+/// What is laid over the code of the rows of a diff: for each row (by its
+/// place in the block) the byte ranges of its text and their styles, in order
+/// and apart.
+pub(in crate::views) type Marks = HashMap<usize, Vec<(Range<usize>, HighlightStyle)>>;
+
 impl DiffBlock {
+    /// This block with `marks` laid over the code of its rows (the matches of
+    /// a search): the tint is combined with the syntax colours and the changed
+    /// words' tint already there.
+    pub(in crate::views) fn marked(&self, marks: &Marks) -> Self {
+        let mut rows = self.rows.clone();
+        for (at, over) in marks {
+            if let Some(DiffRow::Line(line)) = rows.get_mut(*at) {
+                let under = std::mem::take(&mut line.highlights);
+                line.highlights = combine_highlights(under, over.iter().cloned()).collect();
+            }
+        }
+        Self {
+            rows,
+            more: self.more.clone(),
+        }
+    }
+
     /// The rows of `change` as `extent` shows them, each line's syntax
     /// colours from `theme`.
     pub(in crate::views) fn build(

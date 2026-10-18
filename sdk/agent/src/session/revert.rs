@@ -15,6 +15,7 @@ impl Agent {
         &mut self,
         session_id: &str,
         path: &str,
+        call_id: &str,
         op_rx: &mut mpsc::Receiver<AgentOp>,
         event_tx: &mpsc::Sender<AgentEvent>,
     ) -> BusyResult<Result<(), RevertError>> {
@@ -22,8 +23,11 @@ impl Agent {
         // The future borrows the bundle handle, not `self`, so `self` is free
         // for the busy-op arm.
         let bundle = self.bundle.clone();
-        let revert =
-            std::pin::pin!(async move { bundle.revert_change(session_id, path, approval).await });
+        let revert = std::pin::pin!(async move {
+            bundle
+                .revert_change(session_id, path, call_id, approval)
+                .await
+        });
         self.multiplex_busy(op_rx, revert, event_tx).await
     }
 }

@@ -9,7 +9,7 @@ Each item says where it came from, why it was left, where it lives, and how
 to know it is fixed. `GUIDELINES.md` and the design docs (`docs/design/`)
 remain the authority for how the code works today.
 
-Last updated 2026-10-11, after the bash timeout ticket (#397); before it, 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
+Last updated 2026-10-18, after the review pane (#460); before it, 2026-10-11, after the bash timeout ticket (#397); before it, 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
 
 ## 1. Ready to build
 
@@ -545,3 +545,29 @@ command once the larger `timeout` and the advice are in front of it.
   off (it crashes on this hybrid model under MLX), so `cached_tokens` is never set.
   *Where:* a run with the cache on, or a CUDA build. *Done when:* `cached_tokens` and
   a whole-prompt count are recorded from a repeated request.
+
+## Left by the review pane (#460)
+
+- **A command's output does not stream into the pane.** `capability-io`'s
+  `bash` returns its output when the command ends and no agent event carries a
+  part of it, so a running `Run` shows its command and says the output arrives
+  at the end. *Where:* the same wait in `Inner::bash`, a tool progress event in
+  the runtime, and `views/pane/steps.rs`. *Done when:* the pane shows the lines
+  a running command has printed, as the Working board draws them, with a test
+  that a line printed before the command ends is in the pane.
+- **The commit message has no draft.** The dialog's message is a plain field; a
+  draft from the aside agent (a second tool-less agent on the stateless path,
+  from the turn's words and the diff) would cost a model call each time it opens.
+  *Where:* `views/pane/commit.rs`. *Done when:* a draft fills the field once the
+  dialog is open, can be edited or ignored, and is never sent without being
+  seen.
+- **The pane's width and state are not kept between launches.** It opens on
+  the tab it was on in the same window only, at 480 px, not resizable.
+  *Where:* `views/pane/mod.rs` and the window state §7 says is kept. *Done
+  when:* the width, the tab and whether it was open come back on the next
+  launch.
+- **A revert or commit during a model turn is refused**, not queued: the
+  buttons are disabled while a turn runs and ⌘⏎ says so. *Where:*
+  `Workspace::pane_run_blocked`. *Done when:* the op is applied when the turn
+  ends (`AgentOp` already waits for it), with a step that never joins the
+  turn's own.

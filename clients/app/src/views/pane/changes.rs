@@ -156,7 +156,7 @@ fn actions(
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let t = *t;
-    let busy = ws.pane.busy;
+    let busy = ws.pane_run_blocked();
     if let Some(path) = &ws.pane.asking {
         let created = kind == Some(ChangeKind::Added);
         let words = if created {

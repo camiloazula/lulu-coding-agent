@@ -172,9 +172,14 @@ pub enum AgentOp {
     /// `ApprovalResponse`), and is recorded like any other write. It is
     /// ordered against turns: while one runs, the revert waits for it to
     /// settle, so it can never be undone by a tool still writing the file.
+    ///
+    /// `call_id` is the id the frontend shows the revert's step under; the
+    /// approval it raises carries it, so a frontend's question names the step
+    /// and a denial settles that step.
     RevertChange {
         session_id: String,
         path: String,
+        call_id: String,
         reply: oneshot::Sender<Result<(), RevertError>>,
     },
     /// Run one shell command in `session_id`'s shell (the review pane's
@@ -187,10 +192,15 @@ pub enum AgentOp {
     /// is ordered against turns: while one runs, the command waits for it to
     /// settle, so it never races a tool of the turn. A `Cancel` while it waits
     /// answers `Err(ShellError::Denied("cancelled"))`.
+    ///
+    /// `call_id` is the id the frontend shows the run's step under; the
+    /// approval it raises carries it, so a frontend's question names the step
+    /// and a denial settles that step.
     RunShell {
         session_id: String,
         command: String,
         timeout_secs: u32,
+        call_id: String,
         reply: oneshot::Sender<Result<String, ShellError>>,
     },
     /// List the slash commands a non-TUI frontend (e.g. ACP) can run

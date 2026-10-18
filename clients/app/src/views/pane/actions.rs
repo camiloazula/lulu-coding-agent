@@ -151,10 +151,19 @@ impl Workspace {
         }
     }
 
+    /// A revert or a commit cannot start now: another of the pane's is with
+    /// the agent, or a model turn runs. The agent would hold the op until the
+    /// turn settles, and the step the window adds at once would join that turn
+    /// and be settled as failed by it, so the pane waits for the turn instead.
+    pub(in crate::views) fn pane_run_blocked(&self) -> bool {
+        self.pane.busy || self.conversation.running()
+    }
+
     /// Revert file: ask first. The pane shows the question where its buttons
     /// were; `enter` or the button does it.
     pub(super) fn ask_revert(&mut self, cx: &mut Context<Self>) {
-        if self.pane.busy {
+        if self.pane_run_blocked() {
+            self.notice("Revert waits for the turn to end".to_string(), cx);
             return;
         }
         self.pane.asking = self.pane.chosen.clone();
@@ -168,6 +177,10 @@ impl Workspace {
         let Some(path) = self.pane.asking.take() else {
             return;
         };
+        if self.pane_run_blocked() {
+            self.notice("Revert waits for the turn to end".to_string(), cx);
+            return;
+        }
         let Some(link) = self.link.clone() else {
             cx.notify();
             return;
@@ -181,6 +194,7 @@ impl Workspace {
         let session_id = self.current.clone().unwrap_or_default();
         self.pane.runs += 1;
         let call_id = format!("revert-{}", self.pane.runs);
+        let ask_id = call_id.clone();
         self.pane.busy = true;
         self.apply_events(vec![review::revert_started(&call_id, &path)], cx);
         let op_tx = link.op_tx.clone();
@@ -190,6 +204,7 @@ impl Workspace {
                 .send(AgentOp::RevertChange {
                     session_id,
                     path,
+                    call_id: ask_id,
                     reply,
                 })
                 .await
@@ -219,6 +234,10 @@ impl Workspace {
             return;
         }
         if self.pane.commit.is_some() {
+            return;
+        }
+        if self.pane_run_blocked() {
+            self.notice("Commit waits for the turn to end".to_string(), cx);
             return;
         }
         let message = cx.new(|cx| {
@@ -287,17 +306,23 @@ impl Workspace {
             cx.notify();
             return;
         }
+        if self.conversation.running() || self.pane.busy {
+            commit.error = Some("A turn is running: commit when it ends".to_string());
+            cx.notify();
+            return;
+        }
         let Some(link) = self.link.clone() else {
             commit.error = Some("There is no agent to run it".to_string());
             cx.notify();
             return;
         };
         self.pane.commit = None;
-        let command = review::commit_command(&message, &paths);
+        let command = review::commit_command(&self.workspace, &message, &paths);
         let shown = review::commit_target(&message, paths.len());
         let session_id = self.current.clone().unwrap_or_default();
         self.pane.runs += 1;
         let call_id = format!("shell-{}", self.pane.runs);
+        let ask_id = call_id.clone();
         self.pane.busy = true;
         self.apply_events(vec![review::shell_started(&call_id, &command, &shown)], cx);
         let op_tx = link.op_tx.clone();
@@ -308,6 +333,7 @@ impl Workspace {
                     session_id,
                     command,
                     timeout_secs: review::COMMIT_SECONDS,
+                    call_id: ask_id,
                     reply,
                 })
                 .await

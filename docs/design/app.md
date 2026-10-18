@@ -607,7 +607,7 @@ Where the pane departs from the design above, and why:
   in its place under 1280 px (`pane::REPLACES_BELOW`); the composer stays
   under either. Its width is not resizable and not yet kept between launches.
 - **Opening.** `⇧⌘O` toggles it on the tab it was on (Steps the first time),
-  a click on a step row or a thought opens that step, the turn footer's `N
+  a click on a step row, a thought or a rejected draft opens that step, the turn footer's `N
   files changed` opens Changes, and `/expand` typed in the composer opens the
   last step (`ctrl+o` in the terminal). `/expand` is not listed in the palette
   or the menu bar: `⇧⌘O` is the window's name for it. `esc` is the ladder's
@@ -624,7 +624,7 @@ Where the pane departs from the design above, and why:
   the lower rule). The content is drawn as lines in `text`, `muted` or `hint`
   by what they are, a diff through the transcript's diff block; a thought is
   shown as the text it is, not rendered as Markdown, so that search can mark
-  its matches. `↑↓` scroll a row. The TUI's `y` now copies the step's source
+  its matches (in a diff they lie over the code). `↑↓` scroll a row. The TUI's `y` now copies the step's source
   text rather than its wrapped rows.
 - **Output does not stream.** The shell backend (`capability-io`'s `bash`)
   returns a command's output when the command ends and no agent event carries
@@ -644,15 +644,25 @@ Where the pane departs from the design above, and why:
   same. It is `AgentOp::RevertChange`: a write of the session's, gated and
   recorded. Its step, `✓ Revert src/x.rs`, is added to the transcript as the
   revert starts and settles, like your own `!cmd` in the TUI, so it is not saved
-  with the conversation. When the gate asks (default mode), the question waits
-  for the question card (#457); until it exists the window says it cannot
-  answer and Stop ends it.
+  with the conversation. When the gate asks (default mode) the question carries
+  the step's id (`revert-N`, `shell-N`: `AgentOp::RevertChange` and `RunShell`
+  take the frontend's call id), so the question card (#457) names the step.
+  Until the card is built the window says it cannot answer, and `esc` or Stop
+  cancel the run (`AgentOp::Cancel` answers it `Denied`: nothing runs), with or
+  without a model turn.
+- **A revert or a commit waits for the turn.** While a model turn runs the
+  buttons are disabled and `⌘⏎` says so: the agent would hold the op until the
+  turn settles, and the step added at once would join that turn and be settled
+  as failed by it. They are not queued (`docs/backlog.md`).
 - **Commit N files…** is a dialog over a scrim (the one the design allows): a
   message field, every changed file checked, Cancel and Commit (`⌘⏎`). The
   message is a plain field: a draft from the aside agent would be a model call
   with the diff in it each time the dialog opens, and is left for later. It
-  runs `git add -A -- <files> && git commit -m <message> -- <files>` through
-  `AgentOp::RunShell`, which the permission gate sees as a `bash` call (a rule
+  runs `git -C <workspace> --literal-pathspecs add -A -- <files> && git -C
+  <workspace> --literal-pathspecs commit -m <message> -- <files>` through
+  `AgentOp::RunShell` (`-C`, because the shell keeps the directory a model's own
+  `cd` left it in; literal, because a file named `[id].tsx` is that file and not
+  a pattern that takes `i.tsx` with it), which the permission gate sees as a `bash` call (a rule
   kept for it covers the model's `bash` too), and the transcript shows a `Run`
   step with the command in full in the pane. Only the files checked are
   committed, whatever else is staged.

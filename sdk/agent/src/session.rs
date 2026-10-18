@@ -738,9 +738,10 @@ impl Agent {
                 AgentOp::RevertChange {
                     session_id,
                     path,
+                    call_id,
                     reply,
                 } => match self
-                    .run_revert(&session_id, &path, &mut op_rx, &event_tx)
+                    .run_revert(&session_id, &path, &call_id, &mut op_rx, &event_tx)
                     .await
                 {
                     BusyResult::Completed(result) => {
@@ -756,9 +757,17 @@ impl Agent {
                     session_id,
                     command,
                     timeout_secs,
+                    call_id,
                     reply,
                 } => match self
-                    .run_shell(&session_id, &command, timeout_secs, &mut op_rx, &event_tx)
+                    .run_shell(
+                        &session_id,
+                        &command,
+                        timeout_secs,
+                        &call_id,
+                        &mut op_rx,
+                        &event_tx,
+                    )
                     .await
                 {
                     BusyResult::Completed(result) => {

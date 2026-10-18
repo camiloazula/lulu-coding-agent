@@ -5,6 +5,8 @@
 //!
 //! None of it holds a GPUI type, so its tests run without a window.
 
+use std::path::Path;
+
 use agent::capabilities_core::{ChangeKind, ChangedFile, FileSides};
 use agent::model::LabelTarget;
 use agent::present::FileChange;
@@ -78,15 +80,25 @@ pub fn quote(text: &str) -> String {
 /// files are staged by name (a file the session created is new to git, one it
 /// deleted is staged as gone), then committed by name, so whatever else is
 /// staged stays out of it.
+///
+/// `root` is the workspace folder the record's paths are relative to. The
+/// shell a command runs in keeps the directory a model's own `cd` left it in,
+/// so git is told where to work (`-C`), never left to the current directory.
+/// The paths are literal (`--literal-pathspecs`): a file named `[id].tsx` is
+/// that file, not a pattern that takes `i.tsx` and `d.tsx` with it.
 #[must_use]
-pub fn commit_command(message: &str, paths: &[String]) -> String {
+pub fn commit_command(root: &Path, message: &str, paths: &[String]) -> String {
     let files = paths
         .iter()
         .map(|path| quote(path))
         .collect::<Vec<_>>()
         .join(" ");
+    let git = format!(
+        "git -C {} --literal-pathspecs",
+        quote(&root.to_string_lossy())
+    );
     format!(
-        "git add -A -- {files} && git commit -m {} -- {files}",
+        "{git} add -A -- {files} && {git} commit -m {} -- {files}",
         quote(message.trim())
     )
 }
@@ -213,15 +225,89 @@ mod tests {
     }
 
     #[test]
-    fn the_commit_names_its_files_twice_so_nothing_else_goes_in() {
+    fn the_commit_names_its_root_and_its_files_twice_so_nothing_else_goes_in() {
         let command = commit_command(
+            Path::new("/work/my repo"),
             " Say skip\n\nin the card's keys row ",
             &["a b.rs".to_string(), "src/x.rs".to_string()],
         );
+        let git = "git -C '/work/my repo' --literal-pathspecs";
         assert_eq!(
             command,
-            "git add -A -- 'a b.rs' 'src/x.rs' && \
-             git commit -m 'Say skip\n\nin the card'\\''s keys row' -- 'a b.rs' 'src/x.rs'"
+            format!(
+                "{git} add -A -- 'a b.rs' 'src/x.rs' && \
+                 {git} commit -m 'Say skip\n\nin the card'\\''s keys row' -- 'a b.rs' 'src/x.rs'"
+            )
+        );
+    }
+
+    /// Run `command` as the shell backend does, in `cwd`, with an identity.
+    fn run_in(cwd: &Path, command: &str) -> String {
+        let output = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(command)
+            .current_dir(cwd)
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@lulu.invalid")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@lulu.invalid")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .output()
+            .expect("sh runs");
+        assert!(
+            output.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    /// A repository with `sub/[id].tsx`, `sub/i.tsx`, `sub/d.tsx` and a file at
+    /// the root with the same name as one under `sub`, all changed.
+    fn repository() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        run_in(root, "git init -q && git config commit.gpgsign false");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        for file in ["sub/[id].tsx", "sub/i.tsx", "sub/d.tsx", "sub/x.rs", "x.rs"] {
+            std::fs::write(root.join(file), "one\n").unwrap();
+        }
+        run_in(root, "git add -A && git commit -q -m start");
+        for file in ["sub/[id].tsx", "sub/i.tsx", "sub/d.tsx", "sub/x.rs", "x.rs"] {
+            std::fs::write(root.join(file), "two\n").unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn a_path_is_a_file_never_a_pattern() {
+        let dir = repository();
+        let command = commit_command(dir.path(), "Say two", &["sub/[id].tsx".to_string()]);
+        run_in(dir.path(), &command);
+        assert_eq!(
+            run_in(dir.path(), "git show --name-only --format= HEAD"),
+            "sub/[id].tsx",
+            "the siblings the brackets would match stay out"
+        );
+        let left = run_in(dir.path(), "git status --porcelain");
+        assert!(
+            left.contains("sub/i.tsx") && left.contains("sub/d.tsx"),
+            "{left}"
+        );
+    }
+
+    #[test]
+    fn the_commit_works_from_wherever_the_shell_was_left() {
+        let dir = repository();
+        let canonical = dir.path().canonicalize().unwrap();
+        // The model ran `cd sub`: the shell's directory is no longer the root.
+        let command = commit_command(&canonical, "Say two", &["x.rs".to_string()]);
+        run_in(&canonical.join("sub"), &command);
+        assert_eq!(
+            run_in(&canonical, "git show --name-only --format= HEAD"),
+            "x.rs",
+            "the root's x.rs, not sub/x.rs"
         );
     }
 

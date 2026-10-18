@@ -40,6 +40,7 @@ fn run_shell(
         session_id: "s".into(),
         command: command.into(),
         timeout_secs: 30,
+        call_id: "shell-1".into(),
         reply,
     };
     (op, answer)
@@ -52,10 +53,12 @@ async fn next_approval(events: &mut mpsc::Receiver<AgentEvent>) -> u64 {
             approval_id,
             tool_name,
             args,
+            call_id,
             ..
         } = events.recv().await.expect("the agent is running")
         {
             assert_eq!(tool_name, "bash");
+            assert_eq!(call_id, "shell-1", "the question names the frontend's step");
             assert_eq!(args["command"], "touch ran");
             return approval_id;
         }

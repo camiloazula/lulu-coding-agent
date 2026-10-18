@@ -175,6 +175,12 @@ impl Pane {
 }
 
 impl Workspace {
+    /// A revert or a commit of the pane's waits on a question: `esc` and Stop
+    /// cancel it (`AgentOp::Cancel` answers it `Denied`, nothing runs).
+    pub(in crate::views) fn pane_run_waits(&self) -> bool {
+        self.pane.busy && self.conversation.waiting.is_some()
+    }
+
     /// Whether the pane is open.
     #[must_use]
     pub fn pane_open(&self) -> bool {
@@ -429,6 +435,12 @@ impl Workspace {
         }
         let tab = self.pane.tab;
         let handled = match (tab, keystroke.key.as_str()) {
+            // A question of the pane's own run is answered with its safe
+            // choice first: nothing runs.
+            (_, "escape") if self.pane_run_waits() => {
+                self.stop(cx);
+                true
+            }
             (_, "escape") => {
                 self.close_pane_top(window, cx);
                 true
