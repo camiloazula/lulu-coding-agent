@@ -33,7 +33,7 @@ const HIGHLIGHT_LIMIT: usize = 400_000;
 
 /// One line of code in the block.
 #[derive(Debug, Clone)]
-pub(super) struct Line {
+pub(in crate::views) struct Line {
     /// Its number in the new file, or in the old one for a removed line.
     pub number: usize,
     pub sign: Sign,
@@ -44,7 +44,7 @@ pub(super) struct Line {
 
 /// One row of the block.
 #[derive(Debug, Clone)]
-pub(super) enum DiffRow {
+pub(in crate::views) enum DiffRow {
     /// `⋯ fn client · lines 38–43`.
     Hunk(String),
     Line(Line),
@@ -52,7 +52,7 @@ pub(super) enum DiffRow {
 
 /// The rows of a diff, and what its fold left out.
 #[derive(Debug, Clone)]
-pub(super) struct DiffBlock {
+pub(in crate::views) struct DiffBlock {
     pub rows: Vec<DiffRow>,
     /// `… 21 more lines`, when the fold left some out.
     pub more: Option<String>,
@@ -140,7 +140,7 @@ pub(super) fn language_of(path: &str) -> &'static str {
 impl DiffBlock {
     /// The rows of `change` as `extent` shows them, each line's syntax
     /// colours from `theme`.
-    pub(super) fn build(
+    pub(in crate::views) fn build(
         change: &FileChange,
         extent: Extent,
         theme: &HighlightTheme,
@@ -301,7 +301,7 @@ fn glyph(sign: Sign) -> &'static str {
 
 /// The block as the transcript draws it. `on_more` opens the rows folded
 /// away.
-pub(super) fn render(
+pub(in crate::views) fn render(
     id: impl Into<ElementId>,
     block: &DiffBlock,
     tokens: &Tokens,

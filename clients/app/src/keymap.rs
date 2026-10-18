@@ -71,7 +71,12 @@ impl Act {
     #[must_use]
     pub const fn built(self) -> bool {
         match self {
-            Self::Palette | Self::About | Self::ToggleSidebar | Self::CloseTop => true,
+            Self::Palette
+            | Self::About
+            | Self::ToggleSidebar
+            | Self::CloseTop
+            | Self::ReviewPane
+            | Self::Commit => true,
             Self::Command(builtin) => matches!(
                 builtin,
                 Builtin::Keys
@@ -93,12 +98,9 @@ impl Act {
                     | Builtin::Compact
             ),
             Self::CycleMode => true,
-            Self::NewSession
-            | Self::OpenWorkspace
-            | Self::SearchSessions
-            | Self::Switch(_)
-            | Self::ReviewPane
-            | Self::Commit => false,
+            Self::NewSession | Self::OpenWorkspace | Self::SearchSessions | Self::Switch(_) => {
+                false
+            }
         }
     }
 
@@ -381,11 +383,23 @@ pub const BINDINGS: &[Binding] = &[
         chord("cmd-8", Act::Switch(8)),
         chord("cmd-9", Act::Switch(9)),
     ]),
-    Binding::new(ReviewPane, "← →", "Previous or next step", "").pending(),
-    Binding::new(ReviewPane, "↑ ↓", "Scroll", "A step's whole content").pending(),
-    Binding::new(ReviewPane, "enter", "Open in editor", "On a changed file").pending(),
-    Binding::new(ReviewPane, "/", "Search", "In the step's content").pending(),
-    Binding::new(ReviewPane, "y", "Copy", "The step's content").pending(),
+    Binding::new(ReviewPane, "← →", "Previous or next step", ""),
+    Binding::new(ReviewPane, "↑ ↓", "Scroll", "Steps: a step's whole content"),
+    Binding::new(
+        ReviewPane,
+        "↑ ↓",
+        "File",
+        "Changes: the previous or next file",
+    ),
+    Binding::new(ReviewPane, "enter", "Open in editor", "On a changed file"),
+    Binding::new(ReviewPane, "/", "Search", "In the step's content"),
+    Binding::new(ReviewPane, "y", "Copy", "The step's content"),
+    Binding::new(
+        ReviewPane,
+        "esc",
+        "Back",
+        "Closes the search, then the pane",
+    ),
     Binding::new(
         ReviewPane,
         "",

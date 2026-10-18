@@ -10,12 +10,14 @@ pub mod help;
 mod inspector;
 mod keycap;
 pub mod palette;
+pub mod pane;
 mod popover;
 pub mod settings;
 mod sidebar;
 mod transcript;
 mod tray;
 
+pub use pane::{Pane, StepKey, Tab};
 pub use transcript::TranscriptState;
 
 use std::path::PathBuf;
@@ -63,6 +65,8 @@ pub struct Workspace {
     /// How many files the session's tools have changed, from the io
     /// capability's record: the last turn's footer says so.
     pub files_changed: usize,
+    /// The review pane: Steps and Changes (`app.md` §14).
+    pane: Pane,
     /// The window's tick, once every 80 ms while a turn runs (as the TUI's):
     /// it turns the ring and moves the light, and draws the clock of a turn.
     /// Nothing animates on a frame callback of its own, which would draw the
@@ -129,6 +133,7 @@ impl Workspace {
             conversation: Conversation::default(),
             transcript: TranscriptState::new(cx),
             files_changed: 0,
+            pane: Pane::new(cx),
             tick: 0,
             ticking: false,
             facts,
@@ -201,6 +206,7 @@ impl Workspace {
                 AgentEvent::SessionCleared => {
                     self.facts.reset_settings();
                     self.files_changed = 0;
+                    self.pane.reset();
                     self.clear_queue();
                     self.transcript.reset();
                 }
@@ -276,11 +282,7 @@ impl Workspace {
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Some(files)) = asked.await {
-                let _ = this.update(cx, |ws, cx| {
-                    ws.files_changed = files.len();
-                    ws.transcript.touch();
-                    cx.notify();
-                });
+                let _ = this.update(cx, |ws, cx| ws.set_changes(files, cx));
             }
         })
         .detach();
@@ -390,6 +392,8 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
         let sidebar = (!self.sidebar_hidden).then(|| sidebar::render(self, cx));
+        let narrow = window.viewport_size().width.as_f32() < pane::REPLACES_BELOW;
+        let (replaces, beside) = (self.pane_open() && narrow, self.pane_open() && !narrow);
         h_flex()
             .id("workspace")
             .test_support()
@@ -408,9 +412,16 @@ impl Render for Workspace {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(transcript::render(self, cx))
+                    // Under 1280 px the pane takes the transcript's place.
+                    .child(if replaces {
+                        pane::render(self, window, cx, false).into_any_element()
+                    } else {
+                        transcript::render(self, cx).into_any_element()
+                    })
                     .child(composer::render(self, window, cx)),
             )
+            .children(beside.then(|| pane::render(self, window, cx, true)))
+            .children(pane::commit::render(self, cx))
             .children(self.palette.clone())
     }
 }

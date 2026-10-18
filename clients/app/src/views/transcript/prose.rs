@@ -16,7 +16,8 @@ use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, relative, AnyElement, FontWeight, Hsla, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, Styled as _, TestSupportExt as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _,
 };
 
 use super::button::{open_in_editor, openable};
@@ -182,7 +183,13 @@ pub(super) fn footer(
                 div()
                     .id("files-changed")
                     .test_support()
+                    .aria_label("Review the changes")
+                    .cursor_pointer()
                     .text_color(t.muted)
+                    .underline()
+                    .text_decoration_color(t.hint)
+                    .hover(move |link| link.text_color(t.text))
+                    .on_click(p.open_changes())
                     .child(files_changed(changed)),
             )
         })

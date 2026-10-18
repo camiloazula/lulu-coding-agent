@@ -24,7 +24,7 @@ const ANSWER: [&str; 2] = [
 ];
 
 /// Longest the turn may take before it counts as hung.
-const DEADLINE: Duration = Duration::from_mins(1);
+pub(crate) const DEADLINE: Duration = Duration::from_mins(1);
 
 /// A loopback OpenAI-compatible server on `runtime`: a model list for a
 /// `GET`, and [`ANSWER`] streamed for any chat request. Returns its base URL
@@ -44,12 +44,14 @@ fn fake_openai_recording(runtime: &tokio::runtime::Runtime) -> (String, Arc<Mute
                     return;
                 };
                 if !head.starts_with("GET ") {
-                    recorded.lock().unwrap().push(body);
+                    recorded.lock().unwrap().push(body.clone());
                 }
                 let (content_type, body) = if head.starts_with("GET ") {
                     let models =
                         json!({"object": "list", "data": [{"id": "fake", "object": "model"}, {"id": "fake-2", "object": "model"}]});
                     ("application/json", models.to_string())
+                } else if let Some(step) = review_step(&body) {
+                    ("text/event-stream", super::review::stream(step))
                 } else {
                     ("text/event-stream", stream())
                 };
@@ -64,6 +66,29 @@ fn fake_openai_recording(runtime: &tokio::runtime::Runtime) -> (String, Arc<Mute
         }
     });
     (base_url, requests)
+}
+
+/// What the review test's fake model does for this chat request, if it is
+/// that test's: its message asks for the files to be written. The agent
+/// wants a file read before it is changed, so the model reads the two it
+/// will change, then writes the three, then answers.
+fn review_step(body: &str) -> Option<super::review::Step> {
+    let request = serde_json::from_str::<serde_json::Value>(body).ok()?;
+    let messages = request["messages"].as_array().cloned().unwrap_or_default();
+    let asked = messages.iter().any(|message| {
+        message["content"]
+            .as_str()
+            .is_some_and(|text| text.contains("write the files"))
+    });
+    let answered = messages
+        .iter()
+        .filter(|message| message["role"] == "tool")
+        .count();
+    match (asked, answered) {
+        (true, 0) => Some(super::review::Step::Read),
+        (true, 2) => Some(super::review::Step::Write),
+        _ => None,
+    }
 }
 
 /// The answer as server-sent chunks, then the usage and `[DONE]`.
@@ -322,6 +347,8 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
 
     then_choose_a_model_and_send_a_png(&mut cx, handle.into(), &ws, &workspace, &requests);
     super::inspector::compact_now(&mut cx, handle.into(), &ws, &bridge, &ops);
+
+    super::review::then_review_the_changes(&mut cx, handle.into(), &ws, &workspace);
 
     bridge
         .block_on_for(DEADLINE, lulu_app::boot::shutdown(task))

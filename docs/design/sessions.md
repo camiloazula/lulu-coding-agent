@@ -80,6 +80,13 @@ made in an editor is not claimed.
   It fails safe: no gate that allows it, or a channel that defers, writes
   nothing. A session rule the user keeps for it covers reverts only, never the
   model's `write`. The record keeps the revert like any other write.
+- A frontend can also run one shell command through the same shell the `bash`
+  tool uses (the review pane's commit): `AgentOp::RunShell` waits for a running
+  turn to settle like a revert, and `AgentBundle::run_shell` gates it as a
+  `bash` call (see [Approvals](approvals.md)). It runs in the session's
+  working directory with the tool's timeout and secret scrubbing, and answers
+  with the tool's result string. A `Cancel` while it waits answers
+  `Denied("cancelled")`. The shell provider is a singleton resource.
 - The record is saved with the session (`SessionLayout::changes`, a folder):
   each base is a file of its own named by its digest, and `index.jsonl` gets a
   small line per step, so a write never rewrites the record. `/resume` loads

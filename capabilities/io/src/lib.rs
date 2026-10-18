@@ -27,6 +27,7 @@ mod format;
 mod golden_schemas;
 mod response;
 mod search;
+mod shell;
 mod state;
 mod test_output;
 mod tools;
@@ -151,6 +152,12 @@ impl Capability for LocalIo {
 
     fn working_set(&self) -> Option<Arc<dyn capabilities_core::WorkingSet>> {
         Some(Arc::new(working_set::IoWorkingSet {
+            inner: self.inner.clone(),
+        }))
+    }
+
+    fn shell(&self) -> Option<Arc<dyn capabilities_core::Shell>> {
+        Some(Arc::new(shell::IoShell {
             inner: self.inner.clone(),
         }))
     }

@@ -18,6 +18,19 @@ run waits.
   - The skills' trust prompt keeps its own rule: the skill, kept by `skills`.
 - A deny is never kept. The TUI and ACP also stop the turn.
 
+## A frontend's shell run
+
+A frontend that runs one command itself (the desktop app's review pane running
+a `git commit`) reaches the io capability's shell through `AgentOp::RunShell`
+and `AgentBundle::run_shell`. The command is gated as a call named `bash` with
+`{"command", "timeout"}`, so the mode, the rules and the session rules the user
+kept judge it as they judge the model's, and it asks over the same inline
+route. It is never an ungated handle: with no gate that allows it, or a channel
+that defers, nothing runs (`ShellError::Denied` or `Deferred`). What runs is
+what the gate left in the arguments. The answer is the `bash` tool's result
+string, so the frontend shows it as a step. This is not the CLI's `!cmd`, which
+is the user typing a command and runs ungated.
+
 ## As data
 
 With no provider, the context's default channel defers. The run ends

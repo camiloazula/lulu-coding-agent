@@ -248,6 +248,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match Builtin::for_verb(verb) {
+            // The terminal's name for the review pane: typed, it opens it on
+            // the last step; it is not listed (`⇧⌘O` is the window's way).
+            Some(Builtin::Expand) => self.expand(window, cx),
             Some(builtin) if builtin.scope() != CommandScope::Tui => {
                 self.command(builtin, arg, window, cx);
             }
@@ -353,11 +356,14 @@ impl Workspace {
                 cx.notify();
             }
             // The palette, then the popover, then the pane, then the window
-            // (§6); the pane closes first once it exists.
+            // (§6).
             Act::CloseTop if self.palette.is_some() => self.close_palette(window, cx),
             Act::CloseTop if self.inspector_open() => self.close_inspector(window, cx),
             Act::CloseTop if self.composer.open.is_some() => self.close_popover(window, cx),
+            Act::CloseTop if self.pane_has_layer() => self.close_pane_top(window, cx),
             Act::CloseTop => window.remove_window(),
+            Act::ReviewPane => self.toggle_pane(window, cx),
+            Act::Commit => self.commit_key(window, cx),
             // Each of the rest is a later part of the app's (the tray's
             // popovers, Settings, sessions, the review pane): the item is
             // there, and says so until that part is (`Act::built`).
@@ -371,7 +377,7 @@ impl Workspace {
     }
 
     /// Show one line of notice above the conversation, once.
-    pub(super) fn notice(&mut self, text: String, cx: &mut Context<Self>) {
+    pub(in crate::views) fn notice(&mut self, text: String, cx: &mut Context<Self>) {
         if self.notices.last() != Some(&text) {
             self.notices.push(text);
         }

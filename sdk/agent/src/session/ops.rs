@@ -4,7 +4,7 @@ use tokio::sync::oneshot;
 
 use capabilities_core::{ChangedFile, FileSides, WorkingSetError};
 
-use crate::{ContextBreakdown, RevertError, SlashCommandSpec, StatusReport};
+use crate::{ContextBreakdown, RevertError, ShellError, SlashCommandSpec, StatusReport};
 
 /// An operation for the agent.
 ///
@@ -176,6 +176,22 @@ pub enum AgentOp {
         session_id: String,
         path: String,
         reply: oneshot::Sender<Result<(), RevertError>>,
+    },
+    /// Run one shell command in `session_id`'s shell (the review pane's
+    /// `git commit`) and answer with the result string the `bash` tool would give
+    /// the model, so a frontend can show it as a step. The command is gated as a
+    /// `bash` call: it asks the permission gate like one, through the same
+    /// approval route (`AgentEvent::ApprovalRequest`, answered by
+    /// `ApprovalResponse`), and nothing runs unless the gate allows it. It runs in
+    /// the session's working directory under the tool's timeout and kill rules. It
+    /// is ordered against turns: while one runs, the command waits for it to
+    /// settle, so it never races a tool of the turn. A `Cancel` while it waits
+    /// answers `Err(ShellError::Denied("cancelled"))`.
+    RunShell {
+        session_id: String,
+        command: String,
+        timeout_secs: u32,
+        reply: oneshot::Sender<Result<String, ShellError>>,
     },
     /// List the slash commands a non-TUI frontend (e.g. ACP) can run
     /// headlessly: the agent's built-in text/action verbs plus every loaded

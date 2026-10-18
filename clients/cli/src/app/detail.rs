@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use agent::turn::detail::{self as shared, Search};
 use ratatui::text::Line;
 
 use crate::app::App;
@@ -36,14 +37,6 @@ pub(crate) struct DetailView {
     /// scroll within.
     pub(crate) screen: (u16, u16),
     content: Cached,
-}
-
-/// The search field (§9.15 `/ search`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Search {
-    pub(crate) query: String,
-    /// The occurrence the view is on, counted in reading order.
-    pub(crate) current: usize,
 }
 
 /// A step's row and content, rendered for one step, width and count.
@@ -89,11 +82,21 @@ impl DetailView {
         usize::from(self.screen.1.saturating_sub(FRAME_ROWS))
     }
 
-    /// The occurrences of the search's query in `body`.
+    /// The occurrences of the search's query in `body`, the rows as drawn.
     pub(crate) fn occurrences(&self, body: &[Line<'_>]) -> Vec<(usize, usize)> {
         self.search
             .as_ref()
-            .map(|search| detail::occurrences(body, &search.query))
+            .map(|search| {
+                shared::occurrences(
+                    body.iter().map(|line| {
+                        line.spans
+                            .iter()
+                            .map(|span| span.content.as_ref())
+                            .collect::<String>()
+                    }),
+                    &search.query,
+                )
+            })
             .unwrap_or_default()
     }
 
@@ -108,7 +111,7 @@ impl App {
     /// Every step of the conversation, oldest first.
     pub(crate) fn detail_steps(&self) -> Vec<&TurnBlock> {
         let conversation = &self.conversation;
-        detail::steps(
+        shared::steps(
             conversation
                 .transcript
                 .transcript_cells
@@ -137,7 +140,7 @@ impl App {
                     .rev()
                     .map(|cell| &cell.block),
             )
-            .any(detail::has_step)
+            .any(shared::has_step)
     }
 
     /// `ctrl+o` and `/expand`: open the detail view on the last step.
@@ -174,7 +177,7 @@ impl App {
             .cloned();
         let content = cached.unwrap_or_else(|| {
             let block = steps[step];
-            let counter = format!("step {} of {count}", step + 1);
+            let counter = shared::counter(step, count);
             // The row's right margin is the gap before the counter.
             let row_width = usize::from(width)
                 .saturating_sub(crate::ui_text::display_width(&counter) + COUNTER_GAP);
@@ -227,11 +230,7 @@ impl App {
     pub(crate) fn step_detail(&mut self, next: bool) {
         let count = self.detail_steps().len();
         if let Some(view) = self.detail.as_mut() {
-            let step = if next {
-                (view.step + 1).min(count.saturating_sub(1))
-            } else {
-                view.step.saturating_sub(1)
-            };
+            let step = shared::neighbour(view.step, count, next);
             if step != view.step {
                 view.step = step;
                 view.scroll = 0;
@@ -253,10 +252,8 @@ impl App {
             return;
         };
         match ch {
-            Some(ch) => search.query.push(ch),
-            None => {
-                search.query.pop();
-            }
+            Some(ch) => search.push(ch),
+            None => search.pop(),
         }
         self.seek_detail(false);
     }
@@ -264,8 +261,7 @@ impl App {
     /// `ctrl+u` in the search field: clear it.
     pub(crate) fn clear_detail_search(&mut self) {
         if let Some(search) = self.detail.as_mut().and_then(|view| view.search.as_mut()) {
-            search.query.clear();
-            search.current = 0;
+            search.clear();
         }
     }
 
@@ -276,7 +272,8 @@ impl App {
     }
 
     /// Go to an occurrence: the one after the current (`next`), or the first
-    /// at or below the top row.
+    /// at or below the top row. The search is over the rows as drawn, so the
+    /// view scrolls to the screen row of the match.
     fn seek_detail(&mut self, next: bool) {
         let Some((content, _)) = self.detail_content() else {
             return;
@@ -285,29 +282,27 @@ impl App {
             return;
         };
         let found = view.occurrences(&content.body);
+        let top = view.scroll;
         let Some(search) = view.search.as_mut() else {
             return;
         };
-        if found.is_empty() {
-            search.current = 0;
-            return;
-        }
-        search.current = if next {
-            (search.current + 1) % found.len()
+        let row = if next {
+            search.advance(found.len());
+            found.get(search.current).map(|(row, _)| *row)
         } else {
-            found
-                .iter()
-                .position(|(row, _)| *row >= view.scroll)
-                .unwrap_or(0)
+            search.seek(&found, top)
         };
-        let row = found[search.current].0;
-        view.show_row(row, content.body.len());
+        if let Some(row) = row {
+            view.show_row(row, content.body.len());
+        }
     }
 
     /// `y`: the shown step's content as the clipboard gets it.
     pub(crate) fn detail_text(&mut self) -> Option<String> {
-        let (content, _) = self.detail_content()?;
-        Some(detail::plain(&content.body))
+        self.detail_content()?;
+        let step = self.detail.as_ref()?.step;
+        let steps = self.detail_steps();
+        Some(shared::content(steps.get(step)?).plain())
     }
 }
 

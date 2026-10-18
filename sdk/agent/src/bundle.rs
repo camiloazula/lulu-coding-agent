@@ -36,6 +36,25 @@ pub enum RevertError {
 /// The name the permission gate sees for a revert (not a tool the model has).
 const REVERT_CALL: &str = "revert";
 
+/// Why [`AgentBundle::run_shell`] did not run a command.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ShellError {
+    /// The permission gate refused the command; nothing ran.
+    #[error("the command is not allowed: {0}")]
+    Denied(String),
+    /// The gate needs an answer the approval channel did not give; nothing
+    /// ran.
+    #[error("the command needs an approval that was not given")]
+    Deferred,
+    /// No loaded capability supplies a shell.
+    #[error("this agent has no shell backend")]
+    NoShell,
+}
+
+/// The name the permission gate sees for a frontend's shell run: the model's
+/// own shell tool, so every rule that covers a `bash` call covers it.
+const SHELL_CALL: &str = "bash";
+
 /// First `(tool_name, owner_a, owner_b)` where two entries share a tool name,
 /// or `None` if every name in `tools` (a list of `(tool_name, capability_name)`)
 /// is unique. Pure so the collision logic is unit-testable without a
@@ -240,6 +259,57 @@ impl AgentBundle {
         }
         working_set.revert(&ctx, path).await?;
         Ok(())
+    }
+
+    /// Run `command` in `session_id`'s shell and return the result string the
+    /// `bash` tool would give the model (the JSON of its response), for a
+    /// frontend to show as a step. The run is gated as a call named `bash`
+    /// with `{"command", "timeout"}` (so the permission mode, the rules and the
+    /// session's kept rules judge it as they judge the model's), and `approval`
+    /// answers a question the gate asks. What the gate leaves in `command` (it
+    /// may rewrite it) is what runs. With no gate that allows it, or a channel
+    /// that defers, nothing runs.
+    ///
+    /// # Errors
+    /// [`ShellError`] when no shell backend is loaded, or the gate does not
+    /// allow the command.
+    pub async fn run_shell(
+        &self,
+        session_id: &str,
+        command: &str,
+        timeout_secs: u32,
+        approval: Arc<dyn model::ApprovalProvider>,
+    ) -> Result<String, ShellError> {
+        let shell = self
+            .runner
+            .capability_set()
+            .shell()
+            .ok_or(ShellError::NoShell)?;
+        let mut ctx = self.detached_context(session_id, "shell");
+        ctx.approval = approval;
+        ctx.tool_call_id = Arc::from("shell");
+        let mut args = serde_json::json!({ "command": command, "timeout": timeout_secs });
+        match self
+            .runner
+            .capability_set()
+            .gate(&ctx, SHELL_CALL, false, &mut args)
+            .await
+        {
+            crate::runtime::GateOutcome::Allowed => {}
+            crate::runtime::GateOutcome::Denied(reason) => return Err(ShellError::Denied(reason)),
+            crate::runtime::GateOutcome::Deferred => return Err(ShellError::Deferred),
+        }
+        // The gate may rewrite the arguments: run what it left.
+        let command = args
+            .get("command")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(command);
+        let timeout = args
+            .get("timeout")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|secs| u32::try_from(secs).ok())
+            .unwrap_or(timeout_secs);
+        Ok(shell.run(&ctx, command, timeout).await)
     }
 
     /// How many capabilities this bundle loaded.
@@ -666,6 +736,13 @@ impl AgentBundle {
                 .filter(|capability| capability.working_set().is_some())
                 .map(|capability| capability.name()),
         )?;
+        ensure_singleton_resource(
+            "shell",
+            capabilities
+                .iter()
+                .filter(|capability| capability.shell().is_some())
+                .map(|capability| capability.name()),
+        )?;
         let code_intelligence = code_intelligence
             .into_iter()
             .next()
@@ -871,6 +948,14 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         loaded_caps
             .iter()
             .filter(|capability| capability.working_set().is_some())
+            .map(|capability| capability.name()),
+    )?;
+
+    ensure_singleton_resource(
+        "shell",
+        loaded_caps
+            .iter()
+            .filter(|capability| capability.shell().is_some())
             .map(|capability| capability.name()),
     )?;
 
@@ -1927,3 +2012,5 @@ mod tests {
 
 #[cfg(test)]
 mod revert_tests;
+#[cfg(test)]
+mod shell_tests;

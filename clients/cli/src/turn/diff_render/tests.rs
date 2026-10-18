@@ -295,14 +295,14 @@ fn the_whole_diff_has_every_row_and_more_context() {
         text.replacen(&format!("line {at}\n"), &format!("new {at}\n"), 1)
     });
     let result = edit_json("long.txt", &before, &after);
-    let edit = whole("edit", ToolStatus::Done, &result, 80).unwrap();
+    let edit = whole(&capture("edit", ToolStatus::Done, &result).unwrap(), 80);
     let text = lines_to_strings(&edit.rows);
     // 20 removed, 20 added, 3 context rows after them; no fold row.
     assert_eq!(text.len(), 43, "{text:#?}");
     assert!(!text.iter().any(|row| row.contains("more line")));
     assert!(text[42].trim_end().ends_with("line 23"), "{text:#?}");
     let created = create_json("new.rs", &numbered(24));
-    let created = whole("write", ToolStatus::Done, &created, 80).unwrap();
+    let created = whole(&capture("write", ToolStatus::Done, &created).unwrap(), 80);
     assert_eq!(created.rows.len(), 24, "a new file whole");
 }
 

@@ -1,0 +1,303 @@
+//! The review pane against the real agent (`app.md` §14): a fake model
+//! writes three files through the io capability's tools, then the pane's
+//! Changes tab lists them from the io record; Revert file removes the file a
+//! session created and shows as a step in the transcript; Commit commits only
+//! the files checked, through the shell backend, and shows as a `Run` step.
+//! It continues the live test's session (one agent per process).
+
+use std::path::Path;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use agent::turn::{Block, ToolStatus};
+use capability_permission::Mode;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, Entity, HeadlessAppContext};
+use lulu_app::views::{Tab, Workspace};
+use serde_json::json;
+
+use super::live::DEADLINE;
+
+/// What the fake model does next in the review test.
+#[derive(Clone, Copy)]
+pub(crate) enum Step {
+    /// Read the two files it will change.
+    Read,
+    /// Write three files.
+    Write,
+}
+
+/// The fake model's answer for `step`: tool calls, streamed.
+pub(crate) fn stream(step: Step) -> String {
+    let call = |index: usize, id: &str, name: &str, args: serde_json::Value| {
+        json!({
+            "index": index,
+            "id": id,
+            "type": "function",
+            "function": {"name": name, "arguments": args.to_string()},
+        })
+    };
+    let write = |index: usize, id: &str, path: &str, content: &str| {
+        call(
+            index,
+            id,
+            "write",
+            json!({"path": path, "content": content}),
+        )
+    };
+    let calls = match step {
+        Step::Read => vec![
+            call(0, "call_ra", "read", json!({"path": "a.txt"})),
+            call(1, "call_rd", "read", json!({"path": "d.txt"})),
+        ],
+        Step::Write => vec![
+            write(0, "call_a", "a.txt", "two\n"),
+            write(1, "call_d", "d.txt", "y\n"),
+            write(2, "call_b", "b.txt", "new\n"),
+        ],
+    };
+    let chunk = |delta: serde_json::Value, finish: serde_json::Value| {
+        json!({
+            "id": "c",
+            "object": "chat.completion.chunk",
+            "model": "fake",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        })
+    };
+    let mut end = chunk(json!({}), json!("tool_calls"));
+    end["usage"] = json!({"prompt_tokens": 0, "completion_tokens": 30, "total_tokens": 30});
+    [chunk(json!({"tool_calls": calls}), json!(null)), end]
+        .into_iter()
+        .map(|event| format!("data: {event}\n\n"))
+        .chain(["data: [DONE]\n\n".to_string()])
+        .collect()
+}
+
+fn git(workspace: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .args([
+            "-c",
+            "user.name=Lulu Test",
+            "-c",
+            "user.email=test@lulu.invalid",
+        ])
+        .args(args)
+        .current_dir(workspace)
+        .output()
+        .expect("git runs");
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+fn wait(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    what: &str,
+    ws: &Entity<Workspace>,
+    mut ready: impl FnMut(&mut HeadlessAppContext) -> bool,
+) {
+    let started = Instant::now();
+    while !ready(cx) {
+        std::thread::sleep(Duration::from_millis(20));
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        assert!(
+            started.elapsed() < DEADLINE,
+            "timed out waiting for {what}: {}",
+            describe(cx, ws)
+        );
+    }
+}
+
+/// What the transcript and the record hold, for a timeout to say.
+fn describe(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> String {
+    cx.update(|cx| {
+        let state = ws.read(cx);
+        let turns = state.conversation.turns();
+        let last: Vec<String> = turns
+            .last()
+            .map(|turn| {
+                turn.blocks
+                    .iter()
+                    .map(|block| match block {
+                        Block::ToolCall {
+                            name,
+                            status,
+                            result,
+                            ..
+                        } => {
+                            format!(
+                                "{name} {status:?} {:?}",
+                                result
+                                    .as_deref()
+                                    .map(|r| r.chars().take(160).collect::<String>())
+                            )
+                        }
+                        other => format!("{other:?}").chars().take(120).collect(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        format!(
+            "running {}, {} turns, {} change rows, last turn {last:#?}",
+            state.conversation.running(),
+            turns.len(),
+            state.change_rows().len()
+        )
+    })
+}
+
+/// The last step the transcript holds named `name`, with its status.
+fn step_named(
+    cx: &mut HeadlessAppContext,
+    ws: &Entity<Workspace>,
+    name: &str,
+) -> Option<ToolStatus> {
+    cx.update(|cx| {
+        ws.read(cx)
+            .conversation
+            .turns()
+            .iter()
+            .flat_map(|turn| turn.blocks.iter())
+            .filter_map(|block| match block {
+                Block::ToolCall {
+                    name: step, status, ..
+                } if step == name => Some(*status),
+                _ => None,
+            })
+            .next_back()
+    })
+}
+
+fn click(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, id: impl Into<gpui_kit::ElementId>) {
+    let id = id.into();
+    cx.update_window(handle, |_, window, cx| {
+        window.click(id, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+pub(crate) fn then_review_the_changes(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    ws: &Entity<Workspace>,
+    workspace: &Path,
+) {
+    // A repository holding two files the model will then change.
+    git(workspace, &["init", "-q"]);
+    std::fs::write(workspace.join("a.txt"), "one\n").unwrap();
+    std::fs::write(workspace.join("d.txt"), "x\n").unwrap();
+    git(workspace, &["add", "a.txt", "d.txt"]);
+    git(workspace, &["commit", "-q", "-m", "start"]);
+
+    // The agent asks nothing: this window cannot answer a question yet.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, false, cx)));
+    let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
+    cx.update_window(handle, |_, window, cx| {
+        window.input("write the files", cx);
+        window.render_frame(cx);
+        window.click("send", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    wait(cx, handle, "the files to be written and recorded", ws, {
+        let ws = ws.clone();
+        move |cx| {
+            cx.update(|cx| {
+                let state = ws.read(cx);
+                !state.conversation.running()
+                    && state.conversation.turns().len() == turns + 1
+                    && state.change_rows().len() == 3
+            })
+        }
+    });
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("a.txt")).unwrap(),
+        "two\n"
+    );
+
+    // The footer's link opens the Changes tab: the record's three files.
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    click(cx, handle, "files-changed");
+    assert_eq!(cx.update(|cx| ws.read(cx).pane_tab()), Tab::Changes);
+    let rows: Vec<(char, String)> = cx.update(|cx| {
+        ws.read(cx)
+            .change_rows()
+            .iter()
+            .map(|row| (row.letter, row.path.clone()))
+            .collect()
+    });
+    assert!(rows.contains(&('A', "b.txt".to_string())), "{rows:?}");
+    assert!(rows.contains(&('M', "a.txt".to_string())), "{rows:?}");
+    wait(cx, handle, "the chosen file's diff", ws, |cx| {
+        cx.update_window(handle, |_, window, _| {
+            window.try_find("pane-diff").is_some()
+        })
+        .unwrap()
+    });
+
+    // Revert the file the session created: it asks, then it is gone, the
+    // transcript shows the step and the record forgets the file.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.choose_file("b.txt", cx)));
+    click(cx, handle, "revert-file");
+    click(cx, handle, "revert-confirm");
+    wait(cx, handle, "the revert", ws, {
+        let ws = ws.clone();
+        move |cx| {
+            step_named(cx, &ws, "revert") == Some(ToolStatus::Done)
+                && cx.update(|cx| ws.read(cx).change_rows().len() == 2)
+        }
+    });
+    assert!(
+        !workspace.join("b.txt").exists(),
+        "the created file is removed"
+    );
+
+    // Commit a.txt alone: d.txt is unchecked in the dialog.
+    click(cx, handle, "commit");
+    assert!(cx
+        .update_window(handle, |_, window, _| window
+            .try_find("commit-dialog")
+            .is_some())
+        .unwrap());
+    let order: Vec<String> = cx.update(|cx| {
+        ws.read(cx)
+            .change_rows()
+            .iter()
+            .map(|row| row.path.clone())
+            .collect()
+    });
+    let d = order.iter().position(|path| path == "d.txt").unwrap();
+    click(cx, handle, ("commit-file", d));
+    cx.update_window(handle, |_, window, cx| {
+        window.input("Say two", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    click(cx, handle, "commit-go");
+    wait(cx, handle, "the commit", ws, {
+        let ws = ws.clone();
+        move |cx| step_named(cx, &ws, "bash") == Some(ToolStatus::Done)
+    });
+    assert_eq!(git(workspace, &["log", "-1", "--format=%s"]), "Say two");
+    assert_eq!(
+        git(workspace, &["show", "--name-only", "--format=", "HEAD"]),
+        "a.txt",
+        "only the chosen file is in the commit"
+    );
+    assert_eq!(
+        git(
+            workspace,
+            &["status", "--porcelain", "--untracked-files=no"]
+        ),
+        "M d.txt",
+        "the unchecked file is still changed"
+    );
+}

@@ -24,6 +24,7 @@ pub mod menus;
 pub mod palette;
 pub mod popover;
 pub mod popovers;
+pub mod review;
 pub mod sections;
 pub mod sessions;
 pub mod settings;

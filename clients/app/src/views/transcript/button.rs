@@ -14,7 +14,7 @@ use crate::theme::Tokens;
 
 /// A 22 px icon-only button: `raised` under the pointer, a tooltip and an
 /// accessible label that say what it does.
-pub(super) fn icon_button(
+pub(in crate::views) fn icon_button(
     id: impl Into<gpui_kit::ElementId>,
     icon: impl Into<Icon>,
     label: &'static str,
@@ -47,7 +47,7 @@ pub(super) fn icon_button(
 /// code span from its answer), so it opens only what the agent's own file
 /// tools could read: confined to the workspace without following a link
 /// (`workspace_fs`), and a file, never a folder or a bundle.
-pub(super) fn openable(workspace: &Path, path: &str) -> Option<PathBuf> {
+pub(in crate::views) fn openable(workspace: &Path, path: &str) -> Option<PathBuf> {
     let resolved =
         workspace_fs::resolve_existing(&[workspace.to_path_buf()], Some(Path::new(path))).ok()?;
     let metadata = workspace_fs::metadata_nofollow(&resolved.path, "file").ok()?;
@@ -58,7 +58,7 @@ pub(super) fn openable(workspace: &Path, path: &str) -> Option<PathBuf> {
 /// user's own choice: a project config cannot set it), else, as `open -t`
 /// does on the Mac, in the default text editor, so a file is read and never
 /// run (a bare `open` would start an application or a script).
-pub(super) fn open_in_editor(workspace: &Path, path: &str, cx: &App) {
+pub(in crate::views) fn open_in_editor(workspace: &Path, path: &str, cx: &App) {
     let Some(file) = openable(workspace, path) else {
         tracing::warn!(path, "not opened: it is not a file of the workspace");
         return;
@@ -86,7 +86,7 @@ pub(super) fn open_in_editor(workspace: &Path, path: &str, cx: &App) {
 }
 
 /// Put `path` on the clipboard, as the agent wrote it.
-pub(super) fn copy_path(cx: &mut App, path: &str) {
+pub(in crate::views) fn copy_path(cx: &mut App, path: &str) {
     cx.write_to_clipboard(ClipboardItem::new_string(path.to_string()));
 }
 

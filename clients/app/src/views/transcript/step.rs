@@ -21,12 +21,13 @@ use super::button::{copy_path, icon_button, open_in_editor};
 use super::diff::{self, EditInfo};
 use super::Paint;
 use crate::conversation::target_words;
+use crate::views::pane::StepKey;
 
 /// The ring (§5, `⠋`): one turn in eight ticks of the window's clock
 /// (`Workspace::tick`, 80 ms like the TUI's), still when the clock is held.
 /// It turns with that tick, not with a frame callback of its own: that would
 /// draw the whole window at the display's rate for as long as the turn runs.
-pub(super) fn ring(t: &crate::theme::Tokens, tick: u32) -> AnyElement {
+pub(in crate::views) fn ring(t: &crate::theme::Tokens, tick: u32) -> AnyElement {
     Icon::new(IconName::LoaderCircle)
         .small()
         .text_color(t.accent)
@@ -266,13 +267,17 @@ pub(super) fn step_row(
         let id = call_id.clone();
         p.act(move |state| state.toggle_diff(turn, &id))
     });
+    // A click on the row opens the step in the pane (§9.6); the chevron at
+    // its end alone shows or hides the diff under it.
+    let step_key = StepKey::Call(call_id.clone());
+    let in_pane = p.pane_shown.as_ref() == Some(&step_key);
     let row = h_flex()
         .id(("step", ix))
         .test_support()
         .group(group.clone())
         .aria_label(format!("{verb} {}", target_words(&label.target)))
         .aria_value(meta_text(p, block, edit.as_deref()))
-        .when(edit.is_some(), |row| row.aria_expanded(diff_open))
+        .aria_expanded(in_pane)
         .items_center()
         .gap(px(10.))
         .mx(px(-8.))
@@ -283,7 +288,9 @@ pub(super) fn step_row(
         .line_height(px(20.))
         .when(nested, |row| row.ml(px(18.)))
         .hover(move |row| row.bg(t.raised))
-        .when_some(toggle, |row, toggle| row.cursor_pointer().on_click(toggle))
+        .when(in_pane, |row| row.bg(t.raised))
+        .cursor_pointer()
+        .on_click(p.open_step(step_key))
         .child(div().w(px(14.)).flex_none().child(state_icon(p, *status)))
         .child(
             div()
@@ -304,15 +311,29 @@ pub(super) fn step_row(
                 }),
         )
         .child(div().flex_none().child(meta(p, block, edit.as_deref())))
-        .when(edit.is_some(), |row| {
+        .when_some(toggle, |row, toggle| {
             row.child(
-                Icon::new(if diff_open {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronRight
-                })
-                .small()
-                .text_color(t.hint),
+                div()
+                    .id(("diff-toggle", ix))
+                    .test_support()
+                    .aria_label("Show the diff")
+                    .aria_expanded(diff_open)
+                    .flex_none()
+                    .rounded(px(4.))
+                    .hover(move |chevron| chevron.bg(t.raised))
+                    .on_click(move |event, window, cx| {
+                        cx.stop_propagation();
+                        toggle(event, window, cx);
+                    })
+                    .child(
+                        Icon::new(if diff_open {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronRight
+                        })
+                        .small()
+                        .text_color(t.hint),
+                    ),
             )
         });
     let mut column = v_flex().gap(px(4.)).child(row);
@@ -425,7 +446,7 @@ pub(super) fn fold_row(
 }
 
 /// `◇ Thought for 3s ▸` in hint; while it streams, `◇ Thinking…` and its
-/// last three rows (§9.5). A click reads all of it.
+/// last three rows (§9.5). A click reads all of it in the pane.
 pub(super) fn thought_row(
     p: &Paint,
     ix: usize,
@@ -435,7 +456,8 @@ pub(super) fn thought_row(
     elapsed_ms: Option<u64>,
 ) -> AnyElement {
     let t = p.t;
-    let open = p.opened.thoughts.contains(&(turn, at));
+    let key = StepKey::Block(turn, at);
+    let in_pane = p.pane_shown.as_ref() == Some(&key);
     let words = elapsed_ms.map_or_else(
         || "Thinking…".to_string(),
         |ms| format!("Thought for {}", present::duration(ms)),
@@ -444,9 +466,7 @@ pub(super) fn thought_row(
         .lines()
         .filter(|line| !line.trim().is_empty())
         .collect();
-    let shown: &[&str] = if open {
-        &lines
-    } else if elapsed_ms.is_none() {
+    let shown: &[&str] = if elapsed_ms.is_none() {
         &lines[lines.len().saturating_sub(3)..]
     } else {
         &[]
@@ -458,7 +478,7 @@ pub(super) fn thought_row(
                 .id(("thought", ix))
                 .test_support()
                 .aria_label(words.clone())
-                .aria_expanded(open)
+                .aria_expanded(in_pane)
                 .cursor_pointer()
                 .items_center()
                 .gap(px(10.))
@@ -470,7 +490,8 @@ pub(super) fn thought_row(
                 .line_height(px(20.))
                 .text_color(t.hint)
                 .hover(move |row| row.bg(t.raised))
-                .on_click(p.act(move |state| state.toggle_thought(turn, at)))
+                .when(in_pane, |row| row.bg(t.raised))
+                .on_click(p.open_step(key))
                 .child(
                     div()
                         .w(px(14.))
@@ -478,14 +499,7 @@ pub(super) fn thought_row(
                         .child(Icon::new(IconName::Sparkles).small().text_color(t.hint)),
                 )
                 .child(words)
-                .child(
-                    Icon::new(if open {
-                        IconName::ChevronDown
-                    } else {
-                        IconName::ChevronRight
-                    })
-                    .small(),
-                ),
+                .child(Icon::new(IconName::ChevronRight).small()),
         )
         .when(!shown.is_empty(), |column| {
             column.child(

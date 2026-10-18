@@ -18,6 +18,9 @@ mod live;
 #[cfg(target_os = "macos")]
 #[path = "screenshots/palette_help.rs"]
 mod palette_help;
+#[cfg(target_os = "macos")]
+#[path = "screenshots/review.rs"]
+mod review;
 
 #[cfg(target_os = "macos")]
 #[path = "screenshots/boards.rs"]
@@ -282,6 +285,10 @@ mod macos {
         boards::working(context(), &out_dir());
         boards::done_board(context(), &out_dir(), true, false);
         boards::done_board(context(), &out_dir(), false, true);
+        boards::working_pane(context(), &out_dir());
+        boards::done_pane(context(), &out_dir(), true);
+        boards::done_pane(context(), &out_dir(), false);
+        boards::narrow_pane(context());
         boards::two_thousand_steps(context(), &out_dir());
     }
 }

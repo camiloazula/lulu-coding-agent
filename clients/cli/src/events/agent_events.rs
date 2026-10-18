@@ -719,13 +719,10 @@ mod tests {
 
         // `ctrl+o` shows the draft: the rejected draft is the last step.
         assert!(app.open_detail());
-        let (content, count) = app.detail_content().unwrap();
+        let (_, count) = app.detail_content().unwrap();
         assert_eq!(count, 1);
-        assert!(
-            crate::turn::detail::plain(&content.body).contains("All in src."),
-            "{:?}",
-            content.body
-        );
+        let copied = app.detail_text().unwrap();
+        assert!(copied.contains("All in src."), "{copied:?}");
     }
 
     /// A question closes the detail view (§9.15): the card waits in the live

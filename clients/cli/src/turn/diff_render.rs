@@ -81,28 +81,21 @@ pub(crate) fn shows_diff(name: &str, status: ToolStatus, result: Option<&str>) -
 /// The diff of a settled edit or write step, or `None` when the step is not
 /// one or its result carries no text to compare.
 pub(crate) fn diff(name: &str, status: ToolStatus, result: &str, width: usize) -> Option<Diff> {
-    captured(name, status, result, width, Extent::Step)
+    let change = capture(name, status, result)?;
+    Some(captured(&change, width, Extent::Step))
 }
 
-/// The same step's diff whole, as the detail view shows it (§9.15): not
+/// The same change's diff whole, as the detail view shows it (§9.15): not
 /// folded, with three rows of context each side.
-pub(crate) fn whole(name: &str, status: ToolStatus, result: &str, width: usize) -> Option<Diff> {
-    captured(name, status, result, width, Extent::Whole)
+pub(crate) fn whole(change: &FileChange, width: usize) -> Diff {
+    captured(change, width, Extent::Whole)
 }
 
-fn captured(
-    name: &str,
-    status: ToolStatus,
-    result: &str,
-    width: usize,
-    extent: Extent,
-) -> Option<Diff> {
-    let capture = capture(name, status, result)?;
-    let diff = match &capture.before {
-        Some(before) => edit_diff(&capture.path, before, &capture.after, width, extent),
-        None => new_file(&capture.path, &capture.after, width, extent),
-    };
-    Some(diff)
+fn captured(change: &FileChange, width: usize, extent: Extent) -> Diff {
+    match &change.before {
+        Some(before) => edit_diff(&change.path, before, &change.after, width, extent),
+        None => new_file(&change.path, &change.after, width, extent),
+    }
 }
 
 /// The diff an edit or write waiting on approval would make (the question
