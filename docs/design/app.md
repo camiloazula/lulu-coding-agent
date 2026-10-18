@@ -809,8 +809,8 @@ Where several sessions and workspaces differ from the first design, and why:
   front (or with the window behind) is announced: while the window is in front as
   a card at its top right, as the first design draws it; while it is behind as the
   system's notification (gpui's, with the same buttons). Outside an app bundle
-  the system declines to deliver, so a build run with `cargo run` shows nothing
-  while the window is behind; when it comes back, the questions still waiting
+  (`just bundle` makes one, `CONTRIBUTING.md`) the system declines to deliver, so
+  a build run with `cargo run` shows nothing while the window is behind; when it comes back, the questions still waiting
   and the turns that finished unseen are cards again. A question asked while its
   session was in front is announced once the session is left or the window goes
   behind (it was not before: nobody had been told). Allow once and Deny answer the question in that session's agent

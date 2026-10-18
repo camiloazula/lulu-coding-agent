@@ -368,6 +368,23 @@ the exact dependency versions in the committed `Cargo.lock`, the set the
 tests and the licence and advisory audits ran against. To update a Cargo
 install, run the install command again; `cargo uninstall lulu` removes it.
 
+### The desktop app (macOS)
+
+The window is built the same way, from source, as `Lulu.app`:
+
+```bash
+git clone https://github.com/camiloazula/lulu-coding-agent && cd lulu-coding-agent
+just bundle
+open target/bundle/Lulu.app
+```
+
+`just bundle` needs Rust 1.95, [`just`](https://github.com/casey/just) and
+Xcode's command line tools; GPUI takes a few minutes to compile. Drag
+`Lulu.app` to `/Applications` to keep it. The bundle is unsigned: one built on
+your machine opens as it is. It is also what lets macOS deliver the app's
+notifications (a question waiting in a session you are not looking at, with
+Allow once and Deny on the banner), which `cargo run -p lulu-app` cannot.
+
 ## Quickstart
 
 ```bash

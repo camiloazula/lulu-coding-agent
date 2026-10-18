@@ -301,13 +301,13 @@ nothing. Re-add each piece to its file in the release PR.
 - **CONTRIBUTING, release steps:** a version bump pull request, a tag that is
   never moved, release notes on GitHub, and a Homebrew formula bump (already
   stated there as the plan).
-- **Packaging the desktop app.** `cargo run -p lulu-app` is the only way to
-  start it: there is no app bundle, no icon file, no signing or notarization,
-  and no `[profile.release]` tuning (a clean release build is 107 MB, 91 MB
-  stripped; Coco's thin LTO and `strip` would shrink it). A bundle is also what
-  lets the system deliver notifications (below). Each release archive ships
-  `THIRD-PARTY-NOTICES-lulu-app.md` beside `LICENSE-MIT` and `LICENSE-APACHE`
-  (CONTRIBUTING). *From:* #451 (PR #468), #458 (PR #477), #469 (PR #480).
+- **Signing and notarizing the desktop app.** `just bundle` makes an unsigned
+  `Lulu.app` and `bundle-sign`, `bundle-notarize` and `bundle-archive` are there
+  for a release, but no Developer ID identity exists, so only the ad hoc
+  signature (`bundle-sign -`) and the archive have run. *From:* #494.
+  *Where:* `justfile`, CONTRIBUTING's "The app bundle". *Done when:* a signed,
+  notarized and stapled bundle opens from a downloaded archive with no
+  Gatekeeper prompt.
 
 ## Not planned at all
 
@@ -592,10 +592,15 @@ command once the larger `timeout` and the advice are in front of it.
   *Where:* a `config` loader that takes a folder, and `Fleet::start`. *Done
   when:* a session in a folder runs on that folder's project config, with the
   notices the TUI gives for what it refuses.
-- **System notifications are not checked in an app bundle.** gpui declines to
-  deliver them outside one, so `cargo run` shows only the in-window card.
-  *Where:* the app's packaging. *Done when:* a bundle posts one with Allow once
-  and Deny, and pressing it answers the question.
+- **The system's notification buttons are pressed by hand only.** The bundle
+  posts a question's notification with Allow once, Deny and Open, and the
+  headless tests press the same buttons through a recording poster; the
+  permission prompt and the banner belong to macOS, which a test reaches only
+  through Accessibility access (CONTRIBUTING's manual script). The script
+  has not yet been run by a person: the session that built the bundle had no
+  screen and no Accessibility access. *From:* #494.
+  *Where:* `clients/app/tests`. *Done when:* a test posts from the bundle and
+  presses a button where macOS allows it.
 - **The sidebar's ring does not turn**, and a search match is not marked in its
   quote. *Where:* `views/sidebar.rs`. *Done when:* the ring turns on the window's
   tick and the matched words are in `accent_soft`.

@@ -62,7 +62,8 @@ rustup component add llvm-tools-preview                   # for just coverage
 Other recipes:
 
 - `just run-app` opens the desktop app on the configured model (`LULU_HOME`
-  and `LULU_KEYRING` work as for `lulu`).
+  and `LULU_KEYRING` work as for `lulu`). `just bundle` wraps it as `Lulu.app`
+  (below, "The app bundle").
 - `just notices` writes `THIRD-PARTY-NOTICES-lulu.md` and
   `THIRD-PARTY-NOTICES-lulu-app.md`, the licences of the crates each shipped
   binary (`lulu`, `lulu-app`) is built from. Run it after a dependency change
@@ -79,6 +80,85 @@ Other recipes:
   `cargo test -p lulu-app --test screenshots -- bless` and read the PNG diff
   before committing it.
 
+## The app bundle
+
+`just bundle` builds `lulu-app` in release and wraps it in
+`target/bundle/Lulu.app` (macOS only; it needs Xcode's command line tools for
+`sips`, `iconutil`, `plutil` and `vtool`). `[profile.release]` in `Cargo.toml`
+is thin LTO, one codegen unit and `strip`, as Coco's is. The bundle holds:
+
+- `Contents/Info.plist`, from `clients/app/bundle/Info.plist`: the bundle id
+  `io.github.camiloazula.lulu`, the workspace's version, the minimum system
+  version the binary was linked for. The system keeps a person's notification
+  choice under the id, so changing it asks everyone again.
+- `Contents/Resources/Lulu.icns`, made from `clients/app/assets/icon.png`
+  (1024 px; `icon.svg` is its source and the LULU mark of `docs/`). Change the
+  SVG, render it again to a transparent 1024 px PNG, and commit both.
+- `Contents/Resources/` also holds `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE` and
+  `THIRD-PARTY-NOTICES-lulu-app.md`.
+
+The bundle is unsigned: it carries only the linker's ad hoc signature, which
+does not cover the Info.plist (`codesign --verify` says so). Gatekeeper refuses
+such a bundle once a browser has quarantined it (allow it under System Settings ›
+Privacy & Security, or `xattr -dr com.apple.quarantine Lulu.app`); one built on
+your machine is not quarantined and opens as it is. For a release,
+with a "Developer ID Application" identity in the keychain (`security
+find-identity -v -p codesigning`) and a notarytool profile made once with
+`xcrun notarytool store-credentials`:
+
+```bash
+just bundle
+just bundle-sign "Developer ID Application: Name (TEAMID)"
+just bundle-notarize profile-name
+just bundle-archive
+```
+
+`bundle-sign` signs with the hardened runtime and a secure timestamp and
+verifies the seal (`-` as the identity signs ad hoc, which is what the bundle
+test does). `bundle-notarize` submits the bundle, waits for Apple's verdict and
+staples the ticket. `bundle-archive` runs `notices-check` first and writes
+`target/bundle/lulu-app-v<version>-<target>.zip`: `Lulu.app` with `LICENSE-MIT`,
+`LICENSE-APACHE`, `NOTICE` and `THIRD-PARTY-NOTICES-lulu-app.md` beside it.
+No identity exists yet, so signing and notarization have not been run; `just
+bundle-sign -` and the archive have.
+
+### Notifications from the bundle
+
+gpui delivers a system notification only to a process that has a bundle id, so
+a build run with `cargo run` shows the in-window card and nothing else. From
+the bundle, a question in a session that is not in front (or with the window
+behind) is posted with **Allow once**, **Deny** and the body, which opens the
+session; the dock icon carries the count of sessions waiting. What is checked
+without a person is in `just test-app`:
+
+- `clients/app/tests/bundle.rs` runs the recipe's assembly on the test build's
+  binary and reads the bundle back: id, version, executable, icon, licences and
+  notices, and that `codesign` takes a seal over it.
+- the screenshot tests (`tests/screenshots/sessions.rs`) post a question
+  through a recording poster and press its buttons: Allow once and Deny answer
+  that question and no later one, and the badge follows.
+
+The system's part cannot be pressed by a test: the first notification asks
+macOS for permission, and the banner's buttons belong to Notification Center,
+which a test can reach only through Accessibility access. So, by hand, with a
+model configured and `/mode` on `default` (the app asks before a command):
+
+1. `just bundle`, then `open -n target/bundle/Lulu.app`. Run `lsappinfo list |
+   grep -A2 '"Lulu"'`: the bundle id is `io.github.camiloazula.lulu`.
+2. In the window, `⌘N` for a second session, and send the first one: `Run
+   echo bundle-check with your shell tool.` Then bring another application in
+   front, or click the second session in the sidebar, before it answers.
+3. macOS asks whether Lulu may send notifications; choose Allow. (Declined, it
+   is System Settings › Notifications › Lulu.) A banner appears titled with the
+   folder and the session, saying `Run a command? echo bundle-check in <folder>`,
+   and the dock icon shows a `1`.
+4. Hover the banner (or Options) and press **Allow once**: the banner goes, the
+   badge goes, and in the session the command ran and the turn finished. Send
+   the prompt again and press **Deny**: the turn stops, nothing ran. Send it a
+   third time and click the banner itself: the window comes to that session with
+   its question still up (answering it there does the same as the button).
+5. With Settings › Editor and notifications › Notifications off, none of this is posted.
+
 ## Submitting a change
 
 - `main` takes pull requests only.
@@ -92,7 +172,11 @@ Other recipes:
   (`THIRD-PARTY-NOTICES-lulu.md` for `lulu`, `THIRD-PARTY-NOTICES-lulu-app.md`
   for `lulu-app`), generated at the release commit: run `just notices-check`
   first and regenerate if it fails. Many licences, MIT included, require their
-  notice to travel with a binary.
+  notice to travel with a binary. The desktop app's archive is `just
+  bundle-archive` (above, "The app bundle": build, sign, notarize, zip): `Lulu.app`
+  with `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE` and
+  `THIRD-PARTY-NOTICES-lulu-app.md` beside it, and the same four files inside
+  its `Resources`. It refuses to run while the notices are behind `Cargo.lock`.
 
 ## Reporting issues
 

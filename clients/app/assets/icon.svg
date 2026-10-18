@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="The LULU mark: a terminal prompt and cursor in a rounded square">
+  <!-- macOS app icon grid: the square is 824 px on a 1024 px canvas, 100 px of margin. -->
+  <rect x="100" y="100" width="824" height="824" rx="184" fill="#0f1218"/>
+  <rect x="116" y="116" width="792" height="792" rx="168" fill="none" stroke="#e6e9ef" stroke-opacity="0.18" stroke-width="8"/>
+  <path d="M338 370 L506 538 L338 706" fill="none" stroke="#e6e9ef" stroke-width="76" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="566" y="640" width="190" height="76" rx="20" fill="#ff8a6b"/>
+</svg>

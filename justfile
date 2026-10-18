@@ -66,6 +66,62 @@ test-app:
 run-app:
     cargo run {{app}}
 
+# The bundle is also what lets the system deliver notifications (CONTRIBUTING.md,
+# "The app bundle"). macOS only; needs Xcode's command line tools (`sips`,
+# `iconutil`, `plutil`, `vtool`).
+# Build the desktop app as target/bundle/Lulu.app: release profile, unsigned.
+bundle:
+    cargo build {{app}} --release --locked
+    just _assemble target/release/lulu-app {{ `cargo pkgid -p lulu-app | sed 's/.*@//'` }} target/bundle
+
+# Assemble `out`/Lulu.app around the binary `bin`: the Info.plist of
+# clients/app/bundle with the version in it, the icon (clients/app/assets/icon.png
+# as an .icns), and the licences and the notices in its Resources. The bundle
+# test (clients/app/tests/bundle.rs) runs this with a throwaway `out`.
+_assemble bin version out:
+    rm -rf {{out}}/Lulu.app {{out}}/Lulu.iconset
+    mkdir -p {{out}}/Lulu.app/Contents/MacOS {{out}}/Lulu.app/Contents/Resources {{out}}/Lulu.iconset
+    cp {{bin}} {{out}}/Lulu.app/Contents/MacOS/lulu-app
+    sed -e 's/@VERSION@/{{version}}/g' -e "s/@MINOS@/$(xcrun vtool -show-build {{bin}} | awk '$1 == "minos" { print $2 }')/g" clients/app/bundle/Info.plist > {{out}}/Lulu.app/Contents/Info.plist
+    plutil -lint {{out}}/Lulu.app/Contents/Info.plist
+    for size in 16 32 128 256 512; do sips -z $size $size clients/app/assets/icon.png --out {{out}}/Lulu.iconset/icon_${size}x${size}.png > /dev/null; sips -z $((size * 2)) $((size * 2)) clients/app/assets/icon.png --out {{out}}/Lulu.iconset/icon_${size}x${size}@2x.png > /dev/null; done
+    iconutil -c icns {{out}}/Lulu.iconset -o {{out}}/Lulu.app/Contents/Resources/Lulu.icns
+    cp LICENSE-MIT LICENSE-APACHE NOTICE THIRD-PARTY-NOTICES-lulu-app.md {{out}}/Lulu.app/Contents/Resources/
+    rm -r {{out}}/Lulu.iconset
+    du -sh {{out}}/Lulu.app
+
+# `identity` is a "Developer ID Application: ..." name or hash from `security
+# find-identity -v -p codesigning`; `-` signs ad hoc: a seal, but no developer.
+# Sign the bundle with the hardened runtime and a secure timestamp, then verify it.
+bundle-sign identity:
+    codesign --force --options runtime --timestamp --sign "{{identity}}" target/bundle/Lulu.app
+    codesign --verify --strict --verbose=2 target/bundle/Lulu.app
+
+# `profile` is a keychain profile made once with `xcrun notarytool store-credentials`.
+# Notarize the signed bundle with Apple and staple the ticket to it.
+bundle-notarize profile:
+    ditto -c -k --keepParent target/bundle/Lulu.app target/bundle/Lulu-notarize.zip
+    xcrun notarytool submit target/bundle/Lulu-notarize.zip --keychain-profile "{{profile}}" --wait
+    xcrun stapler staple target/bundle/Lulu.app
+    xcrun stapler validate target/bundle/Lulu.app
+    rm target/bundle/Lulu-notarize.zip
+
+# Holds Lulu.app with LICENSE-MIT, LICENSE-APACHE, NOTICE and
+# THIRD-PARTY-NOTICES-lulu-app.md beside it; refused when the notices are behind
+# Cargo.lock. Run `just bundle` (then `bundle-sign`, `bundle-notarize`) first.
+# Zip the bundle as the release archive, target/bundle/lulu-app-v<version>-<target>.zip.
+bundle-archive: notices-check
+    just _archive {{ `cargo pkgid -p lulu-app | sed 's/.*@//'` }} {{ `rustc -vV | sed -n 's/^host: //p'` }}
+
+_archive version target:
+    rm -rf target/bundle/lulu-app-v{{version}}-{{target}} target/bundle/lulu-app-v{{version}}-{{target}}.zip
+    mkdir -p target/bundle/lulu-app-v{{version}}-{{target}}
+    ditto target/bundle/Lulu.app target/bundle/lulu-app-v{{version}}-{{target}}/Lulu.app
+    cp LICENSE-MIT LICENSE-APACHE NOTICE THIRD-PARTY-NOTICES-lulu-app.md target/bundle/lulu-app-v{{version}}-{{target}}/
+    ditto -c -k --keepParent target/bundle/lulu-app-v{{version}}-{{target}} target/bundle/lulu-app-v{{version}}-{{target}}.zip
+    rm -r target/bundle/lulu-app-v{{version}}-{{target}}
+    ls -l target/bundle/lulu-app-v{{version}}-{{target}}.zip
+
 # cargo-about writes each binary's notices: the crates it ships with (normal
 # dependencies, the union of the platforms deny.toml audits) and each licence
 # text once (about.toml, about.hbs). It reads Cargo.lock and builds nothing;
