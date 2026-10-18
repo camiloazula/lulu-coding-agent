@@ -292,7 +292,39 @@ pub(crate) fn session(
     cx: &mut HeadlessAppContext,
     rest: Vec<Beat>,
 ) -> (WindowHandle<Root>, Entity<Workspace>) {
-    session_at(cx, 1100., rest)
+    session_at(cx, 1100., rest, &[])
+}
+
+/// The words of the third turn when a PNG was dropped on it.
+const PROMPT_WITH_IMAGE: &str = "the shell card should say @clients/cli/src/tui/shell.rs esc skip, not esc leave out. one verb per key, like every hint row [Image #1]";
+
+/// A screenshot of the card, as a dropped PNG: a dark panel of text rows,
+/// 360 × 224 px, so the thumbnail is cut down to fit its box.
+pub(crate) fn card_png() -> agent::model::Part {
+    let bytes = super::composer::png(360, 224, |x, y| {
+        let row = y / 16;
+        let bar = 12 + (row * 37) % 150;
+        if y % 16 >= 5 && y % 16 < 9 && x >= 12 && x < 12 + bar + 40 {
+            [218, 220, 230]
+        } else if !(3..221).contains(&y) || !(3..357).contains(&x) {
+            [236, 142, 76]
+        } else {
+            [31, 35, 46]
+        }
+    });
+    agent::model::Part::Image {
+        media_type: "image/png".to_string(),
+        data: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes).into(),
+    }
+}
+
+/// [`session`] where the third message carries the dropped PNG of
+/// [`card_png`].
+pub(crate) fn session_with_image(
+    cx: &mut HeadlessAppContext,
+    rest: Vec<Beat>,
+) -> (WindowHandle<Root>, Entity<Workspace>) {
+    session_at(cx, 1100., rest, &[card_png()])
 }
 
 /// [`session`] in a window `width` px wide (the pane sits beside the
@@ -301,6 +333,7 @@ fn session_at(
     cx: &mut HeadlessAppContext,
     width: f32,
     rest: Vec<Beat>,
+    images: &[agent::model::Part],
 ) -> (WindowHandle<Root>, Entity<Workspace>) {
     let mut ws = None;
     let handle = open(cx, width, &mut ws);
@@ -309,7 +342,15 @@ fn session_at(
         cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
         play(cx, handle, &ws, beats);
     }
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(PROMPT, cx)));
+    if images.is_empty() {
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(PROMPT, cx)));
+    } else {
+        cx.update(|cx| {
+            ws.update(cx, |ws, cx| {
+                ws.begin_turn_with_images(PROMPT_WITH_IMAGE, images, cx);
+            });
+        });
+    }
     play(cx, handle, &ws, rest);
     (handle, ws)
 }
@@ -544,7 +585,13 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
     }
     let mut beats = third_turn_to_the_run();
     beats.extend(answer_beats());
-    let (handle, ws) = session(&mut cx, beats);
+    // The board with no diff open is the one whose last message carries a
+    // dropped PNG (§9.4).
+    let (handle, ws) = if diff_inline {
+        session(&mut cx, beats)
+    } else {
+        session_with_image(&mut cx, beats)
+    };
     cx.update(|cx| {
         ws.update(cx, |ws, cx| {
             ws.set_files_changed(2);
@@ -554,6 +601,11 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
             cx.notify();
         });
     });
+    cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    // The thumbnail is decoded off the window's thread: let it finish, then
+    // draw what it made.
+    cx.run_until_parked();
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
@@ -566,6 +618,11 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
         "two edits and the run"
     );
     assert_eq!(rows_of(&mut cx, handle, "answer", count).len(), 1);
+    assert_eq!(
+        rows_of(&mut cx, handle, "pictures", count).len(),
+        usize::from(!diff_inline),
+        "the dropped PNG is a row of thumbnails under the message"
+    );
     let footers = rows_of(&mut cx, handle, "footer", count);
     assert_eq!(footers.len(), 1, "the footer");
     assert!(!has(&mut cx, handle, "liveline"), "the turn is over");
@@ -581,6 +638,86 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
         "app-done"
     };
     capture(&mut cx, handle, out, &super::golden::named(board, dark));
+    if !diff_inline {
+        the_image_opens_in_the_pane(&mut cx, handle, &ws, out, dark);
+    }
+}
+
+/// The thumbnail on the Done board shows the image decoded and cut to its
+/// box, and a click opens it whole in the pane, in place of a step; `esc`
+/// goes back to the steps.
+fn the_image_opens_in_the_pane(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    ws: &Entity<Workspace>,
+    out: &Path,
+    dark: bool,
+) {
+    let thumbnail = gpui_kit::SharedString::from("image-2-0");
+    assert_eq!(
+        value_of(cx, handle, thumbnail.clone()),
+        "360×224",
+        "decoded, with the image's own size"
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(thumbnail.clone(), cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    render_twice(cx, handle);
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert!(ws.pane_open());
+        assert!(ws.pane_picture().is_some(), "the pane shows the image");
+        assert_eq!(ws.pane_step(), None, "no step is marked open");
+    });
+    assert_eq!(
+        value_of(cx, handle, "pane-picture"),
+        "360×224",
+        "the pane's copy is decoded too"
+    );
+    assert_eq!(
+        value_of(cx, handle, "pane-head"),
+        "PNG · 360×224 · 237 KB",
+        "its format, size and weight"
+    );
+    capture(
+        cx,
+        handle,
+        out,
+        &super::golden::named("app-image-pane", dark),
+    );
+    press(cx, handle, "escape");
+    cx.update(|cx| assert!(!ws.read(cx).pane_open(), "esc closes the pane"));
+}
+
+/// A saved session whose message carried an image shows its thumbnail after
+/// `/resume`, from the image part the transcript holds.
+pub(crate) fn an_image_shows_after_resume(mut cx: HeadlessAppContext) {
+    let mut ws = None;
+    let handle = open(&mut cx, 1100., &mut ws);
+    let ws = ws.unwrap();
+    let saved = [
+        agent::model::Message::user_with_images("what is in [Image #1]?", vec![card_png()]),
+        agent::model::Message::assistant_text("A dark panel of text rows."),
+    ];
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| ws.resume_saved("s-0".to_string(), &saved, cx));
+    });
+    cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    cx.run_until_parked();
+    render_twice(&mut cx, handle);
+    assert!(
+        has(&mut cx, handle, ("pictures", 0usize)),
+        "a row of thumbnails"
+    );
+    assert_eq!(
+        value_of(&mut cx, handle, gpui_kit::SharedString::from("image-0-0")),
+        "360×224",
+        "the saved image part is decoded"
+    );
 }
 
 /// Two thousand steps in one turn: the list holds them as rows, draws the
@@ -761,7 +898,7 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "c6",
         "\nrunning 3 tests\ntest tui::shell::tests::shell_card_keys_row ... ok\ntest tui::shell::tests::shell_card_title ... ok\n",
     )]));
-    let (handle, ws) = session_at(&mut cx, 1440., beats);
+    let (handle, ws) = session_at(&mut cx, 1440., beats, &[]);
     render_twice(&mut cx, handle);
     assert!(!has(&mut cx, handle, "pane"), "closed until asked");
 
@@ -904,7 +1041,7 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     }
     let mut beats = third_turn_to_the_run();
     beats.extend(answer_beats());
-    let (handle, ws) = session_at(&mut cx, 1440., beats);
+    let (handle, ws) = session_at(&mut cx, 1440., beats, &[]);
     cx.update_window(handle.into(), |_, window, cx| {
         ws.update(cx, |ws, cx| {
             ws.set_changes(
@@ -1033,7 +1170,7 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 pub(crate) fn narrow_pane(mut cx: HeadlessAppContext) {
     let mut beats = third_turn_to_the_run();
     beats.extend(answer_beats());
-    let (handle, ws) = session_at(&mut cx, 1100., beats);
+    let (handle, ws) = session_at(&mut cx, 1100., beats, &[]);
     render_twice(&mut cx, handle);
     assert!(has(&mut cx, handle, "transcript"));
     cx.update_window(handle.into(), |_, window, cx| {

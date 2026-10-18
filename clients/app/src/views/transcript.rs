@@ -12,6 +12,7 @@ mod button;
 mod cards;
 mod diff;
 mod frame;
+mod images;
 mod live;
 mod plan;
 mod prose;
@@ -47,6 +48,7 @@ use super::pane::StepKey;
 use super::Workspace;
 use crate::conversation::Conversation;
 use crate::icons::Glyph;
+use crate::pictures::{Picture, Pictures};
 use crate::theme::{self, tokens, Tokens};
 
 /// The widest the transcript's content gets.
@@ -76,10 +78,16 @@ pub struct TranscriptState {
     /// A turn to bring into view once the rows are planned (a search hit
     /// opened at its turn).
     reveal: Option<usize>,
+    /// The images the turns' messages carried, decoded for their thumbnails
+    /// and for the pane.
+    pictures: Entity<Pictures>,
 }
 
 impl TranscriptState {
     pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
+        let pictures = crate::pictures::new(cx);
+        // A decode that ends draws the window again.
+        cx.observe(&pictures, |_, _, cx| cx.notify()).detach();
         Self {
             list: cx.new(|cx| MessageScrollerState::new(0, cx)),
             frame: Rc::new(Frame::default()),
@@ -91,7 +99,13 @@ impl TranscriptState {
             cards: cards::Cards::new(cx),
             stale: true,
             reveal: None,
+            pictures,
         }
+    }
+
+    /// The images of the conversation, decoded.
+    pub(in crate::views) fn pictures(&self) -> &Entity<Pictures> {
+        &self.pictures
     }
 
     /// Whether a card holds the live area (a `!cmd`, an aside), so the
@@ -314,6 +328,9 @@ pub(super) struct Paint {
     files_changed: usize,
     /// The step the review pane shows, whose row is marked.
     pane_shown: Option<StepKey>,
+    /// The images each turn's message carried, and their decoded copies.
+    turn_pictures: Arc<Vec<Vec<Picture>>>,
+    pictures: Entity<Pictures>,
 }
 
 impl Paint {
@@ -337,6 +354,17 @@ impl Paint {
         let view = self.view.clone();
         move |_, window, cx| {
             let _ = view.update(cx, |ws, cx| ws.open_step(key.clone(), window, cx));
+        }
+    }
+
+    /// A click handler that opens `picture` whole in the review pane.
+    fn open_picture(
+        &self,
+        picture: Picture,
+    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let view = self.view.clone();
+        move |_, window, cx| {
+            let _ = view.update(cx, |ws, cx| ws.open_picture(picture.clone(), window, cx));
         }
     }
 
@@ -401,11 +429,13 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
         text_style: theme::text_view_style(cx),
         files_changed: ws.files_changed,
         pane_shown: ws.pane.shown_key(),
+        turn_pictures: ws.conversation.pictures(),
+        pictures: ws.transcript.pictures.clone(),
     };
     let rows = ws.transcript.rows.clone();
     let list = ws.transcript.list.clone();
-    let scroller = MessageScroller::new("transcript-list", list, move |ix, _, _| {
-        row_view(&paint, ix, &rows[ix])
+    let scroller = MessageScroller::new("transcript-list", list, move |ix, _, cx| {
+        row_view(&paint, ix, &rows[ix], cx)
     })
     // The rows carry their own gutter and spacing (`plan::Row::gap`).
     .with_list_style(StyleRefinement::default().pt(px(24.)).pb(px(16.)))
@@ -428,7 +458,7 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
 }
 
 /// One row of the list, with the space above it.
-fn row_view(p: &Paint, ix: usize, row: &Row) -> AnyElement {
+fn row_view(p: &Paint, ix: usize, row: &Row, cx: &mut App) -> AnyElement {
     let element = match row.place {
         Place::Notice(at) => prose::notice(
             Glyph::Notice,
@@ -437,7 +467,7 @@ fn row_view(p: &Paint, ix: usize, row: &Row) -> AnyElement {
             ix,
         ),
         Place::Folded(at) => turn::folded(p, ix, at, &p.frame.turns[at]),
-        Place::Block(turn, block) => block_view(p, ix, turn, block),
+        Place::Block(turn, block) => block_view(p, ix, turn, block, cx),
         Place::Member(turn, block, member) => match &*p.frame.turns[turn].blocks[block].block {
             Block::Steps { steps } => step::step_row(p, ix, turn, &steps[member], true),
             _ => div().into_any_element(),
@@ -446,12 +476,13 @@ fn row_view(p: &Paint, ix: usize, row: &Row) -> AnyElement {
     div().pt(px(row.gap)).child(element).into_any_element()
 }
 
-fn block_view(p: &Paint, ix: usize, turn: usize, at: usize) -> AnyElement {
+fn block_view(p: &Paint, ix: usize, turn: usize, at: usize, cx: &mut App) -> AnyElement {
     let block = &*p.frame.turns[turn].blocks[at].block;
     match block {
         Block::UserBar { text, verb_len } => {
             let refold = p.opened.turns.contains(&turn) && plan::foldable(&p.frame, turn);
-            turn::user_bar(p, ix, turn, text, *verb_len, refold)
+            let pictures = p.turn_pictures.get(turn).map_or(&[][..], Vec::as_slice);
+            turn::user_bar(p, ix, turn, text, *verb_len, refold, pictures, cx)
         }
         Block::Thinking { text, elapsed_ms } => {
             step::thought_row(p, ix, turn, at, text, *elapsed_ms)

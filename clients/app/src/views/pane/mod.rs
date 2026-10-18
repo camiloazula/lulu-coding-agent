@@ -17,6 +17,7 @@
 mod actions;
 mod changes;
 pub(super) mod commit;
+mod picture;
 mod steps;
 mod widgets;
 
@@ -39,6 +40,7 @@ use super::transcript::{icon_button, DiffBlock};
 use super::Workspace;
 use crate::icons::Chrome;
 use crate::keymap::{self, Act};
+use crate::pictures::Picture;
 use crate::review::ChangeRow;
 use crate::theme::{tokens, Tokens};
 
@@ -141,6 +143,8 @@ pub struct Pane {
     width: f32,
     /// The edge is being dragged.
     resizing: bool,
+    /// The image of a message the Steps tab shows in place of a step.
+    picture: Option<Picture>,
 }
 
 impl Pane {
@@ -166,12 +170,13 @@ impl Pane {
             runs: 0,
             width: WIDTH,
             resizing: false,
+            picture: None,
         }
     }
 
     /// The step the transcript marks as open in the pane.
     pub(in crate::views) fn shown_key(&self) -> Option<StepKey> {
-        (self.open && self.tab == Tab::Steps)
+        (self.open && self.tab == Tab::Steps && self.picture.is_none())
             .then(|| self.shown.clone())
             .flatten()
     }
@@ -184,6 +189,7 @@ impl Pane {
     /// Forget everything about the conversation that was cleared.
     pub(in crate::views) fn reset(&mut self) {
         self.shown = None;
+        self.picture = None;
         self.drawn = None;
         self.find = None;
         self.rows.clear();
@@ -300,6 +306,7 @@ impl Workspace {
 
     /// A click on a row: the pane on that step.
     pub(super) fn open_step(&mut self, key: StepKey, window: &mut Window, cx: &mut Context<Self>) {
+        self.pane.leave_picture();
         self.pane.shown = Some(key);
         self.pane.scroll = ScrollHandle::new();
         self.pane.find = None;
@@ -314,6 +321,7 @@ impl Workspace {
     /// `/expand`: the last step in the pane, as `ctrl+o` opens it in the
     /// terminal. With no step yet, it says so.
     pub fn expand(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pane.leave_picture();
         self.pane.shown = None;
         self.pane.scroll = ScrollHandle::new();
         self.pane.find = None;
@@ -376,6 +384,7 @@ impl Workspace {
             (to != at).then(|| steps[to].0.clone())
         };
         if let Some(key) = target {
+            self.pane.leave_picture();
             self.pane.shown = Some(key);
             self.pane.scroll = ScrollHandle::new();
             self.pane.notice = None;
@@ -510,6 +519,12 @@ impl Workspace {
                 self.close_pane_top(window, cx);
                 true
             }
+            // An image has no steps, no content to search and none to copy.
+            (Tab::Steps, "left" | "right" | "up" | "down" | "/" | "y")
+                if self.pane.picture.is_some() =>
+            {
+                false
+            }
             (Tab::Steps, "left") => {
                 self.step_by(false, cx);
                 true
@@ -573,12 +588,18 @@ pub(super) fn render(
     let step_count = ws.transcript.steps().len();
     let change_count = ws.pane.rows.len();
 
-    let body: AnyElement = if on_steps {
+    let body: AnyElement = if let Some(shown) = ws.pane.picture.clone().filter(|_| on_steps) {
+        picture::tab(ws, &shown, &t, cx)
+    } else if on_steps {
         steps::tab(ws, &running, tick, &t, cx)
     } else {
         changes::tab(ws, window, &t, cx)
     };
-    let keys = keys_for(ws.pane.tab, ws.pane.asking.is_some());
+    let keys = if ws.pane.picture.is_some() && on_steps {
+        vec![("esc".to_string(), "back")]
+    } else {
+        keys_for(ws.pane.tab, ws.pane.asking.is_some())
+    };
 
     v_flex()
         .id("pane")
@@ -660,7 +681,10 @@ fn tabs(
                 gpui_kit::FontWeight::NORMAL
             })
             .on_click(cx.listener(move |ws, _, window, cx| match which {
-                Tab::Steps => ws.open_pane(Tab::Steps, window, cx),
+                Tab::Steps => {
+                    ws.pane.leave_picture();
+                    ws.open_pane(Tab::Steps, window, cx);
+                }
                 Tab::Changes => ws.open_pane(Tab::Changes, window, cx),
             }))
             .child(label)

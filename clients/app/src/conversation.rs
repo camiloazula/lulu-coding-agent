@@ -8,6 +8,7 @@
 //! GPUI type, so its tests run without a window.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agent::question::{Choice, Prompt};
@@ -15,6 +16,7 @@ use agent::turn::{Block, Live, Transcript, TurnView, UserMessage};
 use agent::{AgentEvent, AgentOp};
 
 use crate::clock::Clock;
+use crate::pictures::Picture;
 
 /// What applying an event asks of the window beyond a redraw.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +51,10 @@ pub struct Conversation {
     clock: Clock,
     /// The instant a still clock reads, for every turn and event.
     still_at: Option<Instant>,
+    /// The images each turn's message carried, by turn: the reducer holds
+    /// the words, not the images (`app.md` §9.4). One entry for every turn
+    /// the reducer has.
+    pictures: Arc<Vec<Vec<Picture>>>,
 }
 
 impl Conversation {
@@ -150,16 +156,22 @@ impl Conversation {
 
     /// A new turn for `prompt`, running.
     pub fn begin(&mut self, prompt: String) {
+        self.begin_with(prompt, Vec::new());
+    }
+
+    /// A new turn for `prompt` and the images sent with it, running.
+    pub fn begin_with(&mut self, prompt: String, pictures: Vec<Picture>) {
         self.leave_question();
         self.stopped = false;
         self.remember_first(&prompt);
         self.has_turn = true;
         let now = self.now();
-        self.transcript.begin_at(
+        self.open_turn(
             Some(UserMessage {
                 text: prompt,
                 verb_len: None,
             }),
+            pictures,
             now,
         );
     }
@@ -169,22 +181,42 @@ impl Conversation {
         self.leave_question();
         self.has_turn = true;
         let now = self.now();
-        self.transcript.begin_at(None, now);
+        self.open_turn(None, Vec::new(), now);
+    }
+
+    /// Begin a turn in the reducer and note the images it carries, so that
+    /// the two lists stay one entry to a turn.
+    fn open_turn(&mut self, message: Option<UserMessage>, pictures: Vec<Picture>, now: Instant) {
+        self.transcript.begin_at(message, now);
+        Arc::make_mut(&mut self.pictures).push(pictures);
+    }
+
+    /// The images each turn's message carried, by turn.
+    #[must_use]
+    pub fn pictures(&self) -> Arc<Vec<Vec<Picture>>> {
+        self.pictures.clone()
     }
 
     /// Put a saved session's turns into the conversation, settled: each is
-    /// what you said and the answer it was saved with (a session saves each
-    /// turn as that pair and nothing between: `sessions.md`). Nothing runs.
-    pub fn replay(&mut self, turns: impl IntoIterator<Item = (String, String)>) {
-        for (message, answer) in turns {
+    /// what you said, the images it carried and the answer it was saved with
+    /// (a session saves each turn as that pair and nothing between:
+    /// `sessions.md`). Nothing runs.
+    pub fn replay(&mut self, turns: impl IntoIterator<Item = SavedTurn>) {
+        for SavedTurn {
+            said,
+            pictures,
+            answer,
+        } in turns
+        {
             self.has_turn = true;
-            self.remember_first(&message);
+            self.remember_first(&said);
             let now = self.now();
-            self.transcript.begin_at(
+            self.open_turn(
                 Some(UserMessage {
-                    text: message,
+                    text: said,
                     verb_len: None,
                 }),
+                pictures,
                 now,
             );
             if !answer.trim().is_empty() {
@@ -208,7 +240,7 @@ impl Conversation {
         if !self.has_turn {
             self.has_turn = true;
             let now = self.now();
-            self.transcript.begin_at(None, now);
+            self.open_turn(None, Vec::new(), now);
             self.transcript.finish();
         }
         for block in blocks {
@@ -270,6 +302,7 @@ impl Conversation {
             AgentEvent::SessionSaved { session_id } => return Effect::Saved(session_id.clone()),
             AgentEvent::SessionCleared => {
                 self.transcript.clear();
+                self.pictures = Arc::default();
                 self.has_turn = false;
                 self.first_message = None;
                 self.stopped = false;
@@ -362,10 +395,20 @@ impl Conversation {
     }
 }
 
-/// The turns a saved transcript holds, as what you said and the answer: a
-/// user message begins one, and the assistant's text after it is its answer.
-/// Messages that are neither (the system's, a tool's) are not a turn.
-pub fn saved_turns(messages: &[agent::model::Message]) -> Vec<(String, String)> {
+/// One turn of a saved transcript: what you said, the images that went with
+/// it and the answer.
+#[derive(Debug, Clone, Default)]
+pub struct SavedTurn {
+    pub said: String,
+    pub pictures: Vec<Picture>,
+    pub answer: String,
+}
+
+/// The turns a saved transcript holds: a user message begins one (its image
+/// parts are the pictures it carried) and the assistant's text after it is
+/// its answer. Messages that are neither (the system's, a tool's) are not a
+/// turn.
+pub fn saved_turns(messages: &[agent::model::Message]) -> Vec<SavedTurn> {
     use agent::model::{Part, Role};
 
     let text_of = |message: &agent::model::Message| {
@@ -379,23 +422,28 @@ pub fn saved_turns(messages: &[agent::model::Message]) -> Vec<(String, String)> 
             .collect::<Vec<&str>>()
             .join("\n")
     };
-    let mut turns: Vec<(String, String)> = Vec::new();
+    let mut turns: Vec<SavedTurn> = Vec::new();
     for message in messages {
         match message.role {
             Role::User => {
                 let said = text_of(message);
-                if !said.trim().is_empty() {
-                    turns.push((said, String::new()));
+                let pictures = Picture::all(&message.parts);
+                if !said.trim().is_empty() || !pictures.is_empty() {
+                    turns.push(SavedTurn {
+                        said,
+                        pictures,
+                        answer: String::new(),
+                    });
                 }
             }
             Role::Assistant => {
-                if let Some((_, answer)) = turns.last_mut() {
+                if let Some(turn) = turns.last_mut() {
                     let more = text_of(message);
                     if !more.trim().is_empty() {
-                        if !answer.is_empty() {
-                            answer.push_str("\n\n");
+                        if !turn.answer.is_empty() {
+                            turn.answer.push_str("\n\n");
                         }
-                        answer.push_str(&more);
+                        turn.answer.push_str(&more);
                     }
                 }
             }
@@ -558,6 +606,106 @@ mod tests {
             block,
             Block::Text { text } if text == "They come back over a channel."
         )));
+    }
+
+    /// A user message with an image, as the agent records it
+    /// (`Message::user_with_images`, `sdk/agent/src/conversation.rs`).
+    fn with_image(text: &str, data: &str) -> agent::model::Message {
+        agent::model::Message::user_with_images(
+            text,
+            vec![agent::model::Part::Image {
+                media_type: "image/png".to_string(),
+                data: data.into(),
+            }],
+        )
+    }
+
+    #[test]
+    fn a_turn_keeps_the_images_its_message_carried() {
+        let image = agent::model::Part::Image {
+            media_type: "image/png".to_string(),
+            data: "AAAA".into(),
+        };
+        let mut conversation = Conversation::default();
+        conversation.begin("plain".to_string());
+        conversation.begin_with("see [Image #1]".to_string(), Picture::all(&[image]));
+        conversation.begin_unasked();
+        let pictures = conversation.pictures();
+        assert_eq!(
+            pictures.len(),
+            conversation.turns().len(),
+            "one entry a turn"
+        );
+        assert!(pictures[0].is_empty());
+        assert_eq!(pictures[1].len(), 1);
+        assert!(pictures[2].is_empty(), "a turn nobody asked for has none");
+        conversation.apply(&AgentEvent::SessionCleared);
+        assert!(conversation.pictures().is_empty());
+    }
+
+    #[test]
+    fn a_saved_message_replays_with_its_images() {
+        use agent::model::Message;
+
+        let messages = [
+            Message::system("the prompt"),
+            with_image("what is wrong in [Image #1]?", "AAAA"),
+            Message::assistant_text("The margin."),
+            // An image sent alone has no words.
+            with_image("", "BBBB"),
+            Message::assistant_text("A diagram."),
+            Message::user("and now?"),
+            Message::assistant_text("Nothing."),
+        ];
+        let turns = saved_turns(&messages);
+        assert_eq!(turns.len(), 3);
+        assert_eq!(turns[0].pictures.len(), 1);
+        assert_eq!(turns[1].said, "");
+        assert_eq!(turns[1].pictures.len(), 1);
+        assert!(turns[2].pictures.is_empty());
+        let mut conversation = Conversation::default();
+        conversation.replay(turns);
+        let pictures = conversation.pictures();
+        assert_eq!(pictures.len(), 3);
+        assert_eq!(pictures.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1, 0]);
+        assert_ne!(pictures[0][0].hash(), pictures[1][0].hash());
+    }
+
+    /// A session saves an image part with its message and gives it back:
+    /// what `/resume` reads is what the agent saved, through the memory
+    /// capability's own store.
+    #[test]
+    fn a_saved_session_gives_its_image_parts_back() {
+        use agent::model::Message;
+
+        let home = tempfile::tempdir().unwrap();
+        let storage = agent::StorageDirs::at(home.path());
+        let memory = capability_memory::MemoryCapability::in_storage(&storage).handle();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let saved = [
+            with_image("what is in [Image #1]?", "AAAA"),
+            Message::assistant_text("A cat."),
+        ];
+        let loaded = runtime.block_on(async {
+            let id = memory.reserve_session_id(home.path()).await.unwrap();
+            memory
+                .save_transcript(&id, &saved, "m", &home.path().to_string_lossy())
+                .await
+                .unwrap();
+            memory.load_transcript(&id).await.unwrap()
+        });
+        let turns = saved_turns(&loaded);
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].said, "what is in [Image #1]?");
+        assert_eq!(turns[0].pictures.len(), 1);
+        assert_eq!(
+            turns[0].pictures[0].hash(),
+            Picture::all(&saved[0].parts)[0].hash(),
+            "the same image part"
+        );
     }
 
     #[test]

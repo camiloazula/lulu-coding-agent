@@ -26,6 +26,7 @@ pub mod keymap;
 pub mod menus;
 pub mod notify;
 pub mod palette;
+pub mod pictures;
 pub mod popover;
 pub mod popovers;
 pub mod review;

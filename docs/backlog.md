@@ -609,12 +609,6 @@ badge and its notifications are written against the Metal path.
 - **The commit message has no draft** and **a command's output does not
   stream** are under the review pane (#460) above; **system notifications in
   an app bundle** is under the sessions (#458).
-- **Images in the transcript are chips.** A pasted or dropped image is a
-  thumbnail in the composer, and `[Image #N]` in the sent message; the
-  transcript shows the words, not the picture. *From:* epic #449, #455 (PR
-  #472). *Where:* `views/transcript/turn.rs` and the saved message's image
-  parts. *Done when:* a sent image shows as a thumbnail in its turn, in a
-  saved session too.
 - **Help marks keys the app has as `not built yet`.** `!`, `y a n` and `esc` in
   the question's context were built by #457 (PR #475) after #461 (PR #470) set
   `.pending()` on them in `BINDINGS`, and the Help reference shows the marks.
