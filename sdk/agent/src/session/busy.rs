@@ -159,7 +159,6 @@ impl Agent {
             | AgentOp::ResetSession { .. }
             | AgentOp::ReserveSessionId { .. }
             | AgentOp::Compact { .. }
-            | AgentOp::ShedToolOutput { .. }
             | AgentOp::RevertChange { .. }
             | AgentOp::Slash { .. }) => {
                 // These operations mutate conversation/capability state and
@@ -197,7 +196,6 @@ impl Agent {
                             | AgentOp::Retry { .. }
                             | AgentOp::LoadSession { .. }
                             | AgentOp::Compact { .. }
-                            | AgentOp::ShedToolOutput { .. }
                             | AgentOp::Slash { .. }
                             | AgentOp::NewSession
                     )

@@ -334,7 +334,7 @@ pub const RUN_LOOP_NAME: &str = "lulu";
 /// shedder keeps verbatim. Older results are stubbed once the request
 /// estimate crosses the window, so a deep investigation stays bounded while
 /// the model retains its latest grounding. See [`capabilities_core::budget`].
-pub(crate) const PROACTIVE_KEEP_RECENT: usize = 3;
+const PROACTIVE_KEEP_RECENT: usize = 3;
 
 /// How many gathering (read/search-type) tool calls a single run may execute
 /// before the loop injects a one-time CONVERGENCE NUDGE telling the agent to

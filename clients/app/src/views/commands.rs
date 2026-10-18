@@ -337,6 +337,7 @@ impl Workspace {
             // The palette, then the popover, then the pane, then the window
             // (§6); the pane closes first once it exists.
             Act::CloseTop if self.palette.is_some() => self.close_palette(window, cx),
+            Act::CloseTop if self.inspector_open() => self.close_inspector(window, cx),
             Act::CloseTop if self.composer.open.is_some() => self.close_popover(window, cx),
             Act::CloseTop => window.remove_window(),
             // Each of the rest is a later part of the app's (the tray's

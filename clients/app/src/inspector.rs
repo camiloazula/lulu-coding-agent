@@ -1,23 +1,17 @@
 //! The context inspector as plain data (`app.md` §9.19): what the next
-//! request carries, split in the five parts the meter's popover draws, what
+//! request carries, split in the four parts the meter's popover draws, what
 //! compacting now would fold and free, and when autocompaction fires. Every
 //! figure is the SDK's: the segments of the same [`ContextBreakdown`] that
-//! `/context` lists in the terminal (its three segments divided by
+//! `/context` lists in the terminal (its three segments, one divided by
 //! [`agent::ContextDetail`], never counted again), the thresholds of its
 //! [`WindowPlan`], the words of `agent::present`. `views::inspector` draws
 //! it. Nothing here touches a window, so its tests run without one.
 
 use agent::capabilities_core::budget::WindowPlan;
 use agent::present::tokens;
-use agent::ContextBreakdown;
+use agent::{ContextBreakdown, HISTORY_SEGMENT, SYSTEM_SEGMENT, TOOLS_SEGMENT};
 
-/// The segment labels `/context` shows (`context_report`), which the five
-/// parts below are made of.
-const HISTORY: &str = "Carried history";
-const TOOLS: &str = "Tool schemas";
-const SYSTEM: &str = "System prompt";
-
-/// One of the five parts of the bar, in the order it is drawn.
+/// One of the four parts of the bar, in the order it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     /// The base system prompt and the tool definitions.
@@ -25,9 +19,7 @@ pub enum Part {
     /// What capabilities add to the system prompt: the workspace and the
     /// skills.
     Workspace,
-    /// The tool results in the conversation.
-    ToolOutput,
-    /// The rest of the carried conversation.
+    /// The carried conversation: what the session saved of its turns.
     Conversation,
     /// The room the request keeps free for the reply.
     Reply,
@@ -38,8 +30,6 @@ pub enum Part {
 pub struct Segment {
     pub part: Part,
     pub label: String,
-    /// The muted words after the label (`8.4k shed already`).
-    pub note: Option<String>,
     /// The estimate, corrected by what the server last reported.
     pub tokens: usize,
 }
@@ -57,10 +47,6 @@ pub struct Remedies {
     /// Compact now runs `AgentOp::Compact`; offered while there is a
     /// conversation long enough to fold.
     pub can_compact: bool,
-    /// Shed old tool output; offered while a result is left to shed.
-    pub can_shed: bool,
-    /// What the shed button would do, for its tooltip.
-    pub shed_words: String,
 }
 
 /// The inspector as drawn.
@@ -68,13 +54,12 @@ pub struct Remedies {
 pub struct Inspector {
     /// The window, `0` when unknown.
     pub window: usize,
-    /// The next request, as the meter counts it.
+    /// The next request, as `/context` counts it.
     pub used: usize,
     pub segments: Vec<Segment>,
     /// The words after the title: `the next request · 32k window`.
     pub subtitle: String,
-    /// The meter's percent, with the mark when past it: `82% · past the 75%
-    /// mark`.
+    /// The percent, with the mark when past it: `82% · past the 75% mark`.
     pub status: Option<String>,
     /// The status is past the proactive threshold, so it is `warn`.
     pub warn: bool,
@@ -87,52 +72,30 @@ impl Inspector {
     /// The inspector of `report`, the figures `/context` shows.
     pub fn of(report: &ContextBreakdown) -> Self {
         let detail = &report.detail;
-        let segment = |label: &str| {
-            report
-                .segments
-                .iter()
-                .find(|segment| segment.label == label)
-                .map_or(0, |segment| segment.tokens)
-        };
-        let (history, tools, system) = (segment(HISTORY), segment(TOOLS), segment(SYSTEM));
+        let history = report.segment_tokens(HISTORY_SEGMENT);
+        let tools = report.segment_tokens(TOOLS_SEGMENT);
+        let system = report.segment_tokens(SYSTEM_SEGMENT);
         let workspace = detail.workspace_tokens.min(system);
-        let tool_output = detail.tool_output_tokens.min(history);
         let turns = detail.turns;
-        let shed_already = detail.shed.shed;
         let parts = [
             Segment {
                 part: Part::Prompt,
                 label: "System prompt and tool definitions".to_string(),
-                note: None,
                 tokens: system - workspace + tools,
             },
             Segment {
                 part: Part::Workspace,
                 label: "Workspace and skills".to_string(),
-                note: None,
                 tokens: workspace,
-            },
-            Segment {
-                part: Part::ToolOutput,
-                label: "Tool output in the conversation".to_string(),
-                note: (shed_already > 0).then(|| {
-                    format!(
-                        "{shed_already} {} shed already",
-                        plural(shed_already, "result", "results")
-                    )
-                }),
-                tokens: tool_output,
             },
             Segment {
                 part: Part::Conversation,
                 label: format!("Conversation, {turns} {}", plural(turns, "turn", "turns")),
-                note: None,
-                tokens: history - tool_output,
+                tokens: history,
             },
             Segment {
                 part: Part::Reply,
                 label: "Reply room, kept free".to_string(),
-                note: None,
                 tokens: report.plan.reply,
             },
         ];
@@ -148,14 +111,12 @@ impl Inspector {
             paragraph: paragraph(report),
             remedies: Remedies {
                 can_compact: detail.compaction.is_some(),
-                can_shed: detail.shed.sheddable > 0,
-                shed_words: shed_words(report),
             },
         }
     }
 
-    /// The tokens of the five parts that the next request carries; the
-    /// reply room is held back, not carried.
+    /// The tokens of the parts that the next request carries; the reply
+    /// room is held back, not carried.
     pub fn carried(&self) -> usize {
         self.segments
             .iter()
@@ -211,9 +172,9 @@ fn subtitle(window: usize) -> String {
     format!("the next request{}{window}", agent::present::FACT_SEPARATOR)
 }
 
-/// The meter's figure and whether it is past the plan's proactive mark.
-/// The percent rounds down, as the meter's does, so it never reads as the
-/// mark before the meter turns `warn`.
+/// The figure and whether it is past the plan's proactive mark. The percent
+/// rounds down, as the meter's does, so it never reads as the mark before
+/// the meter turns `warn`.
 fn status(report: &ContextBreakdown) -> (Option<String>, bool) {
     if report.window_tokens == 0 {
         return (None, false);
@@ -267,23 +228,8 @@ fn autocompaction(window: usize, plan: &WindowPlan) -> String {
     )
 }
 
-/// The shed button's tooltip: what it replaces and what it frees.
-fn shed_words(report: &ContextBreakdown) -> String {
-    let shed = report.detail.shed;
-    if shed.sheddable == 0 {
-        return "No old tool output is left to shed".to_string();
-    }
-    format!(
-        "Replaces {} older {} with a stub and frees about {}; the latest few stay",
-        shed.sheddable,
-        plural(shed.sheddable, "result", "results"),
-        tokens(shed.freed_tokens as u64)
-    )
-}
-
 #[cfg(test)]
 mod tests {
-    use agent::capabilities_core::budget::ShedEstimate;
     use agent::capabilities_core::CompactionEstimate;
     use agent::{ContextDetail, ContextSegment};
 
@@ -297,26 +243,19 @@ mod tests {
     }
 
     /// The scripted session of the board: a 32k window at 82%.
-    pub(crate) fn scripted() -> ContextBreakdown {
+    fn scripted() -> ContextBreakdown {
         ContextBreakdown {
             window_tokens: 32_768,
             used_tokens: 26_900,
             segments: vec![
-                segment(HISTORY, 23_700),
-                segment(TOOLS, 700),
-                segment(SYSTEM, 2_500),
+                segment(HISTORY_SEGMENT, 22_700),
+                segment(TOOLS_SEGMENT, 700),
+                segment(SYSTEM_SEGMENT, 3_500),
             ],
             plan: WindowPlan::new(32_768),
             detail: ContextDetail {
-                workspace_tokens: 1_900,
-                tool_output_tokens: 10_900,
+                workspace_tokens: 2_900,
                 turns: 14,
-                shed: ShedEstimate {
-                    results: 24,
-                    shed: 7,
-                    sheddable: 14,
-                    freed_tokens: 6_100,
-                },
                 compaction: Some(CompactionEstimate {
                     folded_messages: 42,
                     folded_turns: 11,
@@ -336,23 +275,18 @@ mod tests {
     }
 
     #[test]
-    fn the_five_parts_are_the_segments_of_context_divided() {
+    fn the_four_parts_are_the_segments_of_context_divided() {
         let report = scripted();
         let inspector = Inspector::of(&report);
         assert_eq!(
             figures(&inspector),
             [
                 ("System prompt and tool definitions", "1.3k"),
-                ("Workspace and skills", "1.9k"),
-                ("Tool output in the conversation", "10k"),
-                ("Conversation, 14 turns", "12k"),
+                ("Workspace and skills", "2.9k"),
+                ("Conversation, 14 turns", "22k"),
                 ("Reply room, kept free", "8.1k"),
             ]
             .map(|(label, figure)| (label.to_string(), figure.to_string()))
-        );
-        assert_eq!(
-            inspector.segments[2].note.as_deref(),
-            Some("7 results shed already")
         );
     }
 
@@ -371,22 +305,14 @@ mod tests {
                 .unwrap()
                 .tokens
         };
-        let context = |label: &str| {
-            report
-                .segments
-                .iter()
-                .find(|segment| segment.label == label)
-                .unwrap()
-                .tokens
-        };
         assert_eq!(
             tokens_of(Part::Prompt) + tokens_of(Part::Workspace),
-            context(SYSTEM) + context(TOOLS),
+            report.segment_tokens(SYSTEM_SEGMENT) + report.segment_tokens(TOOLS_SEGMENT),
             "the system prompt and the tools"
         );
         assert_eq!(
-            tokens_of(Part::ToolOutput) + tokens_of(Part::Conversation),
-            context(HISTORY),
+            tokens_of(Part::Conversation),
+            report.segment_tokens(HISTORY_SEGMENT),
             "the carried history"
         );
         assert_eq!(inspector.carried(), report.used_tokens);
@@ -465,27 +391,20 @@ mod tests {
     }
 
     #[test]
-    fn a_short_conversation_offers_no_compaction_and_a_clean_one_no_shedding() {
+    fn a_short_conversation_offers_no_compaction() {
         let mut report = scripted();
         report.detail.compaction = None;
-        report.detail.shed = ShedEstimate::default();
         let inspector = Inspector::of(&report);
         assert!(!inspector.remedies.can_compact);
-        assert!(!inspector.remedies.can_shed);
         assert!(inspector.paragraph.starts_with("There is not enough"));
-        assert_eq!(inspector.segments[2].note, None);
-        assert_eq!(
-            inspector.remedies.shed_words,
-            "No old tool output is left to shed"
-        );
     }
 
     #[test]
     fn the_bar_is_the_window_and_the_reply_is_cut_where_it_ends() {
         let inspector = Inspector::of(&scripted());
         let shares = inspector.shares();
-        assert_eq!(shares.len(), 5);
-        let used: f32 = shares[..4].iter().sum();
+        assert_eq!(shares.len(), 4);
+        let used: f32 = shares[..3].iter().sum();
         assert!((used - 26_900. / 32_768.).abs() < 1e-4, "{shares:?}");
         assert!(
             (shares.iter().sum::<f32>() - 1.0).abs() < 1e-4,
@@ -494,23 +413,17 @@ mod tests {
     }
 
     #[test]
-    fn one_turn_and_one_result_are_singular() {
+    fn one_turn_is_singular() {
         let mut report = scripted();
         report.detail.turns = 1;
-        report.detail.shed.shed = 1;
         let inspector = Inspector::of(&report);
-        assert_eq!(inspector.segments[3].label, "Conversation, 1 turn");
-        assert_eq!(
-            inspector.segments[2].note.as_deref(),
-            Some("1 result shed already")
-        );
+        assert_eq!(inspector.segments[2].label, "Conversation, 1 turn");
     }
 
     #[test]
     fn a_part_larger_than_its_segment_is_held_to_it() {
         let mut report = scripted();
-        report.detail.workspace_tokens = 9_999;
-        report.detail.tool_output_tokens = 99_999;
+        report.detail.workspace_tokens = 99_999;
         let inspector = Inspector::of(&report);
         assert_eq!(inspector.carried(), report.used_tokens);
     }

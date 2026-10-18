@@ -1,9 +1,8 @@
 //! The context inspector (`app.md` §9.19): the meter's popover, 460 px on
 //! the right of the composer in the shared popover shell. A stacked bar of
 //! what the next request carries with a legend, what compacting now would
-//! fold and free and when autocompaction fires, and three ways on: Compact
-//! now, Shed old tool output, Engine and limits…. What it says is
-//! `inspector::Inspector`, built from the report `/context` lists; this
+//! fold and free and when autocompaction fires, and two ways on: Compact
+//! now and Engine and limits…. What it says is `inspector::Inspector`, built from the report `/context` lists; this
 //! draws it, asks the agent for it and carries out the buttons.
 
 use std::future::Future;
@@ -54,7 +53,6 @@ enum State {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Working {
     Compacting,
-    Shedding,
 }
 
 /// What the last button did, in a line under the paragraph.
@@ -171,11 +169,11 @@ impl Workspace {
         .detach();
     }
 
-    /// The agent's report arrived: the meter follows it, and the inspector,
-    /// if it is open, shows it.
+    /// The agent's report arrived: the inspector, if it is open, shows it. It
+    /// only reads: the meter has one writer, the agent's `ContextUsage`
+    /// events (`Facts::context_usage`), and a report over the saved
+    /// conversation must not overwrite the live figure of a running turn.
     pub fn show_context_report(&mut self, report: &ContextBreakdown, cx: &mut Context<Self>) {
-        self.facts
-            .context_usage(report.used_tokens, report.window_tokens);
         if let Some(open) = self.inspector.as_mut() {
             open.state = State::Ready(Inspector::of(report));
         }
@@ -218,57 +216,6 @@ impl Workspace {
                     Ok(Ok((before, after))) => {
                         ws.say_result(agent::present::compacted(before, after), false, cx);
                     }
-                    Ok(Err(why)) | Err(why) => ws.say_result(sentence(&why), true, cx),
-                }
-                ws.fetch_context_report(cx);
-            });
-        })
-        .detach();
-    }
-
-    /// Shed old tool output: every tool result of the saved conversation but
-    /// the latest few becomes a stub, as the request cycle does on a
-    /// request over the threshold, and the conversation is saved back.
-    pub fn shed_old_output(&mut self, cx: &mut Context<Self>) {
-        let Some(link) = self.link.clone() else {
-            self.say_result("Shedding is not available here".to_string(), true, cx);
-            return;
-        };
-        if self
-            .inspector
-            .as_ref()
-            .is_some_and(|open| open.working.is_some())
-        {
-            return;
-        }
-        self.begin_work(Working::Shedding, cx);
-        let session_id = self.current.clone().unwrap_or_default();
-        let asked = ask(&link, move |reply| AgentOp::ShedToolOutput {
-            session_id,
-            reply,
-        });
-        cx.spawn(async move |this, cx| {
-            let outcome = asked.await;
-            let _ = this.update(cx, |ws, cx| {
-                ws.end_work(cx);
-                match outcome {
-                    Ok(Ok(shed)) if shed.sheddable == 0 => {
-                        ws.say_result("No old tool output was left to shed".to_string(), false, cx);
-                    }
-                    Ok(Ok(shed)) => ws.say_result(
-                        format!(
-                            "Shed {} older {}, about {} freed",
-                            shed.sheddable,
-                            if shed.sheddable == 1 {
-                                "result"
-                            } else {
-                                "results"
-                            },
-                            agent::present::tokens(shed.freed_tokens as u64)
-                        ),
-                        false,
-                        cx,
-                    ),
                     Ok(Err(why)) | Err(why) => ws.say_result(sentence(&why), true, cx),
                 }
                 ws.fetch_context_report(cx);
@@ -406,7 +353,9 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
                 .text_color(t.err)
                 .child(why.clone())
                 .into_any_element(),
-            State::Ready(ready) => ready_body(ready, open, &t, cx).into_any_element(),
+            State::Ready(ready) => {
+                ready_body(ready, open, ws.conversation.running(), &t, cx).into_any_element()
+            }
         });
 
     Some(
@@ -433,6 +382,7 @@ fn note(words: &'static str, t: &Tokens) -> impl IntoElement {
 fn ready_body(
     ready: &Inspector,
     open: &Open,
+    running: bool,
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
@@ -483,13 +433,7 @@ fn ready_body(
                         .flex_1()
                         .min_w_0()
                         .gap(px(6.))
-                        .child(div().child(segment.label.clone()))
-                        .children(
-                            segment
-                                .note
-                                .as_ref()
-                                .map(|note| div().text_color(t.hint).child(format!("· {note}"))),
-                        ),
+                        .child(div().child(segment.label.clone())),
                 )
                 .child(
                     div()
@@ -512,6 +456,17 @@ fn ready_body(
                 .text_color(t.hint)
                 .child(ready.paragraph.clone()),
         )
+        .when(running, |body| {
+            body.child(
+                div()
+                    .id("inspector-running")
+                    .test_support()
+                    .mt(px(8.))
+                    .text_size(px(12.))
+                    .text_color(t.muted)
+                    .child("A turn is running: these are the figures of the conversation as saved, before it"),
+            )
+        })
         .children(open.said.as_ref().map(|said| {
             div()
                 .id("inspector-said")
@@ -576,7 +531,7 @@ fn limits(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElem
         })
 }
 
-/// The buttons: Compact now (primary), Shed old tool output, and the link.
+/// The buttons: Compact now (primary) and the link.
 fn foot(
     ready: Option<&Inspector>,
     open: &Open,
@@ -585,8 +540,6 @@ fn foot(
 ) -> impl IntoElement {
     let working = open.working;
     let can_compact = ready.is_some_and(|ready| ready.remedies.can_compact) && working.is_none();
-    let can_shed = ready.is_some_and(|ready| ready.remedies.can_shed) && working.is_none();
-    let shed_words = ready.map_or_else(String::new, |ready| ready.remedies.shed_words.clone());
     h_flex()
         .id("inspector-foot")
         .test_support()
@@ -606,18 +559,6 @@ fn foot(
                 })
                 .disabled(!can_compact)
                 .on_click(cx.listener(|ws, _, _, cx| ws.compact_now(cx))),
-        )
-        .child(
-            Button::new("inspector-shed")
-                .small()
-                .label(if working == Some(Working::Shedding) {
-                    "Shedding…"
-                } else {
-                    "Shed old tool output"
-                })
-                .tooltip(shed_words)
-                .disabled(!can_shed)
-                .on_click(cx.listener(|ws, _, _, cx| ws.shed_old_output(cx))),
         )
         .child(div().flex_1())
         .child(
@@ -639,7 +580,6 @@ fn fill<E: gpui_kit::Styled>(element: E, part: Part, t: &Tokens) -> E {
     element.bg(match part {
         Part::Prompt => t.muted,
         Part::Workspace => t.chip_image,
-        Part::ToolOutput => t.chip_paste,
         Part::Conversation => t.tag_path,
         Part::Reply => t.line,
     })

@@ -10,9 +10,16 @@
 //! itself from the window and the used total; a headless frontend renders
 //! [`ContextBreakdown::to_markdown`].
 
-use capabilities_core::budget::{ShedEstimate, WindowPlan};
+use capabilities_core::budget::WindowPlan;
 use capabilities_core::CompactionEstimate;
 use model::{estimate, Message, Part, Role, ToolDef};
+
+/// The label of the conversation segment.
+pub const HISTORY_SEGMENT: &str = "Carried history";
+/// The label of the tool schemas segment.
+pub const TOOLS_SEGMENT: &str = "Tool schemas";
+/// The label of the system prompt segment.
+pub const SYSTEM_SEGMENT: &str = "System prompt";
 
 /// One row of the breakdown — a named consumer and its estimated token cost.
 #[derive(Debug, Clone)]
@@ -39,23 +46,18 @@ pub struct ContextBreakdown {
     pub detail: ContextDetail,
 }
 
-/// The parts the segments of a [`ContextBreakdown`] divide into. Each is a
-/// share of one segment, so no token is counted twice: `workspace_tokens`
-/// is part of the system prompt, `tool_output_tokens` part of the carried
-/// history. They are corrected by the server's counts with the segments.
+/// What a [`ContextBreakdown`] says beyond its segments (the context inspector's
+/// figures), from the same request. `workspace_tokens` is a share of the
+/// system prompt segment, so no token is counted twice; the server's counts
+/// correct it with the segments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ContextDetail {
     /// What capabilities add to the system prompt of every request: the
     /// workspace (its date, folder and branch, the project guide it names,
     /// not inlines) and the skills. A part of the "System prompt" segment.
     pub workspace_tokens: usize,
-    /// The bodies of the tool results in the carried history. A part of the
-    /// "Carried history" segment.
-    pub tool_output_tokens: usize,
     /// The turns in the carried history: the user's own messages.
     pub turns: usize,
-    /// What shedding old tool output holds, as the run keeps the latest few.
-    pub shed: ShedEstimate,
     /// What compacting now would fold and free, where a compaction capability
     /// is loaded and the conversation is long enough to fold.
     pub compaction: Option<CompactionEstimate>,
@@ -82,32 +84,21 @@ pub(crate) fn build_breakdown_from_request(
     let used_tokens = messages_tokens + tools_tokens + system_tokens;
     let detail = ContextDetail {
         workspace_tokens: estimate::text_tokens(system_suffix).min(system_tokens),
-        tool_output_tokens: estimate::tool_output_tokens(carried_messages),
-        turns: carried_messages
-            .iter()
-            .filter(|message| {
-                message.role == Role::User
-                    && !message
-                        .parts
-                        .iter()
-                        .any(|part| matches!(part, Part::ToolResult { .. }))
-            })
-            .count(),
-        shed: ShedEstimate::default(),
+        turns: 0,
         compaction: None,
     };
 
     let segments = vec![
         ContextSegment {
-            label: "Carried history".into(),
+            label: HISTORY_SEGMENT.into(),
             tokens: messages_tokens,
         },
         ContextSegment {
-            label: "Tool schemas".into(),
+            label: TOOLS_SEGMENT.into(),
             tokens: tools_tokens,
         },
         ContextSegment {
-            label: "System prompt".into(),
+            label: SYSTEM_SEGMENT.into(),
             tokens: system_tokens,
         },
     ];
@@ -122,6 +113,16 @@ pub(crate) fn build_breakdown_from_request(
 }
 
 impl ContextBreakdown {
+    /// The tokens of the segment `label` ([`HISTORY_SEGMENT`],
+    /// [`TOOLS_SEGMENT`], [`SYSTEM_SEGMENT`]); `0` for a label it has none of.
+    #[must_use]
+    pub fn segment_tokens(&self, label: &str) -> usize {
+        self.segments
+            .iter()
+            .find(|segment| segment.label == label)
+            .map_or(0, |segment| segment.tokens)
+    }
+
     /// The breakdown corrected by what the server last reported for `model`
     /// ([`capabilities_core::budget::RequestCount`]), segment by segment, so
     /// the gauge, `/context` and the compaction trigger read real tokens once
@@ -140,8 +141,6 @@ impl ContextBreakdown {
         self.used_tokens = self.segments.iter().map(|segment| segment.tokens).sum();
         let detail = &mut self.detail;
         detail.workspace_tokens = count.count(model, detail.workspace_tokens);
-        detail.tool_output_tokens = count.count(model, detail.tool_output_tokens);
-        detail.shed.freed_tokens = count.count(model, detail.shed.freed_tokens);
         if let Some(compaction) = &mut detail.compaction {
             compaction.folded_tokens = count.count(model, compaction.folded_tokens);
             compaction.summary_tokens = count.count(model, compaction.summary_tokens);
@@ -149,17 +148,24 @@ impl ContextBreakdown {
         self
     }
 
-    /// The breakdown with what could be done to the saved conversation
-    /// `history`: what shedding its old tool output (all but the latest
-    /// `keep_recent` results) would free, and `compaction`, what compacting
-    /// would fold.
-    pub(crate) fn with_remedies(
+    /// The breakdown with what is known of the saved conversation `history`:
+    /// its turns (the user's own messages, which the request's own context
+    /// blocks do not add to), and `compaction`, what compacting it would do.
+    pub(crate) fn with_saved(
         mut self,
         history: &[Message],
-        keep_recent: usize,
         compaction: Option<CompactionEstimate>,
     ) -> Self {
-        self.detail.shed = capabilities_core::budget::shed_estimate(history, keep_recent);
+        self.detail.turns = history
+            .iter()
+            .filter(|message| {
+                message.role == Role::User
+                    && !message
+                        .parts
+                        .iter()
+                        .any(|part| matches!(part, Part::ToolResult { .. }))
+            })
+            .count();
         self.detail.compaction = compaction;
         self
     }

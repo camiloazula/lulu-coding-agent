@@ -750,78 +750,35 @@ impl Capability for Inspected {
     }
 }
 
-fn tool_exchange(id: &str, body: &str) -> [Message; 2] {
-    [
-        Message::new(
-            Role::Assistant,
-            vec![Part::ToolCall {
-                id: id.into(),
-                name: "read".into(),
-                args: serde_json::json!({}),
-            }],
-        ),
-        Message::new(
-            Role::User,
-            vec![Part::ToolResult {
-                call_id: id.into(),
-                content: body.into(),
-            }],
-        ),
-    ]
-}
-
-/// The breakdown says what its segments are made of, from the same request:
-/// the workspace context a capability adds is part of the system prompt, the
-/// tool output part of the carried history, and the figures add up.
+/// The breakdown says what its segments are made of, from the same request,
+/// over a conversation the way a session writes it (each turn recorded and
+/// saved): the workspace context a capability adds is part of the system
+/// prompt, the turns are counted, and the figures add up.
 #[tokio::test]
 async fn the_breakdown_divides_its_segments_without_counting_twice() {
-    let fixture = fixture("", 32_768, vec![Arc::new(Inspected)]);
+    let fixture = fixture("an answer", 32_768, vec![Arc::new(Inspected)]);
     let session = "20261018-inspect";
-    let mut history = vec![Message::user("first question")];
-    for call in 0..5 {
-        history.extend(tool_exchange(&format!("call-{call}"), &"x".repeat(3_000)));
+    for question in ["first question", "second question", "third question"] {
+        let settled = settle(&fixture.bundle, session, question).await;
+        let record = fixture.bundle.record_turn(settled).await;
+        assert_eq!(
+            fixture.bundle.save_turn(record).await,
+            Some(Ok(session.to_string()))
+        );
     }
-    history.push(Message::assistant_text("done"));
-    history.push(Message::user("second question"));
-    fixture
-        .store
-        .save_transcript(session, &history, "m", ".")
-        .await
-        .unwrap();
 
     let breakdown = fixture.bundle.context_breakdown(session).await;
-    let segment = |label: &str| {
-        breakdown
-            .segments
-            .iter()
-            .find(|segment| segment.label == label)
-            .map(|segment| segment.tokens)
-            .unwrap()
-    };
     let detail = breakdown.detail;
-    assert_eq!(detail.turns, 2, "the user's messages, not tool results");
+    assert_eq!(detail.turns, 3, "the user's messages");
     assert!(detail.workspace_tokens > 150, "{detail:?}");
-    assert!(detail.workspace_tokens < segment("System prompt"));
-    // What the store kept: it spills a long result to a file on save.
-    let saved = fixture.store.load_transcript(session).await.unwrap();
-    assert_eq!(
-        detail.tool_output_tokens,
-        model::estimate::tool_output_tokens(&saved)
-    );
-    assert!(detail.tool_output_tokens < segment("Carried history"));
+    assert!(detail.workspace_tokens < breakdown.segment_tokens(crate::SYSTEM_SEGMENT));
     assert_eq!(
         breakdown.used_tokens,
-        breakdown
-            .segments
-            .iter()
-            .map(|segment| segment.tokens)
-            .sum::<usize>(),
+        breakdown.segment_tokens(crate::HISTORY_SEGMENT)
+            + breakdown.segment_tokens(crate::TOOLS_SEGMENT)
+            + breakdown.segment_tokens(crate::SYSTEM_SEGMENT),
         "the parts are inside the segments, never beside them"
     );
-    // Five results, the latest three kept: two are there to shed.
-    assert_eq!(detail.shed.results, 5);
-    assert_eq!(detail.shed.sheddable, 2);
-    assert!(detail.shed.freed_tokens > 1_000, "{detail:?}");
     assert_eq!(
         detail.compaction.map(|fold| fold.folded_tokens),
         Some(1_000)
@@ -841,57 +798,4 @@ async fn without_a_maintainer_the_breakdown_estimates_no_compaction() {
     let breakdown = fixture.bundle.context_breakdown(session).await;
     assert_eq!(breakdown.detail.compaction, None);
     assert_eq!(breakdown.detail.workspace_tokens, 0);
-}
-
-/// Shedding the saved conversation stubs all but the latest results, saves
-/// it, and a second press finds nothing to do.
-#[tokio::test]
-async fn shedding_the_saved_conversation_keeps_the_latest_results() {
-    let fixture = fixture("", 32_768, Vec::new());
-    let session = "20261018-shed";
-    let mut history = vec![Message::user("question")];
-    for call in 0..5 {
-        history.extend(tool_exchange(&format!("call-{call}"), &"y".repeat(3_000)));
-    }
-    fixture
-        .store
-        .save_transcript(session, &history, "m", ".")
-        .await
-        .unwrap();
-    let before = fixture.bundle.context_breakdown(session).await.used_tokens;
-
-    let shed = fixture.bundle.shed_tool_output(session).await.unwrap();
-    assert_eq!(shed.sheddable, 2);
-    let saved = fixture.store.load_transcript(session).await.unwrap();
-    assert_eq!(saved.len(), history.len(), "no message is removed");
-    let stubs = saved
-        .iter()
-        .flat_map(|message| &message.parts)
-        .filter(|part| {
-            matches!(part, Part::ToolResult { content, .. }
-                if content.starts_with("[earlier tool output elided"))
-        })
-        .count();
-    assert_eq!(stubs, 2);
-    let after = fixture.bundle.context_breakdown(session).await;
-    assert!(
-        before - after.used_tokens >= shed.freed_tokens.saturating_sub(8),
-        "the gauge fell by what was shed"
-    );
-    assert_eq!(after.detail.shed.shed, 2, "the conversation says so");
-    assert_eq!(
-        fixture
-            .bundle
-            .shed_tool_output(session)
-            .await
-            .unwrap()
-            .sheddable,
-        0,
-        "nothing left to shed"
-    );
-    assert_eq!(
-        fixture.bundle.shed_tool_output("").await.unwrap().sheddable,
-        0,
-        "no session, nothing to shed"
-    );
 }

@@ -7,19 +7,22 @@
 
 use std::path::{Path, PathBuf};
 
-use agent::capabilities_core::budget::{ShedEstimate, WindowPlan};
+use agent::capabilities_core::budget::WindowPlan;
 use agent::capabilities_core::CompactionEstimate;
-use agent::{ContextBreakdown, ContextDetail, ContextSegment};
+use agent::{
+    AgentEvent, ContextBreakdown, ContextDetail, ContextSegment, HISTORY_SEGMENT, SYSTEM_SEGMENT,
+    TOOLS_SEGMENT,
+};
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext};
 use lulu_app::facts::Facts;
-use lulu_app::inspector::{Inspector, Part};
+use lulu_app::inspector::Inspector;
 use lulu_app::sessions::SessionRow;
 use lulu_app::views::Workspace;
 
-/// The scripted session: a 32k window at 82%, 14 turns, 24 tool results of
-/// which 7 are shed already, 11 turns that compacting would fold.
+/// The scripted session: a 32k window at 82%, 14 turns of which compacting
+/// would fold 11.
 fn scripted() -> ContextBreakdown {
     let segment = |label: &str, tokens: usize| ContextSegment {
         label: label.to_string(),
@@ -29,21 +32,14 @@ fn scripted() -> ContextBreakdown {
         window_tokens: 32_768,
         used_tokens: 26_900,
         segments: vec![
-            segment("Carried history", 23_700),
-            segment("Tool schemas", 700),
-            segment("System prompt", 2_500),
+            segment(HISTORY_SEGMENT, 22_700),
+            segment(TOOLS_SEGMENT, 700),
+            segment(SYSTEM_SEGMENT, 3_500),
         ],
         plan: WindowPlan::new(32_768),
         detail: ContextDetail {
-            workspace_tokens: 1_900,
-            tool_output_tokens: 10_900,
+            workspace_tokens: 2_900,
             turns: 14,
-            shed: ShedEstimate {
-                results: 24,
-                shed: 7,
-                sheddable: 14,
-                freed_tokens: 6_100,
-            },
             compaction: Some(CompactionEstimate {
                 folded_messages: 42,
                 folded_turns: 11,
@@ -114,6 +110,18 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &s
         assert!(window.try_find("inspector").is_some(), "the meter opens it");
     })
     .unwrap();
+    // The meter has one writer, the agent's events; the report only reads.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.apply_events(
+                vec![AgentEvent::ContextUsage {
+                    used_tokens: 26_900,
+                    window_tokens: 32_768,
+                }],
+                cx,
+            );
+        });
+    });
     let report = scripted();
     cx.update(|cx| ws.update(cx, |ws, cx| ws.show_context_report(&report, cx)));
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))
@@ -134,7 +142,7 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &s
         ] {
             assert!(window.try_find(part).is_some(), "{part} is drawn");
         }
-        for row in 0..5_usize {
+        for row in 0..4_usize {
             assert!(
                 window
                     .try_find(gpui_kit::SharedString::from(format!("inspector-row-{row}")))
@@ -142,8 +150,8 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &s
                 "legend row {row}"
             );
         }
-        // The reply room is the track's own, so the bar draws four pieces.
-        for piece in 0..4_usize {
+        // The reply room is the track's own, so the bar draws three pieces.
+        for piece in 0..3_usize {
             assert!(
                 window
                     .try_find(gpui_kit::SharedString::from(format!(
@@ -155,7 +163,7 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &s
         }
         assert!(
             window
-                .try_find(gpui_kit::SharedString::from("inspector-bar-4"))
+                .try_find(gpui_kit::SharedString::from("inspector-bar-3"))
                 .is_none(),
             "the reply room is not a piece"
         );
@@ -170,15 +178,19 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &s
         assert!(ws.facts.near_full(), "the meter is past the mark");
         assert!(shown.warn, "and so is the title");
         assert_eq!(shown.status.as_deref(), Some("82% · past the 75% mark"));
+        assert!(shown.remedies.can_compact);
+    });
+    // A report over the saved conversation never moves the meter.
+    let mut older = scripted();
+    older.used_tokens = 1_000;
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| ws.show_context_report(&older, cx));
         assert_eq!(
-            shown
-                .segments
-                .iter()
-                .find(|segment| segment.part == Part::ToolOutput)
-                .and_then(|segment| segment.note.as_deref()),
-            Some("7 results shed already")
+            ws.read(cx).facts.percent(),
+            Some(82),
+            "the meter is the events'"
         );
-        assert!(shown.remedies.can_compact && shown.remedies.can_shed);
+        ws.update(cx, |ws, cx| ws.show_context_report(&report, cx));
     });
     save(&mut cx, handle, out, name);
 
@@ -206,6 +218,8 @@ fn save(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle, out: &Pa
 /// Engine and limits… shows `/model`'s read-only rows under the legend, and
 /// `/context` (the one dispatcher) opens the inspector from the composer.
 pub(crate) fn limits_and_command(mut cx: HeadlessAppContext, out: &Path) {
+    // The keys the app binds, so `⌘W` reaches the window's ladder.
+    cx.update(lulu_app::keymap::bind);
     let (handle, ws) = window(&mut cx, board_facts(), true);
     cx.update_window(handle, |_, window, cx| {
         ws.update(cx, |ws, cx| {
@@ -230,13 +244,25 @@ pub(crate) fn limits_and_command(mut cx: HeadlessAppContext, out: &Path) {
     })
     .unwrap();
     save(&mut cx, handle, out, "app-context-limits");
-    // `esc` closes it.
+    // `⌘W` closes it first, before it would close the window.
+    let windows = cx.update(|cx| cx.windows().len());
     cx.update_window(handle, |_, window, cx| {
+        window.press("cmd-w", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("inspector").is_none(), "⌘W closes it");
+        window.click("meter", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("inspector").is_some());
         window.press("escape", cx);
         window.render_frame(cx);
         assert!(window.try_find("inspector").is_none(), "esc closes it");
     })
     .unwrap();
+    assert_eq!(
+        cx.update(|cx| cx.windows().len()),
+        windows,
+        "the window stayed"
+    );
 }
 
 const DEADLINE: std::time::Duration = std::time::Duration::from_mins(1);
@@ -287,6 +313,7 @@ pub(crate) fn compact_now(
     };
     // The first turn is a long one, so folding it frees room.
     let long = "A long question about the bridge. ".repeat(120);
+    let base = cx.update(|cx| ws.read(cx).conversation.turns().len());
     for (at, text) in [long.as_str(), "and then?", "and last?"]
         .into_iter()
         .enumerate()
@@ -298,7 +325,7 @@ pub(crate) fn compact_now(
             window.render_frame(cx);
         })
         .unwrap();
-        let turns = at + 3;
+        let turns = base + at + 1;
         wait(cx, "a turn", &|cx| {
             cx.update(|cx| {
                 let state = ws.read(cx);
@@ -319,6 +346,7 @@ pub(crate) fn compact_now(
         cx.update(|cx| ws.read(cx).inspector_shown().is_some())
     });
     let before = report_of(bridge, ops, &session);
+    let meter = cx.update(|cx| ws.read(cx).facts.percent());
     cx.update(|cx| {
         let shown = ws.read(cx).inspector_shown().expect("shown").clone();
         assert_eq!(
@@ -328,9 +356,9 @@ pub(crate) fn compact_now(
         );
         assert!(shown.remedies.can_compact, "{shown:?}");
         assert_eq!(
-            ws.read(cx).facts.percent().map(|p| p as usize),
-            (before.window_tokens > 0).then(|| before.used_tokens * 100 / before.window_tokens),
-            "and the meter is the same figure"
+            ws.read(cx).facts.percent(),
+            meter,
+            "the report leaves the meter to the agent's events"
         );
     });
 
@@ -346,18 +374,7 @@ pub(crate) fn compact_now(
     });
     let after = report_of(bridge, ops, &session);
     assert!(
-        after
-            .segments
-            .iter()
-            .find(|s| s.label == "Carried history")
-            .unwrap()
-            .tokens
-            < before
-                .segments
-                .iter()
-                .find(|s| s.label == "Carried history")
-                .unwrap()
-                .tokens,
+        after.segment_tokens(HISTORY_SEGMENT) < before.segment_tokens(HISTORY_SEGMENT),
         "the carried conversation is smaller"
     );
 }

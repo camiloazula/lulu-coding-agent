@@ -214,8 +214,10 @@ impl Workspace {
         if idle {
             self.refresh_files_changed(cx);
         }
-        // The meter moved: the inspector reads the figures it explains again.
-        if refresh_inspector && self.inspector.is_some() {
+        // The meter moved: the inspector reads again the figures it explains,
+        // once no turn is running (a report is over the saved conversation,
+        // which holds a running turn only after it settles).
+        if (refresh_inspector || idle) && self.inspector.is_some() && !self.conversation.running() {
             self.fetch_context_report(cx);
         }
         // The turn that just ended frees what was written behind it.

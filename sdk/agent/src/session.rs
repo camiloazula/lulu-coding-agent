@@ -714,14 +714,6 @@ impl Agent {
                     }
                 }
 
-                AgentOp::ShedToolOutput { session_id, reply } => {
-                    let shed = self.bundle.shed_tool_output(&session_id).await;
-                    if matches!(&shed, Ok(shed) if shed.sheddable > 0) {
-                        self.emit_context_usage(&session_id, &event_tx).await;
-                    }
-                    let _ = reply.send(shed);
-                }
-
                 AgentOp::ContextReport { session_id, reply } => {
                     let _ = reply.send(self.bundle.context_breakdown(&session_id).await);
                 }

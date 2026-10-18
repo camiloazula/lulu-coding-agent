@@ -369,20 +369,9 @@ The context inspector (§9.19) is the meter's popover: a press on the meter,
 `app-context-dark.png` / `-light.png` / `app-context-limits.png`. Where it
 departs from the board, and why:
 
-- **The figures are `/context`'s, divided, never counted again.** The report
-  the terminal lists (`ContextBreakdown`: carried history, tool schemas,
-  system prompt, `WindowPlan`) gained a `ContextDetail` taken from the same
-  request: the part of the system prompt capabilities add, the tool output
-  inside the carried history, the turns, what shedding and compacting would do.
-  The bar's five parts add up to the segments of `/context`: system prompt and
-  tools plus workspace is `System prompt` plus `Tool schemas`; tool output plus
-  conversation is `Carried history`; the reply room is the `Reply room` row of
-  `plan_rows`. A test asserts it, and a live test asserts the window's figures
-  equal those of the real agent's report for the same session. The server's
-  counts correct the parts with the segments.
-- **"Workspace and skills", not "Project guide and skills".** The guide is
-  never in the system message: the prompt names it, and the guard makes the model
-  read it, so it is counted as tool output once read. What capabilities add to
+- **The figures are `/context`'s, divided, never counted again.** The report the terminal lists (`ContextBreakdown`: carried history, tool schemas, system prompt, `WindowPlan`) gained a `ContextDetail` from the same request: the part of the system prompt capabilities add, the turns, and what compacting would do. The four parts add up to the segments of `/context` (the segments are found by the SDK's constants, `HISTORY_SEGMENT` and the others). A test asserts it, and a live test asserts the window's figures equal the real agent's report for the same session.
+- **No tool-output part and no Shed old tool output button.** A session saves each turn as its user message and final answer only; tool calls and results are dropped when the turn settles (`sessions.md`). Between turns the saved conversation holds no tool output, so the board's part and button would always read 0 and be disabled. The request cycle already sheds a running turn's tool output on its own copy. The conversation part is the whole carried history.
+- **"Workspace and skills", not "Project guide and skills".** The guide is never in the system message: the prompt names it, and the guard makes the model read it, and that read is not kept after the turn. What capabilities add to
   every request is the workspace (date, folder, branch, the guide's name) and the
   skills, and that is the second part.
 - **The marks are the plan's, not the board's 80% and 90%.** The title warns at
@@ -391,27 +380,18 @@ departs from the board, and why:
   89% is compacted. The percent rounds down, as the meter's does, so the title
   and the meter turn `warn` together. An unknown window shows no percent and no
   mark.
-- **What was shed.** The preview of the next request is taken before the request
-  cycle sheds (shedding works on the copy it sends), so "shed already" counts the
-  results of the saved conversation that are stubs. The Shed old tool output
-  button is the one durable shed: a new `AgentOp::ShedToolOutput` stubs all but
-  the latest three results of the saved conversation (a spilled result keeps its
-  path) and saves it, deferred while a turn runs like `Compact`. Its tooltip
-  says how many it would replace and what that frees.
+- **One writer of the meter.** Only the agent's `ContextUsage` events move the meter; the inspector reads its report and never writes it. While a turn runs it says its figures are the conversation as saved, and reads again once the turn ends. `⌘W` closes the inspector before the pane or the window.
 - **What compacting would free** is the compaction capability's estimate
   (`HistoryMaintainer::estimate`): the same split as a manual pass, the summary
   sized at the top of the length the prompt asks for. Compact now is
   `AgentOp::Compact`, as `/compact`, which is now built; its `Compacted` notice
-  reaches the transcript from the agent's event. Both buttons are disabled with
-  nothing to fold or shed.
+  reaches the transcript from the agent's event. The button is disabled with nothing to fold.
 - **Engine and limits…** opens `/model`'s read-only rows (`model_fact_rows`)
   inside the popover, rather than a window of their own.
 - The popover hangs from the composer's right edge (the board's 40 px inset is
   the composer's own margin), shares the shell of §9.12 and has no filter.
   `esc` closes it, `enter` is Compact now, and the meter, focusing the text or
   opening a fact's popover close it.
-
-## 10.
 
 ## 10. Commands, Settings and Help
 

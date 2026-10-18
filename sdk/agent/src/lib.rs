@@ -143,7 +143,9 @@ pub use bundle::{
 pub use capabilities_core::{profile_setting, PROFILE_SETTING};
 pub use commands::Builtin;
 pub use config::{schema::ProviderConfig, Config, StorageDirs};
-pub use context_report::{ContextBreakdown, ContextDetail, ContextSegment};
+pub use context_report::{
+    ContextBreakdown, ContextDetail, ContextSegment, HISTORY_SEGMENT, SYSTEM_SEGMENT, TOOLS_SEGMENT,
+};
 pub use conversation::{
     HistoryMaintenancePass, SettledTurn, TurnEnd, TurnError, TurnRecord, TurnRequest,
 };
