@@ -569,8 +569,29 @@ mod tests {
                 .unwrap()
                 .unwrap()
         };
+        // An agent answers once it has gone through its start: each one's
+        // first act is to reset its session, which stops the shared browser
+        // until it is let in again. A round trip with each is what to wait for
+        // before looking at the browser.
+        let answers = |op_tx: mpsc::Sender<AgentOp>| {
+            bridge
+                .block_on_for(limit, async move {
+                    let (reply, answer) = tokio::sync::oneshot::channel();
+                    op_tx
+                        .send(AgentOp::SlashCommands {
+                            session_id: String::new(),
+                            reply,
+                        })
+                        .await
+                        .unwrap();
+                    answer.await.is_ok()
+                })
+                .unwrap()
+        };
         let (one, two) = (start(a), start(b));
         assert_eq!(fleet.running(), 2);
+        assert!(answers(one.op_tx.clone()), "the first agent answers");
+        assert!(answers(two.op_tx.clone()), "the second agent answers");
         assert!(
             browser.is_accepting_work(),
             "adopted by the agents' bundles"
@@ -588,21 +609,7 @@ mod tests {
             "closing one agent did not shut the browser the other uses"
         );
         // It still answers.
-        let asking = two.op_tx;
-        let answered = bridge
-            .block_on_for(limit, async move {
-                let (reply, answer) = tokio::sync::oneshot::channel();
-                asking
-                    .send(AgentOp::SlashCommands {
-                        session_id: String::new(),
-                        reply,
-                    })
-                    .await
-                    .unwrap();
-                answer.await.is_ok()
-            })
-            .unwrap();
-        assert!(answered, "the remaining agent answers");
+        assert!(answers(two.op_tx), "the remaining agent answers");
 
         let again = (fleet.clone(), one.op_tx);
         bridge

@@ -349,6 +349,7 @@ mod macos {
     fn sidebar_flows() {
         sidebar::the_rail(context());
         sidebar::the_ring_turns(context());
+        sidebar::the_centre_column_has_the_rails_width(context());
     }
 
     pub(crate) fn run() {

@@ -244,8 +244,9 @@ fn ticking(
 }
 
 /// The running session's ring turns on the window's tick, 80 ms, once per
-/// turn of it; the sidebar is drawn for each, and for nothing else: not while
-/// no turn runs, and not while the sidebar is hidden.
+/// turn of it; the sidebar is drawn for each step, and nothing else is: not
+/// the session in front (counted by its own renders), not while no turn runs,
+/// and not while the sidebar is hidden.
 pub(crate) fn the_ring_turns(mut cx: HeadlessAppContext) {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
@@ -258,12 +259,22 @@ pub(crate) fn the_ring_turns(mut cx: HeadlessAppContext) {
     let seen = Rc::clone(&drawn);
     let _watch = cx.update(|cx| cx.observe(&rig.shell, move |_, _| seen.set(seen.get() + 1)));
     let ring = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.sessions[1].read(cx).ring());
+    // What the front session was drawn: a draw as the window makes one after
+    // a notification, not the refreshing one a test's `render` makes.
+    let front = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.sessions[0].read(cx).renders());
+    let draw = |cx: &mut HeadlessAppContext| {
+        cx.update_window(rig.handle.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+    };
     let tick = Duration::from_millis(80);
 
     // Nothing runs: nothing is drawn for a second.
     drawn.set(0);
     cx.advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
+    draw(&mut cx);
     assert_eq!(
         (ring(&mut cx), drawn.get()),
         (0, 0),
@@ -271,29 +282,59 @@ pub(crate) fn the_ring_turns(mut cx: HeadlessAppContext) {
     );
 
     // The second session runs in the background: the ring is one eighth
-    // further on at each tick, and the sidebar is drawn once for each.
+    // further on at each tick, the sidebar is drawn once for each, and the
+    // session in front is not drawn again.
     rig.begin(&mut cx, 1, "refactor the bridge");
+    draw(&mut cx);
     drawn.set(0);
+    let before = front(&mut cx);
     for expected in 1..=3_u32 {
         cx.advance_clock(tick);
         cx.run_until_parked();
+        draw(&mut cx);
         assert_eq!(ring(&mut cx), expected, "one step at each tick");
-        assert_eq!(drawn.get() as u32, expected, "drawn once at each step");
+        assert_eq!(
+            drawn.get() as u32,
+            expected,
+            "the sidebar, once at each step"
+        );
+        assert_eq!(
+            front(&mut cx),
+            before,
+            "the session in front is drawn from its cache"
+        );
     }
     // It comes round after one turn of eight steps.
     for _ in 4..=8 {
         cx.advance_clock(tick);
         cx.run_until_parked();
+        draw(&mut cx);
     }
     assert_eq!(ring(&mut cx), 0, "eight ticks are one turn");
+    // Over the 640 ms of eight ticks the composer's caret blinked once (its
+    // own 500 ms timer notifies the editor the session draws): a draw for
+    // that, not one for each tick.
+    assert!(
+        front(&mut cx) <= before + 1,
+        "the session in front was drawn {} times for eight ticks",
+        front(&mut cx) - before
+    );
+    let before = front(&mut cx);
+
+    // The session in front is drawn again when it is itself notified.
+    cx.update(|cx| rig.sessions[0].update(cx, |_, cx| cx.notify()));
+    draw(&mut cx);
+    assert_eq!(front(&mut cx), before + 1, "its own notification draws it");
 
     // With the sidebar hidden nothing draws it for the ring.
     press(&mut cx, rig.handle, "cmd-b");
     assert!(cx.update(|cx| rig.shell.read(cx).sidebar_hidden()));
+    draw(&mut cx);
     drawn.set(0);
     for _ in 0..3 {
         cx.advance_clock(tick);
         cx.run_until_parked();
+        draw(&mut cx);
     }
     assert_eq!(ring(&mut cx), 3, "the session goes on ticking");
     assert_eq!(
@@ -316,10 +357,34 @@ pub(crate) fn the_ring_turns(mut cx: HeadlessAppContext) {
             AgentEvent::TurnIdle,
         ],
     );
+    draw(&mut cx);
     drawn.set(0);
     cx.advance_clock(Duration::from_secs(2));
     cx.run_until_parked();
+    draw(&mut cx);
     assert_eq!((ring(&mut cx), drawn.get()), (0, 0), "still again");
+}
+
+/// What the rail takes off the centre column: the session in front is told the
+/// width of what sits left of it, and the composer, the tray and the pane
+/// read that, not the sidebar's 260 px.
+pub(crate) fn the_centre_column_has_the_rails_width(mut cx: HeadlessAppContext) {
+    let lulu = super::boards::repo();
+    let wide = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![session(window, cx, &lulu, Some("s-1"), None)]
+    });
+    let narrow = rig(&mut cx, 1100., 0, true, None, |window, cx| {
+        vec![session(window, cx, &lulu, Some("s-1"), None)]
+    });
+    let width = |cx: &mut HeadlessAppContext, rig: &Rig| {
+        cx.update(|cx| rig.sessions[0].read(cx).sidebar_width().round() as u32)
+    };
+    assert_eq!(width(&mut cx, &wide), 260);
+    assert_eq!(width(&mut cx, &narrow), 72);
+    press(&mut cx, narrow.handle, "cmd-b");
+    assert_eq!(width(&mut cx, &narrow), 0, "hidden: the whole window");
+    press(&mut cx, narrow.handle, "cmd-b");
+    assert_eq!(width(&mut cx, &narrow), 72);
 }
 
 /// A git worktree: a folder whose `.git` is a file naming a git folder of
@@ -328,6 +393,14 @@ fn worktree(name: &str, branch: &str) -> PathBuf {
     let dir = folder(name);
     let admin = folder(&format!("{name}-admin"));
     std::fs::write(admin.join("HEAD"), format!("ref: refs/heads/{branch}\n")).unwrap();
+    // As `git worktree add` lays it out: the common dir, and the worktree
+    // named back.
+    std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+    std::fs::write(
+        admin.join("gitdir"),
+        format!("{}\n", dir.join(".git").display()),
+    )
+    .unwrap();
     let _ = std::fs::remove_dir_all(dir.join(".git"));
     std::fs::write(dir.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
     dir
@@ -576,6 +649,18 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
             "Read the gitdir pointer"
         ]
     );
+    // Dropped on the gap after the last row it goes last, and it can come back.
+    drag(cx, ("session", 0), ("session-end", 0));
+    assert_eq!(
+        titles(cx, rig, 3),
+        [
+            "Plan the sidebar rail",
+            "Read the gitdir pointer",
+            "Count unread turns"
+        ]
+    );
+    drag(cx, ("session", 2), ("group", 0));
+    assert_eq!(titles(cx, rig, 1), ["Count unread turns"]);
     // The click on a row still opens its session, wherever it was dragged.
     click(cx, handle, ("session", 2_usize));
     assert_eq!(rig.front(cx), 0, "the open one is in front");

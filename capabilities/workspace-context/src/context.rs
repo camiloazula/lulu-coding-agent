@@ -341,12 +341,74 @@ pub async fn git_branch(dir: &Path) -> Option<String> {
         .flatten()
 }
 
+/// The most a `.git` pointer, a `gitdir` back-reference or a `HEAD` is read to.
+const GIT_FILE_BYTES: u64 = 4096;
+
+/// The text of `path` if it is a regular file (not a FIFO, a device or a
+/// folder, which could block or hang a read), at most [`GIT_FILE_BYTES`].
+fn read_regular(path: &Path) -> Option<String> {
+    use std::io::Read as _;
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(GIT_FILE_BYTES)
+        .read_to_string(&mut text)
+        .ok()?;
+    Some(text)
+}
+
+fn is_regular(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_file())
+}
+
+/// The git folder a `.git` file points to, when it is one that belongs to this
+/// checkout: a linked worktree's (`commondir` is there, and its `gitdir` file
+/// names this `.git` file back, as `git worktree` checks) or a submodule's
+/// (`config` is beside its `HEAD`). A pointer to anything else (a folder a
+/// cloned project names, a repository that is not this one's) is not followed.
+fn pointed_git_dir(dot_git: &Path) -> Option<PathBuf> {
+    let pointer = read_regular(dot_git)?;
+    let target = PathBuf::from(
+        pointer
+            .lines()
+            .next()?
+            .trim()
+            .strip_prefix("gitdir:")?
+            .trim(),
+    );
+    let target = match dot_git.parent() {
+        Some(parent) if target.is_relative() => parent.join(target),
+        _ => target,
+    }
+    .canonicalize()
+    .ok()?;
+    if !target.is_dir() {
+        return None;
+    }
+    let worktree = is_regular(&target.join("commondir")) && {
+        let back = read_regular(&target.join("gitdir"))?;
+        let back = PathBuf::from(back.trim());
+        let back = if back.is_relative() {
+            target.join(back)
+        } else {
+            back
+        };
+        back.canonicalize().ok()? == dot_git.canonicalize().ok()?
+    };
+    let submodule = is_regular(&target.join("config"));
+    (worktree || submodule).then_some(target)
+}
+
 /// The branch checked out in the repository holding `dir`: its `.git` found
-/// from `dir` upwards, and the branch its `HEAD` names. `.git` is a folder, or,
-/// in a linked worktree, a file whose `gitdir:` line names the worktree's own
-/// git folder (absolute, or relative to the file), which holds that worktree's
-/// `HEAD`. `None` outside a repository, on a detached `HEAD`, or when the
-/// pointer does not lead to a `HEAD`.
+/// from `dir` upwards, and the branch its `HEAD` names. `.git` is a folder, or
+/// a file whose `gitdir:` line names the git folder of a linked worktree or a
+/// submodule of this checkout (see [`pointed_git_dir`]), which holds its own
+/// `HEAD`. `None` outside a repository, on a detached `HEAD`, when a pointer
+/// does not lead to a git folder that names this checkout, or when `HEAD` is
+/// not a regular file.
 ///
 /// Blocking: a frontend that is not on an async runtime (the TUI's welcome)
 /// calls this; [`git_branch`] is the same off the runtime's threads.
@@ -356,25 +418,15 @@ pub fn branch_of(dir: &Path) -> Option<String> {
         .ancestors()
         .map(|dir| dir.join(".git"))
         .find(|path| path.exists())?;
-    let git_dir = if dot_git.is_dir() {
+    let meta = std::fs::metadata(&dot_git).ok()?;
+    let git_dir = if meta.is_dir() {
         dot_git
+    } else if meta.is_file() {
+        pointed_git_dir(&dot_git)?
     } else {
-        let pointer = std::fs::read_to_string(&dot_git).ok()?;
-        let target = PathBuf::from(
-            pointer
-                .lines()
-                .next()?
-                .trim()
-                .strip_prefix("gitdir:")?
-                .trim(),
-        );
-        match dot_git.parent() {
-            Some(parent) if target.is_relative() => parent.join(target),
-            _ => target,
-        }
+        return None;
     };
-    let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
-    parse_head(&head)
+    parse_head(&read_regular(&git_dir.join("HEAD"))?)
 }
 
 /// Extract a branch name from a `.git/HEAD` body: `ref: refs/heads/<branch>` →

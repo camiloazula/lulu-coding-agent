@@ -540,21 +540,37 @@ fn the_branch_is_read_from_the_repository_holding_the_folder() {
     assert_eq!(crate::branch_of(repo.path()), None, "a detached HEAD");
 }
 
+/// A linked worktree of `repo` at `dir`, laid out as `git worktree add` does:
+/// the worktree's `.git` is a file naming its folder under `repo/.git/worktrees`,
+/// which has the `commondir` and a `gitdir` naming that file back, and its own
+/// `HEAD`. Returns that folder.
+fn linked_worktree(repo: &Path, dir: &Path, head: &str, pointer: &str) -> PathBuf {
+    let admin = repo.join(".git/worktrees/one");
+    std::fs::create_dir_all(&admin).unwrap();
+    std::fs::write(admin.join("HEAD"), head).unwrap();
+    std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+    std::fs::write(
+        admin.join("gitdir"),
+        format!("{}\n", dir.join(".git").display()),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join(".git"),
+        pointer.replace("{admin}", &admin.display().to_string()),
+    )
+    .unwrap();
+    admin
+}
+
 /// A linked worktree's `.git` is a file whose `gitdir:` line names the git
 /// folder that holds its own `HEAD`: absolute, or relative to the file.
 #[test]
 fn a_linked_worktrees_branch_is_read_through_its_gitdir_pointer() {
     let repo = repo_on("ref: refs/heads/main\n");
-    let admin = repo.path().join(".git/worktrees/one");
-    std::fs::create_dir_all(&admin).unwrap();
-    std::fs::write(admin.join("HEAD"), "ref: refs/heads/feat/sidebar\n").unwrap();
+    let feature = "ref: refs/heads/feat/sidebar\n";
 
     let absolute = tempfile::tempdir().unwrap();
-    std::fs::write(
-        absolute.path().join(".git"),
-        format!("gitdir: {}\n", admin.display()),
-    )
-    .unwrap();
+    linked_worktree(repo.path(), absolute.path(), feature, "gitdir: {admin}\n");
     assert_eq!(
         crate::branch_of(absolute.path()).as_deref(),
         Some("feat/sidebar"),
@@ -563,7 +579,12 @@ fn a_linked_worktrees_branch_is_read_through_its_gitdir_pointer() {
 
     let relative = repo.path().join("wt");
     std::fs::create_dir(&relative).unwrap();
-    std::fs::write(relative.join(".git"), "gitdir: ../.git/worktrees/one\n").unwrap();
+    let admin = linked_worktree(
+        repo.path(),
+        &relative,
+        feature,
+        "gitdir: ../.git/worktrees/one\n",
+    );
     assert_eq!(
         crate::branch_of(&relative).as_deref(),
         Some("feat/sidebar"),
@@ -576,6 +597,102 @@ fn a_linked_worktrees_branch_is_read_through_its_gitdir_pointer() {
     assert_eq!(crate::branch_of(&relative), None);
     std::fs::write(relative.join(".git"), "gitdir: ../nowhere\n").unwrap();
     assert_eq!(crate::branch_of(&relative), None, "a pointer to nothing");
+}
+
+/// A `.git` file is not followed to just any folder: only to the git folder of
+/// a worktree that names this checkout back, or of a submodule. A project can
+/// say anything in its own `.git`.
+#[test]
+fn a_pointer_is_followed_only_to_a_git_folder_of_this_checkout() {
+    let repo = repo_on("ref: refs/heads/main\n");
+    let feature = "ref: refs/heads/feat/sidebar\n";
+
+    // A folder with a `HEAD` that is not a worktree's admin folder.
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::fs::write(elsewhere.path().join("HEAD"), feature).unwrap();
+    let cloned = tempfile::tempdir().unwrap();
+    std::fs::write(
+        cloned.path().join(".git"),
+        format!("gitdir: {}\n", elsewhere.path().display()),
+    )
+    .unwrap();
+    assert_eq!(
+        crate::branch_of(cloned.path()),
+        None,
+        "any folder with a HEAD"
+    );
+
+    // The main repository's own git folder: no `commondir`, no `config` here.
+    let sneaky = tempfile::tempdir().unwrap();
+    std::fs::write(
+        sneaky.path().join(".git"),
+        format!("gitdir: {}\n", repo.path().join(".git").display()),
+    )
+    .unwrap();
+    assert_eq!(
+        crate::branch_of(sneaky.path()),
+        None,
+        "the repository's git folder"
+    );
+
+    // A worktree's admin folder that names another checkout.
+    let other = tempfile::tempdir().unwrap();
+    let mine = tempfile::tempdir().unwrap();
+    let admin = linked_worktree(repo.path(), other.path(), feature, "gitdir: {admin}\n");
+    std::fs::write(
+        mine.path().join(".git"),
+        format!("gitdir: {}\n", admin.display()),
+    )
+    .unwrap();
+    assert_eq!(
+        crate::branch_of(mine.path()),
+        None,
+        "another worktree's folder is not this one's"
+    );
+    assert_eq!(
+        crate::branch_of(other.path()).as_deref(),
+        Some("feat/sidebar"),
+        "and that worktree reads its own"
+    );
+
+    // A worktree whose admin folder lost its back-reference.
+    std::fs::remove_file(admin.join("gitdir")).unwrap();
+    assert_eq!(crate::branch_of(other.path()), None);
+
+    // A submodule's git folder holds a `config` beside its `HEAD`.
+    let module = repo.path().join(".git/modules/sub");
+    std::fs::create_dir_all(&module).unwrap();
+    std::fs::write(module.join("HEAD"), feature).unwrap();
+    std::fs::write(module.join("config"), "[core]\n").unwrap();
+    let sub = tempfile::tempdir().unwrap();
+    std::fs::write(
+        sub.path().join(".git"),
+        format!("gitdir: {}\n", module.display()),
+    )
+    .unwrap();
+    assert_eq!(
+        crate::branch_of(sub.path()).as_deref(),
+        Some("feat/sidebar")
+    );
+}
+
+/// A `.git` or a `HEAD` that is not a regular file is not read: a FIFO would
+/// block the reader for good.
+#[cfg(unix)]
+#[test]
+fn a_git_file_that_is_not_a_regular_file_is_not_read() {
+    let fifo = |path: &Path| {
+        let made = std::process::Command::new("mkfifo").arg(path).status();
+        assert!(made.unwrap().success());
+    };
+    let repo = repo_on("ref: refs/heads/main\n");
+    std::fs::remove_file(repo.path().join(".git/HEAD")).unwrap();
+    fifo(&repo.path().join(".git/HEAD"));
+    assert_eq!(crate::branch_of(repo.path()), None, "a HEAD that is a FIFO");
+
+    let dir = tempfile::tempdir().unwrap();
+    fifo(&dir.path().join(".git"));
+    assert_eq!(crate::branch_of(dir.path()), None, "a .git that is a FIFO");
 }
 
 #[tokio::test]
@@ -591,15 +708,13 @@ async fn the_async_reading_is_the_same_as_the_blocking_one() {
 #[tokio::test]
 async fn the_requests_block_names_a_worktrees_branch() {
     let repo = repo_on("ref: refs/heads/main\n");
-    let admin = repo.path().join(".git/worktrees/one");
-    std::fs::create_dir_all(&admin).unwrap();
-    std::fs::write(admin.join("HEAD"), "ref: refs/heads/feat/sidebar\n").unwrap();
     let worktree = tempfile::tempdir().unwrap();
-    std::fs::write(
-        worktree.path().join(".git"),
-        format!("gitdir: {}\n", admin.display()),
-    )
-    .unwrap();
+    linked_worktree(
+        repo.path(),
+        worktree.path(),
+        "ref: refs/heads/feat/sidebar\n",
+        "gitdir: {admin}\n",
+    );
     let block = render_context(
         &[worktree.path().to_path_buf()],
         &ProjectContext::default(),

@@ -174,8 +174,9 @@ window, that each icon is 14 px wide and high.
   frame at the display's rate and draws the whole window each time. On a held
   clock or in a card that is only drawn, it stands still. A session's row in
   the sidebar turns with that session's own tick (`Workspace::ring`), and the
-  sidebar is drawn once for each step of it: with no turn running, or with the
-  sidebar hidden, nothing is drawn for it.
+  sidebar is drawn once for each step of it, and not the session in front
+  (drawn from a cache, §13): with no turn running, or with the sidebar hidden,
+  nothing is drawn for it.
 - **The meter** is `icons::meter`: its fill is `accent` and `warn` past the
   mark, and the figure beside it is `warn` past the mark too.
 - **The send button** is `icons::send_look`: 30 px round; Send an up arrow in
@@ -299,7 +300,7 @@ by default.
   - **Arranged by drag.** A workspace is dragged by its header to another
     place in the list, a session by its row to another place in its workspace
     (in front of the row it is dropped on; on its workspace's header it goes
-    first); a session dropped on another workspace's row stays where it was.
+    first; on the gap after its last row it goes last); a session dropped on another workspace's row stays where it was.
     The order of the workspaces is the list the window keeps (`workspaces`),
     that of the sessions the ids you left them in (`order`, in
     `app-state.json`): a session started since, or never moved, is listed
@@ -323,8 +324,9 @@ by default.
     the rail as it reads the sidebar. `⌘B` hides the rail as it hides the
     sidebar. The rail does not drag or close; the keys and the menu do.
   - **A search match is marked.** In a result's quote the words that matched
-    are on `accent_soft` (`sessions::marks`: the whole query, else each of its
-    words, in any case).
+    are on `accent_soft`: the range the memory capability's search found
+    (`TranscriptHit::matched`, from `quote_around`, the one matcher), never
+    searched for again in the app.
 - **Centre**: the transcript (§9.4), the live area, the composer with its
   attachments, its text and its tray. Transcript content is 880 px wide at
   most, left-aligned with a 40 px gutter; the composer takes the full
@@ -989,15 +991,23 @@ Where several sessions and workspaces differ from the first design, and why:
   (`views::settings` remembers it while the app runs; the shell watches that
   and writes it), whether the sidebar is shown and the workspaces, in
   `app-state.json` in the Lulu home, written off the window's thread 400 ms
-  after a change. Nothing of a session is in it.
+  after a change, and the order you dragged the sessions into (`order`:
+  session ids, at most 500; the sessions' content is the memory capability's and
+  none of it is in the file).
 - **The sidebar** (`views/sidebar.rs`) is arranged by drag, counts unread
   turns, names a worktree's branch, compacts to a rail under 1180 px
   (`Shell::compact`, read from the window each time it is drawn) and marks a
   search's words (§7). `views/shell/arranging.rs` holds the moves
-  (`move_workspace` remaps every place a workspace is named by its index:
-  the open sessions' and the starts on their way), `directory::arrange`,
-  `moved` and `ordered` are the pure parts, and a session's `ring` reaches the
-  shell through `changed`, which draws the sidebar only for a new step of it.
+  (`move_workspace` moves the open sessions' places with it; an agent on its
+  way is named by its folder and how many times it was closed, never its
+  place), `directory::arrange`, `moved` and `ordered` are the pure parts, and a
+  session's `ring` reaches the shell through `changed`, which notifies the
+  shell only for a new step of it. The session in front is drawn from a cache
+  (`Entity::cached`), so that notice draws the sidebar and not the transcript,
+  the composer and the pane again; the shell tells the session when what it
+  hands it changes (Pick up's words, the width of what sits left of it:
+  `Workspace::sidebar_width`, 260, 72 or 0, which the composer's rows, the
+  tray's compact widths and the pane's drag limit all subtract).
 - Tests: `tests/screenshots/sessions.rs` draws the two boards and walks the
   states, `⌘1…9`, the cards and the system notices with a stand-in agent, and, in
   the live test, runs two sessions in two workspaces at once on real agents
@@ -1015,7 +1025,8 @@ Where several sessions and workspaces differ from the first design, and why:
   `tests/screenshots/sidebar.rs` draws the Sidebar boards (full, the rail at
   1100 px, a search with its words marked) and walks the rail (rows, a click,
   `⌘B`, the search that opens the palette), the ring (stepped by the headless
-  clock: one draw of the sidebar for each step, none while idle or hidden),
+  clock: one draw of the sidebar for each step and none of the session in
+  front, none at all while idle or hidden),
   and, on real memory, a worktree's branch, real drags of a session and of a
   workspace, and what `app-state.json` keeps of them and the next launch
   lists; `directory.rs`, `sessions.rs` and `window_state.rs` test the pure

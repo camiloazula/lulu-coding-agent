@@ -239,6 +239,14 @@ fn the_branch_is_the_one_the_capability_reads_for_every_request() {
     let admin = repo.path().join("worktrees/one");
     std::fs::create_dir_all(&admin).unwrap();
     std::fs::write(admin.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    // As `git worktree add` lays it out: the common dir, and the worktree
+    // named back.
+    std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+    std::fs::write(
+        admin.join("gitdir"),
+        format!("{}\n", worktree.path().join(".git").display()),
+    )
+    .unwrap();
     std::fs::write(
         worktree.path().join(".git"),
         format!("gitdir: {}\n", admin.display()),

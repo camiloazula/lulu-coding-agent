@@ -31,7 +31,6 @@ use super::shell::{Hit, Shell};
 use crate::directory::{Entry, State};
 use crate::icons::{self, Chrome, Glyph};
 use crate::keymap::{self, Act, Do};
-use crate::sessions::marks;
 use crate::theme::{mono, tokens, Tokens};
 
 /// The sidebar's width.
@@ -161,8 +160,28 @@ fn groups(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement>
             out.push(session(at, number, entry, t, cx).into_any_element());
             number += 1;
         }
+        out.push(end_of(at, t, cx).into_any_element());
     }
     out
+}
+
+/// The gap after a workspace's last row: a session dropped here goes last in
+/// the workspace.
+fn end_of(group: usize, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+    let raised = t.raised;
+    div()
+        .id(("session-end", group))
+        .test_support()
+        .h(px(10.))
+        .rounded(px(2.))
+        .drag_over::<Drag>(move |gap, _, _, _| gap.bg(raised))
+        .on_drop(cx.listener(move |shell, drag: &Drag, _, cx| {
+            if let Drag::Session { group: from, id } = drag {
+                if *from == group {
+                    shell.move_session(group, id, None, cx);
+                }
+            }
+        }))
 }
 
 /// A workspace's header: its name, the turns finished since you looked, its
@@ -204,7 +223,8 @@ fn header(
         .items_center()
         .pl(px(12.))
         .pr(px(4.))
-        .pt(px(12.))
+        // The gap after the group above ([`end_of`], with the two gaps between rows) is the space between.
+        .pt(px(if at == 0 { 12. } else { 0. }))
         .pb(px(4.))
         .child(
             div()
@@ -317,7 +337,8 @@ fn state_icon(state: State, ring: u32, t: &Tokens) -> Option<AnyElement> {
 }
 
 /// One session's row, in the workspace at `group`. A saved one is dragged to
-/// another place in its workspace; dropped on a row, it goes in front of it.
+/// another place in its workspace; dropped on a row, it goes in front of it,
+/// and on the gap after the last ([`end_of`]), last.
 fn session(
     group: usize,
     number: usize,
@@ -451,22 +472,15 @@ fn results(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement
             .child("No session says that")
             .into_any_element()];
     }
-    let query = shell.search.query.clone();
     hits.into_iter()
         .enumerate()
-        .map(|(at, hit)| result(at, hit, &query, t, cx).into_any_element())
+        .map(|(at, hit)| result(at, hit, t, cx).into_any_element())
         .collect()
 }
 
-/// One match of the search; the words of `query` in its quote carry
-/// `accent_soft`.
-fn result(
-    at: usize,
-    hit: Hit,
-    query: &str,
-    t: &Tokens,
-    cx: &mut Context<Shell>,
-) -> impl IntoElement {
+/// One match of the search; the words the memory capability matched in its
+/// quote (`TranscriptHit::matched`) carry `accent_soft`.
+fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let raised = t.raised;
     let folder = hit
         .cwd
@@ -504,7 +518,15 @@ fn result(
                 ),
         )
         .children(hit.quote.map(|quote| {
-            let marked = marks(&quote, query);
+            // The capability's own range, kept only where it is a piece of the
+            // quote on character boundaries.
+            let matched = hit.matched;
+            let marked: Vec<_> = quote
+                .get(matched.clone())
+                .filter(|words| !words.is_empty())
+                .map(|_| matched)
+                .into_iter()
+                .collect();
             let words = marked
                 .iter()
                 .map(|range| quote[range.clone()].to_string())

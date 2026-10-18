@@ -221,7 +221,7 @@ impl Shell {
         self.stop_agents(stops, None, cx);
         // The window is never left with no session while it has a workspace.
         if self.open.is_empty() {
-            self.start_empty_in(path, group, window, cx);
+            self.start_empty_in(path, window, cx);
         }
         self.after_close(cx);
     }
@@ -316,21 +316,10 @@ impl Shell {
                 slot.group -= 1;
             }
         }
-        // A session on its way for this workspace's place, or a later one's,
-        // now has another place.
-        self.starting = self
-            .starting
-            .drain()
-            .filter_map(|marker| match marker {
-                Starting::New(at) if at == group => None,
-                Starting::New(at) if at > group => Some(Starting::New(at - 1)),
-                other => Some(other),
-            })
-            .collect();
         self.stop_agents(stops, Some(key.to_path_buf()), cx);
         if self.open.is_empty() {
             match self.groups.first().map(|group| group.path.clone()) {
-                Some(path) => self.start_empty_in(path, 0, window, cx),
+                Some(path) => self.start_empty_in(path, window, cx),
                 None => cx.notify(),
             }
         }
@@ -456,16 +445,12 @@ impl Shell {
         .detach();
     }
 
-    /// An empty session in the workspace `group` at `path`: the window never
-    /// has no session while it has a workspace.
-    fn start_empty_in(
-        &mut self,
-        path: PathBuf,
-        group: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.start(path, Starting::New(group), None, window, cx);
+    /// An empty session in the workspace at `path`: the window never has no
+    /// session while it has a workspace.
+    fn start_empty_in(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let key = crate::directory::resolve(&path);
+        let marker = Starting::New(key.clone(), self.closes_of(&key));
+        self.start(path, marker, None, window, cx);
     }
 
     /// The rest of a close: the badge, the notices of what is left, the

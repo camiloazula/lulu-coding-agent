@@ -9,7 +9,7 @@
 
 use gpui_kit::{App, Context};
 
-use super::{Shell, Starting};
+use super::Shell;
 use crate::directory;
 
 impl Shell {
@@ -18,6 +18,19 @@ impl Shell {
     #[must_use]
     pub fn compact(&self) -> bool {
         self.compact
+    }
+
+    /// The width of what is drawn left of the session in front: the sidebar,
+    /// the rail, or nothing when it is hidden.
+    #[must_use]
+    pub fn sidebar_width(&self) -> f32 {
+        if self.sidebar_hidden {
+            0.
+        } else if self.compact {
+            super::sidebar::RAIL_WIDTH
+        } else {
+            super::sidebar::WIDTH
+        }
     }
 
     /// Say how wide the window is; the sidebar compacts under
@@ -82,8 +95,8 @@ impl Shell {
     }
 
     /// Put the workspace at `from` where the one at `to` is, the ones
-    /// between moving over by one. Every place a workspace is named by its
-    /// place follows it.
+    /// between moving over by one. The open sessions' places follow it; an
+    /// agent on its way is named by its folder, not its place.
     pub fn move_workspace(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
         let count = self.groups.len();
         if from == to || from >= count || to >= count {
@@ -100,14 +113,6 @@ impl Shell {
         for slot in &mut self.open {
             slot.group = place(slot.group);
         }
-        self.starting = self
-            .starting
-            .drain()
-            .map(|marker| match marker {
-                Starting::New(at) => Starting::New(place(at)),
-                other => other,
-            })
-            .collect();
         self.keep_soon(cx);
         cx.notify();
     }

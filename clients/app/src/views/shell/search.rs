@@ -17,8 +17,9 @@ use crate::keymap::Act;
 impl Shell {
     /// `⇧⌘F`: the sidebar's search takes the keyboard.
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The rail has no field: the palette's Sessions group searches.
-        if self.compact() && !self.sidebar_hidden {
+        // The rail has no field, shown or hidden: the palette's Sessions group
+        // searches.
+        if self.compact() {
             self.run(Act::Palette, window, cx);
             return;
         }
@@ -129,6 +130,7 @@ impl Shell {
                         key,
                         id: hit.meta.id,
                         quote: Some(hit.quote),
+                        matched: hit.matched,
                     })
                     .collect();
                 cx.notify();
@@ -157,6 +159,7 @@ impl Shell {
                 cwd: PathBuf::from(&meta.cwd),
                 key: key.clone(),
                 quote: None,
+                matched: 0..0,
                 when: agent::present::since(&meta.timestamp, now).unwrap_or_default(),
             })
             .collect();

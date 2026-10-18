@@ -262,7 +262,7 @@ impl Workspace {
             return;
         }
         let viewport = window.viewport_size().width.as_f32();
-        let room = viewport - super::sidebar::WIDTH - TRANSCRIPT_LEAST;
+        let room = viewport - self.sidebar_width() - TRANSCRIPT_LEAST;
         self.set_pane_width((viewport - event.position.x.as_f32()).min(room), cx);
     }
 
