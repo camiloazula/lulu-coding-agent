@@ -145,6 +145,10 @@ pub struct Applied {
     pub out_tokens: Option<u32>,
 }
 
+/// What a settled edit added and removed, by turn and call id (`None`: it
+/// left no file to compare).
+pub(super) type LineCounts = std::sync::Mutex<HashMap<(usize, String), Option<(usize, usize)>>>;
+
 /// The transcript of a conversation as a frontend shows it.
 #[derive(Debug)]
 pub struct Transcript {
@@ -175,10 +179,12 @@ pub struct Transcript {
     /// The answer text of an incomplete turn that was narration, in solid
     /// bytes, until a consumer takes it ([`Transcript::take_narration`]).
     pub(super) narration_solid: usize,
-    /// The lines each settled edit added and removed, by call id: reading
-    /// them is a parse and a diff of the file, and [`Transcript::turns`]
-    /// is asked again after every event.
-    pub(super) line_counts: std::sync::Mutex<HashMap<String, (usize, usize)>>,
+    /// The lines each settled edit added and removed (`None`: the call left
+    /// no file to compare), by turn and call id (an engine may number its
+    /// calls from the start in each turn): reading them is a parse and a diff
+    /// of the file, and [`Transcript::turns`] is asked again after every
+    /// event.
+    pub(super) line_counts: LineCounts,
 }
 
 impl Default for Transcript {

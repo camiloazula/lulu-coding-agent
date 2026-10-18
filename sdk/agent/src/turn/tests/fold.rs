@@ -174,3 +174,44 @@ fn a_finished_turn_folds_its_runs() {
     );
     let _ = Transcript::new();
 }
+
+/// `fold_spans` says where `fold_runs` folds, so a frontend that wants the
+/// places and not copies follows the one rule.
+#[test]
+fn the_spans_are_the_runs_fold_runs_folds() {
+    use crate::turn::steps::fold_spans;
+    let read = |id: &str| Block::ToolCall {
+        call_id: id.to_string(),
+        name: "read".to_string(),
+        label: capabilities_core::tool_label("read", &serde_json::json!({ "path": id })),
+        args: serde_json::json!({}),
+        status: crate::turn::ToolStatus::Done,
+        result: Some(r#"{"code":"ok","data":{"lines":1}}"#.to_string()),
+        elapsed_ms: Some(1),
+    };
+    let text = Block::Text {
+        text: "between".to_string(),
+    };
+    let blocks = vec![
+        read("a"),
+        read("b"),
+        text,
+        read("c"),
+        read("d"),
+        read("e"),
+        read("f"),
+    ];
+    let refs: Vec<&Block> = blocks.iter().collect();
+    let spans = fold_spans(&refs);
+    assert_eq!(
+        spans
+            .iter()
+            .map(|span| (span.start, span.end))
+            .collect::<Vec<_>>(),
+        [(3, 7)],
+        "two reads do not fold, four do"
+    );
+    let folded = fold_runs(&blocks);
+    assert_eq!(folded.len(), 4);
+    assert!(matches!(&folded[3], Block::Steps { steps } if steps.len() == 4));
+}

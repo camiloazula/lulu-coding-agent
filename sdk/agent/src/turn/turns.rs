@@ -9,8 +9,6 @@
 //! It is for a consumer that keeps what it takes ([`Transcript::mark_taken`]);
 //! one that takes blocks away for good (ACP, one-shot) reads the stream.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
 use std::time::Instant;
 
 use capabilities_core::ToolIdentity;
@@ -79,6 +77,7 @@ impl Transcript {
                     .map_or(stream.len(), |next| at(next.start));
                 let blocks = stream[at(mark.start).min(end)..end].to_vec();
                 view(
+                    turn,
                     mark.message.as_deref(),
                     blocks,
                     mark.ended.map(|ended| elapsed_ms(mark.began, ended)),
@@ -94,10 +93,11 @@ fn elapsed_ms(began: Instant, ended: Instant) -> u64 {
 }
 
 fn view<'a>(
+    turn: usize,
     message: Option<&'a str>,
     blocks: Vec<&'a Block>,
     took: Option<u64>,
-    counts: &Mutex<HashMap<String, (usize, usize)>>,
+    counts: &super::transcript::LineCounts,
 ) -> TurnView<'a> {
     let mut steps = 0;
     let (mut added, mut removed) = (0, 0);
@@ -118,16 +118,17 @@ fn view<'a>(
                 return;
             };
             // A settled step never changes: read its file once.
+            let key = (turn, call_id.clone());
             let known = counts
                 .lock()
                 .ok()
-                .and_then(|counts| counts.get(call_id).copied());
-            let lines = known.or_else(|| {
-                let lines = present::file_change(tool, result)?.line_changes();
+                .and_then(|counts| counts.get(&key).copied());
+            let lines = known.unwrap_or_else(|| {
+                let lines = present::file_change(tool, result).map(|change| change.line_changes());
                 if let Ok(mut counts) = counts.lock() {
-                    counts.insert(call_id.clone(), lines);
+                    counts.insert(key, lines);
                 }
-                Some(lines)
+                lines
             });
             if let Some((a, r)) = lines {
                 added += a;
