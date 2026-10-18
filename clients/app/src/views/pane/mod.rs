@@ -25,9 +25,8 @@ use std::rc::Rc;
 
 use agent::turn::detail::{self, Row, Search};
 use agent::turn::Block;
-use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{h_flex, v_flex, Icon};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, AppContext as _, ClipboardItem, Context, Entity, FocusHandle,
@@ -38,6 +37,7 @@ use gpui_kit::{
 
 use super::transcript::{icon_button, DiffBlock};
 use super::Workspace;
+use crate::icons::Chrome;
 use crate::keymap::{self, Act};
 use crate::review::ChangeRow;
 use crate::theme::{tokens, Tokens};
@@ -675,7 +675,7 @@ fn tabs(
         .child(div().flex_1())
         .child(div().pb(px(4.)).child(icon_button(
             "pane-close",
-            Icon::new(IconName::X),
+            Chrome::ClosePane.icon(),
             "Close the pane",
             &t,
             cx.listener(|ws, _, window, cx| ws.close_pane(window, cx)),

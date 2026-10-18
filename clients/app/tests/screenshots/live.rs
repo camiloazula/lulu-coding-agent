@@ -346,9 +346,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     let image = cx
         .capture_screenshot(handle.into())
         .expect("Metal rendering");
-    let path = out_dir.join("app-live-turn.png");
-    image.save(&path).unwrap();
-    eprintln!("wrote {}", path.display());
+    super::golden::record(&image, &out_dir, "app-live-turn");
 
     let session = ws
         .read_with(&cx, |ws, _| ws.current.clone())

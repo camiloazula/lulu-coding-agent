@@ -55,8 +55,10 @@ clippy-app:
     cargo clippy {{app}} --all-targets -- -D warnings
 
 # The desktop app's tests: its unit tests, and the headless screenshot test
-# (macOS), which renders a scripted turn and a live one against a loopback fake
-# model into target/screenshots/. Slow (GPUI); run on its own.
+# (macOS), which renders each board of docs/design/app.md §11, dark and light,
+# into target/screenshots/ and compares it with docs/design/app-screens/ (a
+# change to what the app draws is `cargo test -p lulu-app --test screenshots --
+# bless`, and the diff read in review). Slow (GPUI); run on its own.
 test-app:
     cargo test {{app}} --locked
 

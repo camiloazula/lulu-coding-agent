@@ -8,9 +8,8 @@
 //! model call with the diff in it for every dialog opened; it stays a
 //! suggestion for later (`docs/backlog.md`).
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Escape, Textarea, TextareaState};
-use gpui_kit::component::{h_flex, v_flex, Icon};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, point, px, AnyElement, BoxShadow, Context, Entity, FontWeight, InteractiveElement as _,
@@ -19,6 +18,7 @@ use gpui_kit::{
 };
 
 use super::widgets::{button, Look};
+use crate::icons;
 use crate::keymap::{self, Act};
 use crate::theme::{mono, tokens};
 use crate::views::keycap::keycap;
@@ -74,9 +74,7 @@ pub(in crate::views) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> O
                         .border_1()
                         .border_color(if checked { t.accent } else { t.hint })
                         .when(checked, |boxed| boxed.bg(t.accent))
-                        .when(checked, |boxed| {
-                            boxed.child(Icon::new(IconName::Check).size(px(10.)).text_color(t.bg))
-                        }),
+                        .when(checked, |boxed| boxed.child(icons::tick(t.bg))),
                 )
                 .child(
                     div()

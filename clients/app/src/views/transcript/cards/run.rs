@@ -5,8 +5,7 @@
 
 use agent::present;
 use agent::shell::{tail, Run, Runs, GOES_WITH};
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, px, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -14,6 +13,7 @@ use gpui_kit::{
 };
 
 use super::button::pill;
+use crate::icons::Glyph;
 use crate::theme::Tokens;
 use crate::views::{StepKey, Workspace};
 
@@ -101,10 +101,10 @@ fn row(
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let t = *t;
-    let (icon, colour) = if run.failed() {
-        (IconName::CircleX, t.err)
+    let glyph = if run.failed() {
+        Glyph::Failed
     } else {
-        (IconName::CircleCheck, t.ok)
+        Glyph::Done
     };
     h_flex()
         .id(("shell-run", at))
@@ -115,7 +115,7 @@ fn row(
         .gap(px(10.))
         .font_family(mono.clone())
         .text_size(px(12.5))
-        .child(Icon::new(icon).small().text_color(colour))
+        .child(glyph.icon(&t))
         .child(
             div()
                 .flex_1()

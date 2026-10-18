@@ -1,0 +1,481 @@
+//! The icon set (`docs/design/app.md` §5): the TUI's glyphs as 14 px stroke
+//! icons (Lucide shapes from gpui-kit's assets), each painted in the token of
+//! the row it sits in, so colour still comes with a shape.
+//!
+//! This is the one place an icon is named: every view asks for a [`Glyph`]
+//! (a meaning the TUI draws as a character) or a [`Chrome`] icon (what an
+//! icon-only button does), and a test fails when another module names one.
+//! The ring that turns, the meter's bar and the send/stop button are here
+//! too, since they are drawn from the same rules.
+
+use capability_permission::Mode;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, Sizable as _};
+use gpui_kit::{
+    div, percentage, px, AnyElement, IntoElement as _, ParentElement as _, Styled as _,
+    Transformation,
+};
+
+use crate::theme::{Colour, Role, Tokens};
+
+/// An icon is 14 px wide and high. gpui-component's `small` size is 0.875 rem,
+/// which is 11.4 px at the theme's 13 px rem, so the size is set in pixels.
+pub const SIZE: f32 = 14.;
+
+/// What a status icon means: one meaning each, the TUI's (`tui.md` §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Glyph {
+    /// `✓` done.
+    Done,
+    /// `✗` failed.
+    Failed,
+    /// `⊘` waiting on you.
+    Waiting,
+    /// `⊘` stopped by you.
+    StoppedByYou,
+    /// `▲` stopped early.
+    StoppedEarly,
+    /// `◇` reasoning.
+    Reasoning,
+    /// `↻` a draft rejected and retried.
+    Retried,
+    /// `→` a notice.
+    Notice,
+    /// `⠋` and `⊙`, drawn still: the ring of a session or a step that runs
+    /// where nothing turns it (see [`ring`] for the one that turns).
+    Running,
+    /// `↳` a queued message.
+    Queued,
+    /// `▸` folded.
+    Folded,
+    /// `▾` unfolded.
+    Unfolded,
+    /// `●` `◆` `▲` the permission mode.
+    Mode(Mode),
+}
+
+impl Glyph {
+    /// Every meaning, the three modes included.
+    pub const ALL: [Self; 15] = [
+        Self::Done,
+        Self::Failed,
+        Self::Waiting,
+        Self::StoppedByYou,
+        Self::StoppedEarly,
+        Self::Reasoning,
+        Self::Retried,
+        Self::Notice,
+        Self::Running,
+        Self::Queued,
+        Self::Folded,
+        Self::Unfolded,
+        Self::Mode(Mode::Default),
+        Self::Mode(Mode::Auto),
+        Self::Mode(Mode::Bypass),
+    ];
+
+    /// `▾` when `open`, else `▸`.
+    #[must_use]
+    pub fn fold(open: bool) -> Self {
+        if open {
+            Self::Unfolded
+        } else {
+            Self::Folded
+        }
+    }
+
+    /// The shape of this meaning (§5's table).
+    #[must_use]
+    pub fn shape(self) -> IconName {
+        match self {
+            Self::Done => IconName::CircleCheck,
+            Self::Failed => IconName::CircleX,
+            Self::Waiting => IconName::CircleQuestionMark,
+            Self::StoppedByYou => IconName::CirclePause,
+            Self::StoppedEarly => IconName::TriangleAlert,
+            Self::Reasoning => IconName::Sparkles,
+            Self::Retried => IconName::RotateCcw,
+            Self::Notice => IconName::Info,
+            Self::Running => IconName::LoaderCircle,
+            Self::Queued => IconName::CornerDownRight,
+            Self::Folded => IconName::ChevronRight,
+            Self::Unfolded => IconName::ChevronDown,
+            Self::Mode(Mode::Default) => IconName::ShieldCheck,
+            Self::Mode(Mode::Auto) => IconName::Zap,
+            Self::Mode(Mode::Bypass) => IconName::ShieldOff,
+        }
+    }
+
+    /// The role this meaning is painted in (§5's table, §4's roles).
+    #[must_use]
+    pub fn role(self) -> Role {
+        match self {
+            Self::Done => Role::Ok,
+            Self::Failed => Role::Err,
+            Self::Waiting | Self::StoppedEarly => Role::Warn,
+            Self::StoppedByYou
+            | Self::Reasoning
+            | Self::Retried
+            | Self::Queued
+            | Self::Folded
+            | Self::Unfolded => Role::Hint,
+            Self::Notice => Role::Muted,
+            Self::Running => Role::Accent,
+            Self::Mode(Mode::Default) => Role::ModeDefault,
+            Self::Mode(Mode::Auto) => Role::ModeAuto,
+            Self::Mode(Mode::Bypass) => Role::ModeBypass,
+        }
+    }
+
+    /// The colour this meaning is painted in: what a line of words beside it
+    /// takes too.
+    #[must_use]
+    pub fn paint(self, t: &Tokens) -> Colour {
+        t.of(self.role())
+    }
+
+    /// The icon, 14 px, painted in its token.
+    #[must_use]
+    pub fn icon(self, t: &Tokens) -> Icon {
+        Icon::new(self.shape())
+            .with_size(px(SIZE))
+            .text_color(self.paint(t))
+    }
+
+    /// [`Self::icon`] as an element.
+    #[must_use]
+    pub fn element(self, t: &Tokens) -> AnyElement {
+        self.icon(t).into_any_element()
+    }
+}
+
+/// The icon of a button or a control that does something, not a status: the
+/// caller paints it (a button's colour changes under the pointer).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Chrome {
+    /// Search a list.
+    Search,
+    /// A new session.
+    NewSession,
+    /// The sidebar's toggle.
+    Sidebar,
+    /// Close the pane.
+    ClosePane,
+    /// Remove an attachment.
+    Remove,
+    /// Edit a queued message.
+    Edit,
+    /// Remove a queued message.
+    Dismiss,
+    /// Open a path in the editor.
+    OpenInEditor,
+    /// Copy a path.
+    Copy,
+    /// A pasted text's thumbnail.
+    File,
+    /// Pick up a session.
+    Resume,
+    /// A starter.
+    Begin,
+    /// The send button's arrow.
+    Send,
+    /// The stop button's square.
+    Stop,
+}
+
+impl Chrome {
+    /// Every control icon.
+    pub const ALL: [Self; 14] = [
+        Self::Search,
+        Self::NewSession,
+        Self::Sidebar,
+        Self::ClosePane,
+        Self::Remove,
+        Self::Edit,
+        Self::Dismiss,
+        Self::OpenInEditor,
+        Self::Copy,
+        Self::File,
+        Self::Resume,
+        Self::Begin,
+        Self::Send,
+        Self::Stop,
+    ];
+
+    /// The shape of this control's icon.
+    #[must_use]
+    pub fn shape(self) -> IconName {
+        match self {
+            Self::Search => IconName::Search,
+            Self::NewSession => IconName::Plus,
+            Self::Sidebar => IconName::PanelLeft,
+            Self::ClosePane | Self::Dismiss | Self::Remove => IconName::X,
+            Self::Edit => IconName::Pencil,
+            Self::OpenInEditor => IconName::ExternalLink,
+            Self::Copy => IconName::Copy,
+            Self::File => IconName::File,
+            Self::Resume => IconName::Play,
+            Self::Begin => IconName::ArrowRight,
+            Self::Send => IconName::ArrowUp,
+            Self::Stop => IconName::Square,
+        }
+    }
+
+    /// The icon, 14 px, in the colour of the text around it.
+    #[must_use]
+    pub fn icon(self) -> Icon {
+        Icon::new(self.shape()).with_size(px(SIZE))
+    }
+
+    /// The icon, 14 px, painted in `paint`.
+    #[must_use]
+    pub fn painted(self, paint: Colour) -> Icon {
+        self.icon().text_color(paint)
+    }
+}
+
+/// The tick in a checked box: 10 px, in the box's own contrast (a box is
+/// 16 px, so the tick is smaller than an icon).
+#[must_use]
+pub fn tick(paint: Colour) -> Icon {
+    Icon::new(IconName::Check)
+        .with_size(px(10.))
+        .text_color(paint)
+}
+
+/// Ticks in one turn of the ring.
+const RING_TICKS: u32 = 8;
+
+/// The ring (§5, `⠋` and `⊙`): one turn in eight ticks of the window's clock
+/// (`Workspace::tick`, 80 ms like the TUI's), still when the clock is held.
+/// It turns with that tick, not with a frame callback of its own: that would
+/// draw the whole window at the display's rate for as long as the turn runs.
+#[must_use]
+pub fn ring(t: &Tokens, tick: u32) -> AnyElement {
+    Glyph::Running
+        .icon(t)
+        .transform(Transformation::rotate(percentage(
+            (tick % RING_TICKS) as f32 / RING_TICKS as f32,
+        )))
+        .into_any_element()
+}
+
+/// The meter's bar (§5, `▰`): 56 × 6 px.
+pub const METER: (f32, f32) = (56., 6.);
+
+/// The role the meter fills with: `accent`, `warn` past the proactive mark.
+#[must_use]
+pub fn meter_role(near_full: bool) -> Role {
+    if near_full {
+        Role::Warn
+    } else {
+        Role::Accent
+    }
+}
+
+/// The meter's bar: `fraction` of it filled, on `line`.
+#[must_use]
+pub fn meter(t: &Tokens, fraction: f32, near_full: bool) -> AnyElement {
+    div()
+        .w(px(METER.0))
+        .h(px(METER.1))
+        .rounded(px(3.))
+        .bg(t.of(Role::Line))
+        .child(
+            div()
+                .h_full()
+                .rounded(px(3.))
+                .w(px(METER.0 * fraction))
+                .bg(t.of(meter_role(near_full))),
+        )
+        .into_any_element()
+}
+
+/// The send button's icon, its fill's role and its label (§5): a round
+/// `accent` button with an up arrow; a square Stop while a turn runs; `hint`
+/// under a question, whether a turn runs or not.
+#[must_use]
+pub fn send_look(running: bool, waiting: bool) -> (Chrome, Role, &'static str) {
+    let role = if waiting { Role::Hint } else { Role::Accent };
+    if running {
+        (Chrome::Stop, role, "Stop")
+    } else {
+        (Chrome::Send, role, "Send")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::*;
+
+    /// `app.md` §5's table: the shape and the role of each meaning, by
+    /// identity (`ModeBypass` and `Err` share a value and are two roles).
+    #[test]
+    fn each_glyph_is_the_icon_and_role_section_5_names() {
+        for (glyph, name, role) in [
+            (Glyph::Done, IconName::CircleCheck, Role::Ok),
+            (Glyph::Failed, IconName::CircleX, Role::Err),
+            (Glyph::Waiting, IconName::CircleQuestionMark, Role::Warn),
+            (Glyph::StoppedByYou, IconName::CirclePause, Role::Hint),
+            (Glyph::StoppedEarly, IconName::TriangleAlert, Role::Warn),
+            (Glyph::Reasoning, IconName::Sparkles, Role::Hint),
+            (Glyph::Retried, IconName::RotateCcw, Role::Hint),
+            (Glyph::Notice, IconName::Info, Role::Muted),
+            (Glyph::Running, IconName::LoaderCircle, Role::Accent),
+            (Glyph::Queued, IconName::CornerDownRight, Role::Hint),
+            (Glyph::Folded, IconName::ChevronRight, Role::Hint),
+            (Glyph::Unfolded, IconName::ChevronDown, Role::Hint),
+            (
+                Glyph::Mode(Mode::Default),
+                IconName::ShieldCheck,
+                Role::ModeDefault,
+            ),
+            (Glyph::Mode(Mode::Auto), IconName::Zap, Role::ModeAuto),
+            (
+                Glyph::Mode(Mode::Bypass),
+                IconName::ShieldOff,
+                Role::ModeBypass,
+            ),
+        ] {
+            assert_eq!(glyph.shape().path(), name.path(), "{glyph:?}");
+            assert_eq!(glyph.role(), role, "{glyph:?}");
+            for t in [Tokens::dark(), Tokens::light()] {
+                assert_eq!(glyph.paint(&t), t.of(role), "{glyph:?} is painted by role");
+            }
+        }
+    }
+
+    /// One shape, one meaning: no two glyphs share a shape, and a control's
+    /// icon is never a glyph's, except that closing, dismissing and removing
+    /// are all the one cross.
+    #[test]
+    fn one_shape_carries_one_meaning() {
+        let mut seen: Vec<(String, String)> = Vec::new();
+        for glyph in Glyph::ALL {
+            seen.push((glyph.shape().path().to_string(), format!("{glyph:?}")));
+        }
+        for chrome in Chrome::ALL {
+            seen.push((chrome.shape().path().to_string(), format!("{chrome:?}")));
+        }
+        for (at, (path, who)) in seen.iter().enumerate() {
+            for (other_path, other) in &seen[at + 1..] {
+                let crosses = ["ClosePane", "Dismiss", "Remove"];
+                let both_crosses =
+                    crosses.contains(&who.as_str()) && crosses.contains(&other.as_str());
+                assert!(
+                    path != other_path || both_crosses,
+                    "{who} and {other} are both {path}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_send_button_is_an_arrow_a_square_or_grey() {
+        assert_eq!(
+            send_look(false, false),
+            (Chrome::Send, Role::Accent, "Send")
+        );
+        assert_eq!(send_look(true, false), (Chrome::Stop, Role::Accent, "Stop"));
+        assert_eq!(send_look(true, true), (Chrome::Stop, Role::Hint, "Stop"));
+        assert_eq!(
+            send_look(false, true),
+            (Chrome::Send, Role::Hint, "Send"),
+            "a question with no turn (the pane's own run) is grey too"
+        );
+    }
+
+    #[test]
+    fn the_meter_is_accent_and_warn_past_the_mark() {
+        assert_eq!(meter_role(false), Role::Accent);
+        assert_eq!(meter_role(true), Role::Warn);
+        assert!((METER.0 - 56.).abs() < f32::EPSILON && (METER.1 - 6.).abs() < f32::EPSILON);
+    }
+
+    /// The icons the app can draw all resolve in the asset source.
+    #[test]
+    fn every_icon_resolves_in_the_assets() {
+        use gpui_kit::AssetSource as _;
+        let mut names: Vec<IconName> = Glyph::ALL.iter().map(|glyph| glyph.shape()).collect();
+        names.extend(Chrome::ALL.iter().map(|chrome| chrome.shape()));
+        names.push(IconName::Check);
+        for name in names {
+            let path = name.path();
+            let svg = crate::assets::AppAssets.load(&path).unwrap();
+            assert!(svg.is_some_and(|svg| svg.starts_with(b"<svg")), "{path}");
+        }
+    }
+
+    fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                rust_files(&path, found);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                found.push(path);
+            }
+        }
+    }
+
+    /// Whether a line of code names an icon: the enum of gpui-kit's, or the
+    /// path of one of its SVGs.
+    fn names_an_icon(code: &str) -> bool {
+        code.contains("IconName") || code.contains("icons/")
+    }
+
+    #[test]
+    fn the_icon_scan_sees_each_way_to_name_one() {
+        for planted in [
+            "Icon::new(IconName::CircleCheck)",
+            "use gpui_kit::assets::IconName;",
+            "let icon = gpui_kit::assets::IconName::Square;",
+            "Icon::empty().path(\"icons/circle-check.svg\")",
+        ] {
+            assert!(names_an_icon(planted), "{planted}");
+        }
+        for fine in [
+            "icons::Glyph::Done.icon(&t)",
+            "Chrome::Edit.icon()",
+            "let icons = 3;",
+        ] {
+            assert!(!names_an_icon(fine), "{fine}");
+        }
+    }
+
+    /// `app.md` §5: a status icon comes from this module, never from a
+    /// literal elsewhere. The asset list (`assets.rs`) is the other file that
+    /// has to name them, to embed them.
+    #[test]
+    fn no_other_module_names_an_icon() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        rust_files(&src, &mut files);
+        assert!(files.len() > 5, "{files:?}");
+        let mut offenders = Vec::new();
+        for path in files
+            .iter()
+            .filter(|path| !path.ends_with("src/icons.rs") && !path.ends_with("src/assets.rs"))
+        {
+            let source = std::fs::read_to_string(path).unwrap();
+            // A file's production code ends at its inline test module.
+            let mut lines = source.lines().enumerate().peekable();
+            while let Some((at, line)) = lines.next() {
+                let trimmed = line.trim();
+                let next = lines.peek().map_or("", |(_, next)| next.trim());
+                if trimmed == "#[cfg(test)]" && next.starts_with("mod ") && next.ends_with('{') {
+                    break;
+                }
+                if !trimmed.starts_with("//") && names_an_icon(line) {
+                    offenders.push(format!("{}:{}: {trimmed}", path.display(), at + 1));
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "an icon is named outside icons.rs; add it to Glyph or Chrome there:\n{}",
+            offenders.join("\n")
+        );
+    }
+}

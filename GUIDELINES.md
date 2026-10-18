@@ -90,8 +90,9 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
   coverage floor never goes down. [Frontends](docs/design/frontends.md),
   [CONTRIBUTING.md](CONTRIBUTING.md#the-gates)
 - **A change to what the TUI draws updates [its spec](docs/design/tui.md) and
-  its golden screens**; a change to what ACP sends updates
-  [acp.md](docs/design/acp.md).
+  its golden screens**, and a change to what the app draws updates
+  [its spec](docs/design/app.md) and its screenshot references; a change to
+  what ACP sends updates [acp.md](docs/design/acp.md).
 
 ## Where to look
 

@@ -25,7 +25,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use agent::turn::{detail, Block};
-use gpui_kit::assets::IconName;
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::TextViewStyle;
@@ -44,10 +43,10 @@ pub(in crate::views) use self::diff::{render as render_diff, DiffBlock, DiffRow,
 use self::frame::Frame;
 use self::plan::{Opened, Place, Row};
 use self::prose::Linked;
-pub(in crate::views) use self::step::ring;
 use super::pane::StepKey;
 use super::Workspace;
 use crate::conversation::Conversation;
+use crate::icons::Glyph;
 use crate::theme::{self, tokens, Tokens};
 
 /// The widest the transcript's content gets.
@@ -432,8 +431,8 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
 fn row_view(p: &Paint, ix: usize, row: &Row) -> AnyElement {
     let element = match row.place {
         Place::Notice(at) => prose::notice(
-            IconName::Info,
-            p.t.muted,
+            Glyph::Notice,
+            &p.t,
             p.notices.get(at).cloned().unwrap_or_default(),
             ix,
         ),

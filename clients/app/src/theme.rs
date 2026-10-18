@@ -9,14 +9,19 @@ use std::borrow::Cow;
 
 use std::sync::Arc;
 
+use agent::config::ThemeChoice;
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::text::TextViewStyle;
 use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeRegistry};
 use gpui_kit::{
     px, rems, rgb, App, Global, HighlightStyle, Hsla, Rgba, SharedString, StyleRefinement,
-    Styled as _, Window,
+    Styled as _, Window, WindowAppearance,
 };
 use serde_json::json;
+
+/// A colour, as the tokens hold it: what a function that hands one back
+/// returns (writing `Hsla` before a brace is what the scan below flags).
+pub type Colour = Hsla;
 
 /// The design's colour tokens for one mode (`app.md` §4).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -174,6 +179,89 @@ impl Tokens {
     /// Nothing at all: a box with no fill.
     pub fn clear(&self) -> Hsla {
         at(self.bg, 0.)
+    }
+}
+
+/// What a token is for (`app.md` §4's Role column): a view, an icon or a test
+/// names the role, and the theme in force gives it its colour, so the same
+/// role is the same thing in dark and light. Two roles may share a value (the
+/// `bypass` mode and `err` are both red) and stay two roles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Bg,
+    Sunk,
+    Surface,
+    Raised,
+    Line,
+    Text,
+    Muted,
+    Hint,
+    Accent,
+    AccentSoft,
+    Glint,
+    Ok,
+    Warn,
+    Err,
+    ModeDefault,
+    ModeAuto,
+    ModeBypass,
+    TagPath,
+    ChipImage,
+    ChipPaste,
+}
+
+impl Role {
+    /// Every role, in §4's order.
+    pub const ALL: [Self; 20] = [
+        Self::Bg,
+        Self::Sunk,
+        Self::Surface,
+        Self::Raised,
+        Self::Line,
+        Self::Text,
+        Self::Muted,
+        Self::Hint,
+        Self::Accent,
+        Self::AccentSoft,
+        Self::Glint,
+        Self::Ok,
+        Self::Warn,
+        Self::Err,
+        Self::ModeDefault,
+        Self::ModeAuto,
+        Self::ModeBypass,
+        Self::TagPath,
+        Self::ChipImage,
+        Self::ChipPaste,
+    ];
+}
+
+impl Tokens {
+    /// The colour of `role` in this set.
+    #[must_use]
+    pub fn of(&self, role: Role) -> Colour {
+        match role {
+            Role::Bg => self.bg,
+            Role::Sunk => self.sunk,
+            Role::Surface => self.surface,
+            Role::Raised => self.raised,
+            Role::Line => self.line,
+            Role::Text => self.text,
+            Role::Muted => self.muted,
+            Role::Hint => self.hint,
+            Role::Accent => self.accent,
+            Role::AccentSoft => self.accent_soft,
+            Role::Glint => self.glint,
+            Role::Ok => self.ok,
+            Role::Warn => self.warn,
+            Role::Err => self.err,
+            Role::ModeDefault => self.mode_default,
+            Role::ModeAuto => self.mode_auto,
+            Role::ModeBypass => self.mode_bypass,
+            Role::TagPath => self.tag_path,
+            Role::ChipImage => self.chip_image,
+            Role::ChipPaste => self.chip_paste,
+        }
     }
 }
 
@@ -392,6 +480,80 @@ pub fn install(cx: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The theme the person chose (`ui.theme`), kept so that a change of the
+/// system's appearance knows whether to follow it.
+#[derive(Debug, Clone, Copy)]
+struct Chosen(ThemeChoice);
+
+impl Global for Chosen {}
+
+/// Whether the system is in its dark appearance.
+#[must_use]
+pub fn system_is_dark(appearance: WindowAppearance) -> bool {
+    !matches!(
+        appearance,
+        WindowAppearance::Light | WindowAppearance::VibrantLight
+    )
+}
+
+/// Whether the window draws dark under `choice` (`ui.theme`), where the
+/// system is dark or not: `auto` follows the system.
+#[must_use]
+pub fn dark_for(choice: ThemeChoice, system_dark: bool) -> bool {
+    match choice {
+        ThemeChoice::Auto => system_dark,
+        ThemeChoice::Dark => true,
+        ThemeChoice::Light => false,
+    }
+}
+
+/// The theme in force by choice: what `ui.theme` says, `auto` until a choice
+/// is made.
+#[must_use]
+pub fn chosen(cx: &App) -> ThemeChoice {
+    cx.try_global::<Chosen>()
+        .map_or(ThemeChoice::Auto, |chosen| chosen.0)
+}
+
+/// Take `choice` (`ui.theme`) as the theme and put its set in force, where
+/// the system is in `appearance`.
+pub fn choose(
+    choice: ThemeChoice,
+    appearance: WindowAppearance,
+    window: Option<&mut Window>,
+    cx: &mut App,
+) {
+    cx.set_global(Chosen(choice));
+    set_dark(dark_for(choice, system_is_dark(appearance)), window, cx);
+}
+
+/// The system went to `appearance`: an `auto` theme goes with it (§4), a
+/// `dark` or `light` one stays. Whether the windows must draw again.
+pub fn follow_system(
+    appearance: WindowAppearance,
+    window: Option<&mut Window>,
+    cx: &mut App,
+) -> bool {
+    if chosen(cx) != ThemeChoice::Auto {
+        return false;
+    }
+    set_dark(system_is_dark(appearance), window, cx);
+    true
+}
+
+/// Make `window` follow the system's appearance: when it changes, an `auto`
+/// theme goes with it (§4) and every window is drawn again. Registered on the
+/// main window, whose closing ends the app.
+pub fn watch_system(window: &mut Window) {
+    window
+        .observe_window_appearance(|window, cx| {
+            if follow_system(window.appearance(), Some(window), cx) {
+                cx.refresh_windows();
+            }
+        })
+        .detach();
+}
+
 /// Put the dark or the light set in force.
 pub fn set_dark(dark: bool, window: Option<&mut Window>, cx: &mut App) {
     cx.set_global(if dark {
@@ -439,6 +601,76 @@ mod tests {
         assert_eq!(hex(light.surface), "#ffffff");
         assert_eq!(hex(dark.scrim), "#00000059", "black 35%");
         assert_eq!(hex(light.scrim), "#00000033", "black 20%");
+    }
+
+    /// The hue of a token in degrees.
+    fn hue(colour: Hsla) -> f32 {
+        colour.h * 360.
+    }
+
+    /// Whether `degrees` lies in `from..to` (a band across 0° wraps).
+    fn within(degrees: f32, from: f32, to: f32) -> bool {
+        if from <= to {
+            (from..=to).contains(&degrees)
+        } else {
+            degrees >= from || degrees <= to
+        }
+    }
+
+    /// `app.md` §4: a role is one thing in both sets. Each colour role keeps
+    /// its hue (what it means: green is done, red failed, amber attention,
+    /// orange Lulu, blue auto), the text roles keep their order of contrast
+    /// with the ground, and the surfaces keep their order, so an element
+    /// painted by role reads the same in dark and light.
+    #[test]
+    fn each_role_means_the_same_in_both_sets() {
+        for (role, from, to) in [
+            (Role::Accent, 10., 30.),
+            (Role::Ok, 90., 120.),
+            (Role::Warn, 35., 50.),
+            (Role::Err, 348., 12.),
+            (Role::ModeDefault, 65., 90.),
+            (Role::ModeAuto, 205., 230.),
+            (Role::ModeBypass, 348., 12.),
+            (Role::TagPath, 210., 235.),
+            (Role::ChipImage, 15., 35.),
+            (Role::ChipPaste, 165., 190.),
+        ] {
+            for t in [Tokens::dark(), Tokens::light()] {
+                let degrees = hue(t.of(role));
+                assert!(
+                    within(degrees, from, to),
+                    "{role:?} is {degrees:.0}° in the {} set, not {from}..{to}",
+                    if t.dark { "dark" } else { "light" }
+                );
+            }
+        }
+        for t in [Tokens::dark(), Tokens::light()] {
+            let name = if t.dark { "dark" } else { "light" };
+            let away = |role: Role| (t.of(role).l - t.bg.l).abs();
+            assert!(
+                away(Role::Text) > away(Role::Muted) && away(Role::Muted) > away(Role::Hint),
+                "text, muted and hint fade towards the ground in {name}"
+            );
+            assert!(
+                away(Role::Hint) > away(Role::Line),
+                "a line is quieter than hint in {name}"
+            );
+            assert!(
+                t.sunk.l < t.bg.l && t.bg.l < t.surface.l,
+                "sunk, bg, surface rise in {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_role_is_not_a_value() {
+        let t = Tokens::dark();
+        assert_eq!(t.of(Role::ModeBypass), t.of(Role::Err), "same red");
+        assert_ne!(Role::ModeBypass, Role::Err, "two roles");
+        for role in Role::ALL {
+            let _ = t.of(role);
+        }
     }
 
     #[test]

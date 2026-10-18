@@ -74,3 +74,6 @@ gpui-kit = { workspace = true, features = ["test-support"] }
 # throwaway file.
 agent = { path = "../../sdk/agent", features = ["test-support"] }
 tempfile = "3"
+# Reads the committed references the screenshot tests compare with
+# (`docs/design/app-screens/`); gpui renders with the same crate.
+image = { version = "0.25", default-features = false, features = ["png"] }

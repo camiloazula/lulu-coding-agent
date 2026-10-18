@@ -6,8 +6,7 @@
 //! (§9.12). The transient words (`press esc again to clear`, `enter queues
 //! while the turn runs`) take the left side for the moment they apply.
 
-use capability_permission::Mode;
-use gpui_kit::component::{h_flex, Icon, Sizable as _};
+use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement,
@@ -18,26 +17,15 @@ use agent::commands::Builtin;
 
 use super::composer::Which;
 use super::Workspace;
+use crate::icons::{self, Glyph};
 use crate::keymap::{self, Act, Binding};
 use crate::palette::Scope;
 use crate::theme::{mono, tokens, Tokens};
-
-/// The meter's bar (§5): 56 × 6 px.
-const METER: (f32, f32) = (56., 6.);
 
 /// The centre column under this width drops the profile from the tray, and
 /// under [`NARROW`] shortens the model to its first word (§7).
 const COMPACT: f32 = 760.;
 const NARROW: f32 = 620.;
-
-/// The icon and token of a permission mode (§5).
-pub(super) fn mode_look(mode: Mode, t: &Tokens) -> (gpui_kit::assets::IconName, gpui_kit::Hsla) {
-    match mode {
-        Mode::Default => (gpui_kit::assets::IconName::ShieldCheck, t.mode_default),
-        Mode::Auto => (gpui_kit::assets::IconName::Zap, t.mode_auto),
-        Mode::Bypass => (gpui_kit::assets::IconName::ShieldOff, t.mode_bypass),
-    }
-}
 
 pub(super) fn render(
     ws: &Workspace,
@@ -62,7 +50,6 @@ pub(super) fn render(
     };
 
     let near_full = facts.near_full();
-    let fill = if near_full { t.warn } else { t.accent };
     let meter = h_flex()
         .id("meter")
         .test_support()
@@ -78,20 +65,7 @@ pub(super) fn render(
                 .build(window, cx)
         })
         .on_click(cx.listener(|ws, _, window, cx| ws.toggle_inspector(window, cx)))
-        .child(
-            div()
-                .w(px(METER.0))
-                .h(px(METER.1))
-                .rounded(px(3.))
-                .bg(t.line)
-                .child(
-                    div()
-                        .h_full()
-                        .rounded(px(3.))
-                        .w(px(METER.0 * facts.fraction()))
-                        .bg(fill),
-                ),
-        )
+        .child(icons::meter(&t, facts.fraction(), near_full))
         .when_some(facts.percent(), |meter, percent| {
             meter.child(
                 div()
@@ -153,7 +127,8 @@ fn facts_row(
 ) -> AnyElement {
     let facts = &ws.facts;
     let mode = facts.mode();
-    let (mode_icon, mode_colour) = mode_look(mode, t);
+    let mode_glyph = Glyph::Mode(mode);
+    let mode_colour = mode_glyph.paint(t);
     let model = {
         let model = facts.model();
         if centre < NARROW {
@@ -179,7 +154,7 @@ fn facts_row(
                 ))
                 .build(window, cx)
             })
-            .child(Icon::new(mode_icon).small())
+            .child(mode_glyph.icon(t))
             .child(mode.as_str())
             .into_any_element(),
         fact("fact-model", Which::Model, open, t, cx)

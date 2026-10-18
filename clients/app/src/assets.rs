@@ -19,6 +19,8 @@ gpui_kit::assets::icon_assets!(
         X,
         RotateCcw,
         CirclePause,
+        Play,
+        ArrowRight,
     ]
 );
 
@@ -63,6 +65,8 @@ mod tests {
             "icons/x.svg",
             "icons/rotate-ccw.svg",
             "icons/circle-pause.svg",
+            "icons/play.svg",
+            "icons/arrow-right.svg",
             "icons/sparkles.svg",
             "icons/corner-down-right.svg",
         ] {

@@ -23,7 +23,7 @@ use gpui_kit::component::input::{
     Editor, EditorState, Enter, Escape, IndentInline, InputEvent, MoveDown, MoveUp, OutdentInline,
     Paste, TextDecoration, TextDecorationCollection,
 };
-use gpui_kit::component::{h_flex, v_flex, Icon, IconName, Sizable as _};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::{
@@ -37,6 +37,7 @@ use futures::FutureExt as _;
 
 use super::{inspector, popover, settings, tray, Link, Workspace};
 use crate::composer::{self, Attached, Held, HeldPaste, Submission};
+use crate::icons::{self, Chrome};
 use crate::popover::{Answer, Sheet};
 use crate::popovers;
 use crate::theme::{mono, tokens, Tokens};
@@ -1374,7 +1375,7 @@ fn attachments(
                 gpui_kit::component::tooltip::Tooltip::new("Remove").build(window, cx)
             })
             .on_click(cx.listener(move |ws, _, window, cx| ws.remove_chip(&chip, window, cx)))
-            .child(Icon::new(IconName::Close).small())
+            .child(Chrome::Remove.icon())
     };
     let mut cards: Vec<gpui_kit::AnyElement> = Vec::new();
     for attached in images {
@@ -1414,7 +1415,7 @@ fn attachments(
                         .rounded(px(3.))
                         .bg(t.accent_soft)
                         .text_color(t.chip_paste)
-                        .child(Icon::new(IconName::File).small()),
+                        .child(Chrome::File.icon()),
                 )
                 .child(
                     v_flex()
@@ -1452,15 +1453,8 @@ fn send_button(
     waiting: bool,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let (icon, fill, label) = if running {
-        (
-            Icon::new(gpui_kit::assets::IconName::Square),
-            if waiting { t.hint } else { t.accent },
-            "Stop",
-        )
-    } else {
-        (Icon::new(IconName::ArrowUp), t.accent, "Send")
-    };
+    let (chrome, role, label) = icons::send_look(running, waiting);
+    let fill = t.of(role);
     div()
         .id("send")
         .test_support()
@@ -1471,7 +1465,7 @@ fn send_button(
         .flex()
         .items_center()
         .justify_center()
-        .child(icon.small().text_color(t.bg))
+        .child(chrome.painted(t.bg))
         // Under a question the button is grey and does nothing: the question
         // is answered on its card, and Stop is not how it ends.
         .when(!waiting, |button| {

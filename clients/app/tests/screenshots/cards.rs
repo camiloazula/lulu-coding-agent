@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use super::theme::Part as Ink;
 use agent::turn::Block;
 use agent::{AgentErrorSource, AgentEvent, AgentOp, ApprovalAnswer, IncompleteReason, Part};
 use gpui_kit::component::Root;
@@ -17,6 +18,7 @@ use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHand
 use lulu_app::bridge::Bridge;
 use lulu_app::facts::Facts;
 use lulu_app::settings::Saver;
+use lulu_app::theme::Role;
 use lulu_app::views::{Link, Workspace};
 use serde_json::json;
 
@@ -145,7 +147,10 @@ pub(crate) fn wait_for(
 /// The Approval board: the question card with its three buttons and `why am
 /// I asked?`, the step it is about saying `waiting on you`, the composer
 /// disabled with its placeholder, no live line. Then its keys.
-pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path) {
+pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
     let file = repo().join(SHELL_RS);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, KEYS_BEFORE).unwrap();
@@ -204,7 +209,12 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path) {
         Some(true),
         "the card has the keyboard"
     );
-    capture(&mut cx, handle, out, "app-approval-dark");
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-approval", dark),
+    );
 
     press(&mut cx, handle, "down");
     assert_eq!(selected(&mut cx, handle, ("choice", 1_usize)), Some(true));
@@ -1095,7 +1105,10 @@ fn way_base(cx: &mut HeadlessAppContext, agent: &Linked) -> Option<usize> {
 /// The States board: notices, a turn that ended stopped early, one stopped by
 /// you, a server out of memory with its buttons, the shell and aside cards
 /// with theirs, two attachments in the composer, bypass in the tray.
-pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path) {
+pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
     let mut entity = None;
     let handle = open(&mut cx, 1100., &mut entity);
     let ws = entity.unwrap();
@@ -1219,7 +1232,33 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path) {
     .unwrap();
     render(&mut cx, handle);
 
-    capture(&mut cx, handle, out, "app-states-dark");
+    // The icons and words are painted in their roles in either theme: the
+    // bypass mode in the tray, a problem's title, a failed run's icon and a
+    // stopped turn's notice (§5).
+    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let problems = rows_of(&mut cx, handle, "problem", count);
+    let notices = rows_of(&mut cx, handle, "notice", count);
+    super::theme::drawn_in_roles(
+        &mut cx,
+        handle,
+        &[
+            ("fact-mode".into(), Ink::Whole, Role::ModeBypass),
+            (
+                ("problem", *problems.last().unwrap()).into(),
+                Ink::Top(22.),
+                Role::Err,
+            ),
+            (("notice", notices[0]).into(), Ink::Whole, Role::Hint),
+            (("shell-run", 0usize).into(), Ink::Left(24.), Role::Err),
+        ],
+    );
+
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-states", dark),
+    );
 
     // The problems say what happened, and only the latest has buttons.
     let base = way_base_of(&mut cx, handle).expect("the buttons");
@@ -1279,8 +1318,7 @@ fn way_base_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> Optio
     .unwrap()
 }
 
-pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: PathBuf) {
-    approval_board(context(), &out);
+pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     answers_reach_the_agent(context());
     shell_runs_go_with_the_next_message(context());
     the_aside_is_kept_or_dismissed(context());
@@ -1288,5 +1326,4 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: PathBuf) {
     the_keyboard_is_never_the_questions_while_something_is_open(context());
     a_question_outside_a_turn_and_the_pane(context());
     problem_buttons_do_what_the_tui_offers(context());
-    states_board(context(), &out);
 }

@@ -45,7 +45,7 @@ pub(crate) enum Seen {
 
 /// A folder named `name` in the boards' temporary directory.
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join("lulu-boards").join(name);
+    let dir = super::golden::scratch().join(name);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -84,7 +84,7 @@ fn session(
 /// A link to a stand-in agent: it answers the session reservation and writes
 /// down what the permission capability's ops are.
 fn stand_in(bridge: &Bridge) -> (Link, Arc<Mutex<Vec<Seen>>>) {
-    let dir = std::env::temp_dir().join("lulu-boards").join("stand-in");
+    let dir = super::golden::scratch().join("stand-in");
     std::fs::create_dir_all(&dir).unwrap();
     let saver = Arc::new(Saver::new(
         agent::Config::default(),
@@ -131,7 +131,7 @@ fn stand_in_with(bridge: &Bridge, saver: Arc<Saver>) -> (Link, Arc<Mutex<Vec<See
             log.lock().unwrap().push(note);
         }
     }));
-    let dir = std::env::temp_dir().join("lulu-boards").join("stand-in");
+    let dir = super::golden::scratch().join("stand-in");
     std::fs::create_dir_all(&dir).unwrap();
     let memory = capability_memory::MemoryCapability::with_file_backend(dir.join("sessions"));
     let link = Link {
@@ -510,7 +510,10 @@ fn lulu_sdk_io(folder: &Path) -> lulu_sdk::capabilities::io::LocalIo {
 /// The Approval board (§9.11, §11): this session's question as a card, the
 /// sidebar marking it and another workspace's session as waiting, and that
 /// session's question announced with Allow once / Deny / Open session.
-pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path) {
+pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
     let file = super::boards::repo().join(SHELL_RS);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, super::boards::KEYS_BEFORE).unwrap();
@@ -580,7 +583,12 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path) {
         rig.record.borrow().up.is_empty(),
         "with the window in front the system says nothing"
     );
-    capture(&mut cx, rig.handle, out, "app-approval-sessions-dark");
+    capture(
+        &mut cx,
+        rig.handle,
+        out,
+        &super::golden::named("app-approval-sessions", dark),
+    );
 }
 
 impl Rig {

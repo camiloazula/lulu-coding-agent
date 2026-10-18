@@ -34,7 +34,7 @@ fails.
 | `just notices-check` | both notices files match `Cargo.lock`: fails when a dependency was added, removed or bumped without `just notices` (needs `cargo-about`) |
 | `just coverage` | line coverage of every package but the desktop app, against the floor in the `justfile` (`--fail-under-lines`, mirrored in `.github/workflows/coverage.yml`); raise both as coverage lands, never lower them to pass |
 | `just clippy-app` | the clippy gate on the desktop app (`clients/app`), zero warnings |
-| `just test-app` | the desktop app's tests: its unit tests and the headless screenshot test (macOS), which renders the Working and Done boards from scripted sessions, a scripted turn and a live one against a loopback fake model into `target/screenshots/`, and scrolls a 2,000-step session |
+| `just test-app` | the desktop app's tests: its unit tests and the headless screenshot test (macOS), which renders each board of [app.md](docs/design/app.md) §11 from a scripted session, dark and light, into `target/screenshots/` and fails when one differs from its reference in `docs/design/app-screens/`, runs a live turn against a loopback fake model, and scrolls a 2,000-step session |
 
 Run `cargo lint` on its own first: a lint error is cheaper to find before the
 long test build than after it.
@@ -75,6 +75,9 @@ Other recipes:
 - A change to what the terminal UI draws updates its golden screens: run
   `cargo test -p lulu --all-features -- --ignored bless_the_golden_screens` and
   read the diff before committing it.
+- A change to what the desktop app draws updates its references: run
+  `cargo test -p lulu-app --test screenshots -- bless` and read the PNG diff
+  before committing it.
 
 ## Submitting a change
 

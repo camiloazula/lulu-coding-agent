@@ -10,8 +10,7 @@ use std::rc::Rc;
 use agent::present::{self, FileChange};
 use agent::question::{Choice, Gate, Preview, Prompt, COMMAND_ROWS};
 use capability_permission::Mode;
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, Context, FocusHandle, FontWeight, InteractiveElement as _,
@@ -20,6 +19,7 @@ use gpui_kit::{
 };
 
 use super::super::diff::{self, EditInfo};
+use crate::icons::Glyph;
 use crate::theme::{highlight_theme, Tokens};
 use crate::views::Workspace;
 
@@ -145,7 +145,7 @@ fn head(
                 .gap(px(8.))
                 .text_color(t.warn)
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(Icon::new(IconName::CircleQuestionMark).small())
+                .child(Glyph::Waiting.icon(&t))
                 .child(title.to_string()),
         )
         .when_some(reason, |row, reason| {

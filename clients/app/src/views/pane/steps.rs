@@ -15,9 +15,8 @@ use agent::present;
 use agent::turn::detail::{self, Content, Tone};
 use agent::turn::diff::Extent;
 use agent::turn::{Block, ToolStatus, Verb};
-use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Escape, Input};
-use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, point, px, AnyElement, App, Context, FontWeight, HighlightStyle, InteractiveElement as _,
@@ -27,8 +26,9 @@ use gpui_kit::{
 
 use super::{Drawn, Pane, StepKey, ROW};
 use crate::conversation::target_words;
+use crate::icons::{self, Glyph};
 use crate::theme::{highlight_theme, mono, Tokens};
-use crate::views::transcript::{render_diff, ring, DiffBlock, DiffRow, Marks};
+use crate::views::transcript::{render_diff, DiffBlock, DiffRow, Marks};
 use crate::views::Workspace;
 
 /// Chars before the code in a diff's row of content: the sign and a space.
@@ -197,11 +197,12 @@ pub(super) fn tab(
         )
     } else {
         pane.notice.as_ref().map(|(words, failed)| {
-            let (icon, colour) = if *failed {
-                (IconName::CircleX, t.err)
+            let glyph = if *failed {
+                Glyph::Failed
             } else {
-                (IconName::Info, t.muted)
+                Glyph::Notice
             };
+            let colour = glyph.paint(t);
             h_flex()
                 .id("pane-notice")
                 .test_support()
@@ -212,7 +213,7 @@ pub(super) fn tab(
                 .border_t_1()
                 .border_color(t.line)
                 .text_color(colour)
-                .child(Icon::new(icon).small())
+                .child(glyph.icon(t))
                 .child(words.clone())
                 .into_any_element()
         })
@@ -275,15 +276,9 @@ fn head(
             ..
         } => {
             let icon = match status {
-                ToolStatus::Running => ring(t, tick),
-                ToolStatus::Done => Icon::new(IconName::CircleCheck)
-                    .small()
-                    .text_color(t.ok)
-                    .into_any_element(),
-                ToolStatus::Error => Icon::new(IconName::CircleX)
-                    .small()
-                    .text_color(t.err)
-                    .into_any_element(),
+                ToolStatus::Running => icons::ring(t, tick),
+                ToolStatus::Done => Glyph::Done.element(t),
+                ToolStatus::Error => Glyph::Failed.element(t),
             };
             let meta = running
                 .iter()
@@ -298,10 +293,7 @@ fn head(
             (icon, label.verb.clone(), target, meta)
         }
         Block::Thinking { elapsed_ms, .. } => (
-            Icon::new(IconName::Sparkles)
-                .small()
-                .text_color(t.hint)
-                .into_any_element(),
+            Glyph::Reasoning.element(t),
             elapsed_ms.map_or_else(
                 || "Thinking…".to_string(),
                 |ms| format!("Thought for {}", present::duration(ms)),
@@ -312,10 +304,7 @@ fn head(
         Block::RejectedDraft {
             capability, reason, ..
         } => (
-            Icon::new(IconName::RotateCcw)
-                .small()
-                .text_color(t.muted)
-                .into_any_element(),
+            Glyph::Retried.element(t),
             format!("{capability} rejected this draft"),
             agent::first_line(reason).to_string(),
             String::new(),

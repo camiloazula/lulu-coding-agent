@@ -124,9 +124,7 @@ fn save(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, out: &Path, nam
     let image = cx
         .capture_screenshot(handle.into())
         .expect("Metal rendering");
-    let path = out.join(format!("{name}.png"));
-    image.save(&path).unwrap();
-    eprintln!("wrote {}", path.display());
+    super::golden::record(&image, out, name);
 }
 
 /// The Settings window board: Providers, Groq's form, its key not used, Test
@@ -465,11 +463,9 @@ pub(crate) fn appearance_and_editor_are_saved(mut cx: HeadlessAppContext) {
     saver.change(|cfg| cfg.app.editor = None);
 }
 
-/// Every board of this window, in one go (`cargo test -p lulu-app --test
+/// Every check of this window but its board, in one go (`cargo test -p lulu-app --test
 /// screenshots -- settings`).
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
-    providers(context(), out, true);
-    providers(context(), out, false);
     a_key_saved_in_the_window_is_the_key_the_tui_finds(context());
     a_project_that_moves_the_address_shows_the_same_words(context());
     every_section_has_its_page(context());
@@ -477,7 +473,9 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     a_key_job_finishes_when_its_window_closes(context());
     pressing_create_saves_the_field_being_typed(context());
     appearance_and_editor_are_saved(context());
-    the_other_sections(context(), out);
+    for dark in [true, false] {
+        the_other_sections(context(), out, dark);
+    }
     commands_open_their_section(context());
 }
 
@@ -649,7 +647,10 @@ pub(crate) fn pressing_create_saves_the_field_being_typed(mut cx: HeadlessAppCon
     assert!(entry.is_ok());
 }
 
-pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path) {
+pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
     use agent::capabilities_core::Capability;
     use agent::model_ops::{ModelList, ModelListState};
     let dir = tempfile::tempdir().unwrap();
@@ -698,7 +699,12 @@ pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path) {
         })
         .unwrap();
         let file = section.name().to_lowercase().replace(' ', "-");
-        save(&mut cx, handle, out, &format!("app-settings-{file}-dark"));
+        save(
+            &mut cx,
+            handle,
+            out,
+            &super::golden::named(&format!("app-settings-{file}"), dark),
+        );
     }
 }
 
