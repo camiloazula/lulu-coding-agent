@@ -34,7 +34,15 @@ use clap::{error::ErrorKind, CommandFactory, Parser, Subcommand};
 use std::io::Write;
 
 #[derive(Parser, Debug)]
-#[command(name = "lulu", about = "LULU - Local Coding Agent", version)]
+#[command(
+    name = "lulu",
+    about = "LULU - Local Coding Agent",
+    version,
+    long_version = concat!(
+        env!("CARGO_PKG_VERSION"),
+        "\n\nThird-party licences: THIRD-PARTY-NOTICES-lulu.md, next to LICENSE-MIT and\nLICENSE-APACHE in every release and at the root of the source."
+    )
+)]
 struct Cli {
     /// Model ID as `provider:model`, where `provider` is the name of a configured
     /// provider (`anthropic`, `openai`, `Local Ollama`, ...; quote a name with

@@ -64,21 +64,32 @@ test-app:
 run-app:
     cargo run {{app}}
 
-# How cargo-about writes the desktop app's notices: the crates `lulu-app`
-# ships with (normal dependencies, the platforms deny.toml audits) and each
-# licence text once (clients/app/about.toml and about.hbs). It reads
-# Cargo.lock and builds nothing. Needs `cargo install cargo-about`.
-about := "cargo about generate --locked --fail -m clients/app/Cargo.toml -c clients/app/about.toml clients/app/about.hbs"
+# The binaries a release ships, each with the package that builds it.
+# `clients/cli/tests/notices.rs` keeps this list and the notices files in step.
+#
+# cargo-about writes each binary's notices: the crates it ships with (normal
+# dependencies, the platforms deny.toml audits) and each licence text once
+# (about.toml, about.hbs). It reads Cargo.lock and builds nothing. Needs
+# `cargo install cargo-about`.
+about := "cargo about generate --locked --fail -c about.toml about.hbs"
 
-# Write THIRD-PARTY-NOTICES.md, the desktop app's third-party licences.
+# Write THIRD-PARTY-NOTICES-lulu.md and THIRD-PARTY-NOTICES-lulu-app.md, the
+# third-party licences of each binary a release ships.
 notices:
-    {{about}} -o THIRD-PARTY-NOTICES.md
+    just _notice lulu clients/cli THIRD-PARTY-NOTICES-lulu.md
+    just _notice lulu-app clients/app THIRD-PARTY-NOTICES-lulu-app.md
 
-# Fail when THIRD-PARTY-NOTICES.md is not what `just notices` writes for Cargo.lock.
+# Fail when either notices file is not what `just notices` writes for Cargo.lock.
 notices-check:
-    mkdir -p target
-    {{about}} -o target/THIRD-PARTY-NOTICES.md
-    diff -u THIRD-PARTY-NOTICES.md target/THIRD-PARTY-NOTICES.md
+    mkdir -p target/notices
+    just _notice lulu clients/cli target/notices/THIRD-PARTY-NOTICES-lulu.md
+    just _notice lulu-app clients/app target/notices/THIRD-PARTY-NOTICES-lulu-app.md
+    diff -u THIRD-PARTY-NOTICES-lulu.md target/notices/THIRD-PARTY-NOTICES-lulu.md
+    diff -u THIRD-PARTY-NOTICES-lulu-app.md target/notices/THIRD-PARTY-NOTICES-lulu-app.md
+
+# One binary's notices: a title, then cargo-about's list for its package.
+_notice bin dir out:
+    (printf '# Third-party notices: {{bin}}\n'; {{about}} -m {{dir}}/Cargo.toml) > {{out}}
 
 # Ask the configured model the context-window question on this repository
 # and check the answer (the dogfood gate; clients/cli/tests/dogfood.rs). Manual:

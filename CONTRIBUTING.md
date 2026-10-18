@@ -31,6 +31,7 @@ fails.
 | `just verify` | `cargo fmt --all --check`, the clippy gate (zero warnings), and the tests, `--all-features --locked`, on every package but the desktop app |
 | `just msrv` | a `cargo check` on Rust 1.95, of every package but the desktop app |
 | `just deny` | the dependency gates in `deny.toml`: permissive licences only, crates.io only, no RustSec advisories |
+| `just notices-check` | both notices files match `Cargo.lock`: fails when a dependency was added, removed or bumped without `just notices` (needs `cargo-about`) |
 | `just coverage` | line coverage of every package but the desktop app, against the floor in the `justfile` (`--fail-under-lines`, mirrored in `.github/workflows/coverage.yml`); raise both as coverage lands, never lower them to pass |
 | `just clippy-app` | the clippy gate on the desktop app (`clients/app`), zero warnings |
 | `just test-app` | the desktop app's tests: its unit tests and the headless screenshot test (macOS), which renders the Working and Done boards from scripted sessions, a scripted turn and a live one against a loopback fake model into `target/screenshots/`, and scrolls a 2,000-step session |
@@ -53,6 +54,7 @@ once:
 
 ```sh
 cargo install cargo-deny                    # for just deny
+cargo install cargo-about                   # for just notices and notices-check
 cargo install cargo-llvm-cov                # for just coverage
 rustup component add llvm-tools-preview     # for just coverage
 ```
@@ -61,10 +63,10 @@ Other recipes:
 
 - `just run-app` opens the desktop app on the configured model (`LULU_HOME`
   and `LULU_KEYRING` work as for `lulu`).
-- `just notices` writes `THIRD-PARTY-NOTICES.md`, the licences of the crates
-  the desktop app ships with, and `just notices-check` fails when it no longer
-  matches `Cargo.lock`. Run both after a dependency change and commit the file.
-  They need `cargo install cargo-about`.
+- `just notices` writes `THIRD-PARTY-NOTICES-lulu.md` and
+  `THIRD-PARTY-NOTICES-lulu-app.md`, the licences of the crates each shipped
+  binary (`lulu`, `lulu-app`) is built from. Run it after a dependency change
+  and commit both files. They need `cargo install cargo-about`.
 
 - `just screenshots` regenerates the README's tour and stills from the headless
   UI tests.
@@ -82,7 +84,12 @@ Other recipes:
   descriptions.
 - Nothing is released yet. When there is a release, it is a version bump pull
   request, a tag that is never moved, release notes on GitHub, and a Homebrew
-  formula bump.
+  formula bump. Each release archive holds the binary it ships with
+  `LICENSE-MIT`, `LICENSE-APACHE` and that binary's notices file
+  (`THIRD-PARTY-NOTICES-lulu.md` for `lulu`, `THIRD-PARTY-NOTICES-lulu-app.md`
+  for `lulu-app`), generated at the release commit: run `just notices-check`
+  first and regenerate if it fails. Many licences, MIT included, require their
+  notice to travel with a binary.
 
 ## Reporting issues
 
