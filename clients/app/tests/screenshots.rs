@@ -35,8 +35,12 @@ mod composer;
 mod settings;
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/cards.rs"]
+mod cards;
+
+#[cfg(target_os = "macos")]
 mod macos {
-    use super::{boards, composer, inspector, live, palette_help, settings};
+    use super::{boards, cards, composer, inspector, live, palette_help, settings};
     use std::path::PathBuf;
 
     use agent::{AgentEvent, ToolLabel};
@@ -274,6 +278,7 @@ mod macos {
         capture("app-turn-light", false);
         composer::run(context, out_dir());
         settings::run(context, &out_dir());
+        cards::run(context, out_dir());
         palette_help::palette(context(), &out_dir(), true);
         palette_help::palette(context(), &out_dir(), false);
         palette_help::keys(context());

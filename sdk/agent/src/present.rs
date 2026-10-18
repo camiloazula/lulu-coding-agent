@@ -409,6 +409,48 @@ pub fn file_change(tool: ToolIdentity, result: &str) -> Option<FileChange> {
     })
 }
 
+/// One line summing up a call an approval asks about when it has no better
+/// preview (§9.11): the path of a file tool, the skill a trust prompt names,
+/// else the call's first argument. Values are quoted so the line reads as
+/// the thing being allowed; a skill's trust prompt names the skill rather
+/// than its hash.
+#[must_use]
+pub fn approval_summary(name: &str, args: &Value) -> String {
+    match ToolIdentity::parse(name) {
+        Some(identity) if identity.uses_path_arg() => {
+            let path = args.get("path").and_then(Value::as_str).unwrap_or("");
+            format!("\"{path}\"")
+        }
+        Some(ToolIdentity::UseSkill) => {
+            // Name the skill being trusted, not its hash: the generic object
+            // summary below would take the alphabetically-first key
+            // (`content_hash`), leaving the user approving blind.
+            let skill = args.get("skill").and_then(Value::as_str).unwrap_or("");
+            let root = args.get("root").and_then(Value::as_str).unwrap_or("");
+            let dir = args.get("directory").and_then(Value::as_str).unwrap_or("");
+            format!("{root} skill \"{skill}\" ({dir})")
+        }
+        _ => {
+            if let Some(path) = args.get("path").and_then(Value::as_str) {
+                return format!("\"{path}\"");
+            }
+            if let Value::Object(map) = args {
+                if let Some((key, value)) = map.iter().next() {
+                    let shown = match value {
+                        Value::String(text) => {
+                            let cut: String = text.chars().take(60).collect();
+                            format!("\"{cut}\"")
+                        }
+                        other => other.to_string(),
+                    };
+                    return format!("{key}: {shown}");
+                }
+            }
+            String::new()
+        }
+    }
+}
+
 /// An approval's first choice (§9.11): run this call.
 pub const ALLOW_ONCE: &str = "Allow once";
 
@@ -538,6 +580,24 @@ impl Problem {
         }
     }
 
+    /// What a frontend with buttons offers after this problem, first the one
+    /// to press (§9.10): the way to redo the turn where there is one
+    /// ([`Self::redo`]), then one for each command of [`Self::hints`] that is
+    /// an action (`/exit` is not).
+    #[must_use]
+    pub const fn ways(self) -> &'static [Way] {
+        match self {
+            Self::Incomplete { again: false } => {
+                &[Way::Resume, Way::StartOver, Way::TryAnotherModel]
+            }
+            Self::Incomplete { again: true } => &[Way::StartOver, Way::TryAnotherModel],
+            Self::Failed => &[Way::TryAgain, Way::ChangeProvider],
+            Self::OutOfMemory => &[Way::TryAgain, Way::Compact, Way::CapWindow],
+            Self::NotRun => &[Way::ChangeProvider],
+            Self::AgentGone => &[],
+        }
+    }
+
     /// The glyph before the title: `▲` for a turn that stopped early, `✗`
     /// for a failure.
     #[must_use]
@@ -597,6 +657,55 @@ impl Problem {
     }
 }
 
+/// One thing a button after a problem does (§9.10): the same ways the TUI
+/// offers as `enter` and as commands, worded for a button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// Send the message that resumes the turn that stopped early.
+    Resume,
+    /// Run the question that failed again (`/retry`).
+    TryAgain,
+    /// Run the last question again from scratch (`/retry`).
+    StartOver,
+    /// Choose another model (`/model`).
+    TryAnotherModel,
+    /// Choose another provider (`/model`).
+    ChangeProvider,
+    /// Shrink the conversation (`/compact`).
+    Compact,
+    /// Cap the model's context window so lulu keeps requests smaller
+    /// (`/model`).
+    CapWindow,
+}
+
+impl Way {
+    /// The button's label; one that opens a chooser ends in `…`.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Resume => "Resume",
+            Self::TryAgain => "Try again",
+            Self::StartOver => "Start over",
+            Self::TryAnotherModel => "Try another model…",
+            Self::ChangeProvider => "Change provider…",
+            Self::Compact => "Compact the conversation",
+            Self::CapWindow => "Cap the context window…",
+        }
+    }
+
+    /// The command that does the same, as the TUI offers it; `None` for
+    /// resuming, which is any message.
+    #[must_use]
+    pub const fn command(self) -> Option<&'static str> {
+        match self {
+            Self::Resume => None,
+            Self::TryAgain | Self::StartOver => Some("/retry"),
+            Self::TryAnotherModel | Self::ChangeProvider | Self::CapWindow => Some("/model"),
+            Self::Compact => Some("/compact"),
+        }
+    }
+}
+
 /// `text` as a sentence (§8's one line of cause): its whitespace folded,
 /// its first letter upper case (a mixed-case first word, a name like `oMLX`,
 /// keeps its spelling), a full stop at the end.
@@ -621,6 +730,14 @@ pub fn sentence(text: &str) -> String {
     }
     out
 }
+
+/// The notice `/retry` leaves where the new turn begins (§9.9): the last
+/// question is run again from scratch.
+pub const RETRYING: &str = "Running the last question again from scratch.";
+
+/// What a session is doing while a question waits for its answer: the sidebar
+/// says it beside the session, and the step it gates says it too.
+pub const WAITING_ON_YOU: &str = "waiting on you";
 
 /// The notice words while a turn compacts the conversation to make room
 /// for its next request (§9.9); `Compacted …` follows.

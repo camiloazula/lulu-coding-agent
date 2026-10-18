@@ -5,7 +5,7 @@ use serde_json::json;
 use super::{
     ago, allow_for_session, duration, exact_tokens, file_change, footer, meta, model_fact_rows,
     model_fact_summary, models, output, since, size, tokens, with_meta, FileChange, OutputRow,
-    Problem, Step,
+    Problem, Step, Way,
 };
 
 #[test]
@@ -789,4 +789,53 @@ fn something_that_waits_for_the_turn_says_so() {
         super::finish_turn_first("restarting the browser"),
         "Finish or cancel the current turn before restarting the browser."
     );
+}
+
+/// A button for every way the TUI offers: the redo where there is one, then
+/// one for each command that is an action. The first is the one to press, so
+/// it is the redo's whenever the problem has one, and the words cannot drift
+/// from `redo()` and `hints()`.
+#[test]
+fn every_way_the_tui_offers_is_a_button() {
+    for problem in Problem::ALL {
+        let ways = problem.ways();
+        let redo = ways
+            .first()
+            .filter(|way| matches!(way, Way::Resume | Way::TryAgain));
+        assert_eq!(redo.is_some(), problem.redo().is_some(), "{problem:?}");
+        let commands: Vec<&str> = ways.iter().filter_map(|way| way.command()).collect();
+        let offered: Vec<&str> = problem
+            .hints()
+            .iter()
+            .map(|hint| hint.command)
+            .filter(|command| *command != "/exit")
+            .collect();
+        let mut wanted = commands.clone();
+        // `/retry` as the redo of a failed run is not one of the hints.
+        if matches!(redo, Some(Way::TryAgain)) {
+            wanted.remove(0);
+        }
+        assert_eq!(wanted, offered, "{problem:?}");
+    }
+    assert_eq!(
+        Problem::OutOfMemory
+            .ways()
+            .iter()
+            .map(|way| way.label())
+            .collect::<Vec<_>>(),
+        [
+            "Try again",
+            "Compact the conversation",
+            "Cap the context window…"
+        ]
+    );
+    assert_eq!(
+        Problem::Incomplete { again: false }
+            .ways()
+            .iter()
+            .map(|way| way.label())
+            .collect::<Vec<_>>(),
+        ["Resume", "Start over", "Try another model…"]
+    );
+    assert!(Problem::AgentGone.ways().is_empty(), "nothing to press");
 }

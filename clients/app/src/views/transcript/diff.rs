@@ -81,15 +81,20 @@ impl EditInfo {
     pub(super) fn of(name: &str, result: &str) -> Option<Rc<Self>> {
         let tool = ToolIdentity::parse(name)?;
         let change = present::file_change(tool, result)?;
+        Some(Self::from_change(change))
+    }
+
+    /// The edit `change` describes: a question previews one before it is made.
+    pub(super) fn from_change(change: FileChange) -> Rc<Self> {
         let (added, removed) = change.line_changes();
-        Some(Rc::new(Self {
+        Rc::new(Self {
             added,
             removed,
             created: change.before.is_none(),
             change,
             step: RefCell::new(None),
             whole: RefCell::new(None),
-        }))
+        })
     }
 
     /// The diff under its step (`whole`: the rest of it, with the context

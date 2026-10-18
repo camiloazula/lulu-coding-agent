@@ -109,11 +109,11 @@ pub(crate) fn done(input: u32, output: u32) -> Vec<AgentEvent> {
     ]
 }
 
-const KEYS_BEFORE: &str = "pub fn keys_row_for(card: &ShellCard) -> Line {\n    // One verb per key, as every hint row (§6.3).\n    let _ = card;\n    let save = hint(\"enter\", \"save\");\n    let skip = hint(\"esc\", \"leave out\");\n    keys_row(&[save, skip])\n}\n";
-const KEYS_AFTER: &str = "pub fn keys_row_for(card: &ShellCard) -> Line {\n    // One verb per key, as every hint row (§6.3).\n    let _ = card;\n    let save = hint(\"enter\", \"save\");\n    let skip = hint(\"esc\", \"skip\");\n    keys_row(&[save, skip])\n}\n";
+pub(crate) const KEYS_BEFORE: &str = "pub fn keys_row_for(card: &ShellCard) -> Line {\n    // One verb per key, as every hint row (§6.3).\n    let _ = card;\n    let save = hint(\"enter\", \"save\");\n    let skip = hint(\"esc\", \"leave out\");\n    keys_row(&[save, skip])\n}\n";
+pub(crate) const KEYS_AFTER: &str = "pub fn keys_row_for(card: &ShellCard) -> Line {\n    // One verb per key, as every hint row (§6.3).\n    let _ = card;\n    let save = hint(\"enter\", \"save\");\n    let skip = hint(\"esc\", \"skip\");\n    keys_row(&[save, skip])\n}\n";
 
 /// A whole turn that is already over, as the first two of the boards.
-fn earlier_turns() -> Vec<(&'static str, Vec<Beat>)> {
+pub(crate) fn earlier_turns() -> Vec<(&'static str, Vec<Beat>)> {
     vec![
         (
             "map the TUI's shell card code",
@@ -153,10 +153,10 @@ fn earlier_turns() -> Vec<(&'static str, Vec<Beat>)> {
     ]
 }
 
-const PROMPT: &str = "the shell card should say @clients/cli/src/tui/shell.rs esc skip, not esc leave out. one verb per key, like every hint row";
+pub(crate) const PROMPT: &str = "the shell card should say @clients/cli/src/tui/shell.rs esc skip, not esc leave out. one verb per key, like every hint row";
 
 /// The third turn up to and including its two edits.
-fn third_turn_to_the_run() -> Vec<Beat> {
+pub(crate) fn third_turn_to_the_run() -> Vec<Beat> {
     vec![
         Beat::Events(vec![thought("The card says leave out where the rule says skip. ")]),
         wait(3_000),
@@ -188,7 +188,7 @@ fn third_turn_to_the_run() -> Vec<Beat> {
     ]
 }
 
-fn sessions() -> Vec<SessionRow> {
+pub(crate) fn sessions() -> Vec<SessionRow> {
     [
         "Shell card says esc skip",
         "Chips take syn_* colours",
@@ -219,7 +219,7 @@ pub(crate) fn repo() -> PathBuf {
 
 /// Play `beats` into the workspace, one render between each so the list
 /// has laid out what is there.
-fn play(
+pub(crate) fn play(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     ws: &Entity<Workspace>,
@@ -238,7 +238,7 @@ fn play(
 }
 
 /// Open the window on a still clock with the board's sidebar.
-fn open(
+pub(crate) fn open(
     cx: &mut HeadlessAppContext,
     width: f32,
     ws_out: &mut Option<Entity<Workspace>>,
@@ -258,7 +258,12 @@ fn open(
     .unwrap()
 }
 
-fn capture(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, out: &Path, name: &str) {
+pub(crate) fn capture(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    out: &Path,
+    name: &str,
+) {
     let image = cx
         .capture_screenshot(handle.into())
         .expect("Metal rendering");
@@ -269,7 +274,7 @@ fn capture(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, out: &Path, 
 
 /// Play the first two turns and the third's `rest`, in front of the board's
 /// sidebar.
-fn session(
+pub(crate) fn session(
     cx: &mut HeadlessAppContext,
     rest: Vec<Beat>,
 ) -> (WindowHandle<Root>, Entity<Workspace>) {
@@ -295,7 +300,7 @@ fn session_at(
     (handle, ws)
 }
 
-fn has(
+pub(crate) fn has(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     id: impl Into<gpui_kit::ElementId>,
@@ -306,7 +311,7 @@ fn has(
 }
 
 /// The `value` (meta words) of the element `id`.
-fn value_of(
+pub(crate) fn value_of(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     id: impl Into<gpui_kit::ElementId>,
@@ -323,7 +328,7 @@ fn value_of(
 
 /// Which row index (the second part of the `(name, ix)` id) a row of kind
 /// `name` has: the n-th one found.
-fn rows_of(
+pub(crate) fn rows_of(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     name: &'static str,

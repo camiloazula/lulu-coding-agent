@@ -38,8 +38,6 @@ pub(super) enum Place {
     Block(usize, usize),
     /// A step inside an unfolded run of reads: `(turn, block, step)`.
     Member(usize, usize, usize),
-    /// The question that waits on you.
-    Waiting,
 }
 
 /// One row of the list.
@@ -74,7 +72,7 @@ pub(super) fn folded(frame: &Frame, at: usize, opened: &Opened) -> bool {
 }
 
 /// The rows of the list, top to bottom.
-pub(super) fn plan(frame: &Frame, notices: usize, waiting: bool, opened: &Opened) -> Vec<Row> {
+pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     let mut push = |place: Place, stamp: u64, class: Class, prev: &mut Option<Class>| {
         let gap = prev.map_or(0., |prev| gap_between(prev, class));
@@ -112,9 +110,6 @@ pub(super) fn plan(frame: &Frame, notices: usize, waiting: bool, opened: &Opened
                 }
             }
         }
-    }
-    if waiting {
-        push(Place::Waiting, 0, Class::Other, &mut prev);
     }
     rows
 }
@@ -282,7 +277,7 @@ mod tests {
     #[test]
     fn a_finished_turn_that_is_not_the_last_folds_and_the_last_stays_open() {
         let frame = three_turns();
-        let rows = plan(&frame, 0, false, &Opened::default());
+        let rows = plan(&frame, 0, &Opened::default());
         assert_eq!(rows[0].place, Place::Folded(0));
         assert_eq!(rows[1].place, Place::Folded(1));
         assert_eq!(rows[2].place, Place::Block(2, 0), "the message");
@@ -295,7 +290,7 @@ mod tests {
         let frame = three_turns();
         let mut opened = Opened::default();
         opened.turns.insert(0);
-        let rows = plan(&frame, 0, false, &opened);
+        let rows = plan(&frame, 0, &opened);
         assert_eq!(rows[0].place, Place::Block(0, 0));
         assert_eq!(rows[1].place, Place::Block(0, 1));
         assert!(
@@ -318,7 +313,7 @@ mod tests {
         frame.sync(&conversation.turns());
         assert!(frame.turns[0].done && frame.turns[0].problem);
         assert!(!foldable(&frame, 0));
-        let rows = plan(&frame, 0, false, &Opened::default());
+        let rows = plan(&frame, 0, &Opened::default());
         assert_eq!(rows[0].place, Place::Block(0, 0));
     }
 
@@ -334,7 +329,7 @@ mod tests {
         finish(&mut conversation);
         let mut frame = Frame::default();
         frame.sync(&conversation.turns());
-        let shut = plan(&frame, 0, false, &Opened::default());
+        let shut = plan(&frame, 0, &Opened::default());
         let places: Vec<Place> = shut.iter().map(|row| row.place).collect();
         assert_eq!(
             places,
@@ -347,7 +342,7 @@ mod tests {
         );
         let mut opened = Opened::default();
         opened.folds.insert((0, 1));
-        let open = plan(&frame, 0, false, &opened);
+        let open = plan(&frame, 0, &opened);
         assert_eq!(open.len(), 7);
         assert_eq!(open[2].place, Place::Member(0, 1, 0));
         assert_ne!(open[1].stamp, shut[1].stamp, "the fold row changed");
@@ -356,7 +351,7 @@ mod tests {
     #[test]
     fn rows_are_spaced_by_what_they_are() {
         let frame = three_turns();
-        let rows = plan(&frame, 1, true, &Opened::default());
+        let rows = plan(&frame, 1, &Opened::default());
         assert_eq!(
             rows[0].gap.to_bits(),
             0f32.to_bits(),
@@ -373,7 +368,6 @@ mod tests {
             BETWEEN.to_bits(),
             "the first step under the message"
         );
-        assert_eq!(rows.last().unwrap().place, Place::Waiting);
     }
 
     #[test]
@@ -383,16 +377,16 @@ mod tests {
         conversation.apply(&call("a", "Read", "a.rs"));
         let mut frame = Frame::default();
         frame.sync(&conversation.turns());
-        let before = plan(&frame, 0, false, &Opened::default());
+        let before = plan(&frame, 0, &Opened::default());
         conversation.apply(&end("a"));
         frame.sync(&conversation.turns());
-        let settled = plan(&frame, 0, false, &Opened::default());
+        let settled = plan(&frame, 0, &Opened::default());
         let c = change(&before, &settled);
         assert_eq!(c.splice, None);
         assert_eq!(c.remeasure, [1], "the step settled");
         conversation.apply(&text("Done."));
         frame.sync(&conversation.turns());
-        let answered = plan(&frame, 0, false, &Opened::default());
+        let answered = plan(&frame, 0, &Opened::default());
         let c = change(&settled, &answered);
         assert_eq!(c.splice, Some((2..2, 1)), "one row appended");
         assert!(c.remeasure.is_empty());

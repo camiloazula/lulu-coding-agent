@@ -184,6 +184,16 @@ impl Workspace {
         self.composer.text(cx)
     }
 
+    /// What the empty composer invites, or says while a question is up.
+    pub fn composer_placeholder(&self, cx: &App) -> String {
+        self.composer
+            .editor
+            .read(cx)
+            .presentation()
+            .placeholder()
+            .to_string()
+    }
+
     /// The messages written behind the running turn, oldest first.
     pub fn queued_messages(&self) -> Vec<String> {
         self.composer
@@ -280,6 +290,9 @@ impl Workspace {
         let text = self.composer.text(cx);
         let trimmed = text.trim();
         if trimmed.is_empty() {
+            // `enter` on an empty composer answers what is on screen: the
+            // shell card, the aside's answer, a problem.
+            self.enter_on_empty(window, cx);
             return;
         }
         // A message with an image is always a turn for the model, as in the TUI.
@@ -291,8 +304,17 @@ impl Workspace {
             self.dispatch_slash(&line.verb, &line.arg, window, cx);
             return;
         }
+        // Your own shell command: it runs now, with no approval, whether or
+        // not a turn runs; its card asks what to do with the output.
         if trimmed.starts_with('!') && !has_images {
-            self.say("!commands are not in the app yet.", cx);
+            let Some(sent) = self.composer.held.submit(&text) else {
+                return;
+            };
+            self.set_text("", window, cx);
+            let command = sent.text.trim().strip_prefix('!').unwrap_or_default();
+            if !command.is_empty() {
+                self.run_shell(command.to_string(), cx);
+            }
             return;
         }
         let Some(sent) = self.composer.held.submit(&text) else {
@@ -300,6 +322,9 @@ impl Workspace {
         };
         self.set_text("", window, cx);
         if self.conversation.running() {
+            // Queueing is sending: a shell card up is saved, and its runs go
+            // with this message when it is sent.
+            self.save_shell(cx);
             self.composer.queue.push_back(sent);
             cx.notify();
         } else {
@@ -325,6 +350,10 @@ impl Workspace {
 
     /// Show `sent` as your message and start its turn.
     fn dispatch(&mut self, sent: Submission, cx: &mut Context<Self>) {
+        // The saved `!cmd` runs go with the message, after its words. Taken
+        // before the message is shown, so a run not in the conversation yet
+        // lands above it.
+        let shell = self.take_shell_parts(cx);
         self.conversation.begin(sent.shown.clone());
         self.transcript.touch();
         self.transcript.follow(cx);
@@ -335,7 +364,10 @@ impl Workspace {
         };
         let session = self.session(&link, cx);
         let op_tx = link.op_tx.clone();
-        let Submission { text, images, .. } = sent;
+        let Submission {
+            text, mut images, ..
+        } = sent;
+        images.extend(shell);
         cx.spawn(async move |this, cx| {
             let outcome: Result<(), String> = async {
                 let session_id = session.await?;
@@ -565,59 +597,91 @@ impl Workspace {
         true
     }
 
-    /// `esc`, the ladder's rungs that are the composer's (tui.md §6.2): close
-    /// the popover; stop the running turn; clear the text on the second press
-    /// in a row within two seconds. Whether it did anything.
-    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.composer.open.is_some() {
-            self.close_popover(window, cx);
-            return true;
+    /// `esc`, the ladder (tui.md §6.2, `agent::ladder`, the one the TUI walks):
+    /// close the popover; answer an open question with its safe choice, a
+    /// deny; leave the shell card's runs out, then close the aside card; stop
+    /// the running turn; clear the text on the second press in a row within
+    /// two seconds. Whether it did anything.
+    pub(in crate::views) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        use agent::ladder::Rung;
+        let rung = self.ladder_rung(!self.composer.text(cx).is_empty());
+        if rung != Rung::Clear {
+            self.composer.esc_armed = None;
         }
-        // Under a question `esc` is the question's (its safe choice), and the
-        // composer is not for writing: this window has no card to answer it
-        // with yet, so the key does nothing here rather than end the turn.
-        if self.conversation.waiting.is_some() {
-            // The question of a pane run (a revert, a commit) has no card to
-            // answer it with here, and `esc` is its safe choice: nothing runs.
-            if self.pane_run_waits() {
-                self.stop(cx);
-                return true;
+        match rung {
+            // The pane's own layers first, then itself.
+            Rung::Detail => {
+                self.close_pane_top(window, cx);
+                true
             }
-            return false;
+            Rung::Surface => {
+                // The palette is the one on top, then the inspector.
+                if self.palette.is_some() {
+                    self.close_palette(window, cx);
+                } else if self.inspector_open() {
+                    self.close_inspector(window, cx);
+                } else {
+                    self.close_popover(window, cx);
+                }
+                true
+            }
+            Rung::Deny | Rung::Shell | Rung::Aside => self.escape_card(rung, window, cx),
+            Rung::Stop => {
+                self.stop(cx);
+                true
+            }
+            Rung::Clear => {
+                let armed = self
+                    .composer
+                    .esc_armed
+                    .take()
+                    .is_some_and(|at| at.elapsed() < ESC_WINDOW);
+                if armed {
+                    self.set_text("", window, cx);
+                } else {
+                    self.composer.esc_armed = Some(Instant::now());
+                    cx.notify();
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(ESC_WINDOW).await;
+                        let _ = this.update(cx, |ws, cx| {
+                            let stale = ws
+                                .composer
+                                .esc_armed
+                                .is_some_and(|at| at.elapsed() >= ESC_WINDOW);
+                            if stale {
+                                ws.composer.esc_armed = None;
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .detach();
+                }
+                true
+            }
+            Rung::Keep | Rung::Nothing => false,
         }
-        if self.conversation.running() {
-            self.stop(cx);
-            return true;
-        }
-        if self.composer.text(cx).is_empty() {
-            return false;
-        }
-        let armed = self
-            .composer
-            .esc_armed
-            .take()
-            .is_some_and(|at| at.elapsed() < ESC_WINDOW);
-        if armed {
-            self.set_text("", window, cx);
-        } else {
-            self.composer.esc_armed = Some(Instant::now());
-            cx.notify();
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(ESC_WINDOW).await;
-                let _ = this.update(cx, |ws, cx| {
-                    let stale = ws
-                        .composer
-                        .esc_armed
-                        .is_some_and(|at| at.elapsed() >= ESC_WINDOW);
-                    if stale {
-                        ws.composer.esc_armed = None;
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
-        }
-        true
+    }
+
+    /// The editor that holds the text, for whoever gives the keyboard back.
+    pub(in crate::views) fn composer_editor(&self) -> Entity<EditorState> {
+        self.composer.editor.clone()
+    }
+
+    /// Give the keyboard back to the text.
+    pub(in crate::views) fn composer_takes_keyboard(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.composer
+            .editor
+            .update(cx, |state, cx| state.focus(window, cx));
+    }
+
+    /// `text` with each held paste's chip swapped for what it stands for:
+    /// what a command is asked, as a message is.
+    pub(in crate::views) fn expand_pastes(&self, text: &str) -> String {
+        self.composer.held.expand(text)
     }
 
     /// `⇧⇥`: the next permission mode, shown in the tray at once.

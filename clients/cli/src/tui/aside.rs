@@ -22,7 +22,6 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Paragraph};
 
-use crate::app::aside::AsideStatus;
 use crate::app::App;
 use crate::glyph::Glyph;
 use crate::keymap::{hint_line, Action, Binding, Key};
@@ -30,6 +29,7 @@ use crate::runtime::terminal::Frame;
 use crate::sanitize::sanitize_text;
 use crate::theme::theme;
 use crate::ui_text::fit_line_to_width;
+use agent::aside::Status as AsideStatus;
 
 /// Cells from the section's edge to the card's border: the content column.
 const MARGIN: u16 = 2;
@@ -46,7 +46,7 @@ const NOT_SAVED: &str = "not saved";
 /// The rows the card takes at `width`: its borders, its body and the keys
 /// row under it. Zero with no aside open.
 pub(crate) fn height(app: &App, width: usize) -> u16 {
-    if app.aside.is_none() {
+    if !app.aside.is_open() {
         return 0;
     }
     let rows = body(app, text_width(width)).len();
@@ -56,7 +56,7 @@ pub(crate) fn height(app: &App, width: usize) -> u16 {
 /// The rows the card keeps on a short screen (§7): its borders, its keys row
 /// and its question. Zero with no aside open.
 pub(crate) fn least_height(app: &App) -> u16 {
-    if app.aside.is_some() {
+    if app.aside.is_open() {
         FRAME_ROWS + 1
     } else {
         0
@@ -71,7 +71,7 @@ fn text_width(width: usize) -> usize {
 /// The card's rows between its borders: the question, a blank, then the
 /// answer (or what stands in for it).
 fn body(app: &App, width: usize) -> Vec<Line<'static>> {
-    let Some(aside) = &app.aside else {
+    let Some(aside) = app.aside.card() else {
         return Vec::new();
     };
     let t = theme();
@@ -101,15 +101,15 @@ fn body(app: &App, width: usize) -> Vec<Line<'static>> {
             // Wrapped once per width and kept on the aside (like a
             // question's diff), since the card is measured and drawn on
             // every frame.
-            let cached = aside
-                .rows
+            let cached = app
+                .aside_rows
                 .borrow()
                 .as_ref()
                 .filter(|(at, _)| *at == width)
                 .map(|(_, rows)| rows.clone());
             let rows = cached.unwrap_or_else(|| {
                 let rows = answer_rows(answer, width);
-                aside.rows.replace(Some((width, rows.clone())));
+                app.aside_rows.replace(Some((width, rows.clone())));
                 rows
             });
             lines.extend(rows);

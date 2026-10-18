@@ -96,6 +96,8 @@ impl Act {
                     | Builtin::Profile
                     | Builtin::Context
                     | Builtin::Compact
+                    | Builtin::Aside
+                    | Builtin::Retry
             ),
             Self::CycleMode => true,
             Self::NewSession | Self::OpenWorkspace | Self::SearchSessions | Self::Switch(_) => {

@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
-use agent::present::{self, Problem};
+use agent::present::{self, Problem, Way};
 use agent::turn::{Block, Failure};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::text::TextView;
@@ -217,7 +217,14 @@ pub(super) fn notice(icon: IconName, colour: Hsla, words: String, ix: usize) -> 
 
 /// A problem block (§9.10): its icon and bold title in its colour, the
 /// cause under it.
-pub(super) fn problem(p: &Paint, ix: usize, failed: bool, title: &str, cause: &str) -> AnyElement {
+pub(super) fn problem(
+    p: &Paint,
+    ix: usize,
+    failed: bool,
+    title: &str,
+    cause: &str,
+    ways: &'static [Way],
+) -> AnyElement {
     let t = p.t;
     let (icon, colour) = if failed {
         (IconName::CircleX, t.err)
@@ -246,11 +253,22 @@ pub(super) fn problem(p: &Paint, ix: usize, failed: bool, title: &str, cause: &s
                 .text_color(t.muted)
                 .child(cause.to_string()),
         )
+        .when(!ways.is_empty(), |block| {
+            block.child(super::cards::problem::bar(p, ix, ways))
+        })
         .into_any_element()
 }
 
-/// A non-text block, drawn: a notice, a problem, the footer, a stop.
-pub(super) fn aside(p: &Paint, ix: usize, block: &Block, last_turn: bool) -> Option<AnyElement> {
+/// A non-text block, drawn: a notice, a problem, the footer, a stop. A
+/// problem that is the conversation's latest and nothing runs after it
+/// carries the buttons of its ways forward (`latest`).
+pub(super) fn aside(
+    p: &Paint,
+    ix: usize,
+    block: &Block,
+    last_turn: bool,
+    latest: bool,
+) -> Option<AnyElement> {
     let t = p.t;
     Some(match block {
         Block::System { text } => notice(IconName::Info, t.muted, text.clone(), ix),
@@ -283,20 +301,31 @@ pub(super) fn aside(p: &Paint, ix: usize, block: &Block, last_turn: bool) -> Opt
             present::stopped_by_you(*elapsed_ms),
             ix,
         ),
-        Block::Incomplete { ending } => problem(
-            p,
-            ix,
-            false,
-            Problem::incomplete(ending).title(),
-            &present::sentence(&ending.detail()),
-        ),
+        Block::Incomplete { ending } => {
+            let which = Problem::incomplete(ending);
+            problem(
+                p,
+                ix,
+                false,
+                which.title(),
+                &present::sentence(&ending.detail()),
+                ways(which, latest),
+            )
+        }
         Block::Failed { failure, message } => {
             let which = match failure {
                 Failure::Run => Problem::Failed,
                 Failure::OutOfMemory => Problem::OutOfMemory,
                 Failure::Session => Problem::NotRun,
             };
-            problem(p, ix, true, which.title(), &present::sentence(message))
+            problem(
+                p,
+                ix,
+                true,
+                which.title(),
+                &present::sentence(message),
+                ways(which, latest),
+            )
         }
         // The TUI's words for it (`turn/render/problem.rs`).
         Block::AgentGone => problem(
@@ -305,6 +334,7 @@ pub(super) fn aside(p: &Paint, ix: usize, block: &Block, last_turn: bool) -> Opt
             true,
             Problem::AgentGone.title(),
             "Exit and restart lulu.",
+            &[],
         ),
         Block::Error { text } => problem(
             p,
@@ -312,9 +342,19 @@ pub(super) fn aside(p: &Paint, ix: usize, block: &Block, last_turn: bool) -> Opt
             true,
             agent::first_line(text),
             &present::sentence(&text.lines().skip(1).collect::<Vec<_>>().join(" ")),
+            &[],
         ),
         _ => return None,
     })
+}
+
+/// The buttons after `which`, when it is the one to answer.
+fn ways(which: Problem, latest: bool) -> &'static [Way] {
+    if latest {
+        which.ways()
+    } else {
+        &[]
+    }
 }
 
 #[cfg(test)]

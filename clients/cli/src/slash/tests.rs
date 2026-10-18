@@ -1892,7 +1892,7 @@ async fn a_chip_glued_to_the_verb_is_an_unknown_command() {
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
         let action = handle_slash(&mut app, &op_tx, &pending_tx, &typed).await;
         assert!(matches!(action, SlashAction::Continue), "{typed}");
-        assert!(app.aside.is_none(), "{typed}: no card");
+        assert!(!app.aside.is_open(), "{typed}: no card");
         drop(op_tx);
         assert!(op_rx.recv().await.is_none(), "{typed}: nothing sent");
         assert!(

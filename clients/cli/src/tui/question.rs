@@ -23,7 +23,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Paragraph};
 
-use crate::app::question::{ApprovalPrompt, Choice, Confirmation, Preview, COMMAND_ROWS};
+use crate::app::question::{
+    action_of, ApprovalPrompt, Choice, Confirmation, Preview, COMMAND_ROWS,
+};
 use crate::app::App;
 use crate::glyph::Glyph;
 use crate::runtime::terminal::Frame;
@@ -181,7 +183,7 @@ fn approval_lines(
         let letter = keymap
             .choices()
             .iter()
-            .find(|binding| binding.action == choice.action())
+            .find(|binding| binding.action == action_of(choice))
             .map(|binding| binding.label())
             .unwrap_or_default();
         lines.push(choice_line(

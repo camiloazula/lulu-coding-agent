@@ -7,14 +7,17 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use agent::capabilities_core::ToolIdentity;
 use agent::model::tool_display::WORKSPACE;
 use agent::{LabelTarget, ToolLabel};
 
 use crate::format;
 use crate::tui::WidthTier;
 
-pub(crate) use agent::turn::steps::{meta, output, Verb, LOCAL_RUN};
+#[cfg(test)]
+pub(crate) use agent::shell::local_run_label;
+#[cfg(test)]
+pub(crate) use agent::turn::steps::LOCAL_RUN;
+pub(crate) use agent::turn::steps::{meta, output, Verb};
 
 /// What the step acted on, cut to `width` cells: its label's target (§9.6),
 /// a path shortened from the left (§8; below the full tier, to its folder
@@ -57,21 +60,6 @@ pub(crate) fn step_path(path: &str, width: usize, tier: WidthTier) -> String {
         format::path(path, Some(root), width)
     } else {
         format::short_path(path, Some(root), width)
-    }
-}
-
-/// The label of the user's own `!command` row: `Run` and the command.
-pub(crate) fn local_run_label(command: &str) -> ToolLabel {
-    ToolLabel {
-        verb: ToolIdentity::Bash.display().verb.into_owned(),
-        target: command
-            .lines()
-            .next()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map_or(LabelTarget::None, |line| {
-                LabelTarget::Text(line.to_string())
-            }),
     }
 }
 

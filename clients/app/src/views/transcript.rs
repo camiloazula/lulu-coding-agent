@@ -9,6 +9,7 @@
 //! Content is 880 px wide at most, left-aligned with a 40 px gutter.
 
 mod button;
+mod cards;
 mod diff;
 mod frame;
 mod live;
@@ -67,6 +68,8 @@ pub struct TranscriptState {
     linked: Rc<HashMap<(usize, usize), (u64, Linked)>>,
     /// Files found to be files of the workspace, for `linked`.
     known_files: HashSet<String>,
+    /// The cards of the live area: the question, the `!cmd` runs, the aside.
+    cards: cards::Cards,
     /// The conversation or what is open changed: read the turns again
     /// before the next frame.
     stale: bool,
@@ -82,6 +85,7 @@ impl TranscriptState {
             edits: Rc::new(RefCell::new(Edits::new())),
             linked: Rc::new(HashMap::new()),
             known_files: HashSet::new(),
+            cards: cards::Cards::new(cx),
             stale: true,
         }
     }
@@ -98,6 +102,7 @@ impl TranscriptState {
         self.opened = Rc::new(Opened::default());
         self.edits.borrow_mut().clear();
         self.linked = Rc::new(HashMap::new());
+        self.cards.reset();
         self.stale = true;
     }
 
@@ -119,7 +124,6 @@ impl TranscriptState {
         conversation: &Conversation,
         workspace: &Path,
         notices: usize,
-        waiting: bool,
         cx: &mut Context<Workspace>,
     ) {
         if !self.stale {
@@ -130,7 +134,7 @@ impl TranscriptState {
         Rc::make_mut(&mut self.frame).sync(&turns);
         drop(turns);
         self.link_answers(workspace);
-        let rows = plan::plan(&self.frame, notices, waiting, &self.opened);
+        let rows = plan::plan(&self.frame, notices, &self.opened);
         let change = plan::change(&self.rows, &rows);
         self.rows = Rc::new(rows);
         self.list.update(cx, |list, cx| {
@@ -249,13 +253,8 @@ impl TranscriptState {
 /// list: the pane reads the steps from it, and it is drawn in the transcript's
 /// place when the window is narrow.
 pub(super) fn keep_current(ws: &mut Workspace, cx: &mut Context<Workspace>) {
-    ws.transcript.sync(
-        &ws.conversation,
-        &ws.workspace,
-        ws.notices.len(),
-        ws.conversation.waiting.is_some(),
-        cx,
-    );
+    ws.transcript
+        .sync(&ws.conversation, &ws.workspace, ws.notices.len(), cx);
 }
 
 /// What a row needs to be drawn, taken once per frame.
@@ -268,7 +267,11 @@ pub(super) struct Paint {
     frame: Rc<Frame>,
     opened: Rc<Opened>,
     notices: Rc<Vec<String>>,
+    /// The call a question waits on: its row says so.
     waiting: Option<String>,
+    /// The turn and block of the latest problem, while nothing runs: its
+    /// buttons are drawn.
+    latest_problem: Option<(usize, usize)>,
     /// How long each running step has run, by call id.
     running: HashMap<String, u64>,
     /// The window's 80 ms tick: what turns the ring.
@@ -333,6 +336,12 @@ impl Paint {
     }
 }
 
+/// Before a frame: the question's preview, and who has the keyboard. Drawn
+/// whether the transcript is or the pane has taken its place.
+pub(super) fn sync_cards(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+    cards::sync(ws, window, cx);
+}
+
 pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     keep_current(ws, cx);
     let t = *tokens(cx);
@@ -347,7 +356,14 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
         frame: ws.transcript.frame.clone(),
         opened: ws.transcript.opened.clone(),
         notices: Rc::new(ws.notices.clone()),
-        waiting: ws.conversation.waiting.clone(),
+        waiting: ws
+            .conversation
+            .question
+            .as_ref()
+            .and_then(|asked| asked.call_id.clone()),
+        latest_problem: (!ws.conversation.running())
+            .then(|| cards::problem::latest(&ws.transcript.frame))
+            .flatten(),
         running,
         tick: ws.tick,
         linked: ws.transcript.linked.clone(),
@@ -397,15 +413,6 @@ fn row_view(p: &Paint, ix: usize, row: &Row) -> AnyElement {
             Block::Steps { steps } => step::step_row(p, ix, turn, &steps[member], true),
             _ => div().into_any_element(),
         },
-        Place::Waiting => prose::notice(
-            IconName::CircleQuestionMark,
-            p.t.warn,
-            format!(
-                "Waiting on you: {}. This window cannot answer a question yet; Stop ends the turn.",
-                p.waiting.clone().unwrap_or_default()
-            ),
-            ix,
-        ),
     };
     div().pt(px(row.gap)).child(element).into_any_element()
 }
@@ -434,11 +441,17 @@ fn block_view(p: &Paint, ix: usize, turn: usize, at: usize) -> AnyElement {
             .cursor_pointer()
             .on_click(p.open_step(StepKey::Block(turn, at)))
             .child(
-                prose::aside(p, ix, block, turn + 1 == p.frame.turns.len())
+                prose::aside(p, ix, block, turn + 1 == p.frame.turns.len(), false)
                     .unwrap_or_else(|| div().into_any_element()),
             )
             .into_any_element(),
-        other => prose::aside(p, ix, other, turn + 1 == p.frame.turns.len())
-            .unwrap_or_else(|| div().into_any_element()),
+        other => prose::aside(
+            p,
+            ix,
+            other,
+            turn + 1 == p.frame.turns.len(),
+            p.latest_problem == Some((turn, at)),
+        )
+        .unwrap_or_else(|| div().into_any_element()),
     }
 }

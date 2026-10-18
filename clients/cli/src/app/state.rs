@@ -192,9 +192,9 @@ impl App {
         // The steps it showed are gone, and so is the conversation an aside
         // was about (§9.17); an answer still on its way is dropped by id.
         self.detail = None;
-        self.aside = None;
+        self.dismiss_aside();
         // `!cmd` runs asking or saved went with that conversation (§9.18).
-        self.shell = crate::app::shell::ShellRuns::default();
+        self.shell.clear();
         self.turn.pending_user_msgs.clear();
     }
 

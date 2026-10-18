@@ -10,7 +10,7 @@ composer, its attachments, the tray and the four popovers are built (#455,
 "As built" under §9.12), and the context inspector from the meter (#456, "As built" below it). The keymap, the menu bar, the palette and the Help window
 are built (#461, §6, §9.13, §10). The Settings window is built (#462, "As built"
 under §9.12). The review pane, Steps and Changes with revert and commit, is built
-(#460, §14). Everything else here is design
+(#460, §14). The question card, the problem buttons and the shell and aside cards are built (#457, "As built (#457)" under §9.12). Everything else here is design
 (2026-10-17, revised the same day on the rethink below). The work is epic
 #449, milestone "Lulu app", tickets #451 to #464. The mockups are the canvas "Lulu app design"
 (https://claude.ai/artifact/B4TSmDY9zxQPLZtNjDZiby), eleven boards, dark
@@ -336,10 +336,10 @@ and why:
   `↳` row with edit and remove, and goes when the turn ends. Edit puts the
   message back under its chips, images included, when nothing is being
   written; otherwise the draft stays and the message is left in the history.
-  `esc` closes a popover, else stops a running turn, else clears on the second
-  press within two seconds; under a question it does nothing here, since the
-  question is answered on its card (the TUI's rung 3), and the grey send button
-  does nothing either. `tab` indents nothing.
+  `esc` walks the ladder (`agent::ladder`, "As built (#457)"): a popover, a
+  question's safe choice, the shell card, the aside card, a running turn, then
+  the text on the second press within two seconds; the grey send button under a
+  question does nothing. `tab` indents nothing.
 - **One session per window**: a setting chosen or a message sent before the
   first reply shares the one reservation of the session's id, so a choice made
   in the same breath as a message lands on the session the message runs in.
@@ -357,9 +357,9 @@ and why:
   section, which opens on that provider (#462): keys are entered there and are
   kept in the OS keyring, never in the config file.
 - **Commands**: `/model`, `/mode`, `/effort`, `/thinking` and `/profile` open
-  their popover (their arguments are not read yet); every other command, and
-  `!cmd`, says it is not in the app yet until the palette (#461) and the shell
-  card exist.
+  their popover (their arguments are not read yet); `/aside`, `/retry` and
+  `!cmd` are built with the cards (#457); every other command
+  says it is not in the app yet.
 - A popover's focused row is `raised` alone (no `›`), and the popover sits
   above the composer's box, level with its left edge.
 
@@ -472,6 +472,82 @@ commands in `sections.rs`) departs from the board, and adds, as follows.
   waiting for API key save; nothing was changed.`); there is no `Still waiting
   for config reload`: each save sends its own reload, in order.
 
+### As built (#457)
+
+The question card, the buttons after a problem, the shell card and the aside
+card, and where they depart from the design:
+
+- **The SDK holds what they are; the window holds how they look.** The
+  question (`agent::question`: the choices, `Choice::SAFE`, the title, the
+  mode's reason, the preview, what a deny settles), the `!cmd` runs
+  (`agent::shell`: finished, saved, skipped, the parts that go with a
+  message, the card's tail), the aside (`agent::aside::Asides`), the order of
+  `esc` and of `enter` on an empty composer (`agent::ladder`) and the buttons
+  after a problem (`agent::present::Problem::ways`) are the SDK's, and the
+  terminal calls the same code with its goldens unchanged. The window adds
+  the buttons, the keys and who has the keyboard (`views/transcript/cards*`).
+- **The question card has the keyboard while it is up and nothing is open
+  over it**: `y`, `a`, `n`, `↑↓`, `enter`, and `esc` is the safe choice, a
+  deny, which stops the turn. The palette and a tray popover are open
+  surfaces: while one is, the card does not take the keyboard from it and
+  reads no key but `esc`, so a letter typed into a filter never answers (a
+  question that arrives while one is open waits behind it), and `esc` closes
+  the surface before it answers (rung 2 before rung 3). Whatever closes a
+  surface hands the keyboard to the text, and the next frame gives it to the
+  card, so the question is never left with keys that do nothing. The answer
+  goes to the agent as the permission capability's own op
+  (`AgentOp::answer_approval`); a deny settles the step through the reducer at
+  once (`Prompt::settle`, the one place, which the TUI calls too), so it reads
+  `└ Denied by you` before the call's own end can arrive. The composer is
+  disabled with `Answer the question above to continue`, and the grey send
+  button does nothing. The inspector and the pane are open surfaces too: the
+  pane is the TUI's detail view, so it gives way when the agent's question
+  arrives (as the terminal closes its detail view), and `esc` closes the pane, then
+  the palette, the inspector or a popover, before it answers (rungs 1 and 2).
+  A question the pane's own run raises (a revert, a commit) shows on the same
+  card with the pane's call id; a deny there sends the stop and settles nothing
+  of a turn, since none runs, and the pane's own run ends it.
+- **The live line gives way to the card** (the board draws it so): the step
+  the question is about says `waiting on you` in `warn` where its ring would
+  turn, and the card is the one place for the eye. The preview is the diff
+  through the transcript's block (folded as it folds, `… N more lines` opens
+  the rest), `$ command` with `in <dir>`, or one line. `why am I asked?`
+  opens the mode's reason as a sentence and says where to change the mode.
+  The Approval board's sidebar markers (`waiting on you` beside sessions) and
+  the notification for another session's question belong to the sessions
+  ticket (#458, §13); this ticket has one question per window.
+- **Problem buttons are on the latest problem only**, while nothing runs: the
+  first button is primary (`Resume`, `Try again`, else `Start over`), and
+  `enter` on an empty composer is the first button where the TUI has an
+  `enter` for it (resume, try again): a second stall has none, here or there.
+  `Resume` sends the message `continue`, `Start over` and `Try again` are
+  `/retry` (the notice `Running the last question again from scratch.`, a turn
+  nobody asked for), `Try another model…`, `Change provider…` and `Cap the
+  context window…` open the Model popover, `Compact the conversation` is
+  `/compact` through the command dispatcher, like the menu and the palette (the notice is the reducer's `Compacted`). The States board shows two problems
+  with buttons; an older problem has been answered by what came after it, so
+  the app draws the buttons on the last one only.
+- **`!cmd`** runs at once with no approval, in a turn or between turns; its
+  card sits above the queue with the run's row, its size and `open in the
+  pane` (a link to the pane once the run's row is in the conversation), the tail of the output (the
+  last rows after `… N more lines`), Save into the conversation (primary) and
+  Skip. `enter` on an empty composer saves, `esc` skips (rung 3), sending or
+  queueing a message with the card up saves it. A saved run goes with the next
+  message as a text part of its own after the words, exactly as the TUI sends
+  it (the test compares the parts), cut to the window's tool-output budget; a
+  run that ended during a turn waits in the card and is printed after the
+  turn's rows. A run still going stops with the conversation or the window.
+  Before the first turn a run, a notice or a kept aside belongs to a turn of
+  its own that nobody asked for.
+- **`/aside question`** opens its card at once and asks a side agent
+  (`agent::aside::ask`, the sanitizer on its answer); the card shows the
+  question as typed, `Thinking`, the answer as prose or the reason, and Keep in
+  the conversation (only once there is an answer) / Dismiss. `enter` on an
+  empty composer keeps, `esc` dismisses (after the shell card), a newer
+  question replaces it and an answer to a gone card is dropped. The composer
+  keeps the keyboard throughout. `/retry` is built with the buttons and says it
+  waits while a turn runs.
+
 ## 10. Commands, Settings and Help
 
 tui.md §10's enum is the app's: one list in `sdk/agent`; the palette and
@@ -516,7 +592,7 @@ dark:
 | Empty session | Two workspaces in the sidebar, one session running and one waiting in the other workspace; the composer centred with its tray; Pick up with the running session; three starters from the workspace |
 | Working | Two folded turns, the current turn open with its steps, a running `Run` whose output streams in the pane's Steps tab, the live line with a Stop button, a queued message with edit and remove, a row's hover actions |
 | Done | The finished turn, its footer linking to the pane's Changes tab: two files, the chosen one's diff, Open in editor, Revert file, Commit 2 files… |
-| Approval | The question card with its three buttons and `why am I asked?`; the sidebar marking this session and another workspace's session as waiting; that session's question as a notification with Allow once / Deny / Open session |
+| Approval | The question card with its three buttons and `why am I asked?`; the sidebar marking this session and another workspace's session as waiting; that session's question as a notification with Allow once / Deny / Open session. Built (#457): the card, the step saying `waiting on you`, the disabled composer; the sidebar markers and the notification come with the sessions ticket (#458) |
 | Model popover (`app-model-popover-dark.png`, `-light.png`) | The tray's model pressed; the picker over the composer with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
 | Context inspector (`app-context-dark.png`, `-light.png`, `app-context-limits.png`) | The meter at 82% pressed; the stacked bar and its legend, what compacting would free, Compact now; Engine and limits… opened |
 | States | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray (the composer part is `app-composer-attachments.png`) |
@@ -528,7 +604,7 @@ dark:
 Working and Done have theirs (#454: `target/screenshots/app-working-dark.png`,
 `app-done-dark.png`, and `app-done-light-diff.png` for the Light board's diff
 inline); their panes have theirs too (#460: `app-working-pane-dark.png`,
-`app-done-pane-dark.png`, `app-done-pane-light.png` and the commit dialog's); Palette and Help have theirs (#461: `tests/screenshots/palette_help.rs`;
+`app-done-pane-dark.png`, `app-done-pane-light.png` and the commit dialog's); Approval and States have theirs (#457: `tests/screenshots/cards.rs`, `app-approval-dark.png`, `app-states-dark.png`); Palette and Help have theirs (#461: `tests/screenshots/palette_help.rs`;
 dark and light for the palette, the Keys, tools and About sections for
 Help); Settings has its own (#462: `tests/screenshots/settings.rs`, run alone
 with `cargo test -p lulu-app --test screenshots -- settings`: the board dark and

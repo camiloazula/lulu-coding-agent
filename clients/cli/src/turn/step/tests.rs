@@ -1,4 +1,5 @@
 use super::*;
+use agent::capabilities_core::ToolIdentity;
 use serde_json::Value;
 
 /// Every tool's row starts with the verb its tool declares, never its id.

@@ -306,7 +306,8 @@ fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
     })
     .unwrap();
 
-    // A question: `esc` and the grey button do not end the turn.
+    // A question: the grey button does nothing; `esc` is the question's safe
+    // choice, answered on its card.
     cx.update(|cx| {
         ws.update(cx, |ws, cx| {
             ws.apply_events(
@@ -323,7 +324,6 @@ fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
     });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.press("escape", cx);
         window.click("send", cx);
         window.render_frame(cx);
     })
@@ -331,7 +331,22 @@ fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
     cx.update(|cx| {
         let ws = ws.read(cx);
         assert!(ws.conversation.running(), "the turn was not stopped");
-        assert!(ws.conversation.waiting.is_some());
+        assert!(
+            ws.conversation.waiting.is_some(),
+            "the grey button is not an answer"
+        );
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.press("escape", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert!(
+            ws.conversation.waiting.is_none(),
+            "esc answered the question"
+        );
     });
 }
 

@@ -182,7 +182,7 @@ impl Workspace {
     }
 
     /// Take the palette away and give the composer the keyboard back.
-    fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.palette = None;
         self.palette_events = None;
         self.search = None;
@@ -268,6 +268,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let act = Act::Command(builtin);
+        match builtin {
+            Builtin::Aside => return self.aside_command(arg, cx),
+            Builtin::Retry => return self.retry_command(cx),
+            _ => {}
+        }
         if act.built() {
             // The tray's popovers take the command's argument themselves
             // (the choice is made in the popover).
@@ -276,6 +281,26 @@ impl Workspace {
             self.unavailable(&act.name(), cx);
         } else {
             self.unavailable(&format!("{} {arg}", act.name()), cx);
+        }
+    }
+
+    /// `/aside <question>`: a side question on a card, answered once and
+    /// never saved unless you keep it. What a pasted chip in it stands for is
+    /// what the side agent is asked; the card shows the words as typed.
+    fn aside_command(&mut self, arg: &str, cx: &mut Context<Self>) {
+        match agent::aside::question_pair(arg, |shown| self.expand_pastes(shown)) {
+            Some((shown, asked)) => self.ask_aside(&shown, asked, cx),
+            None => self.notice(agent::present::ASIDE_NEEDS_QUESTION.to_string(), cx),
+        }
+    }
+
+    /// `/retry`: only between turns; the agent runs it after the turn that
+    /// is running otherwise, and a window has no queue for commands.
+    fn retry_command(&mut self, cx: &mut Context<Self>) {
+        if self.conversation.running() {
+            self.notice("/retry waits for the turn to end".to_string(), cx);
+        } else {
+            self.retry(cx);
         }
     }
 

@@ -8,7 +8,6 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
-use serde_json::Value;
 
 use super::RIGHT_MARGIN;
 use crate::format;
@@ -23,49 +22,6 @@ use crate::ui_text::display_width;
 const VERB_CELLS: usize = 8;
 /// A target narrower than this gives up the meta instead.
 const MIN_TARGET: usize = 12;
-
-/// The one summary line of the question card's preview (design spec §9.11)
-/// for a call that is neither a command nor a file change it can preview
-/// (those preview as `$ command` and a diff). The agent forwards raw `args` and knows no
-/// capability's argument schema, so which key carries the meaningful value
-/// is the frontend's knowledge. Values are quoted so the line reads as the
-/// thing being allowed; a skill's trust prompt names the skill rather than
-/// its hash.
-pub(crate) fn approval_summary(name: &str, args: &Value) -> String {
-    match ToolIdentity::parse(name) {
-        Some(identity) if identity.uses_path_arg() => {
-            let path = args.get("path").and_then(Value::as_str).unwrap_or("");
-            format!("\"{path}\"")
-        }
-        Some(ToolIdentity::UseSkill) => {
-            // Name the skill being trusted, not its hash — the generic
-            // object summary below would render the alphabetically-first key
-            // (`content_hash`), leaving the user approving blind.
-            let skill = args.get("skill").and_then(Value::as_str).unwrap_or("");
-            let root = args.get("root").and_then(Value::as_str).unwrap_or("");
-            let dir = args.get("directory").and_then(Value::as_str).unwrap_or("");
-            format!("{root} skill \"{skill}\" ({dir})")
-        }
-        _ => {
-            if let Some(p) = args.get("path").and_then(Value::as_str) {
-                return format!("\"{p}\"");
-            }
-            if let Value::Object(m) = args {
-                if let Some((k, v)) = m.iter().next() {
-                    let vs = match v {
-                        Value::String(s) => {
-                            let t: String = s.chars().take(60).collect();
-                            format!("\"{t}\"")
-                        }
-                        other => other.to_string(),
-                    };
-                    return format!("{k}: {vs}");
-                }
-            }
-            String::new()
-        }
-    }
-}
 
 /// Render a step: its row, then the `└` rows a failure (or the user's own
 /// `!cmd`) adds. An edit or write that succeeded is drawn as its diff.

@@ -6,8 +6,6 @@
 //! until a boundary (new content kind, tool start, turn done) finalizes it.
 
 use ratatui::text::Line;
-use serde_json::json;
-use serde_json::Value;
 
 pub(crate) mod detail;
 pub(crate) mod diff_render;
@@ -16,6 +14,8 @@ pub(crate) mod step;
 
 /// What the turn is made of is the SDK's (`agent::turn`): the blocks, a
 /// step's state and why a turn failed. This module draws them.
+#[cfg(test)]
+pub(crate) use agent::shell::local_tool_block;
 pub(crate) use agent::turn::{Block as TurnBlock, Failure, ToolStatus};
 
 /// Tag used by the scrollback joiner to decide whether to insert a blank
@@ -70,41 +70,6 @@ impl BlockExt for TurnBlock {
             | TurnBlock::AgentGone => BlockKind::Problem,
             TurnBlock::System { .. } | TurnBlock::Error { .. } => BlockKind::System,
         }
-    }
-}
-
-pub(crate) fn local_tool_block(
-    name: impl Into<String>,
-    args: Value,
-    status: ToolStatus,
-    summary: impl Into<String>,
-    elapsed_ms: Option<u64>,
-) -> TurnBlock {
-    let summary = summary.into();
-    let result = match status {
-        ToolStatus::Error => json!({
-            "code": "error",
-            "error": summary,
-        }),
-        ToolStatus::Running | ToolStatus::Done => json!({
-            "code": "ok",
-            "summary": summary,
-        }),
-    }
-    .to_string();
-    let command = args
-        .get("command")
-        .or_else(|| args.get("value"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    TurnBlock::ToolCall {
-        call_id: "local-command".to_string(),
-        name: name.into(),
-        label: step::local_run_label(command),
-        args,
-        status,
-        result: Some(result),
-        elapsed_ms,
     }
 }
 

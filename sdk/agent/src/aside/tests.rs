@@ -273,3 +273,23 @@ async fn ask_refuses_without_a_model_and_reads_a_missing_session_as_empty() {
         "{error}"
     );
 }
+
+/// The card shows the words as typed; the side agent is asked what a pasted
+/// chip in them stands for, and a question with nothing in it asks nothing.
+#[test]
+fn a_question_is_split_into_what_is_shown_and_what_is_asked() {
+    let expand = |text: &str| text.replace("[Pasted #1]", "line 1\nline 2");
+    assert_eq!(
+        question_pair("  what is [Pasted #1]?  ", expand),
+        Some((
+            "what is [Pasted #1]?".to_string(),
+            "what is line 1\nline 2?".to_string()
+        ))
+    );
+    assert_eq!(question_pair("   ", expand), None);
+    assert_eq!(
+        question_pair("[Pasted #1]", |_| "\n\n".to_string()),
+        None,
+        "a paste of blank lines asks nothing"
+    );
+}

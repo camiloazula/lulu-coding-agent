@@ -15,19 +15,10 @@ pub(crate) fn aside(app: &mut App, pending_tx: &PendingReplySender, question: &s
     pending_reply::start_aside(app, pending_tx, &shown, asked);
 }
 
-/// The question as the card shows it and as the side agent is asked it, or
-/// `None` when nothing was asked.
+/// The question as the card shows it and as the side agent is asked it
+/// (`agent::aside::question_pair`), the chips swapped for their text.
 fn question_pair(app: &App, question: &str) -> Option<(String, String)> {
-    let shown = question.trim();
-    if shown.is_empty() {
-        return None;
-    }
-    let asked = app.expand_pastes(shown).trim().to_string();
-    // A chip of blank lines is a question with nothing in it.
-    if asked.is_empty() {
-        return None;
-    }
-    Some((shown.to_string(), asked))
+    agent::aside::question_pair(question, |shown| app.expand_pastes(shown))
 }
 
 #[cfg(test)]
@@ -36,7 +27,7 @@ mod tests {
 
     use tokio::sync::mpsc;
 
-    use crate::app::aside::AsideStatus;
+    use agent::aside::Status as AsideStatus;
 
     use super::*;
 
@@ -54,7 +45,7 @@ mod tests {
     }
 
     fn status(app: &App) -> Option<AsideStatus> {
-        app.aside.as_ref().map(|aside| aside.status.clone())
+        app.aside.card().map(|aside| aside.status.clone())
     }
 
     /// No question is an error row, and no card.
@@ -65,7 +56,7 @@ mod tests {
 
         aside(&mut app, &pending_tx, "   ");
 
-        assert!(app.aside.is_none());
+        assert!(!app.aside.is_open());
         assert!(app
             .conversation
             .transcript
@@ -85,7 +76,7 @@ mod tests {
         aside(&mut app, &pending_tx, " what does --no-verify do? ");
 
         assert_eq!(
-            app.aside.as_ref().map(|aside| aside.question.as_str()),
+            app.aside.card().map(|aside| aside.question.as_str()),
             Some("what does --no-verify do?")
         );
         assert_eq!(status(&app), Some(AsideStatus::Waiting));
@@ -120,7 +111,7 @@ mod tests {
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
         aside(&mut app, &pending_tx, &typed);
         assert_eq!(
-            app.aside.as_ref().map(|aside| aside.question.as_str()),
+            app.aside.card().map(|aside| aside.question.as_str()),
             Some(typed.trim())
         );
     }

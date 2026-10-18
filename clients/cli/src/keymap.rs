@@ -513,6 +513,15 @@ impl From<agent::turn::Redo> for Redo {
     }
 }
 
+impl From<Redo> for agent::turn::Redo {
+    fn from(redo: Redo) -> Self {
+        match redo {
+            Redo::Resume => Self::Resume,
+            Redo::TryAgain => Self::TryAgain,
+        }
+    }
+}
+
 impl Redo {
     pub(crate) const ALL: [Self; 2] = [Self::Resume, Self::TryAgain];
 
@@ -563,12 +572,20 @@ impl Keymap {
             if state.empty {
                 // One meaning for `enter` on an empty input: the answer on
                 // screen is kept before a problem state is answered.
-                if state.shell {
-                    bindings.push(Binding::new(&[Key::ENTER], Action::SaveRun));
-                } else if state.answered {
-                    bindings.push(Binding::new(&[Key::ENTER], Action::KeepAnswer));
-                } else if let Some(redo) = state.redo.filter(|_| !state.running) {
-                    bindings.push(redo.binding());
+                match agent::ladder::enter(agent::ladder::Enter {
+                    shell: state.shell,
+                    answered: state.answered,
+                    running: state.running,
+                    redo: state.redo.map(Into::into),
+                }) {
+                    agent::ladder::Step::SaveRun => {
+                        bindings.push(Binding::new(&[Key::ENTER], Action::SaveRun));
+                    }
+                    agent::ladder::Step::KeepAnswer => {
+                        bindings.push(Binding::new(&[Key::ENTER], Action::KeepAnswer));
+                    }
+                    agent::ladder::Step::Redo(redo) => bindings.push(Redo::from(redo).binding()),
+                    agent::ladder::Step::Nothing => {}
                 }
                 bindings.extend([
                     Binding::new(const { &[Key::char('/')] }, Action::Commands),

@@ -23,7 +23,6 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Paragraph};
 
-use crate::app::shell::ShellRun;
 use crate::app::App;
 use crate::glyph::Glyph;
 use crate::keymap::{hint_line, Action, Binding, Key};
@@ -31,22 +30,17 @@ use crate::runtime::terminal::Frame;
 use crate::sanitize::sanitize_text;
 use crate::theme::theme;
 use crate::ui_text::fit_line_to_width;
+use agent::shell::{tail, Run, GOES_WITH};
 
 /// Cells from the section's edge to the card's border: the content column.
 const MARGIN: u16 = 2;
 /// Cells between the border and the card's text.
 const PADDING: u16 = 1;
-/// The output shows at most this many of its last rows.
-pub(crate) const OUTPUT_ROWS: usize = 10;
 /// The card's borders and its keys row, around its body.
 const FRAME_ROWS: u16 = 3;
 
 /// The card's title.
 const TITLE: &str = "Shell";
-/// The words of the card's right-hand title: what `enter`, and sending,
-/// do with the runs.
-pub(crate) const GOES_WITH: &str = "goes with your next message";
-
 /// The rows the card takes: its borders, its body and the keys row under
 /// it. Zero with no run asking.
 pub(crate) fn height(app: &App) -> u16 {
@@ -63,18 +57,13 @@ pub(crate) fn least_height(app: &App) -> u16 {
     if !app.shell.is_asking() {
         return 0;
     }
-    u16::try_from(app.shell.asking.len()).map_or(u16::MAX, |runs| runs.saturating_add(FRAME_ROWS))
+    u16::try_from(app.shell.asking().len()).map_or(u16::MAX, |runs| runs.saturating_add(FRAME_ROWS))
 }
 
 /// A run's row: its glyph, the command in `muted`, its size in `hint`.
-fn run_row(run: &ShellRun, width: usize) -> Line<'static> {
+fn run_row(run: &Run, width: usize) -> Line<'static> {
     let t = theme();
-    let lines = run.output().lines().count();
-    let size = match lines {
-        0 => "no output".to_string(),
-        1 => "1 line".to_string(),
-        n => format!("{n} lines"),
-    };
+    let size = run.size();
     let glyph = if run.failed() {
         Glyph::Failed
     } else {
@@ -94,34 +83,32 @@ fn run_row(run: &ShellRun, width: usize) -> Line<'static> {
 }
 
 /// The card's rows between its borders: a row per run, then, for the
-/// latest run not printed yet, a blank and the last [`OUTPUT_ROWS`] of its
+/// latest run not printed yet, a blank and the last rows of its
 /// output, after `… N more lines` when there are more.
 fn body(app: &App, width: usize) -> Vec<Line<'static>> {
     let t = theme();
     let mut lines: Vec<Line<'static>> = app
         .shell
-        .asking
+        .asking()
         .iter()
         .map(|run| run_row(run, width))
         .collect();
-    let Some(unprinted) = app.shell.asking.iter().rev().find(|run| !run.printed) else {
+    let Some(unprinted) = app.shell.unprinted() else {
         return lines;
     };
     let output = sanitize_text(&unprinted.output()).into_owned();
-    let rows: Vec<&str> = output.lines().collect();
-    if rows.is_empty() {
+    let shown = tail(&output);
+    if shown.more.is_none() && shown.rows.is_empty() {
         return lines;
     }
     lines.push(Line::default());
-    let shown = rows.len().min(OUTPUT_ROWS);
-    if rows.len() > shown {
+    if let Some(more) = shown.more {
         lines.push(Line::from(Span::styled(
-            format!("… {} more lines", rows.len() - shown + 1),
+            format!("… {more} more lines"),
             Style::default().fg(t.hint),
         )));
     }
-    let skip = rows.len() - shown + usize::from(rows.len() > shown);
-    lines.extend(rows[skip..].iter().map(|row| {
+    lines.extend(shown.rows.iter().map(|row| {
         fit_line_to_width(
             Line::from(Span::styled(
                 (*row).to_string(),
@@ -172,7 +159,7 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
     // Short of rows the card keeps its runs' rows and gives up the output
     // from its top, so the output's last rows stay.
     let mut lines = body(app, inner.width as usize);
-    let runs = app.shell.asking.len();
+    let runs = app.shell.asking().len();
     let over = lines.len().saturating_sub(inner.height as usize);
     if over > 0 && lines.len() > runs {
         let cut = over.min(lines.len() - runs);

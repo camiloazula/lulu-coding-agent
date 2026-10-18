@@ -185,7 +185,7 @@ async fn complete(
                 // An aside was about the conversation being left (§9.17).
                 app.dismiss_aside();
                 // So were the `!cmd` runs asking or saved for it (§9.18).
-                app.shell = crate::app::shell::ShellRuns::default();
+                app.shell.clear();
                 format!("Session loaded: {session_id}")
             });
             if !loaded && !changed.is_empty() {

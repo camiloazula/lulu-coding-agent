@@ -199,7 +199,7 @@ fn hover_actions(p: &Paint, ix: usize, group: &SharedString, path: &str) -> AnyE
 
 /// The reasons under a failed step, or the output of your own `!cmd`: each
 /// row behind a 2 px `line` rule (§5, `└`).
-fn output_rows(p: &Paint, block: &Block) -> Option<AnyElement> {
+fn output_rows(p: &Paint, ix: usize, block: &Block) -> Option<AnyElement> {
     let t = p.t;
     let Block::ToolCall {
         name,
@@ -216,6 +216,14 @@ fn output_rows(p: &Paint, block: &Block) -> Option<AnyElement> {
     }
     Some(
         v_flex()
+            .id(("output", ix))
+            .test_support()
+            .aria_value(
+                rows.iter()
+                    .map(|(text, _)| text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
             .ml(px(6.))
             .pl(px(14.))
             .border_l_2()
@@ -255,6 +263,8 @@ pub(super) fn step_row(
     else {
         return div().into_any_element();
     };
+    // The call a question is about says so, where its ring would turn.
+    let waits = *status == ToolStatus::Running && p.waiting.as_deref() == Some(call_id.as_str());
     let edit = (*status == ToolStatus::Done)
         .then(|| p.edit(turn, call_id, name, result.as_deref()))
         .flatten();
@@ -276,7 +286,11 @@ pub(super) fn step_row(
         .test_support()
         .group(group.clone())
         .aria_label(format!("{verb} {}", target_words(&label.target)))
-        .aria_value(meta_text(p, block, edit.as_deref()))
+        .aria_value(if waits {
+            present::WAITING_ON_YOU.to_string()
+        } else {
+            meta_text(p, block, edit.as_deref())
+        })
         .aria_expanded(in_pane)
         .items_center()
         .gap(px(10.))
@@ -291,7 +305,14 @@ pub(super) fn step_row(
         .when(in_pane, |row| row.bg(t.raised))
         .cursor_pointer()
         .on_click(p.open_step(step_key))
-        .child(div().w(px(14.)).flex_none().child(state_icon(p, *status)))
+        .child(div().w(px(14.)).flex_none().child(if waits {
+            Icon::new(IconName::CircleQuestionMark)
+                .small()
+                .text_color(t.warn)
+                .into_any_element()
+        } else {
+            state_icon(p, *status)
+        }))
         .child(
             div()
                 .min_w(px(64.))
@@ -310,7 +331,14 @@ pub(super) fn step_row(
                     row.child(hover_actions(p, ix, &group, path))
                 }),
         )
-        .child(div().flex_none().child(meta(p, block, edit.as_deref())))
+        .child(div().flex_none().child(if waits {
+            div()
+                .text_color(t.warn)
+                .child(present::WAITING_ON_YOU)
+                .into_any_element()
+        } else {
+            meta(p, block, edit.as_deref())
+        }))
         .when_some(toggle, |row, toggle| {
             row.child(
                 div()
@@ -351,7 +379,7 @@ pub(super) fn step_row(
             ));
         }
     }
-    if let Some(rows) = output_rows(p, block) {
+    if let Some(rows) = output_rows(p, ix, block) {
         column = column.child(rows);
     }
     column

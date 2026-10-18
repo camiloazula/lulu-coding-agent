@@ -28,7 +28,7 @@ use crate::turn::{ToolStatus, TurnBlock};
 use problem::{
     render_agent_gone, render_cancelled, render_error, render_failed, render_incomplete,
 };
-pub(crate) use tool::{approval_summary, diff_counts};
+pub(crate) use tool::diff_counts;
 use tool::{render_folded_steps, render_tool_call_block};
 
 /// Your message shows at most this many rows; a longer one shows one row
