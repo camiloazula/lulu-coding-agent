@@ -11,6 +11,8 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use agent::question::{Preview, Prompt};
 use gpui_kit::{App, SharedString};
@@ -99,19 +101,47 @@ impl Notice {
     }
 }
 
-/// The tag of a notification about `session`.
+/// This launch's mark. A notification outlives the process that posted it
+/// (Notification Center keeps it after the app quits), while session numbers
+/// and approval ids start again at 1 in the next launch: without a mark, a
+/// banner left by an earlier launch would answer a different question. The
+/// start time and the process id make it, so two launches differ.
+fn launch() -> u64 {
+    static LAUNCH: OnceLock<u64> = OnceLock::new();
+    *LAUNCH.get_or_init(|| {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos() as u64);
+        nanos ^ (u64::from(std::process::id()) << 40)
+    })
+}
+
+/// The tag of a notification about `session`, in this launch.
 #[must_use]
 pub fn tag(session: u64, kind: Kind) -> String {
+    tag_in(launch(), session, kind)
+}
+
+fn tag_in(launch: u64, session: u64, kind: Kind) -> String {
     match kind {
-        Kind::Question { approval_id } => format!("s{session}-q{approval_id}"),
-        Kind::Finished => format!("s{session}-done"),
+        Kind::Question { approval_id } => format!("{launch:x}-s{session}-q{approval_id}"),
+        Kind::Finished => format!("{launch:x}-s{session}-done"),
     }
 }
 
-/// The session and kind a tag names, if it is one of ours.
+/// The session and kind a tag names, if it is one of this launch's: a tag
+/// from an earlier launch, or none of ours, names nothing.
 #[must_use]
 pub fn parse_tag(tag: &str) -> Option<(u64, Kind)> {
-    let rest = tag.strip_prefix('s')?;
+    parse_tag_in(launch(), tag)
+}
+
+fn parse_tag_in(launch: u64, tag: &str) -> Option<(u64, Kind)> {
+    let (mark, rest) = tag.split_once('-')?;
+    if u64::from_str_radix(mark, 16).ok()? != launch {
+        return None;
+    }
+    let rest = rest.strip_prefix('s')?;
     let (session, what) = rest.split_once('-')?;
     let session = session.parse().ok()?;
     if what == "done" {
@@ -283,8 +313,23 @@ mod tests {
             assert_eq!(parse_tag(&tag), Some((7, kind)), "{tag}");
         }
         assert_eq!(parse_tag("elsewhere"), None);
-        assert_eq!(parse_tag("s7-q"), None);
-        assert_eq!(parse_tag("sx-done"), None);
+        assert_eq!(parse_tag(&format!("{:x}-s7-q", launch())), None);
+        assert_eq!(parse_tag(&format!("{:x}-sx-done", launch())), None);
+        assert_eq!(parse_tag("s7-q3"), None, "the tag of no launch");
+    }
+
+    #[test]
+    fn a_tag_from_an_earlier_launch_names_nothing() {
+        // The banner a quit left behind, pressed in the next launch, in
+        // which session 1 asks its own first question.
+        let left = tag_in(0xaaaa, 1, Kind::Question { approval_id: 1 });
+        assert_eq!(
+            parse_tag_in(0xaaaa, &left),
+            Some((1, Kind::Question { approval_id: 1 }))
+        );
+        assert_eq!(parse_tag_in(0xbbbb, &left), None);
+        assert_eq!(parse_tag(&left), None);
+        assert_ne!(left, tag(1, Kind::Question { approval_id: 1 }));
     }
 
     #[test]

@@ -155,7 +155,7 @@ const GATE_RECIPES: &[&str] = &[
 ];
 
 /// The app's own recipes: the only ones that build it.
-const APP_RECIPES: &[&str] = &["clippy-app", "test-app", "run-app"];
+const APP_RECIPES: &[&str] = &["clippy-app", "test-app", "run-app", "bundle"];
 
 /// One recipe of a justfile: its name, the recipes it depends on, its body.
 struct Recipe<'a> {

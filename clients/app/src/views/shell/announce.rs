@@ -231,6 +231,16 @@ impl Shell {
         }
     }
 
+    /// The app is quitting: take back every notification this launch posted.
+    /// The system keeps a delivered one after the process is gone, and it would
+    /// name a question nobody is asking.
+    pub(super) fn dismiss_all(&mut self, cx: &mut Context<Self>) {
+        let up: Vec<String> = self.posted.drain().map(|(tag, _)| tag).collect();
+        for tag in up {
+            self.poster.dismiss(&tag, cx);
+        }
+    }
+
     /// The window came to the front, or went behind.
     pub(super) fn activation(&mut self, active: bool, cx: &mut Context<Self>) {
         if self.active == active {
