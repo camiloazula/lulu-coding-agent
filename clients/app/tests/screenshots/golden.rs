@@ -22,7 +22,7 @@ use image::RgbaImage;
 /// board (a turn running when `⌘W` is pressed), and the three that
 /// show the review pane and the inspector's limits, which the Working, Done
 /// and Context boards of the design drew.
-pub(crate) const BOARDS: [&str; 16] = [
+pub(crate) const BOARDS: [&str; 17] = [
     "app-empty",
     "app-working",
     "app-working-pane",

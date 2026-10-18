@@ -195,8 +195,8 @@ says `ctrl`. `esc` is the same ladder; letters filter; `enter` is the one
 key that acts on the focused row. New to the app: `⌘N` a session in the
 current workspace, `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9`
 switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
-`⌘,` settings, `⌘W` closes the palette, the context inspector, a tray
-popover, the pane's top layer (the commit dialog, the revert question, its
+`⌘,` settings, `⌘W` closes the palette, the context inspector, the `@`
+file picker, a tray popover, the pane's top layer (the commit dialog, the revert question, its
 search) or the pane, then the session in front (the window, when it is the
 only one and has said nothing), in that order, `⇧⌘W` the workspace of the
 session in front with its sessions. Keys are spelled the way the menu
@@ -692,14 +692,14 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the sixteen boards again and writes the references that no longer match
+renders the seventeen boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Sixteen boards, thirty-two references (each board is `app-<name>-dark.png` and
+Seventeen boards, thirty-four references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -817,8 +817,10 @@ Where several sessions and workspaces differ from the first design, and why:
   composer's own key, `esc` or Keep open leave everything as it was, so a send
   typed past the card never closes anything; `⇧⌘W` with a session's ask up asks
   about its workspace instead; the card says what else is dropped, the messages
-  queued behind the turn and the draft, and a workspace's card counts what runs
-  and waits); nothing asks of a session that is doing nothing. Closing stops the session's
+  queued behind the turn, the draft, and a revert or a commit held for the
+  turn's end (none of them is sent or run; nothing was touched on disk), and a
+  workspace's card counts what runs and waits); nothing asks of a session that is
+  doing nothing. Closing stops the session's
   agent without the agent's own shutdown, which would tear down every capability
   in its bundle, the shared MCP and browser among them: its turn is cancelled
   and waited for (five seconds at most), its loop is ended where it stands, and

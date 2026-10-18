@@ -97,6 +97,38 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     });
     rig.begin(&mut cx, 1, "refactor the bridge");
     rig.play(&mut cx, 1, vec![super::boards::text("Working.")]);
+    // `⌘W` with the `@` picker open closes the picker, not the session.
+    cx.update(|cx| {
+        rig.sessions[1].update(cx, |ws, cx| {
+            let entry = |path: &str| agent::file_picker::FileEntry {
+                rel_path: path.to_string(),
+                name: path.to_string(),
+                is_dir: false,
+            };
+            ws.set_file_index(vec![entry("tui.rs"), entry("typed.rs")], cx);
+        });
+    });
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.input("look at @tui", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(
+        cx.update(|cx| rig.sessions[1].read(cx).files_open()),
+        "the picker shows"
+    );
+    press(&mut cx, rig.handle, "cmd-w");
+    assert!(
+        !cx.update(|cx| rig.sessions[1].read(cx).files_open()),
+        "⌘W closed it"
+    );
+    assert_eq!(asked(&mut cx, &rig), None, "and nothing else");
+    assert_eq!(open_count(&mut cx, &rig), 3);
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        rig.sessions[1].update(cx, |ws, cx| ws.set_composer_text("", window, cx));
+    })
+    .unwrap();
+
     // A message queued behind the turn and a half-written one.
     cx.update(|cx| {
         rig.sessions[1].update(cx, |ws, cx| {

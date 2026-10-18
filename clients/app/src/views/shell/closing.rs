@@ -28,6 +28,7 @@ use crate::keymap::Act;
 use crate::theme::{tokens, Tokens};
 use crate::views::keycap::keycap;
 use crate::views::transcript::pill;
+use crate::views::Workspace;
 
 /// The card's width.
 const WIDTH: f32 = 440.;
@@ -62,26 +63,62 @@ fn reason(state: State) -> Option<&'static str> {
     }
 }
 
-/// What closing throws away besides the turn: the messages queued behind it
-/// and what is written in the composer, as words ("2 queued messages and the
-/// draft"), empty when there is nothing.
-fn losses(queued: usize, drafts: usize, one_session: bool) -> String {
-    let mut parts = Vec::new();
-    match queued {
-        0 => {}
-        1 => parts.push("1 queued message".to_string()),
-        n => parts.push(format!("{n} queued messages")),
+/// What closing throws away besides the turn, as words ("2 queued messages,
+/// the draft and the queued Commit 2 files"), empty when there is nothing: the
+/// messages queued behind the turn, what is written in the composer, and a
+/// revert or a commit held for the turn's end. None of it is run or sent: the
+/// session is gone, and nothing was touched on disk.
+struct Losses {
+    queued: usize,
+    drafts: usize,
+    /// The held revert or commit of the one session, in words, or how many
+    /// there are across a workspace's sessions.
+    held: Vec<String>,
+}
+
+impl Losses {
+    fn of(ws: &Workspace, cx: &gpui_kit::App) -> Self {
+        Self {
+            queued: ws.queued_messages().len(),
+            drafts: usize::from(!ws.draft(cx).trim().is_empty()),
+            held: ws.queued_run().into_iter().collect(),
+        }
     }
-    match (drafts, one_session) {
-        (0, _) => {}
-        (_, true) => parts.push("the draft".to_string()),
-        (1, false) => parts.push("1 draft".to_string()),
-        (n, false) => parts.push(format!("{n} drafts")),
+
+    fn add(&mut self, other: Self) {
+        self.queued += other.queued;
+        self.drafts += other.drafts;
+        self.held.extend(other.held);
     }
-    if parts.is_empty() {
-        String::new()
-    } else {
-        format!(" It also drops {}.", parts.join(" and "))
+
+    /// The sentence that follows the reason (with its leading space).
+    fn words(&self, one_session: bool) -> String {
+        let mut parts = Vec::new();
+        match self.queued {
+            0 => {}
+            1 => parts.push("1 queued message".to_string()),
+            n => parts.push(format!("{n} queued messages")),
+        }
+        match (self.drafts, one_session) {
+            (0, _) => {}
+            (_, true) => parts.push("the draft".to_string()),
+            (1, false) => parts.push("1 draft".to_string()),
+            (n, false) => parts.push(format!("{n} drafts")),
+        }
+        match (self.held.as_slice(), one_session) {
+            ([], _) => {}
+            ([held], true) => parts.push(format!("the queued {held}")),
+            (held, _) if held.len() == 1 => parts.push("1 queued revert or commit".to_string()),
+            (held, _) => parts.push(format!("{} queued reverts or commits", held.len())),
+        }
+        let Some(last) = parts.pop() else {
+            return String::new();
+        };
+        if parts.is_empty() {
+            format!(" It also drops {last}.")
+        } else {
+            format!(" It also drops {} and {last}.", parts.join(", "))
+        }
     }
 }
 
@@ -148,8 +185,7 @@ impl Shell {
         };
         let ws = slot.ws.read(cx);
         let title = ws.title();
-        let drafts = usize::from(!ws.composer.text(cx).trim().is_empty());
-        let body = format!("{why}{}", losses(ws.queued_messages().len(), drafts, true));
+        let body = format!("{why}{}", Losses::of(ws, cx).words(true));
         let ask = Ask {
             what: Closing::Session(key),
             title: format!("Close “{title}”?"),
@@ -224,21 +260,19 @@ impl Shell {
             .filter(|(n, _)| *n > 0)
             .map(|(n, what)| format!("{n} {what}"))
             .collect();
-        let (queued, drafts) = self.open.iter().filter(|slot| slot.group == group).fold(
-            (0, 0),
-            |(queued, drafts), slot| {
-                let ws = slot.ws.read(cx);
-                (
-                    queued + ws.queued_messages().len(),
-                    drafts + usize::from(!ws.composer.text(cx).trim().is_empty()),
-                )
-            },
-        );
+        let mut losses = Losses {
+            queued: 0,
+            drafts: 0,
+            held: Vec::new(),
+        };
+        for slot in self.open.iter().filter(|slot| slot.group == group) {
+            losses.add(Losses::of(slot.ws.read(cx), cx));
+        }
         let _ = write!(
             body,
             " ({}); closing stops their turns.{}",
             parts.join(", "),
-            losses(queued, drafts, false)
+            losses.words(false)
         );
         let ask = Ask {
             what: Closing::Workspace(key),
@@ -543,4 +577,47 @@ fn card(
                         .child("keeps"),
                 ),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn losses(queued: usize, drafts: usize, held: &[&str]) -> Losses {
+        Losses {
+            queued,
+            drafts,
+            held: held.iter().map(ToString::to_string).collect(),
+        }
+    }
+
+    #[test]
+    fn what_closing_drops_is_said_in_words() {
+        assert_eq!(losses(0, 0, &[]).words(true), "");
+        assert_eq!(
+            losses(1, 0, &[]).words(true),
+            " It also drops 1 queued message."
+        );
+        assert_eq!(
+            losses(2, 1, &[]).words(true),
+            " It also drops 2 queued messages and the draft."
+        );
+        assert_eq!(
+            losses(0, 0, &["Revert src/a.rs"]).words(true),
+            " It also drops the queued Revert src/a.rs."
+        );
+        assert_eq!(
+            losses(1, 1, &["Commit 2 files"]).words(true),
+            " It also drops 1 queued message, the draft and the queued Commit 2 files."
+        );
+        // Across a workspace's sessions only the counts are said.
+        assert_eq!(
+            losses(3, 2, &["Commit 1 file", "Revert a"]).words(false),
+            " It also drops 3 queued messages, 2 drafts and 2 queued reverts or commits."
+        );
+        assert_eq!(
+            losses(0, 1, &["Commit 1 file"]).words(false),
+            " It also drops 1 draft and 1 queued revert or commit."
+        );
+    }
 }

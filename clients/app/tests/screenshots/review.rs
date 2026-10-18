@@ -458,6 +458,29 @@ pub(crate) fn then_queue_a_revert_during_a_turn(
         Some("Revert d.txt".to_string()),
         "held for the end of the turn"
     );
+    // Closing the session now asks, and says the held revert goes with it
+    // (it is not run: nothing was touched on disk).
+    let shell = cx.update(|cx| ws.read(cx).shell()).expect("in a window");
+    cx.update_window(handle, |_, window, cx| {
+        shell.update(cx, |shell, cx| shell.close_front_session(window, cx));
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let (_, body) = shell.read(cx).close_asked().expect("it asks");
+        assert!(
+            body.ends_with("It also drops the queued Revert d.txt."),
+            "{body}"
+        );
+    });
+    cx.update_window(handle, |_, window, cx| {
+        shell.update(cx, |shell, cx| shell.answer_close(false, window, cx));
+    })
+    .unwrap();
+    assert_eq!(
+        cx.update(|cx| ws.read(cx).queued_run()),
+        Some("Revert d.txt".to_string()),
+        "kept: it is still held"
+    );
     // A message written after the revert was confirmed goes behind it: its
     // turn never runs on the file the person asked to have put back.
     cx.update(|cx| {

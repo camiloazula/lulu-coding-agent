@@ -435,7 +435,7 @@ pub const BINDINGS: &[Binding] = &[
         Window,
         "",
         "Close",
-        "The palette, the inspector, a popover, the pane, then the session, then the window",
+        "The palette, the inspector, the file picker, a popover, the pane, then the session, then the window",
     )
     .chords(&[chord("cmd-w", Act::CloseTop)]),
     Binding::new(Window, "", "Quit", "")

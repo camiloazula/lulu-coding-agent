@@ -65,8 +65,7 @@ mod closing;
 mod macos {
     use super::{
         boards, cards, closing, commands, composer, files, golden, inspector, live, palette_help,
-        sessions,
-        settings, theme,
+        sessions, settings, theme,
     };
     use std::path::PathBuf;
 
