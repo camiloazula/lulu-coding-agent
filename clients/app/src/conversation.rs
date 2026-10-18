@@ -615,6 +615,14 @@ mod tests {
             block,
             Block::Text { text } if text == "They come back over a channel."
         )));
+        // Every replayed turn is the reducer's and says it shows the words
+        // only; the images' list keeps one entry to a turn, before and after a
+        // live turn begins.
+        assert!(shown.iter().all(|turn| turn.saved));
+        assert_eq!(conversation.pictures().len(), conversation.turns().len());
+        conversation.begin("and now?".to_string());
+        assert!(!conversation.turns()[2].saved, "a live turn is not marked");
+        assert_eq!(conversation.pictures().len(), conversation.turns().len());
     }
 
     /// A user message with an image, as the agent records it
