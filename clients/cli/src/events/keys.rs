@@ -6,8 +6,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 
-use crate::app::aside::AsideStatus;
-use crate::app::question::Choice;
+use crate::app::question::{choice_of, Choice};
 use crate::app::App;
 use crate::keymap::{Action, Context, InputState, Key, Keymap};
 use crate::panels::{ActivePanel, PanelAction};
@@ -15,7 +14,7 @@ use crate::slash::{cmd_focus, cmd_matches};
 
 /// What `enter resume` sends after a turn stopped before finishing (§9.10):
 /// the next message resumes the turn whatever its words.
-pub(crate) const RESUME_MESSAGE: &str = "continue";
+pub(crate) use agent::ladder::RESUME_MESSAGE;
 
 #[derive(Debug)]
 pub(crate) enum KeyAction {
@@ -111,30 +110,31 @@ fn closes_first(app: &App) -> Option<ClosesFirst> {
 }
 
 pub(crate) fn escape_step(app: &App) -> Escape {
-    if app.detail.is_some() {
-        return Escape::Detail;
-    }
-    if let Some(first) = closes_first(app) {
-        return match first {
-            ClosesFirst::Sheet => Escape::Sheet,
-            ClosesFirst::FilePicker => Escape::FilePicker,
-            ClosesFirst::Commands => Escape::Commands,
-        };
-    }
-    if app.turn.approval_prompt.is_some() {
-        Escape::Deny
-    } else if app.confirmation.is_some() {
-        Escape::Keep
-    } else if app.shell.is_asking() {
-        Escape::Shell
-    } else if app.aside.is_some() {
-        Escape::Aside
-    } else if app.turn.is_streaming {
-        Escape::Stop
-    } else if !input_empty(app) {
-        Escape::Clear
-    } else {
-        Escape::Nothing
+    use agent::ladder::Rung;
+    let rung = agent::ladder::escape(agent::ladder::Escape {
+        detail: app.detail.is_some(),
+        surface: closes_first(app).is_some(),
+        approval: app.turn.approval_prompt.is_some(),
+        confirmation: app.confirmation.is_some(),
+        shell: app.shell.is_asking(),
+        aside: app.aside.is_open(),
+        running: app.turn.is_streaming,
+        typed: !input_empty(app),
+    });
+    match rung {
+        Rung::Detail => Escape::Detail,
+        Rung::Surface => match closes_first(app) {
+            Some(ClosesFirst::FilePicker) => Escape::FilePicker,
+            Some(ClosesFirst::Commands) => Escape::Commands,
+            Some(ClosesFirst::Sheet) | None => Escape::Sheet,
+        },
+        Rung::Deny => Escape::Deny,
+        Rung::Keep => Escape::Keep,
+        Rung::Shell => Escape::Shell,
+        Rung::Aside => Escape::Aside,
+        Rung::Stop => Escape::Stop,
+        Rung::Clear => Escape::Clear,
+        Rung::Nothing => Escape::Nothing,
     }
 }
 
@@ -198,11 +198,8 @@ pub(crate) fn input_keymap(app: &App) -> Keymap {
         empty: input_empty(app),
         commands_open: commands_open(app),
         history: !app.composer.input_history.is_empty(),
-        aside: app.aside.is_some(),
-        answered: app
-            .aside
-            .as_ref()
-            .is_some_and(|aside| matches!(aside.status, AsideStatus::Answered(_))),
+        aside: app.aside.is_open(),
+        answered: app.aside.has_answer(),
         shell: app.shell.is_asking(),
         redo: app.turn.redo,
         step: app.has_detail_step(),
@@ -364,7 +361,7 @@ fn answer(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
                 return KeyAction::None;
             }
             Action::Answer => prompt.focused(),
-            other => match Choice::of(other) {
+            other => match choice_of(other) {
                 Some(choice) => choice,
                 None => return KeyAction::None,
             },
@@ -386,20 +383,10 @@ fn answer_approval(app: &mut App, choice: Choice) -> KeyAction {
     match app.turn.approval_prompt.take() {
         Some(prompt) => {
             let answer = choice.answer();
-            // A deny settles the call's step now: the stop that follows
-            // usually ends the turn before the call's own end arrives.
-            if answer == agent::ApprovalAnswer::Deny {
-                if let Some(call_id) = &prompt.call_id {
-                    app.deny_step(
-                        call_id,
-                        Some(agent::turn::Unstarted::new(
-                            prompt.tool_name.clone(),
-                            prompt.label.clone(),
-                            prompt.args.clone(),
-                        )),
-                    );
-                }
-            }
+            // A deny settles the call's step now (`agent::question`, the same
+            // in every frontend): the stop that follows usually ends the turn
+            // before the call's own end arrives.
+            prompt.settle(choice, &mut app.conversation.transcript);
             KeyAction::RespondApproval {
                 approval_id: prompt.approval_id,
                 answer,

@@ -269,6 +269,12 @@ impl Held {
         })
     }
 
+    /// `text` with each held paste's chip swapped for its text.
+    #[must_use]
+    pub fn expand(&self, text: &str) -> String {
+        paste::expand(text, &self.pastes)
+    }
+
     /// `↑`: the next older thing sent, with its images back under their
     /// chips. `None` when there is none older.
     pub fn older(&mut self) -> Option<String> {

@@ -23,6 +23,10 @@ use capabilities_core::{MemoryError, SessionMemory};
 
 use crate::{Agent, AgentBuilder, AgentBundle, Config, Message, ModelRef, RunEnd};
 
+mod card;
+
+pub use card::{Asides, Card, Status};
+
 /// The side agent's whole system prompt: the one-line definition, with the
 /// agent's instruction list (which is about calling tools) left out. A small
 /// model follows the prompt over the question, so the prompt says what the
@@ -34,6 +38,26 @@ aside, asked while that work goes on. Answer it briefly and directly, from the \
 conversation and what you know. You have no tools: do not call any, and do not \
 offer to run, read or change anything. Your answer is shown once and is not \
 kept in the conversation.";
+
+/// The question as the card shows it and as the side agent is asked it, or
+/// `None` when nothing was asked: the words as typed, trimmed, and what any
+/// pasted chip in them stands for (`expand`); a chip of blank lines asks
+/// nothing. Every frontend splits `/aside <question>` this way.
+#[must_use]
+pub fn question_pair(
+    question: &str,
+    expand: impl FnOnce(&str) -> String,
+) -> Option<(String, String)> {
+    let shown = question.trim();
+    if shown.is_empty() {
+        return None;
+    }
+    let asked = expand(shown).trim().to_string();
+    if asked.is_empty() {
+        return None;
+    }
+    Some((shown.to_string(), asked))
+}
 
 /// Everything of the side agent but its model: `cfg`'s providers and settings
 /// with the aside's prompt, no tools, and the client's `sanitizer`

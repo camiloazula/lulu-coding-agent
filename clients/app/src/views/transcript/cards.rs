@@ -1,0 +1,534 @@
+//! The cards of the live area and the buttons on a problem (`app.md` §9.10,
+//! §9.11, §9.17, §9.18): the question the turn waits on, the `!cmd` runs that
+//! ask to be saved, the side question and its answer.
+//!
+//! What each is, and what becomes of it, is the SDK's, the same in the
+//! terminal: `agent::question` (the choices, the safe one, what a deny
+//! settles), `agent::shell` (a run, saved or skipped, and the parts it
+//! becomes), `agent::aside` (one card, a reply to a gone card dropped),
+//! `agent::ladder` (what `esc` and `enter` do first) and `agent::present`
+//! (the words, and the ways forward after a problem). This module holds what
+//! only a window does: the buttons and the keys, who has the keyboard, and
+//! where a thing is drawn.
+
+mod aside;
+mod button;
+pub(super) mod problem;
+mod question;
+mod run;
+
+use std::rc::Rc;
+
+use agent::aside::{Asides, Card};
+use agent::ladder;
+use agent::present::{self, Way};
+use agent::question::{Choice, Prompt};
+use agent::shell::Runs;
+use agent::turn::{Block, Redo};
+use agent::{AgentEvent, AgentOp, Part};
+use futures::channel::oneshot;
+use gpui_kit::{AnyElement, Context, FocusHandle, SharedString, Window};
+
+use super::diff::EditInfo;
+use crate::theme::Tokens;
+use crate::views::{Which, Workspace};
+
+/// What the live area keeps between frames: the `!cmd` runs asking and saved,
+/// the aside, and who has the keyboard.
+pub(super) struct Cards {
+    runs: Runs,
+    asides: Asides,
+    /// What has the keyboard while a question waits and nothing else is open
+    /// over it: the question's card, so that `y a n`, the arrows and `esc`
+    /// reach it (the composer is disabled).
+    focus: FocusHandle,
+    /// `why am I asked?` is open.
+    why: bool,
+    /// The question the card has met (by approval id), so what is made for a
+    /// new one is made once.
+    met: Option<u64>,
+    /// The diff the open question previews.
+    preview: Option<Rc<EditInfo>>,
+    /// The question's diff shows past its fold.
+    whole: bool,
+    /// The window of the model's context, as the agent last said it: the
+    /// budget a run's output is cut to when it goes with a message.
+    window_tokens: usize,
+    /// One for each `!cmd` still running. Dropping it kills the command, so a
+    /// conversation left or a window closed takes its runs with it.
+    running: Vec<oneshot::Sender<()>>,
+}
+
+impl Cards {
+    pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
+        Self {
+            runs: Runs::default(),
+            asides: Asides::default(),
+            focus: cx.focus_handle(),
+            why: false,
+            met: None,
+            preview: None,
+            whole: false,
+            window_tokens: 0,
+            running: Vec::new(),
+        }
+    }
+
+    /// A new conversation: its runs, its side question and what it asked are
+    /// gone, and a command still running stops.
+    pub(super) fn reset(&mut self) {
+        self.runs.clear();
+        self.asides.dismiss();
+        self.running.clear();
+        self.why = false;
+        self.met = None;
+        self.preview = None;
+        self.whole = false;
+    }
+}
+
+/// The cards the live area draws, in the order they sit: the question, the
+/// shell card, the aside. Empty when none is up.
+pub(super) fn live(
+    ws: &Workspace,
+    t: &Tokens,
+    mono: &SharedString,
+    sans: &SharedString,
+    cx: &mut Context<Workspace>,
+) -> Vec<AnyElement> {
+    let cards = &ws.transcript.cards;
+    let mut out = Vec::new();
+    if let Some(prompt) = &ws.conversation.question {
+        out.push(question::card(
+            prompt,
+            &cards.focus,
+            cards.why,
+            cards.preview.clone(),
+            cards.whole,
+            ws.facts.mode(),
+            t,
+            mono,
+            sans,
+            cx,
+        ));
+    }
+    if cards.runs.is_asking() {
+        out.push(run::card(&cards.runs, t, mono, sans, cx));
+    }
+    if let Some(card) = cards.asides.card() {
+        out.push(aside::card(card, t, mono, sans, ws.is_clock_still(), cx));
+    }
+    out
+}
+
+/// Whether the live area has a card to draw.
+pub(super) fn any(ws: &Workspace) -> bool {
+    ws.conversation.question.is_some()
+        || ws.transcript.cards.runs.is_asking()
+        || ws.transcript.cards.asides.is_open()
+}
+
+/// Make the question's diff, and keep the keyboard where it belongs: with the
+/// question's card while it waits and nothing else is open over it (the
+/// palette, a popover: a key typed there must never answer it), back with the
+/// text once it is gone. Whoever closes a surface hands the keyboard to the
+/// text; the next frame gives it to the card, so a question is never left
+/// with keys that do nothing. Before a frame is drawn.
+pub(super) fn sync(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+    // A question is answered in the conversation, as the TUI's closes its
+    // detail view for one: the pane gives way when a new one arrives.
+    let arrived = ws
+        .conversation
+        .question
+        .as_ref()
+        .map(|asked| asked.approval_id);
+    if arrived.is_some()
+        && ws.pane_open()
+        && !ws.pane_run_waits()
+        && ws.transcript.cards.met != arrived
+    {
+        ws.close_pane(window, cx);
+    }
+    let editor = ws.composer_editor();
+    let surface = ws.surface_open();
+    let asked = ws.conversation.question.as_ref();
+    let cards = &mut ws.transcript.cards;
+    if let Some(prompt) = asked {
+        if cards.met != Some(prompt.approval_id) {
+            cards.met = Some(prompt.approval_id);
+            cards.preview = question::preview_of(prompt);
+            cards.why = false;
+            cards.whole = false;
+        }
+        if !surface && !cards.focus.is_focused(window) {
+            let focus = cards.focus.clone();
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
+    } else {
+        cards.met = None;
+        cards.preview = None;
+        if cards.focus.is_focused(window) {
+            window.defer(cx, move |window, cx| {
+                editor.update(cx, |state, cx| state.focus(window, cx));
+            });
+        }
+    }
+}
+
+impl Workspace {
+    // -- what is up -----------------------------------------------------
+
+    /// The question the turn waits on.
+    #[must_use]
+    pub fn question(&self) -> Option<&Prompt> {
+        self.conversation.question.as_ref()
+    }
+
+    /// The `!cmd` runs asking to be saved or skipped, and the ones saved for
+    /// the next message.
+    #[must_use]
+    pub fn shell_runs(&self) -> &Runs {
+        &self.transcript.cards.runs
+    }
+
+    /// The open aside card.
+    #[must_use]
+    pub fn aside_card(&self) -> Option<&Card> {
+        self.transcript.cards.asides.card()
+    }
+
+    /// Whether something is open over the conversation that `esc` closes
+    /// before it answers a question (tui.md §6.2, rungs 1 and 2): the palette,
+    /// a tray popover, the inspector, the pane. The keys of a question are not read while one is open.
+    pub(in crate::views) fn surface_open(&self) -> bool {
+        self.palette.is_some()
+            || self.composer.open.is_some()
+            || self.inspector_open()
+            || self.pane_covers()
+    }
+
+    /// The pane is open over a question that is not its own: its run (a
+    /// revert, a commit) is asked on the card beside it, where the pane stays.
+    fn pane_covers(&self) -> bool {
+        self.pane_open() && !self.pane_run_waits()
+    }
+
+    /// What is on screen that `esc` could answer, for the ladder the TUI also
+    /// walks (`agent::ladder`).
+    pub(in crate::views) fn ladder_rung(&self, typed: bool) -> ladder::Rung {
+        ladder::escape(ladder::Escape {
+            // The pane is the TUI's detail view: it closes first.
+            detail: self.pane_covers(),
+            surface: self.palette.is_some()
+                || self.composer.open.is_some()
+                || self.inspector_open(),
+            approval: self.conversation.question.is_some(),
+            confirmation: false,
+            shell: self.transcript.cards.runs.is_asking(),
+            aside: self.transcript.cards.asides.is_open(),
+            running: self.conversation.running(),
+            typed,
+        })
+    }
+
+    // -- the question ---------------------------------------------------
+
+    /// Answer the question with `choice`, through the permission capability:
+    /// the answer goes to the agent, and a deny settles its step as denied
+    /// now (`STEP_DENIED`), because the stop that follows usually ends the
+    /// turn before the call's own end arrives.
+    pub fn answer_question(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
+        // A question outside a turn (the pane's revert or commit asks through
+        // the same route) has no step of a turn to settle: the pane's own run
+        // ends it.
+        let in_turn = self.conversation.running();
+        let Some(ops) = self.conversation.answer(choice, in_turn) else {
+            return;
+        };
+        self.transcript.touch();
+        self.send_ops(ops, cx);
+        self.composer_takes_keyboard(window, cx);
+        cx.notify();
+    }
+
+    /// Hand `ops` to the agent, in order.
+    fn send_ops(&mut self, ops: Vec<AgentOp>, cx: &mut Context<Self>) {
+        let Some(link) = &self.link else {
+            return;
+        };
+        let op_tx = link.op_tx.clone();
+        let sent = link.bridge.run(async move {
+            for op in ops {
+                if op_tx.send(op).await.is_err() {
+                    return Err("the agent stopped".to_string());
+                }
+            }
+            Ok(())
+        });
+        cx.spawn(async move |this, cx| {
+            let failed = match sent.await {
+                Ok(Ok(())) => return,
+                Ok(Err(why)) => why,
+                Err(failed) => failed.to_string(),
+            };
+            let _ = this.update(cx, |ws, cx| {
+                ws.conversation.push_blocks([Block::Error { text: failed }]);
+                ws.transcript.touch();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    // -- `!cmd` ---------------------------------------------------------
+
+    /// Run `command` as your own shell command (`!cmd`): no approval, it is
+    /// your action. Its card asks, when it ends, whether to save the output
+    /// into the conversation.
+    pub fn run_shell(&mut self, command: String, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else {
+            return;
+        };
+        let (cancel, cancelled) = oneshot::channel::<()>();
+        let running = &mut self.transcript.cards.running;
+        running.retain(|run| !run.is_canceled());
+        running.push(cancel);
+        let ran = link.bridge.run(async move {
+            tokio::select! {
+                biased;
+                // The sender went away: the conversation was left or the
+                // window closed, and the command goes with it.
+                _ = cancelled => None,
+                block = agent::shell::run(command, agent::shell::TIMEOUT) => Some(block),
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Some(block)) = ran.await {
+                let _ = this.update(cx, |ws, cx| ws.shell_finished(block, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// A `!cmd` run ended with `block`. Between turns its row is in the
+    /// conversation at once; during a turn it waits in the card, never between
+    /// the agent's own steps. Either way it asks.
+    pub fn shell_finished(&mut self, block: Block, cx: &mut Context<Self>) {
+        let printed = self
+            .transcript
+            .cards
+            .runs
+            .finished(block, self.conversation.running());
+        self.print(printed, cx);
+    }
+
+    /// Save the runs asking into the conversation: they go with the next
+    /// message.
+    pub fn save_shell(&mut self, cx: &mut Context<Self>) {
+        let printed = self.transcript.cards.runs.save(self.conversation.running());
+        self.print(printed, cx);
+    }
+
+    /// Leave the runs asking out of the conversation. A printed one gets a
+    /// notice saying so; one that waited out a turn leaves nothing behind.
+    pub fn skip_shell(&mut self, cx: &mut Context<Self>) {
+        let notices = self.transcript.cards.runs.skip();
+        self.print(notices.into_iter().map(|text| Block::System { text }), cx);
+    }
+
+    /// The saved runs as parts for the message being sent, in the order they
+    /// ran, each cut to the window's tool-output budget (a card still up
+    /// counts as saved: sending is saving). A run not in the conversation yet
+    /// lands above the message.
+    pub(in crate::views) fn take_shell_parts(&mut self, cx: &mut Context<Self>) -> Vec<Part> {
+        let budget =
+            agent::capabilities_core::spill::offload_budget(self.transcript.cards.window_tokens);
+        let taken = self
+            .transcript
+            .cards
+            .runs
+            .take_parts(self.conversation.running(), budget);
+        self.print(taken.print, cx);
+        taken.parts
+    }
+
+    /// Put `blocks` into the conversation.
+    fn print(&mut self, blocks: impl IntoIterator<Item = Block>, cx: &mut Context<Self>) {
+        self.conversation.push_blocks(blocks);
+        self.transcript.touch();
+        cx.notify();
+    }
+
+    /// After the agent's events: what waited out a turn goes into the
+    /// conversation once the turn is over, after its own rows; and the
+    /// window of the context is the agent's last word.
+    pub(in crate::views) fn cards_after(&mut self, events: &[AgentEvent], cx: &mut Context<Self>) {
+        for event in events {
+            if let AgentEvent::ContextUsage { window_tokens, .. } = event {
+                self.transcript.cards.window_tokens = *window_tokens;
+            }
+        }
+        if self.conversation.take_ended() {
+            let printed = self.transcript.cards.runs.print_saved();
+            self.print(printed, cx);
+        }
+    }
+
+    // -- `/aside` -------------------------------------------------------
+
+    /// Ask a side question: the card opens at once, a side agent answers on
+    /// its own and the answer never enters the conversation unless you keep
+    /// it. `shown` is the question as you typed it; `asked` is what the side
+    /// agent is asked, the text any pasted chip in it stands for.
+    pub fn ask_aside(&mut self, shown: &str, asked: String, cx: &mut Context<Self>) {
+        let id = self.transcript.cards.asides.open(shown);
+        cx.notify();
+        let Some(link) = self.link.clone() else {
+            return;
+        };
+        let cfg = self.facts.config().clone();
+        let model = self.facts.model_ref().cloned();
+        let session_id = self.current.clone().unwrap_or_default();
+        let memory = std::sync::Arc::clone(&link.memory);
+        let answered = link.bridge.run(async move {
+            let side = agent::aside::builder(&cfg, lulu_sdk::capabilities::sanitizer::register());
+            agent::aside::ask(side, model, memory, &session_id, &asked).await
+        });
+        cx.spawn(async move |this, cx| {
+            let result = match answered.await {
+                Ok(result) => result,
+                Err(failed) => Err(failed.to_string()),
+            };
+            let _ = this.update(cx, |ws, cx| ws.aside_replied(id, result, cx));
+        })
+        .detach();
+    }
+
+    /// The side agent's reply to aside `id`. A reply to a card that is gone
+    /// (dismissed, or replaced by a newer question) is dropped.
+    pub fn aside_replied(
+        &mut self,
+        id: u64,
+        result: Result<String, String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.transcript.cards.asides.settle(id, result) {
+            cx.notify();
+        }
+    }
+
+    /// Keep the answer in the conversation: a notice with the question and
+    /// the answer as assistant text. The card closes.
+    pub fn keep_aside(&mut self, cx: &mut Context<Self>) {
+        let kept = self.transcript.cards.asides.keep();
+        self.print(kept, cx);
+    }
+
+    /// Close the aside card; nothing is kept.
+    pub fn dismiss_aside(&mut self, cx: &mut Context<Self>) {
+        self.transcript.cards.asides.dismiss();
+        cx.notify();
+    }
+
+    // -- the keys -------------------------------------------------------
+
+    /// `enter` on an empty composer does the one thing on screen it answers:
+    /// save the shell card's runs, keep the aside's answer, or take the
+    /// problem's way forward (`agent::ladder::enter`, the TUI's order).
+    /// Whether it did anything.
+    pub(in crate::views) fn enter_on_empty(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let step = ladder::enter(ladder::Enter {
+            shell: self.transcript.cards.runs.is_asking(),
+            answered: self.transcript.cards.asides.has_answer(),
+            running: self.conversation.running(),
+            redo: self.conversation.live().redo,
+        });
+        match step {
+            ladder::Step::SaveRun => self.save_shell(cx),
+            ladder::Step::KeepAnswer => self.keep_aside(cx),
+            ladder::Step::Redo(Redo::Resume) => self.take_way(Way::Resume, window, cx),
+            ladder::Step::Redo(Redo::TryAgain) => self.take_way(Way::TryAgain, window, cx),
+            ladder::Step::Nothing => return false,
+        }
+        true
+    }
+
+    /// The first rung of the esc ladder that applies, other than the ones that
+    /// are the composer's (a popover, stopping the turn, clearing the text).
+    /// Whether it did anything.
+    pub(in crate::views) fn escape_card(
+        &mut self,
+        rung: ladder::Rung,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match rung {
+            // A question dismissed is never answered yes.
+            ladder::Rung::Deny => self.answer_question(Choice::SAFE, window, cx),
+            ladder::Rung::Shell => self.skip_shell(cx),
+            ladder::Rung::Aside => self.dismiss_aside(cx),
+            _ => return false,
+        }
+        true
+    }
+
+    // -- problems -------------------------------------------------------
+
+    /// A button after a problem (§9.10): the same ways the TUI offers.
+    pub fn take_way(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
+        match way {
+            Way::Resume => self.resume(cx),
+            Way::TryAgain | Way::StartOver => self.retry(cx),
+            Way::TryAnotherModel | Way::ChangeProvider | Way::CapWindow => {
+                self.open_popover(Which::Model, window, cx);
+            }
+            // Through the dispatcher, as the menu, the palette and a typed
+            // `/compact` go: one implementation, one notice (the reducer's).
+            Way::Compact => self.dispatch_slash("compact", "", window, cx),
+        }
+    }
+
+    /// Resume the turn that stopped early: any message does, this one says
+    /// only that.
+    pub fn resume(&mut self, cx: &mut Context<Self>) {
+        self.start_turn(ladder::RESUME_MESSAGE.to_string(), cx);
+    }
+
+    /// `/retry`: run the last question again from scratch. The agent answers
+    /// with a turn like any other (or an error when there is nothing to
+    /// retry), so the turn begins here, as it does for a message.
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        self.conversation.push_blocks([Block::System {
+            text: present::RETRYING.to_string(),
+        }]);
+        self.conversation.begin_unasked();
+        self.transcript.touch();
+        self.transcript.follow(cx);
+        self.keep_ticking(cx);
+        cx.notify();
+        let Some(link) = self.link.clone() else {
+            return;
+        };
+        let session_id = self.current.clone().unwrap_or_default();
+        let op_tx = link.op_tx.clone();
+        let sent = link
+            .bridge
+            .run(async move { op_tx.send(AgentOp::Retry { session_id }).await.is_ok() });
+        cx.spawn(async move |this, cx| {
+            if !matches!(sent.await, Ok(true)) {
+                let _ = this.update(cx, |ws, cx| {
+                    ws.not_sent(
+                        "Retry could not start a turn because the agent is unavailable."
+                            .to_string(),
+                        cx,
+                    );
+                });
+            }
+        })
+        .detach();
+    }
+}

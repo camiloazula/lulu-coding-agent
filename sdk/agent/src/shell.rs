@@ -1,0 +1,431 @@
+//! Your own shell command, `!cmd` (design spec §9.18), for every frontend
+//! that has one: running it, and what becomes of its output.
+//!
+//! You typed the command, so it runs with no approval (it is your action, not
+//! a tool call the model proposed). Each run ends with a choice made with its
+//! output in front of you: save it into the conversation, or skip it. Save is
+//! the default. The rules, once:
+//!
+//! - a run that ends between turns is printed at once; one that ends while a
+//!   turn runs waits in the card, so it never lands between the agent's own
+//!   steps, and a saved one is printed when the turn ends ([`Runs`]);
+//! - sending a message, or queueing one, with the card up saves the runs;
+//! - saved runs go with the next message sent, in the order they ran, each
+//!   as a text part of its own after the message's words: the command,
+//!   whether it succeeded, and its output cut to the window's tool-output
+//!   budget with the head and the tail kept ([`Runs::take_parts`]);
+//! - nothing is appended to the conversation by itself, and `@` mentions in
+//!   the output are never expanded.
+//!
+//! The run is a [`Block`] like a tool's step, named [`LOCAL_RUN`], so every
+//! frontend draws it with the step it already has.
+
+use std::time::{Duration, Instant};
+
+use model::{LabelTarget, Part, ToolLabel};
+use serde_json::{json, Value};
+
+use crate::turn::{Block, ToolStatus, LOCAL_RUN};
+
+/// Hard cap on a `!cmd` so a runaway command (`!sleep 999`, `!cat /dev/zero`)
+/// cannot tie up its task forever.
+pub const TIMEOUT: Duration = Duration::from_mins(2);
+
+/// The card shows at most this many of the last rows of the output.
+pub const OUTPUT_ROWS: usize = 10;
+
+/// The card's right-hand words: what saving, and sending, do with the runs.
+pub const GOES_WITH: &str = "goes with your next message";
+
+/// The label of the user's own `!command` row: `Run` and the command.
+#[must_use]
+pub fn local_run_label(command: &str) -> ToolLabel {
+    ToolLabel {
+        verb: capabilities_core::ToolIdentity::Bash
+            .display()
+            .verb
+            .into_owned(),
+        target: command
+            .lines()
+            .next()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map_or(LabelTarget::None, |line| {
+                LabelTarget::Text(line.to_string())
+            }),
+    }
+}
+
+/// The step a `!cmd` run ends with: a tool call that settled, its result in
+/// the envelope every tool answers with (`error` for a failure, `summary`
+/// for what it printed).
+#[must_use]
+pub fn local_tool_block(
+    name: impl Into<String>,
+    args: Value,
+    status: ToolStatus,
+    summary: impl Into<String>,
+    elapsed_ms: Option<u64>,
+) -> Block {
+    let summary = summary.into();
+    let result = match status {
+        ToolStatus::Error => json!({
+            "code": "error",
+            "error": summary,
+        }),
+        ToolStatus::Running | ToolStatus::Done => json!({
+            "code": "ok",
+            "summary": summary,
+        }),
+    }
+    .to_string();
+    let command = args
+        .get("command")
+        .or_else(|| args.get("value"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    Block::ToolCall {
+        call_id: "local-command".to_string(),
+        name: name.into(),
+        label: local_run_label(command),
+        args,
+        status,
+        result: Some(result),
+        elapsed_ms,
+    }
+}
+
+/// Run `command` with `sh -c` and give the step it ended as. The child is
+/// killed when this future is dropped or `timeout` passes, so a cancelled
+/// run or a runaway one never outlives the caller. Its output is read with a
+/// cap (the reader the `bash` tool uses): a `!yes` or an uncapped build log
+/// must not grow memory for two minutes.
+pub async fn run(command: String, timeout: Duration) -> Block {
+    let started = Instant::now();
+    let mut process = tokio::process::Command::new("sh");
+    process
+        .arg("-c")
+        .arg(&command)
+        // Dropping the run at a timeout or a cancellation must terminate the
+        // child instead of detaching it.
+        .kill_on_drop(true);
+    let outcome = tokio::time::timeout(
+        timeout,
+        capabilities_core::process::output_capped(&mut process),
+    )
+    .await;
+    let (status, summary) = match outcome {
+        Ok(Ok(output)) => {
+            let out = String::from_utf8_lossy(&output.stdout).into_owned();
+            let err = String::from_utf8_lossy(&output.stderr).into_owned();
+            let printed = joined(&out, &err);
+            if output.status.success() {
+                (
+                    ToolStatus::Done,
+                    printed.unwrap_or_else(|| "exit 0".to_string()),
+                )
+            } else {
+                let status = output
+                    .status
+                    .code()
+                    .map_or_else(|| output.status.to_string(), |code| format!("exit {code}"));
+                let summary =
+                    printed.map_or(status.clone(), |printed| format!("{status}: {printed}"));
+                (ToolStatus::Error, summary)
+            }
+        }
+        Ok(Err(error)) => (ToolStatus::Error, error.to_string()),
+        Err(_) => (
+            ToolStatus::Error,
+            format!("command timed out after {}s", timeout.as_secs()),
+        ),
+    };
+    local_tool_block(
+        LOCAL_RUN,
+        json!({ "value": command }),
+        status,
+        summary,
+        Some(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)),
+    )
+}
+
+/// Stdout then stderr, each without its trailing blank lines, or `None` when
+/// the command printed nothing.
+fn joined(stdout: &str, stderr: &str) -> Option<String> {
+    let output = [stdout.trim_end(), stderr.trim_end()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    (!output.is_empty()).then_some(output)
+}
+
+/// The notice for a run skipped after its row was printed (§9.9): what
+/// skipping did, in full.
+#[must_use]
+pub fn skipped(command: &str) -> String {
+    format!("!{command} skipped, not saved into the conversation")
+}
+
+/// One finished `!cmd` run.
+#[derive(Clone, Debug)]
+pub struct Run {
+    /// Its step row, as `!cmd` draws it (§9.6).
+    pub block: Block,
+    /// It ended while a turn ran: the tree may have been half-edited, so the
+    /// model is told its output is a snapshot.
+    pub during_turn: bool,
+    /// Its row is in the conversation already.
+    pub printed: bool,
+}
+
+impl Run {
+    /// The command, as typed after the `!`.
+    #[must_use]
+    pub fn command(&self) -> &str {
+        match &self.block {
+            Block::ToolCall { args, .. } => args
+                .get("value")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            _ => "",
+        }
+    }
+
+    /// Whether it failed (a non-zero exit, a timeout, a spawn error).
+    #[must_use]
+    pub fn failed(&self) -> bool {
+        matches!(
+            &self.block,
+            Block::ToolCall {
+                status: ToolStatus::Error,
+                ..
+            }
+        )
+    }
+
+    /// What it printed, or why it failed: the words its row shows.
+    #[must_use]
+    pub fn output(&self) -> String {
+        let Block::ToolCall {
+            result: Some(result),
+            ..
+        } = &self.block
+        else {
+            return String::new();
+        };
+        serde_json::from_str::<Value>(result)
+            .ok()
+            .and_then(|envelope| {
+                envelope
+                    .get("error")
+                    .or_else(|| envelope.get("summary"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_default()
+    }
+
+    /// How much it printed, as its row says it: `no output`, `1 line`,
+    /// `31 lines`.
+    #[must_use]
+    pub fn size(&self) -> String {
+        match self.output().lines().count() {
+            0 => "no output".to_string(),
+            1 => "1 line".to_string(),
+            lines => format!("{lines} lines"),
+        }
+    }
+
+    /// What the model reads of it, its output cut to `budget` characters
+    /// (the tool-output budget of the window): the head and the tail kept,
+    /// as an oversized tool result keeps them.
+    #[must_use]
+    pub fn for_model(&self, budget: usize) -> String {
+        let when = if self.during_turn {
+            "while you were working on the last turn, so it may show files as they were then"
+        } else {
+            "before this message"
+        };
+        let outcome = if self.failed() {
+            "it failed"
+        } else {
+            "it succeeded"
+        };
+        format!(
+            "The user ran a shell command {when}; {outcome}.\n$ {}\n```text\n{}\n```",
+            self.command(),
+            clamp(&self.output(), budget),
+        )
+    }
+}
+
+/// `text` within `budget` characters: its head and tail, and how much was
+/// cut between them. Text that fits is kept whole.
+fn clamp(text: &str, budget: usize) -> String {
+    let total = text.chars().count();
+    if total <= budget {
+        return text.to_string();
+    }
+    let head = budget * 2 / 3;
+    let tail = budget - head;
+    let start: String = text.chars().take(head).collect();
+    let end: String = text.chars().skip(total - tail).collect();
+    format!(
+        "{start}\n[… {} characters cut …]\n{end}",
+        total - head - tail
+    )
+}
+
+/// The last rows of an output as the card shows them: at most
+/// [`OUTPUT_ROWS`] in all. When there are more, the first of those rows is
+/// the note `… N more lines` (N counts the row it stands in for), so the card
+/// never grows past its rows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tail<'a> {
+    /// Lines the card does not show, the note's `N`; `None` when all fit.
+    pub more: Option<usize>,
+    /// The rows after the note, in order.
+    pub rows: Vec<&'a str>,
+}
+
+/// The tail of `output` the card shows (empty for no output).
+#[must_use]
+pub fn tail(output: &str) -> Tail<'_> {
+    let rows: Vec<&str> = output.lines().collect();
+    let shown = rows.len().min(OUTPUT_ROWS);
+    if rows.len() > shown {
+        Tail {
+            more: Some(rows.len() - shown + 1),
+            rows: rows[rows.len() - shown + 1..].to_vec(),
+        }
+    } else {
+        Tail { more: None, rows }
+    }
+}
+
+/// What a frontend does about the runs after a change: the blocks to put in
+/// the conversation now.
+pub type Print = Vec<Block>;
+
+/// The runs waiting on a choice and the ones saved for the next message.
+#[derive(Clone, Debug, Default)]
+pub struct Runs {
+    /// Finished, no choice made yet: the card shows them.
+    asking: Vec<Run>,
+    /// Saved, in the order they ran, to go with the next message.
+    saved: Vec<Run>,
+}
+
+/// The saved runs taken for a message being sent.
+#[derive(Debug)]
+pub struct Taken {
+    /// Runs not in the conversation yet that go above the message.
+    pub print: Print,
+    /// One text part per saved run, in the order they ran.
+    pub parts: Vec<Part>,
+}
+
+impl Runs {
+    /// Whether the card is up.
+    #[must_use]
+    pub fn is_asking(&self) -> bool {
+        !self.asking.is_empty()
+    }
+
+    /// The runs asking, in the order they ran.
+    #[must_use]
+    pub fn asking(&self) -> &[Run] {
+        &self.asking
+    }
+
+    /// The runs saved for the next message.
+    #[must_use]
+    pub fn saved(&self) -> &[Run] {
+        &self.saved
+    }
+
+    /// The latest run asking whose row is not in the conversation yet: the
+    /// one whose output the card shows.
+    #[must_use]
+    pub fn unprinted(&self) -> Option<&Run> {
+        self.asking.iter().rev().find(|run| !run.printed)
+    }
+
+    /// A run ended with `block`. Between turns its row is printed at once
+    /// (the block comes back); during a turn it waits in the card. Either way
+    /// it asks.
+    pub fn finished(&mut self, block: Block, turn_running: bool) -> Print {
+        let print = if turn_running {
+            Vec::new()
+        } else {
+            vec![block.clone()]
+        };
+        self.asking.push(Run {
+            block,
+            during_turn: turn_running,
+            printed: !turn_running,
+        });
+        print
+    }
+
+    /// Save: every run asking is saved. One that waited out a turn is
+    /// printed now if the turn is over, else when it ends
+    /// ([`Self::print_saved`]).
+    pub fn save(&mut self, turn_running: bool) -> Print {
+        let asking = std::mem::take(&mut self.asking);
+        self.saved.extend(asking);
+        if turn_running {
+            Vec::new()
+        } else {
+            self.print_saved()
+        }
+    }
+
+    /// Skip: every run asking stays out of the conversation. A printed one
+    /// gets a notice saying so (the words come back); one that waited out a
+    /// turn leaves nothing behind.
+    pub fn skip(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.asking)
+            .into_iter()
+            .filter(|run| run.printed)
+            .map(|run| skipped(run.command()))
+            .collect()
+    }
+
+    /// The saved runs that waited out a turn, now to be printed: called when
+    /// the turn ends, after its own rows.
+    pub fn print_saved(&mut self) -> Print {
+        self.saved
+            .iter_mut()
+            .filter(|run| !run.printed)
+            .map(|run| {
+                run.printed = true;
+                run.block.clone()
+            })
+            .collect()
+    }
+
+    /// The saved runs as parts for the message being sent (a card still up
+    /// counts as saved: sending is saving), in the order they ran, each cut
+    /// to `budget` characters. Empties the saved list.
+    pub fn take_parts(&mut self, turn_running: bool, budget: usize) -> Taken {
+        let print = self.save(turn_running);
+        let parts = std::mem::take(&mut self.saved)
+            .iter()
+            .map(|run| Part::Text {
+                content: run.for_model(budget).into(),
+            })
+            .collect();
+        Taken { print, parts }
+    }
+
+    /// A conversation left: the runs asking or saved go with it.
+    pub fn clear(&mut self) {
+        self.asking.clear();
+        self.saved.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests;

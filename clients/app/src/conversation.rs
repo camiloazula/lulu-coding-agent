@@ -7,10 +7,12 @@
 //! and footer); `views::transcript` only draws its `turns()`. It holds no
 //! GPUI type, so its tests run without a window.
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use agent::question::{Choice, Prompt};
 use agent::turn::{Block, Live, Transcript, TurnView, UserMessage};
-use agent::AgentEvent;
+use agent::{AgentEvent, AgentOp};
 
 use crate::clock::Clock;
 
@@ -28,12 +30,34 @@ pub struct Conversation {
     transcript: Transcript,
     /// A question waits on you; the words name the step it is about.
     pub waiting: Option<String>,
+    /// The approval that waits, with what it previews and which choice has
+    /// the focus (`agent::question`, the same in every frontend). Set and
+    /// cleared with [`Self::waiting`].
+    pub question: Option<Prompt>,
+    /// The folder a question reads its preview against.
+    workspace: PathBuf,
+    /// A turn ended since [`Self::take_ended`] last said so.
+    ended: bool,
+    /// The conversation has a turn for a block to belong to.
+    has_turn: bool,
     clock: Clock,
     /// The instant a still clock reads, for every turn and event.
     still_at: Option<Instant>,
 }
 
 impl Conversation {
+    /// The folder the session works in: an edit's question previews its file
+    /// against it.
+    pub fn set_workspace(&mut self, workspace: PathBuf) {
+        self.workspace = workspace;
+    }
+
+    /// Whether a turn ended since this was last asked: what waited out the
+    /// turn (a `!cmd` run) goes into the conversation now, after its rows.
+    pub fn take_ended(&mut self) -> bool {
+        std::mem::take(&mut self.ended)
+    }
+
     /// Time the turns with `clock`: a still clock makes every turn take no
     /// time, so a render reads the same on every run.
     pub fn set_clock(&mut self, clock: Clock) {
@@ -95,7 +119,8 @@ impl Conversation {
 
     /// A new turn for `prompt`, running.
     pub fn begin(&mut self, prompt: String) {
-        self.waiting = None;
+        self.leave_question();
+        self.has_turn = true;
         let now = self.now();
         self.transcript.begin_at(
             Some(UserMessage {
@@ -104,6 +129,67 @@ impl Conversation {
             }),
             now,
         );
+    }
+
+    /// A turn nobody asked for (`/retry`: the last question again), running.
+    pub fn begin_unasked(&mut self) {
+        self.leave_question();
+        self.has_turn = true;
+        let now = self.now();
+        self.transcript.begin_at(None, now);
+    }
+
+    /// Put `blocks` into the conversation, settled, in order with the rest
+    /// (a command's output, a kept aside, a notice). Between turns they
+    /// belong to the turn before them.
+    pub fn push_blocks(&mut self, blocks: impl IntoIterator<Item = Block>) {
+        let mut blocks = blocks.into_iter().peekable();
+        if blocks.peek().is_none() {
+            return;
+        }
+        // Before the first turn there is none to belong to: a block that
+        // nobody asked for is one of its own, already over.
+        if !self.has_turn {
+            self.has_turn = true;
+            let now = self.now();
+            self.transcript.begin_at(None, now);
+            self.transcript.finish();
+        }
+        for block in blocks {
+            self.transcript.push(block);
+        }
+        self.take_all();
+    }
+
+    /// Answer the open question with `choice`: the ops to send come back (the
+    /// answer, and after a deny the stop). In a turn a deny settles its step
+    /// as denied now, through the reducer; outside one (`in_turn` false) there
+    /// is no step of a turn to settle, whoever's run asked. `None` with no
+    /// question open.
+    pub fn answer(&mut self, choice: Choice, in_turn: bool) -> Option<Vec<AgentOp>> {
+        let prompt = self.question.take()?;
+        self.waiting = None;
+        let ops = if in_turn {
+            prompt.answer(choice, &mut self.transcript)
+        } else {
+            AgentOp::answer_approval(prompt.approval_id, choice.answer())
+        };
+        self.take_all();
+        Some(ops)
+    }
+
+    /// The question went away without an answer of ours: the turn moved on.
+    fn leave_question(&mut self) {
+        self.waiting = None;
+        self.question = None;
+    }
+
+    /// The window keeps every block it is given (the reducer's contract for a
+    /// consumer that draws the whole conversation).
+    fn take_all(&mut self) {
+        for block in self.transcript.take_pending() {
+            self.transcript.mark_taken(block);
+        }
     }
 
     /// A turn runs: the send button is Stop.
@@ -122,11 +208,16 @@ impl Conversation {
             AgentEvent::SessionSaved { session_id } => return Effect::Saved(session_id.clone()),
             AgentEvent::SessionCleared => {
                 self.transcript.clear();
-                self.waiting = None;
+                self.has_turn = false;
+                self.leave_question();
                 return Effect::None;
             }
             AgentEvent::ApprovalRequest {
-                tool_name, call_id, ..
+                approval_id,
+                tool_name,
+                args,
+                call_id,
+                session_rule,
             } => {
                 // The step it gates is already shown: name it by its label,
                 // never by the tool's id.
@@ -134,23 +225,32 @@ impl Conversation {
                     self.step_label(call_id)
                         .unwrap_or_else(|| tool_name.clone()),
                 );
+                let mut prompt = Prompt::new(
+                    *approval_id,
+                    tool_name.clone(),
+                    args.clone(),
+                    session_rule.clone(),
+                    &self.workspace,
+                )
+                .with_call_id(call_id.clone());
+                if let Some(started) = self.transcript.started(call_id) {
+                    prompt = prompt.with_label(started.label.clone());
+                }
+                self.question = Some(prompt);
                 return Effect::None;
             }
             AgentEvent::ToolStart { .. }
             | AgentEvent::ToolEnd { .. }
             | AgentEvent::TurnIdle
-            | AgentEvent::Error { .. } => self.waiting = None,
+            | AgentEvent::Error { .. } => self.leave_question(),
             _ => {}
         }
         let now = self.now();
         let applied = self.transcript.apply_at(event, now);
-        // The window keeps every block it is given (the reducer's contract
-        // for a consumer that draws the whole conversation).
-        for block in self.transcript.take_pending() {
-            self.transcript.mark_taken(block);
-        }
+        self.take_all();
         if applied.finished {
-            self.waiting = None;
+            self.leave_question();
+            self.ended = true;
         }
         Effect::None
     }

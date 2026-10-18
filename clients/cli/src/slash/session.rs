@@ -29,7 +29,7 @@ pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
 /// when there is nothing to retry), so the stream starts here, as it does
 /// for a message.
 pub(crate) async fn retry(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
-    sys_msg(app, "Running the last question again from scratch.");
+    sys_msg(app, agent::present::RETRYING);
     app.start_stream();
     // Nothing to retry before the first turn: no id is reserved for it.
     let session_id = app.conversation_id();

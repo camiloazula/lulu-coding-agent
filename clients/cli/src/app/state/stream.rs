@@ -22,10 +22,4 @@ impl App {
     pub(crate) fn append_thinking(&mut self, data: &str) {
         self.conversation.transcript.append_thinking(data);
     }
-
-    /// The user denied `call_id`'s call, which stops the turn: its step
-    /// settles as denied and the others still running as stopped.
-    pub(crate) fn deny_step(&mut self, call_id: &str, unstarted: Option<agent::turn::Unstarted>) {
-        self.conversation.transcript.deny(call_id, unstarted);
-    }
 }

@@ -155,6 +155,7 @@ impl Workspace {
         if let Some(link) = &this.link {
             settings::register(link, cx.weak_entity(), cx);
         }
+        this.conversation.set_workspace(this.workspace.clone());
         this.refresh_sessions(cx);
         this
     }
@@ -218,6 +219,8 @@ impl Workspace {
                 saved = true;
             }
         }
+        // What waited out a turn goes into the conversation now.
+        self.cards_after(&events, cx);
         if saved {
             self.refresh_sessions(cx);
             self.refresh_all_sessions(cx);
@@ -390,6 +393,7 @@ async fn reserve_session_id(
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        transcript::sync_cards(self, window, cx);
         let t = *tokens(cx);
         let sidebar = (!self.sidebar_hidden).then(|| sidebar::render(self, cx));
         let narrow = window.viewport_size().width.as_f32() < pane::REPLACES_BELOW;

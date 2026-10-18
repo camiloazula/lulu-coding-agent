@@ -178,7 +178,7 @@ mod tests {
     /// touched by it, and the stale-reply check never sees it.
     #[tokio::test]
     async fn an_aside_answer_settles_its_card_beside_a_pending_operation() {
-        use crate::app::aside::AsideStatus;
+        use agent::aside::Status as AsideStatus;
 
         let mut app = test_app();
         let generation = app
@@ -201,7 +201,7 @@ mod tests {
         .await;
 
         assert_eq!(
-            app.aside.as_ref().map(|aside| aside.status.clone()),
+            app.aside.card().map(|aside| aside.status.clone()),
             Some(AsideStatus::Answered("Because.".to_string()))
         );
         assert_eq!(
@@ -246,7 +246,7 @@ mod tests {
         .await;
 
         assert_eq!(app.session_id.as_deref(), Some("3fa2c1"));
-        assert!(app.aside.is_none());
+        assert!(!app.aside.is_open());
     }
 
     /// A setting changed while a `/resume` load is pending lands on the

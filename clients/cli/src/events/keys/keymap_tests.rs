@@ -59,7 +59,7 @@ fn enter_saves_and_esc_leaves_out_the_shell_card_first() {
     app.shell_run_finished(shell_run("ls"));
     press(&mut app, KeyCode::Enter);
     assert!(!app.shell.is_asking());
-    assert_eq!(app.shell.saved.len(), 1, "saved for the next message");
+    assert_eq!(app.shell.saved().len(), 1, "saved for the next message");
 
     let mut app = test_app();
     app.start_stream();
@@ -68,10 +68,10 @@ fn enter_saves_and_esc_leaves_out_the_shell_card_first() {
     assert_eq!(escape_step(&app), Escape::Shell);
     assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
     assert!(
-        !app.shell.is_asking() && app.shell.saved.is_empty(),
+        !app.shell.is_asking() && app.shell.saved().is_empty(),
         "skipped"
     );
-    assert!(app.aside.is_some(), "the aside is next");
+    assert!(app.aside.is_open(), "the aside is next");
     assert_eq!(escape_step(&app), Escape::Aside);
 }
 
@@ -136,8 +136,8 @@ fn snapshot(app: &App) -> String {
         app.confirmation,
         app.turn.is_streaming,
         app.settings.global_config,
-        app.aside,
-        app.shell,
+        app.aside.card().cloned(),
+        app.shell.asking().len(),
     )
 }
 
@@ -1371,7 +1371,7 @@ fn esc_closes_the_aside_before_it_stops_the_turn() {
         Some("esc".to_string())
     );
     assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
-    assert!(app.aside.is_none());
+    assert!(!app.aside.is_open());
     assert!(app.turn.is_streaming, "the turn goes on");
 
     assert_eq!(escape_step(&app), Escape::Stop);
@@ -1388,7 +1388,7 @@ fn esc_closes_an_aside_when_no_turn_runs() {
 
     assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
 
-    assert!(app.aside.is_none());
+    assert!(!app.aside.is_open());
     assert_eq!(app.composer.input_buf, "draft");
     assert!(app.composer.esc_armed_at.is_none(), "closing never arms");
     assert_eq!(escape_step(&app), Escape::Clear);
@@ -1409,7 +1409,7 @@ fn a_question_answers_esc_before_the_aside() {
             ..
         }
     ));
-    assert!(app.aside.is_some(), "the card stays");
+    assert!(app.aside.is_open(), "the card stays");
     assert_eq!(escape_step(&app), Escape::Aside);
 }
 
@@ -1433,10 +1433,10 @@ fn enter_keeps_an_answered_aside_only_on_an_empty_input() {
         press(&mut app, KeyCode::Enter),
         KeyAction::Submit(text) if text == "draft"
     ));
-    assert!(app.aside.is_some(), "the card stays while text is sent");
+    assert!(app.aside.is_open(), "the card stays while text is sent");
 
     assert!(matches!(press(&mut app, KeyCode::Enter), KeyAction::None));
-    assert!(app.aside.is_none(), "kept, and closed");
+    assert!(!app.aside.is_open(), "kept, and closed");
     assert!(app
         .conversation
         .transcript
@@ -1460,7 +1460,7 @@ fn keeping_an_answer_comes_before_resuming_a_stopped_turn() {
 
     assert_eq!(keymap(&app).binding(Action::Resume), None);
     assert!(matches!(press(&mut app, KeyCode::Enter), KeyAction::None));
-    assert!(app.aside.is_none());
+    assert!(!app.aside.is_open());
     assert_eq!(
         keymap(&app).binding(Action::Resume).map(Binding::label),
         Some("enter".to_string()),

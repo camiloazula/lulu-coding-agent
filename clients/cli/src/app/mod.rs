@@ -46,7 +46,6 @@ pub(crate) mod detail;
 pub(crate) mod question;
 pub(crate) mod shell;
 pub(crate) use agent::turn::Phase;
-pub(crate) use aside::Aside;
 pub(crate) use detail::DetailView;
 pub(crate) use question::{ApprovalPrompt, Confirmation};
 pub(crate) mod reflow;
@@ -329,12 +328,13 @@ pub(crate) struct App {
     pub(crate) confirmation: Option<Confirmation>,
     /// The side question on screen (§9.17), if any. It is never part of the
     /// conversation.
-    pub(crate) aside: Option<Aside>,
-    /// How many asides have been asked: the next one's id is one more.
-    pub(crate) aside_serial: u64,
+    pub(crate) aside: agent::aside::Asides,
+    /// The answer's rows as `tui::aside` last wrapped them, with the width
+    /// they were wrapped at: the card is measured and drawn every frame.
+    pub(crate) aside_rows: std::cell::RefCell<Option<(usize, Vec<ratatui::text::Line<'static>>)>>,
     /// Finished `!cmd` runs waiting on save or skip, and the saved ones
     /// that go with the next message (§9.18).
-    pub(crate) shell: shell::ShellRuns,
+    pub(crate) shell: agent::shell::Runs,
     /// The full-screen detail view (§9.15), while it is open.
     pub(crate) detail: Option<DetailView>,
     /// The settings tab last shown: `/settings` opens on it.
@@ -526,9 +526,9 @@ impl App {
             session_id,
             panel: ActivePanel::None,
             confirmation: None,
-            aside: None,
-            aside_serial: 0,
-            shell: shell::ShellRuns::default(),
+            aside: agent::aside::Asides::default(),
+            aside_rows: std::cell::RefCell::new(None),
+            shell: agent::shell::Runs::default(),
             detail: None,
             settings_tab: crate::panels::SettingsTab::default(),
             welcome: crate::runtime::welcome::Welcome::default(),

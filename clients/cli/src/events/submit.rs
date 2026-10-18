@@ -1,21 +1,22 @@
 //! Submit handler — slash dispatch, !shell-bang, normal chat kick-off.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use agent::AgentOp;
 use agent::Part;
-use serde_json::json;
 use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::events::pending_reply::PendingReplySender;
 use crate::slash;
 use crate::slash::SlashAction;
-use crate::turn::{local_tool_block, ToolStatus, TurnBlock};
+use crate::turn::TurnBlock;
+#[cfg(test)]
+use crate::turn::{local_tool_block, ToolStatus};
 
 /// Hard cap on a `!cmd` shell escape so a runaway command (`!sleep 999`,
 /// `!cat /dev/zero`) can't tie up the spawned task forever.
-const LOCAL_SHELL_TIMEOUT: Duration = Duration::from_mins(2);
+const LOCAL_SHELL_TIMEOUT: Duration = agent::shell::TIMEOUT;
 
 /// Spawn a `!cmd` shell escape off the run loop. The command output is
 /// delivered back as a local tool-style block over `local_tx`, which the run
@@ -26,76 +27,22 @@ pub(crate) fn spawn_local_shell(cmd: String, local_tx: &mpsc::UnboundedSender<Tu
     tokio::spawn(run_local_shell(cmd, local_tx, LOCAL_SHELL_TIMEOUT));
 }
 
+/// The run itself is `agent::shell::run`, the same in every frontend; what is
+/// the terminal's is that the run goes with the UI: `local_rx` belongs to the
+/// run loop, so its closure means quit, signal, or run-loop failure, and the
+/// shell escape is cancelled with it (the child is killed on drop).
 async fn run_local_shell(
     cmd: String,
     local_tx: mpsc::UnboundedSender<TurnBlock>,
     timeout: Duration,
 ) {
-    let started = Instant::now();
-    let mut command = tokio::process::Command::new("sh");
-    command
-        .arg("-c")
-        .arg(&cmd)
-        // Dropping the run at a timeout or task-cancellation boundary must
-        // terminate the child instead of detaching it from lulu.
-        .kill_on_drop(true);
-
-    // Capped capture (the same reader the `bash` tool uses): a `!yes` or an
-    // uncapped build log must not grow lulu's memory for two minutes.
-    let run = agent::capabilities_core::process::output_capped(&mut command);
-    let outcome = tokio::select! {
+    let block = tokio::select! {
         biased;
-        // `local_rx` belongs to the TUI run loop. Its closure means quit,
-        // signal, or run-loop failure; cancel the shell escape with the UI.
         () = local_tx.closed() => return,
-        outcome = tokio::time::timeout(timeout, run) => outcome,
-    };
-    let (status, summary) = match outcome {
-        Ok(Ok(o)) => {
-            let out = String::from_utf8_lossy(&o.stdout).into_owned();
-            let err = String::from_utf8_lossy(&o.stderr).into_owned();
-            let output = shell_output(&out, &err);
-            if o.status.success() {
-                (
-                    ToolStatus::Done,
-                    output.unwrap_or_else(|| "exit 0".to_string()),
-                )
-            } else {
-                let status = o
-                    .status
-                    .code()
-                    .map_or_else(|| o.status.to_string(), |code| format!("exit {code}"));
-                let summary = output.map_or(status.clone(), |output| format!("{status}: {output}"));
-                (ToolStatus::Error, summary)
-            }
-        }
-        Ok(Err(e)) => (ToolStatus::Error, e.to_string()),
-        Err(_) => (
-            ToolStatus::Error,
-            format!("command timed out after {}s", timeout.as_secs()),
-        ),
+        block = agent::shell::run(cmd, timeout) => block,
     };
     // Receiver gone only if the loop is shutting down — nothing to do.
-    let _ = local_tx.send(local_tool_block(
-        crate::turn::step::LOCAL_RUN,
-        json!({ "value": cmd }),
-        status,
-        summary,
-        Some(started.elapsed().as_millis() as u64),
-    ));
-}
-
-fn shell_output(stdout: &str, stderr: &str) -> Option<String> {
-    let output = [stdout.trim_end(), stderr.trim_end()]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
-    if output.is_empty() {
-        None
-    } else {
-        Some(output)
-    }
+    let _ = local_tx.send(block);
 }
 
 pub(crate) async fn handle_submit(
@@ -269,14 +216,6 @@ mod tests {
         })
         .await
         .expect("shell did not create its ready marker");
-    }
-
-    #[test]
-    fn shell_output_preserves_all_lines() {
-        assert_eq!(
-            shell_output("AGENTS.md\nCargo.toml\n", "warning\n"),
-            Some("AGENTS.md\nCargo.toml\nwarning".to_string())
-        );
     }
 
     /// The first turn reserves its session through the agent and waits for

@@ -15,7 +15,7 @@ use gpui_kit::{
 use super::button::icon_button;
 use super::step::ring;
 use super::turn::at_paths;
-use crate::theme::Tokens;
+use crate::theme::{self, Tokens};
 use crate::views::Workspace;
 
 /// What the turn is doing, for its line.
@@ -25,12 +25,16 @@ pub(super) struct LiveLine {
     pub tokens: u32,
     /// How long the word has been the word: the light sweeps from then.
     pub word_ms: u64,
-    /// A question waits on you: the light stops.
+    /// A question waits on you: the light stops (the line is not drawn then,
+    /// the question's card is).
     pub waiting: bool,
 }
 
-/// The line, then the queue: `None` when a turn does not run and nothing
-/// waits behind it.
+/// The cards, the line, then the queue: `None` when a turn does not run,
+/// no card is up and nothing waits behind it.
+///
+/// A question is the one place for the eye while it waits: the line gives
+/// way to its card (the step it is about says `waiting on you`).
 pub(super) fn area(
     ws: &Workspace,
     t: &Tokens,
@@ -38,19 +42,21 @@ pub(super) fn area(
     tick: u32,
     cx: &mut Context<Workspace>,
 ) -> Option<AnyElement> {
-    let line = ws.conversation.running().then(|| LiveLine {
+    let asking = ws.conversation.question.is_some();
+    let line = (ws.conversation.running() && !asking).then(|| LiveLine {
         word: ws.conversation.live().phase.label(),
         elapsed_ms: ws.conversation.turn_elapsed_ms().unwrap_or_default(),
         tokens: ws.conversation.live().out_tokens,
         word_ms: ws.conversation.phase_ms(),
-        waiting: ws.conversation.waiting.is_some(),
+        waiting: false,
     });
     let waiting_behind = ws.queued_messages();
-    if line.is_none() && waiting_behind.is_empty() {
+    if line.is_none() && waiting_behind.is_empty() && !super::cards::any(ws) {
         return None;
     }
     let still = ws.is_clock_still();
     let view = cx.weak_entity();
+    let cards = super::cards::live(ws, t, mono, &theme::sans(cx), cx);
     Some(
         v_flex()
             .id("live")
@@ -63,6 +69,7 @@ pub(super) fn area(
             .font_family(mono.clone())
             .text_size(px(12.5))
             .line_height(px(20.))
+            .children(cards)
             .children(line.map(|line| live_line(&line, t, still, tick, view.clone())))
             .children(
                 waiting_behind
