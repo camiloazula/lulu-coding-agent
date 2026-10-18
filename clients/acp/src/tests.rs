@@ -1611,6 +1611,11 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
         AgentEvent::ToolCalling {
             verb: Some("Edit".into()),
         },
+        AgentEvent::ToolProgress {
+            call_id: "c1".into(),
+            chunk: "line\n".into(),
+            spent: false,
+        },
         AgentEvent::ToolEnd {
             call_id: "c1".into(),
             result: "{}".into(),
@@ -1690,6 +1695,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 AgentEvent::ThinkingDelta { .. } => "ThinkingDelta",
                 AgentEvent::ToolStart { .. } => "ToolStart",
                 AgentEvent::ToolCalling { .. } => "ToolCalling",
+                AgentEvent::ToolProgress { .. } => "ToolProgress",
                 AgentEvent::ToolEnd { .. } => "ToolEnd",
                 AgentEvent::DraftRejected { .. } => "DraftRejected",
                 AgentEvent::TurnIncomplete { .. } => "TurnIncomplete",

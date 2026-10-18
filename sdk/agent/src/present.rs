@@ -266,6 +266,14 @@ pub const STEP_STOPPED: &str = "Stopped before it finished";
 /// incomplete) and the step never reported a result.
 pub const STEP_NO_RESULT: &str = "Ended without a result";
 
+/// What a running command's output says when the tool shows no more of it
+/// until it ends (its budget for what it shows while it runs is spent).
+pub const OUTPUT_AT_END: &str = "More output when the command ends";
+
+/// What a step that settled without its output in its result says above the
+/// lines it printed before.
+pub const PARTIAL_OUTPUT: &str = "What it printed before it ended:";
+
 /// The words a turn you stopped closes on (§9.10), before how long it ran:
 /// a choice of yours, not a failure.
 pub const STOPPED_BY_YOU: &str = "Stopped by you";

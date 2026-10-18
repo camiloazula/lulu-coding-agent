@@ -84,6 +84,15 @@ fn fake_openai_recording(runtime: &tokio::runtime::Runtime) -> (String, Arc<Mute
 fn review_step(body: &str) -> Option<super::review::Step> {
     let request = serde_json::from_str::<serde_json::Value>(body).ok()?;
     let messages = request["messages"].as_array().cloned().unwrap_or_default();
+    if let Some(step) = super::review::slow_command_step(&messages) {
+        return Some(step);
+    }
+    // The review test's later turns (a slow answer, the slow command) keep its
+    // first message in their history, and an old turn's tool results may be
+    // shed: they are never the writing step again.
+    if body.contains("slow answer") || body.contains("run the slow command") {
+        return None;
+    }
     let asked = messages.iter().any(|message| {
         message["content"]
             .as_str()
@@ -377,6 +386,9 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     super::inspector::compact_now(&mut cx, handle.into(), &ws, &bridge, &ops);
 
     super::review::then_review_the_changes(&mut cx, handle.into(), &ws, &workspace);
+    super::review::then_queue_a_commit_during_a_turn(&mut cx, handle.into(), &ws, &workspace);
+    super::review::then_queue_a_revert_during_a_turn(&mut cx, handle.into(), &ws, &workspace);
+    super::review::then_see_a_command_print_before_it_ends(&mut cx, handle.into(), &ws);
 
     super::files::then_pick_a_file_and_send(&mut cx, handle.into(), &ws, &workspace, &requests);
 

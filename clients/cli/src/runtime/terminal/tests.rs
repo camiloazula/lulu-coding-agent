@@ -362,6 +362,7 @@ fn insert_before_never_prints_terminal_controls_from_a_tool_result() {
         args: serde_json::json!({ "command": "ls" }),
         status: ToolStatus::Error,
         result: Some(result),
+        progress: agent::turn::Progress::default(),
         elapsed_ms: Some(12),
     };
 

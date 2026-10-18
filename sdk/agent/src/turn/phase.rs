@@ -89,6 +89,9 @@ impl Phase {
             | AgentEvent::Error { .. } => Self::Working,
             // The call waits on the person; the step row says which.
             AgentEvent::ApprovalRequest { .. }
+            // A running command printing says the call is still running, as
+            // the call's start did.
+            | AgentEvent::ToolProgress { .. }
             | AgentEvent::UsageUpdate { .. }
             | AgentEvent::SlashCommandsUpdated { .. }
             | AgentEvent::SessionSaved { .. }

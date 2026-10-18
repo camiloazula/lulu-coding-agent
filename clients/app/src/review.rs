@@ -29,6 +29,9 @@ pub struct ChangeRow {
     pub path: String,
     pub added: usize,
     pub removed: usize,
+    /// How many times the session's tools wrote it: what tells a file the
+    /// session changed again from the one that was reviewed.
+    pub writes: u32,
 }
 
 impl ChangeRow {
@@ -41,6 +44,7 @@ impl ChangeRow {
             path: file.path.clone(),
             added: file.added,
             removed: file.removed,
+            writes: file.writes,
         }
     }
 

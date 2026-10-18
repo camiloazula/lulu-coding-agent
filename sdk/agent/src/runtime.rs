@@ -21,7 +21,7 @@
 use std::{marker::PhantomData, sync::Arc};
 use tokio::sync::mpsc;
 
-use capabilities_core::{Capability, CapabilityContext, LiveSetting, ToolIdentity};
+use capabilities_core::{Capability, CapabilityContext, LiveSetting, ToolIdentity, ToolProgress};
 use model::{Decision, DeferredCall, Message, Model, Tool, Usage};
 use thiserror::Error;
 
@@ -35,6 +35,7 @@ mod in_turn_compaction;
 mod incomplete;
 mod iteration;
 mod lifecycle;
+mod progress_scrub;
 mod repetition;
 mod request;
 mod request_cycle;
@@ -125,6 +126,15 @@ pub enum RunEvent<O> {
     /// `UsageUpdate` ends it, the reply's `RequestCounted` at the latest.
     ToolCalling {
         verb: Option<String>,
+    },
+    /// A running tool call has produced output (`chunk`, whole lines) before
+    /// it ends. Arrives between the call's `ToolStart` and `ToolEnd`, and only
+    /// for a tool that reports it (`bash`).
+    ToolProgress {
+        call_id: String,
+        chunk: String,
+        /// The tool will show no more while it runs (its budget is spent).
+        spent: bool,
     },
     ToolEnd {
         call_id: String,
@@ -467,8 +477,9 @@ struct CapabilityAdapter<D> {
     handler_context: fn(CapabilityContext) -> D,
     /// Name the tool call a handler runs for: its id and, in a resumed run,
     /// the caller's decision for it (so a handler that asks its own approval,
-    /// like `use_skill`'s trust check, can honour the answer already given).
-    with_tool_call: fn(D, &str, Option<&Decision>) -> D,
+    /// like `use_skill`'s trust check, can honour the answer already given),
+    /// and where it reports the output it has so far.
+    with_tool_call: fn(D, &str, Option<&Decision>, ToolProgress) -> D,
 }
 
 impl CapabilityAdapter<CapabilityContext> {
@@ -476,9 +487,10 @@ impl CapabilityAdapter<CapabilityContext> {
         Self {
             hook_context: Clone::clone,
             handler_context: std::convert::identity,
-            with_tool_call: |mut ctx, id, decision| {
+            with_tool_call: |mut ctx, id, decision, progress| {
                 ctx.tool_call_id = Arc::from(id);
                 ctx.call_decision = decision.cloned();
+                ctx.tool_progress = Some(progress);
                 ctx
             },
         }

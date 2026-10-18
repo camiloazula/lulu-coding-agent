@@ -1,6 +1,8 @@
 //! Runtime state passed to capability tools, commands, and hooks.
 
-use crate::{DeferredApproval, HistoryMaintainer, SessionLayout, SessionMemory, SessionState};
+use crate::{
+    DeferredApproval, HistoryMaintainer, SessionLayout, SessionMemory, SessionState, ToolProgress,
+};
 use model::{
     ApprovalProvider, Decision, EngineProfile, Model, ModelLimits, ProviderName, StopReason, Usage,
 };
@@ -150,6 +152,11 @@ pub struct CapabilityContext {
     /// handler that asks its own approval (a skill's trust check) takes it
     /// as the answer.
     pub call_decision: Option<Decision>,
+    /// Where the tool call named by [`Self::tool_call_id`] reports the output
+    /// it has produced before it ends. Set by the run loop for the tool
+    /// handler; `None` outside a tool call and for a call made outside the run
+    /// loop. A tool that has nothing to report ignores it.
+    pub tool_progress: Option<ToolProgress>,
     /// Per-session capability state, kept by the agent bundle under
     /// [`Self::session_id`] and cleared on session boundaries. Detached
     /// contexts get an empty private store.
@@ -197,6 +204,7 @@ impl CapabilityContext {
             approval: Arc::new(DeferredApproval),
             tool_call_id: Arc::from(""),
             call_decision: None,
+            tool_progress: None,
             session_state: SessionState::new(),
             workspace_dirs: Arc::from([]),
             session_memory: None,

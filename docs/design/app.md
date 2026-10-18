@@ -331,7 +331,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.3 | Status line | The tray (§7) | own row in the composer |
 | 9.4 | Your message, and the turn | A turn is the unit. Open: your message behind an `accent` bar, its steps grouped under it, the answer, the footer with `N files changed` linking to the Changes tab. Done and not the last, it folds to one row: `▸`, your words cut to a third of the width behind the bar, the summary in muted, `N steps · +A −D · time` on the right; click unfolds. The last turn stays open; a turn with a problem stays open | `MessageScroller` (a virtual list that follows its tail) over own rows |
 | 9.5 | Reasoning | `◇ Thought for 3s ▸` in hint; live, `◇ Thinking…` and its last three rows; click opens it in the pane | own row |
-| 9.6 | Step | One row: glyph, verb bold, target muted, meta hint. A path in the target is a link to the editor; hover shows open-in-editor and copy; a running `Run` says `output in the pane`, where its command shows and its output once it ends (§14); click opens the step in the pane; three reads fold | own row |
+| 9.6 | Step | One row: glyph, verb bold, target muted, meta hint. A path in the target is a link to the editor; hover shows open-in-editor and copy; a running `Run` says `output in the pane`, where its command shows and the lines it has printed so far, then its result once it ends (§14); click opens the step in the pane; three reads fold | own row |
 | 9.7 | Edit and diff | A `surface` block with a 1 px `line` border: number, sign, code in syntax colours; row and word tints; hunk headers; folded after 12 rows with the whole in the pane | `SyntaxHighlighter` (tree-sitter) over the diff's lines |
 | 9.8 | Assistant text | Markdown in Inter 14 px; inline code on `accent_soft`; fenced code in `surface` with syntax colours; paths are links; the footer under it | `TextView::markdown` |
 | 9.9 | Notice | `→ ` and one line in muted | own row |
@@ -705,7 +705,7 @@ Sixteen boards, thirty-two references (each board is `app-<name>-dark.png` and
 | Empty session | `app-empty-dark.png`, `app-empty-light.png` | 1440 × 900 | Two workspaces in the sidebar, one session running and one waiting in the other workspace; the composer centred with its tray; Pick up with the running session; three starters from the workspace |
 | Working | `app-working-dark.png`, `app-working-light.png` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line with a Stop button, a queued message with edit and remove |
 | Done | `app-done-dark.png`, `app-done-light.png` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed` |
-| Working, with the pane | `app-working-pane-dark.png`, `app-working-pane-light.png` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and `step N of M`, and the line that says the shell backend returns a command's output when it ends (§14) |
+| Working, with the pane | `app-working-pane-dark.png`, `app-working-pane-light.png` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and `step N of M`, and the lines the command has printed so far under its command (§14) |
 | Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: two files, the first one's diff against its base, Open in editor, Revert file and Commit 2 files… (§14) |
 | Approval | `app-approval-dark.png`, `app-approval-light.png` | 1100 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
 | Approval, two workspaces | `app-approval-sessions-dark.png`, `app-approval-sessions-light.png` | 1440 × 900 | The sidebar marking this session and another workspace's as waiting, and that session's question as a notification with Allow once / Deny / Open session |
@@ -901,7 +901,8 @@ Commit N files… (a dialog with a message, which is a plain field, and the
 files checked; the commit runs through the shell backend and shows as a `Run`
 step). The Steps tab is the TUI's detail view: the step row and `step N of M`,
 the whole content, search, copy, `←→` between steps; a running command shows
-its command here and its output once it ends.
+its command here and the lines it has printed so far, which its result
+replaces when it ends.
 
 ### How the pane is built
 
@@ -934,12 +935,26 @@ Where the pane differs from the first design, and why:
   shown as the text it is, not rendered as Markdown, so that search can mark
   its matches (in a diff they lie over the code). `↑↓` scroll a row. The TUI's `y` now copies the step's source
   text rather than its wrapped rows.
-- **Output does not stream.** The shell backend (`capability-io`'s `bash`)
-  returns a command's output when the command ends and no agent event carries
-  a part of it, so a running `Run` shows its command and says `Output arrives
-  when the command ends: the shell backend does not stream it yet.`; the
-  output is there once it ends. The Working board's streamed lines wait for a
-  backend that reports as it goes.
+- **Output streams.** `capability-io`'s `bash` reports the whole lines its
+  command prints while it runs (`AgentEvent::ToolProgress`), both streams
+  together, within the tool-output budget of 12,000 bytes: a line that would
+  pass it is not cut (a cut secret would escape the scrub), the budget is
+  said spent (`spent`), and nothing more is held or looked at; the rest shows
+  when the command ends. The run loop scrubs every chunk as it scrubs the
+  result (the mandatory redaction, a private-key block held until whole, and
+  the characters a terminal would obey removed) before it leaves the run. The
+  reducer puts the lines on the running step (`Block::ToolCall::progress`), so
+  a running `Run` shows its command line, a blank row and the lines so far in
+  `text`, `No output yet` in `hint` before the first, `More output when the
+  command ends` in `hint` once the budget is spent (so a long build does not
+  look frozen), and the tab follows the end while it is scrolled there. The
+  result replaces the lines when the command ends with its output. A step that
+  settles without it (stopped, denied, timed out) keeps what it printed: its
+  content says why, then `What it printed before it ended:` in `hint` and the
+  lines. The transcript's row still says `output in the pane`. The same
+  content is in the TUI's detail view, which now lists a running step too and
+  follows it by its call id (a parallel call that settles ahead of it does not
+  move the view); ACP does not send it.
 - **Changes** reads the io capability's record (`AgentOp::WorkingSet`,
   `FileSides`): `M`/`A`/`D` in `warn`/`ok`/`err`, the path, `+N −M` (`+N` for
   a file the session created), the first file chosen, `↑↓` to choose. The diff
@@ -958,10 +973,32 @@ Where the pane differs from the first design, and why:
   answers it; the card's `esc`, the safe choice, or Stop cancel the run
   (`AgentOp::Cancel` answers it `Denied`: nothing runs), with or without a
   model turn.
-- **A revert or a commit waits for the turn.** While a model turn runs the
-  buttons are disabled and `⌘⏎` says so: the agent would hold the op until the
-  turn settles, and the step added at once would join that turn and be settled
-  as failed by it. They are not queued (`docs/backlog.md`).
+- **A revert or a commit asked during a turn is queued.** The question and
+  the dialog open as always. Confirmed while a model turn runs (or a question
+  of it waits), the op is held by the window (`Queued`): the transcript gets
+  no step, the notice says `Revert queued: it runs when the turn ends`, and
+  its button reads `Revert queued` (or `Commit queued`), disabled with the
+  other, until the turn has ended; then it starts as a step of its own after
+  the turn's footer (the step the window adds when one starts would otherwise
+  join the turn it is added in and be settled as failed at its end). One at a
+  time. It goes ahead of the messages written after it was confirmed (those
+  queued before it go first, one turn each), so a follow-up turn never runs on
+  a file the person asked to have put back; nothing starts while the pane's
+  own run is with the agent. A held commit commits what the person reviewed:
+  each file is held as the Changes tab showed it (the record's counts and how
+  many times the session wrote it), the record is read again when the turn
+  has ended, and a file that changed since drops the commit with `Commit
+  dropped: x changed after you asked. Review it and commit again`.
+  What happens to a held op when the turn does not end well: **Stop** and a
+  turn that ended in a problem still end the turn, so it runs (the person asked
+  for it and confirmed it; it is a step of its own, gated as always);
+  **`/clear`** drops it (`drop_queued_run`, called where the clear is
+  confirmed as well as when the session is cleared, so it never runs against a
+  session that is being reset); **quit** says so the first time (`A revert or a
+  commit is queued for the end of the turn and quitting drops it: quit again`)
+  and drops it the second, with nothing touched on disk; **closing the
+  session** (#487) asks as it does for a running turn and names the held op,
+  and drops it when the person closes anyway.
 - **Commit N files…** is a dialog over a scrim (the one the design allows): a
   message field, every changed file checked, Cancel and Commit (`⌘⏎`). The
   message is a plain field: a draft from the aside agent would be a model call
@@ -978,7 +1015,10 @@ Where the pane differs from the first design, and why:
   (`app-working-pane-dark.png`) and the Done board's (`app-done-pane-dark.png`,
   `-light.png`, and the commit dialog), and `review.rs` runs the real agent: a
   fake model writes three files, a revert removes the one the session
-  created, a commit takes the one file checked.
+  created, a commit takes the one file checked, a revert asked during a slow
+  turn is queued and lands after its footer as a step of its own, and a
+  command that prints a line, waits and prints another has its first line in
+  the pane while it still runs.
 
 ## 15. The transcript
 

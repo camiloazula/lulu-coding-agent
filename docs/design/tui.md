@@ -1032,7 +1032,12 @@ last step, opened by `ctrl+o` or `/expand`, at once even while a turn runs;
 with no step yet `/expand` says `→ No step to open yet` instead. Title
 row: the step row (a thought or a draft with `▾`) and `step 3 of 7` on the
 right; a rule; the whole content (a diff, a run's command then its output,
-a read's excerpt, a thought or a draft as markdown); a rule; the hint row
+a read's excerpt, a thought or a draft as markdown; a step that still runs is
+a step too, and a running command shows the lines it has printed so far
+(`ToolProgress`, put on the step by the reducer), `No output yet` before the
+first and `More output when the command ends` once the tool's budget for what
+it shows is spent, until its result replaces them; one stopped, denied or
+timed out keeps them under `What it printed before it ended:`); a rule; the hint row
 `↑↓ scroll · ←→ previous or next step · / search · y copy · esc back to the
 conversation`; the status line. `/` opens a search field on the lower rule
 (`/ query`, `2 of 5`; matches on `accent_soft`, the current bold); `y`

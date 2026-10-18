@@ -5,6 +5,7 @@ mod live;
 mod notices;
 mod phase;
 mod problems;
+mod progress;
 mod reach;
 mod settling;
 mod status;

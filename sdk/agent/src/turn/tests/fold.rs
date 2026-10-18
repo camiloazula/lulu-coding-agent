@@ -187,6 +187,7 @@ fn the_spans_are_the_runs_fold_runs_folds() {
         args: serde_json::json!({}),
         status: crate::turn::ToolStatus::Done,
         result: Some(r#"{"code":"ok","data":{"lines":1}}"#.to_string()),
+        progress: crate::turn::Progress::default(),
         elapsed_ms: Some(1),
     };
     let text = Block::Text {

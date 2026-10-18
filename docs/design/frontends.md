@@ -139,7 +139,12 @@ are gated as a write and a `bash` call and fail safe. Where it is shown:
   recorded file.
 
 Revert, Commit and the Changes tab are the app's alone: only a window has a
-place to show a diff and ask. A `bash` run that writes files, and a change made
+place to show a diff and ask. Asked during a model turn, a revert or a commit
+is held by the window and starts when the turn has ended, ahead of the
+messages written after it, as a step of its own after the turn's (the step the
+window adds when one starts would otherwise join the turn it is added in and be
+settled as failed by that turn's end); a held commit is checked against what
+the person reviewed first ([app.md](app.md) §14). A `bash` run that writes files, and a change made
 outside the session's tools, are not in the record, in any frontend.
 
 ## What ACP and one-shot do not show, and why
@@ -148,6 +153,13 @@ Both hold the answer back until its segment ends (a draft may still be
 rejected and neither can take a chunk back), and neither has a screen of its
 own, so some of what the TUI and the app draw is not theirs to show:
 
+- **A running command's lines.** `AgentEvent::ToolProgress` carries what
+  `bash` has printed before it ends, scrubbed by the run loop as the result is
+  (redaction and the characters a terminal would obey) and within the tool's
+  budget (`spent` says it is used up); the reducer puts it on the running step,
+  where it stays as a partial output if the step settles without its result,
+  and the TUI's detail view and the app's pane show it. ACP does not send it
+  (its step arrives once, with the result) and one-shot prints no steps.
 - **Steps and the footer, in one-shot.** It prints the answer and nothing
   of how it was reached. (ACP sends both.)
 - **The live line, the meter and the tray.** An editor draws its own working

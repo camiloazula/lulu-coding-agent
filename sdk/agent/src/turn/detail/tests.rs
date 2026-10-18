@@ -13,6 +13,7 @@ fn tool(name: &str, args: Value, status: ToolStatus, result: Value) -> Block {
         args,
         status,
         result: Some(result.to_string()),
+        progress: Progress::default(),
         elapsed_ms: Some(6_200),
     }
 }
@@ -200,6 +201,7 @@ fn a_running_run_shows_its_command_and_no_output_yet() {
         args,
         status: ToolStatus::Running,
         result: None,
+        progress: Progress::default(),
         elapsed_ms: None,
     };
     assert_eq!(
@@ -224,6 +226,7 @@ fn the_users_own_command_shows_what_it_printed() {
         args,
         status: ToolStatus::Done,
         result: Some(json!({ "code": "ok", "summary": "a.rs\nb.rs" }).to_string()),
+        progress: Progress::default(),
         elapsed_ms: Some(3),
     };
     assert_eq!(
@@ -432,4 +435,37 @@ fn seek_goes_to_the_first_occurrence_at_or_below_the_top() {
     search.current = 2;
     assert_eq!(search.seek(&[], 0), None);
     assert_eq!(search.current, 0, "no occurrences");
+}
+
+/// A running command's content is what it has printed so far; before the
+/// first line it says so, and the result takes over when it ends.
+#[test]
+fn a_running_run_shows_the_lines_it_has_printed() {
+    let args = json!({ "command": "make" });
+    let mut running = Block::ToolCall {
+        label: capabilities_core::tool_label("bash", &args),
+        call_id: "c".to_string(),
+        name: "bash".to_string(),
+        args,
+        status: ToolStatus::Running,
+        result: None,
+        progress: Progress {
+            text: "compiling a\ncompiling b\n".to_string(),
+            spent: false,
+        },
+        elapsed_ms: None,
+    };
+    assert_eq!(
+        pieces(content(&running)),
+        [
+            ("$ make".to_string(), Tone::Strong),
+            (String::new(), Tone::Text),
+            ("compiling a\ncompiling b".to_string(), Tone::Text),
+        ]
+    );
+    // A run that has printed nothing keeps its hint.
+    if let Block::ToolCall { progress, .. } = &mut running {
+        progress.text.clear();
+    }
+    assert_eq!(pieces(content(&running))[2].1, Tone::Hint);
 }

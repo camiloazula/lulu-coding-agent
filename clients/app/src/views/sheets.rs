@@ -233,6 +233,9 @@ impl Workspace {
         if self.clearing {
             return;
         }
+        // A revert or a commit held for the turn is dropped with it: it must
+        // not start in the gap between the turn's end and the session's reset.
+        self.drop_queued_run();
         let asked = match self.link.clone() {
             None => Asked::Gone,
             Some(link) => match link.op_tx.try_send(AgentOp::NewSession) {

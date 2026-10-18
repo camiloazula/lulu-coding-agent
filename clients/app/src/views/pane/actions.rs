@@ -17,6 +17,68 @@ use crate::review::{self, ChangeRow};
 use crate::views::transcript::open_in_editor;
 use crate::views::Workspace;
 
+/// A revert or a commit asked during a model turn, held until it ends: the
+/// step the window adds when one starts would join the turn it is added in
+/// and be settled as failed by that turn's end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Queued {
+    what: Held,
+    /// The messages queued before it was confirmed that still go first: it
+    /// runs ahead of the ones written after it, so a follow-up turn never runs
+    /// on a file the person asked to have put back.
+    ahead: usize,
+}
+
+impl Queued {
+    /// Whether it is a revert (else a commit).
+    pub(super) fn is_revert(&self) -> bool {
+        matches!(self.what, Held::Revert { .. })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Held {
+    /// Put `path` back, as the question the person confirmed said (`kind`).
+    Revert { path: String, kind: ChangeKind },
+    /// Commit the files with `message`; each is held as the person reviewed
+    /// it, and the commit does not run if one changed since.
+    Commit {
+        message: String,
+        files: Vec<Reviewed>,
+    },
+}
+
+/// A file of a held commit, as the Changes tab showed it when the commit was
+/// asked: the record's counts, which any later write of the session moves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Reviewed {
+    path: String,
+    added: usize,
+    removed: usize,
+    writes: u32,
+}
+
+impl Reviewed {
+    fn of(row: &ChangeRow) -> Self {
+        Self {
+            path: row.path.clone(),
+            added: row.added,
+            removed: row.removed,
+            writes: row.writes,
+        }
+    }
+
+    /// Whether the record still says what the person reviewed of this file.
+    fn holds(&self, files: &[ChangedFile]) -> bool {
+        files.iter().any(|file| {
+            file.path == self.path
+                && file.added == self.added
+                && file.removed == self.removed
+                && file.writes == self.writes
+        })
+    }
+}
+
 impl Workspace {
     /// Ask the io capability's record what this session's tools changed.
     pub(in crate::views) fn refresh_changes(&mut self, cx: &mut Context<Self>) {
@@ -151,19 +213,167 @@ impl Workspace {
         }
     }
 
-    /// A revert or a commit cannot start now: another of the pane's is with
-    /// the agent, or a model turn runs. The agent would hold the op until the
-    /// turn settles, and the step the window adds at once would join that turn
-    /// and be settled as failed by it, so the pane waits for the turn instead.
+    /// A revert or a commit cannot be asked now: another of the pane's is with
+    /// the agent, or waits for the turn to end. While a model turn runs, one
+    /// can be asked: it is held until the turn ends ([`Queued`]).
     pub(in crate::views) fn pane_run_blocked(&self) -> bool {
-        self.pane.busy || self.conversation.running()
+        self.pane.busy || self.pane.queued.is_some()
+    }
+
+    /// What the pane's held revert or commit is, in words, if one is held for
+    /// the turn: `Revert src/a.rs`, `Commit 2 files`.
+    #[must_use]
+    pub fn queued_run(&self) -> Option<String> {
+        self.pane.queued.as_ref().map(|queued| match &queued.what {
+            Held::Revert { path, .. } => format!("Revert {path}"),
+            Held::Commit { files, .. } => format!(
+                "Commit {} file{}",
+                files.len(),
+                if files.len() == 1 { "" } else { "s" }
+            ),
+        })
+    }
+
+    /// A model turn is running, or a question of it waits: a revert or a
+    /// commit asked now is held.
+    fn turn_in_the_way(&self) -> bool {
+        self.conversation.running() || self.conversation.waiting.is_some()
+    }
+
+    /// Why a revert or a commit cannot be asked, in words.
+    fn pane_run_notice(&self) -> &'static str {
+        if self.pane.queued.is_some() {
+            "A revert or a commit is already queued for the end of the turn"
+        } else {
+            "A revert or a commit is still running"
+        }
+    }
+
+    /// Hold `what` for the end of the turn: it goes ahead of the messages
+    /// queued after this moment.
+    fn hold(&mut self, what: Held, cx: &mut Context<Self>) {
+        let words = match &what {
+            Held::Revert { .. } => "Revert queued: it runs when the turn ends",
+            Held::Commit { .. } => "Commit queued: it runs when the turn ends",
+        };
+        self.pane.queued = Some(Queued {
+            what,
+            ahead: self.composer.queued().len(),
+        });
+        self.notice(words.to_string(), cx);
+    }
+
+    /// Forget the held revert or commit: the conversation was cleared, or the
+    /// window is going. Nothing was touched on disk.
+    pub(in crate::views) fn drop_queued_run(&mut self) {
+        self.pane.queued = None;
+        self.pane.quit_asked = false;
+    }
+
+    /// Quit the app. A held revert or commit would be lost with it: the first
+    /// quit says so and holds, the second quits.
+    pub(in crate::views) fn quit(&mut self, cx: &mut Context<Self>) {
+        if self.pane.queued.is_some() && !self.pane.quit_asked {
+            self.pane.quit_asked = true;
+            self.notice(
+                "A revert or a commit is queued for the end of the turn and quitting drops it: quit again to quit"
+                    .to_string(),
+                cx,
+            );
+            return;
+        }
+        cx.quit();
+    }
+
+    /// The turn ended or the pane's own run did: what goes next. The held
+    /// revert or commit runs ahead of the messages written after it, the
+    /// messages queued before it go first, one turn each; nothing starts while
+    /// a turn runs or the pane's own run is with the agent (its step would
+    /// join the turn).
+    pub(in crate::views) fn send_next(&mut self, cx: &mut Context<Self>) {
+        if self.turn_in_the_way() || self.pane.busy {
+            return;
+        }
+        let waiting = self.composer.queued().len();
+        if let Some(queued) = self.pane.queued.as_mut() {
+            // A message taken back or removed leaves fewer ahead than counted.
+            queued.ahead = queued.ahead.min(waiting);
+            if queued.ahead == 0 {
+                self.run_queued(cx);
+                return;
+            }
+            queued.ahead -= 1;
+        }
+        self.send_next_queued(cx);
+    }
+
+    /// Start the held revert or commit, as a step after the turn's own.
+    fn run_queued(&mut self, cx: &mut Context<Self>) {
+        match self.pane.queued.take().map(|queued| queued.what) {
+            Some(Held::Revert { path, kind }) => self.start_revert(path, kind, cx),
+            Some(Held::Commit { message, files }) => self.verify_commit(message, files, cx),
+            None => {}
+        }
+    }
+
+    /// A held commit commits what the person reviewed: the record is read
+    /// again first, and a file the session wrote since drops the commit, which
+    /// says so, rather than committing what nobody saw.
+    fn verify_commit(&mut self, message: String, files: Vec<Reviewed>, cx: &mut Context<Self>) {
+        let (Some(link), Some(session_id)) = (self.link.clone(), self.current.clone()) else {
+            self.notice(
+                "Commit dropped: there is no agent to run it".to_string(),
+                cx,
+            );
+            return;
+        };
+        self.pane.busy = true;
+        let op_tx = link.op_tx.clone();
+        let asked = link.bridge.run(async move {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            op_tx
+                .send(AgentOp::WorkingSet { session_id, reply })
+                .await
+                .ok()?;
+            answer.await.ok()
+        });
+        cx.spawn(async move |this, cx| {
+            let record = asked.await.ok().flatten();
+            let _ = this.update(cx, |ws, cx| {
+                ws.pane.busy = false;
+                let Some(record) = record else {
+                    ws.notice(
+                        "Commit dropped: the changes could not be read to check them".to_string(),
+                        cx,
+                    );
+                    ws.send_next(cx);
+                    return;
+                };
+                let moved = files.iter().find(|file| !file.holds(&record));
+                if let Some(file) = moved {
+                    let words = format!(
+                        "Commit dropped: {} changed after you asked. Review it and commit again",
+                        file.path
+                    );
+                    ws.set_changes(record, cx);
+                    ws.notice(words, cx);
+                    ws.send_next(cx);
+                } else {
+                    let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
+                    ws.set_changes(record, cx);
+                    ws.start_commit(&message, &paths, cx);
+                }
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     /// Revert file: ask first. The pane shows the question where its buttons
     /// were; `enter` or the button does it.
     pub(super) fn ask_revert(&mut self, cx: &mut Context<Self>) {
         if self.pane_run_blocked() {
-            self.notice("Revert waits for the turn to end".to_string(), cx);
+            self.notice(self.pane_run_notice().to_string(), cx);
             return;
         }
         self.pane.asking = self.pane.chosen.clone();
@@ -172,25 +382,35 @@ impl Workspace {
 
     /// The revert was asked and confirmed: put the file back to what the
     /// session first saw. The agent asks the permission gate like for a
-    /// write; the transcript shows the step.
+    /// write; the transcript shows the step. During a model turn it is held
+    /// until the turn ends.
     pub(super) fn revert_asked(&mut self, cx: &mut Context<Self>) {
         let Some(path) = self.pane.asking.take() else {
             return;
         };
         if self.pane_run_blocked() {
-            self.notice("Revert waits for the turn to end".to_string(), cx);
+            self.notice(self.pane_run_notice().to_string(), cx);
             return;
         }
-        let Some(link) = self.link.clone() else {
-            cx.notify();
-            return;
-        };
         let kind = self
             .pane
             .rows
             .iter()
             .find(|row| row.path == path)
             .map_or(ChangeKind::Modified, |row| row.kind);
+        if self.turn_in_the_way() {
+            self.hold(Held::Revert { path, kind }, cx);
+            return;
+        }
+        self.start_revert(path, kind, cx);
+    }
+
+    /// Send the revert of `path` to the agent and show its step.
+    fn start_revert(&mut self, path: String, kind: ChangeKind, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else {
+            cx.notify();
+            return;
+        };
         let session_id = self.current.clone().unwrap_or_default();
         self.pane.runs += 1;
         let call_id = format!("revert-{}", self.pane.runs);
@@ -237,7 +457,7 @@ impl Workspace {
             return;
         }
         if self.pane_run_blocked() {
-            self.notice("Commit waits for the turn to end".to_string(), cx);
+            self.notice(self.pane_run_notice().to_string(), cx);
             return;
         }
         let message = cx.new(|cx| {
@@ -284,8 +504,11 @@ impl Workspace {
     }
 
     /// Commit the files checked with the message typed, through the shell
-    /// backend: the dialog closes, the transcript shows a `Run` step.
+    /// backend: the dialog closes, the transcript shows a `Run` step. During a
+    /// model turn the commit is held until the turn ends.
     pub(super) fn submit_commit(&mut self, cx: &mut Context<Self>) {
+        let (blocked, why) = (self.pane_run_blocked(), self.pane_run_notice());
+        let has_agent = self.link.is_some();
         let Some(commit) = self.pane.commit.as_mut() else {
             return;
         };
@@ -306,19 +529,37 @@ impl Workspace {
             cx.notify();
             return;
         }
-        if self.conversation.running() || self.pane.busy {
-            commit.error = Some("A turn is running: commit when it ends".to_string());
+        if blocked {
+            commit.error = Some(why.to_string());
             cx.notify();
             return;
         }
-        let Some(link) = self.link.clone() else {
+        if !has_agent {
             commit.error = Some("There is no agent to run it".to_string());
             cx.notify();
             return;
-        };
+        }
         self.pane.commit = None;
-        let command = review::commit_command(&self.workspace, &message, &paths);
-        let shown = review::commit_target(&message, paths.len());
+        if self.turn_in_the_way() {
+            let files = paths
+                .iter()
+                .filter_map(|path| self.pane.rows.iter().find(|row| &row.path == path))
+                .map(Reviewed::of)
+                .collect();
+            self.hold(Held::Commit { message, files }, cx);
+            return;
+        }
+        self.start_commit(&message, &paths, cx);
+    }
+
+    /// Send the commit of `paths` to the shell backend and show its step.
+    fn start_commit(&mut self, message: &str, paths: &[String], cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else {
+            cx.notify();
+            return;
+        };
+        let command = review::commit_command(&self.workspace, message, paths);
+        let shown = review::commit_target(message, paths.len());
         let session_id = self.current.clone().unwrap_or_default();
         self.pane.runs += 1;
         let call_id = format!("shell-{}", self.pane.runs);
@@ -354,5 +595,39 @@ impl Workspace {
         })
         .detach();
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(path: &str, added: usize, removed: usize, writes: u32) -> ChangedFile {
+        ChangedFile {
+            path: path.to_string(),
+            kind: ChangeKind::Modified,
+            added,
+            removed,
+            writes,
+        }
+    }
+
+    /// A held commit commits what was reviewed: the file must be as the
+    /// record showed it, in its counts and in how often the session wrote it
+    /// (a rewrite that keeps the counts still moves the second).
+    #[test]
+    fn a_reviewed_file_holds_only_while_the_record_still_says_the_same() {
+        let reviewed = Reviewed::of(&ChangeRow::of(&file("a.rs", 3, 1, 2)));
+        assert!(reviewed.holds(&[file("b.rs", 9, 9, 9), file("a.rs", 3, 1, 2)]));
+        assert!(
+            !reviewed.holds(&[file("a.rs", 4, 1, 2)]),
+            "more lines added"
+        );
+        assert!(!reviewed.holds(&[file("a.rs", 3, 1, 3)]), "written again");
+        assert!(
+            !reviewed.holds(&[file("b.rs", 3, 1, 2)]),
+            "no longer changed"
+        );
+        assert!(!reviewed.holds(&[]));
     }
 }

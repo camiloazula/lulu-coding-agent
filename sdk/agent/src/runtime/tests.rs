@@ -536,6 +536,7 @@ mod request_boundary;
 mod request_history;
 mod run_limits;
 mod sanitizer;
+mod streamed_tool_output;
 mod strict_server;
 mod structured_output;
 mod thinking_cutoff;

@@ -43,6 +43,10 @@ words from the tool's label (`Read src/main.rs`, never a tool id), its kind
 from `translate::tool_kind`, status `in_progress`, the arguments as raw
 input. ACP keeps each call's tool, words and start instant.
 
+`ToolProgress`, the lines a running command (`bash`) has printed, is not sent,
+as `UsageUpdate` and `ContextUsage` are not: the editor shows the step once,
+when it ends, with the result (`ToolEnd`), which holds the whole output.
+
 `ToolCalling`, the model starting to write a call whose arguments still
 stream, is not sent. ACP cannot take back a `tool_call` it announced, and the
 run may discard a call before it runs (a malformed call it asks again for, a

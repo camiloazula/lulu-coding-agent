@@ -33,6 +33,20 @@ pub enum AgentEvent {
     ToolCalling {
         verb: Option<String>,
     },
+    /// A running tool call has printed `chunk` before it ends: whole lines of
+    /// the output so far (`bash` reports its command's, within the tool's
+    /// output budget). Arrives between the call's `ToolStart` and `ToolEnd`;
+    /// the result at the end stays the one record of the output. A frontend
+    /// that cannot draw a step as it runs ignores it.
+    ToolProgress {
+        call_id: String,
+        chunk: String,
+        /// The tool shows no more while it runs: its budget is spent, and the
+        /// rest of the output arrives with the result. A frontend says so
+        /// ([`crate::present::OUTPUT_AT_END`]), so a long run does not look
+        /// frozen.
+        spent: bool,
+    },
     ToolEnd {
         call_id: String,
         result: String,

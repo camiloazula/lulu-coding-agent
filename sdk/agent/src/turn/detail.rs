@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::diff::{self, Extent, Item, Sign};
 use super::steps::{Verb, LOCAL_RUN};
-use super::{Block, ToolStatus};
+use super::{Block, Progress, ToolStatus};
 use crate::present::{self, FileChange};
 
 /// The steps among `blocks`, in order, a folded run as each of its steps.
@@ -116,8 +116,8 @@ pub enum Content {
     /// draft as Markdown.
     Draft { reason: String, text: String },
     /// Everything else. A run starts with its `$ command` (in full), then a
-    /// blank; then what the step returned. `No output yet` (a hint) while it
-    /// runs.
+    /// blank; then what the step returned. While it runs, the lines it has
+    /// printed so far, or `No output yet` (a hint) before the first.
     Pieces(Vec<Piece>),
 }
 
@@ -135,15 +135,22 @@ pub fn content(block: &Block) -> Content {
             args,
             status,
             result,
+            progress,
             ..
-        } => tool(name, args, *status, result.as_deref()),
+        } => tool(name, args, *status, result.as_deref(), progress),
         _ => Content::Pieces(Vec::new()),
     }
 }
 
 /// A tool call's content: an edit's or a write's whole diff, else the command
 /// it ran (in full) and what it returned.
-fn tool(name: &str, args: &Value, status: ToolStatus, result: Option<&str>) -> Content {
+fn tool(
+    name: &str,
+    args: &Value,
+    status: ToolStatus,
+    result: Option<&str>,
+    progress: &Progress,
+) -> Content {
     if let Some(change) = settled_change(name, status, result) {
         return Content::Diff(change);
     }
@@ -157,7 +164,29 @@ fn tool(name: &str, args: &Value, status: ToolStatus, result: Option<&str>) -> C
         out.push(Piece::new(format!("$ {command}"), Tone::Strong));
         out.push(Piece::blank());
     }
-    out.extend(returned(name, status, result));
+    // A running command shows the lines it has printed so far; the result
+    // replaces them when it ends. One that settled without its output (stopped,
+    // denied, timed out) says why and keeps them, as a partial output.
+    let lines = progress.text.trim_end_matches('\n');
+    if status == ToolStatus::Running {
+        if lines.trim().is_empty() {
+            out.extend(returned(name, status, result));
+        } else {
+            out.push(Piece::new(lines, Tone::Text));
+        }
+        // Past the budget nothing more shows until it ends: say so, or a long
+        // run looks frozen.
+        if progress.spent {
+            out.push(Piece::new(present::OUTPUT_AT_END, Tone::Hint));
+        }
+    } else {
+        out.extend(returned(name, status, result));
+        if !lines.trim().is_empty() {
+            out.push(Piece::blank());
+            out.push(Piece::new(present::PARTIAL_OUTPUT, Tone::Hint));
+            out.push(Piece::new(lines, Tone::Text));
+        }
+    }
     Content::Pieces(out)
 }
 

@@ -14,7 +14,18 @@ pub const MAX_STREAM_BYTES: usize = 8 * 1024 * 1024;
 /// further bytes are read and discarded (not buffered) rather than stopping
 /// outright — the child process would otherwise block forever writing to a
 /// full OS pipe buffer once nothing drains it.
-pub async fn read_capped(mut reader: impl tokio::io::AsyncRead + Unpin, cap: usize) -> Vec<u8> {
+pub async fn read_capped(reader: impl tokio::io::AsyncRead + Unpin, cap: usize) -> Vec<u8> {
+    read_capped_each(reader, cap, |_| {}).await
+}
+
+/// [`read_capped`] that also hands `each` every chunk as it is read, the
+/// capped-away ones too: a caller that shows the output while the process
+/// runs bounds what it shows itself.
+pub async fn read_capped_each(
+    mut reader: impl tokio::io::AsyncRead + Unpin,
+    cap: usize,
+    mut each: impl FnMut(&[u8]),
+) -> Vec<u8> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
@@ -22,6 +33,7 @@ pub async fn read_capped(mut reader: impl tokio::io::AsyncRead + Unpin, cap: usi
             Ok(0) | Err(_) => break,
             Ok(n) => n,
         };
+        each(&chunk[..n]);
         if buf.len() < cap {
             let take = (cap - buf.len()).min(n);
             buf.extend_from_slice(&chunk[..take]);
@@ -85,6 +97,17 @@ mod tests {
         assert!(out.iter().all(|&b| b == b'a'));
         let out = read_capped(std::io::Cursor::new(b"short".to_vec()), 1_000).await;
         assert_eq!(out, b"short");
+    }
+
+    #[tokio::test]
+    async fn read_capped_each_shows_every_chunk_even_past_the_cap() {
+        let mut seen = 0;
+        let out = read_capped_each(std::io::Cursor::new(vec![b'a'; 20_000]), 1_000, |chunk| {
+            seen += chunk.len();
+        })
+        .await;
+        assert_eq!(out.len(), 1_000);
+        assert_eq!(seen, 20_000);
     }
 
     #[cfg(unix)]

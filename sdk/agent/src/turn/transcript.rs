@@ -26,7 +26,7 @@ use std::time::Instant;
 use model::ToolLabel;
 use serde_json::Value;
 
-use super::{Block, Cell, Failure, Phase, Redo, ToolStatus};
+use super::{Block, Cell, Failure, Phase, Progress, Redo, ToolStatus};
 use crate::{present, AgentErrorSource, AgentEvent};
 
 /// A tool call as its `ToolStart` named it (design spec §9.6).
@@ -451,6 +451,15 @@ impl Transcript {
                     applied.started = Some(call_id.clone());
                 }
             }
+            AgentEvent::ToolProgress {
+                call_id,
+                chunk,
+                spent,
+            } => {
+                if !self.live.settled.contains(call_id) {
+                    self.progress_step(call_id, chunk, *spent);
+                }
+            }
             AgentEvent::ToolEnd { call_id, result } => {
                 if !self.live.settled.contains(call_id) {
                     self.end_step(call_id, result);
@@ -728,8 +737,24 @@ impl Transcript {
             args: args.clone(),
             status: ToolStatus::Running,
             result: None,
+            progress: Progress::default(),
             elapsed_ms: None,
         });
+    }
+
+    /// A running step printed `chunk`: it joins what the step shows, in the
+    /// active block or among the steps kept running. A call that is not
+    /// running (it ended, or never started) shows nothing of it.
+    fn progress_step(&mut self, call_id: &str, chunk: &str, spent: bool) {
+        let running = self
+            .running_steps
+            .iter_mut()
+            .chain(self.active_block.as_mut())
+            .find(|step| step.is_running_step() && step.call_id() == Some(call_id));
+        if let Some(Block::ToolCall { progress, .. }) = running {
+            progress.text.push_str(chunk);
+            progress.spent |= spent;
+        }
     }
 
     fn end_step(&mut self, call_id: &str, result: &str) {
@@ -743,6 +768,7 @@ impl Transcript {
             call_id: cid,
             status: state,
             result: slot,
+            progress,
             elapsed_ms: block_elapsed,
             ..
         }) = &mut self.active_block
@@ -750,6 +776,9 @@ impl Transcript {
             if cid == call_id {
                 *state = status;
                 *slot = Some(result.to_string());
+                if !keeps_partial(status, result) {
+                    *progress = Progress::default();
+                }
                 *block_elapsed = elapsed_ms;
                 self.flush_active();
                 return;
@@ -771,6 +800,7 @@ impl Transcript {
                 args: tool.args,
                 status,
                 result: Some(result.to_string()),
+                progress: Progress::default(),
                 elapsed_ms,
             });
         } else {
@@ -811,11 +841,15 @@ impl Transcript {
         if let Block::ToolCall {
             status: s,
             result: r,
+            progress,
             elapsed_ms,
             ..
         } = &mut step
         {
             *s = status;
+            if !keeps_partial(status, &result) {
+                *progress = Progress::default();
+            }
             *r = Some(result);
             *elapsed_ms = elapsed;
         }
@@ -875,6 +909,7 @@ impl Transcript {
         {
             if active == call_id {
                 *status = ToolStatus::Error;
+                // What it printed stays: it settled without its output.
                 *settled = Some(result);
                 *elapsed_ms = elapsed;
                 self.flush_active();
@@ -894,6 +929,7 @@ impl Transcript {
                 args: call.args,
                 status: ToolStatus::Error,
                 result: Some(result),
+                progress: Progress::default(),
                 elapsed_ms: call.since.map(|since| self.elapsed_ms(since)),
             });
         }
@@ -963,6 +999,17 @@ impl Transcript {
             self.settle_unfinished(id, present::STEP_STOPPED, None);
         }
     }
+}
+
+/// Whether a step that ended with `result` keeps the lines it printed while it
+/// ran: it failed and its result holds no output (a timeout, a refusal), so
+/// they are all there is of it. A result with its data holds the output.
+fn keeps_partial(status: ToolStatus, result: &str) -> bool {
+    status == ToolStatus::Error
+        && serde_json::from_str::<Value>(result)
+            .ok()
+            .and_then(|parsed| parsed.get("data").cloned())
+            .is_none_or(|data| data.is_null())
 }
 
 /// The state of a settled step from its result: a failure (both envelope

@@ -4,8 +4,10 @@
 //! other step to open it on, and `←` `→` reach the rest.
 //!
 //! The steps are read from the conversation on every frame and key, oldest
-//! first (printed, then held in the live area, then waiting to print), so a
-//! step that settles while the view is open joins the count.
+//! first (printed, then held in the live area, then waiting to print, then
+//! the ones still running), so a step that settles while the view is open
+//! joins the count, and a running command shows the lines it has printed so
+//! far.
 
 use std::sync::Arc;
 
@@ -26,6 +28,10 @@ const FIRST_SCREEN: (u16, u16) = (80, 24);
 pub(crate) struct DetailView {
     /// The step shown, counted from the conversation's first step.
     pub(crate) step: usize,
+    /// The call the step is, when it is a call: the view follows the call, not
+    /// the index, which moves when a step that ran in parallel settles and
+    /// joins the printed steps ahead of one still running.
+    call: Option<String>,
     /// The first content row on screen.
     pub(crate) scroll: usize,
     /// The search field, while it is open.
@@ -45,6 +51,10 @@ pub(crate) struct Content {
     step: usize,
     width: u16,
     count: usize,
+    /// How far a running step has got (the bytes it printed), `None` once it
+    /// settled: what the content is read again for when the count is the
+    /// same.
+    progress: Option<usize>,
     /// Where the step is among the steps: `step 3 of 7`.
     pub(crate) counter: String,
     /// The step's row, as wide as the counter leaves it.
@@ -66,9 +76,10 @@ impl std::fmt::Debug for Cached {
 }
 
 impl DetailView {
-    fn on(step: usize) -> Self {
+    fn on(step: usize, call: Option<String>) -> Self {
         Self {
             step,
+            call,
             scroll: 0,
             search: None,
             notice: None,
@@ -107,6 +118,27 @@ impl DetailView {
     }
 }
 
+/// The call a step is, by which the view follows it; none for a thought or a
+/// draft (and for a block with no id), which it follows by place.
+fn call_of(step: &TurnBlock) -> Option<String> {
+    step.call_id()
+        .filter(|call| !call.is_empty())
+        .map(str::to_string)
+}
+
+/// What a running step has printed so far, in bytes; `None` for a step that
+/// is not running.
+fn running_progress(step: &TurnBlock) -> Option<usize> {
+    match step {
+        TurnBlock::ToolCall {
+            progress,
+            status: agent::turn::ToolStatus::Running,
+            ..
+        } => Some(progress.text.len() + usize::from(progress.spent)),
+        _ => None,
+    }
+}
+
 impl App {
     /// Every step of the conversation, oldest first.
     pub(crate) fn detail_steps(&self) -> Vec<&TurnBlock> {
@@ -118,7 +150,15 @@ impl App {
                 .iter()
                 .map(|cell| &cell.block)
                 .chain(&conversation.transcript.held_steps)
-                .chain(&conversation.transcript.pending_blocks),
+                .chain(&conversation.transcript.pending_blocks)
+                .chain(&conversation.transcript.running_steps)
+                .chain(
+                    conversation
+                        .transcript
+                        .active_block
+                        .as_ref()
+                        .filter(|block| block.is_running_step()),
+                ),
         )
     }
 
@@ -128,9 +168,11 @@ impl App {
         let conversation = &self.conversation;
         conversation
             .transcript
-            .pending_blocks
+            .active_block
             .iter()
-            .rev()
+            .filter(|block| block.is_running_step())
+            .chain(conversation.transcript.running_steps.iter().rev())
+            .chain(conversation.transcript.pending_blocks.iter().rev())
             .chain(conversation.transcript.held_steps.iter().rev())
             .chain(
                 conversation
@@ -150,7 +192,8 @@ impl App {
         if count == 0 {
             return false;
         }
-        self.detail = Some(DetailView::on(count - 1));
+        let call = self.detail_steps().last().and_then(|step| call_of(step));
+        self.detail = Some(DetailView::on(count - 1, call));
         true
     }
 
@@ -160,19 +203,29 @@ impl App {
     pub(crate) fn detail_content(&mut self) -> Option<(Content, usize)> {
         let view = self.detail.as_ref()?;
         let (step, width) = (view.step, view.screen.0);
+        let followed = view.call.clone();
         let steps = self.detail_steps();
         let count = steps.len();
         if count == 0 {
             self.detail = None;
             return None;
         }
-        let step = step.min(count - 1);
+        // The call the view is on, wherever it is among the steps now.
+        let step = followed
+            .as_deref()
+            .and_then(|call| steps.iter().position(|step| step.call_id() == Some(call)))
+            .unwrap_or(step)
+            .min(count - 1);
+        let progress = running_progress(steps[step]);
         let cached = view
             .content
             .0
             .as_ref()
             .filter(|content| {
-                content.step == step && content.width == width && content.count == count
+                content.step == step
+                    && content.width == width
+                    && content.count == count
+                    && content.progress == progress
             })
             .cloned();
         let content = cached.unwrap_or_else(|| {
@@ -185,6 +238,7 @@ impl App {
                 step,
                 width,
                 count,
+                progress,
                 row: detail::row(block, row_width),
                 counter,
                 body: Arc::new(detail::body(block, usize::from(width))),
@@ -228,11 +282,24 @@ impl App {
 
     /// `←` `→`: the previous or the next step, from its top.
     pub(crate) fn step_detail(&mut self, next: bool) {
-        let count = self.detail_steps().len();
+        // Where the view is among the steps now: the call it follows, not the
+        // index it last had.
+        let (at, count, calls) = {
+            let steps = self.detail_steps();
+            let calls: Vec<Option<String>> = steps.iter().map(|step| call_of(step)).collect();
+            let followed = self.detail.as_ref().and_then(|view| view.call.clone());
+            let at = followed
+                .as_deref()
+                .and_then(|call| steps.iter().position(|step| step.call_id() == Some(call)))
+                .or_else(|| self.detail.as_ref().map(|view| view.step))
+                .unwrap_or(0);
+            (at, steps.len(), calls)
+        };
         if let Some(view) = self.detail.as_mut() {
-            let step = shared::neighbour(view.step, count, next);
-            if step != view.step {
-                view.step = step;
+            let step = shared::neighbour(at, count, next);
+            view.step = step;
+            view.call = calls.get(step).cloned().flatten();
+            if step != at {
                 view.scroll = 0;
             }
         }

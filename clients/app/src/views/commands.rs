@@ -356,7 +356,7 @@ impl Workspace {
     fn run_builtin(&mut self, builtin: Builtin, window: &mut Window, cx: &mut Context<Self>) {
         match builtin {
             Builtin::Keys => help::open(HelpSection::Keys, cx),
-            Builtin::Exit => cx.quit(),
+            Builtin::Exit => self.quit(cx),
             Builtin::Settings
             | Builtin::Provider
             | Builtin::Capabilities

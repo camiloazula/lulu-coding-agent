@@ -48,6 +48,7 @@ fn step(name: &str, args: serde_json::Value, result: serde_json::Value, ms: u64)
         args,
         status: ToolStatus::Done,
         result: Some(result.to_string()),
+        progress: agent::turn::Progress::default(),
         elapsed_ms: Some(ms),
     }
 }
@@ -306,8 +307,14 @@ fn the_title_row_names_the_step_in_words() {
         app.push_transcript_cell(block);
     }
     assert!(app.open_detail());
-    for (at, title) in [(0, "  ✓ Map     workspace"), (1, "  ✓ List issues github")] {
-        app.detail.as_mut().unwrap().step = at;
+    // The view opens on the last step; `←` goes back to the first.
+    for (back, title) in [
+        (false, "  ✓ List issues github"),
+        (true, "  ✓ Map     workspace"),
+    ] {
+        if back {
+            app.step_detail(false);
+        }
         let (buffer, _) = drawn(&mut app, WIDTH, HEIGHT);
         let row = row_at(&buffer, 0);
         assert!(row.starts_with(title), "{row:?}");

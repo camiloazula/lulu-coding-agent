@@ -86,6 +86,10 @@ struct Drawn {
     key: StepKey,
     /// Which block it was drawn from (a step that settles is another block).
     block: usize,
+    /// How far a step had got when it was drawn (whether it ran, the bytes it
+    /// printed, whether it said its budget was spent), `None` for a block that
+    /// is not a call: more lines, or the end, draw it again whatever block it is.
+    progress: Option<(bool, usize, bool)>,
     dark: bool,
     lines: Rc<Vec<Row>>,
     diff: Option<Rc<DiffBlock>>,
@@ -127,6 +131,10 @@ pub struct Pane {
     commit: Option<commit::Commit>,
     /// A revert or a commit is with the agent.
     busy: bool,
+    /// A revert or a commit asked during a model turn, held until it ends.
+    queued: Option<actions::Queued>,
+    /// Quit was asked while one was held, and said so.
+    quit_asked: bool,
     /// Steps the window added itself, for their ids.
     runs: u32,
     /// How wide it is beside the transcript.
@@ -153,6 +161,8 @@ impl Pane {
             asking: None,
             commit: None,
             busy: false,
+            queued: None,
+            quit_asked: false,
             runs: 0,
             width: WIDTH,
             resizing: false,
@@ -768,6 +778,7 @@ mod tests {
             args: serde_json::json!({}),
             status: agent::turn::ToolStatus::Done,
             result: None,
+            progress: agent::turn::Progress::default(),
             elapsed_ms: None,
         };
         assert_eq!(StepKey::of(&call, 2, 5), StepKey::Call("c1".to_string()));

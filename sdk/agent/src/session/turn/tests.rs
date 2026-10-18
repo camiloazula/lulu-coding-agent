@@ -764,3 +764,44 @@ async fn forwarder_relays_an_in_turn_compaction() {
         })
     ));
 }
+
+/// The lines a running tool printed reach the frontends as their own event,
+/// in order with the call's start and end.
+#[tokio::test]
+async fn forwarder_relays_a_tools_progress_between_its_start_and_end() {
+    let (run_tx, run_rx) = mpsc::channel(16);
+    let (event_tx, mut event_rx) = mpsc::channel(16);
+    let args = serde_json::json!({ "command": "make" });
+    for event in [
+        RunEvent::ToolStart {
+            name: "bash".to_string(),
+            label: capabilities_core::tool_label("bash", &args),
+            args,
+            call_id: "c1".to_string(),
+        },
+        RunEvent::ToolProgress {
+            call_id: "c1".to_string(),
+            chunk: "one\n".to_string(),
+            spent: false,
+        },
+        RunEvent::ToolEnd {
+            call_id: "c1".to_string(),
+            result: "{}".to_string(),
+        },
+    ] {
+        run_tx.send(event).await.expect("forwarder input is open");
+    }
+    drop(run_tx);
+    forward_agent_events(run_rx, event_tx).await;
+
+    let mut seen = Vec::new();
+    while let Some(event) = event_rx.recv().await {
+        seen.push(match event {
+            AgentEvent::ToolStart { .. } => "start".to_string(),
+            AgentEvent::ToolProgress { call_id, chunk, .. } => format!("{call_id} {chunk:?}"),
+            AgentEvent::ToolEnd { .. } => "end".to_string(),
+            other => panic!("unexpected event: {other:?}"),
+        });
+    }
+    assert_eq!(seen, ["start", "c1 \"one\\n\"", "end"]);
+}

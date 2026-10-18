@@ -25,6 +25,7 @@ fn tool(name: &str, args: Value, status: ToolStatus, result: Value) -> TurnBlock
         args,
         status,
         result: Some(result.to_string()),
+        progress: agent::turn::Progress::default(),
         elapsed_ms: Some(6_200),
     }
 }
@@ -109,6 +110,7 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
         args: serde_json::json!({ "command": "sleep 9" }),
         status: ToolStatus::Running,
         result: None,
+        progress: agent::turn::Progress::default(),
         elapsed_ms: None,
     };
     assert_eq!(
@@ -117,6 +119,32 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
     );
     let plain = tool("mcp_x", Value::Null, ToolStatus::Done, Value::Null);
     assert_eq!(texts(&body(&plain, 80)), ["  No output"]);
+}
+
+/// A running command shows the lines it has printed so far, under its command
+/// line, in the text tone; the first line is there before the command ends.
+#[test]
+fn a_running_run_shows_the_lines_it_has_printed() {
+    let args = serde_json::json!({ "command": "make" });
+    let running = TurnBlock::ToolCall {
+        label: crate::registration::label_of("bash", &args),
+        call_id: "c".to_string(),
+        name: "bash".to_string(),
+        args,
+        status: ToolStatus::Running,
+        result: None,
+        progress: agent::turn::Progress {
+            text: "compiling a\ncompiling b\n".to_string(),
+            spent: false,
+        },
+        elapsed_ms: None,
+    };
+    let body = body(&running, 80);
+    assert_eq!(
+        texts(&body),
+        ["  $ make", "", "  compiling a", "  compiling b"]
+    );
+    assert_eq!(body[2].spans[1].style.fg, Some(theme().text));
 }
 
 /// The user's own `!cmd` keeps what it printed as its summary: it is the

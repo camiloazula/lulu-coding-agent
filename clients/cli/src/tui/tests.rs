@@ -475,6 +475,7 @@ fn active_section_present_with_an_in_flight_block() {
         args: Value::Null,
         status: ToolStatus::Running,
         result: None,
+        progress: agent::turn::Progress::default(),
         elapsed_ms: None,
     });
     let active_rows = u16::try_from(active_lines(&app, 80).len()).unwrap();

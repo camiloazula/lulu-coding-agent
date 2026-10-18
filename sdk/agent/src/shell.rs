@@ -91,6 +91,7 @@ pub fn local_tool_block(
         args,
         status,
         result: Some(result),
+        progress: crate::turn::Progress::default(),
         elapsed_ms,
     }
 }

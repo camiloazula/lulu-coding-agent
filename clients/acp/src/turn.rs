@@ -455,6 +455,7 @@ impl AcpState {
                 }
                 // Never forwarded to a turn (`is_turn_event` says why each).
                 AgentEvent::UsageUpdate { .. }
+                | AgentEvent::ToolProgress { .. }
                 | AgentEvent::ToolCalling { .. }
                 | AgentEvent::ContextUsage { .. }
                 | AgentEvent::SlashCommandsUpdated { .. }
@@ -1050,6 +1051,9 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         // Gauges with no ACP wire equivalent: the token count and the
         // context meter.
         AgentEvent::UsageUpdate { .. } | AgentEvent::ContextUsage { .. } => false,
+        // The lines a running command has printed: the editor shows the step
+        // once, when it ends, with the result.
+        AgentEvent::ToolProgress { .. } => false,
         // A call still being written: ACP cannot take back a tool call it
         // announced, and the run may discard this one before it runs. Its
         // `ToolStart` announces it once it is whole and dispatched.
