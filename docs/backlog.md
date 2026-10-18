@@ -569,17 +569,6 @@ command once the larger `timeout` and the advice are in front of it.
 
 ## Left by sessions and workspaces (#458, PR #477)
 
-- **A session or a workspace cannot be closed.** Each open session keeps its
-  agent until the app quits. *Where:* `Shell` (`views/shell.rs`) and
-  `Fleet` (`fleet.rs`: stopping one agent needs the shared MCP and browser
-  capabilities left alone). *Done when:* a session closes, its agent stops, and a
-  running turn or a waiting question asks first.
-- **A second workspace does not read its own `.lulu/config.yaml`.** An agent
-  in a folder other than the one the app started in runs on the user's file
-  alone (`Saver::config_in`), so another repository's config does not follow it.
-  *Where:* a `config` loader that takes a folder, and `Fleet::start`. *Done
-  when:* a session in a folder runs on that folder's project config, with the
-  notices the TUI gives for what it refuses.
 - **The system's notification buttons are pressed by hand only.** The bundle
   posts a question's notification with Allow once, Deny and Open, and the
   headless tests press the same buttons through gpui's test platform; the
@@ -618,9 +607,8 @@ badge and its notifications are written against the Metal path.
   crate releases on zbus 6 (bump it, drop the three ignores), or the date has
   come and the ignores are renewed with a reason.
 - **The commit message has no draft** and **a command's output does not
-  stream** are under the review pane (#460) above; **closing a session or a
-  workspace** and **system notifications in an app bundle** are under the
-  sessions (#458).
+  stream** are under the review pane (#460) above; **system notifications in
+  an app bundle** is under the sessions (#458).
 - **Images in the transcript are chips.** A pasted or dropped image is a
   thumbnail in the composer, and `[Image #N]` in the sent message; the
   transcript shows the words, not the picture. *From:* epic #449, #455 (PR

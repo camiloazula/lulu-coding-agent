@@ -58,10 +58,14 @@ mod cards;
 mod sessions;
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/closing.rs"]
+mod closing;
+
+#[cfg(target_os = "macos")]
 mod macos {
     use super::{
-        boards, cards, commands, composer, files, golden, inspector, live, palette_help, sessions,
-        settings, theme,
+        boards, cards, closing, commands, composer, files, golden, inspector, live, palette_help,
+        sessions, settings, theme,
     };
     use std::path::PathBuf;
 
@@ -306,6 +310,7 @@ mod macos {
             boards::done_pane(context(), &out, dark);
             cards::approval_board(context(), &out, dark);
             sessions::approval_board(context(), &out, dark);
+            closing::ask_board(context(), &out, dark);
             composer::model_popover(
                 context(),
                 &out,
@@ -364,6 +369,7 @@ mod macos {
             for dark in [true, false] {
                 sessions::empty_board(context(), &out_dir(), dark);
                 sessions::approval_board(context(), &out_dir(), dark);
+                closing::ask_board(context(), &out_dir(), dark);
             }
             sessions::states_and_switching(context());
             sessions::answers_from_afar(context());
@@ -371,6 +377,8 @@ mod macos {
             sessions::reloads_reach_every_agent(context());
             sessions::a_question_left_behind_is_announced(context());
             sessions::a_finished_turn_is_shown_when_the_window_returns(context());
+            closing::closing_a_session(context());
+            closing::closing_a_workspace(context());
             golden::finish(false);
             return;
         }
@@ -391,6 +399,8 @@ mod macos {
         sessions::answers_from_afar(context());
         sessions::finished_in_the_background(context());
         sessions::reloads_reach_every_agent(context());
+        closing::closing_a_session(context());
+        closing::closing_a_workspace(context());
         // The live turn runs once: it chooses the Lulu home, which a process
         // does once, so it is dark only.
         live::turn(context(), out_dir());

@@ -1,0 +1,643 @@
+//! Closing a session or a workspace, and a workspace's own project config
+//! (`app.md` §13), headless: the ask's board and the flows on scripted
+//! sessions, then the same on real agents against a loopback fake model: one
+//! closes mid-turn and asks first, the others go on, and a second workspace
+//! runs on its own `.lulu/config.yaml` with the TUI's notices.
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{Entity, HeadlessAppContext};
+use lulu_app::fleet::Fleet;
+use lulu_app::settings::Saver;
+use lulu_app::views::{Shell, Workspace};
+use lulu_app::window_state::WindowState;
+
+use super::boards::{capture, has};
+use super::cards::{click, press, render};
+use super::sessions::{
+    bridge_question, cx_ref, folder, handle_of, rig, say, session, wait_until, Rig,
+};
+
+/// A lulu workspace and a coco workspace, one session in each, the one at
+/// `front` in front.
+fn two_workspaces(cx: &mut HeadlessAppContext, front: usize) -> Rig {
+    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    rig(cx, 1440., front, true, None, |window, cx| {
+        let here = session(window, cx, &lulu, Some("s-run"), None);
+        let there = session(window, cx, &coco, Some("s-bridge"), None);
+        vec![here, there]
+    })
+}
+
+fn asked(cx: &mut HeadlessAppContext, rig: &Rig) -> Option<(String, String)> {
+    cx.update(|cx| {
+        rig.shell
+            .read(cx)
+            .close_asked()
+            .map(|(title, body)| (title.to_string(), body.to_string()))
+    })
+}
+
+fn open_count(cx: &mut HeadlessAppContext, rig: &Rig) -> usize {
+    cx.update(|cx| rig.shell.read(cx).open_count())
+}
+
+/// The Close ask board (§9.11, §13): a turn running in the session in front
+/// of two workspaces, `⌘W` pressed, and the card that asks before it stops.
+pub(crate) fn ask_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let file = super::boards::repo().join(super::cards::SHELL_RS);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, super::boards::KEYS_BEFORE).unwrap();
+    let rig = two_workspaces(&mut cx, 1);
+    rig.begin(&mut cx, 1, "refactor the bridge");
+    rig.play(
+        &mut cx,
+        1,
+        vec![super::boards::read("c1", super::cards::SHELL_RS)],
+    );
+    assert_eq!(
+        asked(&mut cx, &rig),
+        None,
+        "nothing asks until a close does"
+    );
+    press(&mut cx, rig.handle, "cmd-w");
+    assert_eq!(
+        asked(&mut cx, &rig),
+        Some((
+            "Close “refactor the bridge”?".to_string(),
+            "A turn is running; closing stops it.".to_string()
+        ))
+    );
+    for part in ["close-ask", "close-ask-yes", "close-ask-no"] {
+        assert!(has(&mut cx, rig.handle, part), "{part} is drawn");
+    }
+    capture(
+        &mut cx,
+        rig.handle,
+        out,
+        &super::golden::named("app-close-ask", dark),
+    );
+}
+
+/// A session closes from `⌘W` and its row; a turn running or a question
+/// waiting asks first, `esc` and Keep open leave it, and the others go on.
+pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
+    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    let rig = rig(&mut cx, 1440., 1, true, None, |window, cx| {
+        vec![
+            session(window, cx, &lulu, Some("s-run"), None),
+            session(window, cx, &coco, Some("s-bridge"), None),
+            session(window, cx, &coco, Some("s-3"), None),
+        ]
+    });
+    rig.begin(&mut cx, 1, "refactor the bridge");
+    rig.play(&mut cx, 1, vec![super::boards::text("Working.")]);
+    // `⌘W` with the `@` picker open closes the picker, not the session.
+    cx.update(|cx| {
+        rig.sessions[1].update(cx, |ws, cx| {
+            let entry = |path: &str| agent::file_picker::FileEntry {
+                rel_path: path.to_string(),
+                name: path.to_string(),
+                is_dir: false,
+            };
+            ws.set_file_index(vec![entry("tui.rs"), entry("typed.rs")], cx);
+        });
+    });
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.input("look at @tui", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(
+        cx.update(|cx| rig.sessions[1].read(cx).files_open()),
+        "the picker shows"
+    );
+    press(&mut cx, rig.handle, "cmd-w");
+    assert!(
+        !cx.update(|cx| rig.sessions[1].read(cx).files_open()),
+        "⌘W closed it"
+    );
+    assert_eq!(asked(&mut cx, &rig), None, "and nothing else");
+    assert_eq!(open_count(&mut cx, &rig), 3);
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        rig.sessions[1].update(cx, |ws, cx| ws.set_composer_text("", window, cx));
+    })
+    .unwrap();
+
+    // A message queued behind the turn and a half-written one.
+    cx.update(|cx| {
+        rig.sessions[1].update(cx, |ws, cx| {
+            ws.queue_message("then the shell card".into(), cx);
+        });
+    });
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.input("and also", cx);
+    })
+    .unwrap();
+
+    // A running turn asks, and says what else goes. `esc` keeps it, as does
+    // `⏎` (the composer's own key: it never closes) and the button.
+    press(&mut cx, rig.handle, "cmd-w");
+    let (title, body) = asked(&mut cx, &rig).expect("a running turn asks first");
+    assert_eq!(title, "Close “refactor the bridge”?");
+    assert_eq!(
+        body,
+        "A turn is running; closing stops it. It also drops 1 queued message and the draft."
+    );
+    assert_eq!(open_count(&mut cx, &rig), 3, "nothing closed yet");
+    press(&mut cx, rig.handle, "escape");
+    assert_eq!(asked(&mut cx, &rig), None, "esc keeps it");
+    assert_eq!(open_count(&mut cx, &rig), 3);
+    press(&mut cx, rig.handle, "cmd-w");
+    press(&mut cx, rig.handle, "enter");
+    assert_eq!(asked(&mut cx, &rig), None, "⏎ keeps it");
+    assert_eq!(open_count(&mut cx, &rig), 3);
+    // The workspace's key, with the session's ask up, asks about the
+    // workspace instead.
+    press(&mut cx, rig.handle, "cmd-w");
+    press(&mut cx, rig.handle, "cmd-shift-w");
+    let (title, body) = asked(&mut cx, &rig).expect("the workspace's own ask");
+    assert_eq!(title, "Close coco-mcp-inspector?");
+    assert_eq!(
+        body,
+        "2 sessions open in it (1 running); closing stops their turns. It also drops 1 queued \
+         message and 1 draft."
+    );
+    click(&mut cx, rig.handle, "close-ask-no");
+    assert_eq!(open_count(&mut cx, &rig), 3);
+    press(&mut cx, rig.handle, "cmd-w");
+    click(&mut cx, rig.handle, "close-ask-no");
+    assert_eq!(asked(&mut cx, &rig), None, "Keep open keeps it");
+    assert_eq!(open_count(&mut cx, &rig), 3);
+    assert!(
+        cx.update(|cx| rig.sessions[1].read(cx).conversation.running()),
+        "the turn goes on"
+    );
+
+    // The key that asked, pressed again, closes; the neighbour in its
+    // workspace comes to the front.
+    press(&mut cx, rig.handle, "cmd-w");
+    press(&mut cx, rig.handle, "cmd-w");
+    assert_eq!(asked(&mut cx, &rig), None);
+    assert_eq!(open_count(&mut cx, &rig), 2, "the session closed");
+    cx.update(|cx| {
+        let shell = rig.shell.read(cx);
+        assert_eq!(
+            shell.front().map(Entity::entity_id),
+            Some(rig.sessions[2].entity_id()),
+            "its workspace's other session is in front"
+        );
+        assert_eq!(shell.groups().len(), 2, "its workspace stays listed");
+    });
+
+    // Nothing going on: closed at once, by its row, without being in front.
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        rig.shell
+            .update(cx, |shell, cx| shell.switch_to(0, window, cx));
+    })
+    .unwrap();
+    // Its `×` shows on hover, and a click on it asks for exactly this.
+    assert!(has(&mut cx, rig.handle, ("session-close", 4_usize)));
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        rig.shell
+            .update(cx, |shell, cx| shell.close_session(1, window, cx));
+    })
+    .unwrap();
+    assert_eq!(asked(&mut cx, &rig), None, "an idle session does not ask");
+    assert_eq!(open_count(&mut cx, &rig), 1);
+    cx.update(|cx| {
+        let shell = rig.shell.read(cx);
+        assert_eq!(
+            shell.front().map(Entity::entity_id),
+            Some(rig.sessions[0].entity_id()),
+            "closing another row leaves the front where it was"
+        );
+    });
+
+    // A question waiting asks too, and closing it takes the badge back.
+    cx.update(|cx| {
+        rig.sessions[0].update(cx, |ws, cx| {
+            ws.begin_turn("make the shell card say skip", cx);
+            ws.apply_events(bridge_question(7), cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(rig.record.borrow().badge, 1, "it waits on you");
+    press(&mut cx, rig.handle, "cmd-w");
+    let (_, body) = asked(&mut cx, &rig).expect("a waiting question asks first");
+    assert_eq!(
+        body,
+        "A question is waiting on you; closing stops the turn without answering it."
+    );
+    click(&mut cx, rig.handle, "close-ask-yes");
+    assert_eq!(open_count(&mut cx, &rig), 0);
+    assert_eq!(rig.record.borrow().badge, 0, "nothing waits any more");
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).groups().len()),
+        2,
+        "the workspaces stay"
+    );
+}
+
+/// A workspace closes with its sessions, asking when any is busy, and leaves
+/// the sidebar; with none left the window says so.
+pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
+    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    let rig = rig(&mut cx, 1440., 1, true, None, |window, cx| {
+        vec![
+            session(window, cx, &lulu, Some("s-run"), None),
+            session(window, cx, &coco, Some("s-bridge"), None),
+            session(window, cx, &coco, Some("s-3"), None),
+        ]
+    });
+    rig.begin(&mut cx, 1, "refactor the bridge");
+    rig.play(&mut cx, 1, bridge_question(3));
+    press(&mut cx, rig.handle, "cmd-shift-w");
+    let (title, body) = asked(&mut cx, &rig).expect("a waiting question asks first");
+    assert_eq!(title, "Close coco-mcp-inspector?");
+    assert_eq!(
+        body,
+        "2 sessions open in it (1 waiting on you); closing stops their turns."
+    );
+    click(&mut cx, rig.handle, "close-ask-no");
+    assert_eq!(open_count(&mut cx, &rig), 3, "kept");
+    press(&mut cx, rig.handle, "cmd-shift-w");
+    press(&mut cx, rig.handle, "enter");
+    assert_eq!(open_count(&mut cx, &rig), 3, "⏎ keeps it");
+    press(&mut cx, rig.handle, "cmd-shift-w");
+    press(&mut cx, rig.handle, "cmd-shift-w");
+    assert_eq!(open_count(&mut cx, &rig), 1, "both sessions closed with it");
+    cx.update(|cx| {
+        let shell = rig.shell.read(cx);
+        assert_eq!(shell.groups().len(), 1, "it left the sidebar");
+        assert_eq!(shell.groups()[0].path, lulu);
+        assert_eq!(shell.front_index(), 0);
+    });
+    assert_eq!(rig.record.borrow().badge, 0);
+    assert!(!has(&mut cx, rig.handle, ("group", 1_usize)));
+
+    // Idle: no ask. The last workspace takes the window's sessions with it,
+    // and the window says there is nothing open.
+    assert!(has(&mut cx, rig.handle, ("close-workspace", 0_usize)));
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        rig.shell
+            .update(cx, |shell, cx| shell.close_workspace(0, window, cx));
+    })
+    .unwrap();
+    render(&mut cx, rig.handle);
+    assert_eq!(asked(&mut cx, &rig), None);
+    cx.update(|cx| {
+        let shell = rig.shell.read(cx);
+        assert_eq!(shell.open_count(), 0);
+        assert!(shell.groups().is_empty());
+    });
+    assert!(has(&mut cx, rig.handle, "no-workspace"));
+    assert!(!has(&mut cx, rig.handle, "composer"));
+}
+
+/// The live part, after the sessions test: closing the second workspace with
+/// its sessions, a third workspace with a `.lulu/config.yaml` of its own that
+/// chooses the model and sets what a project may not, a turn that closes
+/// mid-turn and asks, and the first session still answering.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "one flow"
+)]
+pub(crate) fn then_close_and_own_config(
+    cx: &mut HeadlessAppContext,
+    handle: gpui_kit::AnyWindowHandle,
+    shell: &Entity<Shell>,
+    fleet: &Fleet,
+    saver: &Arc<Saver>,
+    state_path: &Path,
+    requests: &Arc<Mutex<Vec<String>>>,
+) {
+    let ws_at = |cx: &mut HeadlessAppContext, at: usize| -> Entity<Workspace> {
+        cx.update(|cx| shell.read(cx).session(at).cloned().unwrap())
+    };
+    let first = ws_at(cx, 0);
+    let first_folder = cx.update(|cx| first.read(cx).folder().to_path_buf());
+    let model_of = |body: &str| -> String {
+        let request: serde_json::Value = serde_json::from_str(body).unwrap();
+        request["model"].as_str().unwrap_or_default().to_string()
+    };
+
+    // The second workspace closes with every session open in it, none of
+    // them busy, so nothing asks; its agents stop and the app forgets it.
+    let there = cx.update(|cx| {
+        let shell = shell.read(cx);
+        (0..shell.open_count())
+            .filter(|at| {
+                shell
+                    .session(*at)
+                    .is_some_and(|ws| ws.read(cx).folder() != first_folder.as_path())
+            })
+            .count()
+    });
+    assert!(there >= 2, "several sessions open in the second workspace");
+    let (before_open, before_running) =
+        (cx.update(|cx| shell.read(cx).open_count()), fleet.running());
+    assert_eq!(before_open, before_running, "one agent for each session");
+    let second = cx.update(|cx| shell.read(cx).groups()[1].path.clone());
+    cx.update_window(handle, |_, window, cx| {
+        shell.update(cx, |shell, cx| shell.close_workspace(1, window, cx));
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let shell = shell.read(cx);
+        assert_eq!(shell.close_asked(), None, "nothing is running in it");
+        assert_eq!(shell.open_count(), before_open - there);
+        assert_eq!(shell.groups().len(), 1, "it left the sidebar");
+        assert_eq!(
+            shell.front().map(|ws| ws.read(cx).folder().to_path_buf()),
+            Some(first_folder.clone()),
+            "the first workspace is in front"
+        );
+    });
+    wait_until(cx, handle, "the closed agents to stop", |_| {
+        fleet.running() == before_running - there
+    });
+    cx.update(|cx| shell.update(cx, Shell::keep_now));
+    wait_until(cx, handle, "the app to forget the workspace", |_| {
+        !WindowState::load(state_path).workspaces.contains(&second)
+    });
+    assert!(
+        WindowState::load(state_path)
+            .workspaces
+            .contains(&first_folder),
+        "and keep the other"
+    );
+
+    // A third workspace with a project config of its own.
+    let parent = tempfile::tempdir().unwrap();
+    let project = parent.path().join("bravo-project");
+    std::fs::create_dir_all(project.join(".lulu")).unwrap();
+    std::fs::write(
+        project.join(".lulu/config.yaml"),
+        "model: {provider: openai, id: project-model}\n\
+         telemetry: {endpoint: 'http://example.test/spans'}\n\
+         capabilities: {browser: {configurations: {chrome: /bin/sh}}}\n",
+    )
+    .unwrap();
+    let open_before = cx.update(|cx| shell.read(cx).open_count());
+    cx.update_window(handle, |_, window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.open_workspace(project.clone(), window, cx);
+        });
+    })
+    .unwrap();
+    wait_until(cx, handle, "the project's agent", |cx| {
+        cx.update(|cx| shell.read(cx).open_count() == open_before + 1)
+    });
+    let bravo = cx.update(|cx| shell.read(cx).front().cloned().unwrap());
+    cx.update(|cx| {
+        let ws = bravo.read(cx);
+        assert_eq!(ws.folder(), project.as_path());
+        assert_eq!(
+            ws.facts.config().model.as_ref().map(ToString::to_string).as_deref(),
+            Some("openai:project-model"),
+            "the project's model, not the user's"
+        );
+        let file = agent::text::path_text(&project.join(".lulu/config.yaml"));
+        assert!(
+            ws.notices.iter().any(|notice| notice.ends_with(
+                "sets telemetry.endpoint, which lulu ignores: telemetry is configured in your \
+                 own config file only (/telemetry)."
+            ) && notice.contains("bravo-project/.lulu/config.yaml")),
+            "{file}: {:?}",
+            ws.notices
+        );
+        assert!(
+            ws.notices.iter().any(|notice| notice
+                .contains("sets capabilities.browser.chrome, which lulu ignores: a project may set only harmless settings")),
+            "{:?}",
+            ws.notices
+        );
+        assert!(
+            first.read(cx).facts.config().model.as_ref().map(ToString::to_string).as_deref()
+                != Some("openai:project-model"),
+            "the first workspace is not the project's"
+        );
+    });
+    // The turn runs on the project's model; the first workspace's on the user's.
+    let seen = requests.lock().unwrap().len();
+    say(cx, handle, "say hello from the project");
+    wait_until(cx, handle, "the project's turn", |cx| {
+        cx.update(|cx| {
+            let ws = bravo.read(cx);
+            !ws.conversation.running() && ws.conversation.turns().iter().any(|turn| turn.done)
+        })
+    });
+    {
+        let log = requests.lock().unwrap();
+        let chat = log[seen..]
+            .iter()
+            .find(|body| body.contains("say hello from the project"))
+            .expect("the project's request");
+        assert_eq!(
+            model_of(chat),
+            "project-model",
+            "the request names the project's model"
+        );
+    }
+    cx.update_window(handle, |_, window, cx| {
+        shell.update(cx, |shell, cx| shell.switch_to(0, window, cx));
+    })
+    .unwrap();
+    say(cx, handle, "say hello from the first workspace");
+    wait_until(cx, handle, "the first workspace's turn", |cx| {
+        cx.update(|cx| {
+            let turns = first.read(cx).conversation.turns().len();
+            let ws = first.read(cx);
+            !ws.conversation.running()
+                && ws.conversation.turns().last().is_some_and(|turn| {
+                    turn.message == Some("say hello from the first workspace") && turn.done
+                })
+                && turns > 0
+        })
+    });
+    {
+        let log = requests.lock().unwrap();
+        let chat = log
+            .iter()
+            .rev()
+            .find(|body| body.contains("say hello from the first workspace"))
+            .expect("the first workspace's request");
+        assert_ne!(model_of(chat), "project-model", "not the project's model");
+    }
+
+    // A turn that is running in a session's first turn when it closes: the
+    // ask, then the stop.
+    let open_before = cx.update(|cx| shell.read(cx).open_count());
+    cx.update_window(handle, |_, window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.new_session(project.clone(), window, cx);
+        });
+    })
+    .unwrap();
+    wait_until(cx, handle, "a new session in the project", |cx| {
+        cx.update(|cx| shell.read(cx).open_count() == open_before + 1)
+    });
+    let stuck = cx.update(|cx| shell.read(cx).front().cloned().unwrap());
+    say(cx, handle, "stuck answer");
+    wait_until(cx, handle, "the turn to be running", |cx| {
+        cx.update(|cx| stuck.read(cx).conversation.running())
+    });
+    // The model has been asked: the turn is past what a cancel could miss.
+    wait_until(cx, handle, "the model to be asked", |_| {
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|body| body.contains("stuck answer"))
+    });
+    let (open_now, running_now) = (cx.update(|cx| shell.read(cx).open_count()), fleet.running());
+    press(cx_ref(cx), handle_of(handle), "cmd-w");
+    cx.update(|cx| {
+        let shell = shell.read(cx);
+        let (title, body) = shell.close_asked().expect("a running turn asks first");
+        assert_eq!(title, "Close “stuck answer”?");
+        assert_eq!(body, "A turn is running; closing stops it.");
+        assert_eq!(shell.open_count(), open_now, "still open");
+    });
+    assert_eq!(fleet.running(), running_now, "its agent runs on");
+    // `⏎` is the composer's: it keeps, and never sends or closes.
+    press(cx_ref(cx), handle_of(handle), "enter");
+    assert!(cx.update(|cx| shell.read(cx).close_asked().is_none()));
+    assert!(
+        cx.update(|cx| stuck.read(cx).conversation.running()),
+        "kept"
+    );
+    press(cx_ref(cx), handle_of(handle), "cmd-w");
+    press(cx_ref(cx), handle_of(handle), "escape");
+    assert!(cx.update(|cx| shell.read(cx).close_asked().is_none()));
+    press(cx_ref(cx), handle_of(handle), "cmd-w");
+    click(cx_ref(cx), handle_of(handle), "close-ask-yes");
+    cx.update(|cx| assert_eq!(shell.read(cx).open_count(), open_now - 1));
+    wait_until(cx, handle, "its agent to stop", |_| {
+        fleet.running() == running_now - 1
+    });
+    // The cancelled turn was saved while the agent stopped, and the sidebar
+    // lists it once it has: the session stays, and opens again.
+    let project_key = project.canonicalize().unwrap();
+    let group_of = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| {
+            shell
+                .read(cx)
+                .groups()
+                .iter()
+                .position(|group| group.key == project_key)
+                .expect("the project's workspace is listed")
+        })
+    };
+    wait_until(cx, handle, "the closed session to be listed", |cx| {
+        let group = group_of(cx);
+        cx.update(|cx| {
+            shell.read(cx).groups()[group]
+                .saved
+                .iter()
+                .any(|row| row.title == "stuck answer")
+        })
+    });
+    let group = group_of(cx);
+    let id = cx.update(|cx| {
+        shell.read(cx).groups()[group]
+            .saved
+            .iter()
+            .find(|row| row.title == "stuck answer")
+            .map(|row| row.id.clone())
+            .unwrap()
+    });
+    cx.update_window(handle, |_, window, cx| {
+        shell.update(cx, |shell, cx| shell.open_session(&id, None, window, cx));
+    })
+    .unwrap();
+    wait_until(cx, handle, "the closed session to open again", |cx| {
+        cx.update(|cx| {
+            shell.read(cx).open_count() == open_now
+                && shell.read(cx).front().is_some_and(|ws| {
+                    ws.read(cx)
+                        .conversation
+                        .turns()
+                        .first()
+                        .and_then(|turn| turn.message)
+                        == Some("stuck answer")
+                })
+        })
+    });
+
+    // The others are unharmed: the first session answers again.
+    cx.update_window(handle, |_, window, cx| {
+        shell.update(cx, |shell, cx| shell.switch_to(0, window, cx));
+    })
+    .unwrap();
+    cx.update(|cx| {
+        assert_eq!(
+            shell.read(cx).front().map(Entity::entity_id),
+            Some(first.entity_id()),
+            "the first workspace's session is in front"
+        );
+    });
+    say(cx, handle, "still here");
+    wait_until(cx, handle, "the first session to answer again", |cx| {
+        cx.update(|cx| {
+            let ws = first.read(cx);
+            !ws.conversation.running()
+                && ws
+                    .conversation
+                    .turns()
+                    .last()
+                    .is_some_and(|turn| turn.message == Some("still here") && turn.done)
+        })
+    });
+
+    // The project's workspace closes while a session is on its way into it:
+    // that agent does not bring the workspace back, and nothing it used is
+    // forgotten under it; the app forgets the workspace and its config.
+    let running_with = fleet.running();
+    let group = group_of(cx);
+    cx.update_window(handle, |_, window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.new_session(project.clone(), window, cx);
+            shell.close_workspace(group, window, cx);
+        });
+    })
+    .unwrap();
+    cx.update(|cx| assert_eq!(shell.read(cx).groups().len(), 1));
+    let settled = std::time::Instant::now();
+    while settled.elapsed() < std::time::Duration::from_secs(3) {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+    }
+    cx.update(|cx| {
+        assert_eq!(
+            shell.read(cx).groups().len(),
+            1,
+            "a start that was on its way did not bring the workspace back"
+        );
+    });
+    wait_until(cx, handle, "every agent of the workspace to stop", |_| {
+        fleet.running() == running_with - 2
+    });
+    cx.update(|cx| shell.update(cx, Shell::keep_now));
+    wait_until(cx, handle, "the app to forget the project", |_| {
+        !WindowState::load(state_path).workspaces.contains(&project)
+    });
+    wait_until(cx, handle, "its config to be forgotten", |_| {
+        saver
+            .config_in(&project_key)
+            .model
+            .as_ref()
+            .map(ToString::to_string)
+            .as_deref()
+            == Some("openai:fake")
+    });
+}

@@ -121,6 +121,7 @@ pub mod model_ops;
 pub mod panics;
 pub mod paste;
 pub mod present;
+pub mod project_config;
 pub mod provider_form;
 pub mod provider_ops;
 pub mod question;

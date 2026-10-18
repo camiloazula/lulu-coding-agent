@@ -8,6 +8,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use agent::config::ProjectFile;
 use agent::config_writer::{apply_config_change, ConfigWriter};
 use agent::credentials::{CredentialError, CredentialStore};
 use agent::provider_ops::{Finished, KeyAnswer, KeyJob};
@@ -63,10 +64,15 @@ pub struct Saver {
     /// to all of them, not only the one in front.
     agents: Mutex<Vec<AgentEntry>>,
     /// The folder whose project config the merged document holds: the one the
-    /// app was started in. Agents in any other folder run on the user's own
-    /// file alone, so a cloned repository's config does not follow a session
+    /// app was started in. An agent in any other folder runs on the user's own
+    /// file with that folder's own project config over it, never the first
+    /// folder's, so a cloned repository's config does not follow a session
     /// into another one.
     project: Mutex<Option<std::path::PathBuf>>,
+    /// The project config file of each other folder an agent works in, by the
+    /// folder resolved, each laid over the user's own file whenever it is asked
+    /// for ([`Self::config_in`]).
+    projects: Mutex<Vec<(std::path::PathBuf, ProjectFile)>>,
     /// Where the answers of the agents that rebuilt in the background go, to
     /// move their sessions' trays.
     landed: Mutex<Option<futures::channel::mpsc::UnboundedSender<Landed>>>,
@@ -115,6 +121,7 @@ impl Saver {
             keying: Mutex::new(None),
             agents: Mutex::new(Vec::new()),
             project: Mutex::new(None),
+            projects: Mutex::new(Vec::new()),
             landed: Mutex::new(None),
         }
     }
@@ -125,14 +132,48 @@ impl Saver {
     }
 
     /// The config an agent working in `folder` (resolved) runs on: the merged
-    /// one in the folder the app started in, the user's own file's anywhere
-    /// else.
+    /// one in the folder the app started in; in any other the user's own file
+    /// with that folder's project config over it, if it has one
+    /// ([`Self::set_project`]).
     pub fn config_in(&self, folder: &std::path::Path) -> Config {
-        let project = self.project.lock().unwrap_or_else(PoisonError::into_inner);
-        match project.as_deref() {
-            Some(project) if project != folder => self.global(),
-            _ => self.config(),
+        let first = {
+            let project = self.project.lock().unwrap_or_else(PoisonError::into_inner);
+            project.as_deref().is_none_or(|first| first == folder)
+        };
+        if first {
+            return self.config();
         }
+        let global = self.global();
+        let projects = self.projects.lock().unwrap_or_else(PoisonError::into_inner);
+        projects
+            .iter()
+            .find(|(known, _)| known == folder)
+            .and_then(|(_, file)| file.over(&global).ok())
+            .unwrap_or(global)
+    }
+
+    /// The project config of `folder` (resolved) as it was read now: `None`
+    /// when it has none, or the file could not be read.
+    pub fn set_project(&self, folder: std::path::PathBuf, file: Option<ProjectFile>) {
+        let mut projects = self.projects.lock().unwrap_or_else(PoisonError::into_inner);
+        projects.retain(|(known, _)| *known != folder);
+        if let Some(file) = file {
+            projects.push((folder, file));
+        }
+    }
+
+    /// The folder `folder` (resolved) has no agent in any more: its project
+    /// config is forgotten.
+    pub fn forget_folder(&self, folder: &std::path::Path) {
+        self.set_project(folder.to_path_buf(), None);
+    }
+
+    /// The agent on `op_tx` stopped: a saved config is no longer handed to it.
+    pub fn remove_agent(&self, op_tx: &tokio::sync::mpsc::Sender<agent::AgentOp>) {
+        self.agents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|known| !known.op_tx.same_channel(op_tx));
     }
 
     /// An agent started in `folder` (resolved): a saved config reaches it too.

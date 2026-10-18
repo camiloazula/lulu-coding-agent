@@ -9,7 +9,7 @@
 //! agents themselves are started by the [`Fleet`], the first one here and the
 //! others as sessions open (`app.md` §13).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent::boot_keys::KeySource;
@@ -119,10 +119,25 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
     };
 
     let logs = storage.logs();
+    let folder = workspace.clone();
     let (cfg, global, ignored, telemetry) = tokio::task::spawn_blocking(move || {
         let first_start = !agent::config::user_config_path().exists();
-        let mut cfg = agent::config::load_config();
         let mut global = agent::config::load_global_config();
+        // The project config of the workspace itself, not of the folder the
+        // process happens to run in (the Finder starts an app in `/`).
+        let read = agent::project_config::read_folder(&folder, &global);
+        // The `api_key:` lines to say are the user's file's and the
+        // workspace's own, not the working directory's.
+        let mut ignored: Vec<_> = agent::config::ignored_api_keys()
+            .into_iter()
+            .filter(|file| file.global)
+            .collect();
+        ignored.extend(
+            read.file
+                .as_ref()
+                .and_then(|file| file.ignored(&global, &read.config).api_keys),
+        );
+        let mut cfg = read.config;
         if first_start {
             // The first start gets the default providers, as the TUI's does;
             // the TUI is what writes them to the file.
@@ -134,7 +149,7 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
             }
         }
         let telemetry = agent::telemetry::init(&cfg, &logs);
-        (cfg, global, agent::config::ignored_api_keys(), telemetry)
+        (cfg, global, ignored, telemetry)
     })
     .await?;
     let telemetry = telemetry.map_err(|error| anyhow::anyhow!("logging: {error}"))?;
@@ -142,7 +157,7 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
         agent::boot_keys::prepare_off_thread(cfg, global, keys, &ignored, None)
             .await
             .map_err(|error| anyhow::anyhow!(error))?;
-    notices.extend(project_notices(cfg.clone(), global.clone()).await?);
+    notices.extend(project_notices(workspace.clone(), cfg.clone(), global.clone()).await?);
     let mut writer = agent::config_writer::ConfigWriter::new(agent::config::user_config_path());
     writer.set_credentials(credentials);
     let saver = Arc::new(Saver::new(cfg, global, writer));
@@ -162,6 +177,7 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
         facts,
         catalog,
         code,
+        notices: _,
     } = fleet.start(workspace).await?;
     Ok(Booted {
         op_tx,
@@ -179,25 +195,25 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
     })
 }
 
-/// What a project's config tried and was refused, each said once, as the
-/// TUI says it: telemetry it cannot configure, settings it cannot set, and
-/// a slot it switched off for itself.
-async fn project_notices(cfg: Config, global: Config) -> anyhow::Result<Vec<String>> {
+/// What the project config of `workspace` tried and was refused, each said
+/// once, as the TUI says it: telemetry it cannot configure, settings it cannot
+/// set, and a slot it switched off for itself. The keys it took away are said
+/// with the keys' notices.
+async fn project_notices(
+    workspace: PathBuf,
+    cfg: Config,
+    global: Config,
+) -> anyhow::Result<Vec<String>> {
     Ok(tokio::task::spawn_blocking(move || {
-        let path = |path: &Path| path.display().to_string();
+        let Ok(Some(file)) = agent::config::ProjectFile::find(&workspace) else {
+            return Vec::new();
+        };
+        let path = agent::text::path_text(file.path());
+        let ignored = file.ignored(&global, &cfg);
         let mut notices = Vec::new();
-        notices.extend(
-            agent::config::project_telemetry()
-                .map(|ignored| ignored.notice_naming(&path(&ignored.path))),
-        );
-        notices.extend(
-            agent::config::project_settings(&global)
-                .map(|ignored| ignored.notice_naming(&path(&ignored.path))),
-        );
-        notices.extend(
-            agent::config::project_forbids(&cfg)
-                .map(|forbids| forbids.notice_naming(&path(&forbids.path))),
-        );
+        notices.extend(ignored.telemetry.map(|found| found.notice_naming(&path)));
+        notices.extend(ignored.settings.map(|found| found.notice_naming(&path)));
+        notices.extend(ignored.forbids.map(|found| found.notice_naming(&path)));
         notices
     })
     .await?)

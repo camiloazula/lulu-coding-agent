@@ -89,6 +89,7 @@ pub fn model() -> Vec<MenuModel> {
                 },
                 Entry::Separator,
                 item(Act::CloseTop),
+                item(Act::CloseWorkspace),
             ],
         ),
         menu(

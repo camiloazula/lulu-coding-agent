@@ -5,6 +5,7 @@ use thiserror::Error;
 
 pub(crate) mod key_route;
 mod merge;
+mod project_file;
 mod project_overrides;
 mod project_providers;
 mod project_telemetry;
@@ -12,6 +13,7 @@ mod writer;
 
 pub(crate) use key_route::address_spelling;
 use merge::{merge, merge_global};
+pub use project_file::{Ignored, ProjectFile};
 pub use project_overrides::{
     is_global_only, project_forbids, project_may_set, project_settings, IgnoredProjectSettings,
     ProjectForbids, GLOBAL_ENABLED, GLOBAL_ONLY, PROJECT_MAY_SET, SLOT_BACKENDS,
@@ -304,12 +306,7 @@ fn read_global(path: &Path) -> Result<Config, ConfigError> {
 /// `cfg` with the project file at `path` merged over it, refused when the
 /// merged view has a provider with no resolvable protocol.
 fn overlay_project(cfg: &Config, path: &Path) -> Result<Config, ConfigError> {
-    let project = parse_file(path)?;
-    let mut merged = merge(cfg.clone(), project);
-    check_protocols(path, &merged)?;
-    // A project that moves where a provider sends its key does not get the key.
-    key_route::withhold_keys(cfg, &mut merged, path);
-    Ok(merged)
+    ProjectFile::read(path)?.over(cfg)
 }
 
 /// Load and merge config files. Resolution order:

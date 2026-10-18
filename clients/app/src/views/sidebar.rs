@@ -136,9 +136,13 @@ fn header(
     let name = group.name();
     let label: SharedString = format!("New session in {name}").into();
     let (raised, muted, text) = (t.raised, t.muted, t.text);
+    let group_name: SharedString = format!("group-{at}").into();
+    let close_label: SharedString = format!("Close {name}").into();
     h_flex()
         .id(("group", at))
         .test_support()
+        .group(group_name.clone())
+        .relative()
         .gap(px(8.))
         .items_center()
         .pl(px(12.))
@@ -167,6 +171,32 @@ fn header(
                 .text_color(t.hint)
                 .child(branch)
         }))
+        .child(
+            div()
+                .id(("close-workspace", at))
+                .test_support()
+                .flex()
+                .items_center()
+                .justify_center()
+                // Over the branch, at the left of the new-session button, so
+                // the header reads the same until it is hovered.
+                .absolute()
+                .right(px(30.))
+                .size(px(24.))
+                .rounded(px(4.))
+                .cursor_pointer()
+                .text_color(muted)
+                .bg(t.sunk)
+                .invisible()
+                .group_hover(group_name, gpui_kit::Styled::visible)
+                .hover(move |button| button.bg(raised).text_color(text))
+                .aria_label(close_label)
+                .child(Chrome::Remove.icon())
+                .on_click(cx.listener(move |shell, _, window, cx| {
+                    cx.stop_propagation();
+                    shell.close_workspace(at, window, cx);
+                })),
+        )
         .child(
             div()
                 .id(("new-session", at))
@@ -204,9 +234,14 @@ fn state_icon(state: State, t: &Tokens) -> Option<AnyElement> {
 fn session(number: usize, entry: Entry, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let (slot, id) = (entry.slot, entry.id.clone());
     let waiting = entry.state == State::Waiting;
+    let row: SharedString = format!("session-row-{number}").into();
+    let close_label: SharedString = format!("Close {}", entry.title).into();
+    let (raised, muted, text) = (t.raised, t.muted, t.text);
     h_flex()
         .id(("session", number))
         .test_support()
+        .group(row.clone())
+        .relative()
         .aria_label(SharedString::from(entry.title.clone()))
         .aria_value(SharedString::from(entry.meta.clone()))
         .aria_selected(entry.current)
@@ -254,6 +289,35 @@ fn session(number: usize, entry: Entry, t: &Tokens, cx: &mut Context<Shell>) -> 
                 .text_color(if waiting { t.warn } else { t.hint })
                 .child(SharedString::from(entry.meta)),
         )
+        // An open session closes from its row; a saved one has nothing to
+        // close.
+        .children(slot.map(|at| {
+            div()
+                .id(("session-close", number))
+                .test_support()
+                .flex()
+                .items_center()
+                .justify_center()
+                // Over the time, at the row's right, so the row reads the
+                // same until it is hovered.
+                .absolute()
+                .right(px(4.))
+                .top(px(5.))
+                .size(px(20.))
+                .rounded(px(4.))
+                .cursor_pointer()
+                .text_color(muted)
+                .bg(t.raised)
+                .invisible()
+                .group_hover(row, gpui_kit::Styled::visible)
+                .hover(move |button| button.bg(raised).text_color(text))
+                .aria_label(close_label)
+                .child(Chrome::Remove.icon())
+                .on_click(cx.listener(move |shell, _, window, cx| {
+                    cx.stop_propagation();
+                    shell.close_session(at, window, cx);
+                }))
+        }))
         .on_click(
             cx.listener(move |shell, _, window, cx| match (slot, id.clone()) {
                 (Some(at), _) => shell.switch_to(at, window, cx),

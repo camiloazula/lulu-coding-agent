@@ -16,6 +16,7 @@
 //! answers it, and only the very question the notification was about.
 
 mod announce;
+mod closing;
 mod search;
 
 use std::collections::{HashMap, HashSet};
@@ -156,6 +157,12 @@ pub struct Shell {
     /// Agents on their way (see [`Starting`]).
     starting: HashSet<Starting>,
     toasts: Vec<Toast>,
+    /// How many times each workspace (by its folder, resolved) was closed.
+    closed: HashMap<PathBuf, u64>,
+    /// A close that waits for your word (see [`closing`]).
+    asking: Option<closing::Ask>,
+    /// The listener for the ask's keys, up while the ask is.
+    asking_keys: Option<Subscription>,
     kept: WindowState,
     size: Option<(f32, f32)>,
     sidebar_hidden: bool,
@@ -230,6 +237,9 @@ impl Shell {
             posted: HashMap::new(),
             starting: HashSet::new(),
             toasts: Vec::new(),
+            closed: HashMap::new(),
+            asking: None,
+            asking_keys: None,
             kept,
             search: Search {
                 input,
@@ -635,6 +645,10 @@ impl Shell {
         }
         let fleet = env.fleet.clone();
         let folder = path.clone();
+        // The workspace may be closed while this agent is on its way: the
+        // folder's close count tells (see [`closing`]).
+        let key = directory::resolve(&path);
+        let closes = self.closes_of(&key);
         let started = env
             .bridge
             .run(async move { fleet.start(folder).await.map_err(|error| error.to_string()) });
@@ -645,8 +659,14 @@ impl Shell {
                 Err(failed) => return start_failed(&this, &marker, failed.to_string(), cx),
             };
             let _ = this.update_in(cx, |shell, window, cx| {
-                shell.adopt_started(started, path, resume, window, cx);
                 shell.starting.remove(&marker);
+                if shell.closes_of(&key) == closes {
+                    shell.adopt_started(started, path, resume, window, cx);
+                } else {
+                    // Its workspace was closed meanwhile: it does not bring
+                    // the workspace back.
+                    shell.stop_agents(vec![started.op_tx.clone()], Some(key), cx);
+                }
             });
         })
         .detach();
@@ -669,6 +689,7 @@ impl Shell {
             workspace,
             facts,
             code,
+            notices,
             ..
         } = started;
         let events = env.bridge.forward(events, |event| event);
@@ -688,6 +709,9 @@ impl Shell {
             // Its session from the first moment, not once the transcript has
             // been read: asking for the session meanwhile finds this one.
             ws.current = resuming;
+            // What the folder's project config may not set, said once, as at
+            // the TUI's start.
+            ws.notices = notices;
             ws
         });
         self.adopt(ws.clone(), path.clone(), window, cx);
@@ -843,6 +867,17 @@ impl Shell {
             Act::OpenWorkspace => self.choose_workspace(window, cx),
             Act::SearchSessions => self.focus_search(window, cx),
             Act::Switch(n) => self.switch_nth(usize::from(n), window, cx),
+            // A close that asked is answered by the key that asked again; the
+            // workspace's own key, with a session's ask up, asks about the
+            // workspace instead.
+            Act::CloseWorkspace if self.asks_about_a_session() => {
+                self.widen_close_to_workspace(window, cx);
+            }
+            Act::CloseTop | Act::CloseSession | Act::CloseWorkspace if self.asking.is_some() => {
+                self.answer_close(true, window, cx);
+            }
+            Act::CloseSession => self.close_front_session(window, cx),
+            Act::CloseWorkspace => self.close_front_workspace(window, cx),
             Act::ToggleSidebar => {
                 self.sidebar_hidden = !self.sidebar_hidden;
                 self.keep_soon(cx);
@@ -1096,6 +1131,32 @@ fn fail_in(ws: &WeakEntity<Workspace>, why: String, cx: &mut gpui_kit::AsyncApp)
     let _ = ws.update(cx, |ws, cx| ws.notice(why, cx));
 }
 
+/// What the window says when every workspace has been closed.
+fn nothing_open(t: &crate::theme::Tokens) -> impl IntoElement {
+    gpui_kit::component::v_flex()
+        .id("no-workspace")
+        .test_support()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .gap(gpui_kit::px(8.))
+        .text_size(gpui_kit::px(13.))
+        .text_color(t.muted)
+        .child("No workspace is open")
+        .child(
+            gpui_kit::component::h_flex()
+                .gap(gpui_kit::px(6.))
+                .items_center()
+                .text_size(gpui_kit::px(12.))
+                .text_color(t.hint)
+                .child(Act::OpenWorkspace.name())
+                .children(
+                    keymap::for_act(Act::OpenWorkspace)
+                        .map(|binding| super::keycap::keycap(binding.label(), t, false)),
+                ),
+        )
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
@@ -1138,10 +1199,14 @@ impl Render for Shell {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .children(front)
+                    .child(match front {
+                        Some(front) => front.into_any_element(),
+                        None => nothing_open(&t).into_any_element(),
+                    })
                     .children(gutter),
             )
             .children(toast::render(self, cx))
+            .children(closing::render(self, cx))
     }
 }
 
