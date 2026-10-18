@@ -9,7 +9,7 @@ use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
 use gpui_kit::{
     div, px, AnyElement, Context, FontWeight, HighlightStyle, InteractiveElement as _,
     IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledText, TestSupportExt as _, Window,
+    Styled as _, StyledText, TestSupportExt as _,
 };
 
 use super::button::icon_button;

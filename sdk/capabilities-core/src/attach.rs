@@ -163,6 +163,12 @@ pub struct LoadedImage {
 /// really a PNG is sent as one, and a `.png` that is really a credentials
 /// file is refused.
 pub fn try_load_image_part(path: &Path) -> Result<LoadedImage, ImageLoadError> {
+    try_read_image(path).map(|(_, loaded)| loaded)
+}
+
+/// [`try_load_image_part`], and the bytes it read as well: a frontend that
+/// draws the image (a thumbnail) reads the file once, through the same gates.
+pub fn try_read_image(path: &Path) -> Result<(Vec<u8>, LoadedImage), ImageLoadError> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -186,14 +192,20 @@ pub fn try_load_image_part(path: &Path) -> Result<LoadedImage, ImageLoadError> {
     let Some(media_type) = sniff_media_type(&bytes) else {
         return Err(ImageLoadError::NotAnImage { ext });
     };
-    let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    Ok(LoadedImage {
+    let loaded = encode(&bytes, media_type);
+    Ok((bytes, loaded))
+}
+
+/// `bytes`, whose signature says `media_type`, as the image part a provider takes.
+fn encode(bytes: &[u8], media_type: &'static str) -> LoadedImage {
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    LoadedImage {
         part: Part::Image {
             media_type: media_type.to_string(),
             data: data.into(),
         },
         media_type,
-    })
+    }
 }
 
 /// Encode image bytes already in memory (a clipboard image) as a
@@ -206,14 +218,7 @@ pub fn try_load_image_bytes(bytes: &[u8]) -> Result<LoadedImage, ImageLoadError>
     let Some(media_type) = sniff_media_type(bytes) else {
         return Err(ImageLoadError::NotImageData);
     };
-    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-    Ok(LoadedImage {
-        part: Part::Image {
-            media_type: media_type.to_string(),
-            data: data.into(),
-        },
-        media_type,
-    })
+    Ok(encode(bytes, media_type))
 }
 
 /// [`try_load_image_part`] for callers that only branch on success — the

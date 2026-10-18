@@ -14,7 +14,7 @@ use agent::{choices, ModelRef, ProviderName};
 use capability_permission::Mode;
 
 use crate::facts::Facts;
-use crate::popover::{Kind, Row, Scope, Sheet};
+use crate::popover::{Row, Scope, Sheet};
 
 /// What a model row's id starts with, then the model (`openai:gpt-4o`).
 pub const MODEL: &str = "model:";
@@ -33,7 +33,7 @@ pub fn mode(current: Mode) -> Sheet {
             Row::choice(mode.as_str(), mode.as_str(), *mode == current).describe(mode.blurb())
         })
         .collect();
-    Sheet::new("Mode", Scope::Session, rows).with_note("shift+tab in the composer cycles the mode")
+    Sheet::new("Mode", Scope::Session, rows)
 }
 
 /// `/profile`: the profiles, the one in use chosen, each saying what it reads.
@@ -73,10 +73,11 @@ pub fn effort(facts: &Facts) -> Sheet {
 }
 
 /// `/model`: every provider a group, its models as rows, the one in use
-/// chosen. A provider that lists no model has one row saying why: it is
+/// chosen: the model the session runs, which is the configured default until
+/// one is swapped in. A provider that lists no model has one row saying why: it is
 /// loading, lists none, or its list failed (a key that is not used among the
 /// reasons), and links to Settings.
-pub fn model(cfg: &Config, lists: &[ModelList]) -> Sheet {
+pub fn model(cfg: &Config, current: Option<&ModelRef>, lists: &[ModelList]) -> Sheet {
     let mut rows = Vec::new();
     for list in lists {
         let provider = &list.provider;
@@ -87,7 +88,7 @@ pub fn model(cfg: &Config, lists: &[ModelList]) -> Sheet {
             ModelListState::Loaded(models) if !models.is_empty() => {
                 for bare in models {
                     let reference = ModelRef::new(provider.clone(), bare.clone());
-                    let chosen = cfg.is_active_model(&reference);
+                    let chosen = current == Some(&reference);
                     let mut row = Row::choice(&model_id(&reference), bare, chosen)
                         .in_group(&group)
                         .detail(&note);
@@ -105,7 +106,9 @@ pub fn model(cfg: &Config, lists: &[ModelList]) -> Sheet {
                 let (words, failing) = match other {
                     ModelListState::Loaded(_) => ("no models".to_string(), false),
                     ModelListState::Loading => ("loading models…".to_string(), false),
-                    ModelListState::Error(message) => (error_words(message), true),
+                    ModelListState::Error(message) => {
+                        (agent::model_ops::list_error_words(message), true)
+                    }
                 };
                 let mut row = Row::link(&provider_id(provider), "Provider")
                     .describe(&words)
@@ -162,16 +165,6 @@ fn host_of(base_url: &str) -> &str {
     rest.split('/').next().unwrap_or("")
 }
 
-/// The words of a failed list: the TUI's `ctrl+e` hint becomes the link on
-/// the row.
-fn error_words(message: &str) -> String {
-    if message == agent::model_ops::NO_API_KEY {
-        "No API key.".to_string()
-    } else {
-        message.to_string()
-    }
-}
-
 /// The model in use's engine and limits on the detail line, in the words of
 /// `/status`: the engine, the window, the input limit and the reply room.
 fn limits_line(model: &ModelRef, cfg: &Config) -> String {
@@ -190,16 +183,12 @@ fn limits_line(model: &ModelRef, cfg: &Config) -> String {
     )
 }
 
-/// Whether a row asks the window for Settings.
-pub fn is_settings_link(row: &Row) -> bool {
-    matches!(row.kind, Kind::Link)
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
+    use crate::popover::Kind;
 
     fn loaded(provider: &str, models: &[&str]) -> ModelList {
         ModelList {
@@ -252,7 +241,7 @@ mod tests {
             loaded("ollama", &["qwen3-coder:30b", "gemma3:27b"]),
             loaded("openai", &["nemotron", "gpt-oss-20b"]),
         ];
-        let sheet = model(&cfg, &lists);
+        let sheet = model(&cfg, cfg.model.as_ref(), &lists);
         let groups: Vec<_> = sheet
             .rows()
             .iter()
@@ -297,7 +286,7 @@ mod tests {
             with_state("lab", ModelListState::Loading),
             with_state("empty", ModelListState::Loaded(Vec::new())),
         ];
-        let sheet = model(&cfg, &lists);
+        let sheet = model(&cfg, cfg.model.as_ref(), &lists);
         let groq = sheet
             .rows()
             .iter()
@@ -335,7 +324,7 @@ mod tests {
             "openai",
             ModelListState::Error("connection refused".to_string()),
         )];
-        let sheet = model(&cfg, &lists);
+        let sheet = model(&cfg, cfg.model.as_ref(), &lists);
         assert_eq!(sheet.rows()[0].describe, "connection refused");
         assert!(sheet.rows()[0].failing);
     }
@@ -353,5 +342,41 @@ mod tests {
         let sheet = effort(&facts);
         assert!(sheet.rows().is_empty(), "no model, no row");
         assert!(sheet.empty.contains("no model yet"));
+    }
+
+    #[test]
+    fn the_model_in_use_is_the_one_the_session_runs_not_the_saved_default() {
+        let cfg = config();
+        let lists = [loaded("openai", &["nemotron", "gpt-oss-20b"])];
+        let running: ModelRef = "openai:gpt-oss-20b".parse().unwrap();
+        let sheet = model(&cfg, Some(&running), &lists);
+        let in_use: Vec<_> = sheet
+            .rows()
+            .iter()
+            .filter(|row| row.value == "in use")
+            .map(|row| row.id.as_str())
+            .collect();
+        assert_eq!(in_use, ["model:openai:gpt-oss-20b"]);
+        assert_eq!(sheet.focused().unwrap().id, "model:openai:gpt-oss-20b");
+        assert!(sheet
+            .focused()
+            .unwrap()
+            .detail
+            .as_deref()
+            .unwrap()
+            .starts_with("Engine and limits: "));
+    }
+
+    #[test]
+    fn a_key_that_is_not_used_says_its_reason_without_the_tuis_keys() {
+        let cfg = config();
+        let reason = agent::present::KeyNotUsed::OtherAddress;
+        let lists = [with_state(
+            "groq",
+            ModelListState::Error(reason.line().to_string()),
+        )];
+        let sheet = model(&cfg, cfg.model.as_ref(), &lists);
+        assert_eq!(sheet.rows()[0].describe, reason.reason());
+        assert!(!sheet.rows()[0].describe.contains("ctrl+"));
     }
 }

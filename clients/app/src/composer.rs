@@ -11,7 +11,9 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use agent::capabilities_core::attach::{try_load_image_bytes, ImageLoadError, MAX_IMAGE_BYTES};
+use agent::capabilities_core::attach::{
+    try_load_image_bytes, try_read_image, ImageLoadError, LoadedImage, MAX_IMAGE_BYTES,
+};
 use agent::paste::{self, PastedText};
 use agent::typed::{self, Chip, Look};
 use agent::Part;
@@ -68,6 +70,9 @@ pub struct Submission {
     pub text: String,
     /// The images whose chips are still in the text, in attachment order.
     pub images: Vec<Part>,
+    /// The same images as the composer held them, so a message taken back
+    /// from the queue gets them back under their chips.
+    pub attached: Vec<Attached>,
 }
 
 /// Why something could not be attached, in the words the tray says.
@@ -105,6 +110,11 @@ impl Held {
     /// Attach the image in `bytes` as `name`; the chip to put in the text.
     pub fn attach_image(&mut self, name: &str, bytes: Vec<u8>) -> Result<String, ImageLoadError> {
         let loaded = try_load_image_bytes(&bytes)?;
+        Ok(self.attach_loaded(name, bytes, loaded))
+    }
+
+    /// Hold an image the SDK's loader accepted, under a new chip.
+    fn attach_loaded(&mut self, name: &str, bytes: Vec<u8>, loaded: LoadedImage) -> String {
         let format = match loaded.media_type {
             "image/png" => ImageFormat::Png,
             "image/jpeg" => ImageFormat::Jpeg,
@@ -122,18 +132,18 @@ impl Held {
         };
         let chip = attached.chip();
         self.images.push(attached);
-        Ok(chip)
+        chip
     }
 
     /// Attach the image file at `path`. A file that is not an image is the
     /// caller's to take as a mention; this says why it is not one.
     pub fn attach_image_file(&mut self, path: &Path) -> Result<String, ImageLoadError> {
-        let bytes = read_image_file(path)?;
+        let (bytes, loaded) = try_read_image(path)?;
         let name = path.file_name().map_or_else(
             || path.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
         );
-        self.attach_image(&name, bytes)
+        Ok(self.attach_loaded(&name, bytes, loaded))
     }
 
     /// Hold a long paste behind a chip and return the chip; `None` when
@@ -190,9 +200,26 @@ impl Held {
     /// attachment dropped with it.
     pub fn remove_chip(&mut self, text: &str, chip: &str) -> String {
         self.images.retain(|attached| attached.chip() != chip);
-        let removed = text.replacen(chip, "", 1);
-        // A chip sat between words; one blank does not stay twice.
-        removed.replace("  ", " ")
+        let Some(at) = text.find(chip) else {
+            return text.to_string();
+        };
+        let (before, after) = (&text[..at], &text[at + chip.len()..]);
+        // A chip sat between words: one blank goes with it (the one after,
+        // else the one before), and nothing else in the message is touched.
+        match (after.strip_prefix(' '), before.strip_suffix(' ')) {
+            (Some(rest), _) => format!("{before}{rest}"),
+            (None, Some(head)) => format!("{head}{after}"),
+            (None, None) => format!("{before}{after}"),
+        }
+    }
+
+    /// Put attachments taken back from a queued message under their chips.
+    pub fn restore(&mut self, attached: Vec<Attached>) {
+        for attached in attached {
+            if !self.images.iter().any(|held| held.id == attached.id) {
+                self.images.push(attached);
+            }
+        }
     }
 
     /// Whether the chip `kind` written as `text` stands for something held:
@@ -231,13 +258,14 @@ impl Held {
         self.images.clear();
         self.history.push(Sent {
             text: shown.clone(),
-            images,
+            images: images.clone(),
         });
         self.browsing = None;
         Some(Submission {
             text: paste::expand(&shown, &self.pastes),
             shown,
             images: parts,
+            attached: images,
         })
     }
 
@@ -289,26 +317,6 @@ impl Held {
 /// (`agent::typed::known_verb_len`, with the commands every frontend has).
 pub fn known_verb_len(text: &str) -> Option<usize> {
     typed::known_verb_len(text, |verb| agent::Builtin::for_verb(verb).is_some())
-}
-
-/// The bytes of an image file, refused before they are read when the name or
-/// the size says it is not one the model takes.
-fn read_image_file(path: &Path) -> Result<Vec<u8>, ImageLoadError> {
-    let ext = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map(str::to_lowercase);
-    match ext {
-        Some(ext) if agent::capabilities_core::attach::IMAGE_EXTS.contains(&ext.as_str()) => {}
-        other => return Err(ImageLoadError::UnsupportedType { ext: other }),
-    }
-    let len = std::fs::metadata(path)
-        .map_err(ImageLoadError::Unreadable)?
-        .len();
-    if len > MAX_IMAGE_BYTES {
-        return Err(ImageLoadError::TooLarge { bytes: len });
-    }
-    std::fs::read(path).map_err(ImageLoadError::Unreadable)
 }
 
 /// The number in a paste chip.
@@ -441,6 +449,35 @@ mod tests {
         assert!(held
             .pastes_in("an edited [Pasted text #1 · 9 lines]")
             .is_empty());
+    }
+
+    #[test]
+    fn removing_a_chip_touches_only_its_place_and_one_blank() {
+        let mut held = Held::default();
+        let chip = held.attach_image("a.png", PNG.to_vec()).unwrap();
+        // Indented code elsewhere in the message keeps every blank.
+        let text = format!("fn f() {{\n    let x  = 1;\n}}\nsee {chip} now");
+        let without = held.remove_chip(&text, &chip);
+        assert_eq!(without, "fn f() {\n    let x  = 1;\n}\nsee now");
+        assert_eq!(held.remove_chip(&format!("only {chip}"), &chip), "only");
+        assert_eq!(held.remove_chip(&format!("{chip} first"), &chip), "first");
+        assert_eq!(
+            held.remove_chip("no chip here", "[Image #9]"),
+            "no chip here"
+        );
+    }
+
+    #[test]
+    fn a_queued_messages_images_can_be_put_back_under_their_chips() {
+        let mut held = Held::default();
+        let chip = held.attach_image("a.png", PNG.to_vec()).unwrap();
+        let sent = held.submit(&format!("look {chip}")).unwrap();
+        assert_eq!(sent.attached.len(), 1);
+        assert!(held.images_in(&sent.shown).is_empty());
+        held.restore(sent.attached.clone());
+        held.restore(sent.attached);
+        assert_eq!(held.images_in(&sent.shown).len(), 1, "once, not twice");
+        assert_eq!(held.submit(&sent.shown).unwrap().images.len(), 1);
     }
 
     #[test]

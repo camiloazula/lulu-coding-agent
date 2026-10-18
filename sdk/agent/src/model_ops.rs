@@ -113,6 +113,20 @@ pub fn provider_note(provider: &ProviderName, cfg: &Config) -> String {
 /// further: the TUI offers `ctrl+e`, the app its Providers section.
 pub const NO_API_KEY: &str = "No API key: ctrl+e to add one.";
 
+/// The words of a failed model list for a frontend with its own way to enter
+/// a key: a key the list was not asked with says its reason alone, without the
+/// TUI's `ctrl+e`; any other failure says what it said.
+#[must_use]
+pub fn list_error_words(message: &str) -> String {
+    if message == NO_API_KEY {
+        return "No API key.".to_string();
+    }
+    crate::present::KeyNotUsed::ALL
+        .into_iter()
+        .find(|reason| reason.line() == message)
+        .map_or_else(|| message.to_string(), |reason| reason.reason().to_string())
+}
+
 /// Spawn the live model-list fetch for one provider, writing bare model names
 /// into `state`. Returns `None` (and sets the error) when the official cloud
 /// has no API key, so the fetch never starts; a custom `base_url` may be
@@ -157,4 +171,23 @@ pub fn spawn_models_fetch_within(
             *guard = next;
         }
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A frontend with its own way to enter a key says the reason alone.
+    #[test]
+    fn a_failed_list_says_its_reason_without_the_tuis_keys() {
+        assert_eq!(list_error_words(NO_API_KEY), "No API key.");
+        for reason in crate::present::KeyNotUsed::ALL {
+            assert_eq!(list_error_words(reason.line()), reason.reason());
+        }
+        assert_eq!(
+            list_error_words("connection refused"),
+            "connection refused",
+            "any other failure says what it said"
+        );
+    }
 }

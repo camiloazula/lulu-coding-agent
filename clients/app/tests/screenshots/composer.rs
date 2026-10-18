@@ -172,8 +172,7 @@ fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &str)
                     list(
                         "groq",
                         ModelListState::Error(
-                            "No API key used: the saved key was entered for another address."
-                                .to_string(),
+                            agent::present::KeyNotUsed::OtherAddress.line().to_string(),
                         ),
                     ),
                     loaded("anthropic", &["claude-sonnet-5-5", "claude-opus-5-5"]),
@@ -268,6 +267,74 @@ fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
     .unwrap();
 }
 
+/// Behind a running turn `enter` queues; taking a queued message back brings
+/// its images back under their chips; under a question `esc` and the grey
+/// button leave the turn alone.
+fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
+    let config = board_config();
+    let model = config.model.clone();
+    let (handle, ws) = window(&mut cx, Facts::new(config, model), true);
+    let dir = tempfile::tempdir().unwrap();
+    let shot = dir.path().join("shot.png");
+    std::fs::write(&shot, png(32, 24, |x, y| [x as u8 * 8, y as u8 * 10, 99])).unwrap();
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("first", cx)));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.input("second", cx);
+        window.render_frame(cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+        assert!(window.try_find(("queued", 0usize)).is_some(), "queued");
+        ws.update(cx, |ws, cx| {
+            ws.attach_paths(std::slice::from_ref(&shot), window, cx);
+        });
+        window.input("third", cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+        assert!(window.try_find(("queued", 1usize)).is_some());
+        assert!(
+            window.try_find("attached-1").is_none(),
+            "its image went with it"
+        );
+        window.click(("edit-queued", 1usize), cx);
+        window.render_frame(cx);
+        assert!(window.try_find(("queued", 1usize)).is_none(), "taken back");
+        assert!(
+            window.try_find("attached-1").is_some(),
+            "its image is back under its chip"
+        );
+    })
+    .unwrap();
+
+    // A question: `esc` and the grey button do not end the turn.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.apply_events(
+                vec![agent::AgentEvent::ApprovalRequest {
+                    approval_id: 1,
+                    tool_name: "write".to_string(),
+                    args: serde_json::json!({}),
+                    call_id: "c".to_string(),
+                    session_rule: None,
+                }],
+                cx,
+            );
+        });
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.press("escape", cx);
+        window.click("send", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert!(ws.conversation.running(), "the turn was not stopped");
+        assert!(ws.conversation.waiting.is_some());
+    });
+}
+
 /// The composer with two images, a long paste and typed text, bypass in the
 /// tray (the States board's composer).
 fn attachments(mut cx: HeadlessAppContext, out: &Path) {
@@ -335,5 +402,6 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: PathBuf) {
     model_popover(context(), &out, true, "app-model-popover-dark");
     model_popover(context(), &out, false, "app-model-popover-light");
     choosing_changes_the_tray(context());
+    the_queue_and_a_question(context());
     attachments(context(), &out);
 }

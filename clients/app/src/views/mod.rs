@@ -20,8 +20,8 @@ use futures::channel::mpsc::UnboundedReceiver;
 use futures::StreamExt as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::{
-    div, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Subscription, TestSupportExt as _, Window,
+    div, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _,
+    Subscription, TestSupportExt as _, Window,
 };
 
 use crate::bridge::{drain_ready, Bridge};
@@ -165,7 +165,7 @@ impl Workspace {
                 AgentEvent::SessionCleared => {
                     self.facts.reset_settings();
                     self.files_changed = 0;
-                    self.composer.clear_queue();
+                    self.clear_queue();
                     self.transcript.reset();
                 }
                 AgentEvent::TurnIdle => idle = true,

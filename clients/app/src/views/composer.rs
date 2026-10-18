@@ -20,8 +20,8 @@ use agent::typed::Look;
 use agent::AgentOp;
 use capability_permission::{Mode, PermissionConfigExt as _};
 use gpui_kit::component::input::{
-    Editor, EditorState, Escape, IndentInline, InputEvent, MoveDown, MoveUp, OutdentInline, Paste,
-    TextDecoration, TextDecorationCollection,
+    Editor, EditorState, Enter, Escape, IndentInline, InputEvent, MoveDown, MoveUp, OutdentInline,
+    Paste, TextDecoration, TextDecorationCollection,
 };
 use gpui_kit::component::{h_flex, v_flex, Icon, IconName, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -33,11 +33,17 @@ use gpui_kit::{
     StyledImage as _, Subscription, TestSupportExt as _, Window,
 };
 
-use super::{popover, tray, Workspace};
+use futures::FutureExt as _;
+
+use super::{popover, tray, Link, Workspace};
 use crate::composer::{self, Attached, Held, HeldPaste, Submission};
 use crate::popover::{Answer, Sheet};
 use crate::popovers;
 use crate::theme::{mono, tokens, Tokens};
+
+/// The reservation of the window's session id, shared by whoever needs it first.
+type Reserved =
+    futures::future::Shared<futures::future::BoxFuture<'static, Result<String, String>>>;
 
 /// How long the first `esc` stays armed (tui.md §6.2).
 const ESC_WINDOW: Duration = Duration::from_secs(2);
@@ -91,6 +97,8 @@ pub(super) struct Composer {
     esc_armed: Option<Instant>,
     /// What was written while a turn ran, sent in order when it ends.
     queue: VecDeque<Submission>,
+    /// The session id being reserved, while it is.
+    reserving: Option<Reserved>,
     /// The text a recall put in the editor, so its own change does not end
     /// the walk through the history.
     recalled: Option<String>,
@@ -108,7 +116,6 @@ impl Composer {
                 .auto_close(false)
                 .smart_indent(false)
                 .searchable(false)
-                .submit_on_enter(true)
                 .placeholder("Ask Lulu anything, or drop files here")
         });
         let decorations = editor.update(cx, |state, cx| {
@@ -118,8 +125,7 @@ impl Composer {
             cx.subscribe_in(
                 &editor,
                 window,
-                |ws, _, event: &InputEvent, window, cx| match event {
-                    InputEvent::PressEnter { shift: false, .. } => ws.send(window, cx),
+                |ws, _, event: &InputEvent, _window, cx| match event {
                     InputEvent::Change => ws.edited(cx),
                     // The keyboard went back to the text: a popover is closed.
                     InputEvent::Focus => ws.close_popover_keeping_focus(cx),
@@ -136,6 +142,7 @@ impl Composer {
             said: 0,
             esc_armed: None,
             queue: VecDeque::new(),
+            reserving: None,
             recalled: None,
             dark: true,
             _subscriptions: vec![events],
@@ -172,6 +179,20 @@ impl Composer {
 }
 
 impl Workspace {
+    /// What is written in the composer now.
+    pub fn draft(&self, cx: &App) -> String {
+        self.composer.text(cx)
+    }
+
+    /// The messages written behind the running turn, oldest first.
+    pub fn queued_messages(&self) -> Vec<String> {
+        self.composer
+            .queued()
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    }
+
     /// Show `words` in the tray for a moment: what the tray's facts cannot
     /// say (a refusal, a saved default, a command the app does not have yet).
     pub fn say(&mut self, words: impl Into<String>, cx: &mut Context<Self>) {
@@ -261,10 +282,12 @@ impl Workspace {
         if trimmed.is_empty() {
             return;
         }
-        if self.run_command(trimmed, window, cx) {
+        // A message with an image is always a turn for the model, as in the TUI.
+        let has_images = !self.composer.held.images_in(trimmed).is_empty();
+        if !has_images && self.run_command(trimmed, window, cx) {
             return;
         }
-        if trimmed.starts_with('!') && self.composer.held.images_in(trimmed).is_empty() {
+        if trimmed.starts_with('!') && !has_images {
             self.say("!commands are not in the app yet.", cx);
             return;
         }
@@ -315,37 +338,72 @@ impl Workspace {
         let Some(link) = self.link.clone() else {
             return;
         };
-        let current = self.current.clone();
-        let cwd = self.workspace.to_string_lossy().into_owned();
+        let session = self.session(&link, cx);
         let op_tx = link.op_tx.clone();
         let Submission { text, images, .. } = sent;
-        let sent = link.bridge.run(async move {
-            let session_id = match current {
-                Some(id) => id,
-                None => super::reserve_session_id(&op_tx, cwd).await?,
-            };
-            op_tx
-                .send(AgentOp::Chat {
-                    session_id: session_id.clone(),
-                    text,
-                    images,
-                })
-                .await
-                .map_err(|_| "the agent stopped".to_string())?;
-            Ok::<_, String>(session_id)
-        });
         cx.spawn(async move |this, cx| {
-            let outcome = sent.await;
-            let _ = this.update(cx, |ws, cx| match outcome {
-                Ok(Ok(id)) => {
+            let outcome: Result<(), String> = async {
+                let session_id = session.await?;
+                link.bridge
+                    .run(async move {
+                        op_tx
+                            .send(AgentOp::Chat {
+                                session_id,
+                                text,
+                                images,
+                            })
+                            .await
+                            .map_err(|_| "the agent stopped".to_string())
+                    })
+                    .await
+                    // A panic says so, with its message (the bridge logged it).
+                    .map_err(|failed| failed.to_string())?
+            }
+            .await;
+            if let Err(why) = outcome {
+                let _ = this.update(cx, |ws, cx| ws.not_sent(why, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// This window's session, reserved once: every action that needs it before
+    /// the first reply shares the one reservation, so a setting chosen while a
+    /// message goes out lands on the session the message runs in.
+    fn session(&mut self, link: &Link, cx: &mut Context<Self>) -> Reserved {
+        if let Some(id) = &self.current {
+            return futures::FutureExt::shared(futures::future::ready(Ok(id.clone())).boxed());
+        }
+        if let Some(pending) = &self.composer.reserving {
+            return pending.clone();
+        }
+        let op_tx = link.op_tx.clone();
+        let cwd = self.workspace.to_string_lossy().into_owned();
+        let asked = link
+            .bridge
+            .run(async move { super::reserve_session_id(&op_tx, cwd).await });
+        let reserved = async move {
+            match asked.await {
+                Ok(reserved) => reserved,
+                Err(failed) => Err(failed.to_string()),
+            }
+        }
+        .boxed();
+        let shared: Reserved = futures::FutureExt::shared(reserved);
+        self.composer.reserving = Some(shared.clone());
+        let watched = shared.clone();
+        cx.spawn(async move |this, cx| {
+            let reserved = watched.await;
+            let _ = this.update(cx, |ws, cx| {
+                ws.composer.reserving = None;
+                if let Ok(id) = reserved {
                     ws.current.get_or_insert(id);
                 }
-                Ok(Err(why)) => ws.not_sent(why, cx),
-                // A panic says so, with its message (the bridge logged it).
-                Err(failed) => ws.not_sent(failed.to_string(), cx),
+                cx.notify();
             });
         })
         .detach();
+        shared
     }
 
     /// The turn ended: the next message written behind it goes.
@@ -360,8 +418,15 @@ impl Workspace {
 
     /// Take queued message `at` back into the composer to edit (`✎`).
     pub(super) fn edit_queued(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(sent) = self.composer.queue.remove(at) {
-            self.set_text(&sent.shown, window, cx);
+        if self.composer.text(cx).trim().is_empty() {
+            if let Some(sent) = self.composer.queue.remove(at) {
+                self.composer.held.restore(sent.attached);
+                self.set_text(&sent.shown, window, cx);
+            }
+        } else if self.composer.queue.remove(at).is_some() {
+            // What is being written stays; the message, images and all, is in
+            // the history, where the arrows bring it back.
+            self.say("Your draft is kept; the message is in your history.", cx);
         }
     }
 
@@ -513,6 +578,12 @@ impl Workspace {
             self.close_popover(window, cx);
             return true;
         }
+        // Under a question `esc` is the question's (its safe choice), and the
+        // composer is not for writing: this window has no card to answer it
+        // with yet, so the key does nothing here rather than end the turn.
+        if self.conversation.waiting.is_some() {
+            return false;
+        }
         if self.conversation.running() {
             self.stop(cx);
             return true;
@@ -579,7 +650,7 @@ impl Workspace {
                 popovers::profile(Profile::parse(self.facts.profile()).unwrap_or_default())
             }
             Which::Effort => popovers::effort(&self.facts),
-            Which::Model => popovers::model(self.facts.config(), &[]),
+            Which::Model => popovers::model(self.facts.config(), self.facts.model_ref(), &[]),
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -665,6 +736,7 @@ impl Workspace {
     /// still loading (the caller reads again).
     fn refresh_model_rows(&mut self, cx: &mut Context<Self>) -> bool {
         let config = self.facts.config().clone();
+        let current = self.facts.model_ref().cloned();
         let Some(open) = self
             .composer
             .open
@@ -673,7 +745,9 @@ impl Workspace {
         else {
             return false;
         };
-        let rows = popovers::model(&config, &open.lists).rows().to_vec();
+        let rows = popovers::model(&config, current.as_ref(), &open.lists)
+            .rows()
+            .to_vec();
         open.sheet.set_rows(rows);
         let loading = open.lists.iter().any(|list| {
             matches!(
@@ -735,7 +809,7 @@ impl Workspace {
             Answer::Follow(_) => {
                 self.close_popover(window, cx);
                 self.say(
-                    "Settings is not in this build yet; edit the provider in ~/.lulu/config.yaml.",
+                    "Settings is not in this build yet; enter the key with /provider in the terminal UI. Keys go to the OS keyring, never to the config file.",
                     cx,
                 );
             }
@@ -785,7 +859,7 @@ impl Workspace {
     }
 
     /// The profile of this session, and with `save` the default.
-    fn set_profile(&mut self, profile: Profile, save: bool, cx: &mut Context<Self>) {
+    pub fn set_profile(&mut self, profile: Profile, save: bool, cx: &mut Context<Self>) {
         self.change_setting(agent::PROFILE_SETTING, profile.as_str(), cx);
         if save {
             self.save_default(move |cfg| cfg.set_profile(profile), cx);
@@ -843,40 +917,38 @@ impl Workspace {
         let Some(link) = self.link.clone() else {
             return;
         };
-        let current = self.current.clone();
-        let cwd = self.workspace.to_string_lossy().into_owned();
+        let session = self.session(&link, cx);
         let op_tx = link.op_tx.clone();
         let value = value.to_string();
-        let asked = link.bridge.run(async move {
-            let session_id = match current {
-                Some(id) => id,
-                None => super::reserve_session_id(&op_tx, cwd).await?,
-            };
-            let (reply, answer) = tokio::sync::oneshot::channel();
-            op_tx
-                .send(AgentOp::SetSessionSetting {
-                    session_id: session_id.clone(),
-                    name: name.to_string(),
-                    value,
-                    reply,
-                })
-                .await
-                .map_err(|_| "the agent is not running".to_string())?;
-            let canonical = answer
-                .await
-                .map_err(|_| "the agent did not answer".to_string())??;
-            Ok::<_, String>((session_id, canonical))
-        });
         cx.spawn(async move |this, cx| {
-            let outcome = asked.await;
+            let outcome: Result<String, String> = async {
+                let session_id = session.await?;
+                link.bridge
+                    .run(async move {
+                        let (reply, answer) = tokio::sync::oneshot::channel();
+                        op_tx
+                            .send(AgentOp::SetSessionSetting {
+                                session_id,
+                                name: name.to_string(),
+                                value,
+                                reply,
+                            })
+                            .await
+                            .map_err(|_| "the agent is not running".to_string())?;
+                        answer
+                            .await
+                            .map_err(|_| "the agent did not answer".to_string())?
+                    })
+                    .await
+                    .map_err(|failed| failed.to_string())?
+            }
+            .await;
             let _ = this.update(cx, |ws, cx| match outcome {
-                Ok(Ok((id, canonical))) => {
-                    ws.current.get_or_insert(id);
+                Ok(canonical) => {
                     ws.facts.setting_changed(name, &canonical);
                     cx.notify();
                 }
-                Ok(Err(why)) => ws.setting_refused(name, previous, why, cx),
-                Err(failed) => ws.setting_refused(name, previous, failed.to_string(), cx),
+                Err(why) => ws.setting_refused(name, previous, why, cx),
             });
         })
         .detach();
@@ -1016,7 +1088,8 @@ fn look_style(look: Look, t: &Tokens) -> Option<HighlightStyle> {
 /// inside it, whole otherwise.
 fn mention_of(path: &Path, workspace: &Path) -> String {
     let shown = path.strip_prefix(workspace).unwrap_or(path);
-    format!("@{}", shown.display())
+    // A space ends an `@` mention unless it is written `\ ` (the loader undoes it).
+    format!("@{}", shown.display().to_string().replace(' ', "\\ "))
 }
 
 /// Whether a file's name says it is an image the model takes.
@@ -1075,94 +1148,101 @@ pub(super) fn render(
     let pastes = ws.composer.held.pastes_in(&text);
     let popover = popover::render(ws, cx);
 
-    v_flex()
-        .px(px(16.))
-        .pb(px(16.))
-        .pt(px(4.))
-        .child(
-            v_flex()
-                .id("composer")
-                .test_support()
-                .relative()
-                .bg(t.surface)
-                .rounded(px(10.))
-                .border_1()
-                // The one box that has the keyboard draws its border in `hint`.
-                .border_color(if focused || ws.composer.open.is_some() {
-                    t.hint
-                } else {
-                    t.line
-                })
-                .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(t.hint))
-                .on_drop(cx.listener(|ws, paths: &ExternalPaths, window, cx| {
-                    ws.attach_paths(paths.paths(), window, cx);
-                }))
-                .children(popover)
-                .when(!images.is_empty() || !pastes.is_empty(), |el| {
-                    el.child(attachments(&images, &pastes, &t, cx))
-                })
-                .child(
-                    h_flex()
-                        .items_end()
-                        .gap(px(10.))
-                        .pl(px(14.))
-                        .pr(px(10.))
-                        .py(px(10.))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .font_family(mono(cx))
-                                .text_size(px(12.5))
-                                .line_height(gpui_kit::relative(1.5))
-                                .mx(px(-EDITOR_PAD.0))
-                                .my(px(-EDITOR_PAD.1))
-                                // The keys the composer owns, ahead of the editor's.
-                                .capture_action(cx.listener(|ws, _: &Paste, window, cx| {
-                                    if ws.paste(window, cx) {
-                                        cx.stop_propagation();
-                                    }
-                                }))
-                                .capture_action(cx.listener(|ws, _: &Escape, window, cx| {
-                                    if ws.escape(window, cx) {
-                                        cx.stop_propagation();
-                                    }
-                                }))
-                                .capture_action(cx.listener(|ws, _: &MoveUp, window, cx| {
-                                    if ws.walk_history(true, window, cx) {
-                                        cx.stop_propagation();
-                                    }
-                                }))
-                                .capture_action(cx.listener(|ws, _: &MoveDown, window, cx| {
-                                    if ws.walk_history(false, window, cx) {
-                                        cx.stop_propagation();
-                                    }
-                                }))
-                                .capture_action(cx.listener(|ws, _: &OutdentInline, _, cx| {
-                                    ws.cycle_mode(cx);
+    v_flex().px(px(16.)).pb(px(16.)).pt(px(4.)).child(
+        v_flex()
+            .id("composer")
+            .test_support()
+            .relative()
+            .bg(t.surface)
+            .rounded(px(10.))
+            .border_1()
+            // The one box that has the keyboard draws its border in `hint`.
+            .border_color(if focused || ws.composer.open.is_some() {
+                t.hint
+            } else {
+                t.line
+            })
+            .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(t.hint))
+            .on_drop(cx.listener(|ws, paths: &ExternalPaths, window, cx| {
+                ws.attach_paths(paths.paths(), window, cx);
+            }))
+            .children(popover)
+            .when(!images.is_empty() || !pastes.is_empty(), |el| {
+                el.child(attachments(&images, &pastes, &t, cx))
+            })
+            .child(
+                h_flex()
+                    .items_end()
+                    .gap(px(10.))
+                    .pl(px(14.))
+                    .pr(px(10.))
+                    .py(px(10.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_family(mono(cx))
+                            .text_size(px(12.5))
+                            .line_height(gpui_kit::relative(1.5))
+                            .mx(px(-EDITOR_PAD.0))
+                            .my(px(-EDITOR_PAD.1))
+                            // The keys the composer owns, ahead of the editor's.
+                            // `enter` sends: stopped here, so the editor never takes it for a
+                            // newline; `shift+enter` is the editor's own.
+                            .capture_action(cx.listener(|ws, action: &Enter, window, cx| {
+                                if !action.shift && !action.secondary {
+                                    ws.send(window, cx);
                                     cx.stop_propagation();
-                                }))
-                                .capture_action(cx.listener(|_, _: &IndentInline, _, cx| {
-                                    // `tab` indents nothing in a message.
+                                }
+                            }))
+                            .capture_action(cx.listener(|ws, _: &Paste, window, cx| {
+                                if ws.paste(window, cx) {
                                     cx.stop_propagation();
-                                }))
-                                .child(
-                                    Editor::new(&ws.composer.editor)
-                                        .appearance(false)
-                                        .bordered(false)
-                                        .h(px(height))
-                                        .aria_label("Message"),
-                                ),
-                        )
-                        .child(send_button(&t, running, waiting, cx)),
-                )
-                .child(div().h(px(1.)).bg(t.line))
-                .child(tray::render(ws, window, cx)),
-        )
+                                }
+                            }))
+                            .capture_action(cx.listener(|ws, _: &Escape, window, cx| {
+                                if ws.escape(window, cx) {
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .capture_action(cx.listener(|ws, _: &MoveUp, window, cx| {
+                                if ws.walk_history(true, window, cx) {
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .capture_action(cx.listener(|ws, _: &MoveDown, window, cx| {
+                                if ws.walk_history(false, window, cx) {
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .capture_action(cx.listener(|ws, _: &OutdentInline, _, cx| {
+                                ws.cycle_mode(cx);
+                                cx.stop_propagation();
+                            }))
+                            .capture_action(cx.listener(|_, _: &IndentInline, _, cx| {
+                                // `tab` indents nothing in a message.
+                                cx.stop_propagation();
+                            }))
+                            .child(
+                                Editor::new(&ws.composer.editor)
+                                    .appearance(false)
+                                    .bordered(false)
+                                    .disabled(waiting)
+                                    .h(px(height))
+                                    .aria_label("Message"),
+                            ),
+                    )
+                    .child(send_button(&t, running, waiting, cx)),
+            )
+            .child(div().h(px(1.)).bg(t.line))
+            .child(tray::render(ws, window, cx)),
+    )
 }
 
-/// A question disables the text and says why; the placeholder otherwise
-/// invites. Changed only when it differs, so a frame does not redraw itself.
+/// A question says why the text is disabled (the `Editor` element is given the
+/// disabled state itself, so nothing writes it per frame); the placeholder
+/// otherwise invites. Changed only when it differs, so a frame does not redraw
+/// itself.
 fn sync_editor(
     ws: &mut Workspace,
     waiting: bool,
@@ -1170,20 +1250,14 @@ fn sync_editor(
     cx: &mut Context<Workspace>,
 ) {
     let editor = ws.composer.editor.clone();
-    let (disabled, placeholder) = {
-        let shown = editor.read(cx).presentation();
-        (shown.is_disabled(), shown.placeholder().clone())
-    };
+    let placeholder = editor.read(cx).presentation().placeholder().clone();
     let wanted: SharedString = if waiting {
         "Answer the question above to continue".into()
     } else {
         "Ask Lulu anything, or drop files here".into()
     };
-    if disabled != waiting || placeholder != wanted {
-        editor.update(cx, |state, cx| {
-            state.set_disabled(waiting, cx);
-            state.set_placeholder(wanted, window, cx);
-        });
+    if placeholder != wanted {
+        editor.update(cx, |state, cx| state.set_placeholder(wanted, window, cx));
     }
 }
 
@@ -1320,18 +1394,23 @@ fn send_button(
         .flex()
         .items_center()
         .justify_center()
-        .cursor_pointer()
         .child(icon.small().text_color(t.bg))
-        .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
+        // Under a question the button is grey and does nothing: the question
+        // is answered on its card, and Stop is not how it ends.
+        .when(!waiting, |button| {
+            button
+                .cursor_pointer()
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
+                })
+                .on_click(cx.listener(move |ws, _, window, cx| {
+                    if running {
+                        ws.stop(cx);
+                    } else {
+                        ws.send(window, cx);
+                    }
+                }))
         })
-        .on_click(cx.listener(move |ws, _, window, cx| {
-            if running {
-                ws.stop(cx);
-            } else {
-                ws.send(window, cx);
-            }
-        }))
 }
 
 #[cfg(test)]

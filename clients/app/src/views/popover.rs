@@ -230,7 +230,8 @@ fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<Workspace>) -> An
             div()
                 .flex_1()
                 .min_w_0()
-                .truncate()
+                // A reason is read whole, so it wraps; the rest is one line.
+                .when(!row.failing, gpui_kit::Styled::truncate)
                 .text_color(if row.failing { t.err } else { t.muted })
                 .child(row.describe.clone()),
         )

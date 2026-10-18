@@ -300,14 +300,25 @@ and why:
   composer, as in the TUI.
 - **Attachments** are chips in the text as in the TUI (`[Image #N]`, `[Pasted
   text #N · …]`, coloured only while held) and cards on a row above it, each
-  with a remove that takes the chip out of the text. A dropped or pasted image
-  is an image part when sent; any other dropped file is an `` mention at
-  the caret; a lone path to an image pasted as text is an attachment; a long
-  paste (over 3 lines or 800 chars) is held and swapped for its text when sent.
+  with a remove that takes the chip and one adjacent blank out of the text and
+  touches nothing else in it. A dropped or pasted image is an image part when
+  sent, through the SDK's one image loader; any other dropped file is an
+  `@path` mention at the caret (a space in the path written `\ `, so it is
+  read); a lone path to an image pasted as text is an attachment; a long paste
+  (over 3 lines or 800 chars) is held and swapped for its text when sent. A
+  message with an image is always a turn for the model, even if it starts with
+  a `/command`.
 - **`enter` while a turn runs queues**: the message waits above the box as a
-  `↳` row with edit and remove, and goes when the turn ends. `esc` closes a
-  popover, else stops a running turn, else clears on the second press within
-  two seconds. `⇧⇥` cycles the mode; `tab` indents nothing.
+  `↳` row with edit and remove, and goes when the turn ends. Edit puts the
+  message back under its chips, images included, when nothing is being
+  written; otherwise the draft stays and the message is left in the history.
+  `esc` closes a popover, else stops a running turn, else clears on the second
+  press within two seconds; under a question it does nothing here, since the
+  question is answered on its card (the TUI's rung 3), and the grey send button
+  does nothing either. `tab` indents nothing.
+- **One session per window**: a setting chosen or a message sent before the
+  first reply shares the one reservation of the session's id, so a choice made
+  in the same breath as a message lands on the session the message runs in.
 - **The tray's transient words** are for what a fact cannot say: the armed
   `esc`, `enter queues while the turn runs`, a refusal, a saved default, a
   command the app does not have yet. A choice that works says nothing: the
@@ -316,9 +327,12 @@ and why:
 - **The Model popover's `enter` swaps the running agent only; `⌘S` also saves it
   as the default** (the board says `applies to this session`). The TUI's model
   sheet saves on `enter`; the app follows its board and the other popovers.
-  The lists are fetched live and read again while one loads. The row of a
-  provider that lists no model says why and links to Providers, which is a
-  Settings section (#462): until the window exists it says so in the tray.
+  The lists are fetched live and read again while one loads. The model in use is the one the session runs,
+  not the saved default. The row of a provider that lists no model says why, in
+  the reason alone (no terminal keys), and links to Providers, a Settings
+  section (#462): until the window exists the tray says keys are entered with
+  `/provider` in the terminal UI and are kept in the OS keyring, never in the
+  config file.
 - **Commands**: `/model`, `/mode`, `/effort`, `/thinking` and `/profile` open
   their popover (their arguments are not read yet); every other command, and
   `!cmd`, says it is not in the app yet until the palette (#461) and the shell

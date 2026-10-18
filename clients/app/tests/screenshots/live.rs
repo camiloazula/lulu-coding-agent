@@ -162,6 +162,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
         notices,
         telemetry,
     } = booted;
+    let snapshots = op_tx.clone();
     let events = bridge.forward(events, |event| event);
     let link = Link {
         bridge: bridge.clone(),
@@ -191,6 +192,11 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     let ws = entity.unwrap();
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
+        // A setting chosen in the same breath as the message must land on the
+        // session the message runs in (one reservation, shared).
+        ws.update(cx, |ws, cx| {
+            ws.set_profile(agent::config::Profile::Claude, false, cx);
+        });
         window.input("say hello", cx);
         window.render_frame(cx);
         window.click("send", cx);
@@ -272,6 +278,31 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     let path = out_dir.join("app-live-turn.png");
     image.save(&path).unwrap();
     eprintln!("wrote {}", path.display());
+
+    let session = ws
+        .read_with(&cx, |ws, _| ws.current.clone())
+        .expect("a session");
+    let report = bridge
+        .block_on_for(DEADLINE, async move {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            snapshots
+                .send(agent::AgentOp::StatusSnapshot {
+                    session_id: session,
+                    reply,
+                })
+                .await
+                .unwrap();
+            answer.await.unwrap()
+        })
+        .expect("the agent answers");
+    assert!(
+        report
+            .capabilities
+            .iter()
+            .any(|row| row.field == "profile" && row.value == "claude"),
+        "the profile chosen with the first message is the message's session's: {:?}",
+        report.capabilities
+    );
 
     then_choose_a_model_and_send_a_png(&mut cx, handle.into(), &ws, &workspace, &requests);
 
