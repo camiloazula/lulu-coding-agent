@@ -14,6 +14,7 @@ use gpui_kit::{
 
 use super::composer::Open;
 use super::Workspace;
+use crate::keymap::{Binding, Context as KeyContext, BINDINGS};
 use crate::popover::{Answer, Kind, Row, Sheet};
 use crate::theme::{mono, tokens, Tokens};
 
@@ -86,7 +87,7 @@ fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
                 .child(sheet.scope.words())
                 .when(sheet.scope.saves(), |el| {
                     el.child("·")
-                        .child(div().font_weight(FontWeight::BOLD).child("⌘S"))
+                        .child(div().font_weight(FontWeight::BOLD).child(save_key()))
                         .child("saves as default")
                 }),
         )
@@ -246,18 +247,15 @@ fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<Workspace>) -> An
         .into_any_element()
 }
 
+/// The popover's save key, from the keymap.
+fn save_key() -> String {
+    BINDINGS
+        .iter()
+        .find(|binding| binding.context == KeyContext::Popover && binding.word == "Save as default")
+        .map_or_else(String::new, Binding::label)
+}
+
 fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
-    let key = |keys: &'static str, action: &'static str| {
-        h_flex()
-            .gap(px(4.))
-            .child(
-                div()
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(t.text)
-                    .child(keys),
-            )
-            .child(action)
-    };
     v_flex()
         .id("popover-foot")
         .test_support()
@@ -275,14 +273,25 @@ fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
                 .child(sheet.detail().map(ToString::to_string).unwrap_or_default()),
         )
         .child(
-            h_flex()
-                .gap(px(14.))
-                .child(key("↑↓", "move"))
-                .child(key("enter", "use"))
-                .when(sheet.scope.saves(), |el| {
-                    el.child(key("⌘S", "save as default"))
-                })
-                .child(key("esc", "close")),
+            // The keys row is the keymap's Popover rows; the save key only
+            // where a save applies.
+            h_flex().gap(px(14.)).children(
+                BINDINGS
+                    .iter()
+                    .filter(|binding| binding.context == KeyContext::Popover)
+                    .filter(|binding| sheet.scope.saves() || binding.word != "Save as default")
+                    .map(|binding| {
+                        h_flex()
+                            .gap(px(4.))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(t.text)
+                                    .child(binding.label()),
+                            )
+                            .child(binding.word().to_lowercase())
+                    }),
+            ),
         )
 }
 

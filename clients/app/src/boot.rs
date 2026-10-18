@@ -16,6 +16,7 @@ use agent::capabilities_core::{Capability, SessionMemory};
 use agent::{Agent, AgentEvent, AgentOp, AgentTask, Config, StorageDirs};
 use tokio::sync::mpsc;
 
+use crate::catalog::Catalog;
 use crate::facts::Facts;
 use crate::settings::Saver;
 
@@ -35,6 +36,8 @@ pub struct Booted {
     pub facts: Facts,
     /// What saves a choice as the default (`⌘S` in a popover).
     pub saver: Arc<Saver>,
+    /// The skills and tools the palette and Help list.
+    pub catalog: Catalog,
     /// One-time notices from the start (an ignored `api_key:` line, a key a
     /// project config may not use, what a project config was refused), as
     /// the TUI shows them.
@@ -158,6 +161,7 @@ pub async fn boot_with(keys: KeySource) -> anyhow::Result<Booted> {
         .session_memory()
         .unwrap_or_else(|| memory_capability.handle());
     let facts = Facts::new((*bundle.config).clone(), bundle.model.clone());
+    let catalog = Catalog::of(&bundle);
     let (op_tx, events, task) = Agent::new(bundle).start();
     Ok(Booted {
         op_tx,
@@ -167,6 +171,7 @@ pub async fn boot_with(keys: KeySource) -> anyhow::Result<Booted> {
         workspace,
         facts,
         saver,
+        catalog,
         notices: notices.iter().map(|notice| shown(notice)).collect(),
         telemetry,
     })

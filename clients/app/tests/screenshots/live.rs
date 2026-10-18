@@ -159,9 +159,23 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
         workspace: folder,
         facts,
         saver,
+        catalog,
         notices,
         telemetry,
     } = booted;
+    // What Help describes comes from the started agent's own tools.
+    assert!(
+        catalog
+            .tools
+            .iter()
+            .any(|tool| tool.name == "read" && !tool.description.is_empty()),
+        "the agent's tools are described: {:?}",
+        catalog
+            .tools
+            .iter()
+            .map(|tool| &tool.name)
+            .collect::<Vec<_>>()
+    );
     let snapshots = op_tx.clone();
     let events = bridge.forward(events, |event| event);
     let link = Link {

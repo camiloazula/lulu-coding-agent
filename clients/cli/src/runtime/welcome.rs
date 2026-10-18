@@ -48,8 +48,6 @@ const GAP: usize = 4;
 const LABEL_WIDTH: usize = 8;
 /// How many languages the workspace row names.
 const LANGUAGES: usize = 3;
-/// What lulu is, after its version.
-const TAGLINE: &str = "coding agent for local LLMs";
 
 /// The word LULU in block letters: each letter's rows, `#` filled, and the
 /// blank columns between letters.
@@ -310,7 +308,10 @@ impl Welcome {
             Span::styled(format!("  {}", self.version), hint),
         ];
         if tagline {
-            spans.push(Span::styled(format!("{HINT_SEPARATOR}{TAGLINE}"), hint));
+            spans.push(Span::styled(
+                format!("{HINT_SEPARATOR}{}", agent::present::TAGLINE),
+                hint,
+            ));
         }
         spans
     }

@@ -1,22 +1,23 @@
-//! The palette's match (§9.13): where a query is found in a text, how well,
-//! and which characters it matched, so the typed part can be drawn bold.
-//! Letters compare without case.
+//! The palette's match (tui.md §9.13, app.md §9.13), one for every frontend:
+//! where a query is found in a text, how well, and which characters it
+//! matched, so the typed part can be drawn bold. Letters compare without
+//! case.
 
 /// A query found in a text.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Match {
+pub struct Match {
     /// Lower is better: [`START`], [`INSIDE`], [`SPREAD`].
-    pub(crate) rank: u8,
+    pub rank: u8,
     /// The matched characters' indices in the text.
-    pub(crate) hits: Vec<usize>,
+    pub hits: Vec<usize>,
 }
 
 /// The text starts with the query.
-pub(crate) const START: u8 = 0;
+pub const START: u8 = 0;
 /// The text holds the query, further in.
-pub(crate) const INSIDE: u8 = 1;
+pub const INSIDE: u8 = 1;
 /// The text holds the query's letters in order, apart.
-pub(crate) const SPREAD: u8 = 2;
+pub const SPREAD: u8 = 2;
 
 fn lower(text: &str) -> Vec<char> {
     text.chars()
@@ -31,7 +32,8 @@ fn find(text: &[char], query: &[char]) -> Option<usize> {
 
 /// `query` in `text`: at its start, whole further in, or its letters in
 /// order. An empty query matches every text, with nothing bold.
-pub(crate) fn fuzzy(text: &str, query: &str) -> Option<Match> {
+#[must_use]
+pub fn fuzzy(text: &str, query: &str) -> Option<Match> {
     let query = lower(query.trim());
     if query.is_empty() {
         return Some(Match {
@@ -58,7 +60,8 @@ pub(crate) fn fuzzy(text: &str, query: &str) -> Option<Match> {
 
 /// `query` whole in `text`, anywhere; never letters apart. For values and
 /// names that are not the row's label.
-pub(crate) fn within(text: &str, query: &str) -> Option<Match> {
+#[must_use]
+pub fn within(text: &str, query: &str) -> Option<Match> {
     let query = lower(query.trim());
     if query.is_empty() {
         return None;
@@ -74,7 +77,8 @@ pub(crate) fn within(text: &str, query: &str) -> Option<Match> {
 /// character that is not a letter or a digit); never letters apart, never
 /// inside a word. For a command's description and keywords: `diff` and
 /// `reason` find `… output, diff, reasoning`, `if` does not.
-pub(crate) fn word_start(text: &str, query: &str) -> Option<Match> {
+#[must_use]
+pub fn word_start(text: &str, query: &str) -> Option<Match> {
     let query = lower(query.trim());
     if query.is_empty() {
         return None;

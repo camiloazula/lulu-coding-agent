@@ -17,9 +17,8 @@ use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner, MAX_LABEL};
 use super::{PanelAction, SettingsTab};
 use crate::format::FACT_SEPARATOR;
 use crate::slash::Cmd;
+use agent::commands::fuzzy;
 use agent::config_writer::ConfigWriter;
-
-pub(crate) mod fuzzy;
 
 /// A command's or skill's row id: the slash, then its name.
 const COMMAND: &str = "/";

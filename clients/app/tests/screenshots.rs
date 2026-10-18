@@ -12,6 +12,9 @@
 #[cfg(target_os = "macos")]
 #[path = "screenshots/live.rs"]
 mod live;
+#[cfg(target_os = "macos")]
+#[path = "screenshots/palette_help.rs"]
+mod palette_help;
 
 #[cfg(target_os = "macos")]
 #[path = "screenshots/boards.rs"]
@@ -23,7 +26,7 @@ mod composer;
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::{boards, composer, live};
+    use super::{boards, composer, live, palette_help};
     use std::path::PathBuf;
 
     use agent::{AgentEvent, ToolLabel};
@@ -255,6 +258,10 @@ mod macos {
         capture("app-turn-dark", true);
         capture("app-turn-light", false);
         composer::run(context, out_dir());
+        palette_help::palette(context(), &out_dir(), true);
+        palette_help::palette(context(), &out_dir(), false);
+        palette_help::keys(context());
+        palette_help::help(context(), &out_dir());
         live::turn(context(), out_dir());
         boards::working(context(), &out_dir());
         boards::done_board(context(), &out_dir(), true, false);

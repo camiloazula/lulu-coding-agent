@@ -52,7 +52,10 @@ pub use hooks::{
     DeferredApproval, DeniedApproval, OutputVerdict, RequestEdit, ToolGate, TAIL_CONTEXT_HEADER,
 };
 pub use live_setting::LiveSetting;
-pub use memory::{MemoryError, SessionLayout, SessionMemory, SessionMeta};
+pub use memory::{
+    quote_around, MemoryError, SessionLayout, SessionMemory, SessionMeta, TranscriptHit,
+    SEARCH_SCOPE,
+};
 pub use plain_text::{is_hostile, mark_hostile, sanitize_text};
 pub use profile::{profile_setting, PROFILE_SETTING};
 pub use registry::{

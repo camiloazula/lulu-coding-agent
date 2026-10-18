@@ -23,6 +23,7 @@ pub fn split_save_flag(arg: &str) -> (Vec<&str>, bool) {
     (words, !flags.is_empty())
 }
 
+pub mod fuzzy;
 pub mod plan;
 
 /// A command line split at its first whitespace: the verb and the rest,

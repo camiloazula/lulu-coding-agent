@@ -1,0 +1,411 @@
+//! What the window does when asked: the palette over it, the one dispatcher
+//! every route into a command goes through (the menu bar, the keys, the
+//! palette and a `/command` typed in the composer), and the keys the window
+//! takes before the composer does (`/` and `?` in an empty one).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use agent::capabilities_core::{CommandScope, SessionMeta, SlashOutcome, SEARCH_SCOPE};
+use agent::commands::Builtin;
+use agent::AgentOp;
+use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, KeyDownEvent, Window};
+
+use super::palette::{Palette, PaletteEvent};
+use super::{help, Which, Workspace};
+use crate::catalog::Catalog;
+use crate::help::Section;
+use crate::keymap::{Act, Do};
+use crate::palette::{self as listing, Scope, SettingValues, Target};
+
+/// How long the filter waits after a keystroke before it searches transcripts.
+const SEARCH_PAUSE: Duration = Duration::from_millis(150);
+
+/// The popover a command opens, where it opens one.
+fn popover_of(builtin: Builtin) -> Option<Which> {
+    match builtin {
+        Builtin::Mode => Some(Which::Mode),
+        Builtin::Model => Some(Which::Model),
+        Builtin::Effort | Builtin::Thinking => Some(Which::Effort),
+        Builtin::Profile => Some(Which::Profile),
+        _ => None,
+    }
+}
+
+impl Workspace {
+    /// The palette, while it is open.
+    #[must_use]
+    pub fn palette(&self) -> Option<&Entity<Palette>> {
+        self.palette.as_ref()
+    }
+
+    /// What the composer holds.
+    #[must_use]
+    pub fn composer_text(&self, cx: &App) -> String {
+        self.composer.text(cx)
+    }
+
+    /// Put `text` in the composer, as typing it would, without the keys.
+    pub fn set_composer_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_text(text, window, cx);
+    }
+
+    /// The tray popover that is open, for a test.
+    #[must_use]
+    pub fn open_popover_kind(&self) -> Option<Which> {
+        self.composer.open_kind()
+    }
+
+    /// Whether `⌘B` hid the sidebar.
+    #[must_use]
+    pub fn sidebar_hidden(&self) -> bool {
+        self.sidebar_hidden
+    }
+
+    /// Give the palette the saved sessions of every workspace; for a
+    /// scripted window.
+    pub fn set_all_sessions(&mut self, sessions: Vec<SessionMeta>, cx: &mut Context<Self>) {
+        self.all_sessions = sessions;
+        self.refresh_palette(cx);
+    }
+
+    /// Read every workspace's sessions again, off the window's thread.
+    pub(super) fn refresh_all_sessions(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = &self.link else {
+            return;
+        };
+        let memory = Arc::clone(&link.memory);
+        let listed = link
+            .bridge
+            .run(async move { memory.list_sessions(SEARCH_SCOPE).await });
+        cx.spawn(async move |this, cx| match listed.await {
+            Ok(sessions) => {
+                let _ = this.update(cx, |ws, cx| ws.set_all_sessions(sessions, cx));
+            }
+            Err(failed) => tracing::warn!(%failed, "the sessions were not listed"),
+        })
+        .detach();
+    }
+
+    /// What the palette lists now.
+    fn palette_entries(
+        &self,
+        cx: &App,
+    ) -> (
+        Vec<listing::Entry>,
+        std::collections::HashMap<String, String>,
+    ) {
+        let catalog = cx.try_global::<Catalog>().cloned().unwrap_or_default();
+        let values = SettingValues {
+            model: self.facts.model(),
+            mode: self.facts.mode().as_str().to_string(),
+            reasoning: self.facts.reasoning(),
+            profile: self.facts.profile().to_string(),
+        };
+        let now = self.clock.now_utc();
+        let whens = self
+            .all_sessions
+            .iter()
+            .map(|meta| {
+                (
+                    meta.id.clone(),
+                    agent::present::since(&meta.timestamp, now).unwrap_or_default(),
+                )
+            })
+            .collect();
+        (
+            listing::entries(&catalog, &values, &self.all_sessions),
+            whens,
+        )
+    }
+
+    /// Open the palette over the window (`⌘K`, or `/` in an empty
+    /// composer); the sessions it lists are read again each time.
+    pub fn open_palette(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            return;
+        }
+        let (entries, whens) = self.palette_entries(cx);
+        let palette = cx.new(|cx| Palette::new(entries, scope, whens, window, cx));
+        self.palette_events = Some(cx.subscribe_in(&palette, window, Self::on_palette_event));
+        self.palette = Some(palette);
+        self.refresh_all_sessions(cx);
+        cx.notify();
+    }
+
+    /// Hand the open palette what it lists now.
+    fn refresh_palette(&mut self, cx: &mut Context<Self>) {
+        let Some(palette) = self.palette.clone() else {
+            return;
+        };
+        let (entries, whens) = self.palette_entries(cx);
+        palette.update(cx, |palette, cx| palette.set_entries(entries, whens, cx));
+    }
+
+    /// Look in the transcripts of every workspace for `query`, once the
+    /// typing has paused, through the memory capability's search; the
+    /// palette shows what it finds under Sessions.
+    fn search_transcripts(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.search = None;
+        let Some(link) = self.link.clone() else {
+            return;
+        };
+        if query.trim().is_empty() {
+            return;
+        }
+        self.search = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(SEARCH_PAUSE).await;
+            let memory = Arc::clone(&link.memory);
+            let wanted = query.clone();
+            let found = link
+                .bridge
+                .run(async move {
+                    memory
+                        .search_transcripts(&wanted, listing::FOUND_SESSIONS)
+                        .await
+                })
+                .await;
+            let Ok(hits) = found else {
+                return;
+            };
+            let _ = this.update(cx, |ws, cx| {
+                if let Some(palette) = ws.palette.clone() {
+                    let quotes = hits
+                        .into_iter()
+                        .map(|hit| (hit.meta.id, hit.quote))
+                        .collect();
+                    palette.update(cx, |palette, cx| palette.set_quotes(&query, quotes, cx));
+                }
+            });
+        }));
+    }
+
+    /// Take the palette away and give the composer the keyboard back.
+    fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.palette = None;
+        self.palette_events = None;
+        self.search = None;
+        self.composer
+            .editor
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    fn on_palette_event(
+        &mut self,
+        _: &Entity<Palette>,
+        event: &PaletteEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            // Closed from `/`, what was typed goes back to the composer.
+            PaletteEvent::Close { typed } => {
+                self.close_palette(window, cx);
+                if let Some(typed) = typed {
+                    self.set_text(typed, window, cx);
+                }
+            }
+            PaletteEvent::Complete(text) => {
+                self.close_palette(window, cx);
+                self.set_text(text, window, cx);
+            }
+            PaletteEvent::Query(query) => self.search_transcripts(query.clone(), window, cx),
+            PaletteEvent::Run { row, arg } => {
+                self.close_palette(window, cx);
+                match &row.target {
+                    Target::Command(builtin) => self.command(*builtin, arg, window, cx),
+                    // A skill takes what you say next: with nothing after
+                    // its name it goes into the composer, as `tab` puts it.
+                    Target::Skill(name) if arg.is_empty() => {
+                        self.set_text(&format!("/{name} "), window, cx);
+                    }
+                    Target::Skill(name) => self.dispatch_slash(name, arg, window, cx),
+                    Target::Setting { .. } | Target::Session(_) => {
+                        self.unavailable(&row.label, cx);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Run a command line through the one dispatcher: a builtin by the
+    /// window, any other verb (a skill) by the agent.
+    pub(super) fn dispatch_slash(
+        &mut self,
+        verb: &str,
+        arg: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match Builtin::for_verb(verb) {
+            Some(builtin) if builtin.scope() != CommandScope::Tui => {
+                self.command(builtin, arg, window, cx);
+            }
+            Some(_) => self.notice(format!("/{verb} is the terminal's"), cx),
+            None => self.agent_slash(verb, arg, cx),
+        }
+    }
+
+    /// A builtin command with what was typed after it.
+    fn command(
+        &mut self,
+        builtin: Builtin,
+        arg: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let act = Act::Command(builtin);
+        if act.built() {
+            // The tray's popovers take the command's argument themselves
+            // (the choice is made in the popover).
+            self.run(act, window, cx);
+        } else if arg.is_empty() {
+            self.unavailable(&act.name(), cx);
+        } else {
+            self.unavailable(&format!("{} {arg}", act.name()), cx);
+        }
+    }
+
+    /// Run a command a capability adds (a skill) through the agent. Its
+    /// outcome is a message to show or a prompt that starts a turn.
+    fn agent_slash(&mut self, verb: &str, arg: &str, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else {
+            self.unavailable(&format!("/{verb}"), cx);
+            return;
+        };
+        let (session_id, verb, arg) = (
+            self.current.clone().unwrap_or_default(),
+            verb.to_string(),
+            arg.to_string(),
+        );
+        let op_tx = link.op_tx.clone();
+        let asked = verb.clone();
+        let outcome = link.bridge.run(async move {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            op_tx
+                .send(AgentOp::Slash {
+                    session_id,
+                    verb,
+                    arg,
+                    reply,
+                })
+                .await
+                .map_err(|_| "the agent stopped".to_string())?;
+            answer
+                .await
+                .map_err(|_| "the agent dropped the reply".to_string())?
+        });
+        cx.spawn(async move |this, cx| {
+            let outcome = outcome.await;
+            let _ = this.update(cx, |ws, cx| match outcome {
+                Ok(Ok(SlashOutcome::Chat(prompt))) => ws.start_turn(prompt, cx),
+                Ok(Ok(SlashOutcome::SysMsg(message))) => ws.notice(message, cx),
+                Ok(Ok(SlashOutcome::Unhandled)) => {
+                    ws.notice(format!("unknown command /{asked}"), cx);
+                }
+                Ok(Err(why)) => ws.notice(why, cx),
+                Err(failed) => ws.notice(failed.to_string(), cx),
+            });
+        })
+        .detach();
+    }
+
+    /// Do what a key, a menu item, the palette or a button asked for.
+    fn run(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+        match act {
+            Act::Palette => self.open_palette(Scope::Everything, window, cx),
+            Act::Command(Builtin::Keys) => help::open(Section::Keys, cx),
+            Act::About => help::open(Section::About, cx),
+            Act::Command(Builtin::Exit) => cx.quit(),
+            // The tray's popovers: the same one a fact's press opens, from
+            // the menu, the palette and the composer alike.
+            Act::Command(builtin) if popover_of(builtin).is_some() => {
+                if let Some(which) = popover_of(builtin) {
+                    self.open_popover(which, window, cx);
+                }
+            }
+            // `⇧⇥`: the composer's own path, whoever asked.
+            Act::CycleMode => self.cycle_mode(cx),
+            Act::ToggleSidebar => {
+                self.sidebar_hidden = !self.sidebar_hidden;
+                cx.notify();
+            }
+            // The palette, then the popover, then the pane, then the window
+            // (§6); the pane closes first once it exists.
+            Act::CloseTop if self.palette.is_some() => self.close_palette(window, cx),
+            Act::CloseTop if self.composer.open.is_some() => self.close_popover(window, cx),
+            Act::CloseTop => window.remove_window(),
+            // Each of the rest is a later part of the app's (the tray's
+            // popovers, Settings, sessions, the review pane): the item is
+            // there, and says so until that part is (`Act::built`).
+            other => self.unavailable(&other.name(), cx),
+        }
+    }
+
+    /// Say, once, that `what` is not built yet.
+    fn unavailable(&mut self, what: &str, cx: &mut Context<Self>) {
+        self.notice(format!("{what} is not available yet"), cx);
+    }
+
+    /// Show one line of notice above the conversation, once.
+    fn notice(&mut self, text: String, cx: &mut Context<Self>) {
+        if self.notices.last() != Some(&text) {
+            self.notices.push(text);
+        }
+        // The transcript's list plans its rows from the notices.
+        self.transcript.touch();
+        cx.notify();
+    }
+
+    pub(super) fn on_do(&mut self, action: &Do, window: &mut Window, cx: &mut Context<Self>) {
+        self.run(action.0, window, cx);
+    }
+
+    /// `/` at the start of an empty composer opens the palette on commands
+    /// and skills; `?` there opens Help. Anywhere else they are typed.
+    pub(super) fn on_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keystroke = &event.keystroke;
+        let modifiers = keystroke.modifiers;
+        if self.palette.is_some() || modifiers.control || modifiers.alt || modifiers.platform {
+            return;
+        }
+        let typed = keystroke.key_char.as_deref();
+        if !matches!(typed, Some("/" | "?")) {
+            return;
+        }
+        let editor = self.composer.editor.read(cx);
+        if !editor.focus_handle(cx).is_focused(window) || !self.composer.text(cx).is_empty() {
+            return;
+        }
+        if typed == Some("/") {
+            self.open_palette(Scope::Commands, window, cx);
+        } else {
+            help::open(Section::Keys, cx);
+        }
+        cx.stop_propagation();
+    }
+}
+
+/// What an app action does when no window of the app's with a conversation is
+/// in front (the Help window has the keyboard, or no window does): quit,
+/// open Help, close the window in front. The conversation's window handles
+/// the rest itself.
+pub fn on_app_action(cx: &mut App) {
+    cx.on_action(|action: &Do, cx| match action.0 {
+        Act::Command(Builtin::Exit) => cx.quit(),
+        Act::Command(Builtin::Keys) => help::open(Section::Keys, cx),
+        Act::About => help::open(Section::About, cx),
+        Act::CloseTop => {
+            if let Some(window) = cx.active_window() {
+                let _ = window.update(cx, |_, window, _| window.remove_window());
+            }
+        }
+        _ => {}
+    });
+}

@@ -7,7 +7,8 @@ send/stop button, the tokens of §4 in `theme.rs`. The transcript is built
 folded turns, steps, diffs, Markdown, the live line, the queue, a virtual
 list; the Working and Done boards have headless screenshot tests. The
 composer, its attachments, the tray and the four popovers are built (#455,
-"As built" under §9.12). Everything else here is design
+"As built" under §9.12). The keymap, the menu bar, the palette and the Help window
+are built (#461, §6, §9.13, §10). Everything else here is design
 (2026-10-17, revised the same day on the rethink below). The work is epic
 #449, milestone "Lulu app", tickets #451 to #464. The mockups are the canvas "Lulu app design"
 (https://claude.ai/artifact/B4TSmDY9zxQPLZtNjDZiby), eleven boards, dark
@@ -95,6 +96,8 @@ the TUI).
 | `mode_default` / `mode_auto` / `mode_bypass` | `#b5d46a` / `#5b9cff` / `#ff5c5c` | `#5e7f12` / `#2563eb` / `#d92d20` | The permission mode's icon and word |
 | `tag_path` / `chip_image` / `chip_paste` | `#86aaf5` / `#f2c4a2` / `#7fcfc8` | `#1e4ed0` / `#7a3514` / `#146e68` | Typed text's colours (tui.md §9.1); the context inspector's segments reuse them |
 | `diff_*`, `sign_*` | from `ok` and `err` at 12% and 32% | the same at 10% and 28% | Row and word tints and the sign cell |
+| `scrim` | black 35% | black 20% | What the palette dims the window with |
+| `shadow` | black 45% | black 18% | The shadow under the palette |
 | `syn_*` | | | Syntax colours, from gpui-component's highlighter theme mapped to these tokens |
 
 - **Type**: Inter 13 px for the UI (Coco's face; embedded, as Coco embeds
@@ -151,20 +154,38 @@ in editor, copy) has an accessible label.
 The grammar is tui.md §6 with the platform modifier: `⌘` where the TUI
 says `ctrl`. `esc` is the same ladder; letters filter; `enter` is the one
 key that acts on the focused row. New to the app: `⌘N` a session in the
-current workspace, `⌘O` open a workspace, `⌘⇧F` search sessions, `⌘1…9`
-switch session, `⌘⇧O` the review pane, `⌘⏎` commit from the Changes tab,
+current workspace, `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9`
+switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
 `⌘,` settings, `⌘W` closes the popover, the pane or the window, in that
-order.
+order (the palette, the popover and the window so far). Keys are spelled the way the menu
+bar spells them (`⇧⌘F`, `⇧⌘O`): one spelling, derived from the stroke.
 
 There is no hint row under the composer. A window is discoverable in three
 ways the terminal lacked, and the app uses all three:
 
 - **The menu bar**: every command with its key, from the same enum the
-  palette and Help read.
+  palette and Help read. Built with GPUI's `set_menus` (`menus.rs`):
+  gpui-component's `NativeMenu` is a pop-up for a context menu, not the
+  bar. An item asks for the same action the key does (`keymap::Do`), so the
+  system draws the key beside it and the two cannot disagree. Menus: Lulu
+  (About, Settings…, Quit), File (sessions, workspaces, Close), View (the
+  palette, the sidebar, the review pane, commit, the mode), Commands (every
+  command the window offers; `/expand` is the terminal's) and Help.
 - **`⌘K Commands`** in the tray, the one visible entry point; the palette
   lists every command with its key beside its name.
 - **Tooltips** on every control a key duplicates: the mode fact says `⇧⇥
-  cycle`, the meter `/context`, a step row `⌘⇧O open in the pane`.
+  cycle`, the meter `/context`, a step row `⇧⌘O open in the pane`.
+
+The keymap is one table (`keymap::BINDINGS`: context, key, what it does,
+the chords GPUI listens for, the command it duplicates). `keymap::bind`
+hands GPUI its chords, the menu bar and Help's Keys section read it, a
+tooltip is `keymap::tip` over it, and a command's key in the palette and in
+Help is `keymap::command_key`; a test walks the table and finds every
+binding in the menu bar or in Help. Keys a widget handles itself (`enter`,
+`y a n`, `@`) are rows with no chord. The commands with a key are `/mode`
+(`⇧⇥`), `/settings` (`⌘,`), `/keys` (`?`) and `/exit` (`⌘Q`); the board
+shows `⌘,` beside `/model`, which is a slip: `⌘,` is Settings, and `/model`
+opens the tray's popover.
 
 Keys stay on screen only where they are the action list of a thing in
 front of you: the question card's choices with their letters, a popover's
@@ -187,7 +208,7 @@ state are kept between launches. Sound is off by default.
 ```
 ┌ sidebar ──────┬ centre ─────────────────────────────────┬ review pane ─────┐
 │ ● ● ●         │                                          │                  │
-│ Search   ⌘⇧F  │ ▸ map the shell card code   summary 3 steps│ Steps 5 Changes 2│
+│ Search   ⇧⌘F  │ ▸ map the shell card code   summary 3 steps│ Steps 5 Changes 2│
 │ LULU… main  + │ ▸ why does esc say leave out?   summary  │ ───────────────  │
 │ ⠋ current     │ ▌ your message                           │ M tui/shell.rs   │
 │   yesterday   │   ◇ Thought for 3s ▸                     │ M tui/tests.rs   │
@@ -212,9 +233,10 @@ state are kept between launches. Sound is off by default.
   title is its highlighted row. With the sidebar hidden (`⌘B`) the window
   controls sit over the transcript's top-left gutter with the sidebar
   toggle beside them, and the current session's title and workspace in
-  muted after it, so the folder is never out of sight.
+  muted after it, so the folder is never out of sight. (`⌘B` hides the sidebar today; the
+  gutter, the toggle and the title are left for the sessions ticket, #458.)
 - **Sidebar** (260 px, `sunk`, `⌘B` hides it): a search field over every
-  session's title and transcript (what the history capability indexes);
+  session's title and transcript (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
   then each open workspace as a group, its name and branch and a
   new-session button, its sessions under it with a state glyph (§5) and
   when it was last used or what it is doing (`running`, `waiting on you`,
@@ -238,7 +260,7 @@ state are kept between launches. Sound is off by default.
   words the status line held (`press esc again to clear`, `enter queues
   while the turn runs`) take the tray's left side for the moment they
   apply.
-- **Review pane** (480 px, `sunk`, `⌘⇧O`, or a click on any row): two
+- **Review pane** (480 px, `sunk`, `⇧⌘O`, or a click on any row): two
   tabs, Steps and Changes (§14), the counts beside them; a close button;
   a footer row of its keys.
 
@@ -272,7 +294,7 @@ gpui-component widget behind it (gpui-kit 0.6.1 → gpui-component 0.6.1).
 | 9.10 | Problem states | A block: glyph and bold title in its colour, the cause, then buttons: Resume / Start over / Try another model…; Try again / Compact the conversation / Cap the context window…; the first is primary. `enter` on an empty composer is still the first button | own block, `Button` |
 | 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter. A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card, `Button` ghost; `Notification` |
 | 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, anchored above the composer; a title row with scope and `⌘S` where a save applies; a filter; rows in groups; a detail line; a keys row. A **window** for Settings and Help (§10): sections on the left, content on the right, fields that save as you leave them. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch beside its word | `Popover` + `List`; `Settings`/`SettingGroup`/`SettingItem`; `Switch`, `Input`, `Select`, `Button` |
-| 9.13 | Palette | An overlay over a scrim, 640 px, 120 px from the top; filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row | `Command`, `Kbd` |
+| 9.13 | Palette | An overlay over a scrim, 640 px, 120 px from the top; filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A setting or a session chosen says it is not available until the Settings window and the sessions arrive; the Settings rows are `Section › Row` over §10's twelve sections, one list (`palette::SETTINGS`) the Settings window replaces with its own section type. The filter is `Command`'s own (a search icon and a placeholder), not the board's `⌘K` label | `Command` (`filterable(false)`, the TUI's rules), `Kbd` drawn as a bordered key |
 | 9.14 | File picker | A popover anchored to the composer, same rows as the TUI; dropping a file does the same without it | `Popover` + `List` |
 | 9.15 | Detail view | The review pane's Steps tab (§14) | `Dock` panel |
 | 9.16 | Welcome | None. An empty session shows the composer in the middle of the centre column, 760 px wide at most, with its tray; under it **Pick up**, the last session as a starter (`Resume … · running · 4 steps in`), and **Or begin with**, three starters drawn from the workspace (the files changed since the last session, the gates, a symbol); one click sends them. The composer moves to the bottom when the first message goes. No mark, version, tagline or path: those are the app icon and About (§10); the workspace is the sidebar | own |
@@ -362,9 +384,16 @@ session-scoped; the window is the saved config.
 
 `/keys` and `/help` open the **Help window**: Keys (every binding by
 context, the key first on each row, filterable), Commands (every slash
-command with key, alias and description), What each tool does (each
-tool's label and description from its metadata), About. The Help menu, the
-sidebar's Help item and `?` on an empty composer open it too. Skills keep
+command with key, alias and description, filterable), What each tool does
+(each tool's label and description, read from the started agent's tools:
+`Catalog`), About (the mark, the version, the tagline `agent::present::TAGLINE`).
+One window at a time: opening it again brings it forward. It takes `esc`
+(clear the filter, then close) and the filter has the keyboard, so letters
+narrow the list; a section starts unfiltered. A key whose part of the app is
+not built yet is marked `not built yet` in Keys (`Act::built`, the one list
+the window's own "not available yet" notice reads too). The Help menu, the
+sidebar's Help item and `?` on an empty composer open it too (`?` is typed
+anywhere else). The list scrolls; the board's `… 9 more` is that scroll. Skills keep
 their own sheet, as a popover from the sidebar's Skills item.
 
 ## 11. Screens
@@ -388,7 +417,9 @@ dark:
 
 Working and Done have theirs (#454: `target/screenshots/app-working-dark.png`,
 `app-done-dark.png`, and `app-done-light-diff.png` for the Light board's diff
-inline); the others get theirs with their tickets. Each board gets a headless
+inline); Palette and Help have theirs (#461: `tests/screenshots/palette_help.rs`;
+dark and light for the palette, the Keys, tools and About sections for
+Help); the others get theirs with their tickets. Each board gets a headless
 screenshot test on Coco's pattern (`tests/screenshots.rs`, macOS, `harness = false`), compared the
 way the TUI's goldens are.
 
@@ -432,7 +463,7 @@ once:
   (§6) whose Allow once and Deny answer it there, through the permission
   capability, and whose Open session switches to it. Nothing is answered
   for you.
-- Search (`⌘⇧F`) runs over titles and transcripts of every workspace and
+- Search (`⇧⌘F`) runs over titles and transcripts of every workspace and
   opens the match's session at the turn.
 
 ## 14. Review

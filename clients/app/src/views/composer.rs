@@ -255,7 +255,7 @@ impl Workspace {
     }
 
     /// Replace the text, with the caret at its end.
-    fn set_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn set_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let text = text.to_string();
         self.composer.editor.update(cx, |state, cx| {
             state.set_value(text.clone(), window, cx);
@@ -284,7 +284,11 @@ impl Workspace {
         }
         // A message with an image is always a turn for the model, as in the TUI.
         let has_images = !self.composer.held.images_in(trimmed).is_empty();
-        if !has_images && self.run_command(trimmed, window, cx) {
+        // A line that starts with a slash is a command, never a message:
+        // one dispatcher for the composer, the palette and the menu bar.
+        if let Some(line) = crate::slash::parse(trimmed).filter(|_| !has_images) {
+            self.set_text("", window, cx);
+            self.dispatch_slash(&line.verb, &line.arg, window, cx);
             return;
         }
         if trimmed.starts_with('!') && !has_images {
@@ -303,29 +307,20 @@ impl Workspace {
         }
     }
 
-    /// A `/command` the app answers with a popover; whether the text was a
-    /// command at all. The others wait for the palette (#461).
-    fn run_command(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(rest) = text.strip_prefix('/') else {
-            return false;
+    /// A prompt a command gave (a skill's), as a turn of its own.
+    pub(super) fn start_turn(&mut self, text: String, cx: &mut Context<Self>) {
+        let sent = Submission {
+            shown: text.clone(),
+            text,
+            images: Vec::new(),
+            attached: Vec::new(),
         };
-        let verb = rest.split_whitespace().next().unwrap_or("");
-        let Some(command) = agent::Builtin::for_verb(verb) else {
-            return false;
-        };
-        let which = match command {
-            agent::Builtin::Mode => Which::Mode,
-            agent::Builtin::Model => Which::Model,
-            agent::Builtin::Effort | agent::Builtin::Thinking => Which::Effort,
-            agent::Builtin::Profile => Which::Profile,
-            other => {
-                self.say(format!("/{} is not in the app yet.", other.name()), cx);
-                return true;
-            }
-        };
-        self.set_text("", window, cx);
-        self.open_popover(which, window, cx);
-        true
+        if self.conversation.running() {
+            self.composer.queue.push_back(sent);
+            cx.notify();
+        } else {
+            self.dispatch(sent, cx);
+        }
     }
 
     /// Show `sent` as your message and start its turn.
@@ -1401,7 +1396,13 @@ fn send_button(
             button
                 .cursor_pointer()
                 .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
+                    // `enter` sends; `esc` stops (§6.2's ladder).
+                    let words = if running {
+                        crate::keymap::tip_for(label, crate::keymap::Context::Composer, "esc")
+                    } else {
+                        crate::keymap::tip_for(label, crate::keymap::Context::Composer, "enter")
+                    };
+                    gpui_kit::component::tooltip::Tooltip::new(words).build(window, cx)
                 })
                 .on_click(cx.listener(move |ws, _, window, cx| {
                     if running {

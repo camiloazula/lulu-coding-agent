@@ -1,0 +1,459 @@
+//! The palette (`app.md` §9.13): an overlay over a scrim, 640 px wide and
+//! 120 px from the top, with gpui-component's `Command` for the filter and
+//! the list. The rows, their groups and their order are `crate::palette`'s;
+//! this draws them: a command's key beside its name as a bordered key, the
+//! typed letters marked in `accent`, the alias or the quote at the end of
+//! the description, and a keys row under the list.
+//!
+//! `enter` runs, opens or loads the focused row, `tab` completes a command
+//! or skill into the composer, `esc` clears the filter and then closes. The
+//! view does none of that itself: it says what happened as a
+//! [`PaletteEvent`] and the window acts.
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+use gpui_kit::component::command::{Command, CommandItem, CommandState};
+use gpui_kit::component::{h_flex, Disableable as _, IndexPath};
+use gpui_kit::{
+    div, point, px, AppContext as _, BoxShadow, Context, Entity, EventEmitter, FontWeight,
+    HighlightStyle, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
+    Styled as _, StyledText, Subscription, TestSupportExt as _, Window,
+};
+
+use super::keycap::keycap;
+use crate::keymap::{Context as KeyContext, BINDINGS};
+use crate::palette::{matching, Entry, Row, Scope};
+use crate::theme::{tokens, Tokens};
+
+/// How tall the list may grow before it scrolls.
+const LIST_HEIGHT: f32 = 430.;
+/// The panel's width and its distance from the window's top (§9.13).
+pub const WIDTH: f32 = 640.;
+pub const TOP: f32 = 120.;
+
+/// What the palette asks the window to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PaletteEvent {
+    /// `enter` on a row, or a click: run, open or load it, with what was
+    /// typed after a command's name (the palette opened by `/`).
+    Run { row: Row, arg: String },
+    /// `tab` on a command or skill: put it in the composer.
+    Complete(String),
+    /// The filter changed: the transcripts may hold it.
+    Query(String),
+    /// `esc` on an empty filter, or a click on the scrim. From `/`, what
+    /// was typed goes back to the composer.
+    Close { typed: Option<String> },
+}
+
+pub struct Palette {
+    state: Entity<CommandState>,
+    entries: Vec<Entry>,
+    scope: Scope,
+    query: String,
+    /// The query the focus was last chosen for.
+    focused_for: Option<String>,
+    /// How long ago each session was last used, by id.
+    whens: HashMap<String, String>,
+    /// The rows as of the last frame, for the row `enter` and `tab` mean.
+    shown: Vec<Row>,
+    /// Which row of [`Self::shown`] each list item is; a heading is none.
+    item_rows: Vec<Option<usize>>,
+    /// The words around the filter in the sessions' transcripts, by session
+    /// id, for the filter they were found for.
+    quotes: HashMap<String, String>,
+    /// Takes `tab` before the filter does (it would move the focus out of
+    /// it; here it completes the focused row), and `esc` from `/`.
+    _tab: Subscription,
+}
+
+impl EventEmitter<PaletteEvent> for Palette {}
+
+impl Palette {
+    /// A palette over `entries`, with the filter focused. `whens` says how
+    /// long ago each session id was used.
+    pub fn new(
+        entries: Vec<Entry>,
+        scope: Scope,
+        whens: HashMap<String, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let state = cx.new(|cx| CommandState::new(window, cx));
+        state.update(cx, |state, cx| state.focus(window, cx));
+        let this = cx.entity().downgrade();
+        let own = window.window_handle();
+        let tab = cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            // Only the window the palette is over: a `tab` elsewhere is not
+            // ours.
+            if window.window_handle() != own || key.modifiers.modified() {
+                return;
+            }
+            match key.key.as_str() {
+                "tab" => {
+                    let _ = this.update(cx, Palette::complete_focused);
+                    cx.stop_propagation();
+                }
+                // Opened by `/`, `esc` leaves with what was typed (the
+                // filter's own `esc` would clear it first).
+                "escape" => {
+                    let from_slash = this
+                        .update(cx, |palette, cx| {
+                            let from_slash = palette.scope == Scope::Commands;
+                            if from_slash {
+                                cx.emit(palette.closing());
+                            }
+                            from_slash
+                        })
+                        .unwrap_or(false);
+                    if from_slash {
+                        cx.stop_propagation();
+                    }
+                }
+                _ => {}
+            }
+        });
+        Self {
+            state,
+            entries,
+            scope,
+            query: String::new(),
+            focused_for: None,
+            whens,
+            shown: Vec::new(),
+            item_rows: Vec::new(),
+            quotes: HashMap::new(),
+            _tab: tab,
+        }
+    }
+
+    /// Replace what the palette lists, as the sessions' index arrives.
+    pub fn set_entries(
+        &mut self,
+        entries: Vec<Entry>,
+        whens: HashMap<String, String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.entries = entries;
+        self.whens = whens;
+        cx.notify();
+    }
+
+    /// The filter as a command line: the verb to match, and what follows
+    /// it, which only a palette opened by `/` takes as the command's
+    /// argument.
+    fn split(&self) -> (&str, &str) {
+        match self.scope {
+            Scope::Everything => (self.query.as_str(), ""),
+            Scope::Commands => {
+                let line = self.query.trim_start();
+                line.split_once(char::is_whitespace)
+                    .map_or((line, ""), |(verb, arg)| (verb, arg.trim()))
+            }
+        }
+    }
+
+    /// Show the transcripts' hits for `query`, if it is still the filter.
+    pub fn set_quotes(
+        &mut self,
+        query: &str,
+        quotes: HashMap<String, String>,
+        cx: &mut Context<Self>,
+    ) {
+        if query == self.query {
+            self.quotes = quotes;
+            cx.notify();
+        }
+    }
+
+    /// What closing says: from `/`, the line typed so far.
+    fn closing(&self) -> PaletteEvent {
+        PaletteEvent::Close {
+            typed: (self.scope == Scope::Commands).then(|| format!("/{}", self.query)),
+        }
+    }
+
+    /// The filter's text, for a test.
+    #[must_use]
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
+    /// The rows listed as of the last frame, for a test.
+    #[must_use]
+    pub fn rows(&self) -> &[Row] {
+        &self.shown
+    }
+
+    /// The row the focus is on.
+    #[must_use]
+    pub fn focused_row(&self, cx: &gpui_kit::App) -> Option<&Row> {
+        let at = self.state.read(cx).selected_index()?;
+        let row = (*self.item_rows.get(at.row)?)?;
+        self.shown.get(row)
+    }
+
+    /// Run the focused row (`enter`), for a test.
+    pub fn run_focused(&mut self, cx: &mut Context<Self>) {
+        if let Some(row) = self.focused_row(cx).cloned() {
+            let arg = self.split().1.to_string();
+            cx.emit(PaletteEvent::Run { row, arg });
+        }
+    }
+
+    /// Complete the focused row into the composer (`tab`).
+    pub fn complete_focused(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = self.focused_row(cx).and_then(|row| row.completes.clone()) {
+            let arg = self.split().1;
+            cx.emit(PaletteEvent::Complete(format!("{text}{arg}")));
+        }
+    }
+}
+
+/// `text` with the characters at `hits` (indices of characters) in `accent`
+/// and bold.
+fn marked(text: &str, hits: &[usize], t: &Tokens) -> StyledText {
+    let starts: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    for hit in hits {
+        let Some(&from) = starts.get(*hit) else {
+            continue;
+        };
+        let to = starts.get(hit + 1).copied().unwrap_or(text.len());
+        match ranges.last_mut() {
+            Some(last) if last.end == from => last.end = to,
+            _ => ranges.push(from..to),
+        }
+    }
+    StyledText::new(text.to_string()).with_highlights(ranges.into_iter().map(|range| {
+        (
+            range,
+            HighlightStyle {
+                color: Some(t.accent),
+                font_weight: Some(FontWeight::BOLD),
+                ..HighlightStyle::default()
+            },
+        )
+    }))
+}
+
+/// One row of the list: the name with its key, the description, the value.
+fn row_content(row: &Row, t: &Tokens) -> impl IntoElement {
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap(px(10.))
+        .text_size(px(13.))
+        .child(
+            h_flex()
+                .flex_none()
+                .min_w(px(180.))
+                .gap(px(8.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.text)
+                .child(marked(&row.label, &row.hits, t))
+                .children(row.key.clone().map(|key| keycap(key, t, false))),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .line_clamp(2)
+                .text_color(t.muted)
+                .child(row.description.clone()),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(12.))
+                .text_color(t.hint)
+                .child(row.value.clone()),
+        )
+}
+
+/// The keys row under the list: the palette's own keys, from the keymap.
+fn keys_row(t: &Tokens) -> impl IntoElement {
+    h_flex()
+        .px(px(14.))
+        .py(px(10.))
+        .gap(px(18.))
+        .border_t_1()
+        .border_color(t.line)
+        .text_size(px(12.))
+        .text_color(t.hint)
+        .children(
+            BINDINGS
+                .iter()
+                .filter(|binding| binding.context == KeyContext::Palette)
+                .map(|binding| {
+                    h_flex()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(11.))
+                                .text_color(t.text)
+                                .child(binding.label()),
+                        )
+                        .child(binding.word().to_lowercase())
+                }),
+        )
+}
+
+impl Render for Palette {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = *tokens(cx);
+        let whens = &self.whens;
+        let (verb, _) = self.split();
+        let (rows, focus) = matching(
+            &self.entries,
+            verb,
+            self.scope,
+            |id| whens.get(id).cloned().unwrap_or_default(),
+            &self.quotes,
+        );
+        // The list: a heading before the first row of each group, a
+        // disabled item the focus skips.
+        let mut items = Vec::with_capacity(rows.len() + 4);
+        let mut item_rows = Vec::with_capacity(rows.len() + 4);
+        let mut focus_item = 0;
+        let mut group = None;
+        for (at, row) in rows.iter().enumerate() {
+            if group != Some(row.group) {
+                group = Some(row.group);
+                let heading = row.group.heading();
+                items.push(CommandItem::new().disabled(true).child(move |_, _| {
+                    div()
+                        .pt(px(4.))
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.hint)
+                        .child(heading)
+                }));
+                item_rows.push(None);
+            }
+            if at == focus {
+                focus_item = items.len();
+            }
+            let row = row.clone();
+            items.push(CommandItem::new().child(move |_, _| row_content(&row, &t)));
+            item_rows.push(Some(at));
+        }
+        self.shown = rows;
+        self.item_rows = item_rows;
+        // A new query chooses its focus: the row it names whole, else the
+        // first. The list is rebuilt around it after this frame.
+        if self.focused_for.as_deref() != Some(&self.query) {
+            self.focused_for = Some(self.query.clone());
+            let state = self.state.clone();
+            window.defer(cx, move |window, cx| {
+                state.update(cx, |state, cx| {
+                    state.set_selected_index(Some(IndexPath::new(focus_item)), window, cx);
+                });
+            });
+        }
+        // Weak: the list holds these callbacks and the palette holds the list.
+        let this = cx.entity().downgrade();
+        let on_confirm = {
+            let this = this.clone();
+            move |at: IndexPath, _: &mut Window, cx: &mut gpui_kit::App| {
+                let _ = this.update(cx, |palette, cx| {
+                    if let Some(row) = palette
+                        .item_rows
+                        .get(at.row)
+                        .copied()
+                        .flatten()
+                        .and_then(|row| palette.shown.get(row))
+                        .cloned()
+                    {
+                        let arg = palette.split().1.to_string();
+                        cx.emit(PaletteEvent::Run { row, arg });
+                    }
+                });
+            }
+        };
+        let on_query = {
+            let this = this.clone();
+            move |query: &str, _: &mut Window, cx: &mut gpui_kit::App| {
+                let query = query.to_string();
+                let _ = this.update(cx, |palette, cx| {
+                    if palette.query != query {
+                        palette.quotes.clear();
+                        palette.query.clone_from(&query);
+                        cx.emit(PaletteEvent::Query(query));
+                    }
+                    cx.notify();
+                });
+            }
+        };
+        let on_cancel = {
+            move |window: &mut Window, cx: &mut gpui_kit::App| {
+                let this = this.clone();
+                window.defer(cx, move |_, cx| {
+                    let _ = this.update(cx, |palette, cx| cx.emit(palette.closing()));
+                });
+            }
+        };
+        let placeholder = match self.scope {
+            Scope::Everything => "commands, settings, skills, sessions across workspaces",
+            Scope::Commands => "commands and skills",
+        };
+        let close = cx.listener(|palette, _, _, cx| cx.emit(palette.closing()));
+        div()
+            .id("palette")
+            .test_support()
+            .absolute()
+            .inset_0()
+            .child(
+                div()
+                    .id("scrim")
+                    .test_support()
+                    .absolute()
+                    .inset_0()
+                    .bg(t.scrim)
+                    .on_mouse_down(MouseButton::Left, close),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(TOP))
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .id("palette-panel")
+                            .test_support()
+                            .occlude()
+                            .w(px(WIDTH))
+                            .overflow_hidden()
+                            .rounded(px(10.))
+                            .border_1()
+                            .border_color(t.hint)
+                            .bg(t.surface)
+                            .shadow(vec![BoxShadow {
+                                color: t.shadow,
+                                offset: point(px(0.), px(20.)),
+                                blur_radius: px(60.),
+                                spread_radius: px(0.),
+                                inset: false,
+                            }])
+                            .child(
+                                Command::new(&self.state)
+                                    .filterable(false)
+                                    .bordered(false)
+                                    .placeholder(placeholder)
+                                    .max_h(px(LIST_HEIGHT))
+                                    .items(items)
+                                    .on_query(on_query)
+                                    .on_confirm(on_confirm)
+                                    .on_cancel(on_cancel)
+                                    .footer(move |_, _, _| keys_row(&t)),
+                            ),
+                    ),
+            )
+    }
+}
