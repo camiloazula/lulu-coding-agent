@@ -198,9 +198,9 @@ impl Conversation {
     }
 
     /// Put a saved session's turns into the conversation, settled: each is
-    /// what you said, the images it carried and the answer it was saved with
-    /// (a session saves each turn as that pair and nothing between:
-    /// `sessions.md`). Nothing runs.
+    /// what you said, the images it carried and the answer it was saved with,
+    /// and says so (a session saves each turn as that pair and nothing
+    /// between: `sessions.md`). Nothing runs.
     pub fn replay(&mut self, turns: impl IntoIterator<Item = SavedTurn>) {
         for SavedTurn {
             said,
@@ -210,19 +210,10 @@ impl Conversation {
         {
             self.has_turn = true;
             self.remember_first(&said);
-            let now = self.now();
-            self.open_turn(
-                Some(UserMessage {
-                    text: said,
-                    verb_len: None,
-                }),
-                pictures,
-                now,
-            );
-            if !answer.trim().is_empty() {
-                self.transcript.push(Block::Text { text: answer });
-            }
-            self.transcript.finish();
+            // The reducer opens, fills and settles the turn; its images go in
+            // beside it, one entry to a turn like every other.
+            self.transcript.replay_saved(said, answer);
+            Arc::make_mut(&mut self.pictures).push(pictures);
             self.take_all();
         }
     }
@@ -624,6 +615,14 @@ mod tests {
             block,
             Block::Text { text } if text == "They come back over a channel."
         )));
+        // Every replayed turn is the reducer's and says it shows the words
+        // only; the images' list keeps one entry to a turn, before and after a
+        // live turn begins.
+        assert!(shown.iter().all(|turn| turn.saved));
+        assert_eq!(conversation.pictures().len(), conversation.turns().len());
+        conversation.begin("and now?".to_string());
+        assert!(!conversation.turns()[2].saved, "a live turn is not marked");
+        assert_eq!(conversation.pictures().len(), conversation.turns().len());
     }
 
     /// A user message with an image, as the agent records it

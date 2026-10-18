@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use super::support::*;
 use crate::turn::{Block, UserMessage};
-use crate::{AgentErrorSource, AgentEvent};
+use crate::{present, AgentErrorSource, AgentEvent};
 
 fn said(text: &str) -> UserMessage {
     UserMessage {
@@ -293,4 +293,42 @@ fn the_first_sentence_ends_at_a_stop_that_ends_a_word() {
     );
     assert_eq!(first_sentence("Why? Because."), "Why?");
     assert_eq!(first_sentence(""), "");
+}
+
+/// A turn replayed from a saved session holds your message and its answer and
+/// says it is only that: no steps, no lines, no time to count, and a notice
+/// at its end for a frontend that shows the turn open. A turn run now is not
+/// marked, and a new conversation forgets the mark with the turns.
+#[test]
+fn a_replayed_turn_says_it_is_the_saved_words_only() {
+    let mut turn = idle();
+    turn.replay_saved(
+        "what does the bridge do?".to_string(),
+        "It hands calls to the runtime. More.".to_string(),
+    );
+    turn.replay_saved("and events?".to_string(), String::new());
+    ask(&mut turn, "now?");
+    end(&mut turn);
+
+    let turns = turn.turns();
+    assert_eq!(turns.len(), 3);
+    assert!(turns[0].saved && turns[1].saved && !turns[2].saved);
+    assert!(turns[0].done && turns[1].done);
+    assert_eq!(turns[0].message, Some("what does the bridge do?"));
+    assert_eq!(turns[0].summary, "It hands calls to the runtime.");
+    assert_eq!(
+        (turns[0].steps, turns[0].added, turns[0].removed),
+        (0, 0, 0)
+    );
+    assert!(matches!(
+        turns[0].blocks.last(),
+        Some(Block::System { text }) if text == present::SAVED_KEEPS
+    ));
+    // No answer was saved: the turn holds the message and the notice.
+    assert!(!turns[1]
+        .blocks
+        .iter()
+        .any(|block| matches!(block, Block::Text { .. })));
+    turn.clear();
+    assert!(turn.turns().is_empty());
 }

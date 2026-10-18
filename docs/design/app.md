@@ -331,7 +331,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.1 | Input | The composer: `surface`, 10 px radius, full width. Attachments as thumbnails on a row above the text (an image shows itself, a long paste its name and size, each with a remove); then the text, one to eight rows, typed text in its colours, with the send button at its right (§5); then the tray (§7). Files and images drop onto it or paste into it. `enter` sends or queues; `⇧enter` a new line. Placeholder `Ask Lulu anything, or drop files here`; disabled under a question with `Answer the question above to continue` | `Editor` (gpui-component's input in editor mode, the only mode that colours ranges; see below) with the TUI's typed-text colouring; the tray's facts are own buttons |
 | 9.2 | Hint row | None (§6) | |
 | 9.3 | Status line | The tray (§7) | own row in the composer |
-| 9.4 | Your message, and the turn | A turn is the unit. Open: your message behind an `accent` bar, its steps grouped under it, the answer, the footer with `N files changed` linking to the Changes tab. A message that carried images shows a thumbnail each in a row under its words (§15); a click opens the image whole in the pane (§14). Done and not the last, it folds to one row: `▸`, your words cut to a third of the width behind the bar, the summary in muted, `N steps · +A −D · time` on the right; click unfolds. The last turn stays open; a turn with a problem stays open | `MessageScroller` (a virtual list that follows its tail) over own rows |
+| 9.4 | Your message, and the turn | A turn is the unit. Open: your message behind an `accent` bar, its steps grouped under it, the answer, the footer with `N files changed` linking to the Changes tab. A message that carried images shows a thumbnail each in a row under its words (§15); a click opens the image whole in the pane (§14). Done and not the last, it folds to one row: `▸`, your words cut to a third of the width behind the bar, the summary in muted, `N steps · +A −D · time` on the right (a turn replayed from a saved session has none of those: it reads `saved words only` there, and when open ends in the notice `A saved session shows your messages and its answers, not the steps behind them.`, §13); click unfolds. The last turn stays open; a turn with a problem stays open | `MessageScroller` (a virtual list that follows its tail) over own rows |
 | 9.5 | Reasoning | `◇ Thought for 3s ▸` in hint; live, `◇ Thinking…` and its last three rows; click opens it in the pane | own row |
 | 9.6 | Step | One row: glyph, verb bold, target muted, meta hint. A path in the target is a link to the editor; hover shows open-in-editor and copy; a running `Run` says `output in the pane`, where its command shows and the lines it has printed so far, then its result once it ends (§14); click opens the step in the pane; three reads fold | own row |
 | 9.7 | Edit and diff | A `surface` block with a 1 px `line` border: number, sign, code in syntax colours; row and word tints; hunk headers; folded after 12 rows with the whole in the pane | `SyntaxHighlighter` (tree-sitter) over the diff's lines |
@@ -762,7 +762,8 @@ replaces the screen, chips as the only face of an attachment.
 ## 13. Sessions
 
 A session is the memory capability's, as in every frontend (one owner); the
-app adds nothing to what is saved. What the app adds is running several at
+app adds nothing to what is saved, and shows a saved session as your messages
+and the answers (`sessions.md`; how a replay says so is under Search, below). What the app adds is running several at
 once:
 
 - Each session is its own agent on the bridge's runtime, with its own
@@ -891,7 +892,13 @@ Where several sessions and workspaces differ from the first design, and why:
   opens the match; a transcript match opens at the first turn whose message or
   answer holds the words, unfolded and scrolled to. A session opened from
   disk is replayed from what is saved: each turn as your message and the answer,
-  never its steps (a session saves nothing else, `sessions.md`).
+  never its steps (the transcript holds nothing else and the journal beside it
+  is not drawn from, `sessions.md`, which says why), and it says so. A replayed turn is the reducer's (`Transcript::replay_saved`,
+  `TurnView::saved`): folded, its right-hand cell reads `saved words only`
+  instead of `3 steps · +4 −2 · 8.1s` (it has no steps, lines or time, and a
+  count of nothing would read as a turn that did nothing); open, it ends in the
+  notice `A saved session shows your messages and its answers, not the steps
+  behind them.` Its Changes still come from the io record.
 - **Notifications.** A question or a finished turn in a session that is not in
   front (or with the window behind) is announced: while the window is in front as
   a card at its top right, as the first design draws it; while it is behind as the

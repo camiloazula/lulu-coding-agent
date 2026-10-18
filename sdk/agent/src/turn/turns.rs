@@ -36,6 +36,9 @@ pub struct TurnView<'a> {
     pub elapsed_ms: Option<u64>,
     /// The problem it ended on: a stop, an early end, a failure.
     pub problem: Option<&'a Block>,
+    /// It was replayed from a saved session, which keeps your message and the
+    /// answer only: no steps, no lines, no time.
+    pub saved: bool,
     /// What a folded turn says: the answer's first sentence, or the problem's
     /// title when it ended in one.
     pub summary: String,
@@ -81,6 +84,7 @@ impl Transcript {
                     mark.message.as_deref(),
                     blocks,
                     mark.ended.map(|ended| elapsed_ms(mark.began, ended)),
+                    mark.saved,
                     &self.line_counts,
                 )
             })
@@ -97,6 +101,7 @@ fn view<'a>(
     message: Option<&'a str>,
     blocks: Vec<&'a Block>,
     took: Option<u64>,
+    saved: bool,
     counts: &super::transcript::LineCounts,
 ) -> TurnView<'a> {
     let mut steps = 0;
@@ -161,6 +166,7 @@ fn view<'a>(
         removed,
         elapsed_ms: took,
         problem,
+        saved,
         summary,
     }
 }

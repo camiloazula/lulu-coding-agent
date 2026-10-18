@@ -33,10 +33,77 @@ resource and its `SessionLayout`. Never build a `.lulu/sessions` path by hand.
   `new_messages`.
 - The bundle's conversation layer records durable cross-turn history as
   user/final-assistant pairs taken from `new_messages` (ids kept, tool calls
-  and results dropped) and saves them through the memory resource.
+  and results dropped, [below](#a-saved-session-is-shown-as-your-words-and-the-answer-and-says-so))
+  and saves them through the memory resource.
 - Between turns the conversation lives only in memory's store. Never cache it
   in the session layer or in a frontend, and no session-layer function reads or
   writes it.
+
+## A saved session is shown as your words and the answer, and says so
+
+Decided on #488 (epic #483, decision 3): a frontend that opens a saved session
+shows each turn as your message and its final answer, and says that is all it
+shows. It does not draw what a turn did (steps, thoughts, diff counts, time, a
+problem).
+
+**What is on disk.** The transcript holds each turn as that pair, and nothing
+else in it. Beside it the memory capability already owns, in
+`.lulu/sessions/<id>/` (deleted with the session):
+
+- `events.jsonl`, the execution journal: a line per tool run (the tool, its
+  target (a command line or a path, up to 160 characters), exit code, status, a
+  180-character summary of the result, a timestamp), and a line for a turn that
+  errored, was cancelled or ended incomplete, by `run_id`. It is
+  schema-versioned and bounded (400 lines, 512 KiB). The command line is not
+  scrubbed;
+- `tool-cache/`, the full output of any tool result over the spill threshold;
+- `changes/`, the io record's bases ([above](#the-working-set-the-files-a-sessions-tools-wrote)).
+
+Memory's recall puts the session's task state and its spills back in front of
+the model before every request after a resume, and `history_lookup` queries the
+journal. So the steps of a past turn are not gone and the model can find them;
+the decision is only about what a frontend **draws** of a saved turn, and
+`present::SAVED_KEEPS` says "shows", never that a session keeps no more.
+
+Where it is said, in the same words (`present::SAVED_WORDS_ONLY`,
+`present::SAVED_KEEPS`):
+
+- the app replays the turns through the reducer (`Transcript::replay_saved`:
+  `TurnView::saved` is set, the turn has no steps, lines or time); a folded
+  replayed turn says `saved words only` where a live one says `3 steps · 8.1s`,
+  and an open one ends in the notice `A saved session shows your messages and
+  its answers, not the steps behind them.` The Changes tab still lists the
+  files of the io record (above), so what a past turn *wrote* is shown;
+- the TUI shows no earlier turns on `/resume` or `lulu --session <id>` (the
+  agent has them as context; the TUI fills the input history with your
+  messages); the load notice, and a notice at startup for `--session`, carry
+  the same sentence;
+- ACP's `session/load` sends the sentence as one `agent_message_chunk` ahead of
+  the replayed turns, and `/resume load` carries it in its reply;
+- one-shot continues a session with `--session` but prints none of its turns,
+  so it has nothing to say.
+
+**Why not draw steps from the journal** (or from a new record of what a turn
+did, replayed through the reducer):
+
+- The journal is not a record of a turn. It is trimmed to 400 lines, so an old
+  turn loses its lines first; it is lossy (no thoughts, no order against the
+  text, a 180-character summary, no diffs); and it is workspace-writable input,
+  which is fine as a hint to a model that checks it and not as the source of
+  rows a window draws as fact. The io record drops a loaded line that names a
+  path outside the workspace for the same reason.
+- It feeds recall, not the reducer. A step the reducer never saw needs a second
+  input with the rules of every block kind, to show a count of steps and a time
+  on a folded row. A record made for the reducer instead is one more thing for
+  memory to own, version, bound and keep in step with compaction (a compacted
+  turn whose steps remain), search and delete.
+- Its value is small: the words are in the transcript, the files a turn wrote
+  are in the io record and its Changes tab, and the model reads the rest back
+  itself.
+
+A later change may replay steps from `events.jsonl` (`docs/backlog.md`); it
+would read through the memory capability, treat a line as untrusted, and say
+what the journal could not keep.
 
 ## Compaction rewrites memory's store
 

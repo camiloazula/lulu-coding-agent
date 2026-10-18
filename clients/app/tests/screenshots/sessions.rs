@@ -1557,6 +1557,39 @@ pub(crate) fn then_two_workspaces(
         with_turn_open > plain,
         "the match's turn is unfolded: {with_turn_open} rows against {plain}"
     );
+    // A session saves your message and the answer only: its folded turns say
+    // so where a live one says its steps and time, and the open one ends in
+    // the saved-session notice (`sessions.md`).
+    let count = cx.update(|cx| {
+        shell
+            .read(cx)
+            .front()
+            .unwrap()
+            .read(cx)
+            .transcript
+            .row_count()
+    });
+    let folded = super::boards::rows_of(cx_ref(cx), handle_of(handle), "folded", count);
+    assert_eq!(folded.len(), 2, "two folded turns: {folded:?}");
+    for at in folded {
+        assert_eq!(
+            value_of(cx_ref(cx), handle_of(handle), ("folded", at)),
+            "saved words only"
+        );
+    }
+    assert!(
+        cx.update(|cx| {
+            let ws = shell.read(cx).front().unwrap().read(cx);
+            ws.conversation.turns().iter().all(|turn| turn.saved)
+                && ws.conversation.turns()[2].blocks.iter().any(|block| {
+                    matches!(
+                        block,
+                        agent::turn::Block::System { text } if text == agent::present::SAVED_KEEPS
+                    )
+                })
+        }),
+        "every replayed turn is marked, and the last one says what a session keeps"
+    );
 
     // Asking twice for the same thing starts one agent: a double click on a
     // saved row, a repeated `⌘N`. A second agent on one session would save

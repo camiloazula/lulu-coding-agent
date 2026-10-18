@@ -1914,9 +1914,21 @@ async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
     let client = harness.client.lock().unwrap();
     let kinds = update_kinds(&client.updates);
     assert_eq!(
-        &kinds[..2],
-        ["user", "agent"],
-        "the transcript is replayed first: {kinds:?}"
+        &kinds[..3],
+        ["agent", "user", "agent"],
+        "the notice, then the transcript: {kinds:?}"
+    );
+    // The notice is a message (an editor folds a thought) and comes first, so
+    // it does not join the last answer.
+    assert!(
+        matches!(
+            &client.updates[0],
+            SessionUpdate::AgentMessageChunk(chunk)
+                if matches!(&chunk.content, ContentBlock::Text(text)
+                    if text.text == agent::present::SAVED_KEEPS)
+        ),
+        "{:?}",
+        client.updates[0]
     );
 }
 
@@ -1940,6 +1952,21 @@ async fn an_unknown_session_reopens_empty_under_its_id() {
     .await;
     let seen = harness.seen.lock().unwrap();
     assert!(seen.loaded.is_empty(), "nothing is saved to load");
+    assert!(
+        !harness
+            .client
+            .lock()
+            .unwrap()
+            .updates
+            .iter()
+            .any(|update| matches!(
+                update,
+                SessionUpdate::AgentMessageChunk(chunk)
+                    if matches!(&chunk.content, ContentBlock::Text(text)
+                        if text.text == agent::present::SAVED_KEEPS)
+            )),
+        "a session reopened empty has no turns to say anything about"
+    );
     assert_eq!(
         seen.resets,
         ["lulu-1"],
@@ -2553,6 +2580,30 @@ async fn loading_or_clearing_a_threads_session_announces_the_default() {
     assert_eq!(
         harness.seen.lock().unwrap().approvals,
         [ApprovalAnswer::AllowOnce, ApprovalAnswer::AllowOnce]
+    );
+}
+
+/// `/resume load` says what a session keeps, in the words every frontend
+/// uses: your messages and its answers, not the steps.
+#[tokio::test]
+async fn loading_a_session_says_it_shows_the_words_only() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let a = initialize_and_open(&cx, &harness.dir.0).await?;
+        let saved = saved_session(harness).await?;
+        prompt(&cx, &a, &format!("/session load {saved}")).await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    assert!(
+        client.updates.iter().any(|update| matches!(
+            update,
+            SessionUpdate::AgentMessageChunk(chunk)
+                if matches!(&chunk.content, ContentBlock::Text(text)
+                    if text.text.contains(agent::present::SAVED_KEEPS))
+        )),
+        "{:?}",
+        client.updates
     );
 }
 
