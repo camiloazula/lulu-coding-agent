@@ -223,14 +223,12 @@ pub fn status(report: &StatusReport) -> Sheet {
                 &agent::text::label(&fact.field),
                 &fact.value,
             )
-            .detail(&fact.value)
             .in_group(group)
         }));
     }
     rows.extend(report.warnings.iter().enumerate().map(|(at, warning)| {
         Row::fact(&format!("warning/{at}"), "Warning", warning)
             .failing()
-            .detail(warning)
             .in_group("Warnings")
     }));
     let mut sheet = Sheet::new("Status", Scope::ReadOnly, rows).with_note(report.note());
@@ -448,6 +446,40 @@ mod tests {
             .as_deref()
             .unwrap()
             .starts_with("Engine and limits: "));
+    }
+
+    #[test]
+    fn the_status_popover_shows_the_reports_note_as_the_terminals_sheet_does() {
+        use agent::StatusRow;
+        let report = |warnings: &[&str]| StatusReport {
+            workspace: vec![StatusRow::new("cwd", "lulu")],
+            model: Vec::new(),
+            limits: vec![StatusRow::new("context window", "32768 tokens")],
+            openai: Vec::new(),
+            capabilities: vec![StatusRow::new("changed files", "none")],
+            checks: Vec::new(),
+            warnings: warnings.iter().map(ToString::to_string).collect(),
+        };
+        // Opens on the first fact; no row has a detail of its own, so the
+        // line under the list is the note.
+        let sheet = status(&report(&[]));
+        assert_eq!(sheet.focused().unwrap().id, "Workspace/cwd");
+        assert_eq!(sheet.detail(), Some(agent::status_report::NO_WARNINGS_NOTE));
+        let ids: Vec<_> = sheet.rows().iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "Workspace/cwd",
+                "Limits/context window",
+                "Capabilities/changed files"
+            ]
+        );
+        assert_eq!(sheet.rows()[1].label, "Context window");
+        // With warnings it opens on the first, and the note says so.
+        let sheet = status(&report(&["No API key is set.", "Old config."]));
+        assert_eq!(sheet.focused().unwrap().id, "warning/0");
+        assert!(sheet.focused().unwrap().failing);
+        assert_eq!(sheet.detail(), Some(agent::status_report::WARNINGS_NOTE));
     }
 
     #[test]

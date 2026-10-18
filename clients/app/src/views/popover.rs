@@ -265,8 +265,9 @@ fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<Workspace>) -> An
             div()
                 .flex_1()
                 .min_w_0()
-                // A reason is read whole, so it wraps; the rest is one line.
-                .when(!row.failing, gpui_kit::Styled::truncate)
+                // A reason and a fact are read whole, so they wrap; the rest
+                // is one line.
+                .when(!row.failing && !fact, gpui_kit::Styled::truncate)
                 .text_color(described)
                 .child(row.describe.clone()),
         )

@@ -4,6 +4,7 @@
 //! (`live.rs`) runs them against a started agent too.
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use agent::commands::Builtin;
 use agent::{AgentEvent, StatusReport, StatusRow};
@@ -14,7 +15,7 @@ use gpui_kit::{
 };
 use lulu_app::facts::Facts;
 use lulu_app::keymap::{Act, Do};
-use lulu_app::views::{Which, Workspace};
+use lulu_app::views::{Link, Which, Workspace};
 
 /// How a command is asked for.
 #[derive(Clone, Copy, Debug)]
@@ -30,6 +31,14 @@ enum Route {
 const ROUTES: [Route; 3] = [Route::Composer, Route::Palette, Route::Menu];
 
 fn window(cx: &mut HeadlessAppContext, folder: PathBuf) -> (WindowHandle<Root>, Entity<Workspace>) {
+    window_with(cx, folder, None)
+}
+
+fn window_with(
+    cx: &mut HeadlessAppContext,
+    folder: PathBuf,
+    link: Option<Link>,
+) -> (WindowHandle<Root>, Entity<Workspace>) {
     cx.update(|cx| {
         lulu_app::keymap::bind(cx);
         lulu_app::views::on_app_action(cx);
@@ -42,7 +51,7 @@ fn window(cx: &mut HeadlessAppContext, folder: PathBuf) -> (WindowHandle<Root>, 
             size(px(lulu_app::WINDOW_SIZE.0), px(lulu_app::WINDOW_SIZE.1)),
             |window, cx| {
                 let workspace = cx.new(|cx| {
-                    let mut ws = Workspace::new(None, None, facts, folder, window, cx);
+                    let mut ws = Workspace::new(link, None, facts, folder, window, cx);
                     ws.hold_clock_still();
                     ws
                 });
@@ -417,17 +426,251 @@ fn skills(mut cx: HeadlessAppContext) {
     );
     press(&mut cx, handle, "enter");
     assert_eq!(
-        saying(&mut cx, &ws).as_deref(),
-        Some(capability_skills::sheet::REFRESHED)
+        saying(&mut cx, &ws),
+        None,
+        "with no agent to rebuild, nothing is refreshed and nothing is said"
     );
     assert_eq!(turns(&mut cx, &ws), 0, "no command started a turn");
+}
+
+/// What a stand-in agent was asked.
+#[derive(Clone, Debug, PartialEq)]
+enum Seen {
+    NewSession,
+    Chat { session: String, text: String },
+    Reload,
+}
+
+/// A link to a stand-in agent that writes down what it is asked, reserves
+/// `s-new` for a session and answers a config reload with `reload`. With
+/// `running` false the agent has stopped: its end of the channel is dropped.
+fn stand_in(
+    running: bool,
+    reload: Result<Option<agent::ModelRef>, String>,
+) -> (Link, Arc<Mutex<Vec<Seen>>>, tempfile::TempDir) {
+    use agent::AgentOp;
+    let bridge = lulu_app::bridge::Bridge::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let saver = Arc::new(lulu_app::settings::Saver::new(
+        agent::Config::default(),
+        agent::Config::default(),
+        agent::config_writer::ConfigWriter::new(dir.path().join("config.yaml")),
+    ));
+    let (op_tx, mut op_rx) = tokio::sync::mpsc::channel::<AgentOp>(64);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    if running {
+        let log = Arc::clone(&seen);
+        drop(bridge.run(async move {
+            while let Some(op) = op_rx.recv().await {
+                match op {
+                    AgentOp::ReserveSessionId { reply, .. } => {
+                        let _ = reply.send(Ok("s-new".to_string()));
+                    }
+                    AgentOp::NewSession => log.lock().unwrap().push(Seen::NewSession),
+                    AgentOp::Chat {
+                        session_id, text, ..
+                    } => log.lock().unwrap().push(Seen::Chat {
+                        session: session_id,
+                        text,
+                    }),
+                    AgentOp::ReloadConfig { reply, .. } => {
+                        log.lock().unwrap().push(Seen::Reload);
+                        let _ = reply.send(reload.clone());
+                    }
+                    _ => {}
+                }
+            }
+        }));
+    } else {
+        drop(op_rx);
+    }
+    let memory =
+        capability_memory::MemoryCapability::with_file_backend(dir.path().join("sessions"));
+    let link = Link {
+        bridge,
+        op_tx,
+        memory: memory.handle(),
+        saver,
+    };
+    (link, seen, dir)
+}
+
+/// Let the stand-in agent and the window's tasks run.
+fn settle(cx: &mut HeadlessAppContext) {
+    for _ in 0..10 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        cx.run_until_parked();
+    }
+}
+
+fn seen(log: &Arc<Mutex<Vec<Seen>>>) -> Vec<Seen> {
+    log.lock().unwrap().clone()
+}
+
+/// `/clear` while a turn runs, with a message queued behind it: the queue and
+/// the id go at once, what the old turn still sends is dropped, and a message
+/// written meanwhile waits for the agent's `SessionCleared` and then goes
+/// under a new session, never the old one.
+fn clear_behind_a_turn(mut cx: HeadlessAppContext) {
+    let (link, log, _dir) = stand_in(true, Ok(None));
+    let (handle, ws) = window_with(&mut cx, PathBuf::from("/Users/you/lulu"), Some(link));
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.current = Some("s-old".to_string());
+            ws.begin_turn("first", cx);
+        });
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.input("second", cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(has(&mut cx, handle, ("queued", 0usize)));
+
+    ask(&mut cx, handle, &ws, Builtin::Clear, Route::Composer);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("popover-row-clear", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    settle(&mut cx);
+    assert_eq!(
+        seen(&log),
+        [Seen::NewSession],
+        "the agent was asked to reset"
+    );
+    assert!(
+        !has(&mut cx, handle, ("queued", 0usize)),
+        "the queue went at once"
+    );
+    assert_eq!(turns(&mut cx, &ws), 0);
+    cx.update(|cx| assert_eq!(ws.read(cx).current, None, "and the id"));
+    assert_eq!(
+        saying(&mut cx, &ws).as_deref(),
+        Some(agent::present::CONVERSATION_CLEARED)
+    );
+
+    // Written while the agent still ends the old turn: it waits.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.input("third", cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(
+        has(&mut cx, handle, ("queued", 0usize)),
+        "queued behind the clear"
+    );
+
+    // The cancelled turn ends in a batch of its own, as the pump can deliver
+    // it, with what it still said and saved.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.apply_events(vec![text("late words")], cx);
+            ws.apply_events(
+                vec![
+                    AgentEvent::SessionSaved {
+                        session_id: "s-old".to_string(),
+                    },
+                    AgentEvent::TurnIdle,
+                ],
+                cx,
+            );
+        });
+    });
+    settle(&mut cx);
+    assert_eq!(
+        seen(&log),
+        [Seen::NewSession],
+        "nothing went to the old session"
+    );
+    assert_eq!(turns(&mut cx, &ws), 0, "the old turn does not come back");
+    cx.update(|cx| assert_eq!(ws.read(cx).current, None));
+    assert!(has(&mut cx, handle, ("queued", 0usize)));
+
+    // The agent answers: the queue goes, under a new session.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.apply_events(vec![AgentEvent::SessionCleared], cx);
+        });
+    });
+    settle(&mut cx);
+    assert_eq!(
+        seen(&log),
+        [
+            Seen::NewSession,
+            Seen::Chat {
+                session: "s-new".to_string(),
+                text: "third".to_string()
+            }
+        ]
+    );
+    cx.update(|cx| assert_eq!(ws.read(cx).current.as_deref(), Some("s-new")));
+}
+
+/// `/clear` with the agent stopped clears the view and says so, not that it
+/// cleared the conversation.
+fn clear_with_the_agent_stopped(mut cx: HeadlessAppContext) {
+    let (link, log, _dir) = stand_in(false, Ok(None));
+    let (handle, ws) = window_with(&mut cx, PathBuf::from("/Users/you/lulu"), Some(link));
+    answered(&mut cx, &ws, &[text("An answer.")]);
+    cx.update(|cx| ws.update(cx, |ws, _| ws.current = Some("s-old".to_string())));
+    ask(&mut cx, handle, &ws, Builtin::Clear, Route::Palette);
+    assert_eq!(turns(&mut cx, &ws), 0, "the view is cleared all the same");
+    cx.update(|cx| assert_eq!(ws.read(cx).current, None));
+    assert_eq!(
+        saying(&mut cx, &ws).as_deref(),
+        Some(agent::present::CLEARED_AGENT_GONE)
+    );
+    assert!(seen(&log).is_empty());
+}
+
+/// A trust switch and Reload say `Skills refreshed.` once the agent has
+/// rebuilt from the config, and why not when it refused or is not there.
+fn skills_say_it_when_the_agent_has_taken_the_config(mut cx: HeadlessAppContext) {
+    let folder = tempfile::tempdir().unwrap();
+    let skill = folder.path().join(".agents/skills/demo");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: demo\ndescription: A skill for the test\n---\nBody\n",
+    )
+    .unwrap();
+    for (reload, said) in [
+        (Ok(None), capability_skills::sheet::REFRESHED.to_string()),
+        (
+            Err("a turn is running".to_string()),
+            "The agent could not use it: a turn is running".to_string(),
+        ),
+    ] {
+        let (link, log, _dir) = stand_in(true, reload);
+        let (handle, ws) = window_with(&mut cx, folder.path().to_path_buf(), Some(link));
+        for row in ["popover-row-project:demo", "popover-row-reload"] {
+            ask(&mut cx, handle, &ws, Builtin::Skills, Route::Menu);
+            let before = seen(&log).len();
+            cx.update_window(handle.into(), |_, window, cx| {
+                window.click(row, cx);
+                window.render_frame(cx);
+            })
+            .unwrap();
+            settle(&mut cx);
+            assert_eq!(seen(&log).len(), before + 1, "{row}: the agent rebuilt");
+            assert_eq!(saying(&mut cx, &ws), Some(said.clone()), "{row}");
+            press(&mut cx, handle, "escape");
+        }
+    }
 }
 
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     status(context());
     copy(context());
     clear(context());
+    clear_behind_a_turn(context());
+    clear_with_the_agent_stopped(context());
     skills(context());
+    skills_say_it_when_the_agent_has_taken_the_config(context());
 }
 
 /// The four commands against a started agent, in the live flow: `/status`

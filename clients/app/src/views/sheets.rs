@@ -13,11 +13,21 @@ use agent::config::Profile;
 use agent::{AgentOp, StatusReport};
 use capability_skills::sheet as skills_sheet;
 use gpui_kit::{ClipboardItem, Context, Window};
+use tokio::sync::mpsc::error::TrySendError;
 
 use super::composer::Which;
+use super::settings;
 use super::Workspace;
 use crate::popover::Sheet;
 use crate::popovers;
+
+/// What the agent did with a `/clear`.
+enum Asked {
+    /// It took the reset and will answer with `SessionCleared`.
+    Taken,
+    /// It is not there to take it.
+    Gone,
+}
 
 impl Workspace {
     /// What the tray says instead of its facts now, if anything: what a
@@ -112,45 +122,74 @@ impl Workspace {
     }
 
     /// A row of the Skills sheet was chosen. The sheet stays open: a skill's
-    /// trust is flipped in the config and the rows read again, Reload looks
-    /// in the folders again and tells the agent.
+    /// trust is flipped in the config (written to the user's file) and the rows
+    /// read again, Reload looks in the folders again. Either way the agent
+    /// rebuilds from the config, and the tray says `Skills refreshed.` when it
+    /// has, as the terminal does.
     pub(super) fn skills_chosen(&mut self, id: &str, cx: &mut Context<Self>) {
-        if id == skills_sheet::RELOAD_ID {
-            self.reload_skills(cx);
-            return;
+        if id != skills_sheet::RELOAD_ID {
+            let profile = Profile::parse(self.facts.profile()).unwrap_or_default();
+            let found = skills_sheet::entries(
+                self.facts.config(),
+                profile,
+                std::slice::from_ref(&self.workspace),
+            );
+            let Some(change) = found
+                .iter()
+                .find(|entry| entry.id() == id)
+                .and_then(skills_sheet::Entry::toggle)
+            else {
+                return;
+            };
+            match self.link.clone() {
+                Some(link) => {
+                    let config = link.saver.change(move |cfg| change.apply(cfg));
+                    self.facts.set_config(config);
+                }
+                None => self.facts.change_config(|cfg| change.apply(cfg)),
+            }
         }
-        let profile = Profile::parse(self.facts.profile()).unwrap_or_default();
-        let found = skills_sheet::entries(
-            self.facts.config(),
-            profile,
-            std::slice::from_ref(&self.workspace),
-        );
-        let Some(change) = found
-            .iter()
-            .find(|entry| entry.id() == id)
-            .and_then(skills_sheet::Entry::toggle)
-        else {
-            return;
-        };
-        self.save_default(move |cfg| change.apply(cfg), cx);
         self.show_skills(cx);
+        self.rebuild_agent(cx);
     }
 
-    /// Reload: read the folders again and let the agent's next request list
-    /// what they hold now.
-    fn reload_skills(&mut self, cx: &mut Context<Self>) {
-        self.show_skills(cx);
-        if let Some(link) = self.link.clone() {
-            let op_tx = link.op_tx.clone();
-            let cfg = self.facts.config().clone();
-            let session_id = self.current.clone().unwrap_or_default();
-            drop(
-                link.bridge.run(async move {
-                    op_tx.send(AgentOp::RefreshConfig { cfg, session_id }).await
-                }),
-            );
-        }
-        self.say(skills_sheet::REFRESHED, cx);
+    /// Hand the agent the config as it is (written first) and say, once it has
+    /// taken it, that skills are refreshed: the words and the rebuild are the
+    /// terminal's (`ReloadConfig`), so a turn in flight, or an agent that is
+    /// not there, says why instead.
+    fn rebuild_agent(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else {
+            return;
+        };
+        let session_id = self.current.clone().unwrap_or_default();
+        let work = link.bridge.run(settings::jobs::reload_agent(
+            link.saver.clone(),
+            Some(link.op_tx.clone()),
+            session_id,
+            Vec::new(),
+        ));
+        cx.spawn(async move |this, cx| {
+            let outcome = work.await;
+            let _ = this.update(cx, |ws, cx| match outcome {
+                Err(failed) => ws.say(failed.to_string(), cx),
+                Ok(reloaded) => match (&reloaded.flushed, &reloaded.agent) {
+                    (Err(why), _) => ws.say(format!("Could not save the config: {why}"), cx),
+                    (_, Some(Err(why))) => {
+                        ws.say(format!("The agent could not use it: {why}"), cx);
+                    }
+                    (_, Some(Ok(model))) => {
+                        ws.facts.reloaded(
+                            reloaded.config.clone(),
+                            &reloaded.renames,
+                            model.clone(),
+                        );
+                        ws.say(skills_sheet::REFRESHED, cx);
+                    }
+                    (_, None) => {}
+                },
+            });
+        })
+        .detach();
     }
 
     /// The open Skills sheet reads its rows again, its filter and focus kept.
@@ -179,32 +218,79 @@ impl Workspace {
         }
     }
 
-    /// Start the new conversation: the agent resets (the same op the
-    /// terminal sends) and answers with `SessionCleared`, which the reducer
-    /// takes (the transcript, the cards, the queue). The saved session stays
-    /// as it was; the next message reserves a new one, and with it a new
-    /// record of the files its tools change.
+    /// Start the new conversation, as the terminal does: the agent is asked
+    /// to reset (`AgentOp::NewSession`, which stops a running turn and
+    /// answers with `SessionCleared`), and the view is cleared at once, the
+    /// queue and the session id with it. Until the agent answers, the old
+    /// turn's events are dropped and nothing is sent: a message queued
+    /// behind the turn must never run under the id it had. The saved session
+    /// stays as it was; the next message reserves a new one, and with it a
+    /// new record of the files its tools change.
+    ///
+    /// When the agent has stopped there is nothing to wait for: the view is
+    /// cleared all the same, and the tray says so.
     pub(super) fn clear_now(&mut self, cx: &mut Context<Self>) {
-        let sent = self.link.clone().is_some_and(|link| {
-            let op_tx = link.op_tx.clone();
-            // The reset comes back as an event; nothing waits for the send.
-            drop(
-                link.bridge
-                    .run(async move { op_tx.send(AgentOp::NewSession).await }),
-            );
-            true
-        });
-        if sent {
-            self.say(agent::present::CONVERSATION_CLEARED, cx);
-        } else {
-            // No agent to reset (a scripted window, or it stopped): the view
-            // is cleared all the same, as the terminal's is.
-            let mut events = vec![agent::AgentEvent::SessionCleared];
-            if self.conversation.running() {
-                events.insert(0, agent::AgentEvent::TurnIdle);
+        if self.clearing {
+            return;
+        }
+        let asked = match self.link.clone() {
+            None => Asked::Gone,
+            Some(link) => match link.op_tx.try_send(AgentOp::NewSession) {
+                Ok(()) => Asked::Taken,
+                Err(TrySendError::Closed(_)) => Asked::Gone,
+                Err(TrySendError::Full(op)) => {
+                    // Wait for room; if the agent stops meanwhile, say so.
+                    let op_tx = link.op_tx.clone();
+                    let sent = link.bridge.run(async move { op_tx.send(op).await.is_ok() });
+                    cx.spawn(async move |this, cx| {
+                        if !matches!(sent.await, Ok(true)) {
+                            let _ = this.update(cx, |ws, cx| {
+                                ws.clearing = false;
+                                ws.say(agent::present::CLEARED_AGENT_GONE, cx);
+                                ws.send_next_queued(cx);
+                            });
+                        }
+                    })
+                    .detach();
+                    Asked::Taken
+                }
+            },
+        };
+        // A turn that runs ends where the view is cleared.
+        let mut events = vec![agent::AgentEvent::SessionCleared];
+        if self.conversation.running() {
+            events.insert(0, agent::AgentEvent::TurnIdle);
+        }
+        self.apply_events(events, cx);
+        match asked {
+            Asked::Taken => {
+                self.clearing = true;
+                self.say(agent::present::CONVERSATION_CLEARED, cx);
             }
-            self.apply_events(events, cx);
-            self.say(agent::present::CLEARED_AGENT_GONE, cx);
+            Asked::Gone => self.say(agent::present::CLEARED_AGENT_GONE, cx),
+        }
+    }
+
+    /// While a `/clear` waits for the agent: what the old turn still sends
+    /// is dropped, up to the `SessionCleared` that answers the clear, which
+    /// ends the wait (the view was cleared when it was asked) and lets the
+    /// queue go.
+    pub(super) fn without_cleared_turn(
+        &mut self,
+        events: Vec<agent::AgentEvent>,
+    ) -> Vec<agent::AgentEvent> {
+        if !self.clearing {
+            return events;
+        }
+        match events
+            .iter()
+            .position(|event| matches!(event, agent::AgentEvent::SessionCleared))
+        {
+            Some(at) => {
+                self.clearing = false;
+                events.into_iter().skip(at + 1).collect()
+            }
+            None => Vec::new(),
         }
     }
 

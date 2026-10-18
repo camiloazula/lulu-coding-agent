@@ -328,7 +328,7 @@ impl Workspace {
             return;
         };
         self.set_text("", window, cx);
-        if self.conversation.running() {
+        if self.conversation.running() || self.clearing {
             // Queueing is sending: a shell card up is saved, and its runs go
             // with this message when it is sent.
             self.save_shell(cx);
@@ -347,7 +347,7 @@ impl Workspace {
             images: Vec::new(),
             attached: Vec::new(),
         };
-        if self.conversation.running() {
+        if self.conversation.running() || self.clearing {
             self.composer.queue.push_back(sent);
             cx.notify();
         } else {
@@ -442,7 +442,7 @@ impl Workspace {
 
     /// The turn ended: the next message written behind it goes.
     pub(super) fn send_next_queued(&mut self, cx: &mut Context<Self>) {
-        if self.conversation.running() || self.conversation.waiting.is_some() {
+        if self.conversation.running() || self.conversation.waiting.is_some() || self.clearing {
             return;
         }
         if let Some(next) = self.composer.queue.pop_front() {
@@ -1058,7 +1058,7 @@ impl Workspace {
 
     /// Make a change the default: the user's config file is written (off this
     /// thread) and the agent is handed the new config for later sessions.
-    pub(super) fn save_default(
+    fn save_default(
         &mut self,
         change: impl Fn(&mut agent::Config) + 'static,
         cx: &mut Context<Self>,
