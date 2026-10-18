@@ -561,13 +561,34 @@ command once the larger `timeout` and the advice are in front of it.
   *Where:* `views/pane/commit.rs`. *Done when:* a draft fills the field once the
   dialog is open, can be edited or ignored, and is never sent without being
   seen.
-- **The pane's width and state are not kept between launches.** It opens on
-  the tab it was on in the same window only, at 480 px, not resizable.
-  *Where:* `views/pane/mod.rs` and the window state §7 says is kept. *Done
-  when:* the width, the tab and whether it was open come back on the next
-  launch.
+- **The pane's tab and whether it was open are not kept between launches.**
+  Its width is (#458: the left edge is dragged, and `app-state.json` keeps it);
+  the tab and whether it was open come back only within the same window.
+  *Where:* `views/pane/mod.rs` and `window_state.rs`. *Done when:* the tab and
+  whether it was open come back on the next launch.
 - **A revert or commit during a model turn is refused**, not queued: the
   buttons are disabled while a turn runs and ⌘⏎ says so. *Where:*
   `Workspace::pane_run_blocked`. *Done when:* the op is applied when the turn
   ends (`AgentOp` already waits for it), with a step that never joins the
   turn's own.
+
+## Left by sessions and workspaces (#458)
+
+- **A session or a workspace cannot be closed.** Each open session keeps its
+  agent until the app quits. *Where:* `Shell` (`views/shell.rs`) and
+  `Fleet` (`fleet.rs`: stopping one agent needs the shared MCP and browser
+  capabilities left alone). *Done when:* a session closes, its agent stops, and a
+  running turn or a waiting question asks first.
+- **A second workspace does not read its own `.lulu/config.yaml`.** An agent
+  in a folder other than the one the app started in runs on the user's file
+  alone (`Saver::config_in`), so another repository's config does not follow it.
+  *Where:* a `config` loader that takes a folder, and `Fleet::start`. *Done
+  when:* a session in a folder runs on that folder's project config, with the
+  notices the TUI gives for what it refuses.
+- **System notifications are not checked in an app bundle.** gpui declines to
+  deliver them outside one, so `cargo run` shows only the in-window card.
+  *Where:* the app's packaging. *Done when:* a bundle posts one with Allow once
+  and Deny, and pressing it answers the question.
+- **The sidebar's ring does not turn**, and a search match is not marked in its
+  quote. *Where:* `views/sidebar.rs`. *Done when:* the ring turns on the window's
+  tick and the matched words are in `accent_soft`.

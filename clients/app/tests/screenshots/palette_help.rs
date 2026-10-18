@@ -152,7 +152,8 @@ fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspa
                     ws
                 });
                 entity = Some(workspace.clone());
-                cx.new(|cx| Root::new(workspace, window, cx))
+                let shell = lulu_app::views::Shell::over(workspace, window, cx);
+                cx.new(|cx| Root::new(shell, window, cx))
             },
         )
         .unwrap();
@@ -411,13 +412,13 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
 
     // A command whose part of the app is not built says so in the
     // transcript's notices, once.
-    composer(&mut cx, handle, &ws, "/resume");
+    composer(&mut cx, handle, &ws, "/copy");
     press(&mut cx, handle, "enter");
     cx.update(|cx| {
         assert!(ws
             .read(cx)
             .notices
-            .contains(&"/resume is not available yet".to_string()));
+            .contains(&"/copy is not available yet".to_string()));
     });
     composer(&mut cx, handle, &ws, "");
 
@@ -441,15 +442,16 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
 
     // `⌘B` hides the sidebar and shows it again.
     press(&mut cx, handle, "cmd-b");
-    cx.update(|cx| assert!(ws.read(cx).sidebar_hidden()));
+    let shell = cx.update(|cx| ws.read(cx).shell().expect("the window's shell"));
+    cx.update(|cx| assert!(shell.read(cx).sidebar_hidden()));
     cx.update_window(handle.into(), |_, window, _| {
         assert!(window.try_find("sidebar").is_none());
     })
     .unwrap();
     press(&mut cx, handle, "cmd-b");
-    cx.update(|cx| assert!(!ws.read(cx).sidebar_hidden()));
+    cx.update(|cx| assert!(!shell.read(cx).sidebar_hidden()));
 
-    // A key whose part of the app is not built says so, once.
+    // `⌘N` is the window's: a window with no agents behind it says so, once.
     press(&mut cx, handle, "cmd-n");
     press(&mut cx, handle, "cmd-n");
     cx.update(|cx| {
@@ -457,7 +459,7 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
             .read(cx)
             .notices
             .iter()
-            .filter(|notice| notice.starts_with("New session"))
+            .filter(|notice| notice.starts_with("Sessions start"))
             .collect();
         assert_eq!(says.len(), 1, "{says:?}");
     });

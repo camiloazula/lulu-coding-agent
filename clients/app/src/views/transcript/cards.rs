@@ -12,7 +12,7 @@
 //! where a thing is drawn.
 
 mod aside;
-mod button;
+pub(super) mod button;
 pub(super) mod problem;
 mod question;
 mod run;
@@ -60,6 +60,15 @@ pub(super) struct Cards {
 }
 
 impl Cards {
+    /// Whether a card holds the live area: a `!cmd` running or asking what
+    /// to do with its output, or an aside.
+    pub(super) fn is_up(&self) -> bool {
+        self.runs.is_asking()
+            || !self.runs.saved().is_empty()
+            || self.asides.is_open()
+            || !self.running.is_empty()
+    }
+
     pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
         Self {
             runs: Runs::default(),
@@ -238,6 +247,15 @@ impl Workspace {
     /// now (`STEP_DENIED`), because the stop that follows usually ends the
     /// turn before the call's own end arrives.
     pub fn answer_question(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
+        self.answer_question_from_afar(choice, cx);
+        self.composer_takes_keyboard(window, cx);
+    }
+
+    /// [`Self::answer_question`] for an answer given somewhere else: a
+    /// notification's Allow once or Deny, for a session that is not in
+    /// front. The same answer, to the same agent, with the keyboard left
+    /// where it is.
+    pub fn answer_question_from_afar(&mut self, choice: Choice, cx: &mut Context<Self>) {
         // A question outside a turn (the pane's revert or commit asks through
         // the same route) has no step of a turn to settle: the pane's own run
         // ends it.
@@ -247,7 +265,6 @@ impl Workspace {
         };
         self.transcript.touch();
         self.send_ops(ops, cx);
-        self.composer_takes_keyboard(window, cx);
         cx.notify();
     }
 

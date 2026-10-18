@@ -38,6 +38,7 @@ use gpui_kit::{
 };
 
 pub(in crate::views) use self::button::{icon_button, open_in_editor};
+pub(in crate::views) use self::cards::button::pill;
 use self::diff::Edits;
 pub(in crate::views) use self::diff::{render as render_diff, DiffBlock, DiffRow, Marks};
 use self::frame::Frame;
@@ -73,6 +74,9 @@ pub struct TranscriptState {
     /// The conversation or what is open changed: read the turns again
     /// before the next frame.
     stale: bool,
+    /// A turn to bring into view once the rows are planned (a search hit
+    /// opened at its turn).
+    reveal: Option<usize>,
 }
 
 impl TranscriptState {
@@ -87,7 +91,14 @@ impl TranscriptState {
             known_files: HashSet::new(),
             cards: cards::Cards::new(cx),
             stale: true,
+            reveal: None,
         }
+    }
+
+    /// Whether a card holds the live area (a `!cmd`, an aside), so the
+    /// session is not the empty one.
+    pub fn has_cards(&self) -> bool {
+        self.cards.is_up()
     }
 
     /// The conversation moved on: read its turns again before the next frame.
@@ -104,6 +115,14 @@ impl TranscriptState {
         self.linked = Rc::new(HashMap::new());
         self.cards.reset();
         self.stale = true;
+        self.reveal = None;
+    }
+
+    /// Bring turn `at` into view, unfolded, at the next frame: a search hit
+    /// opens its session at the turn that holds it.
+    pub fn reveal_turn(&mut self, at: usize) {
+        self.opened_mut().turns.insert(at);
+        self.reveal = Some(at);
     }
 
     /// The list's scroll state: whether the reader follows the end, whether
@@ -145,6 +164,17 @@ impl TranscriptState {
                 list.remeasure_items(at..at + 1, cx);
             }
         });
+        if let Some(turn) = self.reveal.take() {
+            let first = self.rows.iter().position(|row| match row.place {
+                Place::Folded(at) | Place::Block(at, _) | Place::Member(at, _, _) => at == turn,
+                Place::Notice(_) => false,
+            });
+            if let Some(first) = first {
+                self.list.update(cx, |list, cx| {
+                    list.scroll_to_item(first, cx);
+                });
+            }
+        }
     }
 
     /// Make the links of every answer whose text changed since it was last

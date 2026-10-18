@@ -267,3 +267,28 @@ fn what_is_on_disk_is_read_inside_the_workspace_without_following_a_symlink() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_saved_sessions_paths_are_read_without_an_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let record = ChangeRecord::saved_at(dir.path().to_path_buf(), "changes".into());
+    let (b, a, gone) = (
+        dir.path().join("b.txt"),
+        dir.path().join("src").join("a.rs"),
+        dir.path().join("gone.txt"),
+    );
+    write(&record, b.to_str().unwrap(), bytes("one"), "two").await;
+    write(&record, a.to_str().unwrap(), Content::Absent, "fn a() {}").await;
+    let began = record.begin(&gone, bytes("x")).await;
+    record.undo(&gone, began).await;
+
+    assert_eq!(
+        recorded_paths(dir.path(), Path::new("changes")),
+        [PathBuf::from("b.txt"), PathBuf::from("src").join("a.rs")],
+        "sorted, relative, and a write that failed before it changed anything is not there"
+    );
+    assert!(
+        recorded_paths(dir.path(), Path::new("nothing-here")).is_empty(),
+        "a session with no record has no paths"
+    );
+}

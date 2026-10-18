@@ -39,8 +39,12 @@ mod settings;
 mod cards;
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/sessions.rs"]
+mod sessions;
+
+#[cfg(target_os = "macos")]
 mod macos {
-    use super::{boards, cards, composer, inspector, live, palette_help, settings};
+    use super::{boards, cards, composer, inspector, live, palette_help, sessions, settings};
     use std::path::PathBuf;
 
     use agent::{AgentEvent, ToolLabel};
@@ -155,7 +159,8 @@ mod macos {
                         ws
                     });
                     workspace_entity = Some(workspace.clone());
-                    cx.new(|cx| Root::new(workspace, window, cx))
+                    let shell = lulu_app::views::Shell::over(workspace, window, cx);
+                    cx.new(|cx| Root::new(shell, window, cx))
                 },
             )
             .unwrap();
@@ -216,7 +221,8 @@ mod macos {
                     ws
                 });
                 workspace_entity = Some(workspace.clone());
-                cx.new(|cx| Root::new(workspace, window, cx))
+                let shell = lulu_app::views::Shell::over(workspace, window, cx);
+                cx.new(|cx| Root::new(shell, window, cx))
             })
             .unwrap();
         let workspace = workspace_entity.unwrap();
@@ -273,6 +279,26 @@ mod macos {
             settings::run(context, &out_dir());
             return;
         }
+        if std::env::args().nth(1).as_deref() == Some("live") {
+            live::turn(context(), out_dir());
+            return;
+        }
+        // `-- sessions`: the boards and flows of the sessions ticket, without
+        // the live turn.
+        if std::env::args().nth(1).as_deref() == Some("sessions") {
+            sessions::empty_board(context(), &out_dir(), true);
+            sessions::empty_board(context(), &out_dir(), false);
+            sessions::approval_board(context(), &out_dir());
+            sessions::states_and_switching(context());
+            sessions::answers_from_afar(context());
+            sessions::finished_in_the_background(context());
+            sessions::reloads_reach_every_agent(context());
+            sessions::a_question_left_behind_is_announced(context());
+            sessions::a_finished_turn_is_shown_when_the_window_returns(context());
+            sessions::a_question_left_behind_is_announced(context());
+            sessions::a_finished_turn_is_shown_when_the_window_returns(context());
+            return;
+        }
         a_reader_who_scrolled_up_stays_there();
         capture("app-turn-dark", true);
         capture("app-turn-light", false);
@@ -286,6 +312,13 @@ mod macos {
         inspector::board(context(), &out_dir(), true, "app-context-dark");
         inspector::board(context(), &out_dir(), false, "app-context-light");
         inspector::limits_and_command(context(), &out_dir());
+        sessions::empty_board(context(), &out_dir(), true);
+        sessions::empty_board(context(), &out_dir(), false);
+        sessions::approval_board(context(), &out_dir());
+        sessions::states_and_switching(context());
+        sessions::answers_from_afar(context());
+        sessions::finished_in_the_background(context());
+        sessions::reloads_reach_every_agent(context());
         live::turn(context(), out_dir());
         boards::working(context(), &out_dir());
         boards::done_board(context(), &out_dir(), true, false);

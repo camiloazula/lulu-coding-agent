@@ -37,6 +37,7 @@ mod working_set;
 // code-intelligence implementations (built on this crate's `search` module) plus
 // their typed payloads. `capability-code` advertises the tools; the impl lives
 // here with the search module.
+pub use changes::recorded_paths;
 pub use tools::ast_search::{run_ast_search, AstSearchData};
 pub use tools::detect_languages::{
     run_detect_languages, EcosystemMarker, LanguageStat, LanguagesData,

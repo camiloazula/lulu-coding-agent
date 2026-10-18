@@ -6,6 +6,7 @@ mod commands;
 mod composer;
 pub use commands::on_app_action;
 pub use composer::Which;
+mod empty;
 pub mod help;
 mod inspector;
 mod keycap;
@@ -13,11 +14,14 @@ pub mod palette;
 pub mod pane;
 mod popover;
 pub mod settings;
+mod shell;
 mod sidebar;
+mod toast;
 mod transcript;
 mod tray;
 
 pub use pane::{Pane, StepKey, Tab};
+pub use shell::{Env, Shell};
 pub use transcript::TranscriptState;
 
 use std::path::PathBuf;
@@ -30,16 +34,18 @@ use futures::StreamExt as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::{
     div, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    Styled as _, Subscription, TestSupportExt as _, Window,
+    Styled as _, Subscription, TestSupportExt as _, WeakEntity, Window,
 };
 
 use crate::bridge::{drain_ready, Bridge};
 use crate::clock::Clock;
 use crate::conversation::{Conversation, Effect};
+use crate::directory::State;
 use crate::facts::Facts;
 use crate::keymap;
-use crate::sessions::{self, SessionRow};
+use crate::sessions::SessionRow;
 use crate::settings::Saver;
+use crate::starters::Starters;
 use crate::theme::tokens;
 use palette::Palette;
 
@@ -74,8 +80,6 @@ pub struct Workspace {
     tick: u32,
     ticking: bool,
     pub facts: Facts,
-    /// This workspace's saved sessions, newest first.
-    pub sessions: Vec<SessionRow>,
     /// The session the conversation is saved as; `None` until the first
     /// message reserves one.
     pub current: Option<String>,
@@ -95,8 +99,26 @@ pub struct Workspace {
     /// The search of transcripts for the palette's filter, waiting out the
     /// typing; a newer one replaces it.
     search: Option<gpui_kit::Task<()>>,
-    /// `⌘B` hid the sidebar.
-    sidebar_hidden: bool,
+    /// The window this session is one of: the sidebar, the other sessions,
+    /// the notifications. Absent in a window of one scripted session.
+    shell: Option<WeakEntity<Shell>>,
+    /// The person is looking at this session: it is in front and the window
+    /// is. A turn that ends while they are not looking is `done` in the
+    /// sidebar until they look.
+    looking: bool,
+    /// A turn finished since the person last looked.
+    unseen: bool,
+    /// How many times the session was saved: the sidebar lists it again each
+    /// time (a title, a time).
+    saves: u32,
+    /// What the empty session offers (`app.md` §9.16).
+    pub starters: Starters,
+    /// What Pick up says of the session it offers: its state, else when it
+    /// was last used. The window sets it before this session draws.
+    pick_up_meta: Option<String>,
+    /// The saved sessions a scripted window's sidebar lists; the
+    /// [`Shell`] over it reads them.
+    scripted_rows: Vec<SessionRow>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -137,7 +159,6 @@ impl Workspace {
             tick: 0,
             ticking: false,
             facts,
-            sessions: Vec::new(),
             current: None,
             notices: Vec::new(),
             workspace,
@@ -148,7 +169,13 @@ impl Workspace {
             inspector: None,
             all_sessions: Vec::new(),
             search: None,
-            sidebar_hidden: false,
+            shell: None,
+            looking: true,
+            unseen: false,
+            saves: 0,
+            starters: Starters::default(),
+            pick_up_meta: None,
+            scripted_rows: Vec::new(),
             _subscriptions: Vec::new(),
         };
         // Settings reaches the running app through this window.
@@ -156,7 +183,6 @@ impl Workspace {
             settings::register(link, cx.weak_entity(), cx);
         }
         this.conversation.set_workspace(this.workspace.clone());
-        this.refresh_sessions(cx);
         this
     }
 
@@ -222,11 +248,17 @@ impl Workspace {
         // What waited out a turn goes into the conversation now.
         self.cards_after(&events, cx);
         if saved {
-            self.refresh_sessions(cx);
+            self.saves = self.saves.wrapping_add(1);
             self.refresh_all_sessions(cx);
         }
         if idle {
             self.refresh_files_changed(cx);
+            // What ended while nobody looked is `done` in the sidebar until
+            // they do; a turn that ended in a problem is `stopped early`
+            // instead, which does not wait to be looked at.
+            if !self.looking {
+                self.unseen = true;
+            }
         }
         // The meter moved: the inspector reads again the figures it explains,
         // once no turn is running (a report is over the saved conversation,
@@ -333,46 +365,126 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Read this workspace's saved sessions again.
-    fn refresh_sessions(&mut self, cx: &mut Context<Self>) {
-        let Some(link) = &self.link else {
-            return;
-        };
-        let memory = Arc::clone(&link.memory);
-        let workspace = self.workspace.clone();
-        let listed = link.bridge.run(async move {
-            sessions::workspace_sessions(|n| memory.list_sessions(n), &workspace).await
-        });
-        let clock = self.clock;
-        cx.spawn(async move |this, cx| {
-            let listed = match listed.await {
-                Ok(listed) => listed,
-                Err(failed) => {
-                    tracing::warn!(%failed, "the sessions were not listed");
-                    return;
-                }
-            };
-            let rows = sessions::rows(listed, clock.now_utc());
-            let _ = this.update(cx, |ws, cx| {
-                ws.sessions = rows;
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// Show `rows` as this workspace's sessions; for a scripted window.
+    /// Show `rows` as this workspace's saved sessions and `current` as the one
+    /// in front; for a scripted window, whose [`Shell`] lists them.
     pub fn set_sessions(&mut self, rows: Vec<SessionRow>, current: Option<String>) {
-        self.sessions = rows;
+        self.scripted_rows = rows;
         self.current = current;
     }
 
-    /// The folder's name, for the sidebar's group header.
-    fn workspace_name(&self) -> String {
-        self.workspace.file_name().map_or_else(
-            || self.workspace.to_string_lossy().into_owned(),
-            |name| name.to_string_lossy().into_owned(),
-        )
+    /// The rows [`Self::set_sessions`] was given.
+    pub(super) fn scripted_rows(&self) -> &[SessionRow] {
+        &self.scripted_rows
+    }
+
+    /// The window this session is one of.
+    #[must_use]
+    pub fn shell(&self) -> Option<Entity<Shell>> {
+        self.shell.as_ref().and_then(WeakEntity::upgrade)
+    }
+
+    /// The window's way to the agent, if this session has one.
+    pub(super) fn link(&self) -> Option<&Link> {
+        self.link.as_ref()
+    }
+
+    /// The folder the session works in.
+    #[must_use]
+    pub fn folder(&self) -> &std::path::Path {
+        &self.workspace
+    }
+
+    /// What the session is doing, from its agent's state (`app.md` §5, §13):
+    /// the sidebar shows it, and the dock badge counts the ones waiting.
+    #[must_use]
+    pub fn state(&self) -> State {
+        if self.conversation.question.is_some() {
+            State::Waiting
+        } else if self.conversation.running() {
+            State::Running
+        } else if self.conversation.stopped() {
+            State::Stopped
+        } else if self.unseen {
+            State::Done
+        } else {
+            State::Idle
+        }
+    }
+
+    /// The session's name until it is saved under one: the first line of its
+    /// first message.
+    #[must_use]
+    pub fn title(&self) -> String {
+        self.conversation
+            .first_message()
+            .map_or_else(|| "New session".to_string(), str::to_string)
+    }
+
+    /// Whether the session has said nothing yet: the empty session of
+    /// `app.md` §9.16.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        !self.conversation.has_turns() && self.notices.is_empty()
+    }
+
+    /// The person looks at the session, or stops: what ended while they did
+    /// not is `done` until they do.
+    pub fn set_looking(&mut self, looking: bool, cx: &mut Context<Self>) {
+        if self.looking == looking {
+            return;
+        }
+        self.looking = looking;
+        if looking && self.unseen {
+            self.unseen = false;
+        }
+        cx.notify();
+    }
+
+    /// Put a saved session's turns in the conversation and tell the agent it
+    /// is the session in use (`AgentOp::LoadSession`): the id every later op
+    /// names. The session is the memory capability's; nothing is saved here.
+    pub fn resume_saved(
+        &mut self,
+        id: String,
+        messages: &[agent::model::Message],
+        cx: &mut Context<Self>,
+    ) {
+        self.conversation
+            .replay(crate::conversation::saved_turns(messages));
+        self.current = Some(id.clone());
+        self.transcript.touch();
+        if let Some(link) = &self.link {
+            let op_tx = link.op_tx.clone();
+            let loaded = link.bridge.run(async move {
+                let (reply, answer) = tokio::sync::oneshot::channel();
+                op_tx
+                    .send(AgentOp::LoadSession {
+                        session_id: id,
+                        reply,
+                    })
+                    .await
+                    .map_err(|_| "the agent stopped".to_string())?;
+                answer
+                    .await
+                    .map_err(|_| "the agent dropped the reply".to_string())?
+            });
+            cx.spawn(async move |this, cx| {
+                let why = match loaded.await {
+                    Ok(Ok(())) => return,
+                    Ok(Err(why)) => why,
+                    Err(failed) => failed.to_string(),
+                };
+                let _ = this.update(cx, |ws, cx| ws.notice(why, cx));
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    /// Give the empty session its starters.
+    pub fn set_starters(&mut self, starters: Starters, cx: &mut Context<Self>) {
+        self.starters = starters;
+        cx.notify();
     }
 }
 
@@ -395,9 +507,30 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         transcript::sync_cards(self, window, cx);
         let t = *tokens(cx);
-        let sidebar = (!self.sidebar_hidden).then(|| sidebar::render(self, cx));
         let narrow = window.viewport_size().width.as_f32() < pane::REPLACES_BELOW;
         let (replaces, beside) = (self.pane_open() && narrow, self.pane_open() && !narrow);
+        // The empty session puts the composer in the middle of the centre
+        // column with its starters, and moves it down with the first
+        // message (§9.16); a pane or a question needs the usual layout.
+        let empty = empty::applies(self);
+        let centre = if empty {
+            empty::render(self, window, cx).into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                // Under 1280 px the pane takes the transcript's place.
+                .child(if replaces {
+                    pane::render(self, window, cx, false).into_any_element()
+                } else {
+                    transcript::render(self, cx).into_any_element()
+                })
+                .child(composer::render(self, window, cx))
+                .into_any_element()
+        };
         h_flex()
             .id("workspace")
             .test_support()
@@ -408,22 +541,12 @@ impl Render for Workspace {
             .text_color(t.text)
             .on_action(cx.listener(Self::on_do))
             .capture_key_down(cx.listener(Self::on_key))
-            .children(sidebar)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    // Under 1280 px the pane takes the transcript's place.
-                    .child(if replaces {
-                        pane::render(self, window, cx, false).into_any_element()
-                    } else {
-                        transcript::render(self, cx).into_any_element()
-                    })
-                    .child(composer::render(self, window, cx)),
+            .on_mouse_move(cx.listener(Self::drag_pane_edge))
+            .on_mouse_up(
+                gpui_kit::MouseButton::Left,
+                cx.listener(|ws, _, _, cx| ws.drop_pane_edge(cx)),
             )
+            .child(centre)
             .children(beside.then(|| pane::render(self, window, cx, true)))
             .children(pane::commit::render(self, cx))
             .children(self.palette.clone())

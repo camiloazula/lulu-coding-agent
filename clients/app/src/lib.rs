@@ -16,11 +16,14 @@ pub mod catalog;
 pub mod clock;
 pub mod composer;
 pub mod conversation;
+pub mod directory;
 pub mod facts;
+pub mod fleet;
 pub mod help;
 pub mod inspector;
 pub mod keymap;
 pub mod menus;
+pub mod notify;
 pub mod palette;
 pub mod popover;
 pub mod popovers;
@@ -29,18 +32,22 @@ pub mod sections;
 pub mod sessions;
 pub mod settings;
 pub mod slash;
+pub mod starters;
 pub mod theme;
 pub mod views;
+pub mod window_state;
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::component::{Root, TitleBar};
 use gpui_kit::{px, size, AppContext as _, Bounds, WindowAppearance, WindowBounds, WindowOptions};
 
 use crate::bridge::Bridge;
-use crate::views::{Link, Workspace};
+use crate::views::{Env, Link, Shell, Workspace};
+use crate::window_state::WindowState;
 
 /// The product's name, in the menu bar.
 pub const APP_NAME: &str = "Lulu";
@@ -54,17 +61,21 @@ const MIN_SIZE: (f32, f32) = (1100., 640.);
 /// to unlock it first.
 const BOOT_LIMIT: Duration = Duration::from_mins(5);
 
-/// How long quitting waits for the agent's teardown, which bounds itself
-/// at five seconds (`boot::shutdown`).
-const QUIT_LIMIT: Duration = Duration::from_secs(10);
+/// How long quitting waits for the agents' teardown, which bounds itself at
+/// five seconds each (`Fleet::shutdown`).
+const QUIT_LIMIT: Duration = Duration::from_secs(30);
 
 /// The window's options: the title bar is transparent, so the sidebar runs
-/// to the top edge and holds the window controls (§7).
-pub fn window_options(cx: &gpui_kit::App) -> WindowOptions {
+/// to the top edge and holds the window controls (§7). `kept` is the size the
+/// window was left at, if there is one.
+pub fn window_options(cx: &gpui_kit::App, kept: &WindowState) -> WindowOptions {
+    let (width, height) = kept.size.map_or(WINDOW_SIZE, |(width, height)| {
+        (width.max(MIN_SIZE.0), height.max(MIN_SIZE.1))
+    });
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
-            size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
+            size(px(width), px(height)),
             cx,
         ))),
         window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
@@ -88,34 +99,63 @@ fn log_panics() {
     }));
 }
 
+/// The folder the first session works in: the one the app was started in,
+/// unless that is the file system's root (what the Finder starts an app in),
+/// in which case the last workspace it was left on, else the home folder.
+fn launch_folder(kept: &WindowState) -> std::path::PathBuf {
+    let here = std::env::current_dir().ok();
+    if let Some(here) = here.filter(|here| here.parent().is_some()) {
+        return here;
+    }
+    kept.workspaces
+        .iter()
+        .find(|path| path.is_dir())
+        .cloned()
+        .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from))
+        .unwrap_or_else(|| std::path::PathBuf::from("/"))
+}
+
 /// Start the agent, then open the window over it. On macOS the app ends
 /// inside [`gpui_kit::Application::run`] (the system's `terminate:` exits the
 /// process), so everything that must happen on the way out happens in the
 /// app's quit observer: whatever starts the quit (⌘Q, closing the window,
-/// Dock › Quit, logging out), the agent is torn down first, within its
+/// Dock › Quit, logging out), the agents are torn down first, within their
 /// limit, and then the log is flushed.
 pub fn run() -> anyhow::Result<()> {
     log_panics();
     boot::apply_home()?;
     let bridge = Bridge::new()?;
-    let booted = match bridge.block_on_for(BOOT_LIMIT, boot::boot()) {
+    let state_path = agent::StorageDirs::lulu_home()
+        .root()
+        .join(window_state::FILE);
+    let kept = WindowState::load(&state_path);
+    let folder = launch_folder(&kept);
+    let booted = match bridge.block_on_for(BOOT_LIMIT, boot::boot(folder)) {
         Ok(booted) => booted?,
         Err(failed) => anyhow::bail!("the agent did not start: {failed}"),
     };
     let boot::Booted {
         op_tx,
         events,
-        task,
+        fleet,
         memory,
         workspace,
         facts,
         saver,
         integrations,
         catalog,
+        code,
         notices,
         telemetry,
     } = booted;
     let events = bridge.forward(events, |event| event);
+    let env = Env {
+        fleet: fleet.clone(),
+        bridge: bridge.clone(),
+        memory: Arc::clone(&memory),
+        saver: Arc::clone(&saver),
+        state_path: Some(state_path),
+    };
     let link = Link {
         bridge: bridge.clone(),
         op_tx,
@@ -123,7 +163,7 @@ pub fn run() -> anyhow::Result<()> {
         saver,
     };
     // Taken once, by the quit observer.
-    let teardown = Rc::new(RefCell::new(Some((task, telemetry))));
+    let teardown = Rc::new(RefCell::new(Some((fleet, telemetry))));
     gpui_kit::application()
         .with_assets(assets::AppAssets)
         .run(move |cx| {
@@ -132,9 +172,11 @@ pub fn run() -> anyhow::Result<()> {
                 tracing::error!("theme: {e}");
             }
             cx.on_app_quit(move |_| {
-                if let Some((task, telemetry)) = teardown.borrow_mut().take() {
-                    if let Err(failed) = bridge.block_on_for(QUIT_LIMIT, boot::shutdown(task)) {
-                        tracing::warn!(%failed, "the agent's teardown did not finish");
+                if let Some((fleet, telemetry)) = teardown.borrow_mut().take() {
+                    if let Err(failed) =
+                        bridge.block_on_for(QUIT_LIMIT, async move { fleet.shutdown().await })
+                    {
+                        tracing::warn!(%failed, "the agents' teardown did not finish");
                     }
                     // Flushes the log file and the trace exporter.
                     drop(telemetry);
@@ -157,15 +199,21 @@ pub fn run() -> anyhow::Result<()> {
                 system_dark,
             );
             theme::set_dark(dark, None, cx);
-            let options = window_options(cx);
+            let options = window_options(cx, &kept);
             let opened = cx.open_window(options, |window, cx| {
-                let workspace = cx.new(|cx| {
+                let folder = workspace.clone();
+                let first = cx.new(|cx| {
                     let mut ws =
                         Workspace::new(Some(link), Some(events), facts, workspace, window, cx);
                     ws.notices = notices;
                     ws
                 });
-                cx.new(|cx| Root::new(workspace, window, cx))
+                let shell = cx.new(|cx| {
+                    let mut shell = Shell::new(Some(env), kept, window, cx);
+                    shell.adopt_first(first, folder, code, window, cx);
+                    shell
+                });
+                cx.new(|cx| Root::new(shell, window, cx))
             });
             match opened {
                 // Closing the window ends the app.

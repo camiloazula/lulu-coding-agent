@@ -98,11 +98,13 @@ impl Act {
                     | Builtin::Compact
                     | Builtin::Aside
                     | Builtin::Retry
+                    | Builtin::Resume
             ),
-            Self::CycleMode => true,
-            Self::NewSession | Self::OpenWorkspace | Self::SearchSessions | Self::Switch(_) => {
-                false
-            }
+            Self::CycleMode
+            | Self::NewSession
+            | Self::OpenWorkspace
+            | Self::SearchSessions
+            | Self::Switch(_) => true,
         }
     }
 

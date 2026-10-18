@@ -134,7 +134,8 @@ fn window(
                 ws
             });
             entity = Some(workspace.clone());
-            cx.new(|cx| Root::new(workspace, window, cx))
+            let shell = lulu_app::views::Shell::over(workspace, window, cx);
+            cx.new(|cx| Root::new(shell, window, cx))
         })
         .unwrap();
     (handle.into(), entity.unwrap())

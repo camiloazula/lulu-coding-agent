@@ -26,14 +26,14 @@ use super::boards::{
 };
 
 /// The file the Approval board's edit is about, relative to the workspace.
-const SHELL_RS: &str = "clients/cli/src/tui/shell.rs";
+pub(crate) const SHELL_RS: &str = "clients/cli/src/tui/shell.rs";
 
 /// Longest anything may take before it counts as hung.
 const DEADLINE: Duration = Duration::from_secs(30);
 
 /// The call the permission capability would ask about: the edit of the
 /// board, its session rule the one the capability itself would name.
-fn approval(id: u64, call: &str) -> AgentEvent {
+pub(crate) fn approval(id: u64, call: &str) -> AgentEvent {
     let args = json!({
         "path": SHELL_RS,
         "old_str": "hint(\"esc\", \"leave out\")",
@@ -51,7 +51,7 @@ fn approval(id: u64, call: &str) -> AgentEvent {
 }
 
 /// The board's third turn up to the edit it asks about.
-fn beats_to_the_question() -> Vec<Beat> {
+pub(crate) fn beats_to_the_question() -> Vec<Beat> {
     vec![
         Beat::Events(vec![super::boards::thought(
             "The card says leave out where the rule says skip. ",
@@ -70,7 +70,7 @@ fn beats_to_the_question() -> Vec<Beat> {
     ]
 }
 
-fn render(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+pub(crate) fn render(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
         window.render_frame(cx);
@@ -104,13 +104,13 @@ fn selected(
     .unwrap()
 }
 
-fn press(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
+pub(crate) fn press(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
     cx.update_window(handle.into(), |_, window, cx| window.press(key, cx))
         .unwrap();
     render(cx, handle);
 }
 
-fn click(
+pub(crate) fn click(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     id: impl Into<gpui_kit::ElementId>,
@@ -125,7 +125,7 @@ fn click(
 }
 
 /// Keep rendering and running what is parked until `ready`.
-fn wait_for(
+pub(crate) fn wait_for(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     what: &str,
@@ -319,7 +319,8 @@ fn linked(cx: &mut HeadlessAppContext, workspace: PathBuf) -> Linked {
                 ws
             });
             entity = Some(ws.clone());
-            cx.new(|cx| Root::new(ws, window, cx))
+            let shell = lulu_app::views::Shell::over(ws, window, cx);
+            cx.new(|cx| Root::new(shell, window, cx))
         })
         .unwrap();
     render(cx, handle);

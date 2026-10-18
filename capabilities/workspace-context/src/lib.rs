@@ -39,6 +39,7 @@ mod guard;
 mod state;
 
 pub use capability::WorkspaceContextCapability;
+pub use context::git_branch;
 
 /// Build the workspace-context capability for the registry.
 #[must_use]

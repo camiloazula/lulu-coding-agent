@@ -70,6 +70,36 @@ pub struct Saver {
     /// runs whole whether or not the window that started it is open, and a
     /// window opened meanwhile sees it here: no second job overlaps the first.
     keying: Mutex<Option<ProviderName>>,
+    /// Every agent running (one per open session): a saved config is handed
+    /// to all of them, not only the one in front.
+    agents: Mutex<Vec<AgentEntry>>,
+    /// The folder whose project config the merged document holds: the one the
+    /// app was started in. Agents in any other folder run on the user's own
+    /// file alone, so a cloned repository's config does not follow a session
+    /// into another one.
+    project: Mutex<Option<std::path::PathBuf>>,
+    /// Where the answers of the agents that rebuilt in the background go, to
+    /// move their sessions' trays.
+    landed: Mutex<Option<futures::channel::mpsc::UnboundedSender<Landed>>>,
+}
+
+/// An agent the saver hands config to.
+#[derive(Clone)]
+pub struct AgentEntry {
+    pub op_tx: tokio::sync::mpsc::Sender<agent::AgentOp>,
+    /// The folder it works in, resolved.
+    pub folder: std::path::PathBuf,
+    /// The session it is on now (empty: none yet): the conversation whose
+    /// gauge a reload republishes.
+    pub session: String,
+}
+
+/// What a background agent answered to a config handed to it.
+pub struct Landed {
+    pub op_tx: tokio::sync::mpsc::Sender<agent::AgentOp>,
+    pub config: Config,
+    pub renames: Vec<(ProviderName, ProviderName)>,
+    pub answer: Result<Option<agent::ModelRef>, String>,
 }
 
 struct Docs {
@@ -94,6 +124,89 @@ impl Saver {
                 global: Arc::new(global),
             }),
             keying: Mutex::new(None),
+            agents: Mutex::new(Vec::new()),
+            project: Mutex::new(None),
+            landed: Mutex::new(None),
+        }
+    }
+
+    /// The folder whose project config the merged document holds.
+    pub fn set_project_folder(&self, folder: std::path::PathBuf) {
+        *self.project.lock().unwrap_or_else(PoisonError::into_inner) = Some(folder);
+    }
+
+    /// The config an agent working in `folder` (resolved) runs on: the merged
+    /// one in the folder the app started in, the user's own file's anywhere
+    /// else.
+    pub fn config_in(&self, folder: &std::path::Path) -> Config {
+        let project = self.project.lock().unwrap_or_else(PoisonError::into_inner);
+        match project.as_deref() {
+            Some(project) if project != folder => self.global(),
+            _ => self.config(),
+        }
+    }
+
+    /// An agent started in `folder` (resolved): a saved config reaches it too.
+    pub fn add_agent(
+        &self,
+        op_tx: tokio::sync::mpsc::Sender<agent::AgentOp>,
+        folder: std::path::PathBuf,
+    ) {
+        let mut agents = self.agents.lock().unwrap_or_else(PoisonError::into_inner);
+        agents.retain(|known| !known.op_tx.is_closed());
+        if !agents.iter().any(|known| known.op_tx.same_channel(&op_tx)) {
+            agents.push(AgentEntry {
+                op_tx,
+                folder,
+                session: String::new(),
+            });
+        }
+    }
+
+    /// The agent on `op_tx` is on the session `id` now.
+    pub fn set_agent_session(&self, op_tx: &tokio::sync::mpsc::Sender<agent::AgentOp>, id: &str) {
+        let mut agents = self.agents.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(entry) = agents
+            .iter_mut()
+            .find(|known| known.op_tx.same_channel(op_tx))
+        {
+            entry.session = id.to_string();
+        }
+    }
+
+    /// The agent running on `op_tx`, if the saver knows it.
+    pub fn agent(&self, op_tx: &tokio::sync::mpsc::Sender<agent::AgentOp>) -> Option<AgentEntry> {
+        self.agents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|known| known.op_tx.same_channel(op_tx))
+            .cloned()
+    }
+
+    /// The agents running, other than the one on `op_tx`.
+    pub fn other_agents(
+        &self,
+        op_tx: &tokio::sync::mpsc::Sender<agent::AgentOp>,
+    ) -> Vec<AgentEntry> {
+        self.agents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|known| !known.op_tx.is_closed() && !known.op_tx.same_channel(op_tx))
+            .cloned()
+            .collect()
+    }
+
+    /// Send what the background agents answer to `to`.
+    pub fn landed_to(&self, to: futures::channel::mpsc::UnboundedSender<Landed>) {
+        *self.landed.lock().unwrap_or_else(PoisonError::into_inner) = Some(to);
+    }
+
+    /// A background agent answered a reload.
+    pub fn land(&self, landed: Landed) {
+        if let Some(to) = &*self.landed.lock().unwrap_or_else(PoisonError::into_inner) {
+            let _ = to.unbounded_send(landed);
         }
     }
 

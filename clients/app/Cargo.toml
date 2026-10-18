@@ -36,6 +36,7 @@ gpui-component-macros = { workspace = true }
 tokio = { workspace = true }
 futures = { workspace = true }
 anyhow = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 # When a saved session was last used (`2h ago`), in the sidebar.
@@ -59,6 +60,13 @@ capability-memory     = { path = "../../capabilities/memory" }
 capability-mcp        = { path = "../../capabilities/mcp" }
 capability-browser    = { path = "../../capabilities/browser" }
 capability-permission = { path = "../../capabilities/permission" }
+
+# The dock icon's badge (`app.md` §6): the count of sessions waiting on you.
+# gpui has system notifications but no badge; these are the bindings it is
+# built on already (gpui-pre-macos), used through their safe methods.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSDockTile", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSThread"] }
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }

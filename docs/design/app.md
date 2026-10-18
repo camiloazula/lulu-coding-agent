@@ -10,7 +10,7 @@ composer, its attachments, the tray and the four popovers are built (#455,
 "As built" under §9.12), and the context inspector from the meter (#456, "As built" below it). The keymap, the menu bar, the palette and the Help window
 are built (#461, §6, §9.13, §10). The Settings window is built (#462, "As built"
 under §9.12). The review pane, Steps and Changes with revert and commit, is built
-(#460, §14). The question card, the problem buttons and the shell and aside cards are built (#457, "As built (#457)" under §9.12). Everything else here is design
+(#460, §14). The question card, the problem buttons and the shell and aside cards are built (#457, "As built (#457)" under §9.12). Several sessions and workspaces at once, the sidebar's search, notifications, the dock badge, the empty session and what the window keeps between launches are built (#458, "As built (#458)" under §13). Everything else here is design
 (2026-10-17, revised the same day on the rethink below). The work is epic
 #449, milestone "Lulu app", tickets #451 to #464. The mockups are the canvas "Lulu app design"
 (https://claude.ai/artifact/B4TSmDY9zxQPLZtNjDZiby), eleven boards, dark
@@ -235,8 +235,7 @@ state are kept between launches. Sound is off by default.
   title is its highlighted row. With the sidebar hidden (`⌘B`) the window
   controls sit over the transcript's top-left gutter with the sidebar
   toggle beside them, and the current session's title and workspace in
-  muted after it, so the folder is never out of sight. (`⌘B` hides the sidebar today; the
-  gutter, the toggle and the title are left for the sessions ticket, #458.)
+  muted after it, so the folder is never out of sight (built, #458).
 - **Sidebar** (260 px, `sunk`, `⌘B` hides it): a search field over every
   session's title and transcript (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
   then each open workspace as a group, its name and branch and a
@@ -262,7 +261,7 @@ state are kept between launches. Sound is off by default.
   words the status line held (`press esc again to clear`, `enter queues
   while the turn runs`) take the tray's left side for the moment they
   apply.
-- **Review pane** (480 px, `sunk`, `⇧⌘O`, or a click on any row): two
+- **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): two
   tabs, Steps and Changes (§14), the counts beside them; a close button;
   a footer row of its keys.
 
@@ -589,10 +588,10 @@ dark:
 
 | Board | Shows |
 |---|---|
-| Empty session | Two workspaces in the sidebar, one session running and one waiting in the other workspace; the composer centred with its tray; Pick up with the running session; three starters from the workspace |
+| Empty session (`app-empty-dark.png`, `app-empty-light.png`) | Two workspaces in the sidebar, one session running and one waiting in the other workspace; the composer centred with its tray; Pick up with the running session; three starters from the workspace |
 | Working | Two folded turns, the current turn open with its steps, a running `Run` whose output streams in the pane's Steps tab, the live line with a Stop button, a queued message with edit and remove, a row's hover actions |
 | Done | The finished turn, its footer linking to the pane's Changes tab: two files, the chosen one's diff, Open in editor, Revert file, Commit 2 files… |
-| Approval | The question card with its three buttons and `why am I asked?`; the sidebar marking this session and another workspace's session as waiting; that session's question as a notification with Allow once / Deny / Open session. Built (#457): the card, the step saying `waiting on you`, the disabled composer; the sidebar markers and the notification come with the sessions ticket (#458) |
+| Approval (`app-approval-dark.png`, `app-approval-sessions-dark.png`) | The question card with its three buttons and `why am I asked?`; the sidebar marking this session and another workspace's session as waiting; that session's question as a notification with Allow once / Deny / Open session. Built (#457, #458): the card, the step saying `waiting on you`, the disabled composer, the sidebar markers and the notification (`-sessions-` is the two-workspace board) |
 | Model popover (`app-model-popover-dark.png`, `-light.png`) | The tray's model pressed; the picker over the composer with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
 | Context inspector (`app-context-dark.png`, `-light.png`, `app-context-limits.png`) | The meter at 82% pressed; the stacked bar and its legend, what compacting would free, Compact now; Engine and limits… opened |
 | States | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray (the composer part is `app-composer-attachments.png`) |
@@ -604,7 +603,7 @@ dark:
 Working and Done have theirs (#454: `target/screenshots/app-working-dark.png`,
 `app-done-dark.png`, and `app-done-light-diff.png` for the Light board's diff
 inline); their panes have theirs too (#460: `app-working-pane-dark.png`,
-`app-done-pane-dark.png`, `app-done-pane-light.png` and the commit dialog's); Approval and States have theirs (#457: `tests/screenshots/cards.rs`, `app-approval-dark.png`, `app-states-dark.png`); Palette and Help have theirs (#461: `tests/screenshots/palette_help.rs`;
+`app-done-pane-dark.png`, `app-done-pane-light.png` and the commit dialog's); Approval and States have theirs (#457: `tests/screenshots/cards.rs`, `app-approval-dark.png`, `app-states-dark.png`; #458: `tests/screenshots/sessions.rs`, the Empty session board dark and light and the Approval board with two workspaces); Palette and Help have theirs (#461: `tests/screenshots/palette_help.rs`;
 dark and light for the palette, the Keys, tools and About sections for
 Help); Settings has its own (#462: `tests/screenshots/settings.rs`, run alone
 with `cargo test -p lulu-app --test screenshots -- settings`: the board dark and
@@ -657,6 +656,116 @@ once:
 - Search (`⇧⌘F`) runs over titles and transcripts of every workspace and
   opens the match's session at the turn.
 
+### As built (#458)
+
+Where several sessions and workspaces depart from the design above, and why:
+
+- **One agent per open session** (`fleet.rs`). An `agent::Agent` runs one turn
+  at a time (the ops that arrive during one wait), so two sessions run at once
+  only if each has an agent. The window starts one when a session is opened
+  (new, clicked in the sidebar, found by search, picked up), on the bridge's
+  runtime, and they all stop when the app quits. A session is still the memory
+  capability's: ids, transcripts and paths have the owner they always had and
+  the app saves nothing. Each agent has a memory capability of its own over the
+  one store (a session boundary drops the claims on the ids that capability
+  reserved and never saved, all of them, so a shared instance would let a new
+  agent take another's reservation; the claims are files in the store, so the
+  instances agree), and the window lists, searches and loads through another.
+  Each gets an io capability rooted in the folder of its session
+  (`LocalIo::with_workspace`), which is how a second workspace's tools, shell and
+  git branch are that folder's, and an MCP capability of its own for each
+  folder (a server has one list of roots, set by whichever agent bound the
+  capability last, so one for all would hand a folder's servers another's
+  folder); the sessions of a folder share theirs, and the Settings window drives
+  the first folder's (a change to the server list reaches another folder's
+  capability when its agents rebuild). The browser is shared. There is no way to
+  close a session yet: its agent lives until the app quits. An agent that is
+  being started is counted: asking again for the same saved session (a double
+  click, `⌘N` twice, Pick up and a search hit) starts nothing, and the session
+  is the new agent's from the moment it is adopted, before its turns are read.
+- **Each session is a `Workspace` entity** with its own agent, conversation,
+  transcript list, pane (and its width), composer text, queue, popovers, facts
+  and question, so switching loses nothing and a turn goes on behind. `Shell`
+  (`views/shell.rs`) is the window's root: it draws the sidebar and the
+  session in front, lists each workspace's saved sessions and branch, and
+  watches every session. The Settings window acts on the session in front; a
+  saved config is handed to every other agent too (`AgentOp::RefreshConfig`, so
+  it rebuilds when idle, never under a turn) and a session's tray follows it
+  when it comes to the front.
+- **The folder** the first session works in is the one the app was started in,
+  unless that is `/` (what the Finder starts an app in): then the workspace it
+  was last left on, else the home folder. The config the app runs on is the
+  user's file with the project config of that folder, and only in that folder:
+  an agent in any other runs on the user's file alone, because a cloned
+  repository's `instructions` are added to the prompt as workspace content and
+  must not follow a session into another repository. A folder's own
+  `.lulu/config.yaml` is not read for it yet. A config saved in Settings is
+  handed to every agent with the renames, each for its own folder and
+  session, and the tray of a session follows its agent's answer.
+- **State beside a session's name** is the agent's: `⠋` and `running` while a
+  turn runs; `⊘` and `waiting on you` while a question waits; `▲` and `stopped
+  early` while the last turn ended in a problem (until the next turn); `✓` and
+  `done` for a turn that ended while you were not looking (until you look: the
+  session in front with the window in front); else when it was last used. A
+  session not saved yet is the first row of its workspace, named by its first
+  message. The ring in the sidebar does not turn: it is drawn still.
+- **`⌘1…9`** is the nth row of the sidebar in its order across workspaces, and
+  opens the session if it is only saved. **`⌘N`** is a session in the workspace
+  of the one in front (the empty one already there if there is one). **`⌘O`**
+  is the platform's folder chooser; the folder joins the sidebar with a session
+  in it.
+- **Search** (`⇧⌘F`, `/resume`) is the field at the top of the sidebar: titles
+  match at once, transcripts through the memory capability's search 150 ms
+  after the typing pauses (every match is asked for, and those of the open
+  workspaces kept: the best twenty of all of them may be in closed folders), both
+  limited to sessions of the open workspaces (the palette's Sessions group stays
+  across all of them). Folders are resolved once, when a workspace or a hit is
+  read (off the window's thread), never while drawing. `enter` or a click
+  opens the match; a transcript match opens at the first turn whose message or
+  answer holds the words, unfolded and scrolled to. A session opened from
+  disk is replayed from what is saved: each turn as your message and the answer,
+  never its steps (a session saves nothing else, `sessions.md`).
+- **Notifications.** A question or a finished turn in a session that is not in
+  front (or with the window behind) is announced: while the window is in front as
+  a card at its top right, as the board draws it; while it is behind as the
+  system's notification (gpui's, with the same buttons). Outside an app bundle
+  the system declines to deliver, so a build run with `cargo run` shows nothing
+  while the window is behind; when it comes back, the questions still waiting
+  and the turns that finished unseen are cards again. A question asked while its
+  session was in front is announced once the session is left or the window goes
+  behind (it was not before: nobody had been told). Allow once and Deny answer the question in that session's agent
+  through the permission capability's op (a deny stops its turn), and only the
+  question the notification was about: a press on a notice whose question has
+  moved on answers nothing. Open session switches. A notice is taken back when
+  its question is over or the session comes to the front. The dock badge counts
+  the sessions waiting on you. `app.notifications` off posts nothing; `app.sound`
+  on plays the system's alert (`afplay`) with each; the badge does not depend on
+  either. The finished-turn card goes by itself after eight seconds.
+- **The empty session** draws when a session has no turn and nothing runs, waits
+  or is open at its side. What it offers is read once the workspace's saved
+  sessions have been listed, so it is there in the first session and after
+  `⌘O`. Pick up is the newest saved session of the workspace
+  with what it is doing or when it was used; Or begin with offers, in this order
+  and no more than three: the files the last session changed (read from the io
+  capability's saved record, `capability_io::recorded_paths`: no agent is
+  loaded for it), a symbol (the first function of the file with the most symbols
+  in the code capability's repository map) and the gates (the first of
+  `verify`, `check`, `ci`, `test`, `lint` in the justfile). One click sends the
+  message, which the words of the starter and the model's prompt both say.
+- **Kept between launches** (`window_state.rs`): the window's size, the review
+  pane's width (its left edge is dragged, 320 to 760 px), whether the sidebar
+  is shown and the workspaces, in `app-state.json` in the Lulu home, written
+  off the window's thread 400 ms after a change. Nothing of a session is in it.
+- **Not built**: closing a session or a workspace, reordering, an unread count
+  per workspace, and a branch for a worktree (`.git` is a file there, which the
+  workspace-context capability does not read either).
+- Tests: `tests/screenshots/sessions.rs` draws the two boards and walks the
+  states, `⌘1…9`, the cards and the system notices with a stand-in agent, and, in
+  the live test, runs two sessions in two workspaces at once on real agents
+  against a loopback fake model, answers a question from the other session's
+  card (the file is written in that workspace only), opens a session found by
+  search at its turn and reads back what the window kept.
+
 ## 14. Review
 
 The pane's Changes tab is the session's working set: every file a tool of
@@ -681,7 +790,7 @@ Where the pane departs from the design above, and why:
   has nothing to drag. The pane is a 480 px column on the right (`sunk`, a
   1 px `line` on its left) that the window lays out beside the transcript, or
   in its place under 1280 px (`pane::REPLACES_BELOW`); the composer stays
-  under either. Its width is not resizable and not yet kept between launches.
+  under either. Its width is 480 px until its left edge is dragged (320 to 760 px; #458) and is kept between launches.
 - **Opening.** `⇧⌘O` toggles it on the tab it was on (Steps the first time),
   a click on a step row, a thought or a rejected draft opens that step, the turn footer's `N
   files changed` opens Changes, and `/expand` typed in the composer opens the

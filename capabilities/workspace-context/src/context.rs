@@ -325,13 +325,15 @@ pub(crate) async fn render_context(
     block
 }
 
-/// Best-effort current git branch: read `.git/HEAD` and parse the ref. Returns
+/// Best-effort current git branch: read `.git/HEAD` and parse the ref (a
+/// frontend's sidebar reads the same, so what it shows is what each request
+/// carries). Returns
 /// `None` when there is no repo, a detached HEAD, or `.git` is a worktree file.
 ///
 /// Reads asynchronously and NOT cached: the branch can legitimately change
 /// mid-session if the user switches it in another terminal, and the request
 /// hook calls this on every model round-trip within a turn.
-async fn git_branch(dir: &Path) -> Option<String> {
+pub async fn git_branch(dir: &Path) -> Option<String> {
     let head = tokio::fs::read_to_string(dir.join(".git").join("HEAD"))
         .await
         .ok()?;
