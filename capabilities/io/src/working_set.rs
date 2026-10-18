@@ -6,11 +6,13 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::{
-    CapabilityContext, ChangeKind, ChangedFile, FileSides, RevertPlan, StatusRow, WorkingSet,
-    WorkingSetError,
+    CapabilityContext, ChangeEvent, ChangeKind, ChangedFile, FileSides, Outside, RevertPlan,
+    StatusRow, WorkingSet, WorkingSetError,
 };
+use tokio::sync::mpsc;
 
 use crate::changes::{kind_of, line_counts, ChangeRecord, Content, Seen, Tracked};
+use crate::format::sha256_hex;
 use crate::state::{Inner, SandboxError};
 
 pub(crate) struct IoWorkingSet {
@@ -58,6 +60,61 @@ impl IoWorkingSet {
     }
 }
 
+/// How `compared` differs from its base, as a row of the Changes tab.
+fn changed_file(roots: &[PathBuf], compared: &Compared) -> Option<ChangedFile> {
+    let kind = kind_of(&compared.base, &compared.current)?;
+    let (added, removed) = line_counts(&compared.base, &compared.current);
+    Some(ChangedFile {
+        path: display_path(roots, &compared.tracked.path),
+        kind,
+        added,
+        removed,
+        writes: compared.tracked.writes,
+    })
+}
+
+/// The change event for `path`: how it differs from its base now (`tracked`
+/// and `base` as the record holds them, `None` when the path left the
+/// record). Reads the file.
+pub(crate) fn change_event(
+    roots: &[PathBuf],
+    path: &Path,
+    tracked: Option<Tracked>,
+    base: Option<Content>,
+) -> ChangeEvent {
+    let file = tracked.zip(base).and_then(|(tracked, base)| {
+        let current = Content::read_now(roots, &tracked.path);
+        changed_file(
+            roots,
+            &Compared {
+                tracked,
+                base,
+                current,
+            },
+        )
+    });
+    ChangeEvent {
+        path: display_path(roots, path),
+        file,
+    }
+}
+
+/// What a revert of `compared` would discard that the session did not write.
+fn outside(compared: &Compared) -> Outside {
+    let since_last_write = match (&compared.tracked.seen, &compared.current) {
+        (Seen::Absent, Content::Absent) => false,
+        (Seen::Absent, _) => true,
+        (Seen::Sha(left), Content::Bytes(now)) => *left != sha256_hex(now),
+        (Seen::Sha(_), Content::Absent) => true,
+        // Unknown, or a file too large to compare: not claimed.
+        (Seen::Unknown, _) | (Seen::Sha(_), Content::Unavailable) => false,
+    };
+    Outside {
+        since_last_write,
+        before_first_write: compared.tracked.drifted,
+    }
+}
+
 fn compared(record: &ChangeRecord, roots: &[PathBuf], tracked: Tracked) -> Compared {
     Compared {
         base: record.base_content(&tracked.base),
@@ -93,18 +150,7 @@ impl WorkingSet for IoWorkingSet {
             record
                 .tracked()
                 .into_iter()
-                .filter_map(|tracked| {
-                    let compared = compared(&record, &roots, tracked);
-                    let kind = kind_of(&compared.base, &compared.current)?;
-                    let (added, removed) = line_counts(&compared.base, &compared.current);
-                    Some(ChangedFile {
-                        path: display_path(&roots, &compared.tracked.path),
-                        kind,
-                        added,
-                        removed,
-                        writes: compared.tracked.writes,
-                    })
-                })
+                .filter_map(|tracked| changed_file(&roots, &compared(&record, &roots, tracked)))
                 .collect()
         })
         .await
@@ -128,6 +174,7 @@ impl WorkingSet for IoWorkingSet {
             path: display_path(&self.inner.workspace, &compared.tracked.path),
             base: bytes_of(&compared.base),
             current: bytes_of(&compared.current),
+            outside: outside(&compared),
         })
     }
 
@@ -150,6 +197,10 @@ impl WorkingSet for IoWorkingSet {
             remove,
             content,
         })
+    }
+
+    async fn subscribe(&self, ctx: &CapabilityContext) -> mpsc::UnboundedReceiver<ChangeEvent> {
+        self.record(ctx).await.subscribe()
     }
 
     async fn revert(&self, ctx: &CapabilityContext, path: &str) -> Result<(), WorkingSetError> {

@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use agent::capabilities_core::{ChangeKind, ChangedFile, FileSides};
+use agent::capabilities_core::{ChangeKind, ChangedFile, FileSides, Outside};
 use agent::model::LabelTarget;
 use agent::present::FileChange;
 use agent::{AgentEvent, RevertError, ShellError, ToolLabel};
@@ -70,6 +70,30 @@ pub fn change_of(sides: &FileSides) -> FileChange {
         path: sides.path.clone(),
         before: sides.base.as_deref().map(text),
         after: sides.current.as_deref().map(text).unwrap_or_default(),
+    }
+}
+
+/// What a revert would discard that the session did not write, in words for
+/// the question, or `None` when it discards only the session's own changes
+/// (`app.md` §14). The base is the file as the session first saw it, so the
+/// revert also drops an editor's change made between the session's read and
+/// its first write, or after its last write.
+#[must_use]
+pub fn discards(outside: Outside) -> Option<String> {
+    match (outside.before_first_write, outside.since_last_write) {
+        (false, false) => None,
+        (true, false) => Some(
+            "This also discards a change made outside the session, between its read of the file and its first write."
+                .to_string(),
+        ),
+        (false, true) => Some(
+            "This also discards a change made outside the session since its last write."
+                .to_string(),
+        ),
+        (true, true) => Some(
+            "This also discards changes made outside the session, between its read and its first write and since its last write."
+                .to_string(),
+        ),
     }
 }
 
@@ -209,6 +233,7 @@ mod tests {
             path: "a.rs".to_string(),
             base: base.map(|text| text.as_bytes().to_vec()),
             current: current.map(|text| text.as_bytes().to_vec()),
+            outside: Outside::default(),
         };
         let created = change_of(&sides(None, Some("fn a() {}\n")));
         assert_eq!(
@@ -322,6 +347,29 @@ mod tests {
             "git commit · 2 files · Say skip"
         );
         assert_eq!(commit_target("x", 1), "git commit · 1 file · x");
+    }
+
+    #[test]
+    fn the_question_says_what_a_revert_discards_that_is_not_the_sessions() {
+        assert_eq!(discards(Outside::default()), None);
+        let before = discards(Outside {
+            before_first_write: true,
+            since_last_write: false,
+        })
+        .unwrap();
+        let since = discards(Outside {
+            before_first_write: false,
+            since_last_write: true,
+        })
+        .unwrap();
+        let both = discards(Outside {
+            before_first_write: true,
+            since_last_write: true,
+        })
+        .unwrap();
+        assert!(before.contains("first write") && !before.contains("last write"));
+        assert!(since.contains("last write") && !since.contains("first write"));
+        assert!(both.contains("first write") && both.contains("last write"));
     }
 
     #[test]

@@ -171,7 +171,9 @@ pub struct SessionRule {
 impl SessionRule {
     /// The rule that covers `tool_name(args)`, or `None` when no rule can.
     /// Skills' trust prompt is covered by its skill (`review`), and any
-    /// other tool but `bash` as a whole (`edit`). A `bash` command is
+    /// other tool but `bash` as a whole (`edit`), except a revert, which is
+    /// asked every time ([`crate::REVERT_CALL`]: each puts back a different
+    /// file, so allowing one would allow the next). A `bash` command is
     /// covered only when it has the positive shape: a bare program name
     /// that is neither a runner nor an interpreter, then, as its first
     /// word only, a bare subcommand that runs nothing (`cargo test`), then
@@ -181,6 +183,9 @@ impl SessionRule {
     /// the same.
     #[must_use]
     pub fn for_call(tool_name: &str, args: &Value) -> Option<Self> {
+        if tool_name == crate::REVERT_CALL {
+            return None;
+        }
         let program = match ToolIdentity::parse(tool_name) {
             // Skills' trust prompt, asked through the approval channel: its
             // rule is the skill, since allowing it trusts that skill only.
@@ -284,6 +289,15 @@ mod tests {
 
     fn words(command: &str) -> Option<String> {
         bash(command).map(|rule| rule.words().to_string())
+    }
+
+    /// A revert is asked every time: no rule covers it, so its question
+    /// offers no allow for the session.
+    #[test]
+    fn a_revert_has_no_session_rule() {
+        let revert = json!({ "path": "a.rs", "action": "restore", "content": "" });
+        assert!(SessionRule::for_call(crate::REVERT_CALL, &revert).is_none());
+        assert!(SessionRule::for_call("edit", &json!({ "path": "a.rs" })).is_some());
     }
 
     /// The positive shape: a program, maybe a subcommand, then plain flags.

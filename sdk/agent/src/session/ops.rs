@@ -158,6 +158,15 @@ pub enum AgentOp {
         session_id: String,
         reply: oneshot::Sender<Vec<ChangedFile>>,
     },
+    /// Send `AgentEvent::WorkingSetChanged` for each change to `session_id`'s
+    /// record from now on (a write, a revert, a path dropped), in place of
+    /// asking `WorkingSet` again. Ask for the list once after this, to start
+    /// from: no change is missed between the two, since ops are taken in
+    /// order. Asking again replaces the watch; a session that is cleared
+    /// ends it (ask again for the new one). Answered at once, even mid-turn.
+    WatchChanges {
+        session_id: String,
+    },
     /// One of those files as the session first saw it and as it is now
     /// (what a diff is drawn from). Read-only, answered at once.
     FileSides {

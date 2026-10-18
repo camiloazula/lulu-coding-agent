@@ -1068,6 +1068,7 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
                     path: "clients/cli/src/tui/shell.rs".to_string(),
                     base: Some(KEYS_BEFORE.as_bytes().to_vec()),
                     current: Some(KEYS_AFTER.as_bytes().to_vec()),
+                    outside: agent::capabilities_core::Outside::default(),
                 },
                 cx,
             );
@@ -1119,11 +1120,39 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     click_on(&mut cx, handle, "revert-file");
     assert!(has(&mut cx, handle, "revert-confirm"), "it asks");
     assert!(!has(&mut cx, handle, "revert-file"));
+    assert!(
+        !has(&mut cx, handle, "revert-discards"),
+        "only the session's own changes are put back: nothing to warn of"
+    );
     click_on(&mut cx, handle, "revert-cancel");
     assert!(
         has(&mut cx, handle, "revert-file"),
         "cancelled: nothing happened"
     );
+    // A change made in an editor between the session's read and its first
+    // write goes with the revert: the question says so before it asks.
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.set_sides(
+                &agent::capabilities_core::FileSides {
+                    path: "clients/cli/src/tui/shell.rs".to_string(),
+                    base: Some(KEYS_BEFORE.as_bytes().to_vec()),
+                    current: Some(KEYS_AFTER.as_bytes().to_vec()),
+                    outside: agent::capabilities_core::Outside {
+                        before_first_write: true,
+                        since_last_write: false,
+                    },
+                },
+                cx,
+            );
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+    click_on(&mut cx, handle, "revert-file");
+    assert!(has(&mut cx, handle, "revert-discards"), "it says what goes");
+    assert!(has(&mut cx, handle, "revert-confirm"));
+    click_on(&mut cx, handle, "revert-cancel");
 
     // Commit opens its dialog, every file checked.
     click_on(&mut cx, handle, "commit");

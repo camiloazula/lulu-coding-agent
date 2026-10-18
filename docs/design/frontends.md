@@ -134,7 +134,9 @@ are gated as a write and a `bash` call and fail safe. Where it is shown:
   footer, which shows `N files changed`, and the review pane's Changes tab lists the
   files, with the diff against what the session first saw, Revert and Commit.
   Both come from `AgentOp::WorkingSet`, which reads the disk: how many recorded
-  files differ from their base now. `/status` counts the record alone, with no
+  files differ from their base now. The app reads it once and then keeps the
+  list by `AgentEvent::WorkingSetChanged` (`AgentOp::WatchChanges`), never by
+  asking again. `/status` counts the record alone, with no
   file read, so the two can differ once `bash` or an editor has touched a
   recorded file.
 

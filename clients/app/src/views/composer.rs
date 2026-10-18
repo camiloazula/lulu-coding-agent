@@ -440,6 +440,7 @@ impl Workspace {
                 ws.composer.reserving = None;
                 if let Ok(id) = reserved {
                     ws.current.get_or_insert(id);
+                    ws.follow_changes(cx);
                 }
                 cx.notify();
             });

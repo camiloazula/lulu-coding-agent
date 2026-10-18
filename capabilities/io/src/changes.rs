@@ -12,6 +12,13 @@
 //! never kept: a diff and a revert read it from disk. The `/status` count
 //! needs no disk at all: it compares the base with what the session last left.
 //!
+//! A frontend can subscribe ([`ChangeRecord::subscribe`]) and hear, after each
+//! write, revert or dropped path, how that file now differs from its base
+//! (`ChangeEvent`), in place of asking for the whole list again. Nothing is read
+//! or compared for a record nobody subscribed to. The first write of a path also
+//! notes whether the file on disk was not what the session had read
+//! (`Entry::drifted`): the base keeps the read, so a revert drops that change.
+//!
 //! Saved as a journal, never rewritten as a whole: each base is a file of its
 //! own (named by its digest) under the session's `changes` folder, and
 //! `index.jsonl` gets one small line per write. A write is recorded before the
@@ -24,8 +31,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use tokio::sync::mpsc;
+
 use capabilities_core::workspace_fs;
-use capabilities_core::{CapabilityContext, ChangeKind};
+use capabilities_core::{CapabilityContext, ChangeEvent, ChangeKind};
 use serde::{Deserialize, Serialize};
 
 use crate::format::sha256_hex;
@@ -216,6 +225,9 @@ struct Entry {
     base: Base,
     seen: Seen,
     writes: u32,
+    /// The file on disk was not what the session had read when it first
+    /// wrote it: the base is the file as read, so a revert drops that change.
+    drifted: bool,
 }
 
 /// A path of the record, as a query returns it.
@@ -223,7 +235,9 @@ struct Entry {
 pub(crate) struct Tracked {
     pub(crate) path: PathBuf,
     pub(crate) base: Base,
+    pub(crate) seen: Seen,
     pub(crate) writes: u32,
+    pub(crate) drifted: bool,
 }
 
 #[derive(Default)]
@@ -253,13 +267,18 @@ impl State {
     /// is ignored.
     fn apply(&mut self, line: &Line) {
         match line {
-            Line::Begin { path, base } => {
+            Line::Begin {
+                path,
+                base,
+                drifted,
+            } => {
                 let entry = self.files.entry(path.clone()).or_insert_with(|| {
                     let base = base.clone().unwrap_or(Base::Unavailable);
                     Entry {
                         seen: Seen::of_base(&base),
                         base,
                         writes: 0,
+                        drifted: *drifted,
                     }
                 });
                 entry.writes = entry.writes.saturating_add(1);
@@ -282,12 +301,26 @@ impl State {
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Line {
     /// The session is about to write `path` (the first time, with its base).
-    Begin { path: PathBuf, base: Option<Base> },
+    Begin {
+        path: PathBuf,
+        base: Option<Base>,
+        /// See [`Entry::drifted`]; only the first write of a path says it.
+        #[serde(default, skip_serializing_if = "is_false")]
+        drifted: bool,
+    },
     /// The write is over: this is what the path holds.
     Settle { path: PathBuf, seen: Seen },
     /// The first write of `path` failed before it changed anything: the
     /// session never touched it.
     Forget { path: PathBuf },
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+fn is_false(flag: &bool) -> bool {
+    !flag
 }
 
 /// Where a session's record is saved: a folder under a workspace root.
@@ -324,7 +357,7 @@ impl Store {
     /// so what it holds is not trusted.
     fn sound(&self, line: &Line) -> bool {
         match line {
-            Line::Begin { path, base } => {
+            Line::Begin { path, base, .. } => {
                 self.contains(path)
                     && match base {
                         Some(Base::Blob { sha, len }) => is_digest(sha) && *len <= MAX_BASE_BYTES,
@@ -454,6 +487,11 @@ pub fn recorded_paths(workspace: &Path, dir: &Path) -> Vec<PathBuf> {
 pub(crate) struct ChangeRecord {
     state: Mutex<State>,
     store: Option<Store>,
+    /// The workspace roots a path is read under, to say how a file differs
+    /// from its base ([`Self::announce`]).
+    roots: Vec<PathBuf>,
+    /// Who asked to hear of each change ([`Self::subscribe`]).
+    watchers: Mutex<Vec<mpsc::UnboundedSender<ChangeEvent>>>,
     /// Saves go one at a time, in the order the writes happened.
     saving: tokio::sync::Mutex<()>,
 }
@@ -468,10 +506,12 @@ impl ChangeRecord {
         })
     }
 
-    fn from_loaded(store: Option<Store>, state: State) -> Self {
+    fn from_loaded(store: Option<Store>, roots: &[PathBuf], state: State) -> Self {
         Self {
             state: Mutex::new(state),
             store,
+            roots: roots.to_vec(),
+            watchers: Mutex::new(Vec::new()),
             saving: tokio::sync::Mutex::new(()),
         }
     }
@@ -491,7 +531,9 @@ impl ChangeRecord {
         .await
         .unwrap_or_default();
         ctx.session_state
-            .get_or_insert_with(STATE_OWNER, RECORD_KEY, || Self::from_loaded(store, state))
+            .get_or_insert_with(STATE_OWNER, RECORD_KEY, || {
+                Self::from_loaded(store, roots, state)
+            })
     }
 
     /// [`Self::of`] for a caller that cannot wait (`/status`). The saved
@@ -504,7 +546,9 @@ impl ChangeRecord {
         let store = Self::store_for(ctx, roots);
         let state = store.as_ref().map(Store::load).unwrap_or_default();
         ctx.session_state
-            .get_or_insert_with(STATE_OWNER, RECORD_KEY, || Self::from_loaded(store, state))
+            .get_or_insert_with(STATE_OWNER, RECORD_KEY, || {
+                Self::from_loaded(store, roots, state)
+            })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -514,13 +558,14 @@ impl ChangeRecord {
     /// A record saved in `dir` under `workspace`, for a test.
     #[cfg(test)]
     pub(crate) fn saved_at(workspace: PathBuf, dir: PathBuf) -> Self {
+        let roots = vec![workspace.clone()];
         let store = Store {
-            roots: vec![workspace.clone()],
+            roots: roots.clone(),
             workspace,
             dir,
         };
         let state = store.load();
-        Self::from_loaded(Some(store), state)
+        Self::from_loaded(Some(store), &roots, state)
     }
 
     /// A `read` returned `bytes` for `key`: remember them as the base a first
@@ -549,6 +594,7 @@ impl ChangeRecord {
     /// [`Self::settle`] when the change happens and [`Self::undo`] when not.
     pub(crate) async fn begin(&self, key: &Path, before: Content) -> Began {
         let (previous, created, blob, line) = {
+            let mut drifted = false;
             let mut state = self.lock();
             let known = state.files.get(key).map(|entry| entry.seen.clone());
             let mut blob = None;
@@ -558,7 +604,11 @@ impl ChangeRecord {
                 let content = match state.seen.remove(key) {
                     Some(read) => {
                         state.seen_bytes = state.seen_bytes.saturating_sub(read.len());
-                        Content::Bytes(read)
+                        let read = Content::Bytes(read);
+                        // What is on disk now is not what the session read:
+                        // the base keeps the read, so a revert drops the change.
+                        drifted = before != Content::Unavailable && before != read;
+                        read
                     }
                     None => before,
                 };
@@ -583,6 +633,7 @@ impl ChangeRecord {
             let line = Line::Begin {
                 path: key.to_path_buf(),
                 base,
+                drifted,
             };
             state.apply(&line);
             let created = known.is_none();
@@ -606,6 +657,7 @@ impl ChangeRecord {
         };
         self.lock().apply(&line);
         self.save(None, line).await;
+        self.announce(key).await;
     }
 
     /// The change `began` did not happen: `key` holds what it did before. A
@@ -623,6 +675,46 @@ impl ChangeRecord {
         };
         self.lock().apply(&line);
         self.save(None, line).await;
+        self.announce(key).await;
+    }
+
+    /// Hear of every change from now on, one per write, revert or dropped
+    /// path. The stream ends when the record is dropped.
+    pub(crate) fn subscribe(&self) -> mpsc::UnboundedReceiver<ChangeEvent> {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        self.watchers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(sender);
+        receiver
+    }
+
+    /// Tell the subscribers how `key` differs from its base now. Nothing is
+    /// read or compared when nobody listens.
+    async fn announce(&self, key: &Path) {
+        {
+            let mut watchers = self.watchers.lock().unwrap_or_else(PoisonError::into_inner);
+            watchers.retain(|watcher| !watcher.is_closed());
+            if watchers.is_empty() {
+                return;
+            }
+        }
+        let tracked = self.get(key);
+        let base = tracked
+            .as_ref()
+            .map(|tracked| self.base_content(&tracked.base));
+        let (roots, path) = (self.roots.clone(), key.to_path_buf());
+        let Ok(event) = tokio::task::spawn_blocking(move || {
+            crate::working_set::change_event(&roots, &path, tracked, base)
+        })
+        .await
+        else {
+            return;
+        };
+        self.watchers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|watcher| watcher.send(event.clone()).is_ok());
     }
 
     async fn save(&self, blob: Option<(String, Arc<Vec<u8>>)>, line: Line) {
@@ -654,7 +746,9 @@ impl ChangeRecord {
         self.lock().files.get(key).map(|entry| Tracked {
             path: key.to_path_buf(),
             base: entry.base.clone(),
+            seen: entry.seen.clone(),
             writes: entry.writes,
+            drifted: entry.drifted,
         })
     }
 
@@ -666,7 +760,9 @@ impl ChangeRecord {
             .map(|(path, entry)| Tracked {
                 path: path.clone(),
                 base: entry.base.clone(),
+                seen: entry.seen.clone(),
                 writes: entry.writes,
+                drifted: entry.drifted,
             })
             .collect()
     }

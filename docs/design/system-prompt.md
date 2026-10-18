@@ -19,3 +19,11 @@
 Same-all-turn text goes in the system prompt (`append_system_context`). What
 changes goes at the end (`append_tail_context`). Engines cache the start of a
 request, so a block that moves is evaluated again on every request.
+
+## A note for one request
+
+What the model must know once, because something happened outside its turn,
+goes at the end of the next request and nowhere else: a revert the person made
+(`present::reverted`, `present::removed`, one line each) is told with the
+request that follows it and not repeated. The run loop adds it before the
+capabilities' own tail blocks and takes it once the request is built.

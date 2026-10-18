@@ -906,6 +906,24 @@ pub fn repeat_cut(dropped: usize) -> String {
     )
 }
 
+/// The note the request after a revert carries (`system-prompt.md`), one
+/// line for a file put back: the model's next edit must not build on content
+/// that is gone. A revert is the person's, not the model's.
+#[must_use]
+pub fn reverted(path: &str) -> String {
+    format!(
+        "The user put `{path}` back to the content the session first saw, before your changes to it. What you remember of it from after your changes is gone: read it again before you edit it."
+    )
+}
+
+/// [`reverted`] for a file the session created, which the revert removed.
+#[must_use]
+pub fn removed(path: &str) -> String {
+    format!(
+        "The user removed `{path}`: it did not exist when the session first saw it. It is gone with your changes to it; write it again only if you mean to create it."
+    )
+}
+
 /// A silent cut's notice words (§9.9): `The server read 4k of 9.1k tokens
 /// and dropped the rest; old tool output was shed to fit`. The server cut the
 /// conversation without an error (some engines do), so the person

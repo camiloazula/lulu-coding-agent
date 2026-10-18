@@ -187,6 +187,14 @@ pub enum AgentEvent {
     /// session state are now reset. The CLI uses this as the boundary for
     /// ignoring stale events after `/clear` cancels an in-flight turn.
     SessionCleared,
+    /// A change to `session_id`'s working set (`AgentOp::WatchChanges`): a
+    /// tool wrote a file, or a revert put one back. `change.file` is the row
+    /// the file now makes, `None` when it no longer differs from the content
+    /// the session first saw. It may arrive in the middle of a turn.
+    WorkingSetChanged {
+        session_id: String,
+        change: capabilities_core::ChangeEvent,
+    },
     /// Interactive approval request emitted by the agent's approval gateway
     /// when the current mode requires user confirmation for a tool call.
     /// The CLI is expected to surface a prompt and send back an

@@ -228,7 +228,7 @@ async fn bypass_runs_a_revert_without_asking() {
 }
 
 #[tokio::test]
-async fn allowing_reverts_for_the_session_never_allows_the_models_writes() {
+async fn a_revert_is_asked_every_time_and_a_stale_allow_for_the_session_keeps_nothing() {
     let session = Session::new(true);
     session.put("a.txt", "base\n");
     session.put("b.txt", "base\n");
@@ -239,15 +239,21 @@ async fn allowing_reverts_for_the_session_never_allows_the_models_writes() {
         .tool("write", json!({"path": "b.txt", "content": "edited\n"}))
         .await;
 
+    // No rule covers a revert (each puts back a different file), so a frontend
+    // that still answers "allow for this session" allows this one revert...
     session
         .revert("a.txt", Answer::new(ApprovalDecision::AllowForSession))
         .await
         .unwrap();
-    // The kept rule covers a later revert without asking...
-    let channel = Answer::new(ApprovalDecision::Deny("not asked".into()));
-    session.revert("b.txt", channel.clone()).await.unwrap();
-    assert!(channel.asked().is_empty());
-    // ...and a `write` still has to ask.
+    // ...and the next is asked again.
+    let channel = Answer::new(ApprovalDecision::Deny("asked".into()));
+    assert_eq!(
+        session.revert("b.txt", channel.clone()).await,
+        Err(RevertError::Denied("asked".into()))
+    );
+    assert_eq!(channel.asked().len(), 1, "the second revert asks");
+    assert_eq!(session.text("b.txt").as_deref(), Some("edited\n"));
+    // A `write` still has to ask.
     let mut ctx = session.ctx();
     ctx.approval = Arc::new(DeferredApproval);
     let outcome = session

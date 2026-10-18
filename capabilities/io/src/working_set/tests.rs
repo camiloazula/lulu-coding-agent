@@ -442,3 +442,143 @@ async fn a_saved_record_cannot_claim_a_file_outside_the_workspace() {
         Err(WorkingSetError::NotTracked("/etc/hosts".into()))
     );
 }
+
+/// A revert puts back the file as the session read it, so it also drops a
+/// change made outside the session: between the read and the first write, or
+/// after the last write. Both are found from the record and the disk, and a
+/// file the session alone changed has none.
+#[tokio::test]
+async fn what_a_revert_would_discard_that_is_not_the_sessions_is_found() {
+    let session = Session::new();
+    let ctx = session.ctx(SessionState::new());
+    let working_set = session.io.working_set().unwrap();
+    let write = |name: &'static str, content: &'static str| serde_json::json!({"path": name, "content": content});
+
+    // Changed in an editor between the read and the first write.
+    session.put("drift.txt", "one\n");
+    session
+        .call(&ctx, "read", serde_json::json!({"path": "drift.txt"}))
+        .await;
+    session.put("drift.txt", "editor\n");
+    session
+        .call(&ctx, "write", write("drift.txt", "session\n"))
+        .await;
+    // Written by the session alone, then changed in an editor.
+    session.put("late.txt", "one\n");
+    session
+        .call(&ctx, "write", write("late.txt", "session\n"))
+        .await;
+    session.put("late.txt", "editor\n");
+    // Written by the session alone.
+    session.put("clean.txt", "one\n");
+    session
+        .call(&ctx, "write", write("clean.txt", "session\n"))
+        .await;
+    // Created by the session, then edited outside.
+    session
+        .call(&ctx, "write", write("new.txt", "session\n"))
+        .await;
+    session.put("new.txt", "editor\n");
+
+    let outside = |sides: capabilities_core::FileSides| sides.outside;
+    let sides = |name: &'static str| {
+        let working_set = working_set.clone();
+        let ctx = ctx.clone();
+        async move { outside(working_set.sides(&ctx, name).await.unwrap()) }
+    };
+    let drift = sides("drift.txt").await;
+    assert_eq!(
+        (drift.before_first_write, drift.since_last_write),
+        (true, false)
+    );
+    let late = sides("late.txt").await;
+    assert_eq!(
+        (late.before_first_write, late.since_last_write),
+        (false, true)
+    );
+    assert!(!sides("clean.txt").await.any());
+    assert!(sides("new.txt").await.since_last_write);
+
+    // The mark is saved with the record: a resumed session still has it.
+    let resumed = session.ctx(SessionState::new());
+    let sides = working_set.sides(&resumed, "drift.txt").await.unwrap();
+    assert!(sides.outside.before_first_write);
+}
+
+/// A subscriber hears each write and each revert, as a row of the Changes
+/// tab; a path the revert puts back, or that leaves the record, comes with no
+/// row. Nobody is told twice of what they did not ask for, and a record
+/// nobody listens to works nothing out.
+#[tokio::test]
+async fn a_subscriber_hears_every_write_and_revert() {
+    let session = Session::new();
+    let ctx = session.ctx(SessionState::new());
+    let working_set = session.io.working_set().unwrap();
+    session.put("a.txt", "one\ntwo\n");
+    // Before anyone listens: not announced.
+    session
+        .call(
+            &ctx,
+            "write",
+            serde_json::json!({"path": "early.txt", "content": "x\n"}),
+        )
+        .await;
+    let mut heard = working_set.subscribe(&ctx).await;
+    assert!(heard.try_recv().is_err());
+
+    session
+        .call(
+            &ctx,
+            "write",
+            serde_json::json!({"path": "a.txt", "content": "one\nTWO\nthree\n"}),
+        )
+        .await;
+    let event = heard.recv().await.unwrap();
+    assert_eq!(event.path, "a.txt");
+    let file = event.file.expect("the file differs from its base");
+    assert_eq!(
+        (file.kind, file.added, file.removed, file.writes),
+        (ChangeKind::Modified, 2, 1, 1)
+    );
+
+    session
+        .call(
+            &ctx,
+            "write",
+            serde_json::json!({"path": "b.txt", "content": "b\n"}),
+        )
+        .await;
+    let event = heard.recv().await.unwrap();
+    assert_eq!(
+        event.file.map(|file| (file.path, file.kind)),
+        Some(("b.txt".to_string(), ChangeKind::Added))
+    );
+
+    // Reverts are writes of the session's too.
+    working_set.revert(&ctx, "a.txt").await.unwrap();
+    let event = heard.recv().await.unwrap();
+    assert_eq!((event.path.as_str(), event.file), ("a.txt", None));
+    working_set.revert(&ctx, "b.txt").await.unwrap();
+    let event = heard.recv().await.unwrap();
+    assert_eq!((event.path.as_str(), event.file), ("b.txt", None));
+    assert!(heard.try_recv().is_err(), "one event per change");
+
+    // A write that fails drops its path from the record, and says so.
+    session.put("c.txt", "c\n");
+    std::fs::create_dir(session.file("dir")).unwrap();
+    let tools = session.io.tools();
+    let write = tools.iter().find(|t| t.def.name == "write").unwrap();
+    let _ = (write.handler)(
+        ctx.clone(),
+        serde_json::json!({"path": "dir", "content": "x"}),
+    )
+    .await;
+    while let Ok(event) = heard.try_recv() {
+        assert_eq!(event.file, None, "{event:?}");
+    }
+
+    // The stream ends with the record.
+    ctx.session_state.clear();
+    drop(ctx);
+    assert!(heard.recv().await.is_none());
+}

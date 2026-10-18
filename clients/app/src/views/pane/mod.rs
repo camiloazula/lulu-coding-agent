@@ -108,6 +108,8 @@ struct Find {
 /// The chosen file of the Changes tab, compared with its base.
 pub(super) struct Compared {
     pub change: agent::present::FileChange,
+    /// What a revert would discard that the session did not write.
+    pub outside: agent::capabilities_core::Outside,
     /// The diff, drawn for the theme in force.
     drawn: RefCell<Option<(bool, Rc<DiffBlock>)>>,
 }
@@ -128,6 +130,14 @@ pub struct Pane {
     rows: Vec<ChangeRow>,
     chosen: Option<String>,
     compared: Option<Compared>,
+    /// The session whose record this pane follows: it asked to hear of each
+    /// change to it (`AgentOp::WatchChanges`) and read its list once.
+    followed: Option<String>,
+    /// Cold reads of the record in flight, and the changes heard while they
+    /// are: a read answers as of when it was taken, so they are told again
+    /// over it.
+    reads: u32,
+    heard: Vec<agent::capabilities_core::ChangeEvent>,
     /// The file whose revert is being asked.
     asking: Option<String>,
     /// The commit dialog, while it is open.
@@ -163,6 +173,9 @@ impl Pane {
             rows: Vec::new(),
             chosen: None,
             compared: None,
+            followed: None,
+            reads: 0,
+            heard: Vec::new(),
             asking: None,
             commit: None,
             busy: false,
@@ -173,6 +186,12 @@ impl Pane {
             resizing: false,
             picture: None,
         }
+    }
+
+    /// Follow the session's record again (`follow_changes`), as a session
+    /// boundary ended the watch.
+    pub(in crate::views) fn unfollow(&mut self) {
+        self.followed = None;
     }
 
     /// The step the transcript marks as open in the pane.
@@ -196,6 +215,8 @@ impl Pane {
         self.rows.clear();
         self.chosen = None;
         self.compared = None;
+        self.followed = None;
+        self.heard.clear();
         self.asking = None;
         self.commit = None;
         self.notice = None;
@@ -285,7 +306,7 @@ impl Workspace {
         self.pane.notice = None;
         match tab {
             Tab::Steps => self.show_last_step_unless_shown(),
-            Tab::Changes => self.refresh_changes(cx),
+            Tab::Changes => self.read_changes(cx),
         }
         cx.notify();
     }
