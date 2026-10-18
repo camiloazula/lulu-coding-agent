@@ -1,17 +1,31 @@
 # The app design ("calm desktop")
 
-Status: built, as epic #449 (milestone "Lulu app", tickets #451 to #464): the
-foundation and the sidebar (#451), the transcript (#454, §15), the composer,
-its attachments, the tray and the four popovers (#455, §9.12), the context
-inspector (#456, §9.19), the question card, the problem buttons and the shell
-and aside cards (#457, §9.11), several sessions and workspaces at once
-(#458, §13), the review pane (#460, §14), the keymap, the menu bar, the
-palette and the Help window (#461, §6, §9.13, §10), the Settings window
-(#462, §10), the icons, the light theme and the screens (#463, §4, §5, §11).
+Status: implemented. The app is epic #449 (milestone "Lulu app"): sixteen
+tickets, fifteen pull requests of code and this one of docs. Where the build
+departs from the first design, the section that describes it says how and why.
+
+| Ticket | PR | What it built | Sections |
+|---|---|---|---|
+| #451 | #468 | `clients/app` on gpui-kit, the bridge, the theme, one window, the `-p` gates | §4, §7 |
+| #452 | #467 | one turn reducer in the SDK for every frontend | [frontends.md](frontends.md) |
+| #453 | #466 | registration, provider, model and key operations and the slash decisions moved from `clients/cli` into `sdk/agent` | [architecture.md](architecture.md) |
+| #454 | #471 | the transcript: folded turns, steps, diffs, Markdown, the live line, the queue | §9.4 to §9.9, §15 |
+| #455 | #472 | the composer, attachments, the tray and the four popovers | §9.1, §9.12 |
+| #456 | #473 | the context inspector | §9.19 |
+| #457 | #475 | the question card, problem buttons, the shell and aside cards | §9.10, §9.11, §9.17, §9.18 |
+| #458 | #477 | several sessions and workspaces, search, notifications, the dock badge, the empty session | §9.16, §13 |
+| #459 | #465 | the io capability's record of a session's writes, with revert | [sessions.md](sessions.md) |
+| #460 | #474 | the review pane: Steps and Changes | §14 |
+| #461 | #470 | the keymap, the menu bar, the palette, the Help window | §6, §9.13, §10 |
+| #462 | #476 | the Settings window | §10 |
+| #463 | #481 | the icon set, the light theme, a reference for every board | §4, §5, §11 |
+| #469 | #480 | a generated third-party notices file for each shipped binary | §10 (About) |
+| #478 | #479 | `just deny`: the zbus advisories ignored until 2026-11-18 | `deny.toml` |
+| #464 | this | the docs: this file, `frontends.md`, `architecture.md`, the backlog | |
+
 The first design was a canvas of eleven mockup boards, dark and light; the
-screenshot tests replaced them (§11), and where the built app differs from the
-words the first design used, this file says how and why. A change to what the
-app draws changes this file, the code and its screenshots together, as
+screenshot tests replaced them (§11). A change to what the app draws changes
+this file, the code and its screenshot references together, as
 [tui.md](tui.md) is the TUI's spec.
 
 The app is the fourth frontend. It depends on `sdk/` and `capabilities/`
@@ -43,7 +57,7 @@ something; the app changes each:
 | Printed rows cannot change | A flat transcript | Turns fold to one row; steps group under their turn (§9.4) |
 | No second column | `ctrl+o` on the alternate screen | A review pane beside the conversation: Steps, and Changes with per-file diffs, revert, open in editor, commit (§14) |
 | A sheet must replace the screen | The one sheet below the input | The tray's facts open popovers over the composer; Settings and Help are windows of their own (§9.12, §10) |
-| Cells cannot show an image | `[Image #N]` chips | Thumbnails in the composer; images in the transcript; drag and drop (§9.1) |
+| Cells cannot show an image | `[Image #N]` chips | Thumbnails in the composer and drag and drop (§9.1); in the transcript an image is still its chip (left for later, `docs/backlog.md`) |
 | No pointer | Hint rows | Links on every path, hover actions on rows, buttons on problems, no hint row (§6, §9.10) |
 | No system | The status line | Notifications, a dock badge, a menu bar, `⌘,` settings, window state kept (§6, §13) |
 
@@ -64,10 +78,11 @@ something; the app changes each:
    with an icon or a word.
 6. **State stays visible and live.** Workspace and branch as the sidebar's
    group header; mode, model, effort, profile and the meter in the tray;
-   each session's state beside its name; the guide in the context
-   inspector with its size.
-7. **Nothing exists only in the app.** Anything the app can do, the TUI can
-   do with a key, and the words are the same.
+   each session's state beside its name; what the next request carries
+   in the context inspector.
+7. **No rule exists only in the app.** Every setting, rule and word the app
+   uses is the SDK's, so the TUI reaches the same with a key or a command.
+   What only a window can do is listed in §12.
 
 ## 4. Tokens
 
@@ -110,7 +125,7 @@ the TUI).
   notification; 8 px on a diff block and a starter; 6 px on buttons; 4 px
   on rows and inputs; 3 px on keys and thumbnails. Shadow only under a
   popover, the palette and a notification. Buttons are 30 px tall.
-- **Theme**: `ui.theme: auto | dark | light`. `auto` follows the system: it is read at start and again whenever the system's appearance changes while the app runs (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Choosing one in Settings › Appearance applies at once to every window. Both sets are complete: the table's Light column is `Tokens::light()`. Every element has the same role in both: a token is a role, never a colour, so a view names the token and the theme picks the value; Three tests hold it. `theme.rs` names each token as a `Role` (so `mode_bypass` and `err`, both red, stay two roles) and asserts that each colour role keeps its hue in both sets (green done, red failed, amber attention, orange Lulu, blue auto), that text, muted, hint and line fade towards the ground in the same order, and that `sunk`, `bg` and `surface` rise in both. `tests/screenshots/theme.rs` reads the pixels the boards draw: the sidebar, transcript, composer and send button are `sunk`, `bg`, `surface` and `accent`, and the Working and States boards check, in each theme, that a done step is `ok`, the running ring `accent`, the thought and the queued row `hint`, the bypass mode, a failed problem and a failed run `mode_bypass` and `err`, so the one table is read in dark and in light. And every board of §11 is a reference in both. The system's change reaches the window through `theme::watch_system` (the window's appearance observer, then `follow_system` and a redraw); gpui offers no way to raise that platform event in a headless window, so the test calls `follow_system` and `choose` directly and the observer itself is untested.
+- **Theme**: `ui.theme: auto | dark | light`. `auto` follows the system: it is read at start and again whenever the system's appearance changes while the app runs (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Choosing one in Settings › Appearance applies at once to every window. Both sets are complete: the table's Light column is `Tokens::light()`. Every element has the same role in both: a token is a role, never a colour, so a view names the token and the theme picks the value. Three tests hold it. `theme.rs` names each token as a `Role` (so `mode_bypass` and `err`, both red, stay two roles) and asserts that each colour role keeps its hue in both sets (green done, red failed, amber attention, orange Lulu, blue auto), that text, muted, hint and line fade towards the ground in the same order, and that `sunk`, `bg` and `surface` rise in both. `tests/screenshots/theme.rs` reads the pixels the boards draw: the sidebar, transcript, composer and send button are `sunk`, `bg`, `surface` and `accent`, and the Working and States boards check, in each theme, that a done step is `ok`, the running ring `accent`, the thought and the queued row `hint`, the bypass mode, a failed problem and a failed run `mode_bypass` and `err`, so the one table is read in dark and in light. And every board of §11 is a reference in both. The system's change reaches the window through `theme::watch_system` (the window's appearance observer, then `follow_system` and a redraw); gpui offers no way to raise that platform event in a headless window, so the test calls `follow_system` and `choose` directly and the observer itself is untested.
 - **Cursor**: the caret in the composer and in a field being edited is a
   7 × 15 block in `accent`, blinking; the one thing that blinks.
 
@@ -180,8 +195,9 @@ says `ctrl`. `esc` is the same ladder; letters filter; `enter` is the one
 key that acts on the focused row. New to the app: `⌘N` a session in the
 current workspace, `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9`
 switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
-`⌘,` settings, `⌘W` closes the popover, the pane or the window, in that
-order (the palette, the popover and the window so far). Keys are spelled the way the menu
+`⌘,` settings, `⌘W` closes the palette, the context inspector, a tray
+popover, the pane's top layer (the commit dialog, the revert question, its
+search) or the pane, then the window, in that order. Keys are spelled the way the menu
 bar spells them (`⇧⌘F`, `⇧⌘O`): one spelling, derived from the stroke.
 
 There is no hint row under the composer. A window is discoverable in three
@@ -252,8 +268,8 @@ state are kept between launches. Sound is off by default.
 - **No header.** The sidebar runs to the window's top edge and holds the
   window controls, as Finder and the Claude app do; the transcript starts
   at the top. The workspace and its branch are the sidebar's group header,
-  live; the guide is in the context inspector with its size; a session's
-  title is its highlighted row. With the sidebar hidden (`⌘B`) the window
+  live; what the next request carries is in the context inspector; a
+  session's title is its highlighted row. With the sidebar hidden (`⌘B`) the window
   controls sit over the transcript's top-left gutter with the sidebar
   toggle beside them, and the current session's title and workspace in
   muted after it, so the folder is never out of sight (built, #458).
@@ -286,9 +302,13 @@ state are kept between launches. Sound is off by default.
   tabs, Steps and Changes (§14), the counts beside them; a close button;
   a footer row of its keys.
 
-Widths: the window is 1100 px wide at least. Under 1280 px the pane
-replaces the transcript instead of sitting beside it; under 1180 px the
-sidebar collapses to its glyphs.
+Widths: the window is 1100 px wide at least (and 640 high). The sidebar is
+260 px, or hidden with `⌘B`; the first design's collapse of the sidebar to its
+glyphs under 1180 px is not built, since the window cannot get that narrow and
+a hidden sidebar gives the room back. Under 1280 px the pane replaces the
+transcript instead of sitting beside it. The tray drops the profile when the
+centre column is under 760 px and shortens the model to its first word under
+620 px.
 
 ## 8. Formats and wording
 
@@ -300,29 +320,30 @@ saves.
 ## 9. Components
 
 Each of tui.md §9's components, what the app draws for it, and the
-gpui-component widget behind it (gpui-kit 0.6.1 → gpui-component 0.6.1).
+gpui-component widget behind it (gpui-kit 0.6.1 → gpui-component 0.6.1). Where the column says own, no
+gpui-component widget fits and the app draws it from `div`s and tokens.
 
 | § | Component | In the app | Widget |
 |---|---|---|---|
-| 9.1 | Input | The composer: `surface`, 6 px radius, full width. Attachments as thumbnails on a row above the text (an image shows itself, a long paste its name and size, each with a remove); then the text, one to eight rows, typed text in its colours, with the send button at its right (§5); then the tray (§7). Files and images drop onto it or paste into it. `enter` sends or queues; `⇧enter` a new line. Placeholder `Ask Lulu anything, or drop files here`; disabled under a question with `Answer the question above to continue` | `Textarea` with the TUI's typed-text colouring; the tray's facts are `Button` ghost |
+| 9.1 | Input | The composer: `surface`, 10 px radius, full width. Attachments as thumbnails on a row above the text (an image shows itself, a long paste its name and size, each with a remove); then the text, one to eight rows, typed text in its colours, with the send button at its right (§5); then the tray (§7). Files and images drop onto it or paste into it. `enter` sends or queues; `⇧enter` a new line. Placeholder `Ask Lulu anything, or drop files here`; disabled under a question with `Answer the question above to continue` | `Editor` (gpui-component's input in editor mode, the only mode that colours ranges; see below) with the TUI's typed-text colouring; the tray's facts are own buttons |
 | 9.2 | Hint row | None (§6) | |
 | 9.3 | Status line | The tray (§7) | own row in the composer |
-| 9.4 | Your message, and the turn | A turn is the unit. Open: your message behind an `accent` bar, its steps grouped under it, the answer, the footer with `N files changed` linking to the Changes tab. Done and not the last, it folds to one row: `▸`, your words cut to a third of the width behind the bar, the summary in muted, `N steps · +A −D · time` on the right; click unfolds. The last turn stays open; a turn with a problem stays open | `VirtualList` of turns, own rows |
+| 9.4 | Your message, and the turn | A turn is the unit. Open: your message behind an `accent` bar, its steps grouped under it, the answer, the footer with `N files changed` linking to the Changes tab. Done and not the last, it folds to one row: `▸`, your words cut to a third of the width behind the bar, the summary in muted, `N steps · +A −D · time` on the right; click unfolds. The last turn stays open; a turn with a problem stays open | `MessageScroller` (a virtual list that follows its tail) over own rows |
 | 9.5 | Reasoning | `◇ Thought for 3s ▸` in hint; live, `◇ Thinking…` and its last three rows; click opens it in the pane | own row |
-| 9.6 | Step | One row: glyph, verb bold, target muted, meta hint. A path in the target is a link to the editor; hover shows open-in-editor and copy; a running `Run` says `output in the pane` and its output streams there; click opens the step in the pane; three reads fold | own row |
+| 9.6 | Step | One row: glyph, verb bold, target muted, meta hint. A path in the target is a link to the editor; hover shows open-in-editor and copy; a running `Run` says `output in the pane`, where its command shows and its output once it ends (§14); click opens the step in the pane; three reads fold | own row |
 | 9.7 | Edit and diff | A `surface` block with a 1 px `line` border: number, sign, code in syntax colours; row and word tints; hunk headers; folded after 12 rows with the whole in the pane | `SyntaxHighlighter` (tree-sitter) over the diff's lines |
 | 9.8 | Assistant text | Markdown in Inter 14 px; inline code on `accent_soft`; fenced code in `surface` with syntax colours; paths are links; the footer under it | `TextView::markdown` |
 | 9.9 | Notice | `→ ` and one line in muted | own row |
-| 9.10 | Problem states | A block: glyph and bold title in its colour, the cause, then buttons: Resume / Start over / Try another model…; Try again / Compact the conversation / Cap the context window…; the first is primary. `enter` on an empty composer is still the first button | own block, `Button` |
-| 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter. A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card, `Button` ghost; `Notification` |
-| 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, anchored above the composer; a title row with scope and `⌘S` where a save applies; a filter; rows in groups; a detail line; a keys row. A **window** for Settings and Help (§10): sections on the left, content on the right, fields that save as you leave them. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch beside its word | `Popover` + `List`; `Settings`/`SettingGroup`/`SettingItem`; `Switch`, `Input`, `Select`, `Button` |
-| 9.13 | Palette | An overlay over a scrim, 640 px, 120 px from the top; filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen says it is not available until the sessions arrive; a setting opens the Settings window on its section: the rows are `Section › Row` over §10's twelve sections, named by `sections::Section`, the one list the window's navigation reads too. The filter is `Command`'s own (a search icon and a placeholder), not the first design's `⌘K` label | `Command` (`filterable(false)`, the TUI's rules), `Kbd` drawn as a bordered key |
-| 9.14 | File picker | A popover anchored to the composer, same rows as the TUI; dropping a file does the same without it | `Popover` + `List` |
+| 9.10 | Problem states | A block: glyph and bold title in its colour, the cause, then buttons: Resume / Start over / Try another model…; Try again / Compact the conversation / Cap the context window…; the first is primary. `enter` on an empty composer is still the first button | own block, own button (`cards/button.rs`) |
+| 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter. A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card; the notification is own too (`views/toast.rs`) and, with the window behind, gpui's system one |
+| 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, anchored above the composer; a title row with scope and `⌘S` where a save applies; a filter; rows in groups; a detail line; a keys row. A **window** for Settings and Help (§10): sections on the left, content on the right, fields that save as you leave them. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch beside its word | own popover shell (`views/popover.rs`) over a `popover::Sheet` model; Settings and Help are windows with `TitleBar`, own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input` |
+| 9.13 | Palette | An overlay over a scrim, 640 px, 120 px from the top; filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings window on its section: the rows are `Section › Row` over §10's twelve sections, named by `sections::Section`, the one list the window's navigation reads too. The filter is `Command`'s own (a search icon and a placeholder), not the first design's `⌘K` label | `Command` (`filterable(false)`, the TUI's rules), a bordered key cap of its own (`views/keycap.rs`) |
+| 9.14 | File picker | **Not built.** `@` types an `@` and Help marks the key `not built yet`. What works is dropping a file onto the composer, which becomes an `@path` mention (§9.1). The popover anchored to the composer, with the TUI's rows, is in `docs/backlog.md` | |
 | 9.15 | Detail view | The review pane's Steps tab (§14) | own panel (§14 says why not `Dock`) |
 | 9.16 | Welcome | None. An empty session shows the composer in the middle of the centre column, 760 px wide at most, with its tray; under it **Pick up**, the last session as a starter (`Resume … · running · 4 steps in`), and **Or begin with**, three starters drawn from the workspace (the files changed since the last session, the gates, a symbol); one click sends them. The composer moves to the bottom when the first message goes. No mark, version, tagline or path: those are the app icon and About (§10); the workspace is the sidebar | own |
 | 9.17 | Aside | A card in the live area, `line` border, `Aside` and `not saved`, the answer, then Keep in the conversation / Dismiss as buttons | own card |
 | 9.18 | Shell card | The same card: the run's row with `open in the pane`, the output's tail, then Save into the conversation (primary) / Skip | own card |
-| 9.19 | Context inspector | The meter's popover, 460 px on the right: a stacked bar of what the next request carries (system prompt and tools, workspace and skills, the conversation, the reply room kept free), each with its tokens; what compacting now would fold and free, and when autocompaction fires; Compact now (primary), Engine and limits… | own popover |
+| 9.19 | Context inspector | The meter's popover, 460 px on the right: a stacked bar of what the next request carries (system prompt and tools, workspace and skills, the conversation, the reply room kept free), each with its tokens; what compacting now would fold and free, and when autocompaction fires; Compact now (primary), Engine and limits… | the popover shell of §9.12, and a `Button` for Compact now |
 
 Steps' words, the problem titles, footers and notices are `agent::present`'s;
 the app says nothing of its own except its chrome.
@@ -376,9 +397,11 @@ How they are built, where it differs from the first design, and why:
   section, which opens on that provider (#462): keys are entered there and are
   kept in the OS keyring, never in the config file.
 - **Commands**: `/model`, `/mode`, `/effort`, `/thinking` and `/profile` open
-  their popover (their arguments are not read yet); `/aside`, `/retry` and
-  `!cmd` are built with the cards (#457); every other command
-  says it is not in the app yet.
+  their popover (their arguments are not read yet); `/context` and `/compact`
+  are the inspector's, `/aside`, `/retry` and `!cmd` the cards', the setting
+  commands Settings', `/resume` the sidebar's search. Four builtins are not in
+  the app yet and say `… is not available yet`: `/clear`, `/copy`, `/skills`
+  and `/status` (`docs/backlog.md`).
 - A popover's focused row is `raised` alone (no `›`), and the popover sits
   above the composer's box, level with its left edge.
 
@@ -473,9 +496,8 @@ The window (`clients/app/src/views/settings/`, its sections and commands in
   is an application's name or its bundle's path (`open -a`), empty is the
   default text editor (`open -t`), and one that starts with `-` is refused;
   the transcript's links read it at once. The theme is applied to every window
-  as it is chosen and read at start (`auto` follows the system as it is at
-  start). Notifications and sound are saved; the code that posts a
-  notification reads them when it exists (§6). Logs and telemetry are the TUI's
+  as it is chosen and read at start (`auto` follows the system, live; §4). Notifications and sound are saved and read by the code that posts a
+  notification (§13). Logs and telemetry are the TUI's
   Logs tab: the switch, the level, the telemetry fields, applied at once, and
   the folder the daily files go to with `Show in Finder`.
 - **The window**: one at a time (opening it again brings it forward and shows
@@ -597,8 +619,11 @@ narrow the list; a section starts unfiltered. A key whose part of the app is
 not built yet is marked `not built yet` in Keys (`Act::built`, the one list
 the window's own "not available yet" notice reads too). The Help menu, the
 sidebar's Help item and `?` on an empty composer open it too (`?` is typed
-anywhere else). The list scrolls; the first design's `… 9 more` is that scroll. Skills keep
-their own sheet, as a popover from the sidebar's Skills item.
+anywhere else). The list scrolls; the first design's `… 9 more` is that scroll. The first
+design gave Skills a sheet of its own, from the sidebar's Skills item and
+`/skills`; it is not built, and both say `… is not available yet`
+(`docs/backlog.md`). A skill runs from the palette's Skills group or as
+`/name`.
 
 ## 11. Screens
 
@@ -623,29 +648,33 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the eleven boards again and writes the references that no longer match
+renders the fifteen boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-| Board | Reference (`app-…`, dark and light) | Window | Shows |
+Fifteen boards, thirty references (each board is `app-<name>-dark.png` and
+`app-<name>-light.png`):
+
+| Board | Reference files | Window | Shows |
 |---|---|---|---|
-| Empty session | `empty` | 1440 × 900 | Two workspaces in the sidebar, one session running and one waiting in the other workspace; the composer centred with its tray; Pick up with the running session; three starters from the workspace |
-| Working | `working` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line with a Stop button, a queued message with edit and remove |
-| Done | `done` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed` |
-| Working, with the pane | `working-pane` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and `step N of M`, and the line that says the shell backend returns a command's output when it ends (§14) |
-| Done, with the pane | `done-pane` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: two files, the first one's diff against its base, Open in editor, Revert file and Commit 2 files… (§14) |
-| Approval | `approval`, `approval-sessions` (1440 × 900) | 1100 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop; the second picture has two workspaces, the sidebar marking this session and another workspace's as waiting, and that session's question as a notification with Allow once / Deny / Open session |
-| Model popover | `model-popover` | 1440 × 900 | The tray's model pressed; the picker over the composer with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
-| Context inspector | `context` | 1440 × 900 | The meter at 82% pressed; the stacked bar and its legend, what compacting would free, Compact now |
-| Context inspector, limits | `context-limits` | 1440 × 900 | The same with Engine and limits… opened: `/model`'s read-only rows inside the popover |
-| States | `states` | 1100 × 900 | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray |
-| Palette | `palette` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
-| Settings window | `settings-providers` | 1040 × 720 | The sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
-| Help window | `help` | 1040 × 720 | The sections, Keys by context with the key first on each row |
-| Light | `done-diff` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
+| Empty session | `app-empty-dark.png`, `app-empty-light.png` | 1440 × 900 | Two workspaces in the sidebar, one session running and one waiting in the other workspace; the composer centred with its tray; Pick up with the running session; three starters from the workspace |
+| Working | `app-working-dark.png`, `app-working-light.png` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line with a Stop button, a queued message with edit and remove |
+| Done | `app-done-dark.png`, `app-done-light.png` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed` |
+| Working, with the pane | `app-working-pane-dark.png`, `app-working-pane-light.png` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and `step N of M`, and the line that says the shell backend returns a command's output when it ends (§14) |
+| Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: two files, the first one's diff against its base, Open in editor, Revert file and Commit 2 files… (§14) |
+| Approval | `app-approval-dark.png`, `app-approval-light.png` | 1100 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
+| Approval, two workspaces | `app-approval-sessions-dark.png`, `app-approval-sessions-light.png` | 1440 × 900 | The sidebar marking this session and another workspace's as waiting, and that session's question as a notification with Allow once / Deny / Open session |
+| Model popover | `app-model-popover-dark.png`, `app-model-popover-light.png` | 1440 × 900 | The tray's model pressed; the picker over the composer with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
+| Context inspector | `app-context-dark.png`, `app-context-light.png` | 1440 × 900 | The meter at 82% pressed; the stacked bar and its legend, what compacting would free, Compact now |
+| Context inspector, limits | `app-context-limits-dark.png`, `app-context-limits-light.png` | 1440 × 900 | The same with Engine and limits… opened: `/model`'s read-only rows inside the popover |
+| States | `app-states-dark.png`, `app-states-light.png` | 1100 × 900 | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray |
+| Palette | `app-palette-dark.png`, `app-palette-light.png` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
+| Settings window | `app-settings-providers-dark.png`, `app-settings-providers-light.png` | 1040 × 720 | The sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
+| Help window | `app-help-dark.png`, `app-help-light.png` | 1040 × 720 | The sections, Keys by context with the key first on each row |
+| Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 
 The stills the suite writes to `target/screenshots/` without comparing them are
 for review, each in dark and light (`-dark`, `-light`): the commit dialog
@@ -667,14 +696,15 @@ and `-- live`, run one window's checks and compare the boards they render.
 Added: several sessions and workspaces at once with live state,
 notifications and a dock badge; folded turns; the review pane with Changes,
 revert, open in editor and commit; popovers from the tray; the context
-inspector; Settings and Help as windows; thumbnails, drag and drop, images
-in the transcript; links on paths and hover actions; buttons on problems and
-cards; output streaming in the pane; session search; an editable queue;
-starters from the workspace.
+inspector; Settings and Help as windows; thumbnails and drag and drop in the
+composer; links on paths and hover actions; buttons on problems and cards;
+session search; an editable queue; starters from the workspace.
 
-Not added: a second design. No feature exists only in the app: anything the
-app can do, the TUI can do with a key or a command, and the words are the
-same. No toolbar, no icons where a glyph has a meaning, no badges in the
+Not added: a second design. No rule, setting or word exists only in the app:
+every setting is the SDK's and reachable from the TUI, and the words are the
+same. What only a window can do is the list above: several sessions at once
+with their notifications, the review pane's Changes with Revert and Commit,
+links, hover and drag and drop. No toolbar, no icons where a glyph has a meaning, no badges in the
 transcript, no hover-only controls, no modal dialogs beyond the platform's
 own (a file chooser, the commit message).
 
@@ -693,7 +723,7 @@ once:
   state, queue, pane and composer text; switching sessions switches all of
   it and loses nothing.
 - A workspace is a folder; the sidebar groups sessions by it; `⌘O` opens
-  another. The header follows the current session's workspace.
+  another. The session in front sets the folder its tools, shell and branch use.
 - A session's state in the sidebar is the agent's: `⠋` while a turn runs,
   `⊘` while an approval or a question waits, `▲` after a turn stopped
   early, `✓` for a turn finished since you last looked, else when it was
@@ -823,11 +853,11 @@ its own writes, never from `git status` (so a change you made in the editor
 is not claimed). Each row: `M`/`A`/`D`, the path, `+N −M`; the chosen file's
 diff against the file as the session first saw it; Open in editor, Revert
 file (asks; a revert is a write of the session's and is recorded), and
-Commit N files… (a dialog with a message, which the aside agent drafts from
-the turn's words, and the files checked; the commit runs through the shell
-backend and shows as a `Run` step). The Steps tab is the TUI's detail view:
-the step row and `step N of M`, the whole content, search, copy, `←→`
-between steps; a running command's output streams here.
+Commit N files… (a dialog with a message, which is a plain field, and the
+files checked; the commit runs through the shell backend and shows as a `Run`
+step). The Steps tab is the TUI's detail view: the step row and `step N of M`,
+the whole content, search, copy, `←→` between steps; a running command shows
+its command here and its output once it ends.
 
 ### How the pane is built
 
@@ -880,10 +910,10 @@ Where the pane differs from the first design, and why:
   revert starts and settles, like your own `!cmd` in the TUI, so it is not saved
   with the conversation. When the gate asks (default mode) the question carries
   the step's id (`revert-N`, `shell-N`: `AgentOp::RevertChange` and `RunShell`
-  take the frontend's call id), so the question card (#457) names the step.
-  Until the card is built the window says it cannot answer, and `esc` or Stop
-  cancel the run (`AgentOp::Cancel` answers it `Denied`: nothing runs), with or
-  without a model turn.
+  take the frontend's call id), so the question card names the step and
+  answers it; the card's `esc`, the safe choice, or Stop cancel the run
+  (`AgentOp::Cancel` answers it `Denied`: nothing runs), with or without a
+  model turn.
 - **A revert or a commit waits for the turn.** While a model turn runs the
   buttons are disabled and `⌘⏎` says so: the agent would hold the op until the
   turn settles, and the step added at once would join that turn and be settled
@@ -945,7 +975,7 @@ How the transcript differs from the first design, and what it adds:
   target, a code span in its answer), so a link opens only a regular file
   inside the workspace, resolved without following links
   (`capabilities_core::workspace_fs`), as text: `open -t`, the default text
-  editor, until Settings names one (#461). A folder, an application bundle, a
+  editor, until Settings › Editor names one. A folder, an application bundle, a
   path outside the workspace or a link does not open. An answer's `lulu-file:`
   link is followed only if the app itself made it from a code span that names
   such a file; one the model wrote is not.
@@ -984,7 +1014,7 @@ How the transcript differs from the first design, and what it adds:
   letter each time the word changes and stops while a question waits. Messages
   queued behind the turn are rows under it with edit (the text goes back to
   the composer, ahead of what is typed) and remove. `Workspace::queue_message`
-  holds one; sending the queue when the turn ends is the composer's (#455).
+  holds one, and the composer sends the queue when the turn ends.
 - **Nothing animates on a frame callback.** The ring, the light and the
   clocks move with one 80 ms tick of the window (as the TUI's), which runs
   only while a turn does: a library animation asks for a frame at the
