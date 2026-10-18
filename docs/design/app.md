@@ -936,16 +936,25 @@ Where the pane differs from the first design, and why:
   its matches (in a diff they lie over the code). `↑↓` scroll a row. The TUI's `y` now copies the step's source
   text rather than its wrapped rows.
 - **Output streams.** `capability-io`'s `bash` reports the whole lines its
-  command prints while it runs (`AgentEvent::ToolProgress`, within the
-  tool-output budget of 12,000 bytes, both streams together; the rest shows
-  when it ends). The reducer puts them on the running step
-  (`Block::ToolCall::progress`), so a running `Run` shows its command line, a
-  blank row and the lines so far in `text`, `No output yet` in `hint` before
-  the first, and the tab follows the end while it is scrolled there; the
-  result replaces the lines when the command ends, and a step settled without
-  one (stopped, denied) shows none. The transcript's row still says `output in
-  the pane`. The same content is in the TUI's detail view, which now lists a
-  running step too; ACP does not send it.
+  command prints while it runs (`AgentEvent::ToolProgress`), both streams
+  together, within the tool-output budget of 12,000 bytes: a line that would
+  pass it is not cut (a cut secret would escape the scrub), the budget is
+  said spent (`spent`), and nothing more is held or looked at; the rest shows
+  when the command ends. The run loop scrubs every chunk as it scrubs the
+  result (the mandatory redaction, a private-key block held until whole, and
+  the characters a terminal would obey removed) before it leaves the run. The
+  reducer puts the lines on the running step (`Block::ToolCall::progress`), so
+  a running `Run` shows its command line, a blank row and the lines so far in
+  `text`, `No output yet` in `hint` before the first, `More output when the
+  command ends` in `hint` once the budget is spent (so a long build does not
+  look frozen), and the tab follows the end while it is scrolled there. The
+  result replaces the lines when the command ends with its output. A step that
+  settles without it (stopped, denied, timed out) keeps what it printed: its
+  content says why, then `What it printed before it ended:` in `hint` and the
+  lines. The transcript's row still says `output in the pane`. The same
+  content is in the TUI's detail view, which now lists a running step too and
+  follows it by its call id (a parallel call that settles ahead of it does not
+  move the view); ACP does not send it.
 - **Changes** reads the io capability's record (`AgentOp::WorkingSet`,
   `FileSides`): `M`/`A`/`D` in `warn`/`ok`/`err`, the path, `+N −M` (`+N` for
   a file the session created), the first file chosen, `↑↓` to choose. The diff
@@ -972,7 +981,24 @@ Where the pane differs from the first design, and why:
   other, until the turn has ended; then it starts as a step of its own after
   the turn's footer (the step the window adds when one starts would otherwise
   join the turn it is added in and be settled as failed at its end). One at a
-  time; `/clear` drops it. A message queued behind the turn goes first.
+  time. It goes ahead of the messages written after it was confirmed (those
+  queued before it go first, one turn each), so a follow-up turn never runs on
+  a file the person asked to have put back; nothing starts while the pane's
+  own run is with the agent. A held commit commits what the person reviewed:
+  each file is held as the Changes tab showed it (the record's counts and how
+  many times the session wrote it), the record is read again when the turn
+  has ended, and a file that changed since drops the commit with `Commit
+  dropped: x changed after you asked. Review it and commit again`.
+  What happens to a held op when the turn does not end well: **Stop** and a
+  turn that ended in a problem still end the turn, so it runs (the person asked
+  for it and confirmed it; it is a step of its own, gated as always);
+  **`/clear`** drops it (`drop_queued_run`, called where the clear is
+  confirmed as well as when the session is cleared, so it never runs against a
+  session that is being reset); **quit** says so the first time (`A revert or a
+  commit is queued for the end of the turn and quitting drops it: quit again`)
+  and drops it the second, with nothing touched on disk; **closing the
+  session** (#487) asks as it does for a running turn and names the held op,
+  and drops it when the person closes anyway.
 - **Commit N files…** is a dialog over a scrim (the one the design allows): a
   message field, every changed file checked, Cancel and Commit (`⌘⏎`). The
   message is a plain field: a draft from the aside agent would be a model call

@@ -41,6 +41,11 @@ pub enum AgentEvent {
     ToolProgress {
         call_id: String,
         chunk: String,
+        /// The tool shows no more while it runs: its budget is spent, and the
+        /// rest of the output arrives with the result. A frontend says so
+        /// ([`crate::present::OUTPUT_AT_END`]), so a long run does not look
+        /// frozen.
+        spent: bool,
     },
     ToolEnd {
         call_id: String,

@@ -223,14 +223,17 @@ fn at_end(scroll: &ScrollHandle) -> bool {
     max <= px(1.) || offset <= -max + px(ROW)
 }
 
-/// What a running step has printed so far, in bytes; `None` for any other.
-fn printed(block: &Block) -> Option<usize> {
+/// How far a call had got: whether it still runs, the bytes it printed and
+/// whether its budget was spent; `None` for any other block.
+fn printed(block: &Block) -> Option<(bool, usize, bool)> {
     match block {
         Block::ToolCall {
-            status: ToolStatus::Running,
-            progress,
-            ..
-        } => Some(progress.len()),
+            status, progress, ..
+        } => Some((
+            *status == ToolStatus::Running,
+            progress.text.len(),
+            progress.spent,
+        )),
         _ => None,
     }
 }

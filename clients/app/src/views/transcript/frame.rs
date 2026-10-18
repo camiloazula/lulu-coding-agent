@@ -171,7 +171,8 @@ pub(super) fn stamp(block: &Block) -> u64 {
             matches!(status, ToolStatus::Running),
             matches!(status, ToolStatus::Error),
             result.as_ref().map(String::len),
-            progress.len(),
+            progress.text.len(),
+            progress.spent,
             elapsed_ms,
         )
             .hash(&mut hasher),

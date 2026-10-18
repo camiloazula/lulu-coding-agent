@@ -25,7 +25,7 @@ fn tool(name: &str, args: Value, status: ToolStatus, result: Value) -> TurnBlock
         args,
         status,
         result: Some(result.to_string()),
-        progress: String::new(),
+        progress: agent::turn::Progress::default(),
         elapsed_ms: Some(6_200),
     }
 }
@@ -110,7 +110,7 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
         args: serde_json::json!({ "command": "sleep 9" }),
         status: ToolStatus::Running,
         result: None,
-        progress: String::new(),
+        progress: agent::turn::Progress::default(),
         elapsed_ms: None,
     };
     assert_eq!(
@@ -133,7 +133,10 @@ fn a_running_run_shows_the_lines_it_has_printed() {
         args,
         status: ToolStatus::Running,
         result: None,
-        progress: "compiling a\ncompiling b\n".to_string(),
+        progress: agent::turn::Progress {
+            text: "compiling a\ncompiling b\n".to_string(),
+            spent: false,
+        },
         elapsed_ms: None,
     };
     let body = body(&running, 80);

@@ -249,29 +249,21 @@ where
                     progress,
                 );
                 // What the tool reports while it runs goes out as it comes, in
-                // order and before the call's end.
+                // order and before the call's end, after the passes its
+                // result gets.
+                let mut scrub = super::progress_scrub::ProgressScrub::default();
                 let call = self.call_tool(handler_deps, name, &*args);
                 tokio::pin!(call);
                 let outcome = loop {
                     tokio::select! {
                         outcome = &mut call => break outcome,
                         Some(chunk) = chunks.recv() => {
-                            let _ = tx
-                                .send(RunEvent::ToolProgress {
-                                    call_id: id.to_string(),
-                                    chunk,
-                                })
-                                .await;
+                            send_progress(tx, id, &mut scrub, chunk).await;
                         }
                     }
                 };
                 while let Ok(chunk) = chunks.try_recv() {
-                    let _ = tx
-                        .send(RunEvent::ToolProgress {
-                            call_id: id.to_string(),
-                            chunk,
-                        })
-                        .await;
+                    send_progress(tx, id, &mut scrub, chunk).await;
                 }
                 let result = match outcome {
                     Ok(r) => r,
@@ -334,6 +326,26 @@ where
             .await;
         tool_results.push((id.to_string(), err_result));
     }
+}
+
+/// Send what a running call reported, scrubbed; nothing when it says nothing.
+async fn send_progress<O>(
+    tx: &mpsc::Sender<RunEvent<O>>,
+    call_id: &str,
+    scrub: &mut super::progress_scrub::ProgressScrub,
+    chunk: capabilities_core::ProgressChunk,
+) {
+    let text = scrub.push(&chunk.text);
+    if text.is_empty() && !chunk.spent {
+        return;
+    }
+    let _ = tx
+        .send(RunEvent::ToolProgress {
+            call_id: call_id.to_string(),
+            chunk: text,
+            spent: chunk.spent,
+        })
+        .await;
 }
 
 /// How one dispatched tool call ended.

@@ -38,7 +38,7 @@ pub(super) fn step(
         args,
         status: ToolStatus::Done,
         result: result.map(ToString::to_string),
-        progress: String::new(),
+        progress: agent::turn::Progress::default(),
         elapsed_ms: Some(ms),
     }
 }
@@ -135,7 +135,7 @@ fn the_transcript_matches_the_working_mockup() {
         args: serde_json::json!({ "command": "cargo test -p lulu status" }),
         status: ToolStatus::Running,
         result: None,
-        progress: String::new(),
+        progress: agent::turn::Progress::default(),
         elapsed_ms: None,
     });
     app.start_active_tool_at(Instant::now().checked_sub(Duration::from_millis(4_200)));

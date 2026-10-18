@@ -115,8 +115,18 @@ async fn forward_agent_events(
                 flush_text(&mut filter, &tx).await;
                 let _ = tx.send(AgentEvent::ToolCalling { verb }).await;
             }
-            RunEvent::ToolProgress { call_id, chunk } => {
-                let _ = tx.send(AgentEvent::ToolProgress { call_id, chunk }).await;
+            RunEvent::ToolProgress {
+                call_id,
+                chunk,
+                spent,
+            } => {
+                let _ = tx
+                    .send(AgentEvent::ToolProgress {
+                        call_id,
+                        chunk,
+                        spent,
+                    })
+                    .await;
             }
             RunEvent::ToolEnd { call_id, result } => {
                 let _ = tx.send(AgentEvent::ToolEnd { call_id, result }).await;

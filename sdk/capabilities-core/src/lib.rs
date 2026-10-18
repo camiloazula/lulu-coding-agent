@@ -75,7 +75,7 @@ pub use tool_identity::{
     SHELL_INSPECTION_COMMANDS,
 };
 pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
-pub use tool_progress::ToolProgress;
+pub use tool_progress::{ProgressChunk, ToolProgress};
 pub use tool_response::{is_error_result, ToolCode, ToolResponse};
 pub use turn_frozen::TurnFrozen;
 pub use turn_markers::TURN_MARKER_TAGS;

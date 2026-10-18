@@ -2451,6 +2451,7 @@ mod cli_tests {
             AgentEvent::ToolProgress {
                 call_id: "c1".to_string(),
                 chunk: "a line the command printed\n".to_string(),
+                spent: false,
             },
             AgentEvent::ToolEnd {
                 call_id: "c1".to_string(),

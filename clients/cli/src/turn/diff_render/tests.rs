@@ -30,7 +30,7 @@ fn step(name: &str, result_json: &str, width: usize) -> Vec<Line<'static>> {
             args,
             status: ToolStatus::Done,
             result: Some(result_json.to_string()),
-            progress: String::new(),
+            progress: agent::turn::Progress::default(),
             elapsed_ms: Some(22),
         },
         width,

@@ -190,5 +190,6 @@ none of it: the result is still the one record of the output, and a frontend
 shows the lines until the result replaces them
 ([frontends](frontends.md)). Pinned by `state/progress.rs` and
 `state::tests::bash_reports_a_line_before_the_command_ends` (io),
-`runtime/tests/streamed_tool_output.rs` (the order of events) and
+`runtime/tests/streamed_tool_output.rs` (the order of events, and a secret
+printed mid-run never shown raw) and
 `turn/tests/progress.rs` (the reducer).

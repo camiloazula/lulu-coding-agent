@@ -1,0 +1,104 @@
+//! What a running tool reports leaves the run only after the passes its result
+//! gets: the mandatory redaction, and the removal of the characters a terminal
+//! would obey. The result's own passes run later (`finalize_tool_result`), so
+//! a line shown while the call runs would otherwise carry a secret the result
+//! never does.
+
+use capabilities_core::sanitize_text;
+
+/// More held back than this is not worth holding: a block that never closes.
+const HELD_LIMIT: usize = 64 * 1024;
+
+/// Lines in, scrubbed lines out. A rule that spans lines (a private key block)
+/// needs the block whole, so its lines are held until the block closes, and
+/// never released if it does not: the call's result is the record.
+#[derive(Default)]
+pub(super) struct ProgressScrub {
+    held: String,
+}
+
+impl ProgressScrub {
+    /// Take `chunk`, whole lines, and give back what is safe to show.
+    pub(super) fn push(&mut self, chunk: &str) -> String {
+        self.held.push_str(chunk);
+        let hold_from = open_block(&self.held);
+        let ready = self.held[..hold_from].to_string();
+        self.held.drain(..hold_from);
+        if self.held.len() > HELD_LIMIT {
+            self.held.clear();
+        }
+        let mut text = sanitize_text(&ready).into_owned();
+        redaction::scrub_text(&mut text);
+        text
+    }
+}
+
+/// Where a block that has begun and not ended starts (its line), or the
+/// text's length when none is open.
+fn open_block(text: &str) -> usize {
+    const BEGIN: &str = "-----BEGIN ";
+    const END: &str = "-----END ";
+    let mut open = None;
+    let mut at = 0;
+    while at < text.len() {
+        let rest = &text[at..];
+        let (next_begin, next_end) = (rest.find(BEGIN), rest.find(END));
+        match (next_begin, next_end) {
+            (Some(b), Some(e)) if e < b => {
+                open = None;
+                at += e + END.len();
+            }
+            (Some(b), _) => {
+                if open.is_none() {
+                    open = Some(text[..at + b].rfind('\n').map_or(0, |line| line + 1));
+                }
+                at += b + BEGIN.len();
+            }
+            (None, Some(e)) => {
+                open = None;
+                at += e + END.len();
+            }
+            (None, None) => break,
+        }
+    }
+    open.unwrap_or(text.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fake_key() -> String {
+        ["sk-ant-", "abcdefghijklmnopqrstuvwxyz", "0123"].concat()
+    }
+
+    #[test]
+    fn a_secret_in_a_line_is_scrubbed_and_controls_are_removed() {
+        let mut scrub = ProgressScrub::default();
+        let shown = scrub.push(&format!("key {}\n\x1b[31mred\x1b[0m\r\n", fake_key()));
+        assert!(!shown.contains("sk-ant-"), "{shown}");
+        assert!(shown.contains("[redacted:anthropic-key]"), "{shown}");
+        assert!(
+            !shown.contains('\x1b') && !shown.contains('\r'),
+            "{shown:?}"
+        );
+    }
+
+    #[test]
+    fn a_private_key_block_is_held_until_it_is_whole() {
+        let mut scrub = ProgressScrub::default();
+        assert_eq!(scrub.push("before\n"), "before\n");
+        assert_eq!(
+            scrub.push("-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n"),
+            "",
+            "nothing of an open block is shown"
+        );
+        let shown = scrub.push("def\n-----END OPENSSH PRIVATE KEY-----\nafter\n");
+        assert!(!shown.contains("abc") && !shown.contains("def"), "{shown}");
+        assert!(shown.ends_with("after\n"), "{shown}");
+        // A block that never closes is never shown.
+        let mut scrub = ProgressScrub::default();
+        scrub.push("-----BEGIN RSA PRIVATE KEY-----\nsecretbytes\n");
+        assert_eq!(scrub.push("more\n"), "");
+    }
+}

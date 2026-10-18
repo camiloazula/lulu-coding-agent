@@ -30,7 +30,7 @@ pub(crate) fn run(command: &str, lines: usize) -> TurnBlock {
             serde_json::json!({ "code": "ok", "data": { "exit": 0, "output": output } })
                 .to_string(),
         ),
-        progress: String::new(),
+        progress: agent::turn::Progress::default(),
         elapsed_ms: Some(10),
     }
 }
@@ -263,6 +263,7 @@ async fn a_running_command_shows_its_lines_before_it_ends() {
     let progress = |chunk: &str| AgentEvent::ToolProgress {
         call_id: "c1".to_string(),
         chunk: chunk.to_string(),
+        spent: false,
     };
     handle_agent_event(&mut app, progress("compiling a\n")).await;
     assert!(app.detail_text().unwrap().ends_with("compiling a"));
@@ -286,5 +287,105 @@ async fn a_running_command_shows_its_lines_before_it_ends() {
     assert!(
         ended.contains("done") && !ended.contains("compiling"),
         "{ended}"
+    );
+}
+
+/// The view follows the call it is on, not its place among the steps: a call
+/// that settles while another still runs joins the steps ahead of it, and the
+/// view stays on the one it was showing.
+#[tokio::test]
+async fn the_view_stays_on_its_call_when_a_parallel_call_settles_ahead_of_it() {
+    use crate::events::agent_events::handle_agent_event;
+    use agent::AgentEvent;
+
+    let mut app = test_app();
+    app.start_stream();
+    for (id, command) in [("c1", "first"), ("c2", "second")] {
+        let args = serde_json::json!({ "command": command });
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ToolStart {
+                name: "bash".to_string(),
+                label: crate::registration::label_of("bash", &args),
+                args,
+                call_id: id.to_string(),
+            },
+        )
+        .await;
+    }
+    assert!(app.open_detail());
+    app.step_detail(false);
+    assert_eq!(shown_command(&mut app), "$ first", "the first call is on");
+    handle_agent_event(
+        &mut app,
+        AgentEvent::ToolEnd {
+            call_id: "c2".to_string(),
+            result: r#"{"code":"ok","summary":"done"}"#.to_string(),
+        },
+    )
+    .await;
+    assert_eq!(
+        shown_command(&mut app),
+        "$ first",
+        "still the first call, though the second now comes before it"
+    );
+    app.step_detail(true);
+    assert_eq!(
+        shown_command(&mut app),
+        "$ first",
+        "it is the last step now"
+    );
+    app.step_detail(false);
+    assert_eq!(shown_command(&mut app), "$ second");
+}
+
+/// A command stopped keeps the lines it printed, under what it printed
+/// before it ended, and a spent budget says the rest comes at the end.
+#[tokio::test]
+async fn a_stopped_command_keeps_its_lines_and_a_spent_budget_is_said() {
+    use crate::events::agent_events::handle_agent_event;
+    use agent::AgentEvent;
+
+    let mut app = test_app();
+    app.start_stream();
+    let args = serde_json::json!({ "command": "make" });
+    handle_agent_event(
+        &mut app,
+        AgentEvent::ToolStart {
+            name: "bash".to_string(),
+            label: crate::registration::label_of("bash", &args),
+            args,
+            call_id: "c1".to_string(),
+        },
+    )
+    .await;
+    handle_agent_event(
+        &mut app,
+        AgentEvent::ToolProgress {
+            call_id: "c1".to_string(),
+            chunk: "compiling a\n".to_string(),
+            spent: true,
+        },
+    )
+    .await;
+    assert!(app.open_detail());
+    let running = app.detail_text().unwrap();
+    assert!(
+        running.ends_with("compiling a\nMore output when the command ends"),
+        "{running}"
+    );
+    handle_agent_event(
+        &mut app,
+        AgentEvent::Error {
+            message: "Cancelled".to_string(),
+            source: agent::AgentErrorSource::Cancel,
+        },
+    )
+    .await;
+    let stopped = app.detail_text().unwrap();
+    assert!(stopped.contains("Stopped before it finished"), "{stopped}");
+    assert!(
+        stopped.ends_with("What it printed before it ended:\ncompiling a"),
+        "{stopped}"
     );
 }

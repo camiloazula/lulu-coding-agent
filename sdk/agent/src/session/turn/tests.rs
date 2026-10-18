@@ -782,6 +782,7 @@ async fn forwarder_relays_a_tools_progress_between_its_start_and_end() {
         RunEvent::ToolProgress {
             call_id: "c1".to_string(),
             chunk: "one\n".to_string(),
+            spent: false,
         },
         RunEvent::ToolEnd {
             call_id: "c1".to_string(),
@@ -797,7 +798,7 @@ async fn forwarder_relays_a_tools_progress_between_its_start_and_end() {
     while let Some(event) = event_rx.recv().await {
         seen.push(match event {
             AgentEvent::ToolStart { .. } => "start".to_string(),
-            AgentEvent::ToolProgress { call_id, chunk } => format!("{call_id} {chunk:?}"),
+            AgentEvent::ToolProgress { call_id, chunk, .. } => format!("{call_id} {chunk:?}"),
             AgentEvent::ToolEnd { .. } => "end".to_string(),
             other => panic!("unexpected event: {other:?}"),
         });

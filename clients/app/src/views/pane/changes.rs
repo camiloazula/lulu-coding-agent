@@ -160,12 +160,12 @@ fn actions(
     let busy = ws.pane_run_blocked();
     // A revert or a commit asked during a turn says so on its button.
     let queued = ws.pane.queued.as_ref();
-    let revert_label = if matches!(queued, Some(Queued::Revert { .. })) {
+    let revert_label = if queued.is_some_and(Queued::is_revert) {
         "Revert queued"
     } else {
         "Revert file"
     };
-    let commit_label = if matches!(queued, Some(Queued::Commit { .. })) {
+    let commit_label = if queued.is_some_and(|queued| !queued.is_revert()) {
         "Commit queued".to_string()
     } else {
         format!("Commit {count} file{}…", if count == 1 { "" } else { "s" })

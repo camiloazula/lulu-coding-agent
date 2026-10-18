@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::diff::{self, Extent, Item, Sign};
 use super::steps::{Verb, LOCAL_RUN};
-use super::{Block, ToolStatus};
+use super::{Block, Progress, ToolStatus};
 use crate::present::{self, FileChange};
 
 /// The steps among `blocks`, in order, a folded run as each of its steps.
@@ -149,7 +149,7 @@ fn tool(
     args: &Value,
     status: ToolStatus,
     result: Option<&str>,
-    progress: &str,
+    progress: &Progress,
 ) -> Content {
     if let Some(change) = settled_change(name, status, result) {
         return Content::Diff(change);
@@ -165,11 +165,27 @@ fn tool(
         out.push(Piece::blank());
     }
     // A running command shows the lines it has printed so far; the result
-    // replaces them when it ends.
-    if status == ToolStatus::Running && !progress.trim().is_empty() {
-        out.push(Piece::new(progress.trim_end_matches('\n'), Tone::Text));
+    // replaces them when it ends. One that settled without its output (stopped,
+    // denied, timed out) says why and keeps them, as a partial output.
+    let lines = progress.text.trim_end_matches('\n');
+    if status == ToolStatus::Running {
+        if lines.trim().is_empty() {
+            out.extend(returned(name, status, result));
+        } else {
+            out.push(Piece::new(lines, Tone::Text));
+        }
+        // Past the budget nothing more shows until it ends: say so, or a long
+        // run looks frozen.
+        if progress.spent {
+            out.push(Piece::new(present::OUTPUT_AT_END, Tone::Hint));
+        }
     } else {
         out.extend(returned(name, status, result));
+        if !lines.trim().is_empty() {
+            out.push(Piece::blank());
+            out.push(Piece::new(present::PARTIAL_OUTPUT, Tone::Hint));
+            out.push(Piece::new(lines, Tone::Text));
+        }
     }
     Content::Pieces(out)
 }

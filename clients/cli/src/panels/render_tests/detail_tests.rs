@@ -48,7 +48,7 @@ fn step(name: &str, args: serde_json::Value, result: serde_json::Value, ms: u64)
         args,
         status: ToolStatus::Done,
         result: Some(result.to_string()),
-        progress: String::new(),
+        progress: agent::turn::Progress::default(),
         elapsed_ms: Some(ms),
     }
 }

@@ -13,7 +13,7 @@ fn tool(name: &str, args: Value, status: ToolStatus, result: Value) -> Block {
         args,
         status,
         result: Some(result.to_string()),
-        progress: String::new(),
+        progress: Progress::default(),
         elapsed_ms: Some(6_200),
     }
 }
@@ -201,7 +201,7 @@ fn a_running_run_shows_its_command_and_no_output_yet() {
         args,
         status: ToolStatus::Running,
         result: None,
-        progress: String::new(),
+        progress: Progress::default(),
         elapsed_ms: None,
     };
     assert_eq!(
@@ -226,7 +226,7 @@ fn the_users_own_command_shows_what_it_printed() {
         args,
         status: ToolStatus::Done,
         result: Some(json!({ "code": "ok", "summary": "a.rs\nb.rs" }).to_string()),
-        progress: String::new(),
+        progress: Progress::default(),
         elapsed_ms: Some(3),
     };
     assert_eq!(
@@ -449,7 +449,10 @@ fn a_running_run_shows_the_lines_it_has_printed() {
         args,
         status: ToolStatus::Running,
         result: None,
-        progress: "compiling a\ncompiling b\n".to_string(),
+        progress: Progress {
+            text: "compiling a\ncompiling b\n".to_string(),
+            spent: false,
+        },
         elapsed_ms: None,
     };
     assert_eq!(
@@ -462,7 +465,7 @@ fn a_running_run_shows_the_lines_it_has_printed() {
     );
     // A run that has printed nothing keeps its hint.
     if let Block::ToolCall { progress, .. } = &mut running {
-        progress.clear();
+        progress.text.clear();
     }
     assert_eq!(pieces(content(&running))[2].1, Tone::Hint);
 }

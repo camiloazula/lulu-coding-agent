@@ -105,6 +105,7 @@ pub(crate) fn printed(id: &str, chunk: &str) -> AgentEvent {
     AgentEvent::ToolProgress {
         call_id: id.to_string(),
         chunk: chunk.to_string(),
+        spent: false,
     }
 }
 

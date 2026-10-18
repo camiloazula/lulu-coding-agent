@@ -326,7 +326,7 @@ mod tests {
                         args,
                         status: ToolStatus::Done,
                         result: None,
-                        progress: String::new(),
+                        progress: agent::turn::Progress::default(),
                         elapsed_ms: Some(12),
                     },
                     100,

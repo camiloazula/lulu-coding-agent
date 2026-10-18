@@ -35,6 +35,7 @@ mod in_turn_compaction;
 mod incomplete;
 mod iteration;
 mod lifecycle;
+mod progress_scrub;
 mod repetition;
 mod request;
 mod request_cycle;
@@ -132,6 +133,8 @@ pub enum RunEvent<O> {
     ToolProgress {
         call_id: String,
         chunk: String,
+        /// The tool will show no more while it runs (its budget is spent).
+        spent: bool,
     },
     ToolEnd {
         call_id: String,

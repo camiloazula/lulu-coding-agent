@@ -245,6 +245,7 @@ impl Workspace {
                     self.facts.reset_settings();
                     self.files_changed = 0;
                     self.pane.reset();
+                    self.drop_queued_run();
                     self.clear_queue();
                     self.transcript.reset();
                     self.conversation_cleared(cx);
@@ -279,9 +280,9 @@ impl Workspace {
             self.fetch_context_report(cx);
         }
         // The turn that just ended frees what was written behind it.
-        self.send_next_queued(cx);
-        // A revert or a commit asked during that turn starts now, after it.
-        self.run_queued(cx);
+        // A revert or a commit asked during that turn goes ahead of the
+        // messages written after it.
+        self.send_next(cx);
         // The list follows the end by itself while the reader is there.
         self.transcript.touch();
         self.keep_ticking(cx);

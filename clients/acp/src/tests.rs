@@ -1614,6 +1614,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
         AgentEvent::ToolProgress {
             call_id: "c1".into(),
             chunk: "line\n".into(),
+            spent: false,
         },
         AgentEvent::ToolEnd {
             call_id: "c1".into(),

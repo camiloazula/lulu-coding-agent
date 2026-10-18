@@ -47,6 +47,23 @@ pub enum Redo {
     TryAgain,
 }
 
+/// What a call printed before it ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Progress {
+    /// The lines, in order.
+    pub text: String,
+    /// The tool shows no more while it runs: the rest comes with the result.
+    pub spent: bool,
+}
+
+impl Progress {
+    /// Whether nothing was printed (and nothing said).
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty() && !self.spent
+    }
+}
+
 /// One unit of a transcript.
 #[derive(Debug, Clone)]
 pub enum Block {
@@ -89,11 +106,12 @@ pub enum Block {
         args: Value,
         status: ToolStatus,
         result: Option<String>,
-        /// What the call has printed so far, while it runs
-        /// ([`crate::AgentEvent::ToolProgress`]): whole lines. Empty before
-        /// the first and once the call settles, when the result holds the
+        /// What the call has printed so far ([`crate::AgentEvent::ToolProgress`]):
+        /// whole lines. Empty before the first. A call that ends with its
+        /// output in the result clears it; one that settles without any
+        /// (stopped, denied, timed out) keeps what it printed, as a partial
         /// output.
-        progress: String,
+        progress: Progress,
         /// How long the call took, once it settles.
         elapsed_ms: Option<u64>,
     },

@@ -458,6 +458,13 @@ pub(crate) fn then_queue_a_revert_during_a_turn(
         Some("Revert d.txt".to_string()),
         "held for the end of the turn"
     );
+    // A message written after the revert was confirmed goes behind it: its
+    // turn never runs on the file the person asked to have put back.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.queue_message("and then say hello".to_string(), cx);
+        });
+    });
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))
         .unwrap();
     let label = |cx: &mut HeadlessAppContext, id: &'static str| {
@@ -486,14 +493,21 @@ pub(crate) fn then_queue_a_revert_during_a_turn(
     );
 
     // The turn ends; then the revert runs.
-    wait(cx, handle, "the queued revert", ws, {
-        let ws = ws.clone();
-        move |cx| {
-            reverts(cx, &ws).0 == before + 1
-                && cx.update(|cx| ws.read(cx).queued_run().is_none())
-                && !cx.update(|cx| ws.read(cx).conversation.running())
-        }
-    });
+    wait(
+        cx,
+        handle,
+        "the queued revert and the message behind it",
+        ws,
+        {
+            let ws = ws.clone();
+            move |cx| {
+                reverts(cx, &ws).0 == before + 1
+                    && cx.update(|cx| ws.read(cx).queued_run().is_none())
+                    && cx.update(|cx| ws.read(cx).conversation.turns().len() == turns + 2)
+                    && !cx.update(|cx| ws.read(cx).conversation.running())
+            }
+        },
+    );
     wait(cx, handle, "the revert to settle", ws, {
         let ws = ws.clone();
         move |cx| reverts(cx, &ws).1 == Some(ToolStatus::Done)
@@ -506,8 +520,17 @@ pub(crate) fn then_queue_a_revert_during_a_turn(
     cx.update(|cx| {
         let state = ws.read(cx);
         let turns_now = state.conversation.turns();
-        assert_eq!(turns_now.len(), turns + 1, "one turn for the message");
-        let blocks = &turns_now.last().unwrap().blocks;
+        assert_eq!(
+            turns_now.len(),
+            turns + 2,
+            "the message, then the one written after the revert"
+        );
+        assert_eq!(
+            turns_now.last().and_then(|turn| turn.message),
+            Some("and then say hello"),
+            "it ran after the revert"
+        );
+        let blocks = &turns_now[turns].blocks;
         let footer = blocks
             .iter()
             .position(|block| matches!(block, Block::Stats { .. }))
@@ -592,4 +615,109 @@ pub(crate) fn then_see_a_command_print_before_it_ends(
         1,
         "the result holds the whole output"
     );
+}
+
+/// A commit asked while a model turn runs is held: its button says `Commit
+/// queued`, and when the turn has ended it commits the files as they were
+/// reviewed, as a step after the turn's footer.
+pub(crate) fn then_queue_a_commit_during_a_turn(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    ws: &Entity<Workspace>,
+    workspace: &Path,
+) {
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, false, cx)));
+    settle(cx, handle);
+    let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
+    let commits = git(workspace, &["rev-list", "--count", "HEAD"]);
+    cx.update_window(handle, |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.set_composer_text("another slow answer please", window, cx);
+        });
+        window.render_frame(cx);
+        window.click("send", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    wait(cx, handle, "the slow turn to start", ws, {
+        let ws = ws.clone();
+        move |cx| cx.update(|cx| ws.read(cx).conversation.running())
+    });
+
+    // The dialog opens during the turn; `d.txt` alone is checked.
+    click(cx, handle, "commit");
+    assert!(cx
+        .update_window(handle, |_, window, _| window
+            .try_find("commit-dialog")
+            .is_some())
+        .unwrap());
+    let order: Vec<String> = cx.update(|cx| {
+        ws.read(cx)
+            .change_rows()
+            .iter()
+            .map(|row| row.path.clone())
+            .collect()
+    });
+    let a = order.iter().position(|path| path == "a.txt").unwrap();
+    click(cx, handle, ("commit-file", a));
+    cx.update_window(handle, |_, window, cx| {
+        window.input("Queued commit", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    click(cx, handle, "commit-go");
+    assert_eq!(
+        cx.update(|cx| ws.read(cx).queued_run()),
+        Some("Commit 1 file".to_string())
+    );
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    let label = cx
+        .update_window(handle, |_, window, _| {
+            window
+                .try_find("commit")
+                .and_then(|found| found.label().map(ToString::to_string))
+        })
+        .unwrap();
+    assert_eq!(label.as_deref(), Some("Commit queued"));
+    assert_eq!(
+        git(workspace, &["rev-list", "--count", "HEAD"]),
+        commits,
+        "nothing is committed while the turn runs"
+    );
+
+    let workspace_dir = workspace.to_path_buf();
+    wait(cx, handle, "the queued commit", ws, {
+        let ws = ws.clone();
+        move |cx| {
+            cx.update(|cx| {
+                ws.read(cx).queued_run().is_none() && !ws.read(cx).conversation.running()
+            }) && git(&workspace_dir, &["rev-list", "--count", "HEAD"]) != commits
+                && step_named(cx, &ws, "bash") == Some(ToolStatus::Done)
+        }
+    });
+    assert_eq!(
+        git(workspace, &["log", "-1", "--format=%s"]),
+        "Queued commit"
+    );
+    assert_eq!(
+        git(workspace, &["show", "--name-only", "--format=", "HEAD"]),
+        "d.txt",
+        "the checked file, as it was reviewed"
+    );
+    cx.update(|cx| {
+        let state = ws.read(cx);
+        let turns_now = state.conversation.turns();
+        assert_eq!(turns_now.len(), turns + 1, "no turn of its own");
+        let blocks = &turns_now.last().unwrap().blocks;
+        let footer = blocks
+            .iter()
+            .position(|block| matches!(block, Block::Stats { .. }))
+            .expect("the turn's footer");
+        let commit = blocks
+            .iter()
+            .position(|block| matches!(block, Block::ToolCall { name, .. } if name == "bash"))
+            .expect("the commit's step");
+        assert!(commit > footer, "the step lands after the turn's own end");
+    });
 }

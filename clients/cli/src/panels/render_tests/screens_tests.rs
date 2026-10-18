@@ -948,7 +948,7 @@ fn working(size: Size) -> App {
         args: serde_json::json!({ "command": "cargo test -p lulu status" }),
         status: ToolStatus::Running,
         result: None,
-        progress: String::new(),
+        progress: agent::turn::Progress::default(),
         elapsed_ms: None,
     });
     app.turn.stream_out_tokens = 3_100;
@@ -1110,7 +1110,7 @@ fn aside() -> App {
         args: serde_json::json!({ "command": "cargo test -p lulu status" }),
         status: ToolStatus::Running,
         result: None,
-        progress: String::new(),
+        progress: agent::turn::Progress::default(),
         elapsed_ms: None,
     });
     app.turn.stream_out_tokens = 3_100;

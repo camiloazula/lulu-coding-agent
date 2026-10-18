@@ -257,13 +257,13 @@ async fn bash_reports_a_line_before_the_command_ends() {
             .await
             .expect("a line arrives while the command sleeps")
             .expect("the channel stays open while the command runs");
-        heard.push_str(&chunk);
+        heard.push_str(&chunk.text);
     }
     assert!(!run.is_finished(), "the command is still running");
 
     let out = run.await.unwrap().unwrap();
     while let Ok(chunk) = chunks.try_recv() {
-        heard.push_str(&chunk);
+        heard.push_str(&chunk.text);
     }
     assert_eq!(out.stdout, "first\nsecond");
     assert!(

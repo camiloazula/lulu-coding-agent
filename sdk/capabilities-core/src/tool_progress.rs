@@ -8,10 +8,20 @@
 
 use tokio::sync::mpsc;
 
+/// Lines a tool reported, and whether it has nothing more to report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProgressChunk {
+    /// Whole lines of the output so far (may be empty on its own `spent`).
+    pub text: String,
+    /// The tool's budget for what it shows while it runs is spent: whatever
+    /// else the call prints arrives with its result.
+    pub spent: bool,
+}
+
 /// The sending end of a tool call's progress. Cheap to clone.
 #[derive(Clone, Debug)]
 pub struct ToolProgress {
-    chunks: mpsc::UnboundedSender<String>,
+    chunks: mpsc::UnboundedSender<ProgressChunk>,
 }
 
 impl ToolProgress {
@@ -19,7 +29,7 @@ impl ToolProgress {
     /// unbounded so a tool never waits on a slow frontend: a tool bounds what
     /// it reports (a command's output is held to its tool-output budget).
     #[must_use]
-    pub fn channel() -> (Self, mpsc::UnboundedReceiver<String>) {
+    pub fn channel() -> (Self, mpsc::UnboundedReceiver<ProgressChunk>) {
         let (chunks, receiver) = mpsc::unbounded_channel();
         (Self { chunks }, receiver)
     }
@@ -27,7 +37,19 @@ impl ToolProgress {
     /// Report `chunk`, whole lines of the output so far. Nothing happens once
     /// the call has ended.
     pub fn report(&self, chunk: impl Into<String>) {
-        let _ = self.chunks.send(chunk.into());
+        let _ = self.chunks.send(ProgressChunk {
+            text: chunk.into(),
+            spent: false,
+        });
+    }
+
+    /// Report `chunk` (possibly empty) as the last the tool shows while it
+    /// runs: its budget is spent.
+    pub fn report_spent(&self, chunk: impl Into<String>) {
+        let _ = self.chunks.send(ProgressChunk {
+            text: chunk.into(),
+            spent: true,
+        });
     }
 }
 
@@ -40,8 +62,11 @@ mod tests {
         let (progress, mut chunks) = ToolProgress::channel();
         progress.report("one\n");
         progress.clone().report(String::from("two\n"));
-        assert_eq!(chunks.recv().await.as_deref(), Some("one\n"));
-        assert_eq!(chunks.recv().await.as_deref(), Some("two\n"));
+        assert_eq!(chunks.recv().await.unwrap().text, "one\n");
+        let two = chunks.recv().await.unwrap();
+        assert_eq!((two.text.as_str(), two.spent), ("two\n", false));
+        progress.report_spent("");
+        assert!(chunks.recv().await.unwrap().spent);
         drop(chunks);
         progress.report("late\n");
     }
