@@ -863,7 +863,11 @@ Where several sessions and workspaces differ from the first design, and why:
   capability last, so one for all would hand a folder's servers another's
   folder); the sessions of a folder share theirs, and the Settings window drives
   the first folder's (a change to the server list reaches another folder's
-  capability when its agents rebuild). The browser is shared. An agent that is
+  capability when its agents rebuild). The browser is shared: its Chrome is the
+  capability's, each session's page is kept in the session's own state, and a
+  session's boundary (every agent's first step) detaches that page and stops
+  Chrome only when no session holds a page any more, so a new session never
+  interrupts another's browser call. An agent that is
   being started is counted: asking again for the same saved session (a double
   click, `⌘N` twice, Pick up and a search hit) starts nothing, and the session
   is the new agent's from the moment it is adopted, before its turns are read.
@@ -885,7 +889,8 @@ Where several sessions and workspaces differ from the first design, and why:
   in its bundle, the shared MCP and browser among them: its turn is cancelled
   and waited for (five seconds at most), its loop is ended where it stands, and
   only what the agent owns alone, its memory capability's claims on ids it
-  reserved and never saved, is released. The other sessions run on; a waiting
+  reserved and never saved, is released, and its browser page is detached (Chrome
+  stops if no other session holds one). The other sessions run on; a waiting
   question is not answered for you, its turn is stopped. The session stays the
   memory capability's, saved as it was and listed in its workspace: the sidebar
   reads the workspaces again once the agents have stopped, since the cancelled

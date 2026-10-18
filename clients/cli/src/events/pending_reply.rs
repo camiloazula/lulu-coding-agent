@@ -657,6 +657,58 @@ mod tests {
             .is_some_and(|loading| loading.settings.is_empty()));
     }
 
+    /// `/resume` leaves a session: once the load lands the agent is asked to
+    /// end the session left (its state, and its browser page with it), which
+    /// the load itself does not (#510). A load that fails leaves it alone.
+    #[tokio::test]
+    async fn resuming_ends_the_session_left_once_the_load_lands() {
+        let mut app = test_app();
+        app.session_id = Some("old".to_string());
+        let (op_tx, mut op_rx) = mpsc::channel(8);
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+        for (result, ended) in [(Err("no such session".to_string()), false), (Ok(()), true)] {
+            start_session_load(&mut app, &op_tx, &pending_tx, "3fa2c1".to_string()).await;
+            assert!(matches!(
+                op_rx.recv().await,
+                Some(AgentOp::LoadSession { .. })
+            ));
+            let generation = app.pending_reply.pending.expect("pending").generation;
+            let event = PendingReplyEvent::new(
+                generation,
+                PendingReplyPayload::SessionLoad {
+                    session_id: "3fa2c1".to_string(),
+                    prompts: Vec::new(),
+                    result: Ok(result),
+                },
+            );
+            handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+            let reset = op_rx.try_recv();
+            if ended {
+                assert!(
+                    matches!(&reset, Ok(AgentOp::ResetSession { session_id, .. }) if session_id == "old"),
+                    "the session left is ended: {:?}",
+                    reset.is_ok()
+                );
+            } else {
+                assert!(reset.is_err(), "a failed load ends nothing");
+            }
+        }
+        // Loading the session already in use ends nothing.
+        start_session_load(&mut app, &op_tx, &pending_tx, "3fa2c1".to_string()).await;
+        let _load = op_rx.recv().await;
+        let generation = app.pending_reply.pending.expect("pending").generation;
+        let event = PendingReplyEvent::new(
+            generation,
+            PendingReplyPayload::SessionLoad {
+                session_id: "3fa2c1".to_string(),
+                prompts: Vec::new(),
+                result: Ok(Ok(())),
+            },
+        );
+        handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+        assert!(op_rx.try_recv().is_err());
+    }
+
     /// A load whose reply no longer lands switches to nothing: `/clear`
     /// (an invalidated wait) forgets it, and a late reply for another load
     /// leaves the pending one's record alone.

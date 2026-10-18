@@ -2583,6 +2583,27 @@ async fn loading_or_clearing_a_threads_session_announces_the_default() {
     );
 }
 
+/// `/session load` moves the thread to another conversation: the agent resets
+/// the one it opens, and the thread ends the one it leaves, so that
+/// conversation's state (its browser page among it) does not outlive it (#510).
+#[tokio::test]
+async fn loading_a_session_ends_the_conversation_the_thread_left() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let a = initialize_and_open(&cx, &harness.dir.0).await?;
+        let saved = saved_session(harness).await?;
+        prompt(&cx, &a, &format!("/session load {saved}")).await?;
+        Ok(())
+    })
+    .await;
+    let seen = harness.seen.lock().unwrap();
+    assert_eq!(
+        seen.resets,
+        [RESERVED_ID],
+        "the conversation the thread opened with is ended"
+    );
+    assert_eq!(seen.global_resets, 0, "no other thread is reset");
+}
+
 /// `/resume load` says what a session keeps, in the words every frontend
 /// uses: your messages and its answers, not the steps.
 #[tokio::test]

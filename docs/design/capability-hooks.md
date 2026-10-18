@@ -42,6 +42,16 @@ Per-session capability state lives in `SessionState`, reached through
 (`agent::SessionStates`, kept across rebuilds). A boundary drops only its own
 session's; `NewSession` drops all.
 
+A shared singleton resource keeps its process in the capability and each
+session's hold on it here: the browser's Chrome is the capability's, a session's
+page is its state's, and `reset_session` closes the pages released and stops the
+process only when no session holds one (the last to let go does it even when
+no boundary follows). A reset never takes away another session's call. A
+frontend that leaves a session without ending it (`/resume`) sends
+`ResetSession` for the one it leaves, since a load resets only the session it
+opens; teardown that belongs to one session goes through its `SessionState`
+dropping, never through the hook, which is told no session.
+
 Live settings live there too, never in process statics.
 `AgentOp::SetSessionSetting` sets one even mid-turn, like `ApprovalResponse`
 and never deferred like `Slash`. A setting is declared by

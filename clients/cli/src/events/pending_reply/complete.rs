@@ -173,6 +173,7 @@ async fn complete(
                 .map(|loading| loading.settings)
                 .unwrap_or_default();
             let loaded = matches!(result, Ok(Ok(())));
+            let left = app.session_id.clone();
             handle_command_result(app, resolution, "Session load", result, |app, ()| {
                 app.session_id = Some(session_id.clone());
                 // A loaded session starts at the configured default, then
@@ -197,6 +198,19 @@ async fn complete(
             }
             if !loaded {
                 return_queued_messages(app);
+            }
+            // The agent resets the session it loads, not the one being left:
+            // that one's state (its browser page, among it) would stay for the
+            // agent's whole life, so its boundary is asked for here. The load
+            // took the agent idle, and ops run in order.
+            if let Some(left) = left.filter(|left| loaded && *left != session_id) {
+                let (reply, _) = tokio::sync::oneshot::channel();
+                let _ = op_tx
+                    .send(AgentOp::ResetSession {
+                        session_id: left,
+                        reply,
+                    })
+                    .await;
             }
             let reset = app.settings.session_profile.is_none();
             crate::slash::profile::after_boundary(app, op_tx, had_profile && reset).await;

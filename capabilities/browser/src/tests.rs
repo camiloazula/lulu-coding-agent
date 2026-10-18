@@ -1,4 +1,5 @@
 use super::*;
+use capabilities_core::SessionState;
 
 #[test]
 fn tool_metadata_is_complete() {
@@ -99,11 +100,12 @@ async fn shutdown_blocks_detached_restart_from_relaunching_chrome() {
     let capability = BrowserCapability::default();
     capability.configure(&config::Config::default());
     let old_epoch = capability.current_epoch().unwrap();
+    let ctx = CapabilityContext::detached();
 
     capability.shutdown().await;
 
     assert!(matches!(
-        capability.get_page(true).await,
+        capability.get_page(&ctx, true).await,
         Err(BrowserError::ShuttingDown)
     ));
     // A live settings edit is not a lifecycle transition and must not reopen
@@ -115,29 +117,154 @@ async fn shutdown_blocks_detached_restart_from_relaunching_chrome() {
     // Re-adoption by a new bundle is the explicit lifecycle transition.
     capability.configure(&config::Config::default());
     assert!(capability.is_accepting_work());
+    let session = capability.session_page(&ctx);
     assert!(matches!(
-        capability.get_page_for_epoch(true, old_epoch).await,
+        capability
+            .get_page_for_epoch(true, old_epoch, &session)
+            .await,
         Err(BrowserError::LifecycleChanged)
     ));
 }
 
-#[tokio::test]
-async fn session_reset_invalidates_restart_work_from_the_old_epoch() {
+/// A capability that cannot launch Chrome, so a call that gets as far as the
+/// launch fails there, saying so, and nowhere else.
+fn capability_without_chrome() -> BrowserCapability {
     let capability = BrowserCapability::default();
-    capability.configure(&config::Config::default());
-    let old_epoch = capability.current_epoch().unwrap();
+    let mut cfg = config::Config::default();
+    cfg.set_capability_config_str("browser", "chrome", "/nonexistent/lulu-test-chrome");
+    capability.configure(&cfg);
+    capability
+}
 
+fn navigate(url: &str) -> tools::NavigateArgs {
+    serde_json::from_value(serde_json::json!({ "url": url })).unwrap()
+}
+
+/// A session with its own state, as an agent's session has.
+fn session_context() -> CapabilityContext {
+    let mut ctx = CapabilityContext::detached();
+    ctx.session_state = SessionState::new();
+    ctx
+}
+
+/// The ticket's case (#510), on one capability shared by two sessions (the
+/// two agents of the app, as far as the browser can tell): one resets (every
+/// agent's first step, and every `/new`) while the other's browser call is in
+/// flight and Chrome is running, and that call is not interrupted. It is parked
+/// where it would wait for a slow launch; the reset runs to its end without
+/// taking the browser or its generation, and the call then goes on to the
+/// launch itself rather than failing with the lifecycle having changed or the
+/// browser shutting down. A reset that ignored the holders would wait for the
+/// browser the test holds, or move the generation, and fail here.
+#[tokio::test]
+async fn a_reset_in_one_session_does_not_interrupt_a_call_in_another() {
+    let capability = capability_without_chrome();
+    let epoch = capability.current_epoch().unwrap();
+    let (first, second) = (session_context(), session_context());
+    // The first agent has used the browser, and Chrome is up.
+    capability.session_page(&first).hold();
+    capability.state.running.store(true, Ordering::SeqCst);
+    let generation = capability.state.generation.load(Ordering::SeqCst);
+
+    // The second agent's call is in flight: past its admission, parked on the
+    // browser while the launch is held up.
+    let launching = capability.state.browser.lock().await;
+    let mut call = Box::pin(capability.browser_navigate(second, navigate("http://localhost:1/")));
+    assert!(futures::poll!(call.as_mut()).is_pending(), "in flight");
+    assert_eq!(capability.state.sessions.load(Ordering::SeqCst), 2);
+
+    // The first agent's boundary: the bundle drops the session's state, then
+    // every capability's `reset_session` runs. Bounded, so a reset that waits
+    // for the held launch fails the test instead of hanging it.
+    drop(first);
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        capability.reset_session(),
+    )
+    .await
+    .expect("the reset ends while the other session's call is in flight");
+
+    assert!(capability.is_accepting_work(), "admission stayed open");
+    assert_eq!(
+        capability.state.lifecycle_epoch.load(Ordering::SeqCst),
+        epoch,
+        "the reset did not start a lifecycle change"
+    );
+    assert_eq!(
+        capability.state.generation.load(Ordering::SeqCst),
+        generation,
+        "the other session's page is still the current one"
+    );
+    assert!(
+        capability.is_running(),
+        "Chrome stays for the one that holds it"
+    );
+    assert_eq!(capability.state.sessions.load(Ordering::SeqCst), 1);
+
+    drop(launching);
+    let error = call.await.expect_err("there is no Chrome to launch");
+    assert!(
+        error.contains("could not launch Chrome"),
+        "the call went on to launch, uninterrupted: {error}"
+    );
+}
+
+/// Chrome is stopped by the last session to let go of it, with or without a
+/// boundary after it, and a session that holds nothing holds nothing.
+#[tokio::test]
+async fn the_last_session_to_let_go_stops_chrome() {
+    let capability = capability_without_chrome();
+    let (first, second) = (session_context(), session_context());
+    let tracker = second.cleanup_tracker();
+    capability.session_page(&first).hold();
+    capability.session_page(&second).hold();
+    // The same session asking again is the same hold.
+    capability.session_page(&second).hold();
+    capability.state.running.store(true, Ordering::SeqCst);
+    let generation = capability.state.generation.load(Ordering::SeqCst);
+    let sessions = || capability.state.sessions.load(Ordering::SeqCst);
+    assert_eq!(sessions(), 2);
+
+    drop(first);
     capability.reset_session().await;
+    assert_eq!(sessions(), 1, "the other session still holds it");
+    assert!(capability.is_running());
+    assert_eq!(
+        capability.state.generation.load(Ordering::SeqCst),
+        generation,
+        "its page was not made stale"
+    );
 
-    assert!(capability.is_accepting_work());
+    // The last one lets go: no boundary follows (an agent stopped where it
+    // stands), and the drop frees Chrome by itself.
+    drop(second);
+    tracker.wait().await;
+    assert_eq!(sessions(), 0);
+    assert!(
+        !capability.is_running(),
+        "the last session to let go stops it"
+    );
+    assert_eq!(
+        capability.state.generation.load(Ordering::SeqCst),
+        generation + 1
+    );
+    assert!(capability.is_accepting_work(), "a release never closes it");
+}
+
+/// A session whose call only reads, and finds no page, does not hold Chrome.
+#[tokio::test]
+async fn a_session_that_found_no_page_holds_nothing() {
+    let capability = capability_without_chrome();
+    let ctx = session_context();
     assert!(matches!(
-        capability.get_page_for_epoch(true, old_epoch).await,
-        Err(BrowserError::LifecycleChanged)
+        capability.get_page(&ctx, false).await,
+        Err(BrowserError::NoPage)
     ));
+    assert_eq!(capability.state.sessions.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
-async fn queued_session_reset_supersedes_restart_before_it_can_launch() {
+async fn queued_stop_supersedes_restart_before_it_can_launch() {
     let capability = BrowserCapability::default();
     capability.configure(&config::Config::default());
     let open_epoch = capability.current_epoch().unwrap();
@@ -158,8 +285,8 @@ async fn queued_session_reset_supersedes_restart_before_it_can_launch() {
     .unwrap();
     assert_eq!(restart_epoch & 1, 0);
 
-    let reset_capability = capability.clone();
-    let reset = tokio::spawn(async move { reset_capability.reset_session().await });
+    let stop_capability = capability.clone();
+    let stop = tokio::spawn(async move { stop_capability.stop().await });
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
         while capability.state.lifecycle_epoch.load(Ordering::SeqCst) == restart_epoch {
             tokio::task::yield_now().await;
@@ -171,7 +298,7 @@ async fn queued_session_reset_supersedes_restart_before_it_can_launch() {
     drop(lifecycle);
     let restart_error = restart.await.unwrap().unwrap_err();
     assert!(restart_error.contains("superseded by a lifecycle change"));
-    reset.await.unwrap();
+    stop.await.unwrap();
     assert!(capability.is_accepting_work());
 }
 
@@ -184,7 +311,11 @@ async fn queued_session_reset_supersedes_restart_before_it_can_launch() {
 async fn smoke_launch_navigate_read() {
     let capability = BrowserCapability::default();
     capability.configure(&config::Config::default());
-    let page = capability.get_page(true).await.expect("launch + page");
+    let ctx = CapabilityContext::detached();
+    let page = capability
+        .get_page(&ctx, true)
+        .await
+        .expect("launch + page");
     page.goto("data:text/html,<h1>hello lulu</h1>")
         .await
         .expect("goto data url");
@@ -277,4 +408,39 @@ fn a_project_chrome_is_never_the_program_launched() {
             evil.display()
         );
     }
+}
+
+/// Live: two sessions on one real Chrome. One lets go and resets; the other's
+/// page is still there and answers; when it lets go too, Chrome stops. Ignored
+/// by default (needs Chrome); run with `-- --ignored --test-threads=1`, as two
+/// Chromes on the default profile directory refuse each other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "launches real Chrome; run manually with --ignored"]
+async fn live_a_session_resetting_leaves_the_others_page_and_the_process() {
+    let capability = BrowserCapability::default();
+    capability.configure(&config::Config::default());
+    let context = || {
+        let mut ctx = CapabilityContext::detached();
+        ctx.session_state = SessionState::new();
+        ctx
+    };
+    let (first, second) = (context(), context());
+    for (ctx, name) in [(&first, "one"), (&second, "two")] {
+        let page = capability.get_page(ctx, true).await.expect("a page");
+        page.goto(format!("data:text/html,<h1>{name}</h1>"))
+            .await
+            .expect("goto data url");
+    }
+    assert!(capability.is_running());
+
+    drop(first);
+    capability.reset_session().await;
+
+    assert!(capability.is_running(), "the other session keeps Chrome");
+    let page = capability.get_page(&second, false).await.expect("its page");
+    assert!(page_text(&page).await.unwrap().contains("two"));
+
+    drop(second);
+    capability.reset_session().await;
+    assert!(!capability.is_running(), "the last one to let go stops it");
 }
