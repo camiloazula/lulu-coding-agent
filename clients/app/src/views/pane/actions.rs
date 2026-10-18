@@ -145,9 +145,9 @@ impl Workspace {
     }
 
     /// Open the chosen file in the editor.
-    pub(super) fn open_chosen(&mut self, _cx: &mut Context<Self>) {
+    pub(super) fn open_chosen(&mut self, cx: &mut Context<Self>) {
         if let Some(path) = &self.pane.chosen {
-            open_in_editor(&self.workspace, path);
+            open_in_editor(&self.workspace, path, cx);
         }
     }
 
