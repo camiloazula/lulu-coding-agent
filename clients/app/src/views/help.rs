@@ -18,6 +18,7 @@ use gpui_kit::{
     WindowOptions,
 };
 
+use gpui::uniform_list;
 use gpui_kit::WeakEntity;
 
 use super::keycap::keycap;
@@ -31,6 +32,8 @@ pub const SIZE: (f32, f32) = (1040., 720.);
 const SECTIONS_WIDTH: f32 = 220.;
 /// The width the key at the head of a row is given, so the words line up.
 const KEY_WIDTH: f32 = 64.;
+/// The height of a row of the notices list.
+const ROW_HEIGHT: f32 = 17.;
 
 /// The one Help window, once it is open.
 struct Open {
@@ -307,7 +310,8 @@ fn tool_rows(
         .collect()
 }
 
-/// About: the mark, the name and version, the tagline.
+/// About: the mark, the name and version, the tagline, and under them the
+/// third-party notices the release ships, a list that scrolls.
 fn about(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
     let about = help::about();
     v_flex()
@@ -315,8 +319,8 @@ fn about(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
         .test_support()
         .size_full()
         .items_center()
-        .justify_center()
         .gap(px(10.))
+        .pt(px(20.))
         .child(
             div()
                 .id("mark")
@@ -329,7 +333,7 @@ fn about(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
                 .flex()
                 .items_center()
                 .justify_center()
-                .font_family(family)
+                .font_family(family.clone())
                 .text_size(px(30.))
                 .font_weight(FontWeight::BOLD)
                 .text_color(t.accent)
@@ -348,6 +352,41 @@ fn about(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
                 .child(format!("Version {}", about.version)),
         )
         .child(div().text_color(t.muted).child(about.tagline))
+        .child(notices(t, family))
+        .into_any_element()
+}
+
+/// The notices file, one row per line, drawn lazily: it is thousands of lines.
+fn notices(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
+    let rows = help::notices_rows();
+    let count = rows.len();
+    let (text, line) = (t.muted, t.line);
+    v_flex()
+        .id("notices")
+        .test_support()
+        .w_full()
+        .flex_1()
+        .min_h_0()
+        .mt(px(10.))
+        .border_t_1()
+        .border_color(line)
+        .font_family(family)
+        .text_size(px(12.))
+        .text_color(text)
+        .child(
+            uniform_list("notices-rows", count, move |range, _, _| {
+                range
+                    .map(|at| {
+                        div()
+                            .h(px(ROW_HEIGHT))
+                            .whitespace_nowrap()
+                            .child(rows[at].clone())
+                    })
+                    .collect()
+            })
+            .size_full()
+            .px(px(28.)),
+        )
         .into_any_element()
 }
 

@@ -6,8 +6,8 @@
 # parses full SPDX expressions, so a crate offered under a choice of
 # licences passes via its permissive branch. Crates come from crates.io
 # only, and every advisory in the RustSec database fails the check. The
-# licence texts the desktop app ships with are in THIRD-PARTY-NOTICES.md
-# (`just notices`).
+# licence texts each binary ships with are in THIRD-PARTY-NOTICES-lulu.md and
+# THIRD-PARTY-NOTICES-lulu-app.md (`just notices`).
 #
 # History: the original `html2md` (GPL-3.0) dependency was replaced with
 # `htmd` (Apache-2.0) before the first public release; this gate exists so a
@@ -40,9 +40,9 @@ allow = [
     # (section 3.3) lets lulu, which links these crates unmodified, keep its
     # own licence; what it asks is that their source stays available (it is,
     # on crates.io) and that they are credited with their licence, which
-    # THIRD-PARTY-NOTICES.md does. A change to an MPL crate's own files would
-    # be MPL; lulu makes none. In the desktop app's GPUI tree: cbindgen (a
-    # build tool), option-ext (via dirs).
+    # THIRD-PARTY-NOTICES-lulu-app.md does. A change to an MPL crate's own
+    # files would be MPL; lulu makes none. In the desktop app's GPUI tree:
+    # cbindgen (a build tool), option-ext (via dirs).
     "MPL-2.0",
     # Permissive licences outside the classic set. All OSI-approved or
     # public-domain dedications with no copyleft and no use restriction.

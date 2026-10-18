@@ -539,7 +539,9 @@ The whole stack is open source. Every dependency is under a permissive
 licence on the allow-list in `deny.toml`: MIT, Apache-2.0, BSD-2-Clause,
 BSD-3-Clause, ISC, Zlib, BSL-1.0 and a few public-domain-style dedications
 (Unicode-3.0, 0BSD, MIT-0, CC0-1.0, Unlicense, CDLA-Permissive-2.0). No
-GPL, LGPL, AGPL, MPL or source-available licence is in the build;
+GPL, LGPL, AGPL or source-available licence is in the build, and the one
+weak copyleft licence allowed, MPL-2.0 (file-level; `option-ext`, in the desktop
+app, is linked unmodified), is credited in the notices below;
 `cargo deny check licenses` enforces this locally and in CI, and a crate
 offered under a choice of licences is taken under the permissive one. The
 font used to render the tour and the stills is under the SIL Open Font
@@ -547,6 +549,11 @@ License 1.1; its licence text sits next to it in `docs/assets/fonts/`. The
 logo in `docs/` is part of this project and carries the same licence as
 the code. Portions of the inline terminal viewport are adapted from an
 Apache-2.0 project, as [NOTICE](NOTICE) records.
+
+Third-party notices: the licences of the crates each binary is built from are in
+[THIRD-PARTY-NOTICES-lulu.md](THIRD-PARTY-NOTICES-lulu.md) and
+[THIRD-PARTY-NOTICES-lulu-app.md](THIRD-PARTY-NOTICES-lulu-app.md), which
+releases ship next to the licence files.
 
 ## Notice
 

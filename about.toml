@@ -1,7 +1,8 @@
-# cargo-about's configuration for THIRD-PARTY-NOTICES.md (`just notices`):
-# the crates the `lulu-app` binary ships with, on the platforms it is built
-# for, and the licence each is used under. Build and dev dependencies are not
-# shipped, so they are left out; lulu's own crates are left out too.
+# cargo-about's configuration for the THIRD-PARTY-NOTICES-*.md files
+# (`just notices`): the crates each shipped binary (`lulu`, `lulu-app`) is
+# built from, on the platforms it is built for, and the licence each is used
+# under. Build and dev dependencies are not shipped, so they are left out;
+# lulu's own crates are left out too.
 
 # The licences deny.toml allows, in the same order.
 accepted = [

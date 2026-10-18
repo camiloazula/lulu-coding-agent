@@ -5,6 +5,8 @@
 //! ([`crate::catalog::Catalog`]) and the product's identity. A filter narrows
 //! the Keys and Commands lists.
 
+use std::sync::OnceLock;
+
 use agent::commands::Builtin;
 
 use crate::catalog::ToolRow;
@@ -56,7 +58,9 @@ impl Section {
             Self::Tools => {
                 "What the agent can do, in the words each tool gives for itself.".to_string()
             }
-            Self::About => String::new(),
+            Self::About => {
+                format!("The licences of the crates this app is built from, in {NOTICES_FILE}.")
+            }
         }
     }
 }
@@ -153,6 +157,48 @@ pub fn tool_rows<'a>(tools: &'a [ToolRow], query: &str) -> Vec<&'a ToolRow> {
         .collect()
 }
 
+/// The file of third-party notices the app ships with (`just notices`), at
+/// the root of the source and next to the licences in a release.
+pub const NOTICES_FILE: &str = "THIRD-PARTY-NOTICES-lulu-app.md";
+
+/// Its text, embedded when the app is built, so About shows exactly what the
+/// release ships.
+const NOTICES: &str = include_str!("../../../THIRD-PARTY-NOTICES-lulu-app.md");
+
+/// The columns a notices line is wrapped to: About draws one line per row of
+/// a uniform list, so a long licence paragraph has to be broken first.
+pub const NOTICES_COLUMNS: usize = 92;
+
+/// The notices, one row each, no row longer than [`NOTICES_COLUMNS`]
+/// characters (a word longer than that stays whole on its row). Wrapped once,
+/// on first use: About draws every frame.
+#[must_use]
+pub fn notices_rows() -> &'static [String] {
+    static ROWS: OnceLock<Vec<String>> = OnceLock::new();
+    ROWS.get_or_init(wrap_notices)
+}
+
+fn wrap_notices() -> Vec<String> {
+    let mut rows = Vec::new();
+    for line in NOTICES.lines() {
+        let indent = line.len() - line.trim_start().len();
+        let mut row = String::new();
+        for word in line.trim_start().split(' ') {
+            let width = indent + row.chars().count() + usize::from(!row.is_empty());
+            if !row.is_empty() && width + word.chars().count() > NOTICES_COLUMNS {
+                rows.push(format!("{}{row}", " ".repeat(indent)));
+                row.clear();
+            }
+            if !row.is_empty() {
+                row.push(' ');
+            }
+            row.push_str(word);
+        }
+        rows.push(format!("{}{row}", " ".repeat(indent)));
+    }
+    rows
+}
+
 /// The identity About shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct About {
@@ -236,6 +282,32 @@ mod tests {
         ];
         assert_eq!(tool_rows(&tools, "").len(), 2);
         assert_eq!(tool_rows(&tools, "shell")[0].name, "run");
+    }
+
+    /// The notices About shows are the file the release ships: the app's own,
+    /// with `option-ext` under MPL-2.0 and its licence text, wrapped to fit.
+    #[test]
+    fn about_shows_the_notices_with_option_ext_under_mpl() {
+        let rows = notices_rows();
+        assert_eq!(rows[0], "# Third-party notices: lulu-app");
+        assert!(rows
+            .iter()
+            .any(|row| row == "| option-ext | 0.2.0 | MPL-2.0 |"));
+        assert!(rows
+            .iter()
+            .any(|row| row == "Mozilla Public License Version 2.0"));
+        assert!(
+            rows.iter()
+                .all(|row| row.chars().count() <= NOTICES_COLUMNS || !row.contains(' ')),
+            "a row that can break does"
+        );
+    }
+
+    #[test]
+    fn wrapping_keeps_every_word_and_the_indent() {
+        let wrapped = notices_rows().join(" ");
+        let words = |text: &str| text.split_whitespace().count();
+        assert_eq!(words(&wrapped), words(NOTICES));
     }
 
     #[test]
