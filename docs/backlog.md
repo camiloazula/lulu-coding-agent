@@ -601,15 +601,27 @@ badge and its notifications are written against the Metal path.
 - **The commit message has no draft** and **a command's output does not
   stream** are under the review pane (#460) above; **system notifications in
   an app bundle** is under the sessions (#458).
-- **gpui and gpui-kit are held back by two pins.** `gpui-kit =0.6.1` and
-  `gpui-component-macros =0.6.1` (0.6.6 does not compile with it), and the
-  `tree-sitter` feature that colours diffs holds `capability-io`'s ast-grep at
-  0.44 (tree-sitter 0.26) instead of 0.45. `TextView` also draws an inline code
-  span in a wrapped paragraph wrongly (the word before it on a phantom line);
-  the app styles inline code but does not work around the layout. *From:* #451
-  (PR #468), #454 (PR #471). *Where:* the workspace manifest's comments.
-  *Done when:* a gpui-kit release agrees with ast-grep on tree-sitter, the pins
-  can float, and the inline-code paragraph renders in a board.
+- **ast-grep is held at 0.45.2 by gpui-component's tree-sitter.** gpui-kit
+  0.7.3 (pinned `=0.7.3` with gpui-pre `=0.3.9` and gpui-component-macros
+  `=0.7.3`, #495) compiles and runs with lulu, but gpui-component 0.7.3 asks for
+  `tree-sitter ^0.26.13`, while ast-grep-core and -language 0.45.3 and every
+  later release (0.50, 0.51) ask for `^0.27.0`; cargo refuses the pair because both link the native
+  `tree-sitter` library (`package tree-sitter links to the native library tree-sitter, but it
+  conflicts with a previous package which links to tree-sitter as well`), so
+  `capability-io` is pinned `=0.45.2`. *From:* #451 (PR #468), #454
+  (PR #471), #495. *Where:* the workspace manifest's comments and
+  `capabilities/io/Cargo.toml`. *Done when:* a gpui-component release asks for
+  tree-sitter `^0.27` (re-check with `cargo update -p gpui-kit`, last
+  checked 2026-10-18 against gpui-kit 0.7.3 and tree-sitter 0.27.1), and
+  `capability-io` moves to ast-grep 0.51 or later (the pin is dropped).
+- **Inline code in a wrapped paragraph was not reproduced headless.** #451 saw
+  gpui-base 0.6.1 draw the word before an inline code span on a line of its own
+  in the real window; the headless boards drew the same paragraph correctly on
+  0.6.1, so the Done board's paragraph is a reference, not proof, that
+  longbridge/gpui-kit#3046 fixed it. *From:* #451 (PR #468), #495. *Where:*
+  `clients/app/tests/screenshots/boards.rs` (`answer_beats`). *Done when:* a
+  person has opened `just run-app` on a local provider and read a long answer
+  with code spans at a wrap point on 0.7.3.
 - **Not tested: the system appearance observer, and a typed message in a real
   window.** gpui has no way to raise the appearance event in a headless window
   (`follow_system` and `choose` are tested directly), the live-turn still is

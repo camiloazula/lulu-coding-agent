@@ -52,7 +52,6 @@ allow = [
     "MIT-0",
     "Unlicense",
     "CDLA-Permissive-2.0",  # webpki-roots (Mozilla's root store data)
-    "bzip2-1.0.6",          # libbz2-rs-sys, the pure-Rust bzip2 (via GPUI's HTTP client): BSD-style
 ]
 # Per-crate exceptions. Keep this list empty unless a line is justified.
 exceptions = []
@@ -95,10 +94,13 @@ ignore = [
     # nothing else, and never links into the `lulu` binary. Informational
     # "unmaintained" notice, not a vulnerability.
     { id = "RUSTSEC-2026-0192", reason = "dev-only font parser for the screenshot harness" },
-    # Unmaintained crates deep in the desktop app's pinned GPUI tree (as in
-    # Coco, which pins the same gpui-kit). None is a vulnerability, none is
+    # Unmaintained crates deep in the desktop app's pinned GPUI tree
+    # (gpui-kit 0.7.3; Coco is still on 0.6.1). None is a vulnerability, none is
     # reached from our code, and they leave only when gpui-pre moves; each is
-    # reviewed when the pin does. `ttf-parser` above is in that tree too.
+    # reviewed when the pin does: re-checked against gpui-kit 0.7.3 on
+    # 2026-10-18 (instant via gpui-base, paste via gpui-component, rustybuzz via
+    # usvg in gpui-pre: all three are still in the tree). `ttf-parser` above is
+    # in that tree too.
     { id = "RUSTSEC-2024-0384", reason = "instant: via parking_lot in the GPUI tree" },
     { id = "RUSTSEC-2024-0436", reason = "paste: a proc-macro of gpui-pre, no runtime code" },
     { id = "RUSTSEC-2026-0206", reason = "rustybuzz: text shaping inside resvg in the GPUI tree" },

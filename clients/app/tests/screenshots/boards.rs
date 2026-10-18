@@ -569,6 +569,12 @@ fn answer_beats() -> Vec<Beat> {
         Beat::Events(vec![run_end("c6")]),
         Beat::Events(vec![
             text("The card's keys row now reads `enter save · esc skip`. The change is in one place, the keys row builder in `clients/cli/src/tui/mod.rs`, so the hint row, the keys sheet and the golden all follow it.\n\n"),
+            // Inline code in a wrapped paragraph, the shape in which #451 saw
+            // gpui-base 0.6.1 draw the word before a span on a line of its own
+            // (fixed by longbridge/gpui-kit#3046). The headless boards drew this
+            // paragraph correctly on 0.6.1 too (#495), so this is a reference
+            // for how it looks, not a proof of the fix.
+            text("Events come back over a `futures` channel and nothing touches an `Entity` here, which keeps the window free of the runtime and the runtime free of the window, so a long line wraps.\n\n"),
             text("- The wording test in `tui/tests.rs` pins the new verb and would fail on a hand-written row.\n"),
             text("- The esc ladder is untouched: rung 4 still leaves the runs out before the aside card closes.\n\n"),
             text("Both tests pass. The golden `states.txt` changed by two cells, which is the card's keys row and nothing else."),

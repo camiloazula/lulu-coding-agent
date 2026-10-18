@@ -29,8 +29,8 @@ file no longer matches.
 | anyhow | 1.0.104 | MIT OR Apache-2.0 |
 | apple-native-keyring-store | 1.0.2 | MIT OR Apache-2.0 |
 | arboard | 3.6.1 | MIT OR Apache-2.0 |
-| ast-grep-core | 0.44.1 | MIT |
-| ast-grep-language | 0.44.1 | MIT |
+| ast-grep-core | 0.45.2 | MIT |
+| ast-grep-language | 0.45.2 | MIT |
 | async-broadcast | 0.7.2 | MIT OR Apache-2.0 |
 | async-channel | 2.5.0 | Apache-2.0 OR MIT |
 | async-compression | 0.4.48 | MIT OR Apache-2.0 |
@@ -50,8 +50,8 @@ file no longer matches.
 | aws-lc-sys | 0.45.0 | ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) |
 | base64 | 0.22.1 | MIT OR Apache-2.0 |
 | base64 | 0.23.1 | MIT OR Apache-2.0 |
-| bit-set | 0.10.0 | Apache-2.0 OR MIT |
-| bit-vec | 0.9.1 | Apache-2.0 OR MIT |
+| bit-set | 0.11.1 | Apache-2.0 OR MIT |
+| bit-vec | 0.10.1 | Apache-2.0 OR MIT |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |
 | block-buffer | 0.10.4 | MIT OR Apache-2.0 |
 | block-buffer | 0.12.1 | MIT OR Apache-2.0 |
@@ -4995,7 +4995,8 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- bit-vec 0.9.1
+- bit-set 0.11.1
+- bit-vec 0.10.1
 
 ```text
 Copyright (c) 2023 The Rust Project Developers
@@ -5288,40 +5289,6 @@ Used by:
 
 ```text
 Copyright (c) 2025-2026 The RustCrypto Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
-- bit-set 0.10.0
-
-```text
-Copyright (c) 2026 The Rust Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -6542,8 +6509,8 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- ast-grep-core 0.44.1
-- ast-grep-language 0.44.1
+- ast-grep-core 0.45.2
+- ast-grep-language 0.45.2
 - async-stream-impl 0.3.6
 - async-stream 0.3.6
 - brotli-decompressor 5.0.3
