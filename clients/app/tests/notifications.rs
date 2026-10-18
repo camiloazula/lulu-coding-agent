@@ -149,7 +149,7 @@ fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut Tes
 
     // The press on Allow once answers that question.
     cx.simulate_system_notification_response(SystemNotificationResponse {
-        tag: tag.clone().into(),
+        tag: tag.into(),
         action_id: Some(Action::AllowOnce.id().into()),
     });
     cx.run_until_parked();
