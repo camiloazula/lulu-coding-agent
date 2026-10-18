@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use super::theme::Part as Ink;
 use agent::turn::Block;
 use agent::{AgentErrorSource, AgentEvent, AgentOp, ApprovalAnswer, IncompleteReason, Part};
 use gpui_kit::component::Root;
@@ -17,6 +18,7 @@ use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHand
 use lulu_app::bridge::Bridge;
 use lulu_app::facts::Facts;
 use lulu_app::settings::Saver;
+use lulu_app::theme::Role;
 use lulu_app::views::{Link, Workspace};
 use serde_json::json;
 
@@ -1229,6 +1231,27 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     })
     .unwrap();
     render(&mut cx, handle);
+
+    // The icons and words are painted in their roles in either theme: the
+    // bypass mode in the tray, a problem's title, a failed run's icon and a
+    // stopped turn's notice (§5).
+    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let problems = rows_of(&mut cx, handle, "problem", count);
+    let notices = rows_of(&mut cx, handle, "notice", count);
+    super::theme::drawn_in_roles(
+        &mut cx,
+        handle,
+        &[
+            ("fact-mode".into(), Ink::Whole, Role::ModeBypass),
+            (
+                ("problem", *problems.last().unwrap()).into(),
+                Ink::Top(22.),
+                Role::Err,
+            ),
+            (("notice", notices[0]).into(), Ink::Whole, Role::Hint),
+            (("shell-run", 0usize).into(), Ink::Left(24.), Role::Err),
+        ],
+    );
 
     capture(
         &mut cx,

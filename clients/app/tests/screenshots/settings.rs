@@ -473,7 +473,9 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     a_key_job_finishes_when_its_window_closes(context());
     pressing_create_saves_the_field_being_typed(context());
     appearance_and_editor_are_saved(context());
-    the_other_sections(context(), out);
+    for dark in [true, false] {
+        the_other_sections(context(), out, dark);
+    }
     commands_open_their_section(context());
 }
 
@@ -645,7 +647,10 @@ pub(crate) fn pressing_create_saves_the_field_being_typed(mut cx: HeadlessAppCon
     assert!(entry.is_ok());
 }
 
-pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path) {
+pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
     use agent::capabilities_core::Capability;
     use agent::model_ops::{ModelList, ModelListState};
     let dir = tempfile::tempdir().unwrap();
@@ -694,7 +699,12 @@ pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path) {
         })
         .unwrap();
         let file = section.name().to_lowercase().replace(' ', "-");
-        save(&mut cx, handle, out, &format!("app-settings-{file}-dark"));
+        save(
+            &mut cx,
+            handle,
+            out,
+            &super::golden::named(&format!("app-settings-{file}"), dark),
+        );
     }
 }
 

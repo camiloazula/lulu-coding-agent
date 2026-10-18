@@ -351,10 +351,10 @@ fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
 
 /// The composer with two images, a long paste and typed text, bypass in the
 /// tray (the States board's composer).
-fn attachments(mut cx: HeadlessAppContext, out: &Path) {
+fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let config = board_config();
     let model = config.model.clone();
-    let (handle, ws) = window(&mut cx, Facts::new(config, model), true);
+    let (handle, ws) = window(&mut cx, Facts::new(config, model), dark);
     let dir = tempfile::tempdir().unwrap();
     let shot = dir.path().join("shot.png");
     std::fs::write(
@@ -400,7 +400,12 @@ fn attachments(mut cx: HeadlessAppContext, out: &Path) {
         assert_eq!(ws.read(cx).facts.mode(), Mode::Bypass);
     });
     cx.run_until_parked();
-    save(&mut cx, handle, out, "app-composer-attachments");
+    save(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-composer-attachments", dark),
+    );
 
     // A remove takes the attachment and its chip out.
     cx.update_window(handle, |_, window, cx| {
@@ -415,5 +420,7 @@ fn attachments(mut cx: HeadlessAppContext, out: &Path) {
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: PathBuf) {
     choosing_changes_the_tray(context());
     the_queue_and_a_question(context());
-    attachments(context(), &out);
+    for dark in [true, false] {
+        attachments(context(), &out, dark);
+    }
 }

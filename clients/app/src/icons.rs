@@ -16,9 +16,10 @@ use gpui_kit::{
     Transformation,
 };
 
-use crate::theme::{Colour, Tokens};
+use crate::theme::{Colour, Role, Tokens};
 
-/// An icon is 14 px wide and high (gpui-component's small size).
+/// An icon is 14 px wide and high. gpui-component's `small` size is 0.875 rem,
+/// which is 11.4 px at the theme's 13 px rem, so the size is set in pixels.
 pub const SIZE: f32 = 14.;
 
 /// What a status icon means: one meaning each, the TUI's (`tui.md` §5).
@@ -54,6 +55,25 @@ pub enum Glyph {
 }
 
 impl Glyph {
+    /// Every meaning, the three modes included.
+    pub const ALL: [Self; 15] = [
+        Self::Done,
+        Self::Failed,
+        Self::Waiting,
+        Self::StoppedByYou,
+        Self::StoppedEarly,
+        Self::Reasoning,
+        Self::Retried,
+        Self::Notice,
+        Self::Running,
+        Self::Queued,
+        Self::Folded,
+        Self::Unfolded,
+        Self::Mode(Mode::Default),
+        Self::Mode(Mode::Auto),
+        Self::Mode(Mode::Bypass),
+    ];
+
     /// `▾` when `open`, else `▸`.
     #[must_use]
     pub fn fold(open: bool) -> Self {
@@ -64,40 +84,62 @@ impl Glyph {
         }
     }
 
-    /// The shape and the token this meaning is painted in (§5's table).
+    /// The shape of this meaning (§5's table).
     #[must_use]
-    pub fn look(self, t: &Tokens) -> (IconName, Colour) {
+    pub fn shape(self) -> IconName {
         match self {
-            Self::Done => (IconName::CircleCheck, t.ok),
-            Self::Failed => (IconName::CircleX, t.err),
-            Self::Waiting => (IconName::CircleQuestionMark, t.warn),
-            Self::StoppedByYou => (IconName::CirclePause, t.hint),
-            Self::StoppedEarly => (IconName::TriangleAlert, t.warn),
-            Self::Reasoning => (IconName::Sparkles, t.hint),
-            Self::Retried => (IconName::RotateCcw, t.muted),
-            Self::Notice => (IconName::Info, t.muted),
-            Self::Running => (IconName::LoaderCircle, t.accent),
-            Self::Queued => (IconName::CornerDownRight, t.hint),
-            Self::Folded => (IconName::ChevronRight, t.hint),
-            Self::Unfolded => (IconName::ChevronDown, t.hint),
-            Self::Mode(Mode::Default) => (IconName::ShieldCheck, t.mode_default),
-            Self::Mode(Mode::Auto) => (IconName::Zap, t.mode_auto),
-            Self::Mode(Mode::Bypass) => (IconName::ShieldOff, t.mode_bypass),
+            Self::Done => IconName::CircleCheck,
+            Self::Failed => IconName::CircleX,
+            Self::Waiting => IconName::CircleQuestionMark,
+            Self::StoppedByYou => IconName::CirclePause,
+            Self::StoppedEarly => IconName::TriangleAlert,
+            Self::Reasoning => IconName::Sparkles,
+            Self::Retried => IconName::RotateCcw,
+            Self::Notice => IconName::Info,
+            Self::Running => IconName::LoaderCircle,
+            Self::Queued => IconName::CornerDownRight,
+            Self::Folded => IconName::ChevronRight,
+            Self::Unfolded => IconName::ChevronDown,
+            Self::Mode(Mode::Default) => IconName::ShieldCheck,
+            Self::Mode(Mode::Auto) => IconName::Zap,
+            Self::Mode(Mode::Bypass) => IconName::ShieldOff,
         }
     }
 
-    /// The token this meaning is painted in: what a line of words beside it
+    /// The role this meaning is painted in (§5's table, §4's roles).
+    #[must_use]
+    pub fn role(self) -> Role {
+        match self {
+            Self::Done => Role::Ok,
+            Self::Failed => Role::Err,
+            Self::Waiting | Self::StoppedEarly => Role::Warn,
+            Self::StoppedByYou
+            | Self::Reasoning
+            | Self::Retried
+            | Self::Queued
+            | Self::Folded
+            | Self::Unfolded => Role::Hint,
+            Self::Notice => Role::Muted,
+            Self::Running => Role::Accent,
+            Self::Mode(Mode::Default) => Role::ModeDefault,
+            Self::Mode(Mode::Auto) => Role::ModeAuto,
+            Self::Mode(Mode::Bypass) => Role::ModeBypass,
+        }
+    }
+
+    /// The colour this meaning is painted in: what a line of words beside it
     /// takes too.
     #[must_use]
     pub fn paint(self, t: &Tokens) -> Colour {
-        self.look(t).1
+        t.of(self.role())
     }
 
     /// The icon, 14 px, painted in its token.
     #[must_use]
     pub fn icon(self, t: &Tokens) -> Icon {
-        let (name, paint) = self.look(t);
-        Icon::new(name).small().text_color(paint)
+        Icon::new(self.shape())
+            .with_size(px(SIZE))
+            .text_color(self.paint(t))
     }
 
     /// [`Self::icon`] as an element.
@@ -142,19 +184,38 @@ pub enum Chrome {
 }
 
 impl Chrome {
-    fn name(self) -> IconName {
+    /// Every control icon.
+    pub const ALL: [Self; 14] = [
+        Self::Search,
+        Self::NewSession,
+        Self::Sidebar,
+        Self::ClosePane,
+        Self::Remove,
+        Self::Edit,
+        Self::Dismiss,
+        Self::OpenInEditor,
+        Self::Copy,
+        Self::File,
+        Self::Resume,
+        Self::Begin,
+        Self::Send,
+        Self::Stop,
+    ];
+
+    /// The shape of this control's icon.
+    #[must_use]
+    pub fn shape(self) -> IconName {
         match self {
             Self::Search => IconName::Search,
             Self::NewSession => IconName::Plus,
             Self::Sidebar => IconName::PanelLeft,
-            Self::ClosePane | Self::Dismiss => IconName::X,
-            Self::Remove => IconName::Close,
+            Self::ClosePane | Self::Dismiss | Self::Remove => IconName::X,
             Self::Edit => IconName::Pencil,
             Self::OpenInEditor => IconName::ExternalLink,
             Self::Copy => IconName::Copy,
             Self::File => IconName::File,
-            Self::Resume => IconName::RotateCcw,
-            Self::Begin => IconName::ChevronRight,
+            Self::Resume => IconName::Play,
+            Self::Begin => IconName::ArrowRight,
             Self::Send => IconName::ArrowUp,
             Self::Stop => IconName::Square,
         }
@@ -163,7 +224,7 @@ impl Chrome {
     /// The icon, 14 px, in the colour of the text around it.
     #[must_use]
     pub fn icon(self) -> Icon {
-        Icon::new(self.name()).small()
+        Icon::new(self.shape()).with_size(px(SIZE))
     }
 
     /// The icon, 14 px, painted in `paint`.
@@ -177,7 +238,9 @@ impl Chrome {
 /// 16 px, so the tick is smaller than an icon).
 #[must_use]
 pub fn tick(paint: Colour) -> Icon {
-    Icon::new(IconName::Check).size(px(10.)).text_color(paint)
+    Icon::new(IconName::Check)
+        .with_size(px(10.))
+        .text_color(paint)
 }
 
 /// Ticks in one turn of the ring.
@@ -200,13 +263,13 @@ pub fn ring(t: &Tokens, tick: u32) -> AnyElement {
 /// The meter's bar (§5, `▰`): 56 × 6 px.
 pub const METER: (f32, f32) = (56., 6.);
 
-/// The token the meter fills with: `accent`, `warn` past the proactive mark.
+/// The role the meter fills with: `accent`, `warn` past the proactive mark.
 #[must_use]
-pub fn meter_fill(t: &Tokens, near_full: bool) -> Colour {
+pub fn meter_role(near_full: bool) -> Role {
     if near_full {
-        t.warn
+        Role::Warn
     } else {
-        t.accent
+        Role::Accent
     }
 }
 
@@ -217,26 +280,27 @@ pub fn meter(t: &Tokens, fraction: f32, near_full: bool) -> AnyElement {
         .w(px(METER.0))
         .h(px(METER.1))
         .rounded(px(3.))
-        .bg(t.line)
+        .bg(t.of(Role::Line))
         .child(
             div()
                 .h_full()
                 .rounded(px(3.))
                 .w(px(METER.0 * fraction))
-                .bg(meter_fill(t, near_full)),
+                .bg(t.of(meter_role(near_full))),
         )
         .into_any_element()
 }
 
-/// The send button's icon, its fill and its label (§5): a round `accent`
-/// button with an up arrow; a square Stop while a turn runs; grey under a
-/// question.
+/// The send button's icon, its fill's role and its label (§5): a round
+/// `accent` button with an up arrow; a square Stop while a turn runs; `hint`
+/// under a question, whether a turn runs or not.
 #[must_use]
-pub fn send_look(t: &Tokens, running: bool, waiting: bool) -> (Chrome, Colour, &'static str) {
-    match (running, waiting) {
-        (true, true) => (Chrome::Stop, t.hint, "Stop"),
-        (true, false) => (Chrome::Stop, t.accent, "Stop"),
-        (false, _) => (Chrome::Send, t.accent, "Send"),
+pub fn send_look(running: bool, waiting: bool) -> (Chrome, Role, &'static str) {
+    let role = if waiting { Role::Hint } else { Role::Accent };
+    if running {
+        (Chrome::Stop, role, "Stop")
+    } else {
+        (Chrome::Send, role, "Send")
     }
 }
 
@@ -246,167 +310,97 @@ mod tests {
 
     use super::*;
 
-    fn same(a: Colour, b: Colour) -> bool {
-        a == b
-    }
-
-    /// `app.md` §5's table: the shape and the token of each meaning.
+    /// `app.md` §5's table: the shape and the role of each meaning, by
+    /// identity (`ModeBypass` and `Err` share a value and are two roles).
     #[test]
-    fn each_glyph_is_the_icon_and_token_section_5_names() {
-        let t = Tokens::dark();
-        for (glyph, name, paint) in [
-            (Glyph::Done, IconName::CircleCheck, t.ok),
-            (Glyph::Failed, IconName::CircleX, t.err),
-            (Glyph::Waiting, IconName::CircleQuestionMark, t.warn),
-            (Glyph::StoppedByYou, IconName::CirclePause, t.hint),
-            (Glyph::StoppedEarly, IconName::TriangleAlert, t.warn),
-            (Glyph::Reasoning, IconName::Sparkles, t.hint),
-            (Glyph::Retried, IconName::RotateCcw, t.muted),
-            (Glyph::Notice, IconName::Info, t.muted),
-            (Glyph::Running, IconName::LoaderCircle, t.accent),
-            (Glyph::Queued, IconName::CornerDownRight, t.hint),
-            (Glyph::Folded, IconName::ChevronRight, t.hint),
-            (Glyph::Unfolded, IconName::ChevronDown, t.hint),
+    fn each_glyph_is_the_icon_and_role_section_5_names() {
+        for (glyph, name, role) in [
+            (Glyph::Done, IconName::CircleCheck, Role::Ok),
+            (Glyph::Failed, IconName::CircleX, Role::Err),
+            (Glyph::Waiting, IconName::CircleQuestionMark, Role::Warn),
+            (Glyph::StoppedByYou, IconName::CirclePause, Role::Hint),
+            (Glyph::StoppedEarly, IconName::TriangleAlert, Role::Warn),
+            (Glyph::Reasoning, IconName::Sparkles, Role::Hint),
+            (Glyph::Retried, IconName::RotateCcw, Role::Hint),
+            (Glyph::Notice, IconName::Info, Role::Muted),
+            (Glyph::Running, IconName::LoaderCircle, Role::Accent),
+            (Glyph::Queued, IconName::CornerDownRight, Role::Hint),
+            (Glyph::Folded, IconName::ChevronRight, Role::Hint),
+            (Glyph::Unfolded, IconName::ChevronDown, Role::Hint),
             (
                 Glyph::Mode(Mode::Default),
                 IconName::ShieldCheck,
-                t.mode_default,
+                Role::ModeDefault,
             ),
-            (Glyph::Mode(Mode::Auto), IconName::Zap, t.mode_auto),
+            (Glyph::Mode(Mode::Auto), IconName::Zap, Role::ModeAuto),
             (
                 Glyph::Mode(Mode::Bypass),
                 IconName::ShieldOff,
-                t.mode_bypass,
+                Role::ModeBypass,
             ),
         ] {
-            let (shape, token) = glyph.look(&t);
-            assert_eq!(shape.path(), name.path(), "{glyph:?}");
-            assert!(same(token, paint), "{glyph:?} is painted in its token");
+            assert_eq!(glyph.shape().path(), name.path(), "{glyph:?}");
+            assert_eq!(glyph.role(), role, "{glyph:?}");
+            for t in [Tokens::dark(), Tokens::light()] {
+                assert_eq!(glyph.paint(&t), t.of(role), "{glyph:?} is painted by role");
+            }
         }
     }
 
-    /// The same meaning is the same token in both themes: a glyph never
-    /// takes a colour of its own, only the role's.
+    /// One shape, one meaning: no two glyphs share a shape, and a control's
+    /// icon is never a glyph's, except that closing, dismissing and removing
+    /// are all the one cross.
     #[test]
-    fn a_glyph_has_the_same_role_in_dark_and_light() {
-        let (dark, light) = (Tokens::dark(), Tokens::light());
-        let role = |paint: Colour, t: &Tokens| -> &'static str {
-            [
-                ("ok", t.ok),
-                ("err", t.err),
-                ("warn", t.warn),
-                ("hint", t.hint),
-                ("muted", t.muted),
-                ("accent", t.accent),
-                ("mode_default", t.mode_default),
-                ("mode_auto", t.mode_auto),
-                ("mode_bypass", t.mode_bypass),
-            ]
-            .into_iter()
-            .find(|(_, token)| same(*token, paint))
-            .map_or("none", |(name, _)| name)
-        };
-        for glyph in [
-            Glyph::Done,
-            Glyph::Failed,
-            Glyph::Waiting,
-            Glyph::StoppedByYou,
-            Glyph::StoppedEarly,
-            Glyph::Reasoning,
-            Glyph::Retried,
-            Glyph::Notice,
-            Glyph::Running,
-            Glyph::Queued,
-            Glyph::Folded,
-            Glyph::Unfolded,
-            Glyph::Mode(Mode::Default),
-            Glyph::Mode(Mode::Auto),
-            Glyph::Mode(Mode::Bypass),
-        ] {
-            let (shape_dark, paint_dark) = glyph.look(&dark);
-            let (shape_light, paint_light) = glyph.look(&light);
-            assert_eq!(shape_dark.path(), shape_light.path(), "{glyph:?}");
-            assert_ne!(role(paint_dark, &dark), "none", "{glyph:?} dark");
-            assert_eq!(
-                role(paint_dark, &dark),
-                role(paint_light, &light),
-                "{glyph:?}"
-            );
+    fn one_shape_carries_one_meaning() {
+        let mut seen: Vec<(String, String)> = Vec::new();
+        for glyph in Glyph::ALL {
+            seen.push((glyph.shape().path().to_string(), format!("{glyph:?}")));
+        }
+        for chrome in Chrome::ALL {
+            seen.push((chrome.shape().path().to_string(), format!("{chrome:?}")));
+        }
+        for (at, (path, who)) in seen.iter().enumerate() {
+            for (other_path, other) in &seen[at + 1..] {
+                let crosses = ["ClosePane", "Dismiss", "Remove"];
+                let both_crosses =
+                    crosses.contains(&who.as_str()) && crosses.contains(&other.as_str());
+                assert!(
+                    path != other_path || both_crosses,
+                    "{who} and {other} are both {path}"
+                );
+            }
         }
     }
 
     #[test]
     fn the_send_button_is_an_arrow_a_square_or_grey() {
-        let t = Tokens::dark();
-        let (chrome, fill, label) = send_look(&t, false, false);
-        assert_eq!((chrome, label), (Chrome::Send, "Send"));
-        assert!(same(fill, t.accent));
-        let (chrome, fill, label) = send_look(&t, true, false);
-        assert_eq!((chrome, label), (Chrome::Stop, "Stop"));
-        assert!(same(fill, t.accent), "Stop is accent while a turn runs");
-        let (chrome, fill, _) = send_look(&t, true, true);
-        assert_eq!(chrome, Chrome::Stop);
-        assert!(same(fill, t.hint), "grey under a question");
-        // A question with no turn running (the pane's own run) is still Send.
-        assert_eq!(send_look(&t, false, true).0, Chrome::Send);
+        assert_eq!(
+            send_look(false, false),
+            (Chrome::Send, Role::Accent, "Send")
+        );
+        assert_eq!(send_look(true, false), (Chrome::Stop, Role::Accent, "Stop"));
+        assert_eq!(send_look(true, true), (Chrome::Stop, Role::Hint, "Stop"));
+        assert_eq!(
+            send_look(false, true),
+            (Chrome::Send, Role::Hint, "Send"),
+            "a question with no turn (the pane's own run) is grey too"
+        );
     }
 
     #[test]
     fn the_meter_is_accent_and_warn_past_the_mark() {
-        let t = Tokens::light();
-        assert!(same(meter_fill(&t, false), t.accent));
-        assert!(same(meter_fill(&t, true), t.warn));
+        assert_eq!(meter_role(false), Role::Accent);
+        assert_eq!(meter_role(true), Role::Warn);
         assert!((METER.0 - 56.).abs() < f32::EPSILON && (METER.1 - 6.).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn an_icon_is_14_px() {
-        assert!((SIZE - 14.).abs() < f32::EPSILON);
     }
 
     /// The icons the app can draw all resolve in the asset source.
     #[test]
     fn every_icon_resolves_in_the_assets() {
         use gpui_kit::AssetSource as _;
-        let t = Tokens::dark();
-        let mut names: Vec<IconName> = Vec::new();
-        for mode in [Mode::Default, Mode::Auto, Mode::Bypass] {
-            names.push(Glyph::Mode(mode).look(&t).0);
-        }
-        for glyph in [
-            Glyph::Done,
-            Glyph::Failed,
-            Glyph::Waiting,
-            Glyph::StoppedByYou,
-            Glyph::StoppedEarly,
-            Glyph::Reasoning,
-            Glyph::Retried,
-            Glyph::Notice,
-            Glyph::Running,
-            Glyph::Queued,
-            Glyph::Folded,
-            Glyph::Unfolded,
-        ] {
-            names.push(glyph.look(&t).0);
-        }
-        for chrome in [
-            Chrome::Search,
-            Chrome::NewSession,
-            Chrome::Sidebar,
-            Chrome::ClosePane,
-            Chrome::Remove,
-            Chrome::Edit,
-            Chrome::Dismiss,
-            Chrome::OpenInEditor,
-            Chrome::Copy,
-            Chrome::File,
-            Chrome::Resume,
-            Chrome::Begin,
-            Chrome::Send,
-            Chrome::Stop,
-        ] {
-            names.push(chrome.name());
-        }
+        let mut names: Vec<IconName> = Glyph::ALL.iter().map(|glyph| glyph.shape()).collect();
+        names.extend(Chrome::ALL.iter().map(|chrome| chrome.shape()));
+        names.push(IconName::Check);
         for name in names {
             let path = name.path();
             let svg = crate::assets::AppAssets.load(&path).unwrap();

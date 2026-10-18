@@ -587,7 +587,12 @@ pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         assert!(window.try_find(("tool", 3usize)).is_none());
     })
     .unwrap();
-    save(&mut cx, handle, out, "app-help-tools");
+    save(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-help-tools", dark),
+    );
     cx.update_window(handle.into(), |_, window, cx| {
         window.click(("help-section", 3usize), cx);
         assert_eq!(help.read(cx).section(), Section::About);
@@ -599,5 +604,10 @@ pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         );
     })
     .unwrap();
-    save(&mut cx, handle, out, "app-help-about");
+    save(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-help-about", dark),
+    );
 }

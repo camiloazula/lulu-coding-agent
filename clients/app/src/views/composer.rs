@@ -1453,7 +1453,8 @@ fn send_button(
     waiting: bool,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let (chrome, fill, label) = icons::send_look(t, running, waiting);
+    let (chrome, role, label) = icons::send_look(running, waiting);
+    let fill = t.of(role);
     div()
         .id("send")
         .test_support()

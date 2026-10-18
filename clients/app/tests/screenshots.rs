@@ -293,8 +293,10 @@ mod macos {
             let out = out_dir();
             sessions::empty_board(context(), &out, dark);
             boards::working(context(), &out, dark);
+            boards::working_pane(context(), &out, dark);
             boards::done_board(context(), &out, dark, false);
             boards::done_board(context(), &out, dark, true);
+            boards::done_pane(context(), &out, dark);
             cards::approval_board(context(), &out, dark);
             sessions::approval_board(context(), &out, dark);
             composer::model_popover(
@@ -304,6 +306,7 @@ mod macos {
                 &golden::named("app-model-popover", dark),
             );
             inspector::board(context(), &out, dark, &golden::named("app-context", dark));
+            inspector::limits_and_command(context(), &out, dark);
             cards::states_board(context(), &out, dark);
             palette_help::palette(context(), &out, dark);
             settings::providers(context(), &out, dark);
@@ -351,6 +354,7 @@ mod macos {
         }
         boards();
         theme::roles_agree_in_both_themes(context);
+        theme::icons_are_14_px(context());
         theme::auto_follows_the_system(context());
         a_reader_who_scrolled_up_stays_there();
         capture("app-turn-dark", true);
@@ -359,20 +363,17 @@ mod macos {
         settings::run(context, &out_dir());
         cards::run(context);
         palette_help::keys(context());
-        for dark in [true, false] {
-            inspector::limits_and_command(context(), &out_dir(), dark);
-        }
         sessions::states_and_switching(context());
         sessions::answers_from_afar(context());
         sessions::finished_in_the_background(context());
         sessions::reloads_reach_every_agent(context());
+        // The live turn runs once: it chooses the Lulu home, which a process
+        // does once, so it is dark only.
         live::turn(context(), out_dir());
         for dark in [true, false] {
-            boards::working_pane(context(), &out_dir(), dark);
-            boards::done_pane(context(), &out_dir(), dark);
+            boards::two_thousand_steps(context(), &out_dir(), dark);
         }
         boards::narrow_pane(context());
-        boards::two_thousand_steps(context(), &out_dir());
         golden::finish(true);
     }
 }

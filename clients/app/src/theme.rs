@@ -182,6 +182,89 @@ impl Tokens {
     }
 }
 
+/// What a token is for (`app.md` §4's Role column): a view, an icon or a test
+/// names the role, and the theme in force gives it its colour, so the same
+/// role is the same thing in dark and light. Two roles may share a value (the
+/// `bypass` mode and `err` are both red) and stay two roles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Bg,
+    Sunk,
+    Surface,
+    Raised,
+    Line,
+    Text,
+    Muted,
+    Hint,
+    Accent,
+    AccentSoft,
+    Glint,
+    Ok,
+    Warn,
+    Err,
+    ModeDefault,
+    ModeAuto,
+    ModeBypass,
+    TagPath,
+    ChipImage,
+    ChipPaste,
+}
+
+impl Role {
+    /// Every role, in §4's order.
+    pub const ALL: [Self; 20] = [
+        Self::Bg,
+        Self::Sunk,
+        Self::Surface,
+        Self::Raised,
+        Self::Line,
+        Self::Text,
+        Self::Muted,
+        Self::Hint,
+        Self::Accent,
+        Self::AccentSoft,
+        Self::Glint,
+        Self::Ok,
+        Self::Warn,
+        Self::Err,
+        Self::ModeDefault,
+        Self::ModeAuto,
+        Self::ModeBypass,
+        Self::TagPath,
+        Self::ChipImage,
+        Self::ChipPaste,
+    ];
+}
+
+impl Tokens {
+    /// The colour of `role` in this set.
+    #[must_use]
+    pub fn of(&self, role: Role) -> Colour {
+        match role {
+            Role::Bg => self.bg,
+            Role::Sunk => self.sunk,
+            Role::Surface => self.surface,
+            Role::Raised => self.raised,
+            Role::Line => self.line,
+            Role::Text => self.text,
+            Role::Muted => self.muted,
+            Role::Hint => self.hint,
+            Role::Accent => self.accent,
+            Role::AccentSoft => self.accent_soft,
+            Role::Glint => self.glint,
+            Role::Ok => self.ok,
+            Role::Warn => self.warn,
+            Role::Err => self.err,
+            Role::ModeDefault => self.mode_default,
+            Role::ModeAuto => self.mode_auto,
+            Role::ModeBypass => self.mode_bypass,
+            Role::TagPath => self.tag_path,
+            Role::ChipImage => self.chip_image,
+            Role::ChipPaste => self.chip_paste,
+        }
+    }
+}
+
 impl Global for Tokens {}
 
 /// The token set in force.
@@ -458,6 +541,19 @@ pub fn follow_system(
     true
 }
 
+/// Make `window` follow the system's appearance: when it changes, an `auto`
+/// theme goes with it (§4) and every window is drawn again. Registered on the
+/// main window, whose closing ends the app.
+pub fn watch_system(window: &mut Window) {
+    window
+        .observe_window_appearance(|window, cx| {
+            if follow_system(window.appearance(), Some(window), cx) {
+                cx.refresh_windows();
+            }
+        })
+        .detach();
+}
+
 /// Put the dark or the light set in force.
 pub fn set_dark(dark: bool, window: Option<&mut Window>, cx: &mut App) {
     cx.set_global(if dark {
@@ -505,6 +601,76 @@ mod tests {
         assert_eq!(hex(light.surface), "#ffffff");
         assert_eq!(hex(dark.scrim), "#00000059", "black 35%");
         assert_eq!(hex(light.scrim), "#00000033", "black 20%");
+    }
+
+    /// The hue of a token in degrees.
+    fn hue(colour: Hsla) -> f32 {
+        colour.h * 360.
+    }
+
+    /// Whether `degrees` lies in `from..to` (a band across 0° wraps).
+    fn within(degrees: f32, from: f32, to: f32) -> bool {
+        if from <= to {
+            (from..=to).contains(&degrees)
+        } else {
+            degrees >= from || degrees <= to
+        }
+    }
+
+    /// `app.md` §4: a role is one thing in both sets. Each colour role keeps
+    /// its hue (what it means: green is done, red failed, amber attention,
+    /// orange Lulu, blue auto), the text roles keep their order of contrast
+    /// with the ground, and the surfaces keep their order, so an element
+    /// painted by role reads the same in dark and light.
+    #[test]
+    fn each_role_means_the_same_in_both_sets() {
+        for (role, from, to) in [
+            (Role::Accent, 10., 30.),
+            (Role::Ok, 90., 120.),
+            (Role::Warn, 35., 50.),
+            (Role::Err, 348., 12.),
+            (Role::ModeDefault, 65., 90.),
+            (Role::ModeAuto, 205., 230.),
+            (Role::ModeBypass, 348., 12.),
+            (Role::TagPath, 210., 235.),
+            (Role::ChipImage, 15., 35.),
+            (Role::ChipPaste, 165., 190.),
+        ] {
+            for t in [Tokens::dark(), Tokens::light()] {
+                let degrees = hue(t.of(role));
+                assert!(
+                    within(degrees, from, to),
+                    "{role:?} is {degrees:.0}° in the {} set, not {from}..{to}",
+                    if t.dark { "dark" } else { "light" }
+                );
+            }
+        }
+        for t in [Tokens::dark(), Tokens::light()] {
+            let name = if t.dark { "dark" } else { "light" };
+            let away = |role: Role| (t.of(role).l - t.bg.l).abs();
+            assert!(
+                away(Role::Text) > away(Role::Muted) && away(Role::Muted) > away(Role::Hint),
+                "text, muted and hint fade towards the ground in {name}"
+            );
+            assert!(
+                away(Role::Hint) > away(Role::Line),
+                "a line is quieter than hint in {name}"
+            );
+            assert!(
+                t.sunk.l < t.bg.l && t.bg.l < t.surface.l,
+                "sunk, bg, surface rise in {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_role_is_not_a_value() {
+        let t = Tokens::dark();
+        assert_eq!(t.of(Role::ModeBypass), t.of(Role::Err), "same red");
+        assert_ne!(Role::ModeBypass, Role::Err, "two roles");
+        for role in Role::ALL {
+            let _ = t.of(role);
+        }
     }
 
     #[test]

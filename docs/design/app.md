@@ -110,7 +110,7 @@ the TUI).
   notification; 8 px on a diff block and a starter; 6 px on buttons; 4 px
   on rows and inputs; 3 px on keys and thumbnails. Shadow only under a
   popover, the palette and a notification. Buttons are 30 px tall.
-- **Theme**: `ui.theme: auto | dark | light`. `auto` follows the system: it is read at start and again whenever the system's appearance changes while the app runs (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Choosing one in Settings › Appearance applies at once to every window. Both sets are complete: the table's Light column is `Tokens::light()`. Every element has the same role in both: a token is a role, never a colour, so a view names the token and the theme picks the value; `tests/screenshots/theme.rs` draws one window in both and asserts that the sidebar, the transcript, the composer and the send button are drawn in `sunk`, `bg`, `surface` and `accent` in each, `icons.rs` asserts that each icon has the same shape and token in both, and every board of §11 is a reference in both.
+- **Theme**: `ui.theme: auto | dark | light`. `auto` follows the system: it is read at start and again whenever the system's appearance changes while the app runs (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Choosing one in Settings › Appearance applies at once to every window. Both sets are complete: the table's Light column is `Tokens::light()`. Every element has the same role in both: a token is a role, never a colour, so a view names the token and the theme picks the value; Three tests hold it. `theme.rs` names each token as a `Role` (so `mode_bypass` and `err`, both red, stay two roles) and asserts that each colour role keeps its hue in both sets (green done, red failed, amber attention, orange Lulu, blue auto), that text, muted, hint and line fade towards the ground in the same order, and that `sunk`, `bg` and `surface` rise in both. `tests/screenshots/theme.rs` reads the pixels the boards draw: the sidebar, transcript, composer and send button are `sunk`, `bg`, `surface` and `accent`, and the Working and States boards check, in each theme, that a done step is `ok`, the running ring `accent`, the thought and the queued row `hint`, the bypass mode, a failed problem and a failed run `mode_bypass` and `err`, so the one table is read in dark and in light. And every board of §11 is a reference in both. The system's change reaches the window through `theme::watch_system` (the window's appearance observer, then `follow_system` and a redraw); gpui offers no way to raise that platform event in a headless window, so the test calls `follow_system` and `choose` directly and the observer itself is untested.
 - **Cursor**: the caret in the composer and in a field being edited is a
   7 × 15 block in `accent`, blinking; the one thing that blinks.
 
@@ -120,18 +120,21 @@ The TUI's glyphs (tui.md §5) are the app's icons: one meaning each, the
 same meaning as the TUI's, drawn as 14 px stroke icons (Lucide shapes,
 2 px stroke, from gpui-kit's assets, the few the app adds listed in
 `assets.rs`) painted in the row's token, so colour still comes with a shape.
-`icons.rs` is the one place an icon is named: a view asks for a `Glyph` (a
-meaning the TUI draws as a character; `Glyph::look` is the table below) or a
-`Chrome` icon (what an icon-only button does; the button paints it), and a
-test fails when another module names an icon or an SVG path, so a status icon
-is never drawn from a literal elsewhere. Other tests there assert the table
-(each glyph's shape and token), that each glyph has the same shape and role
-in dark and light, the send button's three states, the meter's colours and
-that every icon resolves in the asset source.
+The size is set in pixels (`icons::SIZE`): gpui-component's `small` is 0.875
+rem, which is 11.4 px at the theme's 13 px rem. `icons.rs` is the one place an
+icon is named: a view asks for a `Glyph` (a meaning the TUI draws as a
+character; `Glyph::shape` and `Glyph::role` are the table below) or a `Chrome`
+icon (what an icon-only button does; the button paints it), and a test fails
+when another module names an icon or an SVG path, so a status icon is never
+drawn from a literal elsewhere. Other tests assert the table by identity (each
+glyph's shape and `Role`), that no shape carries two meanings (closing,
+dismissing and removing are the one cross), the send button's states, the
+meter's colours, that every icon resolves in the asset source, and, on a drawn
+window, that each icon is 14 px wide and high.
 
 | TUI glyph | Icon | Meaning |
 |---|---|---|
-| `❯` | none; the composer has a round `accent` send button with an up arrow, which is a square Stop while a turn runs and `hint` under a question | the input |
+| `❯` | none; the composer has a round `accent` send button with an up arrow, which is a square Stop while a turn runs, and `hint` under a question | the input |
 | `▌` | a 3 px `accent` bar | your message |
 | `◇` | sparkles, `hint` | reasoning |
 | `✓` | check in a circle, `ok` | done |
@@ -141,7 +144,7 @@ that every icon resolves in the asset source.
 | `⊘` | a question mark in a circle, `warn` | waiting on you |
 | `⊘` | pause in a circle, `hint` | stopped by you |
 | `▲` | a triangle with a mark, `warn` | stopped early; a problem that is not a failure |
-| `↻` | a counter-clockwise arrow, `muted` | draft rejected and retried; Pick up's Resume, in `accent` |
+| `↻` | a counter-clockwise arrow, `hint` | draft rejected and retried |
 | `→` | info in a circle, `muted` | a notice |
 | `›` | none: the focused row is `raised` alone | focus |
 | `●` `◆` `▲` (modes) | a shield with a check (default), a bolt (auto), a shield with a slash (bypass), each in the mode's token | the permission mode |
@@ -155,15 +158,16 @@ that every icon resolves in the asset source.
   spinner), only while a turn runs, because a library animation asks for a
   frame at the display's rate and draws the whole window each time. On a held
   clock, in a session row, or in a card that is only drawn, it stands still.
-- **The meter** is `icons::meter`: its fill is `icons::meter_fill`, and the
-  figure beside it is `warn` past the mark too.
+- **The meter** is `icons::meter`: its fill is `accent` and `warn` past the
+  mark, and the figure beside it is `warn` past the mark too.
 - **The send button** is `icons::send_look`: 30 px round; Send an up arrow in
-  `accent`, Stop a square in `accent` while a turn runs, in `hint` and
-  inert while a question waits.
-- **Small things that are not icons of a meaning** (the tick in a checked box,
-  the thumbnail of a pasted text, a search field's magnifier, the sidebar's
-  plus and toggle, open in editor, copy, edit, remove, close, a starter's
-  chevron) are `Chrome`: named once, painted by the control.
+  `accent`, Stop a square in `accent` while a turn runs, and `hint` and inert
+  whenever a question waits (a running turn's, or the pane's own run).
+- **Controls that are not a meaning of the TUI** are `Chrome`, each with a
+  shape no glyph uses, painted by the control: a search field's magnifier,
+  the sidebar's plus and toggle, open in editor, copy, edit, remove, close, a
+  pasted text's file, **Resume** on Pick up (a play triangle, `accent`) and a
+  starter's arrow (`accent`). The tick in a checked box is 10 px.
 
 The sidebar uses the same icons for a session's state. Every icon-only
 button (new session, close the pane, edit or remove a queued message, open
@@ -312,7 +316,7 @@ gpui-component widget behind it (gpui-kit 0.6.1 → gpui-component 0.6.1).
 | 9.10 | Problem states | A block: glyph and bold title in its colour, the cause, then buttons: Resume / Start over / Try another model…; Try again / Compact the conversation / Cap the context window…; the first is primary. `enter` on an empty composer is still the first button | own block, `Button` |
 | 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter. A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card, `Button` ghost; `Notification` |
 | 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, anchored above the composer; a title row with scope and `⌘S` where a save applies; a filter; rows in groups; a detail line; a keys row. A **window** for Settings and Help (§10): sections on the left, content on the right, fields that save as you leave them. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch beside its word | `Popover` + `List`; `Settings`/`SettingGroup`/`SettingItem`; `Switch`, `Input`, `Select`, `Button` |
-| 9.13 | Palette | An overlay over a scrim, 640 px, 120 px from the top; filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen says it is not available until the sessions arrive; a setting opens the Settings window on its section: the rows are `Section › Row` over §10's twelve sections, named by `sections::Section`, the one list the window's navigation reads too. The filter is `Command`'s own (a search icon and a placeholder), not the board's `⌘K` label | `Command` (`filterable(false)`, the TUI's rules), `Kbd` drawn as a bordered key |
+| 9.13 | Palette | An overlay over a scrim, 640 px, 120 px from the top; filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen says it is not available until the sessions arrive; a setting opens the Settings window on its section: the rows are `Section › Row` over §10's twelve sections, named by `sections::Section`, the one list the window's navigation reads too. The filter is `Command`'s own (a search icon and a placeholder), not the first design's `⌘K` label | `Command` (`filterable(false)`, the TUI's rules), `Kbd` drawn as a bordered key |
 | 9.14 | File picker | A popover anchored to the composer, same rows as the TUI; dropping a file does the same without it | `Popover` + `List` |
 | 9.15 | Detail view | The review pane's Steps tab (§14) | own panel (§14 says why not `Dock`) |
 | 9.16 | Welcome | None. An empty session shows the composer in the middle of the centre column, 760 px wide at most, with its tray; under it **Pick up**, the last session as a starter (`Resume … · running · 4 steps in`), and **Or begin with**, three starters drawn from the workspace (the files changed since the last session, the gates, a symbol); one click sends them. The composer moves to the bottom when the first message goes. No mark, version, tagline or path: those are the app icon and About (§10); the workspace is the sidebar | own |
@@ -631,24 +635,27 @@ a click does, and writes further stills (below) that are not compared.
 | Empty session | `empty` | 1440 × 900 | Two workspaces in the sidebar, one session running and one waiting in the other workspace; the composer centred with its tray; Pick up with the running session; three starters from the workspace |
 | Working | `working` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line with a Stop button, a queued message with edit and remove |
 | Done | `done` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed` |
+| Working, with the pane | `working-pane` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and `step N of M`, and the line that says the shell backend returns a command's output when it ends (§14) |
+| Done, with the pane | `done-pane` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: two files, the first one's diff against its base, Open in editor, Revert file and Commit 2 files… (§14) |
 | Approval | `approval`, `approval-sessions` (1440 × 900) | 1100 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop; the second picture has two workspaces, the sidebar marking this session and another workspace's as waiting, and that session's question as a notification with Allow once / Deny / Open session |
 | Model popover | `model-popover` | 1440 × 900 | The tray's model pressed; the picker over the composer with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
 | Context inspector | `context` | 1440 × 900 | The meter at 82% pressed; the stacked bar and its legend, what compacting would free, Compact now |
+| Context inspector, limits | `context-limits` | 1440 × 900 | The same with Engine and limits… opened: `/model`'s read-only rows inside the popover |
 | States | `states` | 1100 × 900 | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray |
 | Palette | `palette` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
 | Settings window | `settings-providers` | 1040 × 720 | The sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
 | Help window | `help` | 1040 × 720 | The sections, Keys by context with the key first on each row |
 | Light | `done-diff` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 
-The stills the suite writes to `target/screenshots/` without comparing them,
-dark where it says nothing, are for review: the Working and Done boards' pane
-(`app-working-pane-*`, `app-done-pane-*`) and the commit dialog
-(`app-commit-dialog-*`), the inspector with Engine and limits… open
-(`app-context-limits-*`), the Settings window's other sections
-(`app-settings-<section>-dark`), Help's Commands, tools and About
-(`app-help-tools`, `app-help-about`), the composer with attachments, the turn
-of a real agent against a loopback fake model (`app-live-turn`) and the
-2,000-step session (`app-2000-steps`). Beside them the suite checks, with no
+The stills the suite writes to `target/screenshots/` without comparing them are
+for review, each in dark and light (`-dark`, `-light`): the commit dialog
+(`app-commit-dialog-*`), the Settings window's other sections
+(`app-settings-<section>-*`), Help's Commands, tools and About
+(`app-help-tools-*`, `app-help-about-*`), the composer with attachments
+(`app-composer-attachments-*`), the turn of the first start (`app-turn-*`) and
+the 2,000-step session (`app-2000-steps-*`); and `app-live-turn.png`, the turn
+of a real agent against a loopback fake model, in dark only, because that test
+chooses the Lulu home, which a process does once. Beside them the suite checks, with no
 picture: that the theme's roles agree (§4), the icons (§5), that `auto` follows
 the system, and the flows each section of this file describes.
 

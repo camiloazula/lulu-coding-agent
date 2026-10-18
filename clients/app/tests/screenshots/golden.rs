@@ -17,17 +17,22 @@ use std::sync::Mutex;
 use image::RgbaImage;
 
 /// The boards that have a reference, each in dark and light: `app.md` §11's
-/// eleven (the Light board is Done with its diff inline, `done-diff`), and the
-/// Approval board's second picture, with two workspaces.
-pub(crate) const BOARDS: [&str; 12] = [
+/// eleven (the Light board is Done with its diff inline, `done-diff`), the
+/// Approval board's second picture, with two workspaces, and the three that
+/// show the review pane and the inspector's limits, which the Working, Done
+/// and Context boards of the design drew.
+pub(crate) const BOARDS: [&str; 15] = [
     "app-empty",
     "app-working",
+    "app-working-pane",
     "app-done",
     "app-done-diff",
+    "app-done-pane",
     "app-approval",
     "app-approval-sessions",
     "app-model-popover",
     "app-context",
+    "app-context-limits",
     "app-states",
     "app-palette",
     "app-settings-providers",

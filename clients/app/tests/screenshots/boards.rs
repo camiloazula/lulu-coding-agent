@@ -5,6 +5,9 @@
 //! to scroll at the frame rate.
 
 use std::path::{Path, PathBuf};
+
+use super::theme::Part;
+use lulu_app::theme::Role;
 use std::time::{Duration, Instant};
 
 use agent::{AgentEvent, ToolLabel};
@@ -407,6 +410,20 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         !has(&mut cx, handle, ("footer", 0usize)),
         "no footer while it runs"
     );
+    // Each icon is painted in its role: done `ok`, the running ring `accent`,
+    // the thought's sparkles and the queued row's arrow `hint` (§5), in either
+    // theme.
+    let thoughts = rows_of(&mut cx, handle, "thought", count);
+    super::theme::drawn_in_roles(
+        &mut cx,
+        handle,
+        &[
+            (("step", steps[0]).into(), Part::Left(22.), Role::Ok),
+            (("step", steps[2]).into(), Part::Left(22.), Role::Accent),
+            (("thought", thoughts[0]).into(), Part::Left(22.), Role::Hint),
+            (("queued", 0usize).into(), Part::Left(22.), Role::Hint),
+        ],
+    );
     let began = Instant::now();
     for _ in 0..5 {
         cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
@@ -555,7 +572,10 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
 /// Two thousand steps in one turn: the list holds them as rows, draws the
 /// few in view, and a frame costs about the same at the top, the middle and
 /// the end. What it measures is written to stderr.
-pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path) {
+pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
     let mut ws = None;
     let handle = open(&mut cx, 1100., &mut ws);
     let ws = ws.unwrap();
@@ -649,7 +669,12 @@ pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path) {
         worst < Duration::from_millis(100),
         "a frame in a long session stays well inside a second: {worst:?}"
     );
-    capture(&mut cx, handle, out, "app-2000-steps");
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-2000-steps", dark),
+    );
 }
 
 /// Click the element `id` and draw twice.

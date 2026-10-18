@@ -199,14 +199,7 @@ pub fn run() -> anyhow::Result<()> {
             );
             let options = window_options(cx, &kept);
             let opened = cx.open_window(options, |window, cx| {
-                // `auto` goes with the system when it changes (§4).
-                window
-                    .observe_window_appearance(|window, cx| {
-                        if theme::follow_system(window.appearance(), Some(window), cx) {
-                            cx.refresh_windows();
-                        }
-                    })
-                    .detach();
+                theme::watch_system(window);
                 let folder = workspace.clone();
                 let first = cx.new(|cx| {
                     let mut ws =
