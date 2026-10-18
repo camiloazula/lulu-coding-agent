@@ -409,6 +409,16 @@ pub struct SavedTurn {
 /// its answer. Messages that are neither (the system's, a tool's) are not a
 /// turn.
 pub fn saved_turns(messages: &[agent::model::Message]) -> Vec<SavedTurn> {
+    walk(messages, true)
+}
+
+/// [`saved_turns`] for a reader of the words alone (a search hit's place in
+/// a session): the turns with no pictures made.
+pub fn saved_words(messages: &[agent::model::Message]) -> Vec<SavedTurn> {
+    walk(messages, false)
+}
+
+fn walk(messages: &[agent::model::Message], with_pictures: bool) -> Vec<SavedTurn> {
     use agent::model::{Part, Role};
 
     let text_of = |message: &agent::model::Message| {
@@ -427,8 +437,16 @@ pub fn saved_turns(messages: &[agent::model::Message]) -> Vec<SavedTurn> {
         match message.role {
             Role::User => {
                 let said = text_of(message);
-                let pictures = Picture::all(&message.parts);
-                if !said.trim().is_empty() || !pictures.is_empty() {
+                let pictures = if with_pictures {
+                    Picture::all(&message.parts)
+                } else {
+                    Vec::new()
+                };
+                let imaged = message
+                    .parts
+                    .iter()
+                    .any(|part| matches!(part, Part::Image { .. }));
+                if !said.trim().is_empty() || imaged {
                     turns.push(SavedTurn {
                         said,
                         pictures,
@@ -666,9 +684,14 @@ mod tests {
         let mut conversation = Conversation::default();
         conversation.replay(turns);
         let pictures = conversation.pictures();
+        assert_eq!(
+            pictures.len(),
+            conversation.turns().len(),
+            "one entry for every turn the reducer has, or a later turn draws another's images"
+        );
         assert_eq!(pictures.len(), 3);
         assert_eq!(pictures.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1, 0]);
-        assert_ne!(pictures[0][0].hash(), pictures[1][0].hash());
+        assert_ne!(pictures[0][0].hash_now(), pictures[1][0].hash_now());
     }
 
     /// A session saves an image part with its message and gives it back:
@@ -702,8 +725,8 @@ mod tests {
         assert_eq!(turns[0].said, "what is in [Image #1]?");
         assert_eq!(turns[0].pictures.len(), 1);
         assert_eq!(
-            turns[0].pictures[0].hash(),
-            Picture::all(&saved[0].parts)[0].hash(),
+            turns[0].pictures[0].hash_now(),
+            Picture::all(&saved[0].parts)[0].hash_now(),
             "the same image part"
         );
     }

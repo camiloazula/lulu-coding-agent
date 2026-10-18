@@ -286,6 +286,8 @@ impl Workspace {
     /// Close the pane and give the keyboard back to the composer.
     pub fn close_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pane.open = false;
+        // An image is looked at once: `⇧⌘O` reopens on the steps.
+        self.pane.leave_picture();
         self.pane.find = None;
         self.pane.asking = None;
         self.pane.commit = None;

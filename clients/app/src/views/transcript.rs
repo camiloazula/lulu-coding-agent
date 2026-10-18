@@ -85,7 +85,7 @@ pub struct TranscriptState {
 
 impl TranscriptState {
     pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
-        let pictures = crate::pictures::new(cx);
+        let pictures = crate::pictures::shared(cx);
         // A decode that ends draws the window again.
         cx.observe(&pictures, |_, _, cx| cx.notify()).detach();
         Self {

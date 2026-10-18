@@ -645,7 +645,7 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
 
 /// The thumbnail on the Done board shows the image decoded and cut to its
 /// box, and a click opens it whole in the pane, in place of a step; `esc`
-/// goes back to the steps.
+/// closes the pane, as it does on a step, and the pane reopens on the steps.
 fn the_image_opens_in_the_pane(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
@@ -689,7 +689,19 @@ fn the_image_opens_in_the_pane(
         &super::golden::named("app-image-pane", dark),
     );
     press(cx, handle, "escape");
-    cx.update(|cx| assert!(!ws.read(cx).pane_open(), "esc closes the pane"));
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert!(!ws.pane_open(), "esc closes the pane");
+        assert!(ws.pane_picture().is_none());
+    });
+    // `⇧⌘O` opens it again, on the steps: the image was looked at once.
+    cx.update(lulu_app::keymap::bind);
+    press(cx, handle, "cmd-shift-o");
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert!(ws.pane_open(), "the pane opens again");
+        assert!(ws.pane_picture().is_none(), "on the steps, not the image");
+    });
 }
 
 /// A saved session whose message carried an image shows its thumbnail after

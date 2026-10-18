@@ -957,8 +957,9 @@ the whole content, search, copy, `←→` between steps; a running command shows
 its command here and the lines it has printed so far, which its result
 replaces when it ends. A click on a thumbnail in the transcript (§15) opens that
 image whole in the Steps tab in place of a step, with its format, size and
-weight on the rule and `esc` back; `←→`, search and copy have nothing to do
-there and are left unbound until a step is chosen again.
+weight on the rule; `esc` closes the pane, as on a step, and the pane forgets the
+image, so `⇧⌘O` opens it again on the steps. `←→`, search and copy have
+nothing to do there and are left unbound until a step is chosen again.
 
 ### How the pane is built
 
@@ -1100,16 +1101,22 @@ How the transcript differs from the first design, and what it adds:
   reads them). Each is a thumbnail in a row under the words, in a 144 × 96 px
   box of its own whatever the image or its state, so a decode that ends never
   changes the row's height. A `Picture` is the part's media type and base64 with
-  a hash of both; what is drawn is a copy decoded and cut down to 320 px (the
-  pane's: 1600 px) **off the window's thread**, kept in `pictures::Cache` by that
-  hash and size, so an image sent twice or drawn on every frame is decoded once;
-  the cache holds 96 MB of bitmaps and lets go of the oldest. Only a row that is
-  drawn asks for its copy. The limits of what may be attached are the SDK's image
-  loader's, applied when the image is dropped (§9.1); an image part that is here
-  has passed them, so nothing here checks a size or a format again, and one that
-  cannot be decoded says `can't show this image`. A click opens it in the pane
-  (§14). After `/resume` the thumbnails come from the saved image parts; an
-  image the transcript no longer holds shows only as its `[Image #N]` words.
+  a hash of both, **taken off the window's thread** (it reads up to 6.7 MB of
+  base64) the first time the picture is drawn; what is drawn is a copy decoded
+  and cut down to 320 px (the pane's: 1600 px) off the window's thread, kept in
+  `pictures::Cache` by that hash and size, so an image sent twice or drawn on
+  every frame is decoded once. One cache serves every session of the app (a
+  GPUI global, so an image seen in two sessions is decoded once), holds 96 MB
+  of bitmaps and lets go of the oldest; each image it lets go of, or holds when
+  the app ends, is released from the GPU as well (`App::drop_image`: GPUI keeps
+  a painted image's texture until it is told to drop it). Only a row that is
+  drawn asks for its copy. The limits of what may be attached are the SDK's
+  image loader's, applied when the image is dropped (§9.1); an image part that
+  is here has passed them, so nothing here checks a size or a format again, and
+  one that cannot be decoded says `can't show this image`. A click opens it in
+  the pane (§14). After `/resume` the thumbnails come from the saved image
+  parts; history keeps image parts as they were, and a turn that compaction
+  replaced by its summary is one turn of words, so it has no thumbnail.
 - **Folding.** A done turn that is not the last and ended well folds to `▸`,
   your words cut to 36% of the width behind the `accent` bar, the answer's
   first sentence in muted, `N steps · +A −D · time`. A click unfolds it; its
