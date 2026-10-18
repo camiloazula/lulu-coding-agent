@@ -1,9 +1,9 @@
 //! What the app keeps between launches (`app.md` §6): the window's size, the
 //! review pane's width, whether it was open and on which tab, the Settings
-//! window's size, whether the sidebar is shown, and the workspaces that were
-//! open. A small JSON file in the Lulu home, written by the app and nothing
-//! else: the sessions themselves are the memory capability's and are not in
-//! it.
+//! window's size, whether the sidebar is shown, the workspaces that were open,
+//! and the order the sessions were dragged into. A small JSON file in the Lulu
+//! home, written by the app and nothing else: the sessions themselves are the
+//! memory capability's and are not in it.
 
 use std::path::{Path, PathBuf};
 
@@ -38,6 +38,11 @@ pub struct WindowState {
     /// The workspaces in the sidebar, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workspaces: Vec<PathBuf>,
+    /// The sessions you arranged by dragging, in the order you left them
+    /// (session ids; the sidebar lists the ones not in it newest first, above
+    /// these).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<String>,
 }
 
 /// A tab this build does not know (a later build's, a hand edit) is the
@@ -112,6 +117,7 @@ mod tests {
             settings_size: Some((1100., 760.)),
             sidebar_hidden: true,
             workspaces: vec![PathBuf::from("/a"), PathBuf::from("/b")],
+            order: vec!["s-2".to_string(), "s-1".to_string()],
         };
         state.save(&path).unwrap();
         assert_eq!(WindowState::load(&path), state);
@@ -160,5 +166,6 @@ mod tests {
         assert_eq!(state.pane_tab, Tab::Changes);
         assert!(state.sidebar_hidden);
         assert_eq!(state.workspaces, [PathBuf::from("/a")]);
+        assert!(state.order.is_empty(), "a file from before has no order");
     }
 }

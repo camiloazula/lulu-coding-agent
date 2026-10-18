@@ -575,9 +575,6 @@ command once the larger `timeout` and the advice are in front of it.
   delivery; no button has answered a question. *From:* #494.
   *Where:* `clients/app/tests`. *Done when:* a test posts from the bundle and
   presses a button where macOS allows it.
-- **The sidebar's ring does not turn**, and a search match is not marked in its
-  quote. *Where:* `views/sidebar.rs`. *Done when:* the ring turns on the window's
-  tick and the matched words are in `accent_soft`.
 
 ## Left by the Lulu app (epic #449)
 
@@ -645,13 +642,4 @@ badge and its notifications are written against the Metal path.
   input (`Transcript::replay_saved`). *Done when:* a replayed turn draws the
   steps the journal still holds, treats a line as untrusted (it is
   workspace-writable and trimmed to 400 lines), and says what it could not keep.
-- **The sidebar does not collapse to glyphs under 1180 px.** The first design
-  drew it; the window can be 1100 px wide and keeps its 260 px sidebar (`⌘B`
-  hides it). *From:* #451 (PR #468), #458 (PR #477). *Where:* `views/shell.rs`,
-  `views/sidebar.rs`. *Done when:* a window under 1180 px shows the sidebar as
-  its state icons, or the design drops the collapse.
-- **Not built in the sidebar:** reordering, an unread count per workspace and
-  a branch for a worktree (`.git` is a file there, which the workspace-context
-  capability does not read either). *From:* #458 (PR #477). *Where:*
-  `views/sidebar.rs`, `capability_workspace_context::git_branch`.
 

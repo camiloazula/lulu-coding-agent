@@ -172,7 +172,10 @@ window, that each icon is 14 px wide and high.
   own: one turn in eight ticks of 80 ms (`Workspace::tick`, as the TUI's
   spinner), only while a turn runs, because a library animation asks for a
   frame at the display's rate and draws the whole window each time. On a held
-  clock, in a session row, or in a card that is only drawn, it stands still.
+  clock or in a card that is only drawn, it stands still. A session's row in
+  the sidebar turns with that session's own tick (`Workspace::ring`), and the
+  sidebar is drawn once for each step of it: with no turn running, or with the
+  sidebar hidden, nothing is drawn for it.
 - **The meter** is `icons::meter`: its fill is `accent` and `warn` past the
   mark, and the figure beside it is `warn` past the mark too.
 - **The send button** is `icons::send_look`: 30 px round; Send an up arrow in
@@ -293,6 +296,35 @@ by default.
   when it was last used or what it is doing (`running`, `waiting on you`,
   `stopped early`); the current session carries the `accent` bar. At the
   bottom: Open workspace…, Settings, Skills, Help.
+  - **Arranged by drag.** A workspace is dragged by its header to another
+    place in the list, a session by its row to another place in its workspace
+    (in front of the row it is dropped on; on its workspace's header it goes
+    first); a session dropped on another workspace's row stays where it was.
+    The order of the workspaces is the list the window keeps (`workspaces`),
+    that of the sessions the ids you left them in (`order`, in
+    `app-state.json`): a session started since, or never moved, is listed
+    newest first above the ones you arranged. `⌘1…9` follows what is drawn.
+  - **Unread.** A workspace's header counts, in a small `accent_soft` pill
+    before its branch, the turns that finished in its open sessions since you
+    last looked at them (the session in front, with the window in front), one
+    that ended in a problem included;
+    looking at the session clears them, and its row says `done` until then.
+  - **The branch of a worktree.** A linked worktree's `.git` is a file whose
+    `gitdir:` line names its own git folder; `capability_workspace_context::
+    git_branch` (and `branch_of`, for what is not async) reads it, so the
+    header, the TUI's welcome and the request's block name the same branch.
+  - **Under 1180 px: the rail.** The sidebar is 72 px of state icons: the
+    window controls, a search that opens the palette (its Sessions group
+    searches; the rail has no field), each workspace as its initial (the unread
+    count a small `accent` badge at its corner), under it one icon per session
+    in its state's token (a dot where it has none), the current one `raised`
+    with the `accent` bar, and at the foot the toggle that hides it. A row
+    keeps its title and words as its label and value, so a screen reader reads
+    the rail as it reads the sidebar. `⌘B` hides the rail as it hides the
+    sidebar. The rail does not drag or close; the keys and the menu do.
+  - **A search match is marked.** In a result's quote the words that matched
+    are on `accent_soft` (`sessions::marks`: the whole query, else each of its
+    words, in any case).
 - **Centre**: the transcript (§9.4), the live area, the composer with its
   attachments, its text and its tray. Transcript content is 880 px wide at
   most, left-aligned with a 40 px gutter; the composer takes the full
@@ -319,9 +351,8 @@ by default.
   composer.
 
 Widths: the window is 1100 px wide at least (and 640 high). The sidebar is
-260 px, or hidden with `⌘B`; the first design's collapse of the sidebar to its
-glyphs under 1180 px is not built (the window can be narrower than that, down
-to 1100 px, and keeps its 260 px sidebar there); `⌘B` hides it and gives the
+260 px, or hidden with `⌘B`; under 1180 px it is the 72 px rail of state icons
+(the window can be as narrow as 1100 px), and `⌘B` hides that too and gives the
 room back. Under 1280 px the pane replaces the
 transcript instead of sitting beside it. The tray drops the profile when the
 centre column is under 760 px and shortens the model to its first word under
@@ -713,14 +744,14 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the seventeen boards again and writes the references that no longer match
+renders the twenty boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Seventeen boards, thirty-four references (each board is `app-<name>-dark.png` and
+Twenty boards, forty references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -741,6 +772,9 @@ Seventeen boards, thirty-four references (each board is `app-<name>-dark.png` an
 | Settings window | `app-settings-providers-dark.png`, `app-settings-providers-light.png` | 1040 × 720 | The sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
 | Help window | `app-help-dark.png`, `app-help-light.png` | 1040 × 720 | The sections, Keys by context with the key first on each row |
 | File picker | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@tui` typed in a message: the picker over the composer listing the names that start with it first, a folder among them, the rest with the typed part bold and their folder muted, and the keys on its last row |
+| Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), an unread count on each workspace's header (2 and 2), and the sessions arranged by drag (§7) |
+| Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | The same window under 1180 px: the rail of state icons, the workspaces as their initials with an unread badge, a dot for a session with nothing to say (§7) |
+| Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 
 The stills the suite writes to `target/screenshots/` without comparing them are
@@ -897,7 +931,7 @@ Where several sessions and workspaces differ from the first design, and why:
   `done` for a turn that ended while you were not looking (until you look: the
   session in front with the window in front); else when it was last used. A
   session not saved yet is the first row of its workspace, named by its first
-  message. The ring in the sidebar does not turn: it is drawn still.
+  message.
 - **`⌘1…9`** is the nth row of the sidebar in its order across workspaces, and
   opens the session if it is only saved. **`⌘N`** is a session in the workspace
   of the one in front (the empty one already there if there is one). **`⌘O`**
@@ -956,9 +990,14 @@ Where several sessions and workspaces differ from the first design, and why:
   and writes it), whether the sidebar is shown and the workspaces, in
   `app-state.json` in the Lulu home, written off the window's thread 400 ms
   after a change. Nothing of a session is in it.
-- **Not built**: reordering, an unread count per workspace, and a branch for a
-  worktree (`.git` is a file there, which the workspace-context capability does
-  not read either).
+- **The sidebar** (`views/sidebar.rs`) is arranged by drag, counts unread
+  turns, names a worktree's branch, compacts to a rail under 1180 px
+  (`Shell::compact`, read from the window each time it is drawn) and marks a
+  search's words (§7). `views/shell/arranging.rs` holds the moves
+  (`move_workspace` remaps every place a workspace is named by its index:
+  the open sessions' and the starts on their way), `directory::arrange`,
+  `moved` and `ordered` are the pure parts, and a session's `ring` reaches the
+  shell through `changed`, which draws the sidebar only for a new step of it.
 - Tests: `tests/screenshots/sessions.rs` draws the two boards and walks the
   states, `⌘1…9`, the cards and the system notices with a stand-in agent, and, in
   the live test, runs two sessions in two workspaces at once on real agents
@@ -973,6 +1012,14 @@ Where several sessions and workspaces differ from the first design, and why:
   opens a workspace whose own `.lulu/config.yaml` chooses the model (the
   request names it) and sets what a project may not (the notices);
   `fleet.rs` checks that closing one agent leaves the browser admitting work.
+  `tests/screenshots/sidebar.rs` draws the Sidebar boards (full, the rail at
+  1100 px, a search with its words marked) and walks the rail (rows, a click,
+  `⌘B`, the search that opens the palette), the ring (stepped by the headless
+  clock: one draw of the sidebar for each step, none while idle or hidden),
+  and, on real memory, a worktree's branch, real drags of a session and of a
+  workspace, and what `app-state.json` keeps of them and the next launch
+  lists; `directory.rs`, `sessions.rs` and `window_state.rs` test the pure
+  parts.
 
 ## 14. Review
 

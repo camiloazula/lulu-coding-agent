@@ -3,6 +3,7 @@
 //! them. The app adds nothing to what is saved.
 
 use std::future::Future;
+use std::ops::Range;
 use std::path::Path;
 
 use agent::capabilities_core::SessionMeta;
@@ -78,9 +79,113 @@ fn same_directory(saved: &str, wanted: &Path) -> bool {
     }
 }
 
+/// Where `needle` (lowercased) starts `rest`, ignoring case: the byte length
+/// of the text it matches there.
+fn match_at(rest: &str, needle: &[char]) -> Option<usize> {
+    let mut matched = 0;
+    for (at, ch) in rest.char_indices() {
+        for lower in ch.to_lowercase() {
+            if needle.get(matched) != Some(&lower) {
+                return None;
+            }
+            matched += 1;
+        }
+        if matched == needle.len() {
+            return Some(at + ch.len_utf8());
+        }
+    }
+    None
+}
+
+/// Every place `text` holds `find`, in any case, as byte ranges.
+fn occurrences(text: &str, find: &str) -> Vec<Range<usize>> {
+    let needle: Vec<char> = find.to_lowercase().chars().collect();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let mut found: Vec<Range<usize>> = Vec::new();
+    let mut from = 0;
+    for (at, _) in text.char_indices() {
+        if at < from {
+            continue;
+        }
+        if let Some(end) = match_at(&text[at..], &needle) {
+            found.push(at..at + end);
+            from = at + end;
+        }
+    }
+    found
+}
+
+/// The words of `quote` that the search for `query` matched, as byte ranges
+/// in order: the whole of `query` wherever it stands, else each of its words
+/// (the memory capability's search may take a quote for a match on any of
+/// them).
+#[must_use]
+pub fn marks(quote: &str, query: &str) -> Vec<Range<usize>> {
+    let whole = occurrences(quote, query.trim());
+    if !whole.is_empty() {
+        return whole;
+    }
+    let mut words: Vec<Range<usize>> = query
+        .split_whitespace()
+        .flat_map(|word| occurrences(quote, word))
+        .collect();
+    words.sort_by_key(|range| (range.start, range.end));
+    let mut merged: Vec<Range<usize>> = Vec::new();
+    for range in words {
+        match merged.last_mut() {
+            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+            _ => merged.push(range),
+        }
+    }
+    merged
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_match_is_marked_wherever_it_stands_in_any_case() {
+        let quote = "…the Bridge hands calls to the runtime; the bridge is small";
+        let marked: Vec<&str> = marks(quote, "bridge")
+            .into_iter()
+            .map(|range| &quote[range])
+            .collect();
+        assert_eq!(marked, ["Bridge", "bridge"]);
+        assert_eq!(marks(quote, "  BRIDGE  ").len(), 2, "trimmed");
+        assert!(marks(quote, "").is_empty());
+        assert!(marks(quote, "   ").is_empty());
+        assert!(marks(quote, "nowhere").is_empty());
+    }
+
+    #[test]
+    fn words_are_marked_when_the_whole_phrase_is_not_there() {
+        let quote = "the runtime hands calls to the bridge";
+        let marked: Vec<&str> = marks(quote, "bridge calls")
+            .into_iter()
+            .map(|range| &quote[range])
+            .collect();
+        assert_eq!(marked, ["calls", "bridge"], "in the order they stand");
+        let overlapping = marks("abcd", "abc bcd");
+        assert_eq!(overlapping.len(), 1, "ranges that touch become one");
+        assert_eq!((overlapping[0].start, overlapping[0].end), (0, 4));
+    }
+
+    #[test]
+    fn marks_fall_on_character_boundaries_in_any_script() {
+        let quote = "Ça marche: ÉTÉ — 夏 ok";
+        for query in ["été", "夏", "ça", "É"] {
+            for range in marks(quote, query) {
+                assert!(quote.is_char_boundary(range.start));
+                assert!(quote.is_char_boundary(range.end));
+                assert!(!quote[range].is_empty());
+            }
+        }
+        assert_eq!(&quote[marks(quote, "été")[0].clone()], "ÉTÉ");
+        assert_eq!(&quote[marks(quote, "夏")[0].clone()], "夏");
+    }
 
     fn meta(id: &str, cwd: &str, timestamp: &str, title: Option<&str>) -> SessionMeta {
         SessionMeta {

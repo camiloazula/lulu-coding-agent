@@ -325,18 +325,55 @@ pub(crate) async fn render_context(
     block
 }
 
-/// Best-effort current git branch: read `.git/HEAD` and parse the ref (a
-/// frontend's sidebar reads the same, so what it shows is what each request
-/// carries). Returns
-/// `None` when there is no repo, a detached HEAD, or `.git` is a worktree file.
+/// Best-effort current git branch of the repository holding `dir`: see
+/// [`branch_of`]. This is the one reading every frontend shares (the request's
+/// block, the TUI's welcome, the app's sidebar), so what each shows is what
+/// the model is told.
 ///
-/// Reads asynchronously and NOT cached: the branch can legitimately change
-/// mid-session if the user switches it in another terminal, and the request
-/// hook calls this on every model round-trip within a turn.
+/// Reads off the caller's thread and NOT cached: the branch can legitimately
+/// change mid-session if the user switches it in another terminal, and the
+/// request hook calls this on every model round-trip within a turn.
 pub async fn git_branch(dir: &Path) -> Option<String> {
-    let head = tokio::fs::read_to_string(dir.join(".git").join("HEAD"))
+    let dir = dir.to_path_buf();
+    tokio::task::spawn_blocking(move || branch_of(&dir))
         .await
-        .ok()?;
+        .ok()
+        .flatten()
+}
+
+/// The branch checked out in the repository holding `dir`: its `.git` found
+/// from `dir` upwards, and the branch its `HEAD` names. `.git` is a folder, or,
+/// in a linked worktree, a file whose `gitdir:` line names the worktree's own
+/// git folder (absolute, or relative to the file), which holds that worktree's
+/// `HEAD`. `None` outside a repository, on a detached `HEAD`, or when the
+/// pointer does not lead to a `HEAD`.
+///
+/// Blocking: a frontend that is not on an async runtime (the TUI's welcome)
+/// calls this; [`git_branch`] is the same off the runtime's threads.
+#[must_use]
+pub fn branch_of(dir: &Path) -> Option<String> {
+    let dot_git = dir
+        .ancestors()
+        .map(|dir| dir.join(".git"))
+        .find(|path| path.exists())?;
+    let git_dir = if dot_git.is_dir() {
+        dot_git
+    } else {
+        let pointer = std::fs::read_to_string(&dot_git).ok()?;
+        let target = PathBuf::from(
+            pointer
+                .lines()
+                .next()?
+                .trim()
+                .strip_prefix("gitdir:")?
+                .trim(),
+        );
+        match dot_git.parent() {
+            Some(parent) if target.is_relative() => parent.join(target),
+            _ => target,
+        }
+    };
+    let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
     parse_head(&head)
 }
 

@@ -514,6 +514,101 @@ fn only_the_first_line_of_head_names_the_branch() {
     assert_eq!(parse_head("\nref: refs/heads/main"), None);
 }
 
+/// A repository, with `HEAD` as given.
+fn repo_on(head: &str) -> tempfile::TempDir {
+    let repo = tempfile::tempdir().unwrap();
+    std::fs::create_dir(repo.path().join(".git")).unwrap();
+    std::fs::write(repo.path().join(".git/HEAD"), head).unwrap();
+    repo
+}
+
+#[test]
+fn the_branch_is_read_from_the_repository_holding_the_folder() {
+    let repo = repo_on("ref: refs/heads/feat/palette\n");
+    let nested = repo.path().join("clients/cli");
+    std::fs::create_dir_all(&nested).unwrap();
+    assert_eq!(
+        crate::branch_of(repo.path()).as_deref(),
+        Some("feat/palette")
+    );
+    assert_eq!(
+        crate::branch_of(&nested).as_deref(),
+        Some("feat/palette"),
+        "found from a folder inside it"
+    );
+    std::fs::write(repo.path().join(".git/HEAD"), "0123456789abcdef\n").unwrap();
+    assert_eq!(crate::branch_of(repo.path()), None, "a detached HEAD");
+}
+
+/// A linked worktree's `.git` is a file whose `gitdir:` line names the git
+/// folder that holds its own `HEAD`: absolute, or relative to the file.
+#[test]
+fn a_linked_worktrees_branch_is_read_through_its_gitdir_pointer() {
+    let repo = repo_on("ref: refs/heads/main\n");
+    let admin = repo.path().join(".git/worktrees/one");
+    std::fs::create_dir_all(&admin).unwrap();
+    std::fs::write(admin.join("HEAD"), "ref: refs/heads/feat/sidebar\n").unwrap();
+
+    let absolute = tempfile::tempdir().unwrap();
+    std::fs::write(
+        absolute.path().join(".git"),
+        format!("gitdir: {}\n", admin.display()),
+    )
+    .unwrap();
+    assert_eq!(
+        crate::branch_of(absolute.path()).as_deref(),
+        Some("feat/sidebar"),
+        "not the main checkout's branch"
+    );
+
+    let relative = repo.path().join("wt");
+    std::fs::create_dir(&relative).unwrap();
+    std::fs::write(relative.join(".git"), "gitdir: ../.git/worktrees/one\n").unwrap();
+    assert_eq!(
+        crate::branch_of(&relative).as_deref(),
+        Some("feat/sidebar"),
+        "relative to the file"
+    );
+
+    std::fs::write(admin.join("HEAD"), "0123456789abcdef\n").unwrap();
+    assert_eq!(crate::branch_of(&relative), None, "a detached worktree");
+    std::fs::write(relative.join(".git"), "not a pointer").unwrap();
+    assert_eq!(crate::branch_of(&relative), None);
+    std::fs::write(relative.join(".git"), "gitdir: ../nowhere\n").unwrap();
+    assert_eq!(crate::branch_of(&relative), None, "a pointer to nothing");
+}
+
+#[tokio::test]
+async fn the_async_reading_is_the_same_as_the_blocking_one() {
+    let repo = repo_on("ref: refs/heads/main\n");
+    assert_eq!(
+        crate::git_branch(repo.path()).await.as_deref(),
+        Some("main")
+    );
+}
+
+/// The block every request carries names the worktree's branch.
+#[tokio::test]
+async fn the_requests_block_names_a_worktrees_branch() {
+    let repo = repo_on("ref: refs/heads/main\n");
+    let admin = repo.path().join(".git/worktrees/one");
+    std::fs::create_dir_all(&admin).unwrap();
+    std::fs::write(admin.join("HEAD"), "ref: refs/heads/feat/sidebar\n").unwrap();
+    let worktree = tempfile::tempdir().unwrap();
+    std::fs::write(
+        worktree.path().join(".git"),
+        format!("gitdir: {}\n", admin.display()),
+    )
+    .unwrap();
+    let block = render_context(
+        &[worktree.path().to_path_buf()],
+        &ProjectContext::default(),
+        unknown_window_bytes(),
+    )
+    .await;
+    assert!(block.contains("- Git branch: feat/sidebar"), "{block}");
+}
+
 /// What a project config adds as `instructions` (#285) reaches each request as
 /// a block framed like `AGENTS.md`: untrusted workspace content, named by the
 /// config file, behind a fence its own body cannot close. It sits ahead of the

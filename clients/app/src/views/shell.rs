@@ -16,6 +16,7 @@
 //! answers it, and only the very question the notification was about.
 
 mod announce;
+mod arranging;
 mod closing;
 mod search;
 
@@ -55,6 +56,9 @@ const FINISHED_FOR: Duration = Duration::from_secs(8);
 const KEEP_AFTER: Duration = Duration::from_millis(400);
 /// The most results the search lists.
 const RESULTS: usize = 20;
+/// Under this window width the sidebar shows its state icons only (`app.md`
+/// §7).
+pub(super) const COMPACT_BELOW: f32 = 1180.;
 
 /// What starts agents and reads sessions: absent in a window of scripted
 /// sessions (a test's).
@@ -82,6 +86,8 @@ struct Glance {
     pane_tab: Tab,
     /// How many times it was saved.
     saves: u32,
+    /// Turns finished since it was looked at: the workspace's count.
+    unread: u32,
 }
 
 /// A session open in the window.
@@ -94,6 +100,9 @@ struct Slot {
     /// (groups are only ever added).
     group: usize,
     last: Glance,
+    /// Where its ring stood when the sidebar was last told (see
+    /// `Shell::changed`).
+    ring: u32,
     _watch: Subscription,
 }
 
@@ -171,6 +180,11 @@ pub struct Shell {
     pane_to_restore: Option<(bool, Tab)>,
     size: Option<(f32, f32)>,
     sidebar_hidden: bool,
+    /// The window is narrower than [`COMPACT_BELOW`]: the sidebar shows its
+    /// state icons only. Read from the window each time it is drawn.
+    compact: bool,
+    /// The sessions you arranged, in order (see [`directory::arrange`]).
+    order: Vec<String>,
     pub(super) search: Search,
     clock: Clock,
     /// The window is in front.
@@ -238,6 +252,8 @@ impl Shell {
             .collect();
         let mut this = Self {
             sidebar_hidden: kept.sidebar_hidden,
+            compact: false,
+            order: kept.order.clone(),
             size: kept.size,
             env,
             groups,
@@ -377,6 +393,8 @@ impl Shell {
                     id: ws.current.clone(),
                     title: ws.title(),
                     state: ws.state(),
+                    ring: ws.ring(),
+                    unread: ws.unread(),
                 }
             })
             .collect()
@@ -401,7 +419,10 @@ impl Shell {
                     .collect();
                 (
                     at,
-                    directory::entries(&group.saved, &here, Some(self.front)),
+                    directory::arrange(
+                        directory::entries(&group.saved, &here, Some(self.front)),
+                        &self.order,
+                    ),
                 )
             })
             .collect()
@@ -451,6 +472,7 @@ impl Shell {
             pane_open: ws.pane_open(),
             pane_tab: ws.pane_tab(),
             saves: ws.saves,
+            unread: ws.unread(),
         }
     }
 
@@ -489,6 +511,7 @@ impl Shell {
             ws,
             group,
             last,
+            ring: 0,
             _watch: watch,
         });
         let at = self.open.len() - 1;
@@ -1095,6 +1118,7 @@ impl Shell {
             settings_size: settings::kept_size(cx).or(self.kept.settings_size),
             sidebar_hidden: self.sidebar_hidden,
             workspaces: self.groups.iter().map(|group| group.path.clone()).collect(),
+            order: self.order.clone(),
         };
         if state != self.kept {
             // Written off the window's thread: the home may be on a slow
@@ -1185,6 +1209,7 @@ fn nothing_open(t: &crate::theme::Tokens) -> impl IntoElement {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
+        self.set_width(window.bounds().size.width.as_f32());
         let refocus = std::mem::take(&mut self.refocus);
         if let Some(front) = self.front().cloned() {
             // What Pick up says of its session, read here because the session

@@ -206,19 +206,33 @@ fn the_block_is_drawn_in_its_tokens() {
     );
 }
 
+/// The welcome shows the branch the workspace-context capability reads for each
+/// request: a repository's, one found from a folder inside it, and a linked
+/// worktree's, whose `.git` is a file naming its own git folder.
 #[test]
-fn the_branch_is_read_from_the_repository_holding_the_workspace() {
+fn the_branch_is_the_one_the_capability_reads_for_every_request() {
+    fn branch_in(dir: &std::path::Path) -> Option<String> {
+        let app = App::new_with_workspace_dirs(
+            Some("openai:nemotron".parse().unwrap()),
+            Arc::new(agent::Config::default()),
+            Arc::new(agent::Config::default()),
+            None,
+            Vec::new(),
+            Arc::from(vec![dir.to_path_buf()]),
+        );
+        Welcome::gather(&app, Vec::new()).branch
+    }
     let repo = tempfile::tempdir().unwrap();
     let git = repo.path().join(".git");
     std::fs::create_dir(&git).unwrap();
     std::fs::write(git.join("HEAD"), "ref: refs/heads/feat/palette\n").unwrap();
     let nested = repo.path().join("clients/cli");
     std::fs::create_dir_all(&nested).unwrap();
-    assert_eq!(git_branch(repo.path()).as_deref(), Some("feat/palette"));
-    assert_eq!(git_branch(&nested).as_deref(), Some("feat/palette"));
+    assert_eq!(branch_in(repo.path()).as_deref(), Some("feat/palette"));
+    assert_eq!(branch_in(&nested).as_deref(), Some("feat/palette"));
 
     std::fs::write(git.join("HEAD"), "0123456789abcdef\n").unwrap();
-    assert_eq!(git_branch(repo.path()), None, "a detached HEAD");
+    assert_eq!(branch_in(repo.path()), None, "a detached HEAD");
 
     // A worktree's `.git` is a file naming its git folder.
     let worktree = tempfile::tempdir().unwrap();
@@ -230,9 +244,14 @@ fn the_branch_is_read_from_the_repository_holding_the_workspace() {
         format!("gitdir: {}\n", admin.display()),
     )
     .unwrap();
-    assert_eq!(git_branch(worktree.path()).as_deref(), Some("main"));
+    assert_eq!(branch_in(worktree.path()).as_deref(), Some("main"));
+    assert_eq!(
+        capability_workspace_context::branch_of(worktree.path()),
+        branch_in(worktree.path()),
+        "the same reading as the request's block"
+    );
     std::fs::write(worktree.path().join(".git"), "not a pointer").unwrap();
-    assert_eq!(git_branch(worktree.path()), None);
+    assert_eq!(branch_in(worktree.path()), None);
 }
 
 /// Gathered from the app: its workspace, the session's mode and effort, the

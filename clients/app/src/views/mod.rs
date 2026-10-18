@@ -108,8 +108,8 @@ pub struct Workspace {
     /// is. A turn that ends while they are not looking is `done` in the
     /// sidebar until they look.
     looking: bool,
-    /// A turn finished since the person last looked.
-    unseen: bool,
+    /// How many turns finished since the person last looked.
+    unseen: u32,
     /// How many times the session was saved: the sidebar lists it again each
     /// time (a title, a time).
     saves: u32,
@@ -177,7 +177,7 @@ impl Workspace {
             search: None,
             shell: None,
             looking: true,
-            unseen: false,
+            unseen: 0,
             saves: 0,
             clearing: false,
             starters: Starters::default(),
@@ -282,7 +282,7 @@ impl Workspace {
             // they do; a turn that ended in a problem is `stopped early`
             // instead, which does not wait to be looked at.
             if !self.looking {
-                self.unseen = true;
+                self.unseen = self.unseen.saturating_add(1);
             }
         }
         // The meter moved: the inspector reads again the figures it explains,
@@ -423,11 +423,29 @@ impl Workspace {
             State::Running
         } else if self.conversation.stopped() {
             State::Stopped
-        } else if self.unseen {
+        } else if self.unseen > 0 {
             State::Done
         } else {
             State::Idle
         }
+    }
+
+    /// Where the ring beside the session stands: one of `icons::RING_TICKS`
+    /// turns of the window's tick while a turn runs, `0` otherwise. The
+    /// sidebar draws it, and learns of a new turn of it only through this.
+    #[must_use]
+    pub fn ring(&self) -> u32 {
+        if self.conversation.running() {
+            self.tick % crate::icons::RING_TICKS
+        } else {
+            0
+        }
+    }
+
+    /// How many turns finished since the person last looked at the session.
+    #[must_use]
+    pub fn unread(&self) -> u32 {
+        self.unseen
     }
 
     /// The session's name until it is saved under one: the first line of its
@@ -453,8 +471,8 @@ impl Workspace {
             return;
         }
         self.looking = looking;
-        if looking && self.unseen {
-            self.unseen = false;
+        if looking && self.unseen > 0 {
+            self.unseen = 0;
         }
         cx.notify();
     }
