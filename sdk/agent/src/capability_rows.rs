@@ -20,7 +20,7 @@ use capabilities_core::{
 use config::Config;
 
 use crate::config_writer::{apply_config_change, ConfigWriter};
-use crate::present::Unset;
+use crate::present::{Frontend, Unset};
 
 /// One capability as the page shows it.
 #[derive(Debug, Clone)]
@@ -520,11 +520,14 @@ pub const WEB_SEARCH_GROUP: &str = "Web search";
 /// What the web search providers say under them: one at a time while it is
 /// on, and where to turn it on while it is off.
 #[must_use]
-pub const fn web_search_note(on: bool) -> &'static str {
+pub fn web_search_note(on: bool, words: Frontend) -> String {
     if on {
-        "Web search uses one provider at a time, from the next turn."
+        "Web search uses one provider at a time, from the next turn.".to_string()
     } else {
-        "Web search is off: the Capabilities tab turns it on."
+        format!(
+            "Web search is off: {} turns it on.",
+            words.capabilities_place()
+        )
     }
 }
 

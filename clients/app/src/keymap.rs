@@ -183,8 +183,6 @@ pub struct Binding {
     pub word: &'static str,
     /// The rest, when a word is not enough.
     pub detail: &'static str,
-    /// The key is not handled yet (a typed key whose widget comes later).
-    pub pending: bool,
 }
 
 impl Binding {
@@ -201,14 +199,7 @@ impl Binding {
             command: None,
             word,
             detail,
-            pending: false,
         }
-    }
-
-    /// The key is not handled yet.
-    const fn pending(mut self) -> Self {
-        self.pending = true;
-        self
     }
 
     /// The key as the app writes it, the first thing on a Help row: `⌘K`.
@@ -233,12 +224,6 @@ impl Binding {
             [chord] if !matches!(chord.act, Act::Command(_)) => chord.act.name(),
             _ => self.word.to_string(),
         }
-    }
-
-    /// Whether the window does it yet.
-    #[must_use]
-    pub fn built(&self) -> bool {
-        !self.pending
     }
 
     const fn chords(mut self, chords: &'static [Chord]) -> Self {
@@ -294,8 +279,7 @@ pub const BINDINGS: &[Binding] = &[
         "!",
         "Shell",
         "At the start: run your own command; its card asks whether to save the output",
-    )
-    .pending(),
+    ),
     Binding::new(
         Composer,
         "",
@@ -330,15 +314,13 @@ pub const BINDINGS: &[Binding] = &[
         "y a n",
         "Answer",
         "Allow once, allow for this session, deny; ↑↓ and enter work too",
-    )
-    .pending(),
+    ),
     Binding::new(
         Question,
         "esc",
         "Deny",
         "The safe choice; stops the turn so you can say why",
-    )
-    .pending(),
+    ),
     Binding::new(Sessions, "", "New session", "In the current workspace")
         .chords(&[chord("cmd-n", Act::NewSession)]),
     Binding::new(Sessions, "", "Open workspace", "").chords(&[chord("cmd-o", Act::OpenWorkspace)]),
@@ -651,18 +633,13 @@ mod tests {
 
     /// `@` opens the file picker, whose own keys Help lists under File picker.
     #[test]
-    fn the_file_pickers_keys_are_in_the_keymap_and_the_at_is_built() {
+    fn the_file_pickers_keys_are_in_the_keymap() {
         let keys: Vec<String> = BINDINGS
             .iter()
             .filter(|binding| binding.context == Files)
             .map(Binding::label)
             .collect();
         assert_eq!(keys, ["↑ ↓", "⇥", "enter", "esc"]);
-        let at = BINDINGS
-            .iter()
-            .find(|binding| binding.context == Composer && binding.typed == "@")
-            .unwrap();
-        assert!(at.built(), "the picker is built: Help does not mark it");
     }
 
     #[test]

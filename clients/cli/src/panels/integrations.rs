@@ -25,6 +25,7 @@ use agent::capability_rows::{
     choose_member, setting_of, slot_members, web_search_note, Member, WEB_SEARCH, WEB_SEARCH_GROUP,
 };
 use agent::config_writer::ConfigWriter;
+use agent::present::Frontend;
 
 /// The rows' ids: `/mcp` and `/browser` open on theirs. A provider's row is
 /// its capability's id.
@@ -225,7 +226,7 @@ fn provider_row(member: &Member, on: bool) -> Row {
     } else {
         row
     };
-    row.detail(web_search_note(on))
+    row.detail(&web_search_note(on, Frontend::Tui))
 }
 
 impl SheetOwner for IntegrationsSheet {

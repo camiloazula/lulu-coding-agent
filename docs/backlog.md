@@ -601,19 +601,6 @@ badge and its notifications are written against the Metal path.
 - **The commit message has no draft** and **a command's output does not
   stream** are under the review pane (#460) above; **system notifications in
   an app bundle** is under the sessions (#458).
-- **Help marks keys the app has as `not built yet`.** `!`, `y a n` and `esc` in
-  the question's context were built by #457 (PR #475) after #461 (PR #470) set
-  `.pending()` on them in `BINDINGS`, and the Help reference shows the marks.
-  (The Window › Close row's words and `Act::CloseTop`'s comment named only the
-  palette and the window; they now name the real order, which needs no
-  re-bless, since that row is below the reference's fold.) *Where:*
-  `keymap.rs`, then `-- bless`. *Done when:* the three rows read like any built
-  key and the Help references are re-blessed.
-- **Some SDK notice words still name terminal keys.** `ctrl+e to add one` in
-  the model list and `/provider` in the key notices are the TUI's own, tested
-  strings, shown as they are. *From:* #453 (PR #466). *Where:* `agent::model_ops`,
-  `agent::boot_keys`. *Done when:* the words take the frontend's name for the
-  action, with the TUI's goldens unchanged.
 - **gpui and gpui-kit are held back by two pins.** `gpui-kit =0.6.1` and
   `gpui-component-macros =0.6.1` (0.6.6 does not compile with it), and the
   `tree-sitter` feature that colours diffs holds `capability-io`'s ast-grep at

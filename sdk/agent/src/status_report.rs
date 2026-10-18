@@ -414,7 +414,7 @@ fn warnings(
         } else if let Some(why) = crate::present::KeyNotUsed::of(cfg, provider) {
             why.advice().to_string()
         } else {
-            "Set it in /model.".to_string()
+            "Set it in /provider.".to_string()
         };
         warns.push(format!(
             "No API key for `{provider}`; cloud calls will fail. {fix}"

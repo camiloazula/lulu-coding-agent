@@ -136,7 +136,7 @@ pub(super) fn finish(
             }
         }
         // Taken before the keyring's answer is looked at.
-        (Then::Rename { .. } | Then::Renamed { .. } | Then::Delete | Then::Undo(..), Ok(())) => {
+        (Then::Rename { .. } | Then::Renamed { .. } | Then::Delete(_) | Then::Undo(..), Ok(())) => {
             refused("The change could not be finished.".to_string())
         }
     }

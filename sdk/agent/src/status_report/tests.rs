@@ -42,7 +42,7 @@ async fn status_says_whether_the_keyring_is_available() {
         text.contains("| keyring service | none (keys are not kept in the OS keyring) |"),
         "{text}"
     );
-    assert!(text.contains("Set it in /model."), "{text}");
+    assert!(text.contains("Set it in /provider."), "{text}");
 
     cfg.keyring_service = Some("lulu-coding-agent:/tmp/agent-1".to_string());
     cfg.set_keyring_unavailable(true);
@@ -463,8 +463,9 @@ async fn the_api_key_row_names_a_key_the_keyring_entry_refuses() {
         Some("key not used (entered for another address)")
     );
     assert!(
-        report.warnings.iter().any(|warning| warning
-            .contains("The saved key was entered for another address; enter it again in /model.")),
+        report.warnings.iter().any(|warning| warning.contains(
+            "The saved key was entered for another address; enter it again in /provider."
+        )),
         "{:?}",
         report.warnings
     );

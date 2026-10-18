@@ -11,6 +11,7 @@ use agent::capability_rows::{
     SettingFieldKind, WEB_SEARCH,
 };
 use agent::mcp_config::{self, Field, ServerFormKind, ServerStatus};
+use agent::present::Frontend;
 use agent::settings_fields::browser;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
@@ -485,7 +486,12 @@ impl SettingsWindow {
         let (members, on) = slot_members(&config, &integ.registry, WEB_SEARCH);
         let nodes = build_rows(&config, &integ.registry);
         let mut body = vec![
-            kit::note("web-search-note", web_search_note(on), Tone::Muted, t),
+            kit::note(
+                "web-search-note",
+                web_search_note(on, Frontend::App),
+                Tone::Muted,
+                t,
+            ),
             kit::note(
                 "web-search-switch",
                 "Turn web search on or off in Capabilities.",

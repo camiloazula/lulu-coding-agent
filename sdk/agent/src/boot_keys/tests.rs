@@ -182,6 +182,40 @@ fn an_ignored_api_key_is_announced_once_per_file() {
     );
 }
 
+/// Every notice the SDK gives at start and on a reload (the app shows them too) says
+/// a slash command where it names an action, never a terminal key: the ignored
+/// `api_key` lines, the withheld keys (all of them, and one provider's), and each
+/// reason the keyring's entry was refused.
+#[test]
+fn no_boot_key_notice_names_a_terminal_key() {
+    let project = redirected("/work/repo/.lulu/config.yaml");
+    let mut notices = ignored_key_notices(&[
+        ignored_global("/home/me/.lulu/config.yaml", &["Groq"]),
+        ignored("/work/repo/.lulu/config.yaml", &["openai"]),
+    ]);
+    notices.extend(withheld_key_notices(&project, &Config::default(), None));
+    notices.extend(withheld_key_notice_for(
+        &project,
+        &Config::default(),
+        &name("Groq"),
+    ));
+    let refusals = [
+        KeyRefusal::OtherAddress,
+        KeyRefusal::Unreadable,
+        KeyRefusal::NewerLulu,
+    ];
+    for refusal in refusals {
+        let mut cfg = Config::default();
+        cfg.refused_keys.insert(name("Groq"), refusal);
+        notices.extend(withheld_key_notices(&cfg, &Config::default(), None));
+    }
+    // Two ignored, one withheld twice over, three refused.
+    assert_eq!(notices.len(), 7, "{notices:?}");
+    for notice in &notices {
+        assert!(!crate::present::names_a_terminal_key(notice), "{notice}");
+    }
+}
+
 /// The notice is text from files someone else may have written (a project's):
 /// whatever terminal control reaches it, in the path, is removed.
 #[test]

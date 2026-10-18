@@ -107,9 +107,7 @@ pub fn model(cfg: &Config, current: Option<&ModelRef>, lists: &[ModelList]) -> S
                 let (words, failing) = match other {
                     ModelListState::Loaded(_) => ("no models".to_string(), false),
                     ModelListState::Loading => ("loading models…".to_string(), false),
-                    ModelListState::Error(message) => {
-                        (agent::model_ops::list_error_words(message), true)
-                    }
+                    ModelListState::Error(message) => (message.clone(), true),
                 };
                 let mut row = Row::link(&provider_id(provider), "Provider")
                     .describe(&words)
@@ -266,6 +264,7 @@ pub fn skills(found: &[skills_sheet::Entry]) -> Sheet {
 
 #[cfg(test)]
 mod tests {
+    use agent::present::Frontend;
     use std::sync::{Arc, Mutex};
 
     use super::*;
@@ -278,6 +277,7 @@ mod tests {
                 models.iter().map(ToString::to_string).collect(),
             ))),
             fetch: None,
+            words: Frontend::App,
         }
     }
 
@@ -286,6 +286,7 @@ mod tests {
             provider: ProviderName::new(provider).unwrap(),
             state: Arc::new(Mutex::new(state)),
             fetch: None,
+            words: Frontend::App,
         }
     }
 
@@ -362,7 +363,7 @@ mod tests {
             loaded("openai", &["nemotron"]),
             with_state(
                 "groq",
-                ModelListState::Error(agent::model_ops::NO_API_KEY.to_string()),
+                ModelListState::Error(Frontend::App.no_api_key().to_string()),
             ),
             with_state("lab", ModelListState::Loading),
             with_state("empty", ModelListState::Loaded(Vec::new())),
@@ -488,7 +489,7 @@ mod tests {
         let reason = agent::present::KeyNotUsed::OtherAddress;
         let lists = [with_state(
             "groq",
-            ModelListState::Error(reason.line().to_string()),
+            ModelListState::Error(reason.line(Frontend::App)),
         )];
         let sheet = model(&cfg, cfg.model.as_ref(), &lists);
         assert_eq!(sheet.rows()[0].describe, reason.reason());

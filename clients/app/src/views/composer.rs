@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use agent::config::Profile;
 use agent::model_ops::ModelList;
+use agent::present::Frontend;
 use agent::typed::Look;
 use agent::AgentOp;
 use capability_permission::{Mode, PermissionConfigExt as _};
@@ -780,7 +781,7 @@ impl Workspace {
             config
                 .provider_names()
                 .into_iter()
-                .map(|provider| ModelList::start(provider, &config))
+                .map(|provider| ModelList::start(provider, &config, Frontend::App))
                 .collect::<Vec<_>>()
         });
         cx.spawn(async move |this, cx| {

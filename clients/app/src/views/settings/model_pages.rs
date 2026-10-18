@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use agent::choices::{self, THINKING_ID};
 use agent::config::Profile;
-use agent::model_ops::{list_error_words, ModelList, ModelListState};
-use agent::present::{saved_as_default, Setting};
+use agent::model_ops::{ModelList, ModelListState};
+use agent::present::{saved_as_default, Frontend, Setting};
 use agent::ModelRef;
 use capability_permission::{Mode, PermissionConfigExt as _};
 use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
@@ -42,7 +42,7 @@ impl SettingsWindow {
             config
                 .provider_names()
                 .into_iter()
-                .map(|provider| ModelList::start(provider, &config))
+                .map(|provider| ModelList::start(provider, &config, Frontend::App))
                 .collect::<Vec<_>>()
         });
         cx.spawn(async move |this, cx| {
@@ -174,7 +174,7 @@ impl SettingsWindow {
                     let (words, tone) = match other {
                         ModelListState::Loaded(_) => ("no models".to_string(), Tone::Hint),
                         ModelListState::Loading => ("loading models…".to_string(), Tone::Hint),
-                        ModelListState::Error(message) => (list_error_words(message), Tone::Err),
+                        ModelListState::Error(message) => (message.clone(), Tone::Err),
                     };
                     let target = provider.clone();
                     body.push(

@@ -1,4 +1,5 @@
 use super::*;
+use crate::present::Frontend;
 
 struct Backend(&'static str, &'static [CapabilitySetting]);
 
@@ -416,6 +417,10 @@ fn choosing_a_member_takes_the_slot_and_turns_it_on_only_while_the_slot_is_on() 
 
 #[test]
 fn the_web_search_note_says_where_to_turn_it_on() {
-    assert!(web_search_note(true).contains("one provider at a time"));
-    assert!(web_search_note(false).contains("Capabilities"));
+    assert_eq!(
+        web_search_note(false, Frontend::App),
+        "Web search is off: Settings \u{203a} Capabilities turns it on."
+    );
+    assert!(web_search_note(true, Frontend::Tui).contains("one provider at a time"));
+    assert!(web_search_note(false, Frontend::Tui).contains("the Capabilities tab"));
 }

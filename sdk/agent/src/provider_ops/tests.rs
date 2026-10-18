@@ -8,6 +8,7 @@ use super::{
     engine_without_address, Effect, NameCheck, NewProvider,
 };
 use crate::config_writer::ConfigWriter;
+use crate::present::Frontend;
 
 fn name(who: &str) -> ProviderName {
     ProviderName::new(who).expect("a valid provider name")
@@ -130,7 +131,27 @@ fn a_provider_only_the_project_declares_is_not_the_users_to_delete() {
         &mut runtime,
         &mut global,
         &ConfigWriter::test_sink(),
+        Frontend::Tui,
     );
     assert!(!deleted);
     assert!(matches!(effect, Effect::Say(words) if words.contains("this project's config")));
+}
+
+/// A deleted provider that served the model in use says where to pick another,
+/// in the frontend's own place: the TUI's tab, the app's popover.
+#[test]
+fn a_deleted_provider_says_where_to_pick_another_model_for_each_frontend() {
+    use super::deleted_words;
+    for (frontend, place) in [
+        (Frontend::Tui, "the Model tab"),
+        (Frontend::App, "the Model popover"),
+    ] {
+        let words = deleted_words(&name("Groq"), true, false, frontend);
+        assert_eq!(
+            words,
+            format!("Deleted provider Groq. It served the model in use: pick another in {place}.")
+        );
+        let kept = deleted_words(&name("Groq"), false, false, frontend);
+        assert_eq!(kept, "Deleted provider Groq.");
+    }
 }
