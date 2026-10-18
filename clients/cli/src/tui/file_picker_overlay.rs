@@ -8,19 +8,18 @@ use ratatui::layout::Rect;
 
 use crate::app::App;
 use crate::panels::sheet::{Row, Scope, Sheet};
-use agent::file_picker::{self, FileEntry};
+use agent::file_picker::{self, Pick};
 
 /// The picker as it shows now, or `None` while it is closed.
 fn picker_sheet(app: &App) -> Option<Sheet> {
-    let composer = &app.composer;
-    let focus = composer.fp_entries.get(composer.fp_idx)?.rel_path.clone();
-    let rows = composer
-        .fp_entries
-        .iter()
-        .map(|entry| row(entry, &composer.fp_last_query))
-        .collect();
+    let picker = &app.composer.picker;
+    if !picker.is_open() {
+        return None;
+    }
+    let focus = picker.focused()?.to_string();
+    let rows = picker.rows().iter().map(row).collect();
     let home = std::env::home_dir();
-    let folder = crate::format::home(&composer.fp_root, home.as_deref());
+    let folder = crate::format::home(&app.composer.fp_root, home.as_deref());
     let mut sheet = Sheet::new("Files", Scope::Folder(folder), rows)
         .without_filter()
         .read_only();
@@ -28,15 +27,15 @@ fn picker_sheet(app: &App) -> Option<Sheet> {
     Some(sheet)
 }
 
-/// One entry's row for `query` (what follows the `@`).
-fn row(entry: &FileEntry, query: &str) -> Row {
-    let pick = file_picker::pick(entry, query);
+/// One entry's row: the path with the folder it sits in muted and the typed
+/// part bold, a folder with `folder` on the right.
+fn row(pick: &Pick) -> Row {
     let row = if pick.is_dir {
         Row::tagged(&pick.path, &pick.label, file_picker::FOLDER)
     } else {
         Row::fact(&pick.path, &pick.label, None)
     };
-    row.muted_lead(pick.lead).matched(pick.hits)
+    row.muted_lead(pick.lead).matched(pick.hits.clone())
 }
 
 /// The rows the picker asks for under the input, its share of the screen

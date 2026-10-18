@@ -341,13 +341,16 @@ fn the_hint_row_is_there_only_while_the_input_has_the_keyboard() {
     assert_eq!(hints(&app), 0, "sheet");
     app.panel = crate::panels::ActivePanel::None;
 
-    app.composer.fp_entries = vec![agent::file_picker::FileEntry {
-        rel_path: "src/main.rs".into(),
-        name: "main.rs".into(),
-        is_dir: false,
-    }];
+    app.composer.picker = agent::file_picker::Picker::listing(
+        "",
+        vec![agent::file_picker::FileEntry {
+            rel_path: "src/main.rs".into(),
+            name: "main.rs".into(),
+            is_dir: false,
+        }],
+    );
     assert_eq!(hints(&app), 0, "file picker");
-    app.composer.fp_entries.clear();
+    app.composer.picker = agent::file_picker::Picker::default();
 
     app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(1, "bash", Value::Null));
     assert_eq!(hints(&app), 0, "question");

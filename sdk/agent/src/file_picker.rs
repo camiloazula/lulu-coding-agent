@@ -2,7 +2,9 @@
 //! frontend: which workspace files it lists, which `@…` fragment the caret is
 //! in, which rows a query leaves (each with the folder it sits in and the
 //! letters the query matched) and what choosing one writes into the text.
-//! A frontend keeps how the sheet looks and which key reaches it.
+//! A frontend keeps how the sheet looks and which key reaches it; when the
+//! picker opens, narrows and closes is [`Picker`], one state both of them
+//! drive.
 //!
 //! The walk goes through `workspace_fs::walk_nofollow`, the one place the
 //! workspace's files are traversed; a frontend keeps the result for as long
@@ -10,6 +12,7 @@
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use capabilities_core::workspace_fs::{self, WalkEntryKind, WalkOptions};
 
@@ -143,6 +146,7 @@ pub fn query_files(all: &[FileEntry], query: &str, limit: usize) -> Vec<FileEntr
             }
             dir_then(a, b, |a, b| a.name.cmp(&b.name))
         });
+        out.truncate(limit);
         return out;
     }
 
@@ -153,6 +157,7 @@ pub fn query_files(all: &[FileEntry], query: &str, limit: usize) -> Vec<FileEntr
             .cloned()
             .collect();
         out.sort_by(|a, b| dir_then(a, b, |a, b| a.name.cmp(&b.name)));
+        out.truncate(limit);
         return out;
     }
 
@@ -192,7 +197,7 @@ pub fn query_files(all: &[FileEntry], query: &str, limit: usize) -> Vec<FileEntr
 /// Locate the active `@…` fragment ending at `cursor_pos`. Returns
 /// `(at_index, query)` if one is open — the `at_index` is the position of the
 /// `@` (in chars), and query is the text between `@` and the cursor, with
-/// each `\ ` (a space in a path) undone.
+/// its escapes undone.
 #[must_use]
 pub fn detect_at_mention(input: &str, cursor_pos: usize) -> Option<(usize, String)> {
     // Fast path: the overwhelmingly common keystroke has no active mention.
@@ -213,22 +218,25 @@ pub fn detect_at_mention(input: &str, cursor_pos: usize) -> Option<(usize, Strin
     // multibyte characters before the `@` don't desync the index.
     let at_pos = chars[..cursor].iter().rposition(|&c| c == '@')?;
     let fragment = &chars[at_pos + 1..cursor];
-    let mut query = String::new();
+    // A backslash and the char after it are one escape (`\ ` is a space in
+    // the path, as the loader reads it); a bare whitespace ends the fragment.
+    let mut raw = String::new();
     let mut at = 0;
     while at < fragment.len() {
         match fragment[at] {
-            // `\ ` is a space inside the path, as the loader reads it.
-            '\\' if fragment.get(at + 1) == Some(&' ') => {
-                query.push(' ');
+            '\\' if at + 1 < fragment.len() => {
+                raw.push('\\');
+                raw.push(fragment[at + 1]);
                 at += 2;
             }
             ch if ch.is_whitespace() => return None,
             ch => {
-                query.push(ch);
+                raw.push(ch);
                 at += 1;
             }
         }
     }
+    let query = capabilities_core::attach::unescape_name(&raw);
     Some((at_pos, query))
 }
 
@@ -248,7 +256,8 @@ pub fn resolve_scan_root(roots: &[PathBuf], cwd: &Path) -> PathBuf {
 }
 
 /// The `@path` mention of `path` as the loader reads it: a space ends a
-/// mention unless it is written `\ `.
+/// mention unless it is written `\ `, and a leading `~` is the home folder
+/// unless it is written `\~` (`capabilities_core::attach::escape`).
 #[must_use]
 pub fn mention(path: &str) -> String {
     format!("@{}", capabilities_core::attach::escape(path))
@@ -343,6 +352,199 @@ pub fn complete(
         cursor: head.chars().count() + insert.chars().count(),
         text: format!("{head}{insert}{tail}"),
         reopens: entry.is_dir,
+    }
+}
+
+/// The `@…` a picker is narrowing on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Mention {
+    /// The `@`'s place in the text, in chars.
+    at: usize,
+    /// What follows it up to the caret, with its escapes undone.
+    query: String,
+}
+
+/// What [`Picker::follow`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Follow {
+    /// The picker is as it was, closed or open.
+    Same,
+    /// A mention was started: a frontend that wants fresh files reads the
+    /// workspace again now; the files already read are used until then.
+    Opened,
+}
+
+/// The picker's state, the one both frontends drive: the files read, the
+/// mention the caret is in, the rows it leaves (made once per change, not per
+/// frame) and which has the focus. A frontend tells it the text and the caret
+/// after every key ([`Self::follow`]) and carries out what a choice writes
+/// ([`Self::choose`]); it draws [`Self::rows`].
+///
+/// A file chosen leaves the text as `@path` against the caret, so the picker
+/// goes on listing it until the text moves on (a space after it, as `enter`
+/// writes); a folder is written with its `/` and the picker lists inside it.
+#[derive(Default)]
+pub struct Picker {
+    index: Option<Arc<Vec<FileEntry>>>,
+    /// The text and caret the rows were made for, so a call that changed
+    /// neither does no work.
+    seen: Option<(String, usize)>,
+    mention: Option<Mention>,
+    entries: Vec<FileEntry>,
+    picks: Vec<Pick>,
+    focus: usize,
+    /// `esc` closed the picker at this text; it opens again when the text
+    /// changes.
+    closed_for: Option<String>,
+}
+
+impl Picker {
+    /// A picker already listing `entries` for what follows an `@`: what a
+    /// frontend's drawing tests show without a workspace.
+    #[must_use]
+    pub fn listing(query: &str, entries: Vec<FileEntry>) -> Self {
+        let mut picker = Self {
+            mention: Some(Mention {
+                at: 0,
+                query: query.to_string(),
+            }),
+            ..Self::default()
+        };
+        picker.entries = entries;
+        picker.make_picks();
+        picker
+    }
+
+    /// Hand over the files a scan found; the rows are made again.
+    pub fn set_index(&mut self, files: Vec<FileEntry>) {
+        self.index = Some(Arc::new(files));
+        self.seen = None;
+    }
+
+    /// Whether the workspace's files have been read.
+    #[must_use]
+    pub fn has_index(&self) -> bool {
+        self.index.is_some()
+    }
+
+    /// Follow the text and the caret (in chars): open on a mention, narrow
+    /// it, close when the caret leaves it.
+    pub fn follow(&mut self, text: &str, cursor: usize) -> Follow {
+        if self
+            .seen
+            .as_ref()
+            .is_some_and(|(seen, at)| seen == text && *at == cursor)
+        {
+            return Follow::Same;
+        }
+        self.seen = Some((text.to_string(), cursor));
+        if self.closed_for.as_deref() != Some(text) {
+            self.closed_for = None;
+        }
+        let found = if self.closed_for.is_some() {
+            None
+        } else {
+            detect_at_mention(text, cursor)
+        };
+        let was_open = self.mention.is_some();
+        let Some((at, query)) = found else {
+            self.mention = None;
+            self.entries.clear();
+            self.picks.clear();
+            self.focus = 0;
+            return Follow::Same;
+        };
+        let mention = Mention { at, query };
+        self.entries = self
+            .index
+            .as_deref()
+            .map_or_else(Vec::new, |index| query_files(index, &mention.query, LIMIT));
+        // Moving through the list is not a new query; typing is.
+        if self.mention.as_ref() == Some(&mention) {
+            self.focus = self.focus.min(self.entries.len().saturating_sub(1));
+        } else {
+            self.focus = 0;
+        }
+        self.mention = Some(mention);
+        self.make_picks();
+        if was_open {
+            Follow::Same
+        } else {
+            Follow::Opened
+        }
+    }
+
+    fn make_picks(&mut self) {
+        let query = self.query();
+        self.picks = self
+            .entries
+            .iter()
+            .map(|entry| pick(entry, query))
+            .collect();
+    }
+
+    /// Whether the picker shows: a mention with files to list.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.mention.is_some() && !self.entries.is_empty()
+    }
+
+    /// What follows the `@`, escapes undone; empty when closed.
+    #[must_use]
+    pub fn query(&self) -> &str {
+        self.mention.as_ref().map_or("", |mention| &mention.query)
+    }
+
+    /// The rows, each with where the query sits in it.
+    #[must_use]
+    pub fn rows(&self) -> &[Pick] {
+        &self.picks
+    }
+
+    /// The focused row's place in [`Self::rows`].
+    #[must_use]
+    pub fn focus(&self) -> usize {
+        self.focus
+    }
+
+    /// The focused row's path.
+    #[must_use]
+    pub fn focused(&self) -> Option<&str> {
+        self.entries.get(self.focus).map(|e| e.rel_path.as_str())
+    }
+
+    /// `↑` (negative) or `↓` (positive), stopping at the ends.
+    pub fn move_focus(&mut self, by: isize) {
+        let last = self.entries.len().saturating_sub(1);
+        self.focus = self.focus.saturating_add_signed(by).min(last);
+    }
+
+    /// Put the focus on the row at `at`.
+    pub fn focus_row(&mut self, at: usize) {
+        if at < self.entries.len() {
+            self.focus = at;
+        }
+    }
+
+    /// What choosing the focused row writes into `text` (the caret `cursor`
+    /// in chars): `tab` leaves the caret against a file, `enter`
+    /// (`keep_typing`) adds a space after it; a folder ends in `/` either
+    /// way. The frontend sets the text and the caret, then follows them.
+    #[must_use]
+    pub fn choose(&self, text: &str, cursor: usize, keep_typing: bool) -> Option<Completion> {
+        let mention = self.mention.as_ref()?;
+        let entry = self.entries.get(self.focus)?;
+        Some(complete(text, mention.at, cursor, entry, keep_typing))
+    }
+
+    /// `esc`: close at this text; typing opens it again.
+    pub fn close(&mut self, text: &str) {
+        self.closed_for = Some(text.to_string());
+        self.mention = None;
+        self.entries.clear();
+        self.picks.clear();
+        self.focus = 0;
+        self.seen = None;
     }
 }
 

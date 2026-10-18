@@ -37,7 +37,6 @@ use futures::FutureExt as _;
 
 use super::{files, inspector, popover, settings, tray, Link, Workspace};
 use crate::composer::{self, Attached, Held, HeldPaste, Submission};
-use crate::files::Files;
 use crate::icons::{self, Chrome};
 use crate::popover::{Answer, Sheet};
 use crate::popovers;
@@ -99,7 +98,7 @@ pub(super) struct Composer {
     held: Held,
     pub(super) open: Option<Open>,
     /// The @ file picker: what it lists, narrowed by the text.
-    pub(super) files: Files,
+    pub(super) files: agent::file_picker::Picker,
     pub(super) files_scroll: ScrollHandle,
     /// Words the tray shows for a moment, and which saying they are.
     say: Option<(String, u64)>,
@@ -149,7 +148,7 @@ impl Composer {
             decorations,
             held: Held::default(),
             open: None,
-            files: Files::default(),
+            files: agent::file_picker::Picker::default(),
             files_scroll: ScrollHandle::new(),
             say: None,
             said: 0,
@@ -1297,10 +1296,11 @@ pub(super) fn render(
                             // While the `@` picker shows, `enter` and `tab` insert its focused
                             // row and `↑↓` move over its rows (§9.14).
                             .capture_action(cx.listener(|ws, action: &Enter, window, cx| {
-                                if ws.choose_mention(true, window, cx) {
-                                    cx.stop_propagation();
-                                } else if !action.shift && !action.secondary {
-                                    ws.send(window, cx);
+                                // `shift+enter` and `⌘⏎` are not a choice: the editor's own.
+                                if !action.shift && !action.secondary {
+                                    if !ws.choose_mention(true, window, cx) {
+                                        ws.send(window, cx);
+                                    }
                                     cx.stop_propagation();
                                 }
                             }))

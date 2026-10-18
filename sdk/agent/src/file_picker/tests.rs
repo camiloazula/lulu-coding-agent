@@ -184,3 +184,177 @@ fn text_after_the_caret_is_kept() {
     assert_eq!(done.text, "@README.md tail");
     assert_eq!(done.cursor, 10);
 }
+
+#[test]
+fn a_folder_listing_is_bounded_like_a_query() {
+    let mut all = vec![entry("assets", true)];
+    all.extend((0..50).map(|n| entry(&format!("assets/img{n:02}.png"), false)));
+    let found = query_files(&all, "assets/", LIMIT);
+    assert_eq!(found.len(), LIMIT);
+    assert_eq!(found[0].rel_path, "assets/img00.png");
+    assert_eq!(
+        query_files(&all, "assets/img4", LIMIT).len(),
+        10,
+        "narrowing finds the rest"
+    );
+    let top: Vec<FileEntry> = (0..50).map(|n| entry(&format!("f{n:02}"), false)).collect();
+    assert_eq!(
+        query_files(&top, "", LIMIT).len(),
+        LIMIT,
+        "so is the top level"
+    );
+}
+
+#[test]
+fn a_file_with_a_leading_tilde_is_mentioned_so_the_loader_reads_it_there() {
+    assert_eq!(mention("~$plan.docx"), "@\\~$plan.docx");
+    assert_eq!(
+        detect_at_mention("@\\~$pl", 6),
+        Some((0, "~$pl".into())),
+        "the fragment is read back to the name"
+    );
+    let done = complete("@~", 0, 2, &entry("~$plan.docx", false), true);
+    assert_eq!(done.text, "@\\~$plan.docx ");
+}
+
+fn picker() -> Picker {
+    let mut picker = Picker::default();
+    picker.set_index(vec![
+        entry("src", true),
+        entry("src/main.rs", false),
+        entry("src/tui", true),
+        entry("README.md", false),
+        entry("my dir", true),
+        entry("my dir/a b.md", false),
+    ]);
+    picker
+}
+
+fn labels(picker: &Picker) -> Vec<String> {
+    picker.rows().iter().map(|row| row.label.clone()).collect()
+}
+
+#[test]
+fn an_at_opens_it_on_the_top_level_and_the_first_open_says_so() {
+    let mut picker = picker();
+    assert_eq!(picker.follow("hello", 5), Follow::Same);
+    assert!(!picker.is_open());
+    assert_eq!(picker.follow("hello @", 7), Follow::Opened);
+    assert!(picker.is_open());
+    assert_eq!(labels(&picker), ["my dir/", "src/", "README.md"]);
+    assert_eq!(picker.follow("hello @s", 8), Follow::Same, "already open");
+    assert_eq!(labels(&picker), ["src/", "src/main.rs", "src/tui/"]);
+    assert_eq!(picker.query(), "s");
+}
+
+#[test]
+fn a_picker_with_no_files_read_is_closed_until_they_arrive() {
+    let mut picker = Picker::default();
+    assert_eq!(picker.follow("@s", 2), Follow::Opened);
+    assert!(!picker.is_open(), "nothing to list yet");
+    picker.set_index(vec![entry("src", true)]);
+    picker.follow("@s", 2);
+    assert!(picker.is_open());
+}
+
+#[test]
+fn typing_starts_at_the_first_row_and_moving_stays_where_it_is() {
+    let mut picker = picker();
+    picker.follow("@", 1);
+    picker.move_focus(1);
+    assert_eq!(picker.focused(), Some("src"));
+    picker.follow("@", 1);
+    assert_eq!(picker.focused(), Some("src"), "the same text is not typing");
+    picker.follow("@m", 2);
+    assert_eq!(picker.focus(), 0);
+    picker.move_focus(10);
+    assert_eq!(picker.focus(), picker.rows().len() - 1, "stops at the end");
+    picker.move_focus(-10);
+    assert_eq!(picker.focus(), 0, "stops at the start");
+}
+
+#[test]
+fn the_caret_leaving_the_mention_closes_it() {
+    let mut picker = picker();
+    picker.follow("@sr and", 3);
+    assert!(picker.is_open());
+    picker.follow("@sr and", 7);
+    assert!(!picker.is_open(), "the caret is past a space");
+}
+
+#[test]
+fn tab_inserts_a_file_against_the_caret_and_enter_adds_a_space() {
+    let mut picker = picker();
+    picker.follow("see @src/ma", 11);
+    assert_eq!(picker.focused(), Some("src/main.rs"));
+    let tab = picker.choose("see @src/ma", 11, false).unwrap();
+    assert_eq!(tab.text, "see @src/main.rs");
+    assert_eq!(tab.cursor, 16);
+    let enter = picker.choose("see @src/ma", 11, true).unwrap();
+    assert_eq!(enter.text, "see @src/main.rs ");
+    assert_eq!(enter.cursor, 17);
+}
+
+/// What the TUI always did: a file chosen with `tab` leaves `@path` against
+/// the caret, which is still a mention, so the picker goes on listing the file
+/// until the text moves on; `enter`'s space ends the mention and closes it.
+#[test]
+fn a_file_chosen_stays_listed_until_the_text_moves_on() {
+    let mut picker = picker();
+    picker.follow("@src/ma", 7);
+    let tab = picker.choose("@src/ma", 7, false).unwrap();
+    assert!(!tab.reopens);
+    picker.follow(&tab.text, tab.cursor);
+    assert!(picker.is_open(), "still the mention");
+    assert_eq!(labels(&picker), ["src/main.rs"]);
+    let enter = picker.choose(&tab.text, tab.cursor, true).unwrap();
+    assert_eq!(enter.text, "@src/main.rs ");
+    picker.follow(&enter.text, enter.cursor);
+    assert!(!picker.is_open(), "the space closed it");
+}
+
+#[test]
+fn a_path_with_spaces_is_chosen_as_a_mention_the_loader_reads() {
+    let mut picker = picker();
+    picker.follow("@my\\ dir/", 9);
+    assert_eq!(labels(&picker), ["my dir/a b.md"]);
+    let done = picker.choose("@my\\ dir/", 9, true).unwrap();
+    assert_eq!(done.text, "@my\\ dir/a\\ b.md ");
+}
+
+#[test]
+fn a_folder_goes_in_and_the_picker_lists_inside_it() {
+    let mut picker = picker();
+    picker.follow("@sr", 3);
+    let folder = picker.choose("@sr", 3, true).unwrap();
+    assert_eq!(folder.text, "@src/");
+    assert!(folder.reopens);
+    picker.follow(&folder.text, folder.cursor);
+    assert_eq!(labels(&picker), ["src/tui/", "src/main.rs"]);
+}
+
+#[test]
+fn esc_closes_it_until_the_text_changes() {
+    let mut picker = picker();
+    picker.follow("@s", 2);
+    picker.close("@s");
+    assert!(!picker.is_open());
+    picker.follow("@s", 2);
+    assert!(!picker.is_open(), "the same text stays shut");
+    picker.follow("@sr", 3);
+    assert!(picker.is_open());
+}
+
+#[test]
+fn a_picker_made_for_drawing_lists_what_it_was_given() {
+    let picker = Picker::listing(
+        "src/",
+        vec![entry("src/tui", true), entry("src/main.rs", false)],
+    );
+    assert!(picker.is_open());
+    assert_eq!(labels(&picker), ["src/tui/", "src/main.rs"]);
+    assert!(
+        picker.rows()[1].hits.is_empty(),
+        "nothing typed after the slash"
+    );
+}

@@ -387,15 +387,17 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
     {
         let mut picking = picking.borrow_mut();
         set_input(&mut picking, "@src/");
-        picking.composer.fp_last_query = "src/".to_string();
-        picking.composer.fp_entries = [("src/tui", true), ("src/main.rs", false)]
-            .into_iter()
-            .map(|(path, is_dir)| agent::file_picker::FileEntry {
-                rel_path: path.to_string(),
-                name: path.trim_start_matches("src/").to_string(),
-                is_dir,
-            })
-            .collect();
+        picking.composer.picker = agent::file_picker::Picker::listing(
+            "src/",
+            [("src/tui", true), ("src/main.rs", false)]
+                .into_iter()
+                .map(|(path, is_dir)| agent::file_picker::FileEntry {
+                    rel_path: path.to_string(),
+                    name: path.trim_start_matches("src/").to_string(),
+                    is_dir,
+                })
+                .collect(),
+        );
     }
     // The detail view on the mockup's edit, and searching it.
     let detail = std::cell::RefCell::new(detail_tests::detail_app());
@@ -811,14 +813,17 @@ fn a_panels_hint_row_is_its_keymap() {
 #[test]
 fn the_file_pickers_hint_row_is_its_keymap() {
     let mut app = live_app();
-    app.composer.fp_entries = ["src/", "src/main.rs"]
-        .into_iter()
-        .map(|path| agent::file_picker::FileEntry {
-            rel_path: path.trim_end_matches('/').to_string(),
-            name: path.to_string(),
-            is_dir: path.ends_with('/'),
-        })
-        .collect();
+    app.composer.picker = agent::file_picker::Picker::listing(
+        "",
+        ["src/", "src/main.rs"]
+            .into_iter()
+            .map(|path| agent::file_picker::FileEntry {
+                rel_path: path.trim_end_matches('/').to_string(),
+                name: path.to_string(),
+                is_dir: path.ends_with('/'),
+            })
+            .collect(),
+    );
     let draw_picker = |width| {
         let height = crate::tui::file_picker_overlay::file_picker_height(&app);
         let lines = draw_sized(width, height, |frame, area| {
@@ -949,11 +954,14 @@ fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
             app.composer.cursor_pos = 3;
         }),
         ("picker", "esc close", |app| {
-            app.composer.fp_entries = vec![agent::file_picker::FileEntry {
-                rel_path: "src/main.rs".to_string(),
-                name: "src/main.rs".to_string(),
-                is_dir: false,
-            }];
+            app.composer.picker = agent::file_picker::Picker::listing(
+                "",
+                vec![agent::file_picker::FileEntry {
+                    rel_path: "src/main.rs".to_string(),
+                    name: "src/main.rs".to_string(),
+                    is_dir: false,
+                }],
+            );
         }),
         ("question", "esc deny", |app| {
             app.start_stream();

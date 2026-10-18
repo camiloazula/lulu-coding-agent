@@ -21,24 +21,54 @@ pub const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
 /// blows the prompt budget and providers reject oversized images anyway.
 pub const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
 
-/// Write `path` the way a mention carries it: a space ends an `@` mention
-/// unless it is written `\ `, which [`unescape`] undoes.
+/// Write `path` the way a mention carries it, so [`unescape`] reads it back
+/// whole: a space ends a mention unless it is written `\ `, a backslash is
+/// written `\\`, and a leading `~` (a file named `~$plan.docx`) is the home
+/// folder unless it is written `\~`.
 #[must_use]
 pub fn escape(path: &str) -> String {
-    path.replace(' ', "\\ ")
+    let mut out = String::with_capacity(path.len());
+    for (at, ch) in path.chars().enumerate() {
+        match ch {
+            ' ' | '\\' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            '~' if at == 0 => out.push_str("\\~"),
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
-/// Un-escape a user-supplied path fragment: strip `\ ` space-escapes and expand
-/// a leading `~` to the home directory. Shared by image and text path
-/// resolution.
+/// A mention's path with its escapes undone and nothing expanded: `\ ` is a
+/// space, `\\` a backslash, `\~` a tilde. Any other backslash stays as it is
+/// (a path dragged in from a terminal escapes more than the loader needs).
+#[must_use]
+pub fn unescape_name(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match (ch, chars.peek()) {
+            ('\\', Some(' ' | '\\' | '~')) => out.extend(chars.next()),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Un-escape a user-supplied path fragment ([`unescape_name`]) and expand a
+/// leading `~` to the home directory, unless it was written `\~`. Shared by
+/// image and text path resolution.
 #[must_use]
 pub fn unescape(raw: &str) -> String {
-    let s = raw.replace("\\ ", " ");
-    if let Some(stripped) = s.strip_prefix('~') {
-        let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("."));
-        format!("{}{}", home.display(), stripped)
-    } else {
-        s
+    let name = unescape_name(raw);
+    match (raw.starts_with('~'), name.strip_prefix('~')) {
+        (true, Some(rest)) => {
+            let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("."));
+            format!("{}{}", home.display(), rest)
+        }
+        _ => name,
     }
 }
 
@@ -296,10 +326,41 @@ mod tests {
     }
 
     #[test]
-    fn a_path_with_spaces_is_written_so_unescape_reads_it_back() {
-        let path = "my notes/a b.md";
-        assert_eq!(escape(path), "my\\ notes/a\\ b.md");
-        assert_eq!(unescape(&escape(path)), path);
+    fn a_path_is_written_so_unescape_reads_it_back_whole() {
+        for path in [
+            "my notes/a b.md",
+            "~$plan.docx",
+            "~",
+            "a~b",
+            "dir/~tmp file",
+            "back\\slash.txt",
+            "back\\ slash",
+            "trailing\\",
+            "\\~tilde",
+            "plain.rs",
+        ] {
+            let written = escape(path);
+            assert_eq!(unescape(&written), path, "{path} written as {written}");
+            assert_eq!(unescape_name(&written), path, "{path} as a name");
+            assert!(
+                !written.contains(|ch: char| ch.is_whitespace()) || written.contains("\\ "),
+                "a bare space would end the mention: {written}"
+            );
+        }
+        assert_eq!(escape("~$plan.docx"), "\\~$plan.docx");
+    }
+
+    #[test]
+    fn a_leading_tilde_is_the_home_folder_only_when_it_is_not_escaped() {
+        let home = std::env::home_dir().unwrap();
+        assert_eq!(unescape("~/notes"), format!("{}/notes", home.display()));
+        assert_eq!(unescape("\\~/notes"), "~/notes");
+        assert_eq!(unescape("dir/~/notes"), "dir/~/notes");
+    }
+
+    #[test]
+    fn a_backslash_the_loader_does_not_need_stays() {
+        assert_eq!(unescape_name("a\\(b\\)"), "a\\(b\\)");
     }
 
     #[test]

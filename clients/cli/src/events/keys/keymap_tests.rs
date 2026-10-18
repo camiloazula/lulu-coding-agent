@@ -99,7 +99,7 @@ fn index_files(app: &mut App) {
         name: path.rsplit('/').next().unwrap_or(path).to_string(),
         is_dir,
     };
-    app.composer.file_index = Some(vec![
+    app.composer.picker.set_index(vec![
         entry("src", true),
         entry("src/main.rs", false),
         entry("README.md", false),
@@ -127,8 +127,13 @@ fn snapshot(app: &App) -> String {
         app.composer.palette_idx,
         app.composer.history_idx,
         app.composer.closed_for,
-        app.composer.fp_entries,
-        app.composer.fp_idx,
+        app.composer
+            .picker
+            .rows()
+            .iter()
+            .map(|row| row.label.as_str())
+            .collect::<Vec<_>>(),
+        app.composer.picker.focus(),
         app.turn
             .approval_prompt
             .as_ref()
@@ -310,17 +315,49 @@ fn esc_closes_the_file_picker_until_the_text_changes() {
     let mut app = test_app();
     index_files(&mut app);
     type_text(&mut app, "look at @");
-    assert!(!app.composer.fp_entries.is_empty());
+    assert!(app.composer.picker.is_open());
     assert_eq!(keymap(&app).context(), Context::FilePicker);
 
     assert_eq!(escape_step(&app), Escape::FilePicker);
     assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
-    assert!(app.composer.fp_entries.is_empty());
+    assert!(!app.composer.picker.is_open());
     assert_eq!(app.composer.input_buf, "look at @");
     assert_eq!(keymap(&app).context(), Context::Input);
 
     type_text(&mut app, "s");
-    assert!(!app.composer.fp_entries.is_empty(), "typing reopens it");
+    assert!(app.composer.picker.is_open(), "typing reopens it");
+}
+
+/// `tab` on a file leaves `@path` against the caret, which is still a mention,
+/// so the picker goes on listing it; `enter`'s space ends it. A name with a
+/// space is written escaped, as the loader reads it.
+#[test]
+fn tab_and_enter_insert_the_focused_file_as_a_mention() {
+    let mut app = test_app();
+    index_files(&mut app);
+    app.composer.picker.set_index(vec![
+        FileEntry {
+            rel_path: "README.md".to_string(),
+            name: "README.md".to_string(),
+            is_dir: false,
+        },
+        FileEntry {
+            rel_path: "my notes.md".to_string(),
+            name: "my notes.md".to_string(),
+            is_dir: false,
+        },
+    ]);
+    type_text(&mut app, "see @RE");
+    assert!(matches!(press(&mut app, KeyCode::Tab), KeyAction::None));
+    assert_eq!(app.composer.input_buf, "see @README.md");
+    assert!(app.composer.picker.is_open(), "still the mention");
+    assert!(matches!(press(&mut app, KeyCode::Enter), KeyAction::None));
+    assert_eq!(app.composer.input_buf, "see @README.md ");
+    assert!(!app.composer.picker.is_open(), "the space ended it");
+
+    type_text(&mut app, "@my");
+    assert!(matches!(press(&mut app, KeyCode::Enter), KeyAction::None));
+    assert_eq!(app.composer.input_buf, "see @README.md @my\\ notes.md ");
 }
 
 /// One `esc` with text in the input keeps the text, and a second in a row

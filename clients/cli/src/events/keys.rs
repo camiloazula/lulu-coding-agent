@@ -100,7 +100,7 @@ enum ClosesFirst {
 fn closes_first(app: &App) -> Option<ClosesFirst> {
     if app.panel.is_open() {
         Some(ClosesFirst::Sheet)
-    } else if !app.composer.fp_entries.is_empty() {
+    } else if app.composer.picker.is_open() {
         Some(ClosesFirst::FilePicker)
     } else if commands_open(app) {
         Some(ClosesFirst::Commands)
@@ -167,7 +167,7 @@ pub(crate) fn keymap(app: &App) -> Keymap {
     if app.panel.is_open() {
         return app.panel.keymap();
     }
-    if !app.composer.fp_entries.is_empty() {
+    if app.composer.picker.is_open() {
         return Keymap::file_picker();
     }
     input_keymap(app)
@@ -525,16 +525,11 @@ fn config_mutating_panel(panel: &ActivePanel) -> bool {
 fn pick_file(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
     match action {
         Action::Move if key.code == KeyCode::Up => {
-            app.composer.fp_idx = app.composer.fp_idx.saturating_sub(1);
+            app.composer.picker.move_focus(-1);
         }
-        Action::Move => {
-            let last = app.composer.fp_entries.len().saturating_sub(1);
-            app.composer.fp_idx = (app.composer.fp_idx + 1).min(last);
-        }
+        Action::Move => app.composer.picker.move_focus(1),
         Action::Insert | Action::InsertAndType => {
-            if let Some(entry) = app.composer.fp_entries.get(app.composer.fp_idx).cloned() {
-                app.complete_at_mention(&entry, action == Action::InsertAndType);
-            }
+            app.complete_at_mention(action == Action::InsertAndType);
         }
         // The picker closes with the text it was narrowing on.
         Action::ClearInput => app.clear_input(),

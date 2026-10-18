@@ -52,6 +52,7 @@ fn tree() -> Vec<FileEntry> {
             "notes/plan notes.md",
             "Cargo.toml",
             "README.md",
+            "~$plan.docx",
         ]
         .into_iter()
         .map(|path| entry(path, false)),
@@ -148,7 +149,8 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
             "notes/",
             "sdk/",
             "Cargo.toml",
-            "README.md"
+            "README.md",
+            "~$plan.docx"
         ],
         "the top level, folders first"
     );
@@ -216,7 +218,35 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
         draft(&mut cx, &ws),
         "@clients/cli/src/tui.rs and @README.md"
     );
-    assert!(!open(&mut cx, &ws), "tab on a file closes it");
+    // As in the TUI, a file chosen with `tab` is `@path` against the caret, still
+    // a mention, so the picker goes on listing it until the text moves on.
+    assert!(open(&mut cx, &ws), "tab on a file leaves it listed");
+    assert_eq!(rows(&mut cx, &ws), ["README.md"]);
+    cx.update_window(handle, |_, window, cx| {
+        window.input(" ", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(!open(&mut cx, &ws), "a space ends the mention");
+}
+
+/// `shift+enter` is a new line even with the picker open, as in the TUI: it
+/// is not a choice.
+pub(crate) fn shift_enter(mut cx: HeadlessAppContext) {
+    let (handle, ws) = picker_window(&mut cx, true);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.input("@READ", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(open(&mut cx, &ws));
+    cx.update_window(handle, |_, window, cx| {
+        window.press("shift-enter", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert_eq!(draft(&mut cx, &ws), "@READ\n", "a new line, nothing chosen");
 }
 
 /// A name with a space is written `\ ` so the loader reads it; the picker
@@ -240,6 +270,28 @@ pub(crate) fn spaces(mut cx: HeadlessAppContext) {
     assert_eq!(
         agent::capabilities_core::attach::unescape("notes/plan\\ notes.md"),
         "notes/plan notes.md"
+    );
+
+    // A leading `~` is written `\~`, or the loader would read it as the home
+    // folder.
+    cx.update_window(handle, |_, window, cx| {
+        window.input("and @~", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert_eq!(rows(&mut cx, &ws), ["~$plan.docx"]);
+    cx.update_window(handle, |_, window, cx| {
+        window.press("tab", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert_eq!(
+        draft(&mut cx, &ws),
+        "@notes/plan\\ notes.md and @\\~$plan.docx"
+    );
+    assert_eq!(
+        agent::capabilities_core::attach::unescape("\\~$plan.docx"),
+        "~$plan.docx"
     );
 }
 
@@ -273,6 +325,7 @@ pub(crate) fn the_ladder(mut cx: HeadlessAppContext) {
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     keys(context());
     spaces(context());
+    shift_enter(context());
     the_ladder(context());
 }
 

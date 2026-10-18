@@ -22,10 +22,9 @@ use gpui_kit::{
 
 use super::popover::{shell, Side};
 use super::Workspace;
-use crate::files::Follow;
 use crate::keymap::{Context as KeyContext, BINDINGS};
 use crate::theme::{mono, tokens, Tokens};
-use agent::file_picker::{self, Completion, Pick};
+use agent::file_picker::{self, Completion, Follow, Pick};
 
 /// The sheet's width: a popover's.
 const WIDTH: f32 = 540.;
@@ -48,8 +47,8 @@ impl Workspace {
         self.composer
             .files
             .rows()
-            .into_iter()
-            .map(|row| row.label)
+            .iter()
+            .map(|row| row.label.clone())
             .collect()
     }
 
@@ -127,7 +126,6 @@ impl Workspace {
             state.set_value(done.text.clone(), window, cx);
             state.set_cursor_position(position_of(&done), window, cx);
         });
-        self.composer.files.chosen(&done);
         self.edited(cx);
         true
     }
@@ -166,8 +164,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
     }
     let t = *tokens(cx);
     let files = &ws.composer.files;
-    let home = std::env::home_dir();
-    let folder = agent::present::folder(&ws.workspace, home.as_deref());
+    let folder = agent::present::folder(&ws.workspace, ws.clock.home().as_deref());
     let focus = files.focus();
     let rows: Vec<AnyElement> = files
         .rows()

@@ -1,64 +1,34 @@
 use agent::Part;
 
 use crate::app::{App, Attachment};
-use agent::file_picker;
 
 const INPUT_HISTORY_CAP: usize = 2_000;
 
 impl App {
-    /// Ensure the file index is populated. The scan itself runs in the
-    /// background from startup (see `App::new`); this just drains the result
-    /// once it's ready, never blocking. If the background scan hasn't
-    /// finished yet (a very fast first `@` on a huge repo), this returns
-    /// whatever's cached so far — empty on the very first call — rather than
-    /// stalling the event loop to wait for it.
-    fn ensure_file_index(&mut self) -> &[file_picker::FileEntry] {
-        if self.composer.file_index.is_none() {
+    /// Hand the picker the files the background scan found, once it has
+    /// finished. The scan itself runs from startup (see `App::new`); this just
+    /// drains the result, never blocking: a very fast first `@` on a huge repo
+    /// finds the picker empty until the scan lands.
+    fn ensure_file_index(&mut self) {
+        if !self.composer.picker.has_index() {
             if let Some(rx) = &self.composer.file_index_rx {
                 if let Ok(entries) = rx.try_recv() {
-                    self.composer.file_index = Some(entries);
+                    self.composer.picker.set_index(entries);
                     self.composer.file_index_rx = None;
                 }
             }
         }
-        self.composer.file_index.as_deref().unwrap_or(&[])
     }
 
-    /// Recompute the `@`-mention picker entries from `input_buf` / `cursor_pos`.
-    /// Called after every key — but only resets the selection index when the
-    /// query string actually changed (i.e. the user typed or deleted), so
-    /// arrow-key navigation in the picker isn't clobbered by the refresh.
+    /// Let the `@`-mention picker follow `input_buf` / `cursor_pos`. Called
+    /// after every key: the picker resets its selection only when the query
+    /// changed (the user typed or deleted), so arrow-key navigation is not
+    /// clobbered by the refresh.
     pub(crate) fn refresh_file_picker(&mut self) {
-        let mention = if self.lists_closed() {
-            None
-        } else {
-            file_picker::detect_at_mention(&self.composer.input_buf, self.composer.cursor_pos)
-        };
-        if let Some((at_char, query)) = mention {
-            let files: Vec<file_picker::FileEntry> = {
-                let idx = self.ensure_file_index();
-                file_picker::query_files(idx, &query, file_picker::LIMIT)
-            };
-            let query_changed =
-                self.composer.fp_at_char != Some(at_char) || self.composer.fp_last_query != query;
-            self.composer.fp_entries = files;
-            self.composer.fp_at_char = Some(at_char);
-            self.composer.fp_last_query = query;
-            if query_changed {
-                self.composer.fp_idx = 0;
-            } else {
-                // Clamp in case the entry list shrank since last refresh.
-                self.composer.fp_idx = self
-                    .composer
-                    .fp_idx
-                    .min(self.composer.fp_entries.len().saturating_sub(1));
-            }
-        } else {
-            self.composer.fp_entries.clear();
-            self.composer.fp_idx = 0;
-            self.composer.fp_at_char = None;
-            self.composer.fp_last_query.clear();
-        }
+        self.ensure_file_index();
+        self.composer
+            .picker
+            .follow(&self.composer.input_buf, self.composer.cursor_pos);
     }
 
     /// Whether `esc` closed the command list and the file picker at the
@@ -72,6 +42,7 @@ impl App {
     pub(crate) fn close_lists(&mut self) {
         self.composer.closed_for = Some(self.composer.input_buf.clone());
         self.composer.palette_idx = 0;
+        self.composer.picker.close(&self.composer.input_buf);
         self.refresh_file_picker();
     }
 
@@ -86,33 +57,20 @@ impl App {
         self.disarm_double_presses();
     }
 
-    /// Replace the active `@…` fragment with the selected entry's path. Adds
-    /// a trailing `/` for dirs (keeps the picker open) or a space for files
-    /// (closes the picker).
-    pub(crate) fn complete_at_mention(
-        &mut self,
-        entry: &file_picker::FileEntry,
-        with_trailing_space: bool,
-    ) {
-        let Some(at_char) = self.composer.fp_at_char else {
+    /// Replace the active `@…` fragment with the focused entry's mention: a
+    /// folder ends in `/` (the picker goes into it), a file in a space with
+    /// `with_trailing_space`.
+    pub(crate) fn complete_at_mention(&mut self, with_trailing_space: bool) {
+        let Some(done) = self.composer.picker.choose(
+            &self.composer.input_buf,
+            self.composer.cursor_pos,
+            with_trailing_space,
+        ) else {
             return;
         };
-        let done = file_picker::complete(
-            &self.composer.input_buf,
-            at_char,
-            self.composer.cursor_pos,
-            entry,
-            with_trailing_space,
-        );
         self.composer.input_buf = done.text;
         self.composer.cursor_pos = done.cursor;
-        if done.reopens {
-            // Stay open so the user can drill in.
-            self.refresh_file_picker();
-        } else {
-            self.composer.fp_entries.clear();
-            self.composer.fp_at_char = None;
-        }
+        self.refresh_file_picker();
     }
 
     pub(crate) fn insert_char(&mut self, ch: char) {
