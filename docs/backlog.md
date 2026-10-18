@@ -639,11 +639,6 @@ badge and its notifications are written against the Metal path.
   #472). *Where:* `views/transcript/turn.rs` and the saved message's image
   parts. *Done when:* a sent image shows as a thumbnail in its turn, in a
   saved session too.
-- **The `@` file picker is not in the app.** `@` types an `@`, Help marks it
-  `not built yet`, and a dropped file becomes an `@path` mention. *From:* #455
-  (PR #472). *Where:* the composer and a popover on the shell of
-  `views/popover.rs`, with the TUI's rows. *Done when:* `@` opens the picker
-  with the TUI's rows and a chosen file lands as a mention.
 - **Help marks keys the app has as `not built yet`.** `!`, `y a n` and `esc` in
   the question's context were built by #457 (PR #475) after #461 (PR #470) set
   `.pending()` on them in `BINDINGS`, and the Help reference shows the marks.

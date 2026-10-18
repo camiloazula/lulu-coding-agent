@@ -339,7 +339,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter. A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card; the notification is own too (`views/toast.rs`) and, with the window behind, gpui's system one |
 | 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, anchored above the composer; a title row with scope and `⌘S` where a save applies; a filter; rows in groups; a detail line (the focused row's, else the sheet's note, as the TUI's: `/effort` shows its note, `/status` the Warnings note); a keys row. A **window** for Settings and Help (§10): sections on the left, content on the right, fields that save as you leave them. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch beside its word | own popover shell (`views/popover.rs`) over a `popover::Sheet` model; Settings and Help are windows with `TitleBar`, own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input` |
 | 9.13 | Palette | An overlay over a scrim, 640 px, 120 px from the top; filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings window on its section: the rows are `Section › Row` over §10's twelve sections, named by `sections::Section`, the one list the window's navigation reads too. The filter is `Command`'s own (a search icon and a placeholder), not the first design's `⌘K` label | `Command` (`filterable(false)`, the TUI's rules), a bordered key cap of its own (`views/keycap.rs`) |
-| 9.14 | File picker | **Not built.** `@` types an `@` and Help marks the key `not built yet`. What works is dropping a file onto the composer, which becomes an `@path` mention (§9.1). The popover anchored to the composer, with the TUI's rows, is in `docs/backlog.md` | |
+| 9.14 | File picker | A popover on the shell of §9.12, hung from the composer's box, opened by `@` (`@` starting a word is not required, as in the TUI: the caret in an `@…` fragment is enough). Titled `Files` with `in ~/…`, the workspace; no filter row and no detail line, because the text is the filter. Its rows are the TUI's (`agent::file_picker`, which the TUI calls too, its goldens unchanged): a path with the folder it sits in muted and the typed part bold, a folder ending in `/` with `folder` on the right, the workspace's files from the SDK's one walk (`workspace_fs::walk_nofollow`: six folders deep, 5,000 entries, hidden files and build folders left out), read off the window's thread each time a mention starts, so a file made a moment ago is found. It never takes the keyboard: typing goes on in the composer and narrows the list, and `↑↓`, `tab`, `enter` and `esc` are read ahead of the editor while it shows. `tab` inserts the focused row as an `@path` mention, `enter` inserts it and a space; a folder is written with its `/` and the picker goes into it; a path's spaces are written `\ ` as a dropped file's are (`agent::file_picker::mention`), so the model reads the file. `esc` closes it, the text stays and typing opens it again (the ladder's first rung, `agent::ladder`'s surface, above a running turn's stop); a click on a row inserts it and keeps typing. A popover, the palette, the inspector or a question hides it. Help lists its keys under File picker | `popover::shell` over `files::Files` (data) and `views::files` |
 | 9.15 | Detail view | The review pane's Steps tab (§14) | own panel (§14 says why not `Dock`) |
 | 9.16 | Welcome | None. An empty session shows the composer in the middle of the centre column, 760 px wide at most, with its tray; under it **Pick up**, the last session as a starter (`Resume … · running · 4 steps in`), and **Or begin with**, three starters drawn from the workspace (the files changed since the last session, the gates, a symbol); one click sends them. The composer moves to the bottom when the first message goes. No mark, version, tagline or path: those are the app icon and About (§10); the workspace is the sidebar | own |
 | 9.17 | Aside | A card in the live area, `line` border, `Aside` and `not saved`, the answer, then Keep in the conversation / Dismiss as buttons | own card |
@@ -369,7 +369,7 @@ How they are built, where it differs from the first design, and why:
   touches nothing else in it. A dropped or pasted image is an image part when
   sent, through the SDK's one image loader; any other dropped file is an
   `@path` mention at the caret (a space in the path written `\ `, so it is
-  read); a lone path to an image pasted as text is an attachment; a long paste
+  read; `@` opens the file picker, §9.14); a lone path to an image pasted as text is an attachment; a long paste
   (over 3 lines or 800 chars) is held and swapped for its text when sent. A
   message with an image is always a turn for the model, even if it starts with
   a `/command`.
@@ -377,10 +377,12 @@ How they are built, where it differs from the first design, and why:
   `↳` row with edit and remove, and goes when the turn ends. Edit puts the
   message back under its chips, images included, when nothing is being
   written; otherwise the draft stays and the message is left in the history.
-  `esc` walks the ladder (`agent::ladder`, under the question card below): a popover, a
+  `esc` walks the ladder (`agent::ladder`, under the question card below): a popover or the
+  file picker, a
   question's safe choice, the shell card, the aside card, a running turn, then
   the text on the second press within two seconds; the grey send button under a
-  question does nothing. `tab` indents nothing.
+  question does nothing. `tab` indents nothing; it inserts the file picker's row
+  while that shows.
 - **One session per window**: a setting chosen or a message sent before the
   first reply shares the one reservation of the session's id, so a choice made
   in the same breath as a message lands on the session the message runs in.
@@ -688,14 +690,14 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the fifteen boards again and writes the references that no longer match
+renders the sixteen boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Fifteen boards, thirty references (each board is `app-<name>-dark.png` and
+Sixteen boards, thirty-two references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -714,6 +716,7 @@ Fifteen boards, thirty references (each board is `app-<name>-dark.png` and
 | Palette | `app-palette-dark.png`, `app-palette-light.png` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
 | Settings window | `app-settings-providers-dark.png`, `app-settings-providers-light.png` | 1040 × 720 | The sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
 | Help window | `app-help-dark.png`, `app-help-light.png` | 1040 × 720 | The sections, Keys by context with the key first on each row |
+| File picker | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@tui` typed in a message: the picker over the composer listing the names that start with it first, a folder among them, the rest with the typed part bold and their folder muted, and the keys on its last row |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 
 The stills the suite writes to `target/screenshots/` without comparing them are

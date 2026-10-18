@@ -18,6 +18,7 @@ pub mod composer;
 pub mod conversation;
 pub mod directory;
 pub mod facts;
+pub mod files;
 pub mod fleet;
 pub mod help;
 pub mod icons;

@@ -242,7 +242,7 @@ pub(super) fn picker_app() -> crate::app::App {
         ("clients/cli/src/setup.rs", false),
     ]
     .into_iter()
-    .map(|(path, is_dir)| crate::file_picker::FileEntry {
+    .map(|(path, is_dir)| agent::file_picker::FileEntry {
         rel_path: path.to_string(),
         name: path.rsplit('/').next().unwrap().to_string(),
         is_dir,

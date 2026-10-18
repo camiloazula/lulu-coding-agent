@@ -14,6 +14,9 @@
 #[path = "screenshots/commands.rs"]
 mod commands;
 #[cfg(target_os = "macos")]
+#[path = "screenshots/files.rs"]
+mod files;
+#[cfg(target_os = "macos")]
 #[path = "screenshots/inspector.rs"]
 mod inspector;
 #[cfg(target_os = "macos")]
@@ -57,7 +60,7 @@ mod sessions;
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{
-        boards, cards, commands, composer, golden, inspector, live, palette_help, sessions,
+        boards, cards, commands, composer, files, golden, inspector, live, palette_help, sessions,
         settings, theme,
     };
     use std::path::PathBuf;
@@ -315,6 +318,7 @@ mod macos {
             palette_help::palette(context(), &out, dark);
             settings::providers(context(), &out, dark);
             palette_help::help(context(), &out, dark);
+            files::board(context(), &out, dark);
         }
     }
 
@@ -339,6 +343,15 @@ mod macos {
         // `-- commands`: `/status`, `/clear`, `/copy` and `/skills`.
         if std::env::args().nth(1).as_deref() == Some("commands") {
             commands::run(context);
+            return;
+        }
+        // `-- files`: the `@` file picker's board and flows.
+        if std::env::args().nth(1).as_deref() == Some("files") {
+            for dark in [true, false] {
+                files::board(context(), &out_dir(), dark);
+            }
+            files::run(context);
+            golden::finish(false);
             return;
         }
         if std::env::args().nth(1).as_deref() == Some("live") {
@@ -369,6 +382,7 @@ mod macos {
         capture("app-turn-dark", true);
         capture("app-turn-light", false);
         composer::run(context, out_dir());
+        files::run(context);
         settings::run(context, &out_dir());
         cards::run(context);
         commands::run(context);

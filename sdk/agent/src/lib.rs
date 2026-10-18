@@ -113,6 +113,7 @@ pub mod config_writer;
 pub mod context_report;
 pub mod conversation;
 pub mod effort;
+pub mod file_picker;
 pub mod ladder;
 pub mod mcp_config;
 pub mod model_facts;

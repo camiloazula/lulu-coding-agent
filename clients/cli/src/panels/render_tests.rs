@@ -390,7 +390,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         picking.composer.fp_last_query = "src/".to_string();
         picking.composer.fp_entries = [("src/tui", true), ("src/main.rs", false)]
             .into_iter()
-            .map(|(path, is_dir)| crate::file_picker::FileEntry {
+            .map(|(path, is_dir)| agent::file_picker::FileEntry {
                 rel_path: path.to_string(),
                 name: path.trim_start_matches("src/").to_string(),
                 is_dir,
@@ -813,7 +813,7 @@ fn the_file_pickers_hint_row_is_its_keymap() {
     let mut app = live_app();
     app.composer.fp_entries = ["src/", "src/main.rs"]
         .into_iter()
-        .map(|path| crate::file_picker::FileEntry {
+        .map(|path| agent::file_picker::FileEntry {
             rel_path: path.trim_end_matches('/').to_string(),
             name: path.to_string(),
             is_dir: path.ends_with('/'),
@@ -949,7 +949,7 @@ fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
             app.composer.cursor_pos = 3;
         }),
         ("picker", "esc close", |app| {
-            app.composer.fp_entries = vec![crate::file_picker::FileEntry {
+            app.composer.fp_entries = vec![agent::file_picker::FileEntry {
                 rel_path: "src/main.rs".to_string(),
                 name: "src/main.rs".to_string(),
                 is_dir: false,

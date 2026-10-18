@@ -378,6 +378,8 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
 
     super::review::then_review_the_changes(&mut cx, handle.into(), &ws, &workspace);
 
+    super::files::then_pick_a_file_and_send(&mut cx, handle.into(), &ws, &workspace, &requests);
+
     super::sessions::then_two_workspaces(
         &mut cx,
         handle.into(),

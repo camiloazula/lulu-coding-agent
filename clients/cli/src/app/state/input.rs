@@ -1,7 +1,7 @@
 use agent::Part;
 
 use crate::app::{App, Attachment};
-use crate::file_picker;
+use agent::file_picker;
 
 const INPUT_HISTORY_CAP: usize = 2_000;
 
@@ -37,7 +37,7 @@ impl App {
         if let Some((at_char, query)) = mention {
             let files: Vec<file_picker::FileEntry> = {
                 let idx = self.ensure_file_index();
-                file_picker::query_files(idx, &query, 20)
+                file_picker::query_files(idx, &query, file_picker::LIMIT)
             };
             let query_changed =
                 self.composer.fp_at_char != Some(at_char) || self.composer.fp_last_query != query;
@@ -97,23 +97,16 @@ impl App {
         let Some(at_char) = self.composer.fp_at_char else {
             return;
         };
-        let chars: Vec<char> = self.composer.input_buf.chars().collect();
-        let head: String = chars[..at_char].iter().collect();
-        let tail: String = chars[self.composer.cursor_pos.min(chars.len())..]
-            .iter()
-            .collect();
-        let suffix = if entry.is_dir {
-            "/"
-        } else if with_trailing_space {
-            " "
-        } else {
-            ""
-        };
-        let insert = format!("@{}{}", entry.rel_path, suffix);
-        let new_cursor = at_char + insert.chars().count();
-        self.composer.input_buf = format!("{head}{insert}{tail}");
-        self.composer.cursor_pos = new_cursor;
-        if entry.is_dir {
+        let done = file_picker::complete(
+            &self.composer.input_buf,
+            at_char,
+            self.composer.cursor_pos,
+            entry,
+            with_trailing_space,
+        );
+        self.composer.input_buf = done.text;
+        self.composer.cursor_pos = done.cursor;
+        if done.reopens {
             // Stay open so the user can drill in.
             self.refresh_file_picker();
         } else {

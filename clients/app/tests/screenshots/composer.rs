@@ -89,7 +89,7 @@ fn loaded(provider: &str, models: &[&str]) -> ModelList {
 
 /// The board's providers: a local Ollama, the `openai` provider on a local
 /// server (the model in use), Groq with a key that is not used, Anthropic.
-fn board_config() -> agent::Config {
+pub(crate) fn board_config() -> agent::Config {
     serde_json::from_value(serde_json::json!({
         "model": {"provider": "openai", "id": "nemotron-3.5-lightning"},
         "providers": {
@@ -102,7 +102,7 @@ fn board_config() -> agent::Config {
     .unwrap()
 }
 
-fn window(
+pub(crate) fn window(
     cx: &mut HeadlessAppContext,
     facts: Facts,
     dark: bool,
@@ -141,7 +141,12 @@ fn window(
     (handle.into(), entity.unwrap())
 }
 
-fn save(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle, out: &Path, name: &str) {
+pub(crate) fn save(
+    cx: &mut HeadlessAppContext,
+    handle: gpui_kit::AnyWindowHandle,
+    out: &Path,
+    name: &str,
+) {
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))
         .unwrap();
     let image = cx.capture_screenshot(handle).expect("Metal rendering");

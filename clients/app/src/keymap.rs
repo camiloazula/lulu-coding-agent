@@ -110,19 +110,22 @@ pub enum Context {
     Palette,
     /// A popover over the composer.
     Popover,
+    /// The @ file picker, which the text keeps the keyboard under.
+    Files,
     /// The window and the app.
     Window,
 }
 
 impl Context {
     /// Every context, in the order Help lists them.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Composer,
         Self::Question,
         Self::Sessions,
         Self::ReviewPane,
         Self::Palette,
         Self::Popover,
+        Self::Files,
         Self::Window,
     ];
 
@@ -136,6 +139,7 @@ impl Context {
             Self::ReviewPane => "Review pane",
             Self::Palette => "Palette",
             Self::Popover => "Popovers",
+            Self::Files => "File picker",
             Self::Window => "Window",
         }
     }
@@ -242,7 +246,7 @@ const fn command(builtin: Builtin) -> Act {
     Act::Command(builtin)
 }
 
-use Context::{Composer, Palette, Popover, Question, ReviewPane, Sessions, Window};
+use Context::{Composer, Files, Palette, Popover, Question, ReviewPane, Sessions, Window};
 
 /// Every key of the app, by context, in the order Help lists them.
 pub const BINDINGS: &[Binding] = &[
@@ -270,8 +274,7 @@ pub const BINDINGS: &[Binding] = &[
         "@",
         "Files",
         "The file picker; or drop files onto the composer",
-    )
-    .pending(),
+    ),
     Binding::new(
         Composer,
         "!",
@@ -385,6 +388,20 @@ pub const BINDINGS: &[Binding] = &[
         "Where a choice is for this session only",
     ),
     Binding::new(Popover, "esc", "Close", ""),
+    Binding::new(Files, "↑ ↓", "Move", ""),
+    Binding::new(Files, "⇥", "Insert", "The focused file; a folder opens"),
+    Binding::new(
+        Files,
+        "enter",
+        "Insert and keep typing",
+        "The focused file and a space after it",
+    ),
+    Binding::new(
+        Files,
+        "esc",
+        "Close",
+        "The text stays; typing opens it again",
+    ),
     Binding::new(
         Window,
         "",
@@ -593,6 +610,22 @@ mod tests {
             .collect();
         assert_eq!(keyed, marked);
         assert_eq!(keyed.len(), 4);
+    }
+
+    /// `@` opens the file picker, whose own keys Help lists under File picker.
+    #[test]
+    fn the_file_pickers_keys_are_in_the_keymap_and_the_at_is_built() {
+        let keys: Vec<String> = BINDINGS
+            .iter()
+            .filter(|binding| binding.context == Files)
+            .map(Binding::label)
+            .collect();
+        assert_eq!(keys, ["↑ ↓", "⇥", "enter", "esc"]);
+        let at = BINDINGS
+            .iter()
+            .find(|binding| binding.context == Composer && binding.typed == "@")
+            .unwrap();
+        assert!(at.built(), "the picker is built: Help does not mark it");
     }
 
     #[test]

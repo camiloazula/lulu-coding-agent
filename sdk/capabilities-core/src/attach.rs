@@ -21,6 +21,13 @@ pub const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
 /// blows the prompt budget and providers reject oversized images anyway.
 pub const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
 
+/// Write `path` the way a mention carries it: a space ends an `@` mention
+/// unless it is written `\ `, which [`unescape`] undoes.
+#[must_use]
+pub fn escape(path: &str) -> String {
+    path.replace(' ', "\\ ")
+}
+
 /// Un-escape a user-supplied path fragment: strip `\ ` space-escapes and expand
 /// a leading `~` to the home directory. Shared by image and text path
 /// resolution.
@@ -286,6 +293,13 @@ mod tests {
     fn is_png_named(out: Option<(String, Part)>, expect_name: &str) -> bool {
         matches!(out, Some((name, Part::Image { media_type, .. }))
                 if name == expect_name && media_type == "image/png")
+    }
+
+    #[test]
+    fn a_path_with_spaces_is_written_so_unescape_reads_it_back() {
+        let path = "my notes/a b.md";
+        assert_eq!(escape(path), "my\\ notes/a\\ b.md");
+        assert_eq!(unescape(&escape(path)), path);
     }
 
     #[test]

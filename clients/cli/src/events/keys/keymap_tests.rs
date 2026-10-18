@@ -7,13 +7,13 @@ use std::sync::Arc;
 use crossterm::event::KeyModifiers;
 
 use super::*;
-use crate::file_picker::FileEntry;
 use crate::keymap::test_keys::{press as key_event, universe};
 use crate::keymap::Binding;
 use crate::panels::{
     CapabilitiesSheet, ContextSheet, EffortSheet, KeysSheet, LogsSheet, ModelSheet,
     PermissionsSheet, ProfileSheet, SessionsSheet, SettingsTab, SkillsSheet, StatusSheet,
 };
+use agent::file_picker::FileEntry;
 
 fn test_app() -> App {
     App::new(

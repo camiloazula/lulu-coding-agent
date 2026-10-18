@@ -10,9 +10,9 @@ use agent::Config;
 use agent::Part;
 use agent::SlashCommandSpec;
 
-use crate::file_picker;
 use crate::panels::ActivePanel;
 use agent::config_writer::ConfigWriter;
+use agent::file_picker;
 
 /// An image attached in the composer via drag-drop. Held as structured state
 /// (not text) so the path never has to be re-parsed out of the input: the
