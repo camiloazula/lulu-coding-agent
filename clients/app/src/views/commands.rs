@@ -24,17 +24,6 @@ use crate::sections::{opens_settings, Section};
 /// How long the filter waits after a keystroke before it searches transcripts.
 const SEARCH_PAUSE: Duration = Duration::from_millis(150);
 
-/// The popover a command opens, where it opens one.
-fn popover_of(builtin: Builtin) -> Option<Which> {
-    match builtin {
-        Builtin::Mode => Some(Which::Mode),
-        Builtin::Model => Some(Which::Model),
-        Builtin::Effort | Builtin::Thinking => Some(Which::Effort),
-        Builtin::Profile => Some(Which::Profile),
-        _ => None,
-    }
-}
-
 impl Workspace {
     /// The palette, while it is open.
     #[must_use]
@@ -255,7 +244,9 @@ impl Workspace {
         }
     }
 
-    /// A builtin command with what was typed after it.
+    /// A builtin command with what was typed after it. The ones that take
+    /// words read them; the rest are carried out as the menu and the palette
+    /// carry them out (the tray's popovers take the choice themselves).
     fn command(
         &mut self,
         builtin: Builtin,
@@ -263,20 +254,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let act = Act::Command(builtin);
         match builtin {
-            Builtin::Aside => return self.aside_command(arg, cx),
-            Builtin::Retry => return self.retry_command(cx),
-            _ => {}
-        }
-        if act.built() {
-            // The tray's popovers take the command's argument themselves
-            // (the choice is made in the popover).
-            self.run(act, window, cx);
-        } else if arg.is_empty() {
-            self.unavailable(&act.name(), cx);
-        } else {
-            self.unavailable(&format!("{} {arg}", act.name()), cx);
+            Builtin::Aside => self.aside_command(arg, cx),
+            Builtin::Skills => self.open_skills(arg, window, cx),
+            _ => self.run(Act::Command(builtin), window, cx),
         }
     }
 
@@ -348,28 +329,8 @@ impl Workspace {
     pub(in crate::views) fn run(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         match act {
             Act::Palette => self.open_palette(Scope::Everything, window, cx),
-            Act::Command(Builtin::Keys) => help::open(HelpSection::Keys, cx),
             Act::About => help::open(HelpSection::About, cx),
-            Act::Command(Builtin::Exit) => cx.quit(),
-            Act::Command(builtin) if opens_settings(builtin) => {
-                settings::open(
-                    settings::Show {
-                        section: Section::opened_by(builtin),
-                        provider: None,
-                    },
-                    cx,
-                );
-            }
-            // The tray's popovers: the same one a fact's press opens, from
-            // the menu, the palette and the composer alike.
-            Act::Command(builtin) if popover_of(builtin).is_some() => {
-                if let Some(which) = popover_of(builtin) {
-                    self.open_popover(which, window, cx);
-                }
-            }
-            // The meter's inspector, and the compaction it offers.
-            Act::Command(Builtin::Context) => self.open_inspector(window, cx),
-            Act::Command(Builtin::Compact) => self.compact_now(cx),
+            Act::Command(builtin) => self.run_builtin(builtin, window, cx),
             // `⇧⇥`: the composer's own path, whoever asked.
             Act::CycleMode => self.cycle_mode(cx),
             // The window's own: the sessions, the workspaces, the sidebar.
@@ -378,8 +339,6 @@ impl Workspace {
             | Act::SearchSessions
             | Act::Switch(_)
             | Act::ToggleSidebar => self.ask_shell(act, window, cx),
-            // The sidebar's search is how the app finds a session to resume.
-            Act::Command(Builtin::Resume) => self.ask_shell(Act::SearchSessions, window, cx),
             // The palette, then the popover, then the pane, then the window
             // (§6).
             Act::CloseTop if self.palette.is_some() => self.close_palette(window, cx),
@@ -389,10 +348,52 @@ impl Workspace {
             Act::CloseTop => window.remove_window(),
             Act::ReviewPane => self.toggle_pane(window, cx),
             Act::Commit => self.commit_key(window, cx),
-            // Each of the rest is a later part of the app's (the tray's
-            // popovers, Settings, sessions, the review pane): the item is
-            // there, and says so until that part is (`Act::built`).
-            other => self.unavailable(&other.name(), cx),
+        }
+    }
+
+    /// A builtin command, with nothing typed after it. Every command has its
+    /// arm: a new one does not compile until the window does it.
+    fn run_builtin(&mut self, builtin: Builtin, window: &mut Window, cx: &mut Context<Self>) {
+        match builtin {
+            Builtin::Keys => help::open(HelpSection::Keys, cx),
+            Builtin::Exit => cx.quit(),
+            Builtin::Settings
+            | Builtin::Provider
+            | Builtin::Capabilities
+            | Builtin::Mcp
+            | Builtin::Browser
+            | Builtin::Websearch
+            | Builtin::Logger
+            | Builtin::Telemetry => settings::open(
+                settings::Show {
+                    section: Section::opened_by(builtin),
+                    provider: None,
+                },
+                cx,
+            ),
+            // The tray's popovers: the same one a fact's press opens, from
+            // the menu, the palette and the composer alike.
+            Builtin::Mode => self.open_popover(Which::Mode, window, cx),
+            Builtin::Model => self.open_popover(Which::Model, window, cx),
+            Builtin::Effort | Builtin::Thinking => self.open_popover(Which::Effort, window, cx),
+            Builtin::Profile => self.open_popover(Which::Profile, window, cx),
+            // The meter's inspector, and the compaction it offers.
+            Builtin::Context => self.open_inspector(window, cx),
+            Builtin::Compact => self.compact_now(cx),
+            // The sheets and acts the terminal has (`sheets.rs`).
+            Builtin::Status => self.open_status(window, cx),
+            Builtin::Skills => self.open_skills("", window, cx),
+            Builtin::Clear => self.clear_command(window, cx),
+            Builtin::Copy => self.copy_command(cx),
+            // A side question and a retry take no words from a menu: the
+            // first says it needs a question, the second runs.
+            Builtin::Aside => self.aside_command("", cx),
+            Builtin::Retry => self.retry_command(cx),
+            // The sidebar's search is how the app finds a session to resume.
+            Builtin::Resume => self.ask_shell(Act::SearchSessions, window, cx),
+            // The terminal's name for the review pane: typed, it opens it on
+            // the last step; it is not listed (`⇧⌘O` is the window's way).
+            Builtin::Expand => self.expand(window, cx),
         }
     }
 
@@ -425,9 +426,10 @@ impl Workspace {
         });
     }
 
-    /// Say, once, that `what` is not built yet.
+    /// Say, once, that `what` needs the window's sessions or agent, which
+    /// this session has none of (a scripted window).
     fn unavailable(&mut self, what: &str, cx: &mut Context<Self>) {
-        self.notice(format!("{what} is not available yet"), cx);
+        self.notice(format!("{what} is not available here"), cx);
     }
 
     /// Show one line of notice above the conversation, once.

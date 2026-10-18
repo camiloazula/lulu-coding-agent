@@ -408,18 +408,6 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     let after_menu = cx.update(|cx| ws.read(cx).facts.mode());
     assert_ne!(after_menu, after_key, "the menu item cycled it once more");
 
-    // A command whose part of the app is not built says so in the
-    // transcript's notices, once.
-    composer(&mut cx, handle, &ws, "/copy");
-    press(&mut cx, handle, "enter");
-    cx.update(|cx| {
-        assert!(ws
-            .read(cx)
-            .notices
-            .contains(&"/copy is not available yet".to_string()));
-    });
-    composer(&mut cx, handle, &ws, "");
-
     // `?` on an empty composer opens Help, and is not typed.
     let before = windows(&mut cx);
     type_text(&mut cx, handle, "?");

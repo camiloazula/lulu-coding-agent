@@ -10,8 +10,9 @@ use std::sync::PoisonError;
 use agent::config::{Config, Profile};
 use agent::model_facts::ModelFacts;
 use agent::model_ops::{provider_note, ModelList, ModelListState};
-use agent::{choices, ModelRef, ProviderName};
+use agent::{choices, ModelRef, ProviderName, StatusReport};
 use capability_permission::Mode;
+use capability_skills::sheet as skills_sheet;
 
 use crate::facts::Facts;
 use crate::popover::{Row, Scope, Sheet};
@@ -181,6 +182,86 @@ fn limits_line(model: &ModelRef, cfg: &Config) -> String {
         "Engine and limits: {}",
         facts.join(agent::present::FACT_SEPARATOR)
     )
+}
+
+/// The id of `/clear`'s row that does it; the other keeps the conversation.
+pub const CLEAR: &str = "clear";
+/// The id of `/clear`'s row that keeps the conversation.
+pub const KEEP: &str = "keep";
+
+/// `/clear` while a turn runs: ending the conversation stops it, so it asks,
+/// and the safe row, keep, has the focus.
+pub fn clear_ask() -> Sheet {
+    let rows = vec![
+        Row::choice(KEEP, "Keep the conversation", false).describe("The turn goes on"),
+        Row::choice(CLEAR, "Clear the conversation", false)
+            .describe("Stops the turn and starts a new conversation"),
+    ];
+    let mut sheet = Sheet::new("Clear", Scope::Asks, rows);
+    sheet.focus_on(KEEP);
+    sheet
+}
+
+/// `/status` before the agent has answered.
+pub fn status_loading() -> Sheet {
+    Sheet::new("Status", Scope::ReadOnly, Vec::new()).with_empty("reading the status…")
+}
+
+/// `/status` with no report: `why` says so, in the SDK's words.
+pub fn status_unavailable(why: &str) -> Sheet {
+    Sheet::new("Status", Scope::ReadOnly, Vec::new()).with_empty(why)
+}
+
+/// `/status`: the report's groups, each fact a labelled row, then the
+/// warnings. Read only; it opens on the first warning, when there is one.
+pub fn status(report: &StatusReport) -> Sheet {
+    let mut rows = Vec::new();
+    for (group, facts) in report.groups() {
+        rows.extend(facts.iter().map(|fact| {
+            Row::fact(
+                &format!("{group}/{}", fact.field),
+                &agent::text::label(&fact.field),
+                &fact.value,
+            )
+            .in_group(group)
+        }));
+    }
+    rows.extend(report.warnings.iter().enumerate().map(|(at, warning)| {
+        Row::fact(&format!("warning/{at}"), "Warning", warning)
+            .failing()
+            .in_group("Warnings")
+    }));
+    let mut sheet = Sheet::new("Status", Scope::ReadOnly, rows).with_note(report.note());
+    sheet.focus_on("warning/0");
+    sheet
+}
+
+/// `/skills`: the skills the session's profile finds, a project skill a
+/// switch for its trust, a global one locked, then Reload. The words are the
+/// skills capability's.
+pub fn skills(found: &[skills_sheet::Entry]) -> Sheet {
+    let mut rows: Vec<Row> = found
+        .iter()
+        .map(|found| {
+            let row = if found.can_change() {
+                let row = Row::toggle(&found.id(), &found.skill.name, found.pinned());
+                match found.detail() {
+                    Some(detail) => row.detail(detail),
+                    None => row,
+                }
+            } else {
+                Row::locked(&found.id(), &found.skill.name).value("always trusted")
+            };
+            row.describe(found.skill.description.trim_end())
+                .in_group(found.group())
+        })
+        .collect();
+    rows.push(
+        Row::choice(skills_sheet::RELOAD_ID, skills_sheet::RELOAD_LABEL, false)
+            .describe(skills_sheet::RELOAD_DESCRIPTION)
+            .in_group(skills_sheet::FOLDERS_GROUP),
+    );
+    Sheet::new("Skills", Scope::Saved, rows).with_note(skills_sheet::NOTE)
 }
 
 #[cfg(test)]
@@ -365,6 +446,40 @@ mod tests {
             .as_deref()
             .unwrap()
             .starts_with("Engine and limits: "));
+    }
+
+    #[test]
+    fn the_status_popover_shows_the_reports_note_as_the_terminals_sheet_does() {
+        use agent::StatusRow;
+        let report = |warnings: &[&str]| StatusReport {
+            workspace: vec![StatusRow::new("cwd", "lulu")],
+            model: Vec::new(),
+            limits: vec![StatusRow::new("context window", "32768 tokens")],
+            openai: Vec::new(),
+            capabilities: vec![StatusRow::new("changed files", "none")],
+            checks: Vec::new(),
+            warnings: warnings.iter().map(ToString::to_string).collect(),
+        };
+        // Opens on the first fact; no row has a detail of its own, so the
+        // line under the list is the note.
+        let sheet = status(&report(&[]));
+        assert_eq!(sheet.focused().unwrap().id, "Workspace/cwd");
+        assert_eq!(sheet.detail(), Some(agent::status_report::NO_WARNINGS_NOTE));
+        let ids: Vec<_> = sheet.rows().iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "Workspace/cwd",
+                "Limits/context window",
+                "Capabilities/changed files"
+            ]
+        );
+        assert_eq!(sheet.rows()[1].label, "Context window");
+        // With warnings it opens on the first, and the note says so.
+        let sheet = status(&report(&["No API key is set.", "Old config."]));
+        assert_eq!(sheet.focused().unwrap().id, "warning/0");
+        assert!(sheet.focused().unwrap().failing);
+        assert_eq!(sheet.detail(), Some(agent::status_report::WARNINGS_NOTE));
     }
 
     #[test]

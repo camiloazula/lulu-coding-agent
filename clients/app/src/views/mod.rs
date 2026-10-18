@@ -14,6 +14,7 @@ pub mod palette;
 pub mod pane;
 mod popover;
 pub mod settings;
+mod sheets;
 mod shell;
 mod sidebar;
 mod toast;
@@ -111,6 +112,10 @@ pub struct Workspace {
     /// How many times the session was saved: the sidebar lists it again each
     /// time (a title, a time).
     saves: u32,
+    /// A `/clear` the agent has not finished: the view is already empty, and
+    /// the old turn's events are dropped and no message is sent until the
+    /// agent's `SessionCleared` (`views/sheets.rs`).
+    clearing: bool,
     /// What the empty session offers (`app.md` §9.16).
     pub starters: Starters,
     /// What Pick up says of the session it offers: its state, else when it
@@ -173,6 +178,7 @@ impl Workspace {
             looking: true,
             unseen: false,
             saves: 0,
+            clearing: false,
             starters: Starters::default(),
             pick_up_meta: None,
             scripted_rows: Vec::new(),
@@ -207,6 +213,10 @@ impl Workspace {
 
     /// Apply the agent's events, in order.
     pub fn apply_events(&mut self, events: Vec<AgentEvent>, cx: &mut Context<Self>) {
+        let events = self.without_cleared_turn(events);
+        if events.is_empty() && self.clearing {
+            return;
+        }
         let mut saved = false;
         let mut idle = false;
         let mut refresh_inspector = false;
@@ -236,6 +246,7 @@ impl Workspace {
                     self.pane.reset();
                     self.clear_queue();
                     self.transcript.reset();
+                    self.conversation_cleared(cx);
                 }
                 AgentEvent::TurnIdle => idle = true,
                 _ => {}

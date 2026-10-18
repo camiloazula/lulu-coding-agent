@@ -11,6 +11,15 @@ pub use capabilities_core::StatusRow;
 use config::Config;
 use model::{BackendProtocol, ModelRef, ProviderName};
 
+/// The sheet's note when the report has no warning.
+pub const NO_WARNINGS_NOTE: &str = "No warnings: the setup looks sound for this model.";
+/// The sheet's note when it has some.
+pub const WARNINGS_NOTE: &str = "Warnings: fix these for the model to work as it should.";
+/// What a sheet says when the agent is not there to ask for the report.
+pub const AGENT_STOPPED: &str = "Status is unavailable because the agent stopped.";
+/// What a sheet says when the agent took the ask and never answered.
+pub const AGENT_NOT_ANSWERING: &str = "Status is unavailable because the agent stopped responding.";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusReport {
     pub workspace: Vec<StatusRow>,
@@ -238,6 +247,32 @@ pub async fn status_report(
 }
 
 impl StatusReport {
+    /// The report as a sheet shows it (the TUI's `/status`, the app's): each
+    /// group's heading and its facts, in the order every frontend lists them.
+    /// A group with no fact (the engine's limits with no model, `OpenAI`'s settings
+    /// on another protocol) has no rows to show.
+    #[must_use]
+    pub fn groups(&self) -> [(&'static str, &[StatusRow]); 6] {
+        [
+            ("Workspace", &self.workspace),
+            ("Model", &self.model),
+            ("Limits", &self.limits),
+            ("OpenAI", &self.openai),
+            ("Capabilities", &self.capabilities),
+            ("Checks", &self.checks),
+        ]
+    }
+
+    /// The line under a sheet of the report: whether the setup has warnings.
+    #[must_use]
+    pub fn note(&self) -> &'static str {
+        if self.warnings.is_empty() {
+            NO_WARNINGS_NOTE
+        } else {
+            WARNINGS_NOTE
+        }
+    }
+
     #[must_use]
     pub fn to_markdown(&self) -> String {
         let mut lines = vec![

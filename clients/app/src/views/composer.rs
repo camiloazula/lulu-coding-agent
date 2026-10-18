@@ -72,6 +72,12 @@ pub enum Which {
     Model,
     Effort,
     Profile,
+    /// `/status`: the report, read only.
+    Status,
+    /// `/skills`: the skills and their trust.
+    Skills,
+    /// `/clear` while a turn runs: asks first.
+    Clear,
 }
 
 /// A popover that is open.
@@ -322,7 +328,7 @@ impl Workspace {
             return;
         };
         self.set_text("", window, cx);
-        if self.conversation.running() {
+        if self.conversation.running() || self.clearing {
             // Queueing is sending: a shell card up is saved, and its runs go
             // with this message when it is sent.
             self.save_shell(cx);
@@ -341,7 +347,7 @@ impl Workspace {
             images: Vec::new(),
             attached: Vec::new(),
         };
-        if self.conversation.running() {
+        if self.conversation.running() || self.clearing {
             self.composer.queue.push_back(sent);
             cx.notify();
         } else {
@@ -436,7 +442,7 @@ impl Workspace {
 
     /// The turn ended: the next message written behind it goes.
     pub(super) fn send_next_queued(&mut self, cx: &mut Context<Self>) {
-        if self.conversation.running() || self.conversation.waiting.is_some() {
+        if self.conversation.running() || self.conversation.waiting.is_some() || self.clearing {
             return;
         }
         if let Some(next) = self.composer.queue.pop_front() {
@@ -718,6 +724,9 @@ impl Workspace {
             }
             Which::Effort => popovers::effort(&self.facts),
             Which::Model => popovers::model(self.facts.config(), self.facts.model_ref(), &[]),
+            Which::Status => popovers::status_loading(),
+            Which::Skills => self.skills_sheet(),
+            Which::Clear => popovers::clear_ask(),
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -886,6 +895,8 @@ impl Workspace {
                     cx,
                 );
             }
+            // The Skills sheet stays open: a switch is flipped in place.
+            Answer::Choose { id, .. } if which == Which::Skills => self.skills_chosen(&id, cx),
             Answer::Choose { id, save } => {
                 self.close_popover(window, cx);
                 match which {
@@ -908,6 +919,13 @@ impl Workspace {
                             self.set_model(model, save, cx);
                         }
                     }
+                    Which::Clear => {
+                        if id == popovers::CLEAR {
+                            self.clear_now(cx);
+                        }
+                    }
+                    // Facts to read; the Skills sheet answered above.
+                    Which::Status | Which::Skills => {}
                 }
             }
         }

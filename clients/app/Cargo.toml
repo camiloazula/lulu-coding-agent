@@ -60,6 +60,8 @@ capability-memory     = { path = "../../capabilities/memory" }
 capability-mcp        = { path = "../../capabilities/mcp" }
 capability-browser    = { path = "../../capabilities/browser" }
 capability-permission = { path = "../../capabilities/permission" }
+# The Skills sheet's rows and trust change, the ones the terminal UI reads.
+capability-skills     = { path = "../../capabilities/skills" }
 
 # The dock icon's badge (`app.md` §6): the count of sessions waiting on you.
 # gpui has system notifications but no badge; these are the bindings it is

@@ -11,6 +11,9 @@
 #![allow(linker_messages, reason = "ld notes the size of GPUI's unwind table")]
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/commands.rs"]
+mod commands;
+#[cfg(target_os = "macos")]
 #[path = "screenshots/inspector.rs"]
 mod inspector;
 #[cfg(target_os = "macos")]
@@ -54,7 +57,8 @@ mod sessions;
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{
-        boards, cards, composer, golden, inspector, live, palette_help, sessions, settings, theme,
+        boards, cards, commands, composer, golden, inspector, live, palette_help, sessions,
+        settings, theme,
     };
     use std::path::PathBuf;
 
@@ -332,6 +336,11 @@ mod macos {
             golden::finish(false);
             return;
         }
+        // `-- commands`: `/status`, `/clear`, `/copy` and `/skills`.
+        if std::env::args().nth(1).as_deref() == Some("commands") {
+            commands::run(context);
+            return;
+        }
         if std::env::args().nth(1).as_deref() == Some("live") {
             live::turn(context(), out_dir());
             return;
@@ -362,6 +371,7 @@ mod macos {
         composer::run(context, out_dir());
         settings::run(context, &out_dir());
         cards::run(context);
+        commands::run(context);
         palette_help::keys(context());
         sessions::states_and_switching(context());
         sessions::answers_from_afar(context());

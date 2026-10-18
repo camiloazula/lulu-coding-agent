@@ -17,6 +17,10 @@ pub enum Scope {
     Session,
     /// Read only, nothing to choose.
     ReadOnly,
+    /// Each choice is written to the config as it is made.
+    Saved,
+    /// A question before something is done; `esc` keeps things as they are.
+    Asks,
 }
 
 impl Scope {
@@ -25,6 +29,8 @@ impl Scope {
         match self {
             Scope::Session => "applies to this session",
             Scope::ReadOnly => "read only",
+            Scope::Saved => "saved in your config",
+            Scope::Asks => "asks first",
         }
     }
 
@@ -43,6 +49,11 @@ pub enum Kind {
     Link,
     /// Cannot be chosen, and says why; the cursor skips it.
     Locked,
+    /// A fact to read (`/status`): the cursor stops on it, `enter` does
+    /// nothing.
+    Fact,
+    /// A switch (a skill's trust): `enter` flips it.
+    Toggle { on: bool },
 }
 
 /// One row of a popover.
@@ -91,6 +102,16 @@ impl Row {
     /// A row that opens elsewhere.
     pub fn link(id: &str, label: &str) -> Self {
         Self::new(id, label, Kind::Link)
+    }
+
+    /// A fact to read: its words are the value, after the label.
+    pub fn fact(id: &str, label: &str, value: &str) -> Self {
+        Self::new(id, label, Kind::Fact).describe(value)
+    }
+
+    /// A switch, `on` or off.
+    pub fn toggle(id: &str, label: &str, on: bool) -> Self {
+        Self::new(id, label, Kind::Toggle { on }).value(if on { "on" } else { "off" })
     }
 
     /// A row that cannot be chosen.
@@ -318,14 +339,20 @@ impl Sheet {
                 id: row.id.clone(),
                 save,
             },
+            Kind::Toggle { .. } if !save => Answer::Choose {
+                id: row.id.clone(),
+                save: false,
+            },
             Kind::Link if !save => Answer::Follow(row.id.clone()),
-            Kind::Link | Kind::Locked => Answer::None,
+            Kind::Link | Kind::Locked | Kind::Fact | Kind::Toggle { .. } => Answer::None,
         }
     }
 
-    /// The detail line: the focused row's, else none.
+    /// The detail line: the focused row's, else the sheet's note.
     pub fn detail(&self) -> Option<&str> {
-        self.focused().and_then(|row| row.detail.as_deref())
+        self.focused()
+            .and_then(|row| row.detail.as_deref())
+            .or(self.note.as_deref())
     }
 }
 
@@ -439,6 +466,35 @@ mod tests {
         assert_eq!(sheet.detail(), Some("about a"));
         sheet.move_focus(1);
         assert_eq!(sheet.detail(), None);
+        let sheet = sheet.with_note("about all of them");
+        assert_eq!(
+            sheet.detail(),
+            Some("about all of them"),
+            "a row with no detail leaves the note"
+        );
+    }
+
+    #[test]
+    fn a_fact_is_read_and_a_toggle_is_flipped_with_enter() {
+        let mut sheet = Sheet::new(
+            "Status",
+            Scope::ReadOnly,
+            vec![
+                Row::fact("a", "Git", "main"),
+                Row::toggle("b", "skill", false),
+            ],
+        );
+        assert_eq!(sheet.focused().unwrap().id, "a", "a fact has the cursor");
+        assert_eq!(sheet.enter(false), Answer::None, "nothing to do on it");
+        sheet.move_focus(1);
+        assert_eq!(
+            sheet.enter(false),
+            Answer::Choose {
+                id: "b".into(),
+                save: false
+            }
+        );
+        assert_eq!(sheet.enter(true), Answer::None, "a toggle saves nothing");
     }
 
     #[test]

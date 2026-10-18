@@ -644,13 +644,6 @@ badge and its notifications are written against the Metal path.
   (PR #472). *Where:* the composer and a popover on the shell of
   `views/popover.rs`, with the TUI's rows. *Done when:* `@` opens the picker
   with the TUI's rows and a chosen file lands as a mention.
-- **`/status`, `/clear`, `/copy` and `/skills` say they are not available.**
-  The sidebar's Skills item is the same. The record of a session's writes is
-  shown in the app by a footer and the Changes tab, not in a `/status` row
-  (`frontends.md`). *From:* #461 (PR #470), #455 (PR #472). *Where:*
-  `Act::built` in `keymap.rs` and `Workspace::run`. *Done when:* each opens a
-  view or does its work, with the SDK's words (`agent::status_report`,
-  `present`), and Help stops marking them.
 - **Help marks keys the app has as `not built yet`.** `!`, `y a n` and `esc` in
   the question's context were built by #457 (PR #475) after #461 (PR #470) set
   `.pending()` on them in `BINDINGS`, and the Help reference shows the marks.

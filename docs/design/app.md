@@ -337,7 +337,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.9 | Notice | `→ ` and one line in muted | own row |
 | 9.10 | Problem states | A block: glyph and bold title in its colour, the cause, then buttons: Resume / Start over / Try another model…; Try again / Compact the conversation / Cap the context window…; the first is primary. `enter` on an empty composer is still the first button | own block, own button (`cards/button.rs`) |
 | 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter. A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card; the notification is own too (`views/toast.rs`) and, with the window behind, gpui's system one |
-| 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, anchored above the composer; a title row with scope and `⌘S` where a save applies; a filter; rows in groups; a detail line; a keys row. A **window** for Settings and Help (§10): sections on the left, content on the right, fields that save as you leave them. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch beside its word | own popover shell (`views/popover.rs`) over a `popover::Sheet` model; Settings and Help are windows with `TitleBar`, own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input` |
+| 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, anchored above the composer; a title row with scope and `⌘S` where a save applies; a filter; rows in groups; a detail line (the focused row's, else the sheet's note, as the TUI's: `/effort` shows its note, `/status` the Warnings note); a keys row. A **window** for Settings and Help (§10): sections on the left, content on the right, fields that save as you leave them. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch beside its word | own popover shell (`views/popover.rs`) over a `popover::Sheet` model; Settings and Help are windows with `TitleBar`, own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input` |
 | 9.13 | Palette | An overlay over a scrim, 640 px, 120 px from the top; filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings window on its section: the rows are `Section › Row` over §10's twelve sections, named by `sections::Section`, the one list the window's navigation reads too. The filter is `Command`'s own (a search icon and a placeholder), not the first design's `⌘K` label | `Command` (`filterable(false)`, the TUI's rules), a bordered key cap of its own (`views/keycap.rs`) |
 | 9.14 | File picker | **Not built.** `@` types an `@` and Help marks the key `not built yet`. What works is dropping a file onto the composer, which becomes an `@path` mention (§9.1). The popover anchored to the composer, with the TUI's rows, is in `docs/backlog.md` | |
 | 9.15 | Detail view | The review pane's Steps tab (§14) | own panel (§14 says why not `Dock`) |
@@ -400,9 +400,8 @@ How they are built, where it differs from the first design, and why:
 - **Commands**: `/model`, `/mode`, `/effort`, `/thinking` and `/profile` open
   their popover (their arguments are not read yet); `/context` and `/compact`
   are the inspector's, `/aside`, `/retry` and `!cmd` the cards', the setting
-  commands Settings', `/resume` the sidebar's search. Four builtins are not in
-  the app yet and say `… is not available yet`: `/clear`, `/copy`, `/skills`
-  and `/status` (`docs/backlog.md`).
+  commands Settings', `/resume` the sidebar's search, and `/status`, `/skills`,
+  `/clear` and `/copy` are §10's. Every command the terminal lists is in the app.
 - A popover's focused row is `raised` alone (no `›`), and the popover sits
   above the composer's box, level with its left edge.
 
@@ -616,15 +615,55 @@ command with key, alias and description, filterable), What each tool does
 `Catalog`), About (the mark, the version, the tagline `agent::present::TAGLINE`, and under them the app's third-party notices, `THIRD-PARTY-NOTICES-lulu-app.md` embedded at build time, as a list that scrolls).
 One window at a time: opening it again brings it forward. It takes `esc`
 (clear the filter, then close) and the filter has the keyboard, so letters
-narrow the list; a section starts unfiltered. A key whose part of the app is
-not built yet is marked `not built yet` in Keys (`Act::built`, the one list
-the window's own "not available yet" notice reads too). The Help menu, the
+narrow the list; a section starts unfiltered. A key
+whose widget is not built yet is marked `not built yet` in Keys
+(`Binding::pending`); every command is built, so the window has no "not
+available yet" notice for one, and a command with no arm in
+`Workspace::run_builtin` does not compile. The Help menu, the
 sidebar's Help item and `?` on an empty composer open it too (`?` is typed
-anywhere else). The list scrolls; the first design's `… 9 more` is that scroll. The first
-design gave Skills a sheet of its own, from the sidebar's Skills item and
-`/skills`; it is not built, and both say `… is not available yet`
-(`docs/backlog.md`). A skill runs from the palette's Skills group or as
-`/name`.
+anywhere else). The list scrolls; the first design's `… 9 more` is that scroll. A skill runs
+from the palette's Skills group or as `/name`.
+
+`/status`, `/skills`, `/clear` and `/copy` do what the terminal does with
+them, reached through the SDK and the one dispatcher
+(`Workspace::run_builtin`, `views/sheets.rs`), from the composer, the palette,
+the menu bar and, for Skills, the sidebar's item:
+
+- **`/status`** opens a read-only popover (§9.12, "read only") of `agent::status_report`'s rows, the groups of the terminal's
+  sheet in its order (Workspace, Model, Limits, OpenAI, Capabilities, Checks,
+  then Warnings), each fact a labelled row: `changed files` is among the
+  capabilities', counted from the io capability's record alone
+  ([frontends.md](frontends.md)). The agent is asked (`AgentOp::StatusSnapshot`)
+  and the popover says `reading the status…` until it answers; it opens on the
+  first warning. A fact's value wraps, so it is read whole; the line under the
+  list is `report.note()` (`No warnings: …` or `Warnings: …`). Facts are rows the
+  cursor stops on, and `enter` does nothing.
+- **`/skills [text]`**, the palette's row and the sidebar's Skills item open the
+  Skills popover ("saved in your config"): project skills first, then global
+  ones, then Reload under Folders; `text` fills the filter, so `/skills
+  reload` lands on Reload. A project skill is a switch for its trust, which
+  `enter` flips in the config in use and writes to the user's config (the
+  sheet stays open); a global skill is locked, always trusted. Both a flip and
+  Reload write the user's config and rebuild the agent from it
+  (`AgentOp::ReloadConfig`, as the terminal does); the tray says `Skills
+  refreshed.` once the agent has taken it, else why not (a turn in flight, no
+  agent). The rows, their words and the trust change are
+  `capability_skills::sheet`, the terminal's too.
+- **`/clear`** sends `AgentOp::NewSession`, as the terminal does (it stops a
+  running turn and answers with `SessionCleared`), and clears the view at
+  once: the transcript, the cards, the queue and the pane go, and the session
+  has no id until its next message reserves one (the saved session stays as
+  it was, and the next one starts its own record of the files its tools
+  change). Until the agent answers, the old turn's events are dropped and
+  nothing is sent (a message written meanwhile is queued), so a message queued
+  behind the turn can never run under the old id. The tray says `Conversation cleared.`. While a turn
+  runs it asks first, in a popover ("asks first") whose focused row is `Keep
+  the conversation`; `Clear the conversation` stops the turn. When the agent
+  has stopped, the view is cleared all the same and the tray says `The local
+  view was cleared, but the agent is unavailable.`.
+- **`/copy`** puts `Transcript::reply()` on the clipboard, scrubbed of what a
+  terminal would obey (`sanitize_text`), and the tray says `Copied last
+  response to clipboard (N chars).`, or `Nothing to copy yet.`.
 
 ## 11. Screens
 

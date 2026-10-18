@@ -11,6 +11,7 @@ mod discovery;
 mod golden_schemas;
 mod policy;
 mod presentation;
+pub mod sheet;
 mod skill;
 mod state;
 mod trust;

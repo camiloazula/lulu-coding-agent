@@ -469,3 +469,46 @@ async fn the_api_key_row_names_a_key_the_keyring_entry_refuses() {
         report.warnings
     );
 }
+
+fn report(warnings: &[&str]) -> StatusReport {
+    StatusReport {
+        workspace: vec![StatusRow::new("git", "main")],
+        model: vec![StatusRow::new("max tokens", "4096")],
+        limits: Vec::new(),
+        openai: Vec::new(),
+        capabilities: vec![StatusRow::new("changed files", "none")],
+        checks: vec![StatusRow::new("grounding", "off")],
+        warnings: warnings.iter().map(ToString::to_string).collect(),
+    }
+}
+
+/// A sheet lists the groups in one order, whoever draws it, and the note says
+/// whether the setup has warnings.
+#[test]
+fn the_groups_come_in_the_order_every_sheet_lists_them() {
+    let report = report(&[]);
+    let heads: Vec<&str> = report.groups().iter().map(|(head, _)| *head).collect();
+    assert_eq!(
+        heads,
+        [
+            "Workspace",
+            "Model",
+            "Limits",
+            "OpenAI",
+            "Capabilities",
+            "Checks"
+        ]
+    );
+    let rows: Vec<&str> = report
+        .groups()
+        .iter()
+        .flat_map(|(_, rows)| rows.iter().map(|row| row.field.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        ["git", "max tokens", "changed files", "grounding"],
+        "the capabilities' own rows, `changed files` among them"
+    );
+    assert_eq!(report.note(), NO_WARNINGS_NOTE);
+    assert_eq!(self::report(&["No model."]).note(), WARNINGS_NOTE);
+}

@@ -100,6 +100,10 @@ down, which is the proof it moved rather than changed.
   deleting a provider, a key saved off the event loop and bound to an address,
   the form's fields and their words, the model lists, the writer of the user's
   config. A frontend gets an `Effect` back and carries it out.
+- **The sheets of `/status` and `/skills`** (`StatusReport::groups` and its
+  notes, `agent::present` for `/clear` and `/copy`, `capability_skills::sheet`):
+  the report's groups in their order, the words a clear and a copy say, and the
+  Skills rows with the trust change they write. A client draws them.
 - **The registry** (`lulu_sdk::capabilities::registry`): the capabilities in the
   one order every frontend registers them.
 - **The question, the shell, the aside and the esc ladder** (`agent::question`,
@@ -122,10 +126,11 @@ working set"). A frontend reaches it by ops, never by reading the file system:
 `AgentOp::WorkingSet` and `FileSides`, and `RevertChange` and `RunShell`, which
 are gated as a write and a `bash` call and fail safe. Where it is shown:
 
-- the TUI, ACP and one-shot say it in `/status`, as a `changed files` row
-  (`none`, or `3 (2 modified, 1 added)`), counted from the record alone;
-- the app has no `/status` yet ([backlog](../backlog.md)). Its last turn's
-  footer shows `N files changed`, and the review pane's Changes tab lists the
+- the TUI, the app, ACP and one-shot say it in `/status`, as a `changed files`
+  row (`none`, or `3 (2 modified, 1 added)`), counted from the record alone
+  (the app's is a popover of the report's rows, `StatusReport::groups`);
+- the app also shows it, in the last turn's
+  footer, which shows `N files changed`, and the review pane's Changes tab lists the
   files, with the diff against what the session first saw, Revert and Commit.
   Both come from `AgentOp::WorkingSet`, which reads the disk: how many recorded
   files differ from their base now. `/status` counts the record alone, with no

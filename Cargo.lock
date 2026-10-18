@@ -5458,6 +5458,7 @@ dependencies = [
  "capability-mcp",
  "capability-memory",
  "capability-permission",
+ "capability-skills",
  "chrono",
  "futures",
  "gpui-component-macros",
