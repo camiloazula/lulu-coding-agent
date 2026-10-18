@@ -51,11 +51,11 @@ use crate::starters::Starters;
 use crate::theme::tokens;
 use palette::Palette;
 
-/// How often the window ticks while a turn runs.
 /// The side margin of the centre column: the composer's box and the
 /// transcript's rows both sit this far from the column's edges, so the answer
 /// spans what the composer spans (`app.md` §7).
 const COLUMN_MARGIN: f32 = 16.;
+/// How often the window ticks while a turn runs.
 const TICK: std::time::Duration = std::time::Duration::from_millis(80);
 
 /// The window's way to the agent: absent when a test draws a scripted turn.

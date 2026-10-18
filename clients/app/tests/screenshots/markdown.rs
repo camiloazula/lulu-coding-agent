@@ -9,7 +9,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, HeadlessAppContext, WindowHandle};
 use lulu_app::views::Workspace;
 
-use super::boards::{capture, done, play, read, read_end, repo, rows_of, text, Beat};
+use super::boards::{capture, done, play, read, read_end, repo, rows_of, text, wait, Beat};
 
 /// What the model answers: a heading of each size and the elements between
 /// them, each once. The first paragraph wraps around two inline code spans,
@@ -71,8 +71,11 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let mut beats = vec![Beat::Events(vec![text(ANSWER)])];
-    beats.push(Beat::Events(done(6_100, 412)));
+    let beats = vec![
+        Beat::Events(vec![text(ANSWER)]),
+        wait(9_400),
+        Beat::Events(done(6_100, 412)),
+    ];
     let (handle, ws) = open(&mut cx, 1100., 1000., beats);
     for _ in 0..2 {
         cx.run_until_parked();

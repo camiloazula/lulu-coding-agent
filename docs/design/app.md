@@ -384,7 +384,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.5 | Reasoning | `◇ Thought for 3s ▸` in hint; live, `◇ Thinking…` and its last three rows; click opens it in the pane | own row |
 | 9.6 | Step | One row: glyph, verb bold, target muted, meta hint. A path in the target is a link to the editor; hover shows open-in-editor and copy; a running `Run` says `output in the pane`, where its command shows and the lines it has printed so far, then its result once it ends (§14); click opens the step in the pane; three reads fold | own row |
 | 9.7 | Edit and diff | A `surface` block with a 1 px `line` border: number, sign, code in syntax colours; row and word tints; hunk headers; folded after 12 rows with the whole in the pane | `SyntaxHighlighter` (tree-sitter) over the diff's lines |
-| 9.8 | Assistant text | Markdown in Inter 14 px at 1.6, in the app's own scale: headings h1 18 px, h2 16 px, h3 and below 14 px, semibold in `text`; a 10 px gap between blocks; inline code on `raised` in `text`; fenced code in `surface` with a 1 px `line` border and syntax colours; links in `accent` (a path that exists is one); lists, a block quote behind a 2 px `line` bar in `muted`, a rule and a table in `line` under a `hint` header (§15); the footer under it | `TextView::markdown`, styled in `theme::text_view_style` |
+| 9.8 | Assistant text | Markdown in Inter 14 px at 1.6, in the app's own scale: headings h1 18 px, h2 16 px, h3 and below 14 px, semibold in `text`; a 10 px gap between blocks; inline code on `raised` in `text`, in mono at 0.875 of the body; fenced code in `surface` with a 1 px `line` border and syntax colours; links in `accent` (a path that exists is one: the same chip in `accent`, with the library's faint underline); lists, a block quote behind a 2 px `line` bar in `muted`, a rule and a table in `line` under a `hint` header (§15); the footer under it | `TextView::markdown`, styled in `theme::text_view_style` |
 | 9.9 | Notice | `→ ` and one line in muted | own row |
 | 9.10 | Problem states | A block: glyph and bold title in its colour, the cause, then buttons: Resume / Start over / Try another model…; Try again / Compact the conversation / Cap the context window…; the first is primary. `enter` on an empty composer is still the first button | own block, own button (`cards/button.rs`) |
 | 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter (a revert's question has two, Allow once and Deny: no rule covers a revert, so it never offers to allow it for the session). A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card; the notification is own too (`views/toast.rs`) and, with the window behind, gpui's system one |
@@ -750,7 +750,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the twenty-one boards again and writes the references that no longer match
+renders the twenty-two boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -769,7 +769,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Twenty-one boards, forty-two references (each board is `app-<name>-dark.png` and
+Twenty-two boards, forty-four references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -777,6 +777,7 @@ Twenty-one boards, forty-two references (each board is `app-<name>-dark.png` and
 | Empty session | `app-empty-dark.png`, `app-empty-light.png` | 1440 × 900 | Two workspaces in the sidebar, one session running and one waiting in the other workspace; the composer centred with its tray; Pick up with the running session; three starters from the workspace |
 | Working | `app-working-dark.png`, `app-working-light.png` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line with a Stop button, a queued message with edit and remove |
 | Done | `app-done-dark.png`, `app-done-light.png` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed`; its message carries a dropped PNG, a thumbnail under the words (§15); its answer has a paragraph that wraps around two inline code spans |
+| Working, unfolded | `app-working-unfolded-dark.png`, `app-working-unfolded-light.png` | 1100 × 900 | The Working board with its first folded turn opened: its message behind the bar with the `▾` that folds it again before the bar, where the `▸` was, so the bar lines up with the folded rows' bars (§15), and its steps |
 | Working, with the pane | `app-working-pane-dark.png`, `app-working-pane-light.png` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and `step N of M`, and the lines the command has printed so far under its command (§14) |
 | Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: two files, the first one's diff against its base, Open in editor, Revert file and Commit 2 files… (§14) |
 | Approval | `app-approval-dark.png`, `app-approval-light.png` | 1100 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
@@ -1260,7 +1261,8 @@ How the transcript differs from the first design, and what it adds:
 - **Folding.** A done turn that is not the last and ended well folds to `▸`,
   your words cut to 36% of the width behind the `accent` bar, the answer's
   first sentence in muted, `N steps · +A −D · time`. A click unfolds it; its
-  message then carries a `▾` in the gutter that folds it again. The last turn
+  message then carries a `▾` before its bar, where the `▸` was, that
+  folds it again. The last turn
   and a turn with a problem never fold. Three or more settled reads or
   searches in a row are one row, at the places `agent::turn::steps::fold_spans`
   gives (the one rule `fold_runs` also follows); the fold row is `✓ Read 3
@@ -1308,21 +1310,27 @@ How the transcript differs from the first design, and what it adds:
 - **The column** (#515). The rows of the transcript and the live area take the
   composer's side margin (`COLUMN_MARGIN`, 16 px) in place of the 880 px cap and
   the 40 px gutter they had, so an answer spans what the composer spans in a wide
-  window. The `▾` that folds an open turn again moved from the gutter to the end
-  of the message's row, since the margin has no room for it. The fold's `36%` is
+  window. The `▾` that folds an open turn again is no longer in the
+  gutter (there is none): it is before the bar, in the 14 px column the folded
+  row's `▸` has, so an unfolded turn's bar lines up with the folded rows' bars.
+  The fold's `36%` is
   of the row, so it grows with the window.
 - **The Markdown scale** (#515). The app owns it, in `theme::text_view_style`
   (and `theme_config` for what is a colour of the theme), and no view names a
   size: body Inter 14 px at 1.6 (`ANSWER_SIZE`, `ANSWER_LINE`), blocks 10 px
   apart, h1 18 px, h2 16 px, h3 to h6 14 px (the library draws every heading
   semibold in `text` and puts about a line above and a little under it),
-  inline code on `raised` in `text`, fenced code on `surface` in a 1 px `line`
-  border with an 8 px radius (the diff block's), a table in a `line` border with
-  its header row in `hint`, links in `accent` (the theme's `link`; they were
-  `tag_path` blue), a block quote's 2 px `line` bar and its `muted` text and the
+  inline code on `raised` in `text` (the library draws it in the theme's mono
+  at 0.875 of the body, 12.25 px where the design says 13), fenced code on
+  `surface` in a 1 px `line` border with an 8 px radius (the diff block's), a
+  table in a `line` border with its header row in `hint`, links in `accent` (the
+  theme's `link`; they were `tag_path` blue; a file path is a link, so the same
+  chip in `accent`, underlined by the library at 0.4 opacity, which no style
+  turns off), a block quote's 2 px `line` bar and its `muted` text and the
   rule's 1 px `line` as the library draws them. What the library cannot style is
-  in [the backlog](../backlog.md) (inline code's face and size, a list marker's
-  colour, a list's indent and item gap, a heading's gaps and the muted h6).
+  in [the backlog](../backlog.md) (inline code's size, the link underline, a
+  list marker's colour, a list's indent and item gap, a heading's gaps and the
+  muted h6).
 - **Footer.** `24.8s · 6.1k in · 412 out`, and on the last turn
   ` · N files changed` from the io capability's record (`AgentOp::WorkingSet`,
   asked when a turn ends). It is the session's count, so earlier turns do not

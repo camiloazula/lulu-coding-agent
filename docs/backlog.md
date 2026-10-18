@@ -611,26 +611,46 @@ command once the larger `timeout` and the advice are in front of it.
 
 ## Left by the answer's Markdown (#515)
 
-- **Part of the answer's Markdown scale is not the library's to set.**
+- **Part of the answer's Markdown scale is not the component wrapper's to set.**
   gpui-component 0.7.3's `TextViewStyle` styles the paragraph gap, a heading's
-  size, the code block, the table, its header and its cells, and inline code's
-  colour and background; the rest is fixed in the renderer (`gpui-base`,
-  `src/text/node.rs`, in [longbridge/gpui-kit](https://github.com/longbridge/gpui-kit);
-  no issue is filed upstream yet). The app takes what the library draws and has
-  no second renderer: inline code is in the answer's face at its size, where the
-  design asks for mono 13 px (`HighlightStyle` has no face or size); a list
-  marker is in `muted`, where the design asks for `hint` (`muted_foreground` is
-  one colour for markers, quotes and done tasks); an item's gap is 0.25 of the
-  body (3.5 px, the design says 4) and a nested list's indent is 1.4 of it
-  (19.6 px, "one gutter"); a heading's gaps are 1.1 to 1.6 of its size above and
-  0.35 below (about a line above, as the design says, but not settable); and an
-  h6 is `muted` (the design draws h4 and below as h3). *From:* #515. *Where:*
-  `clients/app/src/theme.rs` (`text_view_style`), `docs/design/app.md` §15 (The
-  Markdown scale). *Done when:* `TextViewStyle` of the component crate exposes
-  the heading refinement, a list's marker colour and spacing and inline code's
-  font (the base style already takes a heading refinement; the component
-  wrapper only passes a size), and the scale takes the design's values (re-check
-  with `cargo update -p gpui-kit`).
+  *size*, the code block, the table, its header and its cells, and inline
+  code's colour and background. The rest is fixed in the renderer, `gpui-base`
+  (all in [longbridge/gpui-kit](https://github.com/longbridge/gpui-kit) at tag
+  `v0.7.3`; no issue is filed upstream, so the lines are the link). The app
+  takes what the library draws and has no second renderer:
+  - inline code is in the theme's mono face (Geist Mono) but at 0.875 of the
+    body, 12.25 px where the design says 13
+    ([`node.rs:2422`](https://github.com/longbridge/gpui-kit/blob/v0.7.3/crates/base/src/text/node.rs#L2422));
+  - a link, a file path included, is underlined at 0.4 of its colour, and no
+    style turns that off
+    ([`node.rs:2841`](https://github.com/longbridge/gpui-kit/blob/v0.7.3/crates/base/src/text/node.rs#L2841));
+  - a list marker is `muted`, where the design asks for `hint`: markers, quotes
+    and done tasks share `muted_foreground`
+    ([`node.rs:3305`](https://github.com/longbridge/gpui-kit/blob/v0.7.3/crates/base/src/text/node.rs#L3305));
+  - an item's gap is 0.25 of the body (3.5 px, the design says 4) and a nested
+    list's indent 1.4 of it (19.6 px, "one gutter")
+    ([`node.rs:3383`](https://github.com/longbridge/gpui-kit/blob/v0.7.3/crates/base/src/text/node.rs#L3383));
+  - a heading's gaps are 1.1 to 1.6 of its size above and 0.35 below (about a
+    line above, as the design says, but not settable;
+    [`node.rs:2867`](https://github.com/longbridge/gpui-kit/blob/v0.7.3/crates/base/src/text/node.rs#L2867)),
+    and an h6 is `muted`
+    ([`node.rs:3904`](https://github.com/longbridge/gpui-kit/blob/v0.7.3/crates/base/src/text/node.rs#L3904)).
+
+  The heading gaps and the h6 colour are dropped by the component wrapper, not
+  by the renderer: `gpui_kit::base::TextViewStyle::with_heading` takes a whole
+  `StyleRefinement`, applied after the heading's own padding, but the
+  wrapper's `resolve_component_style` passes only a `text_size` into it
+  ([`compat.rs:348`](https://github.com/longbridge/gpui-kit/blob/v0.7.3/crates/component/src/text/compat.rs#L348)).
+  The app stays on the wrapper because the headings' defaults already read as
+  the design asks (about a line above, a little under) and the wrapper is what
+  installs the shared code-block highlighter the fenced code uses
+  (`compat.rs`, `request_layout`); the base `TextView` is the route if the
+  gaps ever need setting. *From:* #515. *Where:* `clients/app/src/theme.rs`
+  (`text_view_style`), `docs/design/app.md` §15 (The Markdown scale). *Done
+  when:* an upstream issue exists for the component wrapper (the heading
+  refinement, a marker colour apart from `muted_foreground`, inline code's size
+  scale, and a way to draw a link without its underline) and a release closes
+  it (re-check with `cargo update -p gpui-kit`).
 
 ## Left by the Lulu app (epic #449)
 

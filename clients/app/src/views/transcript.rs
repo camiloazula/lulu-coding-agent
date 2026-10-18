@@ -435,7 +435,7 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
     let scroller = MessageScroller::new("transcript-list", list, move |ix, _, cx| {
         row_view(&paint, ix, &rows[ix], cx)
     })
-    // The rows carry their own gutter and spacing (`plan::Row::gap`).
+    // The rows carry their own margin and spacing (`plan::Row::gap`).
     .with_list_style(StyleRefinement::default().pt(px(24.)).pb(px(16.)))
     .with_row_style(StyleRefinement::default().px(px(COLUMN_MARGIN)).pb(px(0.)))
     .with_bottom_fade(t.bg);

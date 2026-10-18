@@ -1,7 +1,7 @@
 //! The answer and what stands around it (`app.md` §9.8, §9.9, §9.10): the
-//! answer as Markdown, inline code on `accent_soft`, fenced code in
-//! `surface` with syntax colours, the paths in it links; the footer; a
-//! notice; a problem.
+//! answer as Markdown in the app's own scale (`theme::text_view_style`),
+//! inline code on `raised`, fenced code in `surface` with syntax colours, the
+//! paths in it links; the footer; a notice; a problem.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
