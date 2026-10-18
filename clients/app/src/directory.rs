@@ -92,6 +92,10 @@ pub struct Open {
     /// What to call it until it is saved: its first message.
     pub title: String,
     pub state: State,
+    /// Where the ring stands (`Workspace::ring`): `0` unless a turn runs.
+    pub ring: u32,
+    /// Turns that finished since you last looked at it.
+    pub unread: u32,
 }
 
 /// One row of the sidebar.
@@ -106,6 +110,8 @@ pub struct Entry {
     /// used.
     pub meta: String,
     pub state: State,
+    /// Where the ring stands, for a session that runs.
+    pub ring: u32,
     /// The session in front.
     pub current: bool,
 }
@@ -136,6 +142,7 @@ pub fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec
                 .words()
                 .map_or_else(|| "now".to_string(), str::to_string),
             state: open.state,
+            ring: open.ring,
             current: front == Some(open.slot),
         });
     let listed = saved.iter().map(|row| {
@@ -149,10 +156,71 @@ pub fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec
                 .words()
                 .map_or_else(|| row.when.clone(), str::to_string),
             state,
+            ring: open.map_or(0, |open| open.ring),
             current: open.is_some_and(|open| front == Some(open.slot)),
         }
     });
     unsaved.chain(listed).collect()
+}
+
+/// The most ids the sidebar keeps an order for.
+const ORDER_KEPT: usize = 500;
+
+/// `entries` in the order you arranged: the sessions in `order` after the
+/// ones that are not (a session started since, or never moved, stays newest
+/// first on top), and those in the order `order` lists them. A session not
+/// saved yet has no id and is never in it.
+#[must_use]
+pub fn arrange(entries: Vec<Entry>, order: &[String]) -> Vec<Entry> {
+    let place = |entry: &Entry| {
+        entry
+            .id
+            .as_deref()
+            .and_then(|id| order.iter().position(|kept| kept == id))
+    };
+    let (mut arranged, fresh): (Vec<_>, Vec<_>) = entries
+        .into_iter()
+        .partition(|entry| place(entry).is_some());
+    arranged.sort_by_key(place);
+    fresh.into_iter().chain(arranged).collect()
+}
+
+/// `ids` with `moving` taken out and put in front of `before`, or last when
+/// `before` is `None` or not there.
+#[must_use]
+pub fn moved(ids: &[String], moving: &str, before: Option<&str>) -> Vec<String> {
+    if before == Some(moving) {
+        return ids.to_vec();
+    }
+    let mut out: Vec<String> = ids.iter().filter(|id| *id != moving).cloned().collect();
+    let at = before
+        .and_then(|before| out.iter().position(|id| id == before))
+        .unwrap_or(out.len());
+    out.insert(at, moving.to_string());
+    out
+}
+
+/// `order` with the ids of one workspace (`group`, in their new order)
+/// replacing the ones it had of it, and the oldest dropped past
+/// [`ORDER_KEPT`].
+#[must_use]
+pub fn ordered(order: &[String], group: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = order
+        .iter()
+        .filter(|id| !group.contains(id))
+        .cloned()
+        .chain(group.iter().cloned())
+        .collect();
+    let extra = out.len().saturating_sub(ORDER_KEPT);
+    out.drain(..extra);
+    out
+}
+
+/// Turns that finished unseen in a workspace's open sessions: what its
+/// header counts.
+#[must_use]
+pub fn unread(open: &[Open]) -> u32 {
+    open.iter().map(|open| open.unread).sum()
 }
 
 /// How many sessions wait on you: what the dock badge counts.
@@ -195,6 +263,8 @@ mod tests {
             id: id.map(str::to_string),
             title: title.to_string(),
             state,
+            ring: 0,
+            unread: 0,
         }
     }
 
@@ -239,6 +309,21 @@ mod tests {
     }
 
     #[test]
+    fn a_running_sessions_row_carries_where_its_ring_stands() {
+        let saved = [row("a", "first", "2h ago"), row("b", "second", "now")];
+        let mut running = open(0, Some("b"), "second", State::Running);
+        running.ring = 5;
+        let mut not_saved = open(1, None, "third", State::Running);
+        not_saved.ring = 2;
+        let rows = entries(&saved, &[running, not_saved], None);
+        let rings: Vec<_> = rows
+            .iter()
+            .map(|row| (row.title.as_str(), row.ring))
+            .collect();
+        assert_eq!(rings, [("third", 2), ("first", 0), ("second", 5)]);
+    }
+
+    #[test]
     fn a_session_saved_by_its_first_turn_is_one_row_not_two() {
         let saved = [row("a", "say hello", "just now")];
         let rows = entries(
@@ -261,6 +346,77 @@ mod tests {
         ];
         assert_eq!(waiting(&sessions), 2);
         assert_eq!(waiting(&[]), 0);
+    }
+
+    fn ids(list: &[&str]) -> Vec<String> {
+        list.iter().map(|id| (*id).to_string()).collect()
+    }
+
+    fn listed(order: &[&str]) -> Vec<Entry> {
+        let saved: Vec<SessionRow> = ["a", "b", "c", "d"]
+            .iter()
+            .map(|id| row(id, id, "1h ago"))
+            .collect();
+        let mut rows = entries(&saved, &[open(0, None, "new", State::Idle)], None);
+        rows = arrange(rows, &ids(order));
+        rows
+    }
+
+    fn titles(rows: &[Entry]) -> Vec<&str> {
+        rows.iter().map(|row| row.title.as_str()).collect()
+    }
+
+    #[test]
+    fn the_order_you_arranged_holds_and_what_is_new_stays_on_top() {
+        assert_eq!(
+            titles(&listed(&[])),
+            ["new", "a", "b", "c", "d"],
+            "nothing arranged: newest first"
+        );
+        assert_eq!(
+            titles(&listed(&["c", "a", "b", "d"])),
+            ["new", "c", "a", "b", "d"],
+            "a session not saved yet has no id and is never arranged"
+        );
+        // A session saved since the order was kept (`d`) is new, so it sits
+        // on top of the arranged ones; an id that is gone is skipped.
+        assert_eq!(
+            titles(&listed(&["gone", "c", "a", "b"])),
+            ["new", "d", "c", "a", "b"]
+        );
+    }
+
+    #[test]
+    fn a_session_moves_in_front_of_another_or_to_the_end() {
+        let list = ids(&["a", "b", "c", "d"]);
+        assert_eq!(moved(&list, "c", Some("a")), ids(&["c", "a", "b", "d"]));
+        assert_eq!(moved(&list, "a", Some("d")), ids(&["b", "c", "a", "d"]));
+        assert_eq!(moved(&list, "a", None), ids(&["b", "c", "d", "a"]));
+        assert_eq!(moved(&list, "b", Some("b")), list, "onto itself: no move");
+        assert_eq!(moved(&list, "b", Some("zz")), ids(&["a", "c", "d", "b"]));
+    }
+
+    #[test]
+    fn one_workspaces_order_replaces_its_ids_and_leaves_the_others() {
+        let kept = ids(&["x", "a", "y", "b"]);
+        assert_eq!(
+            ordered(&kept, &ids(&["b", "a"])),
+            ids(&["x", "y", "b", "a"])
+        );
+        let many: Vec<String> = (0..ORDER_KEPT + 3).map(|n| n.to_string()).collect();
+        let cut = ordered(&many, &[]);
+        assert_eq!(cut.len(), ORDER_KEPT);
+        assert_eq!(cut[0], "3", "the oldest go first");
+    }
+
+    #[test]
+    fn a_workspace_counts_the_turns_that_finished_unseen_in_its_sessions() {
+        let mut one = open(0, Some("a"), "a", State::Done);
+        one.unread = 2;
+        let mut two = open(1, Some("b"), "b", State::Done);
+        two.unread = 1;
+        assert_eq!(unread(&[one, two, open(2, None, "c", State::Idle)]), 3);
+        assert_eq!(unread(&[]), 0);
     }
 
     #[test]

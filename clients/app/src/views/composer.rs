@@ -58,8 +58,9 @@ const POLL: Duration = Duration::from_millis(150);
 const ROW: f32 = 18.75;
 /// One character of it, for estimating where a long line wraps.
 const CHAR: f32 = 7.5;
-/// The text's room beside the box's padding, the send button and the sidebar.
-const CHROME: f32 = super::sidebar::WIDTH + 32. + 70.;
+/// The text's room beside the box's padding and the send button; the sidebar's
+/// width (`Workspace::sidebar_width`) comes off the window too.
+const CHROME: f32 = 32. + 70.;
 /// The padding gpui-component puts inside an editor (its `Medium` size: 10 px
 /// across, 8 px down), which the composer takes back with a negative margin.
 const EDITOR_PAD: (f32, f32) = (10., 8.);
@@ -1238,7 +1239,8 @@ pub(super) fn render(
     ws.follow_files(cx);
 
     let text = ws.composer.text(cx);
-    let columns = ((window.viewport_size().width.as_f32() - CHROME) / CHAR) as usize;
+    let columns =
+        ((window.viewport_size().width.as_f32() - ws.sidebar_width() - CHROME) / CHAR) as usize;
     let height = rows_for(&text, columns) as f32 * ROW + 2. + 2. * EDITOR_PAD.1;
     let images: Vec<Attached> = ws
         .composer

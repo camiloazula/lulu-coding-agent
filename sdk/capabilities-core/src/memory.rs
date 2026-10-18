@@ -10,6 +10,7 @@
 //! that resource and its [`SessionLayout`], never through a path constant.
 
 use std::fmt;
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
 use async_trait::async_trait;
@@ -47,13 +48,50 @@ pub struct TranscriptHit {
     pub meta: SessionMeta,
     /// The words around the first match, on one line.
     pub quote: String,
+    /// Where the match is in [`Self::quote`], in bytes: what a frontend marks.
+    pub matched: Range<usize>,
+}
+
+/// The words around a match, and where the match is in them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Quote {
+    /// The text around the match, on one line.
+    pub text: String,
+    /// The match in [`Self::text`], in bytes.
+    pub matched: Range<usize>,
+}
+
+/// Append `piece` to `out` with each run of whitespace as one space, none at
+/// the start (the first `lead` bytes of `out` are a mark, not text) and none at
+/// the end (`pending` holds a space back until more text comes). Returns where
+/// `piece`'s first character landed in `out`.
+fn push_collapsed(
+    out: &mut String,
+    lead: usize,
+    piece: &[char],
+    pending: &mut bool,
+) -> Option<usize> {
+    let mut first = None;
+    for ch in piece {
+        if ch.is_whitespace() {
+            *pending = out.len() > lead;
+            continue;
+        }
+        if std::mem::take(pending) {
+            out.push(' ');
+        }
+        first.get_or_insert(out.len());
+        out.push(*ch);
+    }
+    first
 }
 
 /// The text around the first place `query` (any case) is in `text`, on one
-/// line and cut at whole words, with `…` where it was cut; `None` when it
-/// is not there or `query` is blank.
+/// line and cut at whole words, with `…` where it was cut, and where the match
+/// is in it; `None` when it is not there or `query` is blank. This is the one
+/// matcher: a frontend marks [`Quote::matched`] and finds nothing again.
 #[must_use]
-pub fn quote_around(text: &str, query: &str) -> Option<String> {
+pub fn quote_around(text: &str, query: &str) -> Option<Quote> {
     let query: Vec<char> = query.trim().chars().flat_map(char::to_lowercase).collect();
     if query.is_empty() {
         return None;
@@ -81,13 +119,24 @@ pub fn quote_around(text: &str, query: &str) -> Option<String> {
             to = last + 1 + space;
         }
     }
-    let said: String = chars[from..to].iter().collect();
-    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
-    Some(format!(
-        "{}{said}{}",
-        if from > 0 { "…" } else { "" },
-        if to < chars.len() { "…" } else { "" }
-    ))
+    let mut said = String::new();
+    if from > 0 {
+        said.push('…');
+    }
+    let lead = said.len();
+    let mut pending = false;
+    push_collapsed(&mut said, lead, &chars[from..first], &mut pending);
+    let start =
+        push_collapsed(&mut said, lead, &chars[first..=last], &mut pending).unwrap_or(said.len());
+    let end = said.len();
+    push_collapsed(&mut said, lead, &chars[last + 1..to], &mut pending);
+    if to < chars.len() {
+        said.push('…');
+    }
+    Some(Quote {
+        text: said,
+        matched: start..end,
+    })
 }
 
 /// What you and the assistant wrote in `messages`, one message a line,
@@ -278,7 +327,11 @@ pub trait SessionMemory: Send + Sync + 'static {
                 continue;
             };
             if let Some(quote) = quote_around(&spoken_text(&messages), query) {
-                hits.push(TranscriptHit { meta, quote });
+                hits.push(TranscriptHit {
+                    meta,
+                    quote: quote.text,
+                    matched: quote.matched,
+                });
             }
         }
         hits
@@ -308,13 +361,45 @@ mod tests {
     #[test]
     fn a_quote_is_the_text_around_the_match_on_one_line_at_whole_words() {
         let text = "First we looked at the shell card.\n\nThen we agreed to move the runtime to its own thread, which keeps the window free of it and the whole thing simpler to test.";
+        let found = quote_around(text, "MOVE the runtime").unwrap();
         assert_eq!(
-            quote_around(text, "MOVE the runtime").as_deref(),
-            Some("…to move the runtime to its own thread, which keeps the window free of it…")
+            found.text,
+            "…to move the runtime to its own thread, which keeps the window free of it…"
         );
+        assert_eq!(&found.text[found.matched], "move the runtime");
         assert_eq!(quote_around(text, "nowhere"), None);
         assert_eq!(quote_around(text, "  "), None);
-        assert_eq!(quote_around("move it", "move").as_deref(), Some("move it"));
+        let short = quote_around("move it", "move").unwrap();
+        assert_eq!((short.text.as_str(), short.matched), ("move it", 0..4));
+    }
+
+    /// The range is in the quote as built: whitespace collapsed (also inside
+    /// the match), the cut marked, multi-byte text on character boundaries.
+    #[test]
+    fn the_match_is_where_the_quote_has_it() {
+        let text = "the  bridge
+
+hands   calls  to the runtime";
+        let found = quote_around(
+            text,
+            "bridge
+
+hands",
+        )
+        .unwrap();
+        assert_eq!(found.text, "the bridge hands calls to the runtime");
+        assert_eq!(&found.text[found.matched.clone()], "bridge hands");
+
+        let spaced = quote_around("see the   bridge here", "the   bridge").unwrap();
+        assert_eq!(&spaced.text[spaced.matched], "the bridge");
+
+        let text = "ça marche: ÉTÉ — 夏 ok, and a long way of words after it so the end is cut off at a word";
+        let found = quote_around(text, "été").unwrap();
+        assert_eq!(&found.text[found.matched], "ÉTÉ");
+        let far = format!("{} 夏 end", "word ".repeat(40));
+        let found = quote_around(&far, "夏").unwrap();
+        assert!(found.text.starts_with('…'));
+        assert_eq!(&found.text[found.matched], "夏");
     }
 
     #[test]

@@ -108,8 +108,15 @@ pub struct Workspace {
     /// is. A turn that ends while they are not looking is `done` in the
     /// sidebar until they look.
     looking: bool,
-    /// A turn finished since the person last looked.
-    unseen: bool,
+    /// How many turns finished since the person last looked.
+    unseen: u32,
+    /// The width of what sits left of the centre column: the sidebar, the rail
+    /// or nothing (`Shell::sidebar_width` tells it). A window of one session
+    /// with no shell draws the sidebar's width.
+    sidebar: f32,
+    /// How many times the session was drawn: a test reads it to see what a
+    /// notification elsewhere in the window redraws.
+    renders: u64,
     /// How many times the session was saved: the sidebar lists it again each
     /// time (a title, a time).
     saves: u32,
@@ -177,7 +184,9 @@ impl Workspace {
             search: None,
             shell: None,
             looking: true,
-            unseen: false,
+            unseen: 0,
+            sidebar: sidebar::WIDTH,
+            renders: 0,
             saves: 0,
             clearing: false,
             starters: Starters::default(),
@@ -282,7 +291,7 @@ impl Workspace {
             // they do; a turn that ended in a problem is `stopped early`
             // instead, which does not wait to be looked at.
             if !self.looking {
-                self.unseen = true;
+                self.unseen = self.unseen.saturating_add(1);
             }
         }
         // The meter moved: the inspector reads again the figures it explains,
@@ -423,11 +432,50 @@ impl Workspace {
             State::Running
         } else if self.conversation.stopped() {
             State::Stopped
-        } else if self.unseen {
+        } else if self.unseen > 0 {
             State::Done
         } else {
             State::Idle
         }
+    }
+
+    /// Where the ring beside the session stands: one of `icons::RING_TICKS`
+    /// turns of the window's tick while a turn runs, `0` otherwise. The
+    /// sidebar draws it, and learns of a new turn of it only through this.
+    #[must_use]
+    pub fn ring(&self) -> u32 {
+        if self.conversation.running() {
+            self.tick % crate::icons::RING_TICKS
+        } else {
+            0
+        }
+    }
+
+    /// How many turns finished since the person last looked at the session.
+    #[must_use]
+    pub fn unread(&self) -> u32 {
+        self.unseen
+    }
+
+    /// The width of what sits left of the centre column.
+    #[must_use]
+    pub fn sidebar_width(&self) -> f32 {
+        self.sidebar
+    }
+
+    /// Take the width of the sidebar (or the rail, or nothing); the session
+    /// is drawn again when it changes.
+    pub fn set_sidebar_width(&mut self, width: f32, cx: &mut Context<Self>) {
+        if (self.sidebar - width).abs() > f32::EPSILON {
+            self.sidebar = width;
+            cx.notify();
+        }
+    }
+
+    /// How many times the session has been drawn.
+    #[must_use]
+    pub fn renders(&self) -> u64 {
+        self.renders
     }
 
     /// The session's name until it is saved under one: the first line of its
@@ -453,8 +501,8 @@ impl Workspace {
             return;
         }
         self.looking = looking;
-        if looking && self.unseen {
-            self.unseen = false;
+        if looking && self.unseen > 0 {
+            self.unseen = 0;
         }
         cx.notify();
     }
@@ -533,6 +581,7 @@ async fn reserve_session_id(
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
         transcript::sync_cards(self, window, cx);
         let t = *tokens(cx);
         let narrow = window.viewport_size().width.as_f32() < pane::REPLACES_BELOW;

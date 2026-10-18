@@ -244,7 +244,7 @@ pub fn tick(paint: Colour) -> Icon {
 }
 
 /// Ticks in one turn of the ring.
-const RING_TICKS: u32 = 8;
+pub const RING_TICKS: u32 = 8;
 
 /// The ring (§5, `⠋` and `⊙`): one turn in eight ticks of the window's clock
 /// (`Workspace::tick`, 80 ms like the TUI's), still when the clock is held.

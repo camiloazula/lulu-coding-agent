@@ -26,8 +26,6 @@
 //! It is gathered once at start-up ([`Welcome::gather`]) and kept on the
 //! App, so a reflow prints the same block again, for the new width.
 
-use std::path::{Path, PathBuf};
-
 use capability_permission::Mode;
 use ratatui::{
     style::{Modifier, Style},
@@ -210,7 +208,9 @@ impl Welcome {
                 .as_deref()
                 .map(|dir| crate::format::home(dir, home.as_deref()))
                 .unwrap_or_default(),
-            branch: workspace.as_deref().and_then(git_branch),
+            branch: workspace
+                .as_deref()
+                .and_then(capability_workspace_context::branch_of),
             languages: languages
                 .iter()
                 .take(LANGUAGES)
@@ -424,31 +424,6 @@ fn workspace_in(workspace: &str, budget: usize) -> String {
         crate::ui_text::display_width("…/") + crate::ui_text::display_width(name)
     });
     crate::format::path(workspace, None, budget.max(least.min(whole)))
-}
-
-/// The branch checked out in the repository holding `dir`: its `.git` (a
-/// folder, or a worktree's file naming one) found from `dir` upwards, and
-/// the branch its `HEAD` names. `None` outside a repository or on a
-/// detached `HEAD`.
-pub(crate) fn git_branch(dir: &Path) -> Option<String> {
-    let dot_git = dir
-        .ancestors()
-        .map(|dir| dir.join(".git"))
-        .find(|path| path.exists())?;
-    let git_dir = if dot_git.is_dir() {
-        dot_git
-    } else {
-        let pointer = std::fs::read_to_string(&dot_git).ok()?;
-        let target = PathBuf::from(pointer.trim().strip_prefix("gitdir:")?.trim());
-        match dot_git.parent() {
-            Some(parent) if target.is_relative() => parent.join(target),
-            _ => target,
-        }
-    };
-    let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
-    head.trim()
-        .strip_prefix("ref: refs/heads/")
-        .map(str::to_string)
 }
 
 #[cfg(test)]

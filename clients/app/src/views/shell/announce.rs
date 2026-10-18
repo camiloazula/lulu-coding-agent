@@ -18,6 +18,17 @@ impl Shell {
         let Some(at) = self.slot_of_key(key) else {
             return;
         };
+        // The ring beside a running session turns with that session's tick
+        // (`Workspace::ring`). The sidebar is told only of a new turn of it,
+        // and only while it is drawn: a hidden sidebar costs no frame, and
+        // nothing else about the window changes with it.
+        let ring = self.open[at].ws.read(cx).ring();
+        if ring != self.open[at].ring {
+            self.open[at].ring = ring;
+            if !self.sidebar_hidden {
+                cx.notify();
+            }
+        }
         let now = Self::glance(self.open[at].ws.read(cx));
         let before = std::mem::replace(&mut self.open[at].last, now.clone());
         if now == before {

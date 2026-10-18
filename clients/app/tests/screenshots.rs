@@ -28,6 +28,9 @@ mod palette_help;
 #[cfg(target_os = "macos")]
 #[path = "screenshots/review.rs"]
 mod review;
+#[cfg(target_os = "macos")]
+#[path = "screenshots/sidebar.rs"]
+mod sidebar;
 
 #[cfg(target_os = "macos")]
 #[path = "screenshots/boards.rs"]
@@ -69,7 +72,7 @@ mod closing;
 mod macos {
     use super::{
         boards, cards, closing, commands, composer, files, golden, inspector, kept, live,
-        palette_help, sessions, settings, theme,
+        palette_help, sessions, settings, sidebar, theme,
     };
     use std::path::PathBuf;
 
@@ -331,7 +334,22 @@ mod macos {
             settings::providers(context(), &out, dark);
             palette_help::help(context(), &out, dark);
             files::board(context(), &out, dark);
+            sidebar_boards(&out, dark);
         }
+    }
+
+    /// The sidebar's boards, and the flows that run on real memory.
+    fn sidebar_boards(out: &std::path::Path, dark: bool) {
+        sidebar::boards(context(), out, dark, false);
+        sidebar::boards(context(), out, dark, true);
+        sidebar::arranging_and_searching(context(), out, dark);
+    }
+
+    /// The sidebar's flows that draw no board.
+    fn sidebar_flows() {
+        sidebar::the_rail(context());
+        sidebar::the_ring_turns(context());
+        sidebar::the_centre_column_has_the_rails_width(context());
     }
 
     pub(crate) fn run() {
@@ -368,6 +386,15 @@ mod macos {
                 files::board(context(), &out_dir(), dark);
             }
             files::run(context);
+            golden::finish(false);
+            return;
+        }
+        // `-- sidebar`: the sidebar's boards and flows.
+        if std::env::args().nth(1).as_deref() == Some("sidebar") {
+            for dark in [true, false] {
+                sidebar_boards(&out_dir(), dark);
+            }
+            sidebar_flows();
             golden::finish(false);
             return;
         }
@@ -414,6 +441,7 @@ mod macos {
         sessions::reloads_reach_every_agent(context());
         closing::closing_a_session(context());
         closing::closing_a_workspace(context());
+        sidebar_flows();
         // The live turn runs once: it chooses the Lulu home, which a process
         // does once, so it is dark only.
         live::turn(context(), out_dir());

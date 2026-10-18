@@ -16,6 +16,7 @@
 //! answers it, and only the very question the notification was about.
 
 mod announce;
+mod arranging;
 mod closing;
 mod search;
 
@@ -28,8 +29,8 @@ use agent::capabilities_core::{SessionMemory, SessionMeta};
 use gpui_kit::component::input::InputState;
 use gpui_kit::{
     div, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, Styled as _, Subscription, Task,
-    TestSupportExt as _, WeakEntity, Window,
+    ParentElement as _, PathPromptOptions, Render, StyleRefinement, Styled as _, Subscription,
+    Task, TestSupportExt as _, WeakEntity, Window,
 };
 
 use super::{settings, sidebar, toast, Link, Tab, Workspace};
@@ -55,6 +56,9 @@ const FINISHED_FOR: Duration = Duration::from_secs(8);
 const KEEP_AFTER: Duration = Duration::from_millis(400);
 /// The most results the search lists.
 const RESULTS: usize = 20;
+/// Under this window width the sidebar shows its state icons only (`app.md`
+/// §7).
+pub(super) const COMPACT_BELOW: f32 = 1180.;
 
 /// What starts agents and reads sessions: absent in a window of scripted
 /// sessions (a test's).
@@ -82,6 +86,8 @@ struct Glance {
     pane_tab: Tab,
     /// How many times it was saved.
     saves: u32,
+    /// Turns finished since it was looked at: the workspace's count.
+    unread: u32,
 }
 
 /// A session open in the window.
@@ -94,6 +100,9 @@ struct Slot {
     /// (groups are only ever added).
     group: usize,
     last: Glance,
+    /// Where its ring stood when the sidebar was last told (see
+    /// `Shell::changed`).
+    ring: u32,
     _watch: Subscription,
 }
 
@@ -113,6 +122,9 @@ pub(super) struct Hit {
     pub key: PathBuf,
     /// The words around the match in the transcript; none for a title.
     pub quote: Option<String>,
+    /// The match in [`Self::quote`], in bytes: the capability's own, marked in
+    /// the sidebar. Empty for a title.
+    pub matched: std::ops::Range<usize>,
     pub when: String,
 }
 
@@ -143,8 +155,11 @@ struct Resume {
 enum Starting {
     /// A saved session, by id.
     Saved(String),
-    /// A new session in the group at this place.
-    New(usize),
+    /// A new session in the workspace of this folder (resolved), as it was
+    /// after this many closes of it: a workspace's place in the list moves
+    /// (it is dragged, others are closed), its folder does not, and a close
+    /// ends the start that was on its way.
+    New(PathBuf, u64),
 }
 
 /// The window's root view.
@@ -171,6 +186,11 @@ pub struct Shell {
     pane_to_restore: Option<(bool, Tab)>,
     size: Option<(f32, f32)>,
     sidebar_hidden: bool,
+    /// The window is narrower than [`COMPACT_BELOW`]: the sidebar shows its
+    /// state icons only. Read from the window each time it is drawn.
+    compact: bool,
+    /// The sessions you arranged, in order (see [`directory::arrange`]).
+    order: Vec<String>,
     pub(super) search: Search,
     clock: Clock,
     /// The window is in front.
@@ -238,6 +258,8 @@ impl Shell {
             .collect();
         let mut this = Self {
             sidebar_hidden: kept.sidebar_hidden,
+            compact: false,
+            order: kept.order.clone(),
             size: kept.size,
             env,
             groups,
@@ -377,6 +399,8 @@ impl Shell {
                     id: ws.current.clone(),
                     title: ws.title(),
                     state: ws.state(),
+                    ring: ws.ring(),
+                    unread: ws.unread(),
                 }
             })
             .collect()
@@ -401,7 +425,10 @@ impl Shell {
                     .collect();
                 (
                     at,
-                    directory::entries(&group.saved, &here, Some(self.front)),
+                    directory::arrange(
+                        directory::entries(&group.saved, &here, Some(self.front)),
+                        &self.order,
+                    ),
                 )
             })
             .collect()
@@ -451,6 +478,7 @@ impl Shell {
             pane_open: ws.pane_open(),
             pane_tab: ws.pane_tab(),
             saves: ws.saves,
+            unread: ws.unread(),
         }
     }
 
@@ -489,6 +517,7 @@ impl Shell {
             ws,
             group,
             last,
+            ring: 0,
             _watch: watch,
         });
         let at = self.open.len() - 1;
@@ -578,7 +607,9 @@ impl Shell {
             self.switch_to(at, window, cx);
             return;
         }
-        self.start(path, Starting::New(group), None, window, cx);
+        let key = self.groups[group].key.clone();
+        let marker = Starting::New(key.clone(), self.closes_of(&key));
+        self.start(path, marker, None, window, cx);
     }
 
     /// Open the session `id`: in front if it is open, else on an agent
@@ -1095,6 +1126,7 @@ impl Shell {
             settings_size: settings::kept_size(cx).or(self.kept.settings_size),
             sidebar_hidden: self.sidebar_hidden,
             workspaces: self.groups.iter().map(|group| group.path.clone()).collect(),
+            order: self.order.clone(),
         };
         if state != self.kept {
             // Written off the window's thread: the home may be on a slow
@@ -1185,6 +1217,8 @@ fn nothing_open(t: &crate::theme::Tokens) -> impl IntoElement {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
+        self.set_width(window.bounds().size.width.as_f32());
+        let width = self.sidebar_width();
         let refocus = std::mem::take(&mut self.refocus);
         if let Some(front) = self.front().cloned() {
             // What Pick up says of its session, read here because the session
@@ -1197,7 +1231,13 @@ impl Render for Shell {
                 .map(|pick| pick.id.clone());
             let meta = pick.and_then(|id| self.meta_of(&id, cx));
             front.update(cx, |ws, cx| {
-                ws.pick_up_meta = meta;
+                // The session is drawn from its own cache (below): what the
+                // shell hands it draws it again only when it changes.
+                if ws.pick_up_meta != meta {
+                    ws.pick_up_meta = meta;
+                    cx.notify();
+                }
+                ws.set_sidebar_width(width, cx);
                 if refocus {
                     ws.composer_takes_keyboard(window, cx);
                 }
@@ -1225,7 +1265,12 @@ impl Render for Shell {
                     .min_w_0()
                     .h_full()
                     .child(match front {
-                        Some(front) => front.into_any_element(),
+                        // Cached: a notice to the shell (a ring turning in the
+                        // sidebar) draws the sidebar, not the session in front
+                        // again; the session draws itself when it is notified.
+                        Some(front) => front
+                            .cached(StyleRefinement::default().size_full())
+                            .into_any_element(),
                         None => nothing_open(&t).into_any_element(),
                     })
                     .children(gutter),

@@ -1068,7 +1068,9 @@ recent sessions (they are in `/resume` and `ctrl+k`).
   rows beside the logo's seven: `lulu` (accent bold), the version and
   `coding agent for local LLMs` (hint); the workspace (muted, shortened from
   the left behind `…/`, never past its own name) and its branch and
-  languages (hint); a blank row; Model, Mode (with its blurb), Reason and
+  languages (hint), the branch being the one the workspace-context
+  capability reads for every request, in a linked worktree too (its `.git` is
+  a file naming its own git folder); a blank row; Model, Mode (with its blurb), Reason and
   Guide, labels in hint and values in text (`not set` in hint when unknown);
   the Mode value is the mode's icon and word in its token (§9.3), the blurb
   in hint.

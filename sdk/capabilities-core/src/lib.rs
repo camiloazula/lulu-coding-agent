@@ -55,7 +55,7 @@ pub use hooks::{
 };
 pub use live_setting::LiveSetting;
 pub use memory::{
-    quote_around, MemoryError, SessionLayout, SessionMemory, SessionMeta, TranscriptHit,
+    quote_around, MemoryError, Quote, SessionLayout, SessionMemory, SessionMeta, TranscriptHit,
     SEARCH_SCOPE,
 };
 pub use plain_text::{is_hostile, mark_hostile, sanitize_text};

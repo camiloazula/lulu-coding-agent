@@ -55,7 +55,7 @@ fn facts() -> Facts {
     Facts::new(agent::Config::default(), Some(model))
 }
 
-fn saved(list: &[(&str, &str, &str)]) -> Vec<SessionRow> {
+pub(crate) fn saved(list: &[(&str, &str, &str)]) -> Vec<SessionRow> {
     list.iter()
         .map(|(id, title, when)| SessionRow {
             id: (*id).to_string(),
@@ -474,7 +474,7 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 
 /// A session saved through the memory capability: your first words, an
 /// answer.
-fn save_session(
+pub(crate) fn save_session(
     bridge: &Bridge,
     memory: &Arc<dyn SessionMemory>,
     id: &str,
