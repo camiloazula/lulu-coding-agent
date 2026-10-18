@@ -655,6 +655,16 @@ badge and its notifications are written against the Metal path.
   #451 (PR #468). *Done when:* a person has opened `just run-app` on a local
   provider, typed a turn, dropped a file, answered a question from the other
   session's notification and seen the badge.
+- **A saved session could replay its steps from the journal.** The decision on
+  #488 is that a frontend shows a saved turn as your message and the answer
+  ([sessions.md](design/sessions.md)). The memory capability's `events.jsonl`
+  holds a line per tool run (tool, target, exit code, a short summary,
+  timestamps) and the turn's problem, so a replay of steps from it is possible
+  if wanted. *From:* #488 (PR #507). *Where:* the memory capability (a read of
+  the journal through the `SessionMemory` resource) and the reducer's replay
+  input (`Transcript::replay_saved`). *Done when:* a replayed turn draws the
+  steps the journal still holds, treats a line as untrusted (it is
+  workspace-writable and trimmed to 400 lines), and says what it could not keep.
 - **The sidebar does not collapse to glyphs under 1180 px.** The first design
   drew it; the window can be 1100 px wide and keeps its 260 px sidebar (`⌘B`
   hides it). *From:* #451 (PR #468), #458 (PR #477). *Where:* `views/shell.rs`,

@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use agent::model::{Message, Part, Role};
+use agent::present;
 
 use super::server::text_chunk;
 use super::{
@@ -89,6 +90,16 @@ impl AcpState {
         let cwd = saved_cwd
             .map(Path::to_path_buf)
             .or_else(|| self.active_cwd());
+        // What the editor is about to see is the words of each turn: say so
+        // first, as a message (an editor folds a thought), so it does not join
+        // the last answer. A session reopened empty has nothing to say.
+        if !messages.is_empty() {
+            self.chunk(
+                cx,
+                sid,
+                SessionUpdate::AgentMessageChunk(text_chunk(present::SAVED_KEEPS.to_string())),
+            )?;
+        }
         for update in history_updates(messages, cwd.as_deref()) {
             self.chunk(cx, sid, update)?;
         }

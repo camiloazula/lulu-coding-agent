@@ -74,6 +74,7 @@ pub(crate) async fn run(
     for notice in config.notices {
         crate::slash::sys_msg(&mut app, notice);
     }
+    announce_resumed(&mut app);
     // Every step row and the question card shorten paths against the one
     // workspace root the TUI scans.
     crate::turn::step::set_workspace_root(&app.composer.fp_root);
@@ -109,6 +110,14 @@ pub(crate) async fn run(
     finish_with_teardown(result, teardown)
 }
 
+/// A session opened with `--session` is loaded before the terminal starts, so
+/// no `/resume` load notice follows: it says here what the TUI shows of it.
+fn announce_resumed(app: &mut App) {
+    if let Some(id) = app.session_id.clone() {
+        crate::slash::sys_msg(app, agent::present::session_loaded(&id));
+    }
+}
+
 fn finish_with_teardown(run: Result<RunOutcome>, teardown: Result<()>) -> Result<RunOutcome> {
     match (run, teardown) {
         (Ok(outcome), Ok(())) => Ok(outcome),
@@ -138,9 +147,45 @@ async fn run_until_termination(
 
 #[cfg(test)]
 mod tests {
+    use crate::app::App;
+
     use super::{
-        finish_with_teardown, run_until_termination, terminal::TerminationSignal, RunOutcome,
+        announce_resumed, finish_with_teardown, run_until_termination, terminal::TerminationSignal,
+        RunOutcome,
     };
+
+    #[test]
+    fn a_session_opened_at_startup_says_what_the_tui_shows_of_it() {
+        let app = |session: Option<&str>| {
+            App::new(
+                None,
+                std::sync::Arc::new(agent::Config::default()),
+                std::sync::Arc::new(agent::Config::default()),
+                session.map(str::to_string),
+                Vec::new(),
+            )
+        };
+        let said = |app: &App| {
+            app.conversation
+                .transcript
+                .pending_blocks
+                .iter()
+                .filter_map(|block| match block {
+                    crate::turn::TurnBlock::System { text } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<String>>()
+        };
+
+        let mut resumed = app(Some("3fa2c1"));
+        announce_resumed(&mut resumed);
+        assert_eq!(said(&resumed), [agent::present::session_loaded("3fa2c1")]);
+        assert!(said(&resumed)[0].contains("not the steps behind them"));
+
+        let mut fresh = app(None);
+        announce_resumed(&mut fresh);
+        assert!(said(&fresh).is_empty(), "a new session has nothing to say");
+    }
 
     #[tokio::test]
     async fn termination_returns_without_waiting_for_the_run_loop() {

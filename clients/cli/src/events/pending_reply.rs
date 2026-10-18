@@ -253,7 +253,7 @@ mod tests {
     /// answers, not the steps) in the notice the load leaves, in the words
     /// every frontend uses.
     #[tokio::test]
-    async fn a_loaded_session_says_it_kept_the_words_only() {
+    async fn a_loaded_session_says_it_shows_the_words_only() {
         let mut app = test_app();
         let generation = app
             .begin_agent_reply(PendingAgentReplyKind::SessionLoad)
@@ -272,7 +272,7 @@ mod tests {
         )
         .await;
 
-        let said = format!("Session loaded: 3fa2c1. {}", agent::present::SAVED_KEEPS);
+        let said = agent::present::session_loaded("3fa2c1");
         assert!(
             app.conversation.transcript.pending_blocks.iter().any(
                 |block| matches!(block, crate::turn::TurnBlock::System { text } if *text == said)

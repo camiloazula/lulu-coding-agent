@@ -231,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_replayed_from_a_saved_session_says_it_kept_the_words_only() {
+    fn a_turn_replayed_from_a_saved_session_says_it_shows_the_words_only() {
         let saved = FrameTurn {
             saved: true,
             ..turn(0, 0, 0, Some(0))
