@@ -102,4 +102,14 @@ ignore = [
     { id = "RUSTSEC-2024-0384", reason = "instant: via parking_lot in the GPUI tree" },
     { id = "RUSTSEC-2024-0436", reason = "paste: a proc-macro of gpui-pre, no runtime code" },
     { id = "RUSTSEC-2026-0206", reason = "rustybuzz: text shaping inside resvg in the GPUI tree" },
+    # `zvariant`, `zbus_names` and `zvariant_derive` were merged into `zbus` 6
+    # (released 2026-10-16). They reach lulu on Linux only, through
+    # `secret-service` 5.2.0 and `zbus-secret-service-keyring-store` 1.0.1, the
+    # keyring store of `sdk/credential-store`; both still depend on `zbus` 5 and
+    # no release moves them. Informational "unmaintained" notices, not
+    # vulnerabilities. Re-check on 2026-11-18, or when either crate releases on
+    # `zbus` 6: bump it, then drop these three lines.
+    { id = "RUSTSEC-2026-0370", reason = "zvariant: merged into zbus 6; via secret-service on Linux" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names: merged into zbus 6; via secret-service on Linux" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: merged into zbus 6; via secret-service on Linux" },
 ]
