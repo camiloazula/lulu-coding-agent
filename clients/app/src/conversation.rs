@@ -248,6 +248,12 @@ impl Conversation {
         }
     }
 
+    /// The last answer, as `/copy` takes it: the reducer's reply, what the
+    /// model wrote since its last tool call, across a thought or a notice.
+    pub fn last_answer(&self) -> &str {
+        self.transcript.reply()
+    }
+
     /// A turn runs: the send button is Stop.
     pub fn running(&self) -> bool {
         self.transcript.live.streaming

@@ -400,9 +400,8 @@ How they are built, where it differs from the first design, and why:
 - **Commands**: `/model`, `/mode`, `/effort`, `/thinking` and `/profile` open
   their popover (their arguments are not read yet); `/context` and `/compact`
   are the inspector's, `/aside`, `/retry` and `!cmd` the cards', the setting
-  commands Settings', `/resume` the sidebar's search. Four builtins are not in
-  the app yet and say `… is not available yet`: `/clear`, `/copy`, `/skills`
-  and `/status` (`docs/backlog.md`).
+  commands Settings', `/resume` the sidebar's search, and `/status`, `/skills`,
+  `/clear` and `/copy` are §10's. Every command the terminal lists is in the app.
 - A popover's focused row is `raised` alone (no `›`), and the popover sits
   above the composer's box, level with its left edge.
 
@@ -616,15 +615,48 @@ command with key, alias and description, filterable), What each tool does
 `Catalog`), About (the mark, the version, the tagline `agent::present::TAGLINE`, and under them the app's third-party notices, `THIRD-PARTY-NOTICES-lulu-app.md` embedded at build time, as a list that scrolls).
 One window at a time: opening it again brings it forward. It takes `esc`
 (clear the filter, then close) and the filter has the keyboard, so letters
-narrow the list; a section starts unfiltered. A key whose part of the app is
-not built yet is marked `not built yet` in Keys (`Act::built`, the one list
-the window's own "not available yet" notice reads too). The Help menu, the
+narrow the list; a section starts unfiltered. A key
+whose widget is not built yet is marked `not built yet` in Keys
+(`Binding::pending`); every command is built, so the window has no "not
+available yet" notice for one, and a command with no arm in
+`Workspace::run_builtin` does not compile. The Help menu, the
 sidebar's Help item and `?` on an empty composer open it too (`?` is typed
-anywhere else). The list scrolls; the first design's `… 9 more` is that scroll. The first
-design gave Skills a sheet of its own, from the sidebar's Skills item and
-`/skills`; it is not built, and both say `… is not available yet`
-(`docs/backlog.md`). A skill runs from the palette's Skills group or as
-`/name`.
+anywhere else). The list scrolls; the first design's `… 9 more` is that scroll. A skill runs
+from the palette's Skills group or as `/name`.
+
+`/status`, `/skills`, `/clear` and `/copy` do what the terminal does with
+them, reached through the SDK and the one dispatcher
+(`Workspace::run_builtin`, `views/sheets.rs`), from the composer, the palette,
+the menu bar and, for Skills, the sidebar's item:
+
+- **`/status`** opens a read-only popover (§9.12, "read only") of `agent::status_report`'s rows, the groups of the terminal's
+  sheet in its order (Workspace, Model, Limits, OpenAI, Capabilities, Checks,
+  then Warnings), each fact a labelled row: `changed files` is among the
+  capabilities', counted from the io capability's record alone
+  ([frontends.md](frontends.md)). The agent is asked (`AgentOp::StatusSnapshot`)
+  and the popover says `reading the status…` until it answers; it opens on the
+  first warning, and the line under the list is the focused row's whole value,
+  else `report.note()`. Facts are rows the cursor stops on, and `enter` does
+  nothing.
+- **`/skills [text]`**, the palette's row and the sidebar's Skills item open the
+  Skills popover ("saved in your config"): project skills first, then global
+  ones, then Reload under Folders; `text` fills the filter, so `/skills
+  reload` lands on Reload. A project skill is a switch for its trust, which
+  `enter` flips in the config in use and writes to the user's config (the
+  sheet stays open); a global skill is locked, always trusted. Reload reads
+  the folders again and hands the agent the config. The rows, their words and
+  the trust change are `capability_skills::sheet`, the terminal's too.
+- **`/clear`** sends `AgentOp::NewSession`, as the terminal does, and the
+  reducer takes the agent's `SessionCleared`: the transcript, the cards, the
+  queue and the pane go, the session has no id until its next message reserves
+  one (the saved session stays as it was, and the next one starts its own
+  record of the files its tools change), and the tray says `Conversation
+  cleared.`. While a turn runs it asks first, in a popover ("asks first")
+  whose focused row is `Keep the conversation`; `Clear the conversation` stops
+  the turn. With no agent to reset, the view is cleared and the tray says so.
+- **`/copy`** puts `Transcript::reply()` on the clipboard, scrubbed of what a
+  terminal would obey (`sanitize_text`), and the tray says `Copied last
+  response to clipboard (N chars).`, or `Nothing to copy yet.`.
 
 ## 11. Screens
 

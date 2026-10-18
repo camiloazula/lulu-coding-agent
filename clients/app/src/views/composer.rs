@@ -72,6 +72,12 @@ pub enum Which {
     Model,
     Effort,
     Profile,
+    /// `/status`: the report, read only.
+    Status,
+    /// `/skills`: the skills and their trust.
+    Skills,
+    /// `/clear` while a turn runs: asks first.
+    Clear,
 }
 
 /// A popover that is open.
@@ -718,6 +724,9 @@ impl Workspace {
             }
             Which::Effort => popovers::effort(&self.facts),
             Which::Model => popovers::model(self.facts.config(), self.facts.model_ref(), &[]),
+            Which::Status => popovers::status_loading(),
+            Which::Skills => self.skills_sheet(),
+            Which::Clear => popovers::clear_ask(),
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -886,6 +895,8 @@ impl Workspace {
                     cx,
                 );
             }
+            // The Skills sheet stays open: a switch is flipped in place.
+            Answer::Choose { id, .. } if which == Which::Skills => self.skills_chosen(&id, cx),
             Answer::Choose { id, save } => {
                 self.close_popover(window, cx);
                 match which {
@@ -908,6 +919,13 @@ impl Workspace {
                             self.set_model(model, save, cx);
                         }
                     }
+                    Which::Clear => {
+                        if id == popovers::CLEAR {
+                            self.clear_now(cx);
+                        }
+                    }
+                    // Facts to read; the Skills sheet answered above.
+                    Which::Status | Which::Skills => {}
                 }
             }
         }
@@ -1040,7 +1058,7 @@ impl Workspace {
 
     /// Make a change the default: the user's config file is written (off this
     /// thread) and the agent is handed the new config for later sessions.
-    fn save_default(
+    pub(super) fn save_default(
         &mut self,
         change: impl Fn(&mut agent::Config) + 'static,
         cx: &mut Context<Self>,

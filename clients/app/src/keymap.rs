@@ -65,50 +65,6 @@ impl Act {
         }
     }
 
-    /// Whether the window does it yet. The rest are items whose part of the
-    /// app comes later (sessions, the review pane, the context
-    /// inspector): the window says so when one is asked for, and Help marks the
-    /// key. The one list both read.
-    #[must_use]
-    pub const fn built(self) -> bool {
-        match self {
-            Self::Palette
-            | Self::About
-            | Self::ToggleSidebar
-            | Self::CloseTop
-            | Self::ReviewPane
-            | Self::Commit => true,
-            Self::Command(builtin) => matches!(
-                builtin,
-                Builtin::Keys
-                    | Builtin::Settings
-                    | Builtin::Provider
-                    | Builtin::Capabilities
-                    | Builtin::Mcp
-                    | Builtin::Browser
-                    | Builtin::Websearch
-                    | Builtin::Logger
-                    | Builtin::Telemetry
-                    | Builtin::Exit
-                    | Builtin::Mode
-                    | Builtin::Model
-                    | Builtin::Effort
-                    | Builtin::Thinking
-                    | Builtin::Profile
-                    | Builtin::Context
-                    | Builtin::Compact
-                    | Builtin::Aside
-                    | Builtin::Retry
-                    | Builtin::Resume
-            ),
-            Self::CycleMode
-            | Self::NewSession
-            | Self::OpenWorkspace
-            | Self::SearchSessions
-            | Self::Switch(_) => true,
-        }
-    }
-
     /// Where its chord is listened for: the conversation's window for the
     /// ones a widget could want for itself (`⇧⇥`, `⌘⏎`), so a widget's own
     /// binding, deeper in the tree, wins; everywhere for the app's own.
@@ -209,8 +165,7 @@ pub struct Binding {
     pub word: &'static str,
     /// The rest, when a word is not enough.
     pub detail: &'static str,
-    /// The key is not handled yet (a typed key whose widget comes later);
-    /// a chorded row is pending while its act is not [`Act::built`].
+    /// The key is not handled yet (a typed key whose widget comes later).
     pub pending: bool,
 }
 
@@ -265,7 +220,7 @@ impl Binding {
     /// Whether the window does it yet.
     #[must_use]
     pub fn built(&self) -> bool {
-        !self.pending && self.chords.iter().all(|chord| chord.act.built())
+        !self.pending
     }
 
     const fn chords(mut self, chords: &'static [Chord]) -> Self {

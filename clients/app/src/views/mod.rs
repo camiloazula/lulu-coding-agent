@@ -14,6 +14,7 @@ pub mod palette;
 pub mod pane;
 mod popover;
 pub mod settings;
+mod sheets;
 mod shell;
 mod sidebar;
 mod toast;
@@ -236,6 +237,7 @@ impl Workspace {
                     self.pane.reset();
                     self.clear_queue();
                     self.transcript.reset();
+                    self.conversation_cleared(cx);
                 }
                 AgentEvent::TurnIdle => idle = true,
                 _ => {}

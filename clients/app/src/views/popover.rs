@@ -210,8 +210,12 @@ fn list(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElemen
 fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
     let id = row.id.clone();
     let actionable = row.actionable();
-    let chosen = matches!(row.kind, Kind::Choice { chosen: true });
+    let chosen = matches!(
+        row.kind,
+        Kind::Choice { chosen: true } | Kind::Toggle { on: true }
+    );
     let locked = matches!(row.kind, Kind::Locked);
+    let fact = matches!(row.kind, Kind::Fact);
     let value = if locked && row.value.is_empty() {
         "locked".to_string()
     } else {
@@ -223,6 +227,14 @@ fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<Workspace>) -> An
         t.ok
     } else {
         t.hint
+    };
+    // A fact's value is what you came to read.
+    let described = if row.failing {
+        t.err
+    } else if fact {
+        t.text
+    } else {
+        t.muted
     };
     h_flex()
         .id(SharedString::from(format!("popover-row-{}", row.id)))
@@ -255,7 +267,7 @@ fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<Workspace>) -> An
                 .min_w_0()
                 // A reason is read whole, so it wraps; the rest is one line.
                 .when(!row.failing, gpui_kit::Styled::truncate)
-                .text_color(if row.failing { t.err } else { t.muted })
+                .text_color(described)
                 .child(row.describe.clone()),
         )
         .child(

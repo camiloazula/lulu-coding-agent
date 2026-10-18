@@ -387,6 +387,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
         &kept_saver,
         &state_path,
     );
+    super::commands::then_run_them_live(&mut cx, handle.into(), &shell, &ws);
 
     bridge
         .block_on_for(DEADLINE, async move { fleet.shutdown().await })

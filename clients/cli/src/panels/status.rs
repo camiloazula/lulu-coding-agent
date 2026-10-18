@@ -18,21 +18,10 @@ pub(crate) struct StatusSheet {
 impl StatusSheet {
     pub(crate) fn new(report: StatusReport) -> Self {
         let mut rows = Vec::new();
-        for (group, facts) in [
-            ("Workspace", report.workspace),
-            ("Model", report.model),
-            ("Limits", report.limits),
-            ("OpenAI", report.openai),
-            ("Capabilities", report.capabilities),
-            ("Checks", report.checks),
-        ] {
-            rows.extend(facts.into_iter().map(|fact| row(group, fact)));
+        for (group, facts) in report.groups() {
+            rows.extend(facts.iter().map(|fact| row(group, fact)));
         }
-        let note = if report.warnings.is_empty() {
-            "No warnings: the setup looks sound for this model."
-        } else {
-            "Warnings: fix these for the model to work as it should."
-        };
+        let note = report.note();
         rows.extend(report.warnings.iter().enumerate().map(|(at, warning)| {
             Row::fact(&format!("warning/{at}"), warning, None)
                 .detail(warning)
@@ -57,7 +46,7 @@ impl StatusSheet {
 }
 
 /// A fact under its group: its field as a label, its value on the right.
-fn row(group: &str, fact: StatusRow) -> Row {
+fn row(group: &str, fact: &StatusRow) -> Row {
     Row::fact(
         &format!("{group}/{}", fact.field),
         &crate::format::label(&fact.field),

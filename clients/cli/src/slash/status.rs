@@ -13,14 +13,11 @@ pub(crate) async fn status(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
         .await
         .is_err()
     {
-        show_error(app, "Status is unavailable because the agent stopped.");
+        show_error(app, agent::status_report::AGENT_STOPPED);
         return;
     }
     let Ok(report) = response.await else {
-        show_error(
-            app,
-            "Status is unavailable because the agent stopped responding.",
-        );
+        show_error(app, agent::status_report::AGENT_NOT_ANSWERING);
         return;
     };
 

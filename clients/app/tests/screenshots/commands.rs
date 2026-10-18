@@ -1,0 +1,551 @@
+//! `/status`, `/clear`, `/copy` and `/skills` (`app.md` §10), headless: each
+//! one runs from the composer, the palette and the menu bar, which all go
+//! through the one dispatcher, and says what the terminal says. The live flow
+//! (`live.rs`) runs them against a started agent too.
+
+use std::path::PathBuf;
+
+use agent::commands::Builtin;
+use agent::{AgentEvent, StatusReport, StatusRow};
+use gpui_kit::component::Root;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{
+    px, size, AppContext as _, ElementId, Entity, HeadlessAppContext, SharedString, WindowHandle,
+};
+use lulu_app::facts::Facts;
+use lulu_app::keymap::{Act, Do};
+use lulu_app::views::{Which, Workspace};
+
+/// How a command is asked for.
+#[derive(Clone, Copy, Debug)]
+enum Route {
+    /// Typed in the composer and sent.
+    Composer,
+    /// `⌘K`, the name, `enter`.
+    Palette,
+    /// The menu bar's item (and the sidebar's, the keys': the action).
+    Menu,
+}
+
+const ROUTES: [Route; 3] = [Route::Composer, Route::Palette, Route::Menu];
+
+fn window(cx: &mut HeadlessAppContext, folder: PathBuf) -> (WindowHandle<Root>, Entity<Workspace>) {
+    cx.update(|cx| {
+        lulu_app::keymap::bind(cx);
+        lulu_app::views::on_app_action(cx);
+    });
+    let model: agent::ModelRef = "openai:nemotron-3.5-lightning".parse().unwrap();
+    let facts = Facts::new(agent::Config::default(), Some(model));
+    let mut entity = None;
+    let handle = cx
+        .open_window(
+            size(px(lulu_app::WINDOW_SIZE.0), px(lulu_app::WINDOW_SIZE.1)),
+            |window, cx| {
+                let workspace = cx.new(|cx| {
+                    let mut ws = Workspace::new(None, None, facts, folder, window, cx);
+                    ws.hold_clock_still();
+                    ws
+                });
+                entity = Some(workspace.clone());
+                let shell = lulu_app::views::Shell::over(workspace, window, cx);
+                cx.new(|cx| Root::new(shell, window, cx))
+            },
+        )
+        .unwrap();
+    (handle, entity.unwrap())
+}
+
+fn frame(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+fn press(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
+    cx.update_window(handle.into(), |_, window, cx| window.press(key, cx))
+        .unwrap();
+    frame(cx, handle);
+}
+
+fn type_text(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, text: &str) {
+    cx.update_window(handle.into(), |_, window, cx| window.input(text, cx))
+        .unwrap();
+}
+
+fn has(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: impl Into<ElementId>) -> bool {
+    let id: ElementId = id.into();
+    cx.update_window(handle.into(), |_, window, _| window.try_find(id).is_some())
+        .unwrap()
+}
+
+/// Ask for `builtin` by `route`.
+fn ask(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    ws: &Entity<Workspace>,
+    builtin: Builtin,
+    route: Route,
+) {
+    frame(cx, handle);
+    match route {
+        Route::Composer => {
+            cx.update_window(handle.into(), |_, window, cx| {
+                ws.update(cx, |ws, cx| {
+                    ws.set_composer_text(&format!("/{}", builtin.name()), window, cx);
+                });
+            })
+            .unwrap();
+            press(cx, handle, "enter");
+        }
+        Route::Palette => {
+            press(cx, handle, "cmd-k");
+            type_text(cx, handle, builtin.name());
+            frame(cx, handle);
+            press(cx, handle, "enter");
+        }
+        Route::Menu => {
+            cx.update_window(handle.into(), |_, window, cx| {
+                window.dispatch_action(Box::new(Do(Act::Command(builtin))), cx);
+            })
+            .unwrap();
+            frame(cx, handle);
+        }
+    }
+}
+
+fn saying(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Option<String> {
+    cx.update(|cx| ws.read(cx).saying(cx))
+}
+
+fn turns(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> usize {
+    cx.update(|cx| ws.read(cx).conversation.turns().len())
+}
+
+fn text(data: &str) -> AgentEvent {
+    AgentEvent::TextDelta {
+        data: data.to_string(),
+    }
+}
+
+/// A turn that said `answer` and ended.
+fn answered(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>, answer: &[AgentEvent]) {
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.begin_turn("what is it?", cx);
+            let mut events = answer.to_vec();
+            events.extend([
+                AgentEvent::Done {
+                    input_tokens: 10,
+                    output_tokens: 5,
+                },
+                AgentEvent::TurnIdle,
+            ]);
+            ws.apply_events(events, cx);
+        });
+    });
+}
+
+/// `/status` opens the report as a read-only popover, the SDK's groups and
+/// rows (`changed files` among the capabilities', the `Limits` group), and
+/// opens on the first warning.
+fn status(mut cx: HeadlessAppContext) {
+    let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu-coding-agent"));
+    for route in ROUTES {
+        ask(&mut cx, handle, &ws, Builtin::Status, route);
+        cx.update(|cx| {
+            assert_eq!(
+                ws.read(cx).open_popover_kind(),
+                Some(Which::Status),
+                "{route:?}"
+            );
+        });
+        let report = StatusReport {
+            workspace: vec![StatusRow::new("cwd", "lulu-coding-agent")],
+            model: vec![StatusRow::new("max tokens", "4096")],
+            limits: vec![StatusRow::new(
+                "context window",
+                "32768 tokens (from the engine)",
+            )],
+            openai: Vec::new(),
+            capabilities: vec![StatusRow::new("changed files", "2 (1 modified, 1 added)")],
+            checks: vec![StatusRow::new("grounding", "off")],
+            warnings: vec!["No API key is set for openai.".to_string()],
+        };
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.show_status_report(&report, cx)));
+        frame(&mut cx, handle);
+        for row in [
+            "Workspace/cwd",
+            "Model/max tokens",
+            "Limits/context window",
+            "Capabilities/changed files",
+            "Checks/grounding",
+            "warning/0",
+        ] {
+            assert!(
+                has(&mut cx, handle, format!("popover-row-{row}")),
+                "{route:?}: the {row} row"
+            );
+        }
+        assert!(!has(&mut cx, handle, "popover-row-OpenAI/strict tools"));
+        // Read only: `enter` on a fact does nothing, `esc` closes.
+        press(&mut cx, handle, "enter");
+        cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(Which::Status)));
+        press(&mut cx, handle, "escape");
+        cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), None));
+    }
+
+    // With no agent to ask, the sheet stays on its reading line until a
+    // report is handed in.
+    ask(&mut cx, handle, &ws, Builtin::Status, Route::Menu);
+    assert!(has(&mut cx, handle, "popover"));
+    assert!(!has(&mut cx, handle, "popover-row-Workspace/cwd"));
+}
+
+/// `/copy` puts the reducer's last answer on the clipboard, scrubbed of what
+/// a terminal would obey, and says so in the terminal's words.
+fn copy(mut cx: HeadlessAppContext) {
+    let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu-coding-agent"));
+    for route in ROUTES {
+        // Before any answer there is nothing to copy.
+        ask(&mut cx, handle, &ws, Builtin::Copy, route);
+        assert_eq!(
+            saying(&mut cx, &ws).as_deref(),
+            Some(agent::present::NOTHING_TO_COPY),
+            "{route:?}"
+        );
+    }
+
+    // A thought in the middle of the answer does not cut it, and a control
+    // sequence in the model's text does not reach the clipboard.
+    answered(
+        &mut cx,
+        &ws,
+        &[
+            text("The bridge hands calls over. "),
+            AgentEvent::ThinkingDelta {
+                data: "wait, what else?".to_string(),
+            },
+            text("A `oneshot` returns\u{1b}[2J the reply."),
+        ],
+    );
+    let expected = "The bridge hands calls over. A `oneshot` returns[2J the reply.";
+    for route in ROUTES {
+        cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(String::new())));
+        ask(&mut cx, handle, &ws, Builtin::Copy, route);
+        let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+        assert_eq!(copied.as_deref(), Some(expected), "{route:?}");
+        assert_eq!(
+            saying(&mut cx, &ws),
+            Some(agent::present::copied_last_response(
+                expected.chars().count()
+            )),
+            "{route:?}"
+        );
+    }
+    assert_eq!(turns(&mut cx, &ws), 1, "no turn was started for it");
+}
+
+/// `/clear` starts a new conversation: the turns, the queue and the cards go,
+/// the next message is a new session's. A turn that runs makes it ask first,
+/// and `esc` keeps the conversation.
+fn clear(mut cx: HeadlessAppContext) {
+    let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu-coding-agent"));
+    for route in ROUTES {
+        answered(&mut cx, &ws, &[text("An answer.")]);
+        cx.update(|cx| {
+            ws.update(cx, |ws, _| {
+                ws.current = Some("s-1".to_string());
+                ws.notices.push("an old notice".to_string());
+            });
+        });
+        assert_eq!(turns(&mut cx, &ws), 1);
+        ask(&mut cx, handle, &ws, Builtin::Clear, route);
+        assert_eq!(
+            turns(&mut cx, &ws),
+            0,
+            "{route:?}: the conversation is gone"
+        );
+        cx.update(|cx| {
+            let ws = ws.read(cx);
+            assert_eq!(
+                ws.current, None,
+                "{route:?}: the next message reserves an id"
+            );
+            assert!(ws.notices.is_empty());
+            assert_eq!(
+                ws.open_popover_kind(),
+                None,
+                "{route:?}: a turn that ended asks nothing"
+            );
+        });
+        // With no agent to reset, the view is cleared all the same and says so.
+        assert_eq!(
+            saying(&mut cx, &ws).as_deref(),
+            Some(agent::present::CLEARED_AGENT_GONE)
+        );
+    }
+
+    // While a turn runs, with a message queued behind it and a side question
+    // open, it asks first.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("first", cx)));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.input("second", cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(
+        has(&mut cx, handle, ("queued", 0usize)),
+        "queued behind the turn"
+    );
+    for route in ROUTES {
+        ask(&mut cx, handle, &ws, Builtin::Clear, route);
+        cx.update(|cx| {
+            assert_eq!(
+                ws.read(cx).open_popover_kind(),
+                Some(Which::Clear),
+                "{route:?}"
+            );
+        });
+        assert_eq!(
+            turns(&mut cx, &ws),
+            1,
+            "nothing is cleared before the answer"
+        );
+        // The safe row has the focus: enter keeps the conversation.
+        press(&mut cx, handle, "enter");
+        cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), None));
+        assert_eq!(turns(&mut cx, &ws), 1, "{route:?}: kept");
+        assert!(has(&mut cx, handle, ("queued", 0usize)));
+    }
+    ask(&mut cx, handle, &ws, Builtin::Clear, Route::Composer);
+    press(&mut cx, handle, "escape");
+    assert_eq!(turns(&mut cx, &ws), 1, "esc keeps the conversation");
+    ask(&mut cx, handle, &ws, Builtin::Clear, Route::Composer);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("popover-row-clear", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert_eq!(turns(&mut cx, &ws), 0, "cleared once confirmed");
+    assert!(
+        !has(&mut cx, handle, ("queued", 0usize)),
+        "the queue is dropped"
+    );
+    cx.update(|cx| assert!(!ws.read(cx).conversation.running()));
+}
+
+/// `/skills`, the menu and the sidebar's Skills item open the sheet; a project
+/// skill's switch pins and unpins its trust in the config in use, and the
+/// sheet stays open; `/skills reload` narrows it to the Reload row.
+fn skills(mut cx: HeadlessAppContext) {
+    let folder = tempfile::tempdir().unwrap();
+    let skill = folder.path().join(".agents/skills/demo");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: demo\ndescription: A skill for the test\n---\nBody\n",
+    )
+    .unwrap();
+    let (handle, ws) = window(&mut cx, folder.path().to_path_buf());
+    let pins = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| {
+            use capability_skills::SkillsConfigExt as _;
+            ws.read(cx).facts.config().skills_trusted_pins().len()
+        })
+    };
+    for route in ROUTES {
+        ask(&mut cx, handle, &ws, Builtin::Skills, route);
+        cx.update(|cx| {
+            assert_eq!(
+                ws.read(cx).open_popover_kind(),
+                Some(Which::Skills),
+                "{route:?}"
+            );
+        });
+        assert!(
+            has(&mut cx, handle, "popover-row-project:demo"),
+            "{route:?}"
+        );
+        assert!(has(&mut cx, handle, "popover-row-reload"), "{route:?}");
+        press(&mut cx, handle, "escape");
+    }
+
+    // The sidebar's Skills item (the third of its foot).
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("nav", 2usize), cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update(|cx| {
+        assert_eq!(
+            ws.read(cx).open_popover_kind(),
+            Some(Which::Skills),
+            "sidebar"
+        );
+    });
+
+    // Trust it, and the sheet is still there; trust it no more.
+    assert_eq!(pins(&mut cx), 0);
+    for (flipped, now) in [("trusted", 1), ("untrusted", 0)] {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.click("popover-row-project:demo", cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        assert_eq!(pins(&mut cx), now, "{flipped}");
+        cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(Which::Skills)));
+    }
+    press(&mut cx, handle, "escape");
+
+    // `/skills reload` fills the filter.
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.set_composer_text("/skills reload", window, cx);
+        });
+    })
+    .unwrap();
+    press(&mut cx, handle, "enter");
+    cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(Which::Skills)));
+    assert!(has(&mut cx, handle, "popover-row-reload"));
+    assert!(
+        !has(&mut cx, handle, "popover-row-project:demo"),
+        "the filter narrowed it"
+    );
+    press(&mut cx, handle, "enter");
+    assert_eq!(
+        saying(&mut cx, &ws).as_deref(),
+        Some(capability_skills::sheet::REFRESHED)
+    );
+    assert_eq!(turns(&mut cx, &ws), 0, "no command started a turn");
+}
+
+pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
+    status(context());
+    copy(context());
+    clear(context());
+    skills(context());
+}
+
+/// The four commands against a started agent, in the live flow: `/status`
+/// shows the agent's own report, `/skills` lists what its folders hold,
+/// `/copy` takes the answer its last turn streamed, and `/clear` resets the
+/// agent, so the next message is saved as a session of its own.
+pub(crate) fn then_run_them_live(
+    cx: &mut HeadlessAppContext,
+    handle: gpui_kit::AnyWindowHandle,
+    shell: &Entity<lulu_app::views::Shell>,
+    ws: &Entity<Workspace>,
+) {
+    let wait = |cx: &mut HeadlessAppContext,
+                what: &str,
+                ready: &dyn Fn(&mut HeadlessAppContext) -> bool| {
+        let started = std::time::Instant::now();
+        while !ready(cx) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            cx.run_until_parked();
+            cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+                .unwrap();
+            assert!(
+                started.elapsed() < super::live::DEADLINE,
+                "timed out waiting for {what}"
+            );
+        }
+    };
+    let typed = |cx: &mut HeadlessAppContext, line: &str| {
+        cx.update_window(handle, |_, window, cx| {
+            ws.update(cx, |ws, cx| ws.set_composer_text(line, window, cx));
+            window.render_frame(cx);
+            window.press("enter", cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+    };
+    cx.update_window(handle, |_, window, cx| {
+        shell.update(cx, |shell, cx| shell.switch_to(0, window, cx));
+        window.render_frame(cx);
+    })
+    .unwrap();
+    wait(cx, "the first session to be idle", &|cx| {
+        cx.update(|cx| !ws.read(cx).conversation.running())
+    });
+    let before = cx.update(|cx| ws.read(cx).conversation.turns().len());
+    assert!(before > 0, "the live flow said something");
+    let old_id = cx
+        .update(|cx| ws.read(cx).current.clone())
+        .expect("a saved session");
+
+    // /status: the agent's report, asked for on the session's id.
+    typed(cx, "/status");
+    wait(cx, "the report", &|cx| {
+        cx.update_window(handle, |_, window, _| {
+            window.try_find("popover-row-Workspace/cwd").is_some()
+        })
+        .unwrap()
+    });
+    cx.update_window(handle, |_, window, cx| {
+        for row in ["Model/model", "Capabilities/changed files"] {
+            assert!(
+                window
+                    .try_find(SharedString::from(format!("popover-row-{row}")))
+                    .is_some(),
+                "the agent's report has {row}"
+            );
+        }
+        window.press("escape", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+
+    // /skills: this folder has none; Reload is there.
+    typed(cx, "/skills");
+    cx.update_window(handle, |_, window, _| {
+        assert!(window.try_find("popover-row-reload").is_some());
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.press("escape", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+
+    // /copy: what the last turn streamed.
+    typed(cx, "/copy");
+    let copied = cx
+        .update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
+        .expect("the answer is on the clipboard");
+    assert!(!copied.is_empty());
+    assert_eq!(
+        cx.update(|cx| ws.read(cx).saying(cx)),
+        Some(agent::present::copied_last_response(copied.chars().count()))
+    );
+
+    // /clear: the agent resets and answers, and the next message is a new
+    // session's.
+    typed(cx, "/clear");
+    wait(cx, "the conversation to clear", &|cx| {
+        cx.update(|cx| ws.read(cx).conversation.turns().is_empty())
+    });
+    cx.update(|cx| assert_eq!(ws.read(cx).current, None));
+    cx.update_window(handle, |_, window, cx| {
+        window.input("and again", cx);
+        window.render_frame(cx);
+        window.click("send", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    wait(cx, "the new session to be saved", &|cx| {
+        cx.update(|cx| {
+            let ws = ws.read(cx);
+            !ws.conversation.running() && ws.current.is_some()
+        })
+    });
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_ne!(ws.current.as_deref(), Some(old_id.as_str()));
+        assert_eq!(ws.conversation.turns().len(), 1, "only the new message");
+    });
+}

@@ -839,3 +839,22 @@ fn every_way_the_tui_offers_is_a_button() {
     );
     assert!(Problem::AgentGone.ways().is_empty(), "nothing to press");
 }
+
+#[test]
+fn copy_and_clear_say_the_same_words_in_every_frontend() {
+    use crate::present::{
+        copied_last_response, copy_failed, CLEARED_AGENT_GONE, CONVERSATION_CLEARED,
+        NOTHING_TO_COPY,
+    };
+    assert_eq!(NOTHING_TO_COPY, "Nothing to copy yet.");
+    assert_eq!(
+        copied_last_response(12),
+        "Copied last response to clipboard (12 chars)."
+    );
+    assert_eq!(copy_failed("no display"), "Copy failed: no display");
+    assert_eq!(CONVERSATION_CLEARED, "Conversation cleared.");
+    assert_eq!(
+        CLEARED_AGENT_GONE,
+        "The local view was cleared, but the agent is unavailable."
+    );
+}

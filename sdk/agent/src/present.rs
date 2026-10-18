@@ -735,6 +735,27 @@ pub fn sentence(text: &str) -> String {
 /// question is run again from scratch.
 pub const RETRYING: &str = "Running the last question again from scratch.";
 
+/// What `/copy` says when there is no answer yet to copy.
+pub const NOTHING_TO_COPY: &str = "Nothing to copy yet.";
+
+/// What `/copy` says once the last answer is on the clipboard.
+#[must_use]
+pub fn copied_last_response(chars: usize) -> String {
+    format!("Copied last response to clipboard ({chars} chars).")
+}
+
+/// What `/copy` says when the clipboard would not take it.
+#[must_use]
+pub fn copy_failed(why: &str) -> String {
+    format!("Copy failed: {why}")
+}
+
+/// What `/clear` says once the agent started a new conversation.
+pub const CONVERSATION_CLEARED: &str = "Conversation cleared.";
+
+/// What `/clear` says when the agent was not there to reset.
+pub const CLEARED_AGENT_GONE: &str = "The local view was cleared, but the agent is unavailable.";
+
 /// What a session is doing while a question waits for its answer: the sidebar
 /// says it beside the session, and the step it gates says it too.
 pub const WAITING_ON_YOU: &str = "waiting on you";

@@ -17,9 +17,9 @@ pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
         app,
         reset_sent,
         if reset_sent {
-            "Conversation cleared."
+            agent::present::CONVERSATION_CLEARED
         } else {
-            "The local view was cleared, but the agent is unavailable."
+            agent::present::CLEARED_AGENT_GONE
         },
     );
 }
@@ -81,16 +81,13 @@ pub(crate) fn clipboard_text(app: &App) -> String {
 
 pub(crate) fn copy(app: &mut App) {
     if app.conversation.transcript.last_response.is_empty() {
-        sys_msg(app, "Nothing to copy yet.");
+        sys_msg(app, agent::present::NOTHING_TO_COPY);
     } else {
         let text = clipboard_text(app);
         let chars = text.chars().count();
         match copy_to_clipboard(&text) {
-            Ok(()) => sys_msg(
-                app,
-                format!("Copied last response to clipboard ({chars} chars)."),
-            ),
-            Err(e) => error_msg(app, format!("Copy failed: {e}")),
+            Ok(()) => sys_msg(app, agent::present::copied_last_response(chars)),
+            Err(e) => error_msg(app, agent::present::copy_failed(&e)),
         }
     }
 }

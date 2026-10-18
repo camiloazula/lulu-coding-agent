@@ -1,30 +1,23 @@
 //! The skills sheet (§10 `/skills`): the Agent Skills the session's
 //! profile finds, by folder. A project skill is a toggle, its trust: `enter`
 //! pins it trusted in the config or removes the pin. A global skill is
-//! always trusted, so it is locked. The last row reloads the folders.
+//! always trusted, so it is locked. The last row reloads the folders. What
+//! the rows say and the trust change are the skills capability's
+//! (`capability_skills::sheet`), the same in every frontend.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent::Config;
-use capability_skills::{Skill, SkillRoot, SkillTrustState, SkillsConfigExt};
+use capability_skills::sheet::{self, Entry};
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
 use agent::config_writer::ConfigWriter;
 
-/// The reload row's id; a skill's is `root:name`.
-const RELOAD: &str = "reload";
-
-#[derive(Debug, Clone)]
-struct Found {
-    skill: Skill,
-    trust: SkillTrustState,
-}
-
 #[derive(Debug)]
 pub(crate) struct SkillsSheet {
-    found: Vec<Found>,
+    found: Vec<Entry>,
     workspace_dirs: Arc<[PathBuf]>,
     /// The session's profile, whose skill folders the sheet lists.
     profile: agent::config::Profile,
@@ -37,10 +30,8 @@ impl SkillsSheet {
         profile: agent::config::Profile,
         workspace_dirs: Arc<[PathBuf]>,
     ) -> Self {
-        let found = discover(cfg, profile, &workspace_dirs);
-        let sheet = Sheet::new("Skills", Scope::Saved, rows(&found)).with_note(
-            "Project skills ask before they load until you trust them; global skills are always trusted.",
-        );
+        let found = sheet::entries(cfg, profile, &workspace_dirs);
+        let sheet = Sheet::new("Skills", Scope::Saved, rows(&found)).with_note(sheet::NOTE);
         Self {
             found,
             workspace_dirs,
@@ -59,7 +50,7 @@ impl SkillsSheet {
 
     /// Discover the skills again, keeping the focus on its row.
     fn rebuild(&mut self, cfg: &Config) {
-        self.found = discover(cfg, self.profile, &self.workspace_dirs);
+        self.found = sheet::entries(cfg, self.profile, &self.workspace_dirs);
         self.sheet.set_rows(rows(&self.found));
     }
 
@@ -71,93 +62,46 @@ impl SkillsSheet {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let Some(found) = self.found.iter().find(|found| row_id(&found.skill) == id) else {
+        let Some(change) = self
+            .found
+            .iter()
+            .find(|found| found.id() == id)
+            .and_then(Entry::toggle)
+        else {
             return PanelAction::None;
         };
-        if found.skill.root == SkillRoot::Global {
-            return PanelAction::None;
-        }
-        let Some(key) = capability_skills::skill_trust_key(&found.skill) else {
-            return PanelAction::None;
-        };
-        let hash = found.skill.content_hash.clone();
-        match found.trust {
-            SkillTrustState::Trusted => {
-                agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| {
-                    c.remove_skill_trust_pin(&key);
-                });
-            }
-            SkillTrustState::Session | SkillTrustState::Untrusted => {
-                agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| {
-                    c.set_skill_trust_pin(key.clone(), hash.clone());
-                });
-            }
-        }
+        agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| change.apply(c));
         self.rebuild(cfg);
         PanelAction::SkillsRefresh
     }
 }
 
-fn discover(
-    cfg: &Config,
-    profile: agent::config::Profile,
-    workspace_dirs: &[PathBuf],
-) -> Vec<Found> {
-    capability_skills::discover_for_profile(profile, workspace_dirs)
-        .into_iter()
-        .map(|skill| {
-            let trust = capability_skills::trust_state_from_config(&skill, cfg);
-            Found { skill, trust }
-        })
-        .collect()
-}
-
 /// Project skills first, then global ones, each under its folder's name;
 /// then the reload action.
-fn rows(found: &[Found]) -> Vec<Row> {
-    let mut rows = Vec::new();
-    for (root, group) in [
-        (SkillRoot::Project, "Project"),
-        (SkillRoot::Global, "Global"),
-    ] {
-        for found in found.iter().filter(|found| found.skill.root == root) {
+fn rows(found: &[Entry]) -> Vec<Row> {
+    let mut rows: Vec<Row> = found
+        .iter()
+        .map(|found| {
             let skill = &found.skill;
-            let row = if root == SkillRoot::Global {
-                Row::locked(&row_id(skill), &skill.name)
-            } else {
-                // `on` is a pin in the config; a grant for this session only
-                // is not one, so it shows `off` and says so.
-                let row = Row::toggle(
-                    &row_id(skill),
-                    &skill.name,
-                    found.trust == SkillTrustState::Trusted,
-                );
-                match found.trust {
-                    SkillTrustState::Trusted => row.detail("Trusted: loads without asking"),
-                    SkillTrustState::Session => {
-                        row.detail("Trusted for this session only; enter trusts it for good")
-                    }
-                    SkillTrustState::Untrusted => row.detail("Untrusted: asks before it loads"),
+            let row = if found.can_change() {
+                let row = Row::toggle(&found.id(), &skill.name, found.pinned());
+                match found.detail() {
+                    Some(detail) => row.detail(detail),
+                    None => row,
                 }
+            } else {
+                Row::locked(&found.id(), &skill.name)
             };
-            rows.push(
-                row.describe(&first_chars(&skill.description, 72))
-                    .in_group(group),
-            );
-        }
-    }
+            row.describe(&first_chars(&skill.description, 72))
+                .in_group(found.group())
+        })
+        .collect();
     rows.push(
-        Row::action(RELOAD, "Reload", false)
-            .describe("Look for skills again")
-            .in_group("Folders"),
+        Row::action(sheet::RELOAD_ID, sheet::RELOAD_LABEL, false)
+            .describe(sheet::RELOAD_DESCRIPTION)
+            .in_group(sheet::FOLDERS_GROUP),
     );
     rows
-}
-
-/// A skill's row id: its folder and its name, since a project skill and a
-/// global one may share a name.
-fn row_id(skill: &Skill) -> String {
-    format!("{}:{}", skill.root.as_str(), skill.name)
 }
 
 fn first_chars(s: &str, max: usize) -> String {
@@ -182,7 +126,7 @@ impl SheetOwner for SkillsSheet {
     ) -> PanelAction {
         match event {
             SheetEvent::Toggle(id) => self.toggle_trust(&id, cfg, global_cfg, writer),
-            SheetEvent::Run(id) if id == RELOAD => {
+            SheetEvent::Run(id) if id == sheet::RELOAD_ID => {
                 self.rebuild(cfg);
                 PanelAction::SkillsRefresh
             }
@@ -195,6 +139,8 @@ impl SheetOwner for SkillsSheet {
 #[cfg(test)]
 mod tests {
     use crossterm::event::{KeyCode, KeyEvent};
+
+    use capability_skills::SkillsConfigExt as _;
 
     use super::*;
     use crate::panels::sheet::SheetOwner;
@@ -261,7 +207,10 @@ mod tests {
             .skills_trusted_pins()
             .keys()
             .any(|key| key.ends_with(":project")));
-        assert!(matches!(panel.found[0].trust, SkillTrustState::Trusted));
+        assert!(matches!(
+            panel.found[0].trust,
+            capability_skills::SkillTrustState::Trusted
+        ));
         assert_eq!(
             panel.sheet.focused().map(|row| &row.kind),
             Some(&crate::panels::sheet::RowKind::Toggle { on: true })
@@ -275,7 +224,10 @@ mod tests {
             .skills_trusted_pins()
             .keys()
             .any(|key| key.ends_with(":project")));
-        assert!(matches!(panel.found[0].trust, SkillTrustState::Untrusted));
+        assert!(matches!(
+            panel.found[0].trust,
+            capability_skills::SkillTrustState::Untrusted
+        ));
         std::fs::remove_file(path).ok();
     }
 
@@ -294,7 +246,7 @@ mod tests {
         assert_eq!(reload.sheet.filter_text(), "reload");
         assert_eq!(
             reload.sheet.focused().map(|row| row.id.as_str()),
-            Some(RELOAD)
+            Some(sheet::RELOAD_ID)
         );
 
         let two = SkillsSheet::new(&cfg, agent::config::DEFAULT_PROFILE, workspace_dirs.clone())
@@ -335,7 +287,7 @@ mod tests {
         ));
         assert_eq!(panel.found.len(), 1);
         panel.sheet.handle_key(KeyEvent::from(KeyCode::Backspace));
-        panel.sheet.set_focus(RELOAD);
+        panel.sheet.set_focus(sheet::RELOAD_ID);
         assert!(matches!(
             panel.handle_key(
                 KeyEvent::from(KeyCode::Enter),
@@ -348,7 +300,7 @@ mod tests {
         assert_eq!(panel.found.len(), 2);
         assert_eq!(
             panel.sheet.focused().map(|row| row.id.as_str()),
-            Some(RELOAD),
+            Some(sheet::RELOAD_ID),
             "the focus stays on the reload row"
         );
     }
