@@ -38,8 +38,8 @@ file no longer matches.
 | as-raw-xcb-connection | 1.0.1 | MIT OR Apache-2.0 |
 | ash | 0.38.0+1.3.281 | MIT OR Apache-2.0 |
 | ashpd | 0.13.13 | MIT |
-| ast-grep-core | 0.44.1 | MIT |
-| ast-grep-language | 0.44.1 | MIT |
+| ast-grep-core | 0.45.2 | MIT |
+| ast-grep-language | 0.45.2 | MIT |
 | async-broadcast | 0.7.2 | MIT OR Apache-2.0 |
 | async-channel | 2.5.0 | Apache-2.0 OR MIT |
 | async-compression | 0.4.48 | MIT OR Apache-2.0 |
@@ -56,7 +56,6 @@ file no longer matches.
 | async-task | 4.7.1 | Apache-2.0 OR MIT |
 | async-trait | 0.1.92 | MIT OR Apache-2.0 |
 | async-tungstenite | 0.32.1 | MIT |
-| atomic | 0.5.3 | Apache-2.0 OR MIT |
 | atomic-waker | 1.1.2 | Apache-2.0 OR MIT |
 | atspi | 0.29.0 | Apache-2.0 OR MIT |
 | atspi-common | 0.13.0 | Apache-2.0 OR MIT |
@@ -68,8 +67,9 @@ file no longer matches.
 | base64 | 0.22.1 | MIT OR Apache-2.0 |
 | base64 | 0.23.1 | MIT OR Apache-2.0 |
 | bit-set | 0.9.1 | Apache-2.0 OR MIT |
-| bit-set | 0.10.0 | Apache-2.0 OR MIT |
+| bit-set | 0.11.1 | Apache-2.0 OR MIT |
 | bit-vec | 0.9.1 | Apache-2.0 OR MIT |
+| bit-vec | 0.10.1 | Apache-2.0 OR MIT |
 | bit_field | 0.10.3 | Apache-2.0 OR MIT |
 | bitflags | 1.3.2 | MIT OR Apache-2.0 |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |
@@ -90,13 +90,11 @@ file no longer matches.
 | byteorder | 1.5.0 | Unlicense OR MIT |
 | byteorder-lite | 0.1.0 | Unlicense OR MIT |
 | bytes | 1.12.1 | MIT |
-| bzip2 | 0.6.1 | MIT OR Apache-2.0 |
 | calloop | 0.14.5 | MIT |
 | calloop-wayland-source | 0.4.1 | MIT |
 | cbc | 0.1.2 | MIT OR Apache-2.0 |
 | cbc | 0.2.1 | MIT OR Apache-2.0 |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
-| cgl | 0.3.2 | MIT  OR  Apache-2.0 |
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 |
 | chromiumoxide | 0.9.1 | MIT OR Apache-2.0 |
 | chromiumoxide_cdp | 0.9.1 | MIT OR Apache-2.0 |
@@ -124,9 +122,7 @@ file no longer matches.
 | core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 |
 | core-graphics | 0.24.0 | MIT OR Apache-2.0 |
 | core-graphics-types | 0.2.0 | MIT OR Apache-2.0 |
-| core-graphics2 | 0.5.2 | MIT OR Apache-2.0 |
 | core-text | 21.0.0 | MIT OR Apache-2.0 |
-| core-video | 0.5.2 | MIT OR Apache-2.0 |
 | core_detect | 1.0.0 | MIT OR Apache-2.0 |
 | core_maths | 0.1.1 | MIT |
 | cosmic-text | 0.19.0 | MIT OR Apache-2.0 |
@@ -137,7 +133,6 @@ file no longer matches.
 | crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 |
 | crossbeam-deque | 0.8.8 | MIT OR Apache-2.0 |
 | crossbeam-epoch | 0.9.21 | MIT OR Apache-2.0 |
-| crossbeam-queue | 0.3.14 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
 | crunchy | 0.2.4 | MIT |
 | crypto-common | 0.1.7 | MIT OR Apache-2.0 |
@@ -172,7 +167,6 @@ file no longer matches.
 | enumflags2_derive | 0.7.12 | MIT OR Apache-2.0 |
 | enumn | 0.1.14 | MIT OR Apache-2.0 |
 | equivalent | 1.0.2 | Apache-2.0 OR MIT |
-| erased-serde | 0.4.10 | MIT OR Apache-2.0 |
 | errno | 0.3.14 | MIT OR Apache-2.0 |
 | etagere | 0.2.15 | MIT OR Apache-2.0 |
 | euclid | 0.22.14 | MIT OR Apache-2.0 |
@@ -183,8 +177,6 @@ file no longer matches.
 | fax | 0.2.7 | MIT |
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 |
 | filedescriptor | 0.8.3 | MIT |
-| filetime | 0.2.29 | MIT OR Apache-2.0 |
-| fixedbitset | 0.5.7 | MIT OR Apache-2.0 |
 | flate2 | 1.1.10 | MIT OR Apache-2.0 |
 | float-cmp | 0.9.0 | MIT |
 | float-ord | 0.3.2 | MIT  OR  Apache-2.0 |
@@ -207,7 +199,6 @@ file no longer matches.
 | futf | 0.1.5 | MIT  OR  Apache-2.0 |
 | futures | 0.3.34 | MIT OR Apache-2.0 |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 |
-| futures-concurrency | 7.7.1 | MIT OR Apache-2.0 |
 | futures-core | 0.3.34 | MIT OR Apache-2.0 |
 | futures-executor | 0.3.34 | MIT OR Apache-2.0 |
 | futures-io | 0.3.34 | MIT OR Apache-2.0 |
@@ -231,32 +222,28 @@ file no longer matches.
 | gpu-allocator | 0.28.0 | MIT OR Apache-2.0 |
 | gpu-descriptor | 0.3.2 | MIT OR Apache-2.0 |
 | gpu-descriptor-types | 0.2.0 | MIT OR Apache-2.0 |
-| gpui-base | 0.6.1 | Apache-2.0 |
-| gpui-component | 0.6.1 | Apache-2.0 |
-| gpui-component-macros | 0.6.1 | Apache-2.0 |
-| gpui-kit | 0.6.1 | Apache-2.0 |
-| gpui-kit-assets | 0.6.1 | Apache-2.0 |
-| gpui-pre | 0.3.2 | Apache-2.0 |
-| gpui-pre-apple | 0.3.2 | Apache-2.0 |
-| gpui-pre-collections | 0.3.2 | Apache-2.0 |
-| gpui-pre-derive-refineable | 0.3.2 | Apache-2.0 |
-| gpui-pre-http-client | 0.3.2 | Apache-2.0 |
-| gpui-pre-linux | 0.3.2 | Apache-2.0 |
-| gpui-pre-macos | 0.3.2 | Apache-2.0 |
-| gpui-pre-macros | 0.3.2 | Apache-2.0 |
-| gpui-pre-media | 0.3.2 | Apache-2.0 |
-| gpui-pre-perf | 0.3.2 | Apache-2.0 |
-| gpui-pre-platform | 0.3.2 | Apache-2.0 |
-| gpui-pre-refineable | 0.3.2 | Apache-2.0 |
-| gpui-pre-scheduler | 0.3.2 | Apache-2.0 |
-| gpui-pre-shared-string | 0.3.2 | Apache-2.0 |
-| gpui-pre-sum-tree | 0.3.2 | Apache-2.0 |
-| gpui-pre-util | 0.3.2 | Apache-2.0 |
-| gpui-pre-util-macros | 0.3.2 | Apache-2.0 |
-| gpui-pre-wgpu | 0.3.2 | Apache-2.0 |
-| gpui-pre-zlog | 0.3.2 | Apache-2.0 |
-| gpui-pre-ztracing | 0.3.2 | Apache-2.0 |
-| gpui-pre-ztracing-macro | 0.3.2 | Apache-2.0 |
+| gpui-base | 0.7.3 | Apache-2.0 |
+| gpui-component | 0.7.3 | Apache-2.0 |
+| gpui-component-macros | 0.7.3 | Apache-2.0 |
+| gpui-kit | 0.7.3 | Apache-2.0 |
+| gpui-kit-assets | 0.7.3 | Apache-2.0 |
+| gpui-pre | 0.3.9 | Apache-2.0 |
+| gpui-pre-apple | 0.3.9 | Apache-2.0 |
+| gpui-pre-collections | 0.3.9 | Apache-2.0 |
+| gpui-pre-derive-refineable | 0.3.9 | Apache-2.0 |
+| gpui-pre-http-client | 0.3.9 | Apache-2.0 |
+| gpui-pre-linux | 0.3.9 | Apache-2.0 |
+| gpui-pre-macos | 0.3.9 | Apache-2.0 |
+| gpui-pre-macros | 0.3.9 | Apache-2.0 |
+| gpui-pre-platform | 0.3.9 | Apache-2.0 |
+| gpui-pre-refineable | 0.3.9 | Apache-2.0 |
+| gpui-pre-scheduler | 0.3.9 | Apache-2.0 |
+| gpui-pre-shared-string | 0.3.9 | Apache-2.0 |
+| gpui-pre-sum-tree | 0.3.9 | Apache-2.0 |
+| gpui-pre-util | 0.3.9 | Apache-2.0 |
+| gpui-pre-wgpu | 0.3.9 | Apache-2.0 |
+| gpui-pre-ztracing | 0.3.9 | Apache-2.0 |
+| gpui-pre-ztracing-macro | 0.3.9 | Apache-2.0 |
 | granit-parser | 1.3.0 | MIT OR Apache-2.0 |
 | grep-matcher | 0.1.9 | Unlicense OR MIT |
 | grep-regex | 0.1.14 | Unlicense OR MIT |
@@ -304,13 +291,12 @@ file no longer matches.
 | image-webp | 0.2.4 | MIT OR Apache-2.0 |
 | imagesize | 0.14.0 | MIT |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
-| inotify | 0.10.2 | ISC |
+| inotify | 0.11.5 | ISC |
 | inotify-sys | 0.1.8 | ISC |
 | inout | 0.1.4 | MIT OR Apache-2.0 |
 | inout | 0.2.2 | MIT OR Apache-2.0 |
 | instant | 0.1.13 | BSD-3-Clause |
 | inventory | 0.3.25 | MIT OR Apache-2.0 |
-| io-surface | 0.16.1 | MIT OR Apache-2.0 |
 | ipnet | 2.12.2 | MIT OR Apache-2.0 |
 | is-docker | 0.2.0 | MIT |
 | is-wsl | 0.4.0 | MIT |
@@ -322,10 +308,7 @@ file no longer matches.
 | khronos-egl | 6.0.0 | MIT OR Apache-2.0 |
 | kurbo | 0.13.1 | Apache-2.0 OR MIT |
 | lazy_static | 1.5.0 | MIT OR Apache-2.0 |
-| leak | 0.1.2 | Apache-2.0 OR MIT |
-| leaky-cow | 0.1.1 | MIT  OR  Apache-2.0 |
 | lebe | 0.5.3 | BSD-3-Clause |
-| libbz2-rs-sys | 0.2.5 | bzip2-1.0.6 |
 | libc | 0.2.189 | MIT OR Apache-2.0 |
 | libloading | 0.8.9 | ISC |
 | libm | 0.2.16 | MIT |
@@ -346,7 +329,7 @@ file no longer matches.
 | lyon_tessellation | 1.0.22 | MIT OR Apache-2.0 |
 | mac | 0.1.1 | MIT OR Apache-2.0 |
 | mac-notification-sys | 0.6.15 | MIT OR Apache-2.0 |
-| mach2 | 0.5.0 | BSD-2-Clause OR MIT OR Apache-2.0 |
+| mach2 | 0.6.0 | BSD-2-Clause OR MIT OR Apache-2.0 |
 | malloc_buf | 0.0.6 | MIT |
 | markdown | 1.0.0 | MIT |
 | markup5ever | 0.12.1 | MIT OR Apache-2.0 |
@@ -370,9 +353,9 @@ file no longer matches.
 | nix | 0.31.3 | MIT |
 | nohash-hasher | 0.2.0 | Apache-2.0 OR MIT |
 | normpath | 1.5.2 | MIT OR Apache-2.0 |
-| notify | 7.0.0 | CC0-1.0 |
+| notify | 8.2.0 | CC0-1.0 |
 | notify-rust | 4.18.2 | MIT OR Apache-2.0 |
-| notify-types | 1.0.1 | MIT OR Apache-2.0 |
+| notify-types | 2.1.0 | MIT OR Apache-2.0 |
 | nu-ansi-term | 0.50.3 | MIT |
 | num | 0.4.3 | MIT OR Apache-2.0 |
 | num-bigint | 0.4.8 | MIT OR Apache-2.0 |
@@ -395,7 +378,6 @@ file no longer matches.
 | objc2-core-foundation | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-graphics | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-image | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
-| objc2-core-location | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-text | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-video | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-encode | 4.1.0 | MIT |
@@ -403,6 +385,7 @@ file no longer matches.
 | objc2-foundation | 0.3.2 | MIT |
 | objc2-metal | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-quartz-core | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| objc2-security | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-user-notifications | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | object | 0.37.3 | Apache-2.0 OR MIT |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
@@ -439,10 +422,8 @@ file no longer matches.
 | png | 0.17.16 | MIT OR Apache-2.0 |
 | png | 0.18.1 | MIT OR Apache-2.0 |
 | polling | 3.11.0 | Apache-2.0 OR MIT |
-| pollster | 0.2.5 | Apache-2.0 OR MIT |
 | pollster | 0.4.0 | Apache-2.0 OR MIT |
 | polycool | 0.4.0 | MIT OR Apache-2.0 |
-| postage | 0.5.0 | MIT |
 | potential_utf | 0.1.6 | Unicode-3.0 |
 | powerfmt | 0.2.0 | MIT OR Apache-2.0 |
 | ppv-lite86 | 0.2.21 | MIT OR Apache-2.0 |
@@ -531,7 +512,6 @@ file no longer matches.
 | serde_core | 1.0.229 | MIT OR Apache-2.0 |
 | serde_derive | 1.0.229 | MIT OR Apache-2.0 |
 | serde_derive_internals | 0.30.0 | MIT OR Apache-2.0 |
-| serde_fmt | 1.1.0 | Apache-2.0 OR MIT |
 | serde_json | 1.0.151 | MIT OR Apache-2.0 |
 | serde_norway | 0.9.42 | MIT OR Apache-2.0 |
 | serde_repr | 0.1.21 | MIT OR Apache-2.0 |
@@ -546,6 +526,7 @@ file no longer matches.
 | signal-hook-registry | 1.4.8 | MIT OR Apache-2.0 |
 | simd-adler32 | 0.3.10 | MIT |
 | simdutf8 | 0.1.5 | MIT OR Apache-2.0 |
+| similar | 2.7.0 | Apache-2.0 |
 | similar | 3.2.0 | Apache-2.0 |
 | simplecss | 0.2.2 | Apache-2.0 OR MIT |
 | siphasher | 1.0.4 | MIT OR Apache-2.0 |
@@ -665,7 +646,6 @@ file no longer matches.
 | try-lock | 0.2.5 | MIT |
 | ttf-parser | 0.25.1 | MIT OR Apache-2.0 |
 | tungstenite | 0.28.0 | MIT OR Apache-2.0 |
-| typeid | 1.0.3 | MIT OR Apache-2.0 |
 | typenum | 1.20.1 | MIT OR Apache-2.0 |
 | unicase | 2.9.0 | MIT OR Apache-2.0 |
 | unicode-bidi | 0.3.18 | MIT OR Apache-2.0 |
@@ -674,12 +654,11 @@ file no longer matches.
 | unicode-id | 0.3.7 | MIT OR Apache-2.0 |
 | unicode-ident | 1.0.26 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | unicode-linebreak | 0.1.5 | Apache-2.0 |
-| unicode-properties | 0.1.4 | MIT OR Apache-2.0 |
+| unicode-properties | 0.1.3 | MIT OR Apache-2.0 |
 | unicode-script | 0.5.8 | MIT OR Apache-2.0 |
 | unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 |
 | unicode-vo | 0.1.0 | MIT OR Apache-2.0 |
 | unicode-width | 0.2.2 | MIT OR Apache-2.0 |
-| unicode-xid | 0.2.6 | MIT OR Apache-2.0 |
 | unsafe-libyaml-norway | 0.2.15 | MIT |
 | untrusted | 0.7.1 | ISC |
 | untrusted | 0.9.0 | ISC |
@@ -689,8 +668,6 @@ file no longer matches.
 | utf-8 | 0.7.6 | MIT OR Apache-2.0 |
 | utf8_iter | 1.0.4 | Apache-2.0 OR MIT |
 | uuid | 1.26.1 | Apache-2.0 OR MIT |
-| value-bag | 1.14.1 | Apache-2.0 OR MIT |
-| value-bag-serde1 | 1.14.1 | Apache-2.0 OR MIT |
 | waker-fn | 1.2.0 | Apache-2.0 OR MIT |
 | walkdir | 2.5.0 | Unlicense OR MIT |
 | want | 0.3.1 | MIT |
@@ -717,7 +694,6 @@ file no longer matches.
 | winnow | 0.7.15 | MIT |
 | winnow | 1.0.4 | MIT |
 | writeable | 0.6.4 | Unicode-3.0 |
-| x11-clipboard | 0.9.3 | MIT |
 | x11rb | 0.13.2 | MIT OR Apache-2.0 |
 | x11rb-protocol | 0.13.2 | MIT OR Apache-2.0 |
 | xcursor | 0.3.11 | MIT |
@@ -1431,6 +1407,7 @@ Used by:
 - gethostname 1.1.0
 - prost-derive 0.14.4
 - prost 0.14.4
+- similar 2.7.0
 - similar 3.2.0
 
 ```text
@@ -1643,8 +1620,8 @@ limitations under the License.
 Used by:
 - aws-lc-sys 0.45.0
 - dunce 1.0.5
-- gpui-kit-assets 0.6.1
-- gpui-kit 0.6.1
+- gpui-kit-assets 0.7.3
+- gpui-kit 0.7.3
 - opentelemetry-http 0.33.0
 - opentelemetry-otlp 0.33.0
 - opentelemetry-proto 0.33.0
@@ -1736,27 +1713,23 @@ limitations under the License.
 ### Apache License 2.0
 
 Used by:
-- gpui-pre-apple 0.3.2
-- gpui-pre-collections 0.3.2
-- gpui-pre-derive-refineable 0.3.2
-- gpui-pre-http-client 0.3.2
-- gpui-pre-linux 0.3.2
-- gpui-pre-macos 0.3.2
-- gpui-pre-macros 0.3.2
-- gpui-pre-media 0.3.2
-- gpui-pre-perf 0.3.2
-- gpui-pre-platform 0.3.2
-- gpui-pre-refineable 0.3.2
-- gpui-pre-scheduler 0.3.2
-- gpui-pre-shared-string 0.3.2
-- gpui-pre-sum-tree 0.3.2
-- gpui-pre-util-macros 0.3.2
-- gpui-pre-util 0.3.2
-- gpui-pre-wgpu 0.3.2
-- gpui-pre-zlog 0.3.2
-- gpui-pre-ztracing-macro 0.3.2
-- gpui-pre-ztracing 0.3.2
-- gpui-pre 0.3.2
+- gpui-pre-apple 0.3.9
+- gpui-pre-collections 0.3.9
+- gpui-pre-derive-refineable 0.3.9
+- gpui-pre-http-client 0.3.9
+- gpui-pre-linux 0.3.9
+- gpui-pre-macos 0.3.9
+- gpui-pre-macros 0.3.9
+- gpui-pre-platform 0.3.9
+- gpui-pre-refineable 0.3.9
+- gpui-pre-scheduler 0.3.9
+- gpui-pre-shared-string 0.3.9
+- gpui-pre-sum-tree 0.3.9
+- gpui-pre-util 0.3.9
+- gpui-pre-wgpu 0.3.9
+- gpui-pre-ztracing-macro 0.3.9
+- gpui-pre-ztracing 0.3.9
+- gpui-pre 0.3.9
 
 ```text
 Copyright 2022 - 2025 Zed Industries, Inc.
@@ -1987,9 +1960,9 @@ Apache License
 ### Apache License 2.0
 
 Used by:
-- gpui-base 0.6.1
-- gpui-component-macros 0.6.1
-- gpui-component 0.6.1
+- gpui-base 0.7.3
+- gpui-component-macros 0.7.3
+- gpui-component 0.7.3
 
 ```text
 Copyright 2024 - 2026 Longbridge <https://longbridge.com>
@@ -2638,7 +2611,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ### Creative Commons Zero v1.0 Universal
 
 Used by:
-- notify 7.0.0
+- notify 8.2.0
 
 ```text
 Creative Commons CC0 1.0 Universal
@@ -2932,7 +2905,7 @@ THIS SOFTWARE.
 ### ISC License
 
 Used by:
-- inotify 0.10.2
+- inotify 0.11.5
 
 ```text
 Copyright (c) Hanno Braun and contributors
@@ -3979,7 +3952,6 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- cgl 0.3.2
 - cocoa-foundation 0.2.1
 - cocoa 0.26.0
 - core-foundation-sys 0.8.7
@@ -3989,7 +3961,6 @@ Used by:
 - core-graphics 0.24.0
 - core-text 21.0.0
 - euclid 0.22.14
-- io-surface 0.16.1
 - string_cache 0.8.9
 - string_cache 0.9.0
 
@@ -4127,7 +4098,6 @@ DEALINGS IN THE SOFTWARE.
 Used by:
 - backtrace 0.3.76
 - cfg-if 1.0.5
-- filetime 0.2.29
 - futures-timer 3.0.4
 - openssl-probe 0.2.1
 - rustc-demangle 0.1.28
@@ -4438,40 +4408,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
-- bzip2 0.6.1
-
-```text
-Copyright (c) 2014-2025 Alex Crichton and Contributors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 
 ```
 
@@ -4812,10 +4748,9 @@ Used by:
 - heck 0.5.0
 - unicode-bidi 0.3.18
 - unicode-id 0.3.7
-- unicode-properties 0.1.4
+- unicode-properties 0.1.3
 - unicode-segmentation 1.13.3
 - unicode-width 0.2.2
-- unicode-xid 0.2.6
 
 ```text
 Copyright (c) 2015 The Rust Project Developers
@@ -4965,40 +4900,6 @@ Used by:
 
 ```text
 Copyright (c) 2015 nwin
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
-- fixedbitset 0.5.7
-
-```text
-Copyright (c) 2015-2017
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -5372,7 +5273,6 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- atomic 0.5.3
 - lock_api 0.4.14
 - parking_lot 0.12.5
 - parking_lot_core 0.9.12
@@ -7210,7 +7110,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- mach2 0.5.0
+- mach2 0.6.0
 
 ```text
 Copyright (c) 2019 Nick Fitzgerald, 2021 Yuki Okushi
@@ -7763,7 +7663,6 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- pollster 0.2.5
 - pollster 0.4.0
 
 ```text
@@ -8298,7 +8197,7 @@ THE SOFTWARE.
 ### MIT License
 
 Used by:
-- notify-types 1.0.1
+- notify-types 2.1.0
 
 ```text
 Copyright (c) 2023 Notify Contributors
@@ -8332,6 +8231,8 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
+- bit-set 0.11.1
+- bit-vec 0.10.1
 - bit-vec 0.9.1
 
 ```text
@@ -8530,41 +8431,6 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- core-graphics2 0.5.2
-- core-video 0.5.2
-
-```text
-Copyright (c) 2024 Zhou Wei
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
 - tree-sitter-yaml 0.7.2
 
 ```text
@@ -8662,7 +8528,6 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- bit-set 0.10.0
 - bit-set 0.9.1
 
 ```text
@@ -9573,36 +9438,6 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- serde_fmt 1.1.0
-
-```text
-MIT License
-
-Copyright (c) 2019 Ashley Mannix
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
 - tree-sitter-nix 0.3.0
 
 ```text
@@ -10023,37 +9858,6 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- value-bag-serde1 1.14.1
-- value-bag 1.14.1
-
-```text
-MIT License
-
-Copyright (c) 2020 sval-rs
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
 - sys-locale 0.3.2
 
 ```text
@@ -10240,36 +10044,6 @@ Used by:
 MIT License
 
 Copyright (c) 2022 1Password
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
-- postage 0.5.0
-
-```text
-MIT License
-
-Copyright (c) 2022 Austin Jones
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -10635,8 +10409,8 @@ Used by:
 - accesskit_consumer 0.38.0
 - accesskit_macos 0.26.3
 - accesskit_unix 0.22.1
-- ast-grep-core 0.44.1
-- ast-grep-language 0.44.1
+- ast-grep-core 0.45.2
+- ast-grep-language 0.45.2
 - async-stream-impl 0.3.6
 - async-stream 0.3.6
 - block2 0.6.2
@@ -10649,8 +10423,6 @@ Used by:
 - gpu-descriptor 0.3.2
 - granit-parser 1.3.0
 - harfrust 0.5.2
-- leak 0.1.2
-- leaky-cow 0.1.1
 - libm 0.2.16
 - lyon 1.0.19
 - lyon_algorithms 1.0.21
@@ -10668,7 +10440,6 @@ Used by:
 - objc2-core-foundation 0.3.2
 - objc2-core-graphics 0.3.2
 - objc2-core-image 0.3.2
-- objc2-core-location 0.3.2
 - objc2-core-text 0.3.2
 - objc2-core-video 0.3.2
 - objc2-encode 4.1.0
@@ -10676,6 +10447,7 @@ Used by:
 - objc2-foundation 0.3.2
 - objc2-metal 0.3.2
 - objc2-quartz-core 0.3.2
+- objc2-security 0.3.2
 - objc2-user-notifications 0.3.2
 - objc2 0.5.3
 - objc2 0.6.4
@@ -11019,23 +10791,6 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- x11-clipboard 0.9.3
-
-```text
-MIT License
-Copyright (c) 2017 quininer@live.com
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
 - imagesize 0.14.0
 
 ```text
@@ -11273,7 +11028,6 @@ Used by:
 - dyn-clone 1.0.20
 - endi 1.1.1
 - enumn 0.1.14
-- erased-serde 0.4.10
 - event-listener-strategy 0.5.4
 - event-listener 5.4.2
 - fastrand 2.5.0
@@ -11318,7 +11072,6 @@ Used by:
 - thiserror-impl 2.0.21
 - thiserror 1.0.69
 - thiserror 2.0.21
-- typeid 1.0.3
 - unicode-ident 1.0.26
 - unsafe-libyaml-norway 0.2.15
 - utf-8 0.7.6
@@ -12776,7 +12529,6 @@ Used by:
 - crossbeam-channel 0.5.17
 - crossbeam-deque 0.8.8
 - crossbeam-epoch 0.9.21
-- crossbeam-queue 0.3.14
 - crossbeam-utils 0.8.23
 
 ```text
@@ -12923,7 +12675,6 @@ SOFTWARE.
 
 Used by:
 - async-broadcast 0.7.2
-- futures-concurrency 7.7.1
 
 ```text
 The MIT License (MIT)
@@ -13993,63 +13744,6 @@ the following restrictions:
     misrepresented as being the original software.
 
 3. This notice may not be removed or altered from any source distribution.
-```
-
-### bzip2 and libbzip2 License v1.0.6
-
-Used by:
-- libbz2-rs-sys 0.2.5
-
-```text
-
---------------------------------------------------------------------------
-
-The original program, "bzip2", the associated library "libbzip2", and all
-documentation, are
-
-Copyright (C) 1996-2021 Julian R Seward.
-Copyright (C) 2019-2020 Federico Mena Quintero
-Copyright (C) 2021 Micah Snyder
-
-This Rust translation, "libbzip2-rs" is a derived work based on "bzip2" and
-"libbzip2", and is Copyright (C) 2024-2025 Trifecta Tech Foundation and contributors
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions
-are met:
-
-1. Redistributions of source code must retain the above copyright
-   notice, this list of conditions and the following disclaimer.
-
-2. The origin of this software must not be misrepresented; you must
-   not claim that you wrote the original software.  If you use this
-   software in a product, an acknowledgment in the product
-   documentation would be appreciated but is not required.
-
-3. Altered source versions must be plainly marked as such, and must
-   not be misrepresented as being the original software.
-
-4. The name of the author may not be used to endorse or promote
-   products derived from this software without specific prior written
-   permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS
-OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
-DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
-GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
-WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
-NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
-SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-Julian Seward, jseward@acm.org
-bzip2/libbzip2 version 1.1.0 of 6 September 2010
-
---------------------------------------------------------------------------
-
 ```
 
 

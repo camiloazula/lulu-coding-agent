@@ -174,23 +174,27 @@ crossterm     = { version = "0.29" }
 # the gates other than the app's own `-p lulu-app` recipes never build them).
 # With gpui-kit's `tree-sitter` feature and the grammars a diff or a fenced
 # block most often shows (the syntax colours of §9.7 and §9.8): gpui-component
-# 0.6.1 asks for `tree-sitter ^0.26.13`, and tree-sitter's `links` key allows
-# one version in the whole lockfile, so capability-io's ast-grep is held at
-# 0.44 (tree-sitter 0.26) until gpui-component moves to 0.27.
-gpui-kit      = { version = "=0.6.1", default-features = false, features = [
+# 0.7.3 asks for `tree-sitter ^0.26.13`, and tree-sitter's `links` key allows
+# one version in the whole lockfile, so capability-io's ast-grep is pinned
+# `=0.45.2`, the last release asking for tree-sitter ^0.26.3: ast-grep-core and
+# ast-grep-language 0.45.3 and every later release ask for tree-sitter ^0.27.0
+# and would not resolve. Re-check when a gpui-component release asks for
+# tree-sitter ^0.27 (`cargo update -p gpui-kit` then `cargo tree -i tree-sitter`).
+gpui-kit      = { version = "=0.7.3", default-features = false, features = [
     "component", "assets", "tree-sitter",
     "tree-sitter-rust", "tree-sitter-bash", "tree-sitter-python", "tree-sitter-javascript",
     "tree-sitter-typescript", "tree-sitter-tsx", "tree-sitter-go", "tree-sitter-c", "tree-sitter-cpp",
     "tree-sitter-java", "tree-sitter-css", "tree-sitter-html", "tree-sitter-toml", "tree-sitter-diff",
 ] }
-# gpui-kit 0.6.1 depends on the published `gpui-pre` crate (Zed's GPUI, Apache-2.0)
-# with `^0.3.1`; its own Cargo.lock resolves 0.3.2. We pin that exact version so
-# the resolver can never float GPUI away from the combination gpui-kit was tested with.
-gpui          = { package = "gpui-pre", version = "=0.3.2", default-features = false }
-# gpui-component 0.6.1 asks for its derive macros with `^0.6.1`, and 0.6.6 no
-# longer matches it (`IntoPlot` calls a `Plot::hover` that 0.6.1 lacks): pinned
-# to the version gpui-kit 0.6.1 ships with. Used only to hold that pin.
-gpui-component-macros = { version = "=0.6.1" }
+# gpui-kit 0.7.3 depends on the published `gpui-pre` crate (Zed's GPUI, Apache-2.0)
+# with `=0.3.9`. We pin that exact version too, so the resolver can never float
+# GPUI away from the combination gpui-kit was tested with.
+gpui          = { package = "gpui-pre", version = "=0.3.9", default-features = false }
+# gpui-component 0.7.3 asks for its derive macros with `^0.7.1`; pinned to the
+# version gpui-kit 0.7.3 ships with, as gpui-kit and gpui-pre are (0.6.6 did
+# not compile against gpui-kit 0.6.1, which is why this pin exists at all).
+# Used only to hold that pin.
+gpui-component-macros = { version = "=0.7.3" }
 
 # CLI
 clap          = { version = "4",    features = ["derive", "env", "wrap_help"] }

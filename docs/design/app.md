@@ -370,7 +370,7 @@ saves.
 ## 9. Components
 
 Each of tui.md §9's components, what the app draws for it, and the
-gpui-component widget behind it (gpui-kit 0.6.1 → gpui-component 0.6.1). Where the column says own, no
+gpui-component widget behind it (gpui-kit 0.7.3 → gpui-component 0.7.3). Where the column says own, no
 gpui-component widget fits and the app draws it from `div`s and tokens.
 
 | § | Component | In the app | Widget |
@@ -762,7 +762,7 @@ Twenty boards, forty references (each board is `app-<name>-dark.png` and
 |---|---|---|---|
 | Empty session | `app-empty-dark.png`, `app-empty-light.png` | 1440 × 900 | Two workspaces in the sidebar, one session running and one waiting in the other workspace; the composer centred with its tray; Pick up with the running session; three starters from the workspace |
 | Working | `app-working-dark.png`, `app-working-light.png` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line with a Stop button, a queued message with edit and remove |
-| Done | `app-done-dark.png`, `app-done-light.png` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed`; its message carries a dropped PNG, a thumbnail under the words (§15) |
+| Done | `app-done-dark.png`, `app-done-light.png` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed`; its message carries a dropped PNG, a thumbnail under the words (§15); its answer has a paragraph that wraps around two inline code spans |
 | Working, with the pane | `app-working-pane-dark.png`, `app-working-pane-light.png` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and `step N of M`, and the lines the command has printed so far under its command (§14) |
 | Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: two files, the first one's diff against its base, Open in editor, Revert file and Commit 2 files… (§14) |
 | Approval | `app-approval-dark.png`, `app-approval-light.png` | 1100 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
@@ -1278,8 +1278,9 @@ How the transcript differs from the first design, and what it adds:
   Python, JavaScript, TypeScript, TSX, Go, C, C++, Java, CSS, HTML, TOML,
   diff; JSON always); any other file is drawn in `text`. A diff is drawn
   again in the theme in force. Enabling the grammars holds `capability-io`'s
-  ast-grep at 0.44, which shares tree-sitter 0.26 with gpui-component (the
-  `links` key allows one tree-sitter in the lockfile).
+  ast-grep at 0.45.2, which shares tree-sitter 0.26 with gpui-component (the
+  `links` key allows one tree-sitter in the lockfile; ast-grep 0.45.3 and later
+  ask for tree-sitter 0.27, which gpui-component 0.7.3 does not accept).
 - **Answer** (§9.8). Inline code is on `accent_soft` in `accent`, in the
   interface face: the library's inline-code style takes a colour and a
   background but no font. A code span that names an existing file of the
@@ -1304,6 +1305,36 @@ How the transcript differs from the first design, and what it adds:
   clocks move with one 80 ms tick of the window (as the TUI's), which runs
   only while a turn does: a library animation asks for a frame at the
   display's rate and draws the whole window each time.
+- **gpui-kit 0.7.3** (#495). gpui-kit, gpui-pre and gpui-component-macros are
+  pinned exactly (`=0.7.3`, `=0.3.9`, `=0.7.3`). Moving from 0.6.1 changed what
+  thirty-six of the forty references draw (Help and Settings are unchanged);
+  they were re-blessed after every diff was read:
+  - an answer's Markdown is drawn at the 14 px §4 gives it (0.6.1 drew it at
+    13 px), with a taller line and a deeper list indent;
+  - the composer's text, typed or placeholder, moved 8 px to the left, onto the
+    left edge of the tray's other text (the `Editor`'s inset changed);
+  - on the Context boards (both themes, and the limits board) the `Compact now`
+    button's label moved about 1 px, and on the Sidebar and Sidebar narrow
+    boards, which show notification cards, the `Open session` label of the second card did, by the same amount;
+  - on the States board the transcript's scrollbar thumb is longer (the
+    list is a little shorter).
+- **Inline code in a wrapped paragraph** (#495). #451 saw `TextView` in 0.6.1
+  draw the word before an inline code span on a line of its own;
+  [longbridge/gpui-kit#3046](https://github.com/longbridge/gpui-kit/pull/3046)
+  ("prevent inline-code fragments from wrapping twice", in 0.6.2) is the
+  upstream fix that matches it, and the app's Markdown styling has no
+  workaround. The headless renderer did **not** reproduce the symptom on 0.6.1
+  (the new paragraph on the Done board at 1100 px, and the turn still at 1280
+  px, both drew correctly there), so the Done board's paragraph with two spans
+  that wraps is a reference for how it looks on 0.7.3, not a proof that it
+  fails on 0.6.1; the symptom was seen in the real window only. It stays on
+  the list of what a person has to check in `just run-app`
+  ([backlog](../backlog.md)).
+- **ast-grep.** `capability-io` moved from 0.44 to the exact `=0.45.2`, the
+  last release asking for tree-sitter ^0.26.3 (0.45.3 and later ask for
+  ^0.27.0). `deny.toml` lost the `bzip2-1.0.6` allowance, whose crate
+  (`libbz2-rs-sys`) is no longer in the graph, and its GPUI-tree ignores were
+  re-checked against 0.7.3 (all three crates are still in the tree).
 - **Scripted sessions.** A window on a held clock does not tick, and
   `Workspace::advance_clock` lets a script give its steps the times a board
   reads, so the screenshots are the same on every run. The tests assert on

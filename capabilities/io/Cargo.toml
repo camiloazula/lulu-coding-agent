@@ -36,10 +36,12 @@ similar            = "3"
 # gitignore-aware workspace walker.
 grep-searcher      = { workspace = true }
 grep-regex         = { workspace = true }
-# Held at 0.44 (tree-sitter 0.26) while the desktop app's gpui-component asks
-# for that tree-sitter (see the workspace manifest).
-ast-grep-core      = "0.44"
-ast-grep-language  = "0.44"
+# Pinned `=0.45.2`, the last release asking for tree-sitter ^0.26.3; 0.45.3
+# and later ask for ^0.27.0, which the desktop app's gpui-component 0.7.3
+# (tree-sitter ^0.26.13) does not accept: both link the native library (see
+# the workspace manifest).
+ast-grep-core      = "=0.45.2"
+ast-grep-language  = "=0.45.2"
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true }
