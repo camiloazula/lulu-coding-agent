@@ -176,3 +176,19 @@ by `runtime/tests/bad_model.rs` (redirected at the same timeout, run at a larger
 one, not refused at the maximum, never refused when it finishes, run again after
 a completed command between two timeouts, still redirected after a write between
 two timeouts).
+
+## What `bash` reports while it runs
+
+Not part of the tool's arguments or result, so no metadata changes: a tool
+call has `CapabilityContext::tool_progress` (`capabilities_core::ToolProgress`),
+and `bash` reports the whole lines its command prints as they arrive, both
+streams together, up to `MAX_EXCERPT_CHARS` bytes (the budget its result is
+clamped to) and never the wrapper's working-directory line. The run loop sends
+each chunk as `RunEvent::ToolProgress` and the session as
+`AgentEvent::ToolProgress`, between the call's start and end. The model sees
+none of it: the result is still the one record of the output, and a frontend
+shows the lines until the result replaces them
+([frontends](frontends.md)). Pinned by `state/progress.rs` and
+`state::tests::bash_reports_a_line_before_the_command_ends` (io),
+`runtime/tests/streamed_tool_output.rs` (the order of events) and
+`turn/tests/progress.rs` (the reducer).

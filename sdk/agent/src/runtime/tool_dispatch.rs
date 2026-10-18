@@ -4,6 +4,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
+use capabilities_core::ToolProgress;
 use model::{Decision, ToolLabel, ToolTarget, Usage};
 
 use super::capability_set::{panic_message, GateOutcome};
@@ -84,6 +85,10 @@ where
     ///
     /// Only a capability-enabled `CapabilityContext` agent installs the typed
     /// adapter; without one the handler gets a plain clone, as before.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "per-call run-loop state threaded explicitly; dispatch_tool_call is the sole caller"
+    )]
     fn handler_deps(
         &self,
         deps: &D,
@@ -92,6 +97,7 @@ where
         run_id: &str,
         id: &str,
         decision: Option<&Decision>,
+        progress: ToolProgress,
     ) -> D {
         let Some(adapter) = self.capability_adapter.as_ref() else {
             return deps.clone();
@@ -99,7 +105,7 @@ where
         let enriched = self
             .hook_ctx(deps, iteration_n, total_usage, run_id)
             .map_or_else(|| deps.clone(), adapter.handler_context);
-        (adapter.with_tool_call)(enriched, id, decision)
+        (adapter.with_tool_call)(enriched, id, decision, progress)
     }
 
     async fn call_tool(
@@ -232,9 +238,42 @@ where
                     .map_or_else(Vec::new, |context| context.workspace_dirs.to_vec());
                 let freshness_basis =
                     crate::tool_offload::capture_tool_basis_in(&workspace_dirs, name, args).await;
-                let handler_deps =
-                    self.handler_deps(deps, iteration_n, total_usage, run_id, id, decision);
-                let result = match self.call_tool(handler_deps, name, &*args).await {
+                let (progress, mut chunks) = ToolProgress::channel();
+                let handler_deps = self.handler_deps(
+                    deps,
+                    iteration_n,
+                    total_usage,
+                    run_id,
+                    id,
+                    decision,
+                    progress,
+                );
+                // What the tool reports while it runs goes out as it comes, in
+                // order and before the call's end.
+                let call = self.call_tool(handler_deps, name, &*args);
+                tokio::pin!(call);
+                let outcome = loop {
+                    tokio::select! {
+                        outcome = &mut call => break outcome,
+                        Some(chunk) = chunks.recv() => {
+                            let _ = tx
+                                .send(RunEvent::ToolProgress {
+                                    call_id: id.to_string(),
+                                    chunk,
+                                })
+                                .await;
+                        }
+                    }
+                };
+                while let Ok(chunk) = chunks.try_recv() {
+                    let _ = tx
+                        .send(RunEvent::ToolProgress {
+                            call_id: id.to_string(),
+                            chunk,
+                        })
+                        .await;
+                }
+                let result = match outcome {
                     Ok(r) => r,
                     Err(e) => {
                         // A tool that failed — mark the span errored

@@ -451,6 +451,11 @@ impl Transcript {
                     applied.started = Some(call_id.clone());
                 }
             }
+            AgentEvent::ToolProgress { call_id, chunk } => {
+                if !self.live.settled.contains(call_id) {
+                    self.progress_step(call_id, chunk);
+                }
+            }
             AgentEvent::ToolEnd { call_id, result } => {
                 if !self.live.settled.contains(call_id) {
                     self.end_step(call_id, result);
@@ -728,8 +733,23 @@ impl Transcript {
             args: args.clone(),
             status: ToolStatus::Running,
             result: None,
+            progress: String::new(),
             elapsed_ms: None,
         });
+    }
+
+    /// A running step printed `chunk`: it joins what the step shows, in the
+    /// active block or among the steps kept running. A call that is not
+    /// running (it ended, or never started) shows nothing of it.
+    fn progress_step(&mut self, call_id: &str, chunk: &str) {
+        let running = self
+            .running_steps
+            .iter_mut()
+            .chain(self.active_block.as_mut())
+            .find(|step| step.is_running_step() && step.call_id() == Some(call_id));
+        if let Some(Block::ToolCall { progress, .. }) = running {
+            progress.push_str(chunk);
+        }
     }
 
     fn end_step(&mut self, call_id: &str, result: &str) {
@@ -743,6 +763,7 @@ impl Transcript {
             call_id: cid,
             status: state,
             result: slot,
+            progress,
             elapsed_ms: block_elapsed,
             ..
         }) = &mut self.active_block
@@ -750,6 +771,7 @@ impl Transcript {
             if cid == call_id {
                 *state = status;
                 *slot = Some(result.to_string());
+                progress.clear();
                 *block_elapsed = elapsed_ms;
                 self.flush_active();
                 return;
@@ -771,6 +793,7 @@ impl Transcript {
                 args: tool.args,
                 status,
                 result: Some(result.to_string()),
+                progress: String::new(),
                 elapsed_ms,
             });
         } else {
@@ -811,12 +834,14 @@ impl Transcript {
         if let Block::ToolCall {
             status: s,
             result: r,
+            progress,
             elapsed_ms,
             ..
         } = &mut step
         {
             *s = status;
             *r = Some(result);
+            progress.clear();
             *elapsed_ms = elapsed;
         }
         // Whatever is active closes first, so the step lands after it; a step
@@ -869,6 +894,7 @@ impl Transcript {
             call_id: active,
             status,
             result: settled,
+            progress,
             elapsed_ms,
             ..
         }) = self.active_block.as_mut()
@@ -876,6 +902,7 @@ impl Transcript {
             if active == call_id {
                 *status = ToolStatus::Error;
                 *settled = Some(result);
+                progress.clear();
                 *elapsed_ms = elapsed;
                 self.flush_active();
                 return;
@@ -894,6 +921,7 @@ impl Transcript {
                 args: call.args,
                 status: ToolStatus::Error,
                 result: Some(result),
+                progress: String::new(),
                 elapsed_ms: call.since.map(|since| self.elapsed_ms(since)),
             });
         }

@@ -89,6 +89,11 @@ pub enum Block {
         args: Value,
         status: ToolStatus,
         result: Option<String>,
+        /// What the call has printed so far, while it runs
+        /// ([`crate::AgentEvent::ToolProgress`]): whole lines. Empty before
+        /// the first and once the call settles, when the result holds the
+        /// output.
+        progress: String,
         /// How long the call took, once it settles.
         elapsed_ms: Option<u64>,
     },

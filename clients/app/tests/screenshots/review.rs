@@ -25,6 +25,26 @@ pub(crate) enum Step {
     Read,
     /// Write three files.
     Write,
+    /// Run a command that prints a line, waits, and prints another.
+    Slow,
+}
+
+/// The step the fake model takes for `messages` when a message of the person's
+/// asks for the slow command and no tool has answered it yet. (The agent adds
+/// context after a tool's result, some of it quoting the message, so the first
+/// message that asks is the one.)
+pub(crate) fn slow_command_step(messages: &[serde_json::Value]) -> Option<Step> {
+    let asked = messages.iter().position(|message| {
+        message["role"] == "user"
+            && message["content"]
+                .as_str()
+                .is_some_and(|text| text.contains("run the slow command"))
+    })?;
+    let answered = messages[asked..]
+        .iter()
+        .filter(|message| message["role"] == "tool")
+        .count();
+    (answered == 0).then_some(Step::Slow)
 }
 
 /// The fake model's answer for `step`: tool calls, streamed.
@@ -55,6 +75,12 @@ pub(crate) fn stream(step: Step) -> String {
             write(1, "call_d", "d.txt", "y\n"),
             write(2, "call_b", "b.txt", "new\n"),
         ],
+        Step::Slow => vec![call(
+            0,
+            "call_slow",
+            "bash",
+            json!({"command": "echo first-line; sleep 4; echo last-line", "timeout": 20}),
+        )],
     };
     let chunk = |delta: serde_json::Value, finish: serde_json::Value| {
         json!({
@@ -367,5 +393,203 @@ pub(crate) fn then_review_the_changes(
         ),
         "M d.txt",
         "the unchecked file is still changed"
+    );
+}
+
+/// How many `revert` steps the transcript holds, and the status of the last.
+fn reverts(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> (usize, Option<ToolStatus>) {
+    cx.update(|cx| {
+        let steps: Vec<ToolStatus> = ws
+            .read(cx)
+            .conversation
+            .turns()
+            .iter()
+            .flat_map(|turn| turn.blocks.iter())
+            .filter_map(|block| match block {
+                Block::ToolCall { name, status, .. } if name == "revert" => Some(*status),
+                _ => None,
+            })
+            .collect();
+        (steps.len(), steps.last().copied())
+    })
+}
+
+/// A revert asked while a model turn runs is held: its button says `Revert
+/// queued`, nothing is touched, and when the turn has ended the revert runs
+/// and lands after the turn's footer as a step of its own, settled `Done`
+/// (a step added during the turn would have been settled as failed by it).
+pub(crate) fn then_queue_a_revert_during_a_turn(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    ws: &Entity<Workspace>,
+    workspace: &Path,
+) {
+    // The commit left `d.txt` changed: the session wrote `y`, it first saw `x`.
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("d.txt")).unwrap(),
+        "y\n"
+    );
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, false, cx)));
+    settle(cx, handle);
+    let (before, _) = reverts(cx, ws);
+    let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
+
+    // A turn that takes its time (the fake model waits before it answers).
+    cx.update_window(handle, |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.set_composer_text("a slow answer please", window, cx);
+        });
+        window.render_frame(cx);
+        window.click("send", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    wait(cx, handle, "the slow turn to start", ws, {
+        let ws = ws.clone();
+        move |cx| cx.update(|cx| ws.read(cx).conversation.running())
+    });
+
+    // Asked mid-turn: the question is the same, the answer queues it.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.choose_file("d.txt", cx)));
+    click(cx, handle, "revert-file");
+    click(cx, handle, "revert-confirm");
+    assert_eq!(
+        cx.update(|cx| ws.read(cx).queued_run()),
+        Some("Revert d.txt".to_string()),
+        "held for the end of the turn"
+    );
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    let label = |cx: &mut HeadlessAppContext, id: &'static str| {
+        cx.update_window(handle, |_, window, _| {
+            window
+                .try_find(id)
+                .and_then(|found| found.label().map(ToString::to_string))
+        })
+        .unwrap()
+    };
+    assert_eq!(
+        label(cx, "revert-file").as_deref(),
+        Some("Revert queued"),
+        "the button says so"
+    );
+    assert_eq!(label(cx, "commit").as_deref(), Some("Commit 2 files…"));
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("d.txt")).unwrap(),
+        "y\n",
+        "nothing is touched while the turn runs"
+    );
+    assert_eq!(
+        reverts(cx, ws).0,
+        before,
+        "no step joins the turn that is running"
+    );
+
+    // The turn ends; then the revert runs.
+    wait(cx, handle, "the queued revert", ws, {
+        let ws = ws.clone();
+        move |cx| {
+            reverts(cx, &ws).0 == before + 1
+                && cx.update(|cx| ws.read(cx).queued_run().is_none())
+                && !cx.update(|cx| ws.read(cx).conversation.running())
+        }
+    });
+    wait(cx, handle, "the revert to settle", ws, {
+        let ws = ws.clone();
+        move |cx| reverts(cx, &ws).1 == Some(ToolStatus::Done)
+    });
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("d.txt")).unwrap(),
+        "x\n",
+        "the file is back to what the session first saw"
+    );
+    cx.update(|cx| {
+        let state = ws.read(cx);
+        let turns_now = state.conversation.turns();
+        assert_eq!(turns_now.len(), turns + 1, "one turn for the message");
+        let blocks = &turns_now.last().unwrap().blocks;
+        let footer = blocks
+            .iter()
+            .position(|block| matches!(block, Block::Stats { .. }))
+            .expect("the turn's footer");
+        let revert = blocks
+            .iter()
+            .position(|block| matches!(block, Block::ToolCall { name, .. } if name == "revert"))
+            .expect("the revert's step");
+        assert!(revert > footer, "the step lands after the turn's own end");
+    });
+    assert_eq!(label(cx, "revert-file").as_deref(), Some("Revert file"));
+}
+
+/// The pane's Steps rows that read exactly `text` now (the command's own row
+/// names its lines too).
+fn pane_rows_with(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, text: &str) -> usize {
+    cx.update_window(handle, |_, window, _| {
+        (0..40_usize)
+            .filter(|ix| {
+                window
+                    .try_find(("pane-row", *ix))
+                    .and_then(|found| found.label().map(|label| label == text))
+                    .unwrap_or(false)
+            })
+            .count()
+    })
+    .unwrap()
+}
+
+/// A line a command printed before it ended is in the pane while it still
+/// runs, and the result takes over when it ends: the real agent runs `echo
+/// first-line; sleep 4; echo last-line`.
+pub(crate) fn then_see_a_command_print_before_it_ends(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    ws: &Entity<Workspace>,
+) {
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, false, cx)));
+    settle(cx, handle);
+    cx.update_window(handle, |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.set_composer_text("run the slow command", window, cx);
+        });
+        window.render_frame(cx);
+        window.click("send", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    wait(cx, handle, "the command to start", ws, {
+        let ws = ws.clone();
+        move |cx| step_named(cx, &ws, "bash") == Some(ToolStatus::Running)
+    });
+    // The Steps tab shows the last step: the command that runs.
+    click(cx, handle, "tab-steps");
+    wait(
+        cx,
+        handle,
+        "the first line to reach the pane",
+        ws,
+        move |cx| pane_rows_with(cx, handle, "first-line") == 1,
+    );
+    assert_eq!(
+        step_named(cx, ws, "bash"),
+        Some(ToolStatus::Running),
+        "the line is in the pane before the command ends"
+    );
+    assert_eq!(
+        pane_rows_with(cx, handle, "last-line"),
+        0,
+        "and not the one it has not printed yet"
+    );
+
+    wait(cx, handle, "the command to end", ws, {
+        let ws = ws.clone();
+        move |cx| step_named(cx, &ws, "bash") == Some(ToolStatus::Done)
+    });
+    wait(cx, handle, "the result to reach the pane", ws, move |cx| {
+        pane_rows_with(cx, handle, "last-line") == 1
+    });
+    assert_eq!(
+        pane_rows_with(cx, handle, "first-line"),
+        1,
+        "the result holds the whole output"
     );
 }

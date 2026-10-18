@@ -280,6 +280,8 @@ impl Workspace {
         }
         // The turn that just ended frees what was written behind it.
         self.send_next_queued(cx);
+        // A revert or a commit asked during that turn starts now, after it.
+        self.run_queued(cx);
         // The list follows the end by itself while the reader is there.
         self.transcript.touch();
         self.keep_ticking(cx);

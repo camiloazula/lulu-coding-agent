@@ -2448,6 +2448,10 @@ mod cli_tests {
             AgentEvent::ToolCalling {
                 verb: Some("Read".to_string()),
             },
+            AgentEvent::ToolProgress {
+                call_id: "c1".to_string(),
+                chunk: "a line the command printed\n".to_string(),
+            },
             AgentEvent::ToolEnd {
                 call_id: "c1".to_string(),
                 result: "{}".to_string(),
@@ -2529,6 +2533,7 @@ mod cli_tests {
                 AgentEvent::ThinkingDelta { .. } => "ThinkingDelta",
                 AgentEvent::ToolStart { .. } => "ToolStart",
                 AgentEvent::ToolCalling { .. } => "ToolCalling",
+                AgentEvent::ToolProgress { .. } => "ToolProgress",
                 AgentEvent::ToolEnd { .. } => "ToolEnd",
                 AgentEvent::DraftRejected { .. } => "DraftRejected",
                 AgentEvent::TurnIncomplete { .. } => "TurnIncomplete",
@@ -2551,7 +2556,7 @@ mod cli_tests {
             .collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 22, "one of each variant");
+        assert_eq!(names.len(), 23, "one of each variant");
 
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(events.len());
@@ -2583,7 +2588,9 @@ mod cli_tests {
             "the answer reaches stdout: {stdout:?}"
         );
         assert!(
-            !stdout.contains("hmm") && !stdout.contains("Final."),
+            !stdout.contains("hmm")
+                && !stdout.contains("Final.")
+                && !stdout.contains("the command printed"),
             "{stdout:?}"
         );
     }

@@ -555,13 +555,6 @@ command once the larger `timeout` and the advice are in front of it.
 
 ## Left by the review pane (#460, PR #474)
 
-- **A command's output does not stream into the pane.** `capability-io`'s
-  `bash` returns its output when the command ends and no agent event carries a
-  part of it, so a running `Run` shows its command and says the output arrives
-  at the end. *Where:* the same wait in `Inner::bash`, a tool progress event in
-  the runtime, and `views/pane/steps.rs`. *Done when:* the pane shows the lines
-  a running command has printed, as the Working board draws them, with a test
-  that a line printed before the command ends is in the pane.
 - **The commit message has no draft.** The dialog's message is a plain field; a
   draft from the aside agent (a second tool-less agent on the stateless path,
   from the turn's words and the diff) would cost a model call each time it opens.
@@ -573,11 +566,6 @@ command once the larger `timeout` and the advice are in front of it.
   the tab and whether it was open come back only within the same window.
   *Where:* `views/pane/mod.rs` and `window_state.rs`. *Done when:* the tab and
   whether it was open come back on the next launch.
-- **A revert or commit during a model turn is refused**, not queued: the
-  buttons are disabled while a turn runs and ⌘⏎ says so. *Where:*
-  `Workspace::pane_run_blocked`. *Done when:* the op is applied when the turn
-  ends (`AgentOp` already waits for it), with a step that never joins the
-  turn's own.
 
 ## Left by sessions and workspaces (#458, PR #477)
 

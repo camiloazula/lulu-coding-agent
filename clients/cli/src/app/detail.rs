@@ -4,8 +4,10 @@
 //! other step to open it on, and `←` `→` reach the rest.
 //!
 //! The steps are read from the conversation on every frame and key, oldest
-//! first (printed, then held in the live area, then waiting to print), so a
-//! step that settles while the view is open joins the count.
+//! first (printed, then held in the live area, then waiting to print, then
+//! the ones still running), so a step that settles while the view is open
+//! joins the count, and a running command shows the lines it has printed so
+//! far.
 
 use std::sync::Arc;
 
@@ -45,6 +47,10 @@ pub(crate) struct Content {
     step: usize,
     width: u16,
     count: usize,
+    /// How far a running step has got (the bytes it printed), `None` once it
+    /// settled: what the content is read again for when the count is the
+    /// same.
+    progress: Option<usize>,
     /// Where the step is among the steps: `step 3 of 7`.
     pub(crate) counter: String,
     /// The step's row, as wide as the counter leaves it.
@@ -107,6 +113,19 @@ impl DetailView {
     }
 }
 
+/// What a running step has printed so far, in bytes; `None` for a step that
+/// is not running.
+fn running_progress(step: &TurnBlock) -> Option<usize> {
+    match step {
+        TurnBlock::ToolCall {
+            progress,
+            status: agent::turn::ToolStatus::Running,
+            ..
+        } => Some(progress.len()),
+        _ => None,
+    }
+}
+
 impl App {
     /// Every step of the conversation, oldest first.
     pub(crate) fn detail_steps(&self) -> Vec<&TurnBlock> {
@@ -118,7 +137,15 @@ impl App {
                 .iter()
                 .map(|cell| &cell.block)
                 .chain(&conversation.transcript.held_steps)
-                .chain(&conversation.transcript.pending_blocks),
+                .chain(&conversation.transcript.pending_blocks)
+                .chain(&conversation.transcript.running_steps)
+                .chain(
+                    conversation
+                        .transcript
+                        .active_block
+                        .as_ref()
+                        .filter(|block| block.is_running_step()),
+                ),
         )
     }
 
@@ -128,9 +155,11 @@ impl App {
         let conversation = &self.conversation;
         conversation
             .transcript
-            .pending_blocks
+            .active_block
             .iter()
-            .rev()
+            .filter(|block| block.is_running_step())
+            .chain(conversation.transcript.running_steps.iter().rev())
+            .chain(conversation.transcript.pending_blocks.iter().rev())
             .chain(conversation.transcript.held_steps.iter().rev())
             .chain(
                 conversation
@@ -167,12 +196,16 @@ impl App {
             return None;
         }
         let step = step.min(count - 1);
+        let progress = running_progress(steps[step]);
         let cached = view
             .content
             .0
             .as_ref()
             .filter(|content| {
-                content.step == step && content.width == width && content.count == count
+                content.step == step
+                    && content.width == width
+                    && content.count == count
+                    && content.progress == progress
             })
             .cloned();
         let content = cached.unwrap_or_else(|| {
@@ -185,6 +218,7 @@ impl App {
                 step,
                 width,
                 count,
+                progress,
                 row: detail::row(block, row_width),
                 counter,
                 body: Arc::new(detail::body(block, usize::from(width))),

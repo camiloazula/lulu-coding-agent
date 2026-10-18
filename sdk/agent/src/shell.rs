@@ -91,6 +91,7 @@ pub fn local_tool_block(
         args,
         status,
         result: Some(result),
+        progress: String::new(),
         elapsed_ms,
     }
 }

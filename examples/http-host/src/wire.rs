@@ -222,6 +222,9 @@ impl Frame {
             // A call still being written: its `ToolStart` frame names it once
             // it is whole and dispatched, and a discarded one never is.
             RunEvent::ToolCalling { .. } => None,
+            // The lines a running command has printed: the `ToolEnd` frame
+            // carries the whole result.
+            RunEvent::ToolProgress { .. } => None,
             RunEvent::FinalOutput(_)
             | RunEvent::Deferred(_)
             | RunEvent::TurnIncomplete(_)

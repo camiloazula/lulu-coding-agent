@@ -3,9 +3,10 @@
 //! rule. What a step opens and how it is searched is `agent::turn::detail`'s,
 //! the TUI's own rules; this draws it.
 //!
-//! A command's output streams here only if the shell backend reports it as
-//! it goes; the io capability's `bash` returns it whole when the command
-//! ends, so a running command shows its command line and says so.
+//! A running command shows the lines it has printed so far
+//! (`AgentEvent::ToolProgress`, which the reducer puts on the step), and
+//! follows them while the tab is at its end; the result takes over when the
+//! command ends.
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -14,14 +15,14 @@ use agent::model::LabelTarget;
 use agent::present;
 use agent::turn::detail::{self, Content, Tone};
 use agent::turn::diff::Extent;
-use agent::turn::{Block, ToolStatus, Verb};
+use agent::turn::{Block, ToolStatus};
 use gpui_kit::component::input::{Escape, Input};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, point, px, AnyElement, App, Context, FontWeight, HighlightStyle, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledText,
-    TestSupportExt as _,
+    IntoElement as _, ParentElement as _, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, StyledText, TestSupportExt as _,
 };
 
 use super::{Drawn, Pane, StepKey, ROW};
@@ -35,10 +36,6 @@ use crate::views::Workspace;
 const PREFIX: usize = 2;
 /// Chars a tab is drawn as in a diff.
 const TAB: usize = 4;
-
-/// What a running `Run` says in place of the output it cannot show yet.
-pub(super) const NOT_STREAMED: &str =
-    "Output arrives when the command ends: the shell backend does not stream it yet.";
 
 /// The tab's body: the title rule, the content, and the lower rule.
 pub(super) fn tab(
@@ -65,7 +62,12 @@ pub(super) fn tab(
         );
     };
     let (key, block) = (&steps[at].0, steps[at].1);
-    refresh(pane, key, block, t, cx);
+    // A running command that printed more while the reader was at the end of
+    // what it had printed: the tab goes on showing the end.
+    let following = block.is_running_step() && at_end(&pane.scroll);
+    if refresh(pane, key, block, t, cx) && following {
+        pane.scroll.scroll_to_bottom();
+    }
     let Some(drawn) = pane.drawn.as_ref() else {
         return div().into_any_element();
     };
@@ -91,9 +93,6 @@ pub(super) fn tab(
             pane.scroll.scroll_to_item(row);
         }
     }
-    let streams_later = block.is_running_step()
-        && matches!(block, Block::ToolCall { name, .. } if Verb::of(name) == Some(Verb::Run));
-
     let mono = mono(cx);
     let content: AnyElement = if let Some(diff) = diff {
         // The matches of a search lie over the code, as in the other content.
@@ -132,16 +131,6 @@ pub(super) fn tab(
             .id("pane-content")
             .test_support()
             .children(rows)
-            .when(streams_later, |content| {
-                content.child(
-                    div()
-                        .id("pane-not-streamed")
-                        .test_support()
-                        .mt(px(10.))
-                        .text_color(t.hint)
-                        .child(NOT_STREAMED),
-                )
-            })
             .into_any_element()
     };
 
@@ -228,16 +217,35 @@ pub(super) fn tab(
         .into_any_element()
 }
 
+/// Whether the content is scrolled to its end, or too short to scroll.
+fn at_end(scroll: &ScrollHandle) -> bool {
+    let (offset, max) = (scroll.offset().y, scroll.max_offset().y);
+    max <= px(1.) || offset <= -max + px(ROW)
+}
+
+/// What a running step has printed so far, in bytes; `None` for any other.
+fn printed(block: &Block) -> Option<usize> {
+    match block {
+        Block::ToolCall {
+            status: ToolStatus::Running,
+            progress,
+            ..
+        } => Some(progress.len()),
+        _ => None,
+    }
+}
+
 /// Draw `block` again if it is not what the pane drew last: another step, a
-/// step that settled, a theme that changed.
-fn refresh(pane: &mut Pane, key: &StepKey, block: &Block, t: &Tokens, cx: &App) {
+/// step that settled or printed more, a theme that changed. Says whether it
+/// did.
+fn refresh(pane: &mut Pane, key: &StepKey, block: &Block, t: &Tokens, cx: &App) -> bool {
     let id = std::ptr::from_ref(block).addr();
-    let same = pane
-        .drawn
-        .as_ref()
-        .is_some_and(|drawn| drawn.key == *key && drawn.block == id && drawn.dark == t.dark);
+    let progress = printed(block);
+    let same = pane.drawn.as_ref().is_some_and(|drawn| {
+        drawn.key == *key && drawn.block == id && drawn.progress == progress && drawn.dark == t.dark
+    });
     if same {
-        return;
+        return false;
     }
     let content = detail::content(block);
     let diff = match &content {
@@ -252,10 +260,12 @@ fn refresh(pane: &mut Pane, key: &StepKey, block: &Block, t: &Tokens, cx: &App) 
     pane.drawn = Some(Drawn {
         key: key.clone(),
         block: id,
+        progress,
         dark: t.dark,
         lines: Rc::new(content.lines()),
         diff,
     });
+    true
 }
 
 /// The title rule: the step's row, `step N of M` at its end.

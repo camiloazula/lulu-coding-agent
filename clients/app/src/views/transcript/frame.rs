@@ -149,7 +149,8 @@ impl FrameTurn {
 
 /// A fingerprint of a block: what can change in it while a turn runs. A
 /// streamed text is told by its length and its end (it only grows); a step
-/// by its state and the size of its result.
+/// by its state, the size of its result and of what it has printed so far
+/// (the pane shows that).
 pub(super) fn stamp(block: &Block) -> u64 {
     let mut hasher = DefaultHasher::new();
     match block {
@@ -161,6 +162,7 @@ pub(super) fn stamp(block: &Block) -> u64 {
             call_id,
             status,
             result,
+            progress,
             elapsed_ms,
             ..
         } => (
@@ -169,6 +171,7 @@ pub(super) fn stamp(block: &Block) -> u64 {
             matches!(status, ToolStatus::Running),
             matches!(status, ToolStatus::Error),
             result.as_ref().map(String::len),
+            progress.len(),
             elapsed_ms,
         )
             .hash(&mut hasher),

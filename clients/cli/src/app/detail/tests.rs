@@ -30,6 +30,7 @@ pub(crate) fn run(command: &str, lines: usize) -> TurnBlock {
             serde_json::json!({ "code": "ok", "data": { "exit": 0, "output": output } })
                 .to_string(),
         ),
+        progress: String::new(),
         elapsed_ms: Some(10),
     }
 }
@@ -230,4 +231,60 @@ fn a_step_that_settles_meanwhile_joins_the_count() {
     assert_eq!(shown_command(&mut app), "$ third");
     app.step_detail(true);
     assert_eq!(shown_command(&mut app), "$ fourth");
+}
+
+/// A line a command prints before it ends is in the detail view: the view
+/// opens on the running step, reads the new lines as they arrive, and the
+/// result replaces them when the command ends.
+#[tokio::test]
+async fn a_running_command_shows_its_lines_before_it_ends() {
+    use crate::events::agent_events::handle_agent_event;
+    use agent::AgentEvent;
+
+    let mut app = test_app();
+    app.start_stream();
+    let args = serde_json::json!({ "command": "make" });
+    handle_agent_event(
+        &mut app,
+        AgentEvent::ToolStart {
+            name: "bash".to_string(),
+            label: crate::registration::label_of("bash", &args),
+            args,
+            call_id: "c1".to_string(),
+        },
+    )
+    .await;
+    assert!(app.open_detail(), "a running step can be opened");
+    assert!(
+        app.detail_text().unwrap().ends_with("No output yet"),
+        "nothing printed yet"
+    );
+
+    let progress = |chunk: &str| AgentEvent::ToolProgress {
+        call_id: "c1".to_string(),
+        chunk: chunk.to_string(),
+    };
+    handle_agent_event(&mut app, progress("compiling a\n")).await;
+    assert!(app.detail_text().unwrap().ends_with("compiling a"));
+    handle_agent_event(&mut app, progress("compiling b\n")).await;
+    let lines = app.detail_text().unwrap();
+    assert!(lines.ends_with("compiling a\ncompiling b"), "{lines}");
+    let (shown, count) = app.detail_content().unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(shown.body.len(), 4, "the command, a blank, two lines");
+
+    handle_agent_event(
+        &mut app,
+        AgentEvent::ToolEnd {
+            call_id: "c1".to_string(),
+            result: r#"{"code":"ok","summary":"exit=0: done","data":{"exit":0,"output":"done"}}"#
+                .to_string(),
+        },
+    )
+    .await;
+    let ended = app.detail_text().unwrap();
+    assert!(
+        ended.contains("done") && !ended.contains("compiling"),
+        "{ended}"
+    );
 }

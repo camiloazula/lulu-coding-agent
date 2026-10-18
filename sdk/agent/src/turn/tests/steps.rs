@@ -36,6 +36,7 @@ fn only_settled_reads_and_searches_fold() {
         args: Value::Null,
         status,
         result: None,
+        progress: String::new(),
         elapsed_ms: None,
     };
     assert_eq!(fold_verb(&call("read", ToolStatus::Done)), Some(Verb::Read));

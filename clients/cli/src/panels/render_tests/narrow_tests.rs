@@ -139,6 +139,7 @@ fn working() -> crate::app::App {
         args: serde_json::json!({ "command": "cargo test -p lulu status" }),
         status: ToolStatus::Running,
         result: None,
+        progress: String::new(),
         elapsed_ms: None,
     });
     app.start_active_tool_at(Instant::now().checked_sub(Duration::from_millis(4_200)));
@@ -156,6 +157,7 @@ fn step(name: &str, args: serde_json::Value, data: serde_json::Value, ms: u64) -
         args,
         status: ToolStatus::Done,
         result: Some(result.to_string()),
+        progress: String::new(),
         elapsed_ms: Some(ms),
     }
 }

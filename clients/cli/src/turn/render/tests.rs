@@ -314,6 +314,7 @@ fn folded_reads_are_one_row_with_their_count_and_time() {
         args: serde_json::json!({ "path": path }),
         status: ToolStatus::Done,
         result: None,
+        progress: String::new(),
         elapsed_ms: Some(ms),
     };
     let steps = vec![read("a.rs", 10), read("b.rs", 11), read("c.rs", 10)];
@@ -330,6 +331,7 @@ fn folded_reads_are_one_row_with_their_count_and_time() {
         args: serde_json::json!({ "pattern": "x" }),
         status: ToolStatus::Done,
         result: None,
+        progress: String::new(),
         elapsed_ms: Some(5),
     };
     let lines = block_to_lines(
@@ -550,6 +552,7 @@ fn finalized_turn_blocks_share_left_gutter() {
             args: serde_json::json!({ "path": "Cargo.toml" }),
             status: ToolStatus::Done,
             result: None,
+            progress: String::new(),
             elapsed_ms: Some(12),
         },
         TurnBlock::Stats {
@@ -602,6 +605,7 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
         args: serde_json::json!({ "command": hostile }),
         status: ToolStatus::Error,
         result: Some(tool_result),
+        progress: String::new(),
         elapsed_ms: Some(5),
     };
     let read = TurnBlock::ToolCall {
@@ -611,6 +615,7 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
         args: serde_json::json!({ "path": hostile }),
         status: ToolStatus::Done,
         result: None,
+        progress: String::new(),
         elapsed_ms: Some(5),
     };
     let blocks = vec![

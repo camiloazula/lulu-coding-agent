@@ -17,6 +17,17 @@ use crate::review::{self, ChangeRow};
 use crate::views::transcript::open_in_editor;
 use crate::views::Workspace;
 
+/// A revert or a commit asked during a model turn, held until it ends: the
+/// step the window adds when one starts would join the turn it is added in
+/// and be settled as failed by that turn's end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Queued {
+    /// Put `path` back, as the question the person confirmed said (`kind`).
+    Revert { path: String, kind: ChangeKind },
+    /// Commit the files `paths` with `message`.
+    Commit { message: String, paths: Vec<String> },
+}
+
 impl Workspace {
     /// Ask the io capability's record what this session's tools changed.
     pub(in crate::views) fn refresh_changes(&mut self, cx: &mut Context<Self>) {
@@ -151,19 +162,63 @@ impl Workspace {
         }
     }
 
-    /// A revert or a commit cannot start now: another of the pane's is with
-    /// the agent, or a model turn runs. The agent would hold the op until the
-    /// turn settles, and the step the window adds at once would join that turn
-    /// and be settled as failed by it, so the pane waits for the turn instead.
+    /// A revert or a commit cannot be asked now: another of the pane's is with
+    /// the agent, or waits for the turn to end. While a model turn runs, one
+    /// can be asked: it is held until the turn ends ([`Queued`]).
     pub(in crate::views) fn pane_run_blocked(&self) -> bool {
-        self.pane.busy || self.conversation.running()
+        self.pane.busy || self.pane.queued.is_some()
+    }
+
+    /// What the pane's held revert or commit is, in words, if one is held for
+    /// the turn: `Revert src/a.rs`, `Commit 2 files`.
+    #[must_use]
+    pub fn queued_run(&self) -> Option<String> {
+        self.pane.queued.as_ref().map(|queued| match queued {
+            Queued::Revert { path, .. } => format!("Revert {path}"),
+            Queued::Commit { paths, .. } => {
+                format!(
+                    "Commit {} file{}",
+                    paths.len(),
+                    if paths.len() == 1 { "" } else { "s" }
+                )
+            }
+        })
+    }
+
+    /// A model turn is running, or a question of it waits: a revert or a
+    /// commit asked now is held.
+    fn turn_in_the_way(&self) -> bool {
+        self.conversation.running() || self.conversation.waiting.is_some()
+    }
+
+    /// Why a revert or a commit cannot be asked, in words.
+    fn pane_run_notice(&self) -> &'static str {
+        if self.pane.queued.is_some() {
+            "A revert or a commit is already queued for the end of the turn"
+        } else {
+            "A revert or a commit is still running"
+        }
+    }
+
+    /// The turn ended: the revert or the commit held for it starts now, as a
+    /// step after the turn's own. Held on while another turn has started (a
+    /// message queued behind the last one).
+    pub(in crate::views) fn run_queued(&mut self, cx: &mut Context<Self>) {
+        if self.turn_in_the_way() || self.pane.busy {
+            return;
+        }
+        match self.pane.queued.take() {
+            Some(Queued::Revert { path, kind }) => self.start_revert(path, kind, cx),
+            Some(Queued::Commit { message, paths }) => self.start_commit(&message, &paths, cx),
+            None => {}
+        }
     }
 
     /// Revert file: ask first. The pane shows the question where its buttons
     /// were; `enter` or the button does it.
     pub(super) fn ask_revert(&mut self, cx: &mut Context<Self>) {
         if self.pane_run_blocked() {
-            self.notice("Revert waits for the turn to end".to_string(), cx);
+            self.notice(self.pane_run_notice().to_string(), cx);
             return;
         }
         self.pane.asking = self.pane.chosen.clone();
@@ -172,25 +227,36 @@ impl Workspace {
 
     /// The revert was asked and confirmed: put the file back to what the
     /// session first saw. The agent asks the permission gate like for a
-    /// write; the transcript shows the step.
+    /// write; the transcript shows the step. During a model turn it is held
+    /// until the turn ends.
     pub(super) fn revert_asked(&mut self, cx: &mut Context<Self>) {
         let Some(path) = self.pane.asking.take() else {
             return;
         };
         if self.pane_run_blocked() {
-            self.notice("Revert waits for the turn to end".to_string(), cx);
+            self.notice(self.pane_run_notice().to_string(), cx);
             return;
         }
-        let Some(link) = self.link.clone() else {
-            cx.notify();
-            return;
-        };
         let kind = self
             .pane
             .rows
             .iter()
             .find(|row| row.path == path)
             .map_or(ChangeKind::Modified, |row| row.kind);
+        if self.turn_in_the_way() {
+            self.pane.queued = Some(Queued::Revert { path, kind });
+            self.notice("Revert queued: it runs when the turn ends".to_string(), cx);
+            return;
+        }
+        self.start_revert(path, kind, cx);
+    }
+
+    /// Send the revert of `path` to the agent and show its step.
+    fn start_revert(&mut self, path: String, kind: ChangeKind, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else {
+            cx.notify();
+            return;
+        };
         let session_id = self.current.clone().unwrap_or_default();
         self.pane.runs += 1;
         let call_id = format!("revert-{}", self.pane.runs);
@@ -237,7 +303,7 @@ impl Workspace {
             return;
         }
         if self.pane_run_blocked() {
-            self.notice("Commit waits for the turn to end".to_string(), cx);
+            self.notice(self.pane_run_notice().to_string(), cx);
             return;
         }
         let message = cx.new(|cx| {
@@ -284,8 +350,11 @@ impl Workspace {
     }
 
     /// Commit the files checked with the message typed, through the shell
-    /// backend: the dialog closes, the transcript shows a `Run` step.
+    /// backend: the dialog closes, the transcript shows a `Run` step. During a
+    /// model turn the commit is held until the turn ends.
     pub(super) fn submit_commit(&mut self, cx: &mut Context<Self>) {
+        let (blocked, why) = (self.pane_run_blocked(), self.pane_run_notice());
+        let has_agent = self.link.is_some();
         let Some(commit) = self.pane.commit.as_mut() else {
             return;
         };
@@ -306,19 +375,33 @@ impl Workspace {
             cx.notify();
             return;
         }
-        if self.conversation.running() || self.pane.busy {
-            commit.error = Some("A turn is running: commit when it ends".to_string());
+        if blocked {
+            commit.error = Some(why.to_string());
             cx.notify();
             return;
         }
-        let Some(link) = self.link.clone() else {
+        if !has_agent {
             commit.error = Some("There is no agent to run it".to_string());
             cx.notify();
             return;
-        };
+        }
         self.pane.commit = None;
-        let command = review::commit_command(&self.workspace, &message, &paths);
-        let shown = review::commit_target(&message, paths.len());
+        if self.turn_in_the_way() {
+            self.pane.queued = Some(Queued::Commit { message, paths });
+            self.notice("Commit queued: it runs when the turn ends".to_string(), cx);
+            return;
+        }
+        self.start_commit(&message, &paths, cx);
+    }
+
+    /// Send the commit of `paths` to the shell backend and show its step.
+    fn start_commit(&mut self, message: &str, paths: &[String], cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else {
+            cx.notify();
+            return;
+        };
+        let command = review::commit_command(&self.workspace, message, paths);
+        let shown = review::commit_target(message, paths.len());
         let session_id = self.current.clone().unwrap_or_default();
         self.pane.runs += 1;
         let call_id = format!("shell-{}", self.pane.runs);

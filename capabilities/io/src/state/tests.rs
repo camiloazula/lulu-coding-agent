@@ -237,6 +237,42 @@ async fn bash_runs_and_returns_output() {
     assert!(out.stdout.contains("hi"));
 }
 
+/// A line a command prints is reported while it still runs, whole lines only,
+/// and never the wrapper's working-directory line; the result still holds all
+/// of the output.
+#[cfg(unix)]
+#[tokio::test]
+async fn bash_reports_a_line_before_the_command_ends() {
+    let (root, _g) = temp_workspace();
+    let inner = inner_at(root);
+    let (progress, mut chunks) = capabilities_core::ToolProgress::channel();
+    let mut ctx = CapabilityContext::detached();
+    ctx.tool_progress = Some(progress);
+    let command = "echo first; echo oops >&2; sleep 1; printf second";
+    let run = tokio::spawn(async move { inner.bash(&ctx, command, Duration::from_secs(10)).await });
+
+    let mut heard = String::new();
+    while !heard.contains("first") || !heard.contains("oops") {
+        let chunk = tokio::time::timeout(Duration::from_secs(5), chunks.recv())
+            .await
+            .expect("a line arrives while the command sleeps")
+            .expect("the channel stays open while the command runs");
+        heard.push_str(&chunk);
+    }
+    assert!(!run.is_finished(), "the command is still running");
+
+    let out = run.await.unwrap().unwrap();
+    while let Ok(chunk) = chunks.try_recv() {
+        heard.push_str(&chunk);
+    }
+    assert_eq!(out.stdout, "first\nsecond");
+    assert!(
+        heard.contains("second\n"),
+        "the last line comes at the end: {heard:?}"
+    );
+    assert!(!heard.contains(CWD_MARKER), "{heard:?}");
+}
+
 #[tokio::test]
 async fn bash_times_out_on_long_command() {
     let (root, _g) = temp_workspace();

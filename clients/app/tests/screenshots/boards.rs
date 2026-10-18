@@ -72,12 +72,17 @@ pub(crate) fn edit(id: &str, path: &str) -> AgentEvent {
 }
 
 pub(crate) fn run(id: &str, command: &str) -> AgentEvent {
-    start(
+    let mut event = start(
         id,
         "bash",
         "Run",
         agent::model::LabelTarget::Text(command.to_string()),
-    )
+    );
+    // The pane opens a command on its line, in full.
+    if let AgentEvent::ToolStart { args, .. } = &mut event {
+        *args = json!({ "command": command });
+    }
+    event
 }
 
 pub(crate) fn read_end(id: &str, lines: u64) -> AgentEvent {
@@ -92,6 +97,14 @@ pub(crate) fn edit_end(id: &str, path: &str, before: &str, after: &str) -> Agent
         call_id: id.to_string(),
         result: json!({"code": "ok", "data": {"path": path, "before": before, "after": after}})
             .to_string(),
+    }
+}
+
+/// A running command printed `chunk`.
+pub(crate) fn printed(id: &str, chunk: &str) -> AgentEvent {
+    AgentEvent::ToolProgress {
+        call_id: id.to_string(),
+        chunk: chunk.to_string(),
     }
 }
 
@@ -721,9 +734,9 @@ fn pane_lines(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> Vec<St
 }
 
 /// The Working board's pane (§14): 1440 px wide,
-/// so the pane sits beside the transcript, on the running `Run`. The shell
-/// backend returns a command's output when the command ends, so the pane
-/// says so while it runs and shows the output once it has.
+/// so the pane sits beside the transcript, on the running `Run`: its command
+/// and the lines it has printed so far, which the result replaces once the
+/// command ends.
 pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -736,7 +749,17 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             output_tokens: 3_100,
         },
     ]));
-    beats.push(wait(14_000));
+    // What the command has printed by the 14th second.
+    beats.push(wait(9_000));
+    beats.push(Beat::Events(vec![printed(
+        "c6",
+        "   Compiling lulu v0.1.0 (clients/cli)\n    Finished `test` profile [unoptimized + debuginfo] in 8.62s\n     Running unittests src/main.rs\n",
+    )]));
+    beats.push(wait(5_000));
+    beats.push(Beat::Events(vec![printed(
+        "c6",
+        "\nrunning 3 tests\ntest tui::shell::tests::shell_card_keys_row ... ok\ntest tui::shell::tests::shell_card_title ... ok\n",
+    )]));
     let (handle, ws) = session_at(&mut cx, 1440., beats);
     render_twice(&mut cx, handle);
     assert!(!has(&mut cx, handle, "pane"), "closed until asked");
@@ -758,7 +781,28 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
     assert_eq!(value_of(&mut cx, handle, "tab-steps"), "12");
     assert_eq!(value_of(&mut cx, handle, "tab-changes"), "0");
-    assert!(has(&mut cx, handle, "pane-not-streamed"));
+    // The command's line and what it has printed, under it: the lines are
+    // there while it runs.
+    let printing = pane_lines(&mut cx, handle);
+    assert_eq!(
+        printing.first().map(String::as_str),
+        Some("$ cargo test -p lulu shell_card")
+    );
+    assert!(
+        printing.iter().any(|line| line.contains("running 3 tests")),
+        "{printing:?}"
+    );
+    assert!(
+        printing
+            .iter()
+            .any(|line| line.contains("shell_card_title ... ok")),
+        "{printing:?}"
+    );
+    assert!(
+        !printing.iter().any(|line| line.contains("test result")),
+        "not what it has not printed: {printing:?}"
+    );
+    assert!(!has(&mut cx, handle, "pane-not-streamed"));
     assert_eq!(
         cx.update_window(handle.into(), |_, window, _| window
             .try_find(("step", steps[2]))
@@ -791,18 +835,22 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "no step after the last"
     );
 
-    // The run ends: its output is there to read, and to search.
+    // The run ends: its result takes the place of the lines, to read and to
+    // search.
     cx.update(|cx| {
         ws.update(cx, |ws, cx| {
             ws.apply_events(vec![run_end("c6")], cx);
         });
     });
     render_twice(&mut cx, handle);
-    assert!(!has(&mut cx, handle, "pane-not-streamed"));
     let lines = pane_lines(&mut cx, handle);
     assert!(
         lines.iter().any(|line| line.contains("test result: ok")),
         "{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains("running 3 tests")),
+        "the result replaced what it had printed: {lines:?}"
     );
     press(&mut cx, handle, "/");
     assert!(has(&mut cx, handle, "pane-find"), "/ opens the search");

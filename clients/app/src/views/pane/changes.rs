@@ -13,6 +13,7 @@ use gpui_kit::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
+use super::actions::Queued;
 use super::widgets::{button, Look};
 use super::Compared;
 use crate::review::ChangeRow;
@@ -157,6 +158,18 @@ fn actions(
 ) -> AnyElement {
     let t = *t;
     let busy = ws.pane_run_blocked();
+    // A revert or a commit asked during a turn says so on its button.
+    let queued = ws.pane.queued.as_ref();
+    let revert_label = if matches!(queued, Some(Queued::Revert { .. })) {
+        "Revert queued"
+    } else {
+        "Revert file"
+    };
+    let commit_label = if matches!(queued, Some(Queued::Commit { .. })) {
+        "Commit queued".to_string()
+    } else {
+        format!("Commit {count} file{}…", if count == 1 { "" } else { "s" })
+    };
     if let Some(path) = &ws.pane.asking {
         let created = kind == Some(ChangeKind::Added);
         let words = if created {
@@ -216,7 +229,7 @@ fn actions(
         ))
         .child(button(
             "revert-file",
-            "Revert file",
+            revert_label,
             Look::Plain,
             has_file && !busy,
             &t,
@@ -225,7 +238,7 @@ fn actions(
         .child(div().flex_1())
         .child(button(
             "commit",
-            format!("Commit {count} file{}…", if count == 1 { "" } else { "s" }),
+            commit_label,
             Look::Primary,
             !busy,
             &t,

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
-use capabilities_core::process::{read_capped, MAX_STREAM_BYTES};
+use capabilities_core::process::{read_capped_each, MAX_STREAM_BYTES};
 use capabilities_core::CapabilityContext;
 
 pub(crate) const CWD_MARKER: &str = "__LULU_CWD__:";
@@ -407,13 +407,29 @@ impl Inner {
         // releases the borrow and leaves the handle available for cleanup.
         // Boxing keeps the two 8 KiB read buffers out of `bash()`'s main
         // future, so callers do not pay that stack cost while doing other work.
+        // A call run by the run loop also reports the lines as they come
+        // (`ToolProgress`); the result below stays the one record of them.
+        let reporting = ctx.tool_progress.clone().map(progress::Reporting::new);
+        let mut out_lines = reporting.as_ref().map(progress::Reporting::lines);
+        let mut err_lines = reporting.as_ref().map(progress::Reporting::lines);
         let wait = child.wait();
         let run = Box::pin(async move {
             let (status, stdout, stderr) = tokio::join!(
                 wait,
-                read_capped(stdout_pipe, MAX_STREAM_BYTES),
-                read_capped(stderr_pipe, MAX_STREAM_BYTES),
+                read_capped_each(stdout_pipe, MAX_STREAM_BYTES, |bytes| {
+                    if let Some(lines) = &mut out_lines {
+                        lines.push(bytes);
+                    }
+                }),
+                read_capped_each(stderr_pipe, MAX_STREAM_BYTES, |bytes| {
+                    if let Some(lines) = &mut err_lines {
+                        lines.push(bytes);
+                    }
+                }),
             );
+            for lines in [&mut out_lines, &mut err_lines].into_iter().flatten() {
+                lines.finish();
+            }
             status.map(|status| (status, stdout, stderr))
         });
 
@@ -480,6 +496,8 @@ pub(crate) fn err_summary(e: &SandboxError) -> &'static str {
         SandboxError::Utf8(_) => "utf-8 decode error",
     }
 }
+
+mod progress;
 
 #[cfg(test)]
 mod tests;

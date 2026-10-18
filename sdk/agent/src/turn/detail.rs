@@ -116,8 +116,8 @@ pub enum Content {
     /// draft as Markdown.
     Draft { reason: String, text: String },
     /// Everything else. A run starts with its `$ command` (in full), then a
-    /// blank; then what the step returned. `No output yet` (a hint) while it
-    /// runs.
+    /// blank; then what the step returned. While it runs, the lines it has
+    /// printed so far, or `No output yet` (a hint) before the first.
     Pieces(Vec<Piece>),
 }
 
@@ -135,15 +135,22 @@ pub fn content(block: &Block) -> Content {
             args,
             status,
             result,
+            progress,
             ..
-        } => tool(name, args, *status, result.as_deref()),
+        } => tool(name, args, *status, result.as_deref(), progress),
         _ => Content::Pieces(Vec::new()),
     }
 }
 
 /// A tool call's content: an edit's or a write's whole diff, else the command
 /// it ran (in full) and what it returned.
-fn tool(name: &str, args: &Value, status: ToolStatus, result: Option<&str>) -> Content {
+fn tool(
+    name: &str,
+    args: &Value,
+    status: ToolStatus,
+    result: Option<&str>,
+    progress: &str,
+) -> Content {
     if let Some(change) = settled_change(name, status, result) {
         return Content::Diff(change);
     }
@@ -157,7 +164,13 @@ fn tool(name: &str, args: &Value, status: ToolStatus, result: Option<&str>) -> C
         out.push(Piece::new(format!("$ {command}"), Tone::Strong));
         out.push(Piece::blank());
     }
-    out.extend(returned(name, status, result));
+    // A running command shows the lines it has printed so far; the result
+    // replaces them when it ends.
+    if status == ToolStatus::Running && !progress.trim().is_empty() {
+        out.push(Piece::new(progress.trim_end_matches('\n'), Tone::Text));
+    } else {
+        out.extend(returned(name, status, result));
+    }
     Content::Pieces(out)
 }
 
