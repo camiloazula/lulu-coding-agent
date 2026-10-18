@@ -561,11 +561,6 @@ command once the larger `timeout` and the advice are in front of it.
   *Where:* `views/pane/commit.rs`. *Done when:* a draft fills the field once the
   dialog is open, can be edited or ignored, and is never sent without being
   seen.
-- **The pane's tab and whether it was open are not kept between launches.**
-  Its width is (#458: the left edge is dragged, and `app-state.json` keeps it);
-  the tab and whether it was open come back only within the same window.
-  *Where:* `views/pane/mod.rs` and `window_state.rs`. *Done when:* the tab and
-  whether it was open come back on the next launch.
 
 ## Left by sessions and workspaces (#458, PR #477)
 
@@ -617,11 +612,6 @@ badge and its notifications are written against the Metal path.
   re-bless, since that row is below the reference's fold.) *Where:*
   `keymap.rs`, then `-- bless`. *Done when:* the three rows read like any built
   key and the Help references are re-blessed.
-- **Settings: `esc` does not close it, and its size is kept only while the app
-  runs.** A field has the keyboard, so `esc` leaves a field and `⌘W` closes the
-  window; the size is not in `app-state.json`. *From:* #462 (PR #476). *Where:*
-  `views/settings/mod.rs`, `window_state.rs`. *Done when:* `esc` closes it when
-  no field is being edited and the size comes back on the next launch.
 - **A revert is not told to the model, and the pane polls.** The model's next
   `edit` or `write` builds on content that is no longer there; and nothing
   signals that the record changed, so the app asks `AgentOp::WorkingSet`

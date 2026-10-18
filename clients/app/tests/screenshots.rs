@@ -50,6 +50,10 @@ mod composer;
 mod settings;
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/kept.rs"]
+mod kept;
+
+#[cfg(target_os = "macos")]
 #[path = "screenshots/cards.rs"]
 mod cards;
 
@@ -64,8 +68,8 @@ mod closing;
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{
-        boards, cards, closing, commands, composer, files, golden, inspector, live, palette_help,
-        sessions, settings, theme,
+        boards, cards, closing, commands, composer, files, golden, inspector, kept, live,
+        palette_help, sessions, settings, theme,
     };
     use std::path::PathBuf;
 
@@ -348,6 +352,11 @@ mod macos {
             golden::finish(false);
             return;
         }
+        // `-- kept`: what the app keeps between launches.
+        if std::env::args().nth(1).as_deref() == Some("kept") {
+            kept::run(context);
+            return;
+        }
         // `-- commands`: `/status`, `/clear`, `/copy` and `/skills`.
         if std::env::args().nth(1).as_deref() == Some("commands") {
             commands::run(context);
@@ -395,6 +404,7 @@ mod macos {
         composer::run(context, out_dir());
         files::run(context);
         settings::run(context, &out_dir());
+        kept::run(context);
         cards::run(context);
         commands::run(context);
         palette_help::keys(context());

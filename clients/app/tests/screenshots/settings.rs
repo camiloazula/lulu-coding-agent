@@ -476,6 +476,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     for dark in [true, false] {
         the_other_sections(context(), out, dark);
     }
+    esc_leaves_a_field_then_closes_the_window(context());
     commands_open_their_section(context());
 }
 
@@ -784,4 +785,55 @@ pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
         let open = settings::current(cx).expect("still open");
         assert_eq!(open.read(cx).section(), Section::Appearance);
     });
+}
+
+/// `esc` in Settings (§6): a field being edited is left first, and saved as
+/// any leaving saves it; the next `esc` closes the window. With no field being
+/// edited, the first `esc` closes it.
+pub(crate) fn esc_leaves_a_field_then_closes_the_window(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = backend(&board_config(), dir.path());
+    let (handle, settings) =
+        open_settings(&mut cx, backend.clone(), Show::section(Section::Editor));
+    let open = |cx: &mut HeadlessAppContext| cx.update_window(handle.into(), |_, _, _| ()).is_ok();
+    frame(&mut cx, handle);
+    let input = cx
+        .update(|cx| settings.read(cx).input_of("a.editor"))
+        .expect("drawn");
+    cx.update_window(handle.into(), |_, window, cx| {
+        input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+            state.focus(window, cx);
+        });
+        window.input("Zed", cx);
+    })
+    .unwrap();
+    let editing = |cx: &mut HeadlessAppContext| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            settings.read(cx).editing(window, cx)
+        })
+        .unwrap()
+    };
+    assert!(editing(&mut cx), "the field has the keyboard");
+    press(&mut cx, handle, "escape");
+    frame(&mut cx, handle);
+    assert!(open(&mut cx), "the first esc leaves the field");
+    assert!(!editing(&mut cx), "the field let go of the keyboard");
+    assert_eq!(
+        saver.config().app.editor(),
+        Some("Zed"),
+        "and saved what was typed"
+    );
+    press(&mut cx, handle, "escape");
+    assert!(!open(&mut cx), "the next esc closes the window");
+
+    // With nothing being edited the first `esc` closes it.
+    let (handle, _) = open_settings(&mut cx, backend, Show::section(Section::Appearance));
+    frame(&mut cx, handle);
+    press(&mut cx, handle, "escape");
+    assert!(
+        cx.update_window(handle.into(), |_, _, _| ()).is_err(),
+        "esc closes a window with no field being edited"
+    );
 }

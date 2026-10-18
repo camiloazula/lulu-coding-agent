@@ -56,8 +56,9 @@ pub const REPLACES_BELOW: f32 = 1280.;
 /// A row of content text: the pane's line height.
 const ROW: f32 = 20.;
 
-/// A tab of the pane.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// A tab of the pane. The window keeps the one it was left on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Tab {
     #[default]
     Steps,
@@ -280,6 +281,21 @@ impl Workspace {
             Tab::Changes => self.refresh_changes(cx),
         }
         window.focus(&self.pane.focus, cx);
+        cx.notify();
+    }
+
+    /// Put the pane back as the last launch left it: on `tab`, open or not.
+    /// The keyboard stays where it is (the composer's), as it is at a start.
+    pub fn restore_pane(&mut self, open: bool, tab: Tab, cx: &mut Context<Self>) {
+        self.pane.tab = tab;
+        if !open {
+            return;
+        }
+        self.pane.open = true;
+        match tab {
+            Tab::Steps => self.show_last_step_unless_shown(),
+            Tab::Changes => self.refresh_changes(cx),
+        }
         cx.notify();
     }
 

@@ -100,6 +100,8 @@ impl Act {
 pub const WORKSPACE: &str = "Workspace";
 /// The key context of the Help window.
 pub const HELP: &str = "Help";
+/// The key context of the Settings window.
+pub const SETTINGS: &str = "Settings";
 
 /// The one GPUI action: a key, a menu item or a button asks for an [`Act`].
 #[derive(Debug, Clone, PartialEq, gpui_kit::Action)]
@@ -438,6 +440,12 @@ pub const BINDINGS: &[Binding] = &[
         "The palette, the inspector, the file picker, a popover, the pane, then the session, then the window",
     )
     .chords(&[chord("cmd-w", Act::CloseTop)]),
+    Binding::new(
+        Window,
+        "esc",
+        "Close Settings or Help",
+        "Settings leaves a field first; Help clears its filter first",
+    ),
     Binding::new(Window, "", "Quit", "")
         .chords(&[chord("cmd-q", command(Builtin::Exit))])
         .command(Builtin::Exit),
@@ -529,6 +537,14 @@ pub fn bind(cx: &mut App) {
         "escape",
         gpui_kit::component::input::Escape,
         Some(HELP),
+    )]);
+    // And in Settings: a field that is being edited is left first, then the
+    // window closes. A choice or a menu that is open takes its own `esc`
+    // before this one, being deeper.
+    cx.bind_keys([KeyBinding::new(
+        "escape",
+        gpui_kit::component::input::Escape,
+        Some(SETTINGS),
     )]);
 }
 

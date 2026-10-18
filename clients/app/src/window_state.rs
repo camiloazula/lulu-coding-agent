@@ -1,12 +1,15 @@
 //! What the app keeps between launches (`app.md` §6): the window's size, the
-//! review pane's width, whether the sidebar is shown, and the workspaces that
-//! were open. A small JSON file in the Lulu home, written by the app and
-//! nothing else: the sessions themselves are the memory capability's and are
-//! not in it.
+//! review pane's width, whether it was open and on which tab, the Settings
+//! window's size, whether the sidebar is shown, and the workspaces that were
+//! open. A small JSON file in the Lulu home, written by the app and nothing
+//! else: the sessions themselves are the memory capability's and are not in
+//! it.
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+use crate::views::Tab;
 
 /// The file's name in the Lulu home.
 pub const FILE: &str = "app-state.json";
@@ -20,6 +23,15 @@ pub struct WindowState {
     /// The review pane's width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pane_width: Option<f32>,
+    /// The review pane was open on the session in front.
+    #[serde(default)]
+    pub pane_open: bool,
+    /// The tab the pane was on.
+    #[serde(default)]
+    pub pane_tab: Tab,
+    /// The Settings window's size in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_size: Option<(f32, f32)>,
     /// `⌘B` hid the sidebar.
     #[serde(default)]
     pub sidebar_hidden: bool,
@@ -64,6 +76,12 @@ impl WindowState {
         {
             self.size = None;
         }
+        if self
+            .settings_size
+            .is_some_and(|(width, height)| !usable(width) || !usable(height))
+        {
+            self.settings_size = None;
+        }
         if self.pane_width.is_some_and(|width| !usable(width)) {
             self.pane_width = None;
         }
@@ -82,6 +100,9 @@ mod tests {
         let state = WindowState {
             size: Some((1440., 900.)),
             pane_width: Some(512.),
+            pane_open: true,
+            pane_tab: Tab::Changes,
+            settings_size: Some((1100., 760.)),
             sidebar_hidden: true,
             workspaces: vec![PathBuf::from("/a"), PathBuf::from("/b")],
         };
@@ -105,12 +126,15 @@ mod tests {
         let path = dir.path().join(FILE);
         std::fs::write(
             &path,
-            r#"{"size":[0.0,900.0],"pane_width":-3.0,"sidebar_hidden":true,"workspaces":["/a"]}"#,
+            r#"{"size":[0.0,900.0],"pane_width":-3.0,"settings_size":[800.0,0.0],"pane_open":true,"pane_tab":"changes","sidebar_hidden":true,"workspaces":["/a"]}"#,
         )
         .unwrap();
         let state = WindowState::load(&path);
         assert_eq!(state.size, None);
         assert_eq!(state.pane_width, None);
+        assert_eq!(state.settings_size, None);
+        assert!(state.pane_open);
+        assert_eq!(state.pane_tab, Tab::Changes);
         assert!(state.sidebar_hidden);
         assert_eq!(state.workspaces, [PathBuf::from("/a")]);
     }

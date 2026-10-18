@@ -18,14 +18,14 @@ use std::sync::Arc;
 
 use agent::capabilities_core::Registry;
 use agent::{AgentOp, ProviderName};
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::{Escape, InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, size, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity,
-    FontWeight, Global, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
-    Window, WindowOptions,
+    FocusHandle, FontWeight, Global, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
+    WeakEntity, Window, WindowOptions,
 };
 
 use self::kit::Tone;
@@ -203,14 +203,29 @@ struct Open {
 
 impl Global for Open {}
 
-/// The section the window showed last, and the size it had.
+/// The section the window showed last, and the size it had. The shell
+/// watches it to keep the size between launches.
 #[derive(Clone, Copy)]
-struct Remembered {
+pub(in crate::views) struct Remembered {
     section: Section,
     size: Option<(f32, f32)>,
 }
 
 impl Global for Remembered {}
+
+/// The size the window was last left at, if it has been.
+#[must_use]
+pub fn kept_size(cx: &App) -> Option<(f32, f32)> {
+    remembered(cx).size
+}
+
+/// The window opens at `size`: what the last launch left, read from the
+/// app's state.
+pub(in crate::views) fn keep_size(size: (f32, f32), cx: &mut App) {
+    let mut now = remembered(cx);
+    now.size = Some(size);
+    cx.set_global(now);
+}
 
 fn remembered(cx: &App) -> Remembered {
     cx.try_global::<Remembered>()
@@ -323,6 +338,9 @@ pub struct SettingsWindow {
     integrations: integrations::State,
     /// The last words the window said, and how.
     status: Option<(Tone, String)>,
+    /// Takes the keyboard when a field is left with `esc`, so the next `esc`
+    /// is the window's.
+    focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -350,6 +368,7 @@ impl SettingsWindow {
             models: model_pages::State::default(),
             integrations: integrations::State::default(),
             status: None,
+            focus: cx.focus_handle(),
             _subscriptions: vec![resized],
         };
         // The close button with a field mid-edit saves it first.
@@ -359,6 +378,9 @@ impl SettingsWindow {
             true
         });
         this.show(show, window, cx);
+        // The window has the keyboard from the start, so `esc` is its own
+        // before any field is.
+        window.focus(&this.focus, cx);
         this
     }
 
@@ -724,6 +746,11 @@ impl Render for SettingsWindow {
         v_flex()
             .id("settings")
             .test_support()
+            .key_context(crate::keymap::SETTINGS)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|settings, _: &Escape, window, cx| {
+                settings.escape(window, cx);
+            }))
             .capture_any_mouse_down(cx.listener(
                 |settings, event: &gpui_kit::MouseDownEvent, window, cx| {
                     settings.leave_focused(event.position, window, cx);
@@ -732,8 +759,7 @@ impl Render for SettingsWindow {
             .on_action(
                 cx.listener(|settings, action: &crate::keymap::Do, window, cx| {
                     if action.0 == crate::keymap::Act::CloseTop {
-                        settings.leave_for_close(window, cx);
-                        window.remove_window();
+                        settings.close(window, cx);
                     } else {
                         cx.propagate();
                     }
@@ -830,6 +856,34 @@ impl SettingsWindow {
         cx: &mut Context<Self>,
     ) {
         self.leave_dirty(Some(at), window, cx);
+    }
+
+    /// `esc`, the window's ladder (§6): a field that has the keyboard is
+    /// left first, saved as any leaving saves it, and the next `esc` closes
+    /// the window. A choice or a menu that is open has taken its own `esc`
+    /// before this.
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing(window, cx) {
+            self.leave_for_close(window, cx);
+            window.focus(&self.focus, cx);
+            cx.notify();
+        } else {
+            self.close(window, cx);
+        }
+    }
+
+    /// A field is being edited: it has the keyboard.
+    #[must_use]
+    pub fn editing(&self, window: &Window, cx: &App) -> bool {
+        self.fields
+            .values()
+            .any(|field| gpui_kit::Focusable::focus_handle(&field.state, cx).is_focused(window))
+    }
+
+    /// Close the window, saving a field mid-edit first.
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_for_close(window, cx);
+        window.remove_window();
     }
 
     /// `⌘W` or the close button with a field mid-edit: save it first.
