@@ -1,10 +1,12 @@
 //! The composer's long pastes (spec §9.1): holding a paste behind its chip,
 //! putting the text back when the message is sent, and treating a chip as one
-//! unit when it is deleted.
+//! unit when it is deleted. The rules of a chip are `agent::paste`'s, the
+//! same in every frontend.
 
 use std::ops::Range;
 
-use crate::app::paste::{self, PastedText};
+use agent::paste::{self, PastedText};
+
 use crate::app::App;
 
 impl App {
@@ -42,60 +44,26 @@ impl App {
     }
 
     /// `text` with each chip of a paste this composer holds swapped for the
-    /// text it stands for. One pass, left to right: a chip written inside a
-    /// pasted text is that text, not another paste. A chip that was edited, or
-    /// that names no paste, stays as it is.
+    /// text it stands for (`agent::paste::expand`).
     pub(crate) fn expand_pastes(&self, text: &str) -> String {
-        if self.composer.pastes.is_empty() {
-            return text.to_string();
-        }
-        let chars: Vec<char> = text.chars().collect();
-        let mut out = String::with_capacity(text.len());
-        let mut from = 0;
-        for range in self.paste_chip_ranges(&chars) {
-            let held = self.held_paste_in(&chars[range.clone()]);
-            let Some(held) = held else { continue };
-            out.extend(&chars[from..range.start]);
-            out.push_str(&held.text);
-            from = range.end;
-        }
-        out.extend(&chars[from..]);
-        out
+        paste::expand(text, &self.composer.pastes)
     }
 
     /// Whether `chip`, written as `text`, stands for content this composer
     /// holds: an image attachment still here, a paste whose chip reads exactly
     /// so (`tui::typed`, the input colours only a held chip).
-    pub(crate) fn holds_chip(&self, chip: crate::tui::typed::Chip, text: &str) -> bool {
+    pub(crate) fn holds_chip(&self, chip: agent::typed::Chip, text: &str) -> bool {
         match chip {
-            crate::tui::typed::Chip::Image(id) => {
+            agent::typed::Chip::Image(id) => {
                 self.composer.attachments.iter().any(|held| held.id == id)
             }
-            crate::tui::typed::Chip::Paste(id) => self
-                .composer
-                .pastes
-                .get(&id)
-                .is_some_and(|held| held.chip == text),
+            agent::typed::Chip::Paste(id) => paste::holds(id, text, &self.composer.pastes),
         }
     }
 
     /// Where the chips of held pastes sit in `chars`.
     pub(crate) fn paste_chip_ranges(&self, chars: &[char]) -> Vec<Range<usize>> {
-        paste::chip_ranges(chars)
-            .into_iter()
-            .filter(|(range, _)| self.held_paste_in(&chars[range.clone()]).is_some())
-            .map(|(range, _)| range)
-            .collect()
-    }
-
-    /// The paste whose chip is exactly `chip`.
-    fn held_paste_in(&self, chip: &[char]) -> Option<&PastedText> {
-        let id = paste::chip_ranges(chip)
-            .into_iter()
-            .find(|(range, _)| range.start == 0 && range.end == chip.len())
-            .map(|(_, id)| id)?;
-        let held = self.composer.pastes.get(&id)?;
-        (held.chip.chars().eq(chip.iter().copied())).then_some(held)
+        paste::held_ranges(chars, &self.composer.pastes)
     }
 
     /// The chip of a held paste that ends at the caret (`backspace`) or starts

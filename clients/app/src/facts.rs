@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 
 use agent::config::Config;
-use agent::ModelRef;
+use agent::{ModelRef, ProviderName};
 use capability_permission::{Mode, PermissionConfigExt as _};
 
 /// What the tray shows for one session.
@@ -22,6 +22,10 @@ pub struct Facts {
     /// Live settings this session chose, by name, as the agent confirmed
     /// them. A name missing here runs at the configured default.
     chosen: HashMap<String, String>,
+    /// The effort and the thinking switch this session chose, per provider
+    /// (the agent keeps one of each per provider name).
+    effort: HashMap<ProviderName, String>,
+    thinking: HashMap<ProviderName, String>,
     used_tokens: usize,
     window_tokens: usize,
 }
@@ -33,6 +37,8 @@ impl Facts {
             config,
             model,
             chosen: HashMap::new(),
+            effort: HashMap::new(),
+            thinking: HashMap::new(),
             used_tokens: 0,
             window_tokens: 0,
         }
@@ -40,12 +46,25 @@ impl Facts {
 
     /// The agent confirmed `name` is `value` for this session.
     pub fn setting_changed(&mut self, name: &str, value: &str) {
-        self.chosen.insert(name.to_string(), value.to_string());
+        let provider = self.model.as_ref().map(|model| model.provider.clone());
+        match (name, provider) {
+            (agent::EFFORT_SETTING, Some(provider)) => {
+                self.effort.insert(provider, value.to_string());
+            }
+            (agent::THINKING_SETTING, Some(provider)) => {
+                self.thinking.insert(provider, value.to_string());
+            }
+            _ => {
+                self.chosen.insert(name.to_string(), value.to_string());
+            }
+        }
     }
 
     /// A session boundary: every setting back to its configured default.
     pub fn reset_settings(&mut self) {
         self.chosen.clear();
+        self.effort.clear();
+        self.thinking.clear();
     }
 
     /// The estimated size of the next request against the model's window.
@@ -79,8 +98,8 @@ impl Facts {
         agent::reasoning_shown(
             &self.config,
             self.model.as_ref(),
-            self.chosen.get(agent::EFFORT_SETTING).map(String::as_str),
-            self.chosen.get(agent::THINKING_SETTING).map(String::as_str),
+            self.chosen_effort(),
+            self.chosen_thinking(),
         )
     }
 
@@ -122,6 +141,126 @@ impl Facts {
             self.window_tokens,
         )
         .proactive
+    }
+
+    fn chosen_effort(&self) -> Option<&str> {
+        let provider = &self.model.as_ref()?.provider;
+        self.effort.get(provider).map(String::as_str)
+    }
+
+    fn chosen_thinking(&self) -> Option<&str> {
+        let provider = &self.model.as_ref()?.provider;
+        self.thinking.get(provider).map(String::as_str)
+    }
+
+    /// The model in use, in full.
+    pub fn model_ref(&self) -> Option<&ModelRef> {
+        self.model.as_ref()
+    }
+
+    /// The agent swapped to `model`: the facts follow it, and what the
+    /// session chose for another provider stays with that provider.
+    pub fn set_model(&mut self, model: ModelRef) {
+        self.model = Some(model);
+    }
+
+    /// The config the facts are read against changed (a default saved).
+    pub fn set_config(&mut self, config: Config) {
+        self.config = config;
+    }
+
+    /// The effort levels the model takes, in display order; none without a
+    /// model, or when its engine takes none.
+    pub fn effort_levels(&self) -> Vec<&'static str> {
+        self.model
+            .as_ref()
+            .map(|model| agent::effort_levels_for(&self.config, model))
+            .unwrap_or_default()
+    }
+
+    /// Why the model has no effort to offer, when it has none.
+    pub fn effort_unavailable(&self) -> Option<agent::EffortUnavailable> {
+        self.model
+            .as_ref()
+            .and_then(|model| agent::effort_unavailable(&self.config, model))
+    }
+
+    /// The effort the session runs at for the model's provider: its own
+    /// choice, else the configured default, as the level the model takes
+    /// (`agent::effort_shown`); `not set` with no model.
+    pub fn effort(&self) -> String {
+        let Some(model) = self.model.as_ref() else {
+            return agent::present::Unset::NotSet.render();
+        };
+        let level = self.chosen_effort().map_or_else(
+            || {
+                agent::effort_setting(&self.config, &model.provider).map_or_else(
+                    || agent::config::DEFAULT_EFFORT.to_string(),
+                    |setting| setting.default.to_string(),
+                )
+            },
+            str::to_string,
+        );
+        agent::effort_shown(&self.config, model, &level)
+    }
+
+    /// Whether the session runs with thinking `on` or `off`; `None` where the
+    /// engine has no independent switch, or with no model.
+    pub fn thinking(&self) -> Option<String> {
+        let model = self.model.as_ref()?;
+        if !agent::model_facts::ModelFacts::has_thinking_switch(model, &self.config) {
+            return None;
+        }
+        self.chosen_thinking().map(str::to_string).or_else(|| {
+            agent::thinking_setting(&self.config, &model.provider)
+                .map(|setting| setting.default.to_string())
+        })
+    }
+
+    /// What this session chose for the setting `name` (the mode, the effort or
+    /// thinking of the model's provider, the profile), to put back when the
+    /// agent refuses a change shown at once.
+    pub fn chosen_value(&self, name: &str) -> Option<String> {
+        match name {
+            agent::EFFORT_SETTING => self.chosen_effort().map(str::to_string),
+            agent::THINKING_SETTING => self.chosen_thinking().map(str::to_string),
+            _ => self.chosen.get(name).cloned(),
+        }
+    }
+
+    /// Put the setting `name` back to what [`Self::chosen_value`] read: a
+    /// choice, or none at all (the configured default).
+    pub fn restore_value(&mut self, name: &str, value: Option<String>) {
+        let provider = self.model.as_ref().map(|model| model.provider.clone());
+        match (name, provider, value) {
+            (agent::EFFORT_SETTING, Some(provider), value) => match value {
+                Some(value) => {
+                    self.effort.insert(provider, value);
+                }
+                None => {
+                    self.effort.remove(&provider);
+                }
+            },
+            (agent::THINKING_SETTING, Some(provider), value) => match value {
+                Some(value) => {
+                    self.thinking.insert(provider, value);
+                }
+                None => {
+                    self.thinking.remove(&provider);
+                }
+            },
+            (_, _, Some(value)) => {
+                self.chosen.insert(name.to_string(), value);
+            }
+            (_, _, None) => {
+                self.chosen.remove(name);
+            }
+        }
+    }
+
+    /// Change the config the facts are read against, as a saved default does.
+    pub fn change_config(&mut self, change: impl FnOnce(&mut Config)) {
+        change(&mut self.config);
     }
 
     /// The config this session's facts are read against.

@@ -5,6 +5,7 @@
 //! `target/screenshots/app-live-turn.png`.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use agent::turn::Block;
@@ -26,21 +27,28 @@ const ANSWER: [&str; 2] = [
 const DEADLINE: Duration = Duration::from_mins(1);
 
 /// A loopback OpenAI-compatible server on `runtime`: a model list for a
-/// `GET`, and [`ANSWER`] streamed for any chat request. Returns its base URL.
-fn fake_openai(runtime: &tokio::runtime::Runtime) -> String {
+/// `GET`, and [`ANSWER`] streamed for any chat request. Returns its base URL
+/// and the body of every chat request it gets, in order.
+fn fake_openai_recording(runtime: &tokio::runtime::Runtime) -> (String, Arc<Mutex<Vec<String>>>) {
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&requests);
     let listener = runtime
         .block_on(tokio::net::TcpListener::bind(("127.0.0.1", 0)))
         .unwrap();
     let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
     runtime.spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
+            let recorded = Arc::clone(&recorded);
             tokio::spawn(async move {
-                let Some(head) = read_request(&mut socket).await else {
+                let Some((head, body)) = read_request(&mut socket).await else {
                     return;
                 };
+                if !head.starts_with("GET ") {
+                    recorded.lock().unwrap().push(body);
+                }
                 let (content_type, body) = if head.starts_with("GET ") {
                     let models =
-                        json!({"object": "list", "data": [{"id": "fake", "object": "model"}]});
+                        json!({"object": "list", "data": [{"id": "fake", "object": "model"}, {"id": "fake-2", "object": "model"}]});
                     ("application/json", models.to_string())
                 } else {
                     ("text/event-stream", stream())
@@ -55,7 +63,7 @@ fn fake_openai(runtime: &tokio::runtime::Runtime) -> String {
             });
         }
     });
-    base_url
+    (base_url, requests)
 }
 
 /// The answer as server-sent chunks, then the usage and `[DONE]`.
@@ -80,7 +88,7 @@ fn stream() -> String {
 }
 
 /// The request line and headers; the body is read and dropped.
-async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<String> {
+async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<(String, String)> {
     let mut raw = Vec::new();
     let mut buf = [0_u8; 8192];
     loop {
@@ -103,7 +111,8 @@ async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<String> {
             })
             .unwrap_or(0);
         if raw.len() >= end + 4 + length {
-            return Some(head);
+            let body = String::from_utf8_lossy(&raw[end + 4..end + 4 + length]).into_owned();
+            return Some((head, body));
         }
     }
 }
@@ -120,7 +129,7 @@ fn home_for(home: &Path, base_url: &str) {
 
 pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     let server = tokio::runtime::Runtime::new().unwrap();
-    let base_url = fake_openai(&server);
+    let (base_url, requests) = fake_openai_recording(&server);
     let home = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     // A fixed name: the sidebar's group header shows it in the render.
@@ -149,14 +158,17 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
         memory,
         workspace: folder,
         facts,
+        saver,
         notices,
         telemetry,
     } = booted;
+    let snapshots = op_tx.clone();
     let events = bridge.forward(events, |event| event);
     let link = Link {
         bridge: bridge.clone(),
         op_tx,
         memory,
+        saver,
     };
     let mut entity = None;
     let handle = cx
@@ -180,6 +192,11 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     let ws = entity.unwrap();
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
+        // A setting chosen in the same breath as the message must land on the
+        // session the message runs in (one reservation, shared).
+        ws.update(cx, |ws, cx| {
+            ws.set_profile(agent::config::Profile::Claude, false, cx);
+        });
         window.input("say hello", cx);
         window.render_frame(cx);
         window.click("send", cx);
@@ -262,8 +279,144 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     image.save(&path).unwrap();
     eprintln!("wrote {}", path.display());
 
+    let session = ws
+        .read_with(&cx, |ws, _| ws.current.clone())
+        .expect("a session");
+    let report = bridge
+        .block_on_for(DEADLINE, async move {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            snapshots
+                .send(agent::AgentOp::StatusSnapshot {
+                    session_id: session,
+                    reply,
+                })
+                .await
+                .unwrap();
+            answer.await.unwrap()
+        })
+        .expect("the agent answers");
+    assert!(
+        report
+            .capabilities
+            .iter()
+            .any(|row| row.field == "profile" && row.value == "claude"),
+        "the profile chosen with the first message is the message's session's: {:?}",
+        report.capabilities
+    );
+
+    then_choose_a_model_and_send_a_png(&mut cx, handle.into(), &ws, &workspace, &requests);
+
     bridge
         .block_on_for(DEADLINE, lulu_app::boot::shutdown(task))
         .expect("the agent stops");
     drop(telemetry);
+}
+
+/// Choosing a model in the popover changes the tray and the next request; a
+/// dropped PNG reaches the model as the TUI's `[Image #N]` does: its chip in
+/// the words and an image part beside them.
+fn then_choose_a_model_and_send_a_png(
+    cx: &mut HeadlessAppContext,
+    handle: gpui_kit::AnyWindowHandle,
+    ws: &gpui_kit::Entity<Workspace>,
+    workspace: &Path,
+    requests: &Arc<Mutex<Vec<String>>>,
+) {
+    let wait = |cx: &mut HeadlessAppContext,
+                what: &str,
+                mut ready: Box<dyn FnMut(&mut HeadlessAppContext) -> bool>| {
+        let started = Instant::now();
+        while !ready(cx) {
+            std::thread::sleep(Duration::from_millis(20));
+            cx.run_until_parked();
+            cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+                .unwrap();
+            assert!(started.elapsed() < DEADLINE, "timed out waiting for {what}");
+        }
+    };
+    let row = gpui_kit::SharedString::from("popover-row-model:openai:fake-2");
+    cx.update_window(handle, |_, window, cx| {
+        window.click("fact-model", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    // The lists are fetched live from the loopback server.
+    wait(
+        cx,
+        "the model list",
+        Box::new({
+            let row = row.clone();
+            move |cx| {
+                cx.update_window(handle, |_, window, _| {
+                    window.try_find(row.clone()).is_some()
+                })
+                .unwrap()
+            }
+        }),
+    );
+    cx.update_window(handle, |_, window, cx| {
+        window.click(row.clone(), cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    wait(
+        cx,
+        "the tray to follow the model",
+        Box::new({
+            let ws = ws.clone();
+            move |cx| cx.update(|cx| ws.read(cx).facts.model() == "fake-2")
+        }),
+    );
+
+    // A PNG dropped on the composer, then a message sent with it.
+    let shot = workspace.join("shot.png");
+    std::fs::write(
+        &shot,
+        super::composer::png(32, 24, |x, y| [x as u8 * 8, y as u8 * 10, 99]),
+    )
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.attach_paths(std::slice::from_ref(&shot), window, cx);
+        });
+        window.render_frame(cx);
+        window.input("what is this?", cx);
+        window.render_frame(cx);
+        window.click("send", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    wait(
+        cx,
+        "the second turn",
+        Box::new({
+            let ws = ws.clone();
+            move |cx| {
+                cx.update(|cx| {
+                    let state = ws.read(cx);
+                    !state.conversation.running() && state.conversation.turns().len() == 2
+                })
+            }
+        }),
+    );
+    let sent = requests.lock().unwrap().clone();
+    let second: serde_json::Value = serde_json::from_str(sent.last().unwrap()).unwrap();
+    assert_eq!(
+        second["model"], "fake-2",
+        "the next request names the chosen model"
+    );
+    let body = second.to_string();
+    assert!(
+        body.contains("[Image #1]"),
+        "the chip stays in the words: {body}"
+    );
+    assert!(
+        body.contains("data:image/png;base64,"),
+        "the image goes beside them as an image part"
+    );
+    let first: serde_json::Value = serde_json::from_str(&sent[0]).unwrap();
+    assert_eq!(
+        first["model"], "fake",
+        "the first turn ran on the configured model"
+    );
 }

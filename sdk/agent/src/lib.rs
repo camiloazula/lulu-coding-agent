@@ -106,6 +106,7 @@ pub mod at_expand;
 pub mod boot_keys;
 pub mod builder;
 pub mod bundle;
+pub mod choices;
 pub mod commands;
 pub mod config_writer;
 pub mod context_report;
@@ -114,6 +115,7 @@ pub mod effort;
 pub mod model_facts;
 pub mod model_ops;
 pub mod panics;
+pub mod paste;
 pub mod present;
 pub mod provider_ops;
 pub mod runtime;
@@ -125,6 +127,7 @@ pub mod system_prompt;
 pub mod text;
 pub mod tool_offload;
 pub mod turn;
+pub mod typed;
 #[cfg(test)]
 mod window_plan_tests;
 

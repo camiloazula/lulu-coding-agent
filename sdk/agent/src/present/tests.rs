@@ -755,3 +755,18 @@ fn a_saved_timestamp_reads_as_an_age() {
     );
     assert_eq!(since("not a time", now), None);
 }
+
+/// The reason alone is what the sentence starts with: a frontend with its own
+/// way to enter the key says the reason and leaves out the TUI's keys.
+#[test]
+fn a_key_not_used_has_its_reason_without_the_keys() {
+    for reason in super::KeyNotUsed::ALL {
+        assert!(
+            reason.line().starts_with(reason.reason()),
+            "{reason:?}: {} / {}",
+            reason.line(),
+            reason.reason()
+        );
+        assert!(!reason.reason().contains("ctrl+"), "{reason:?}");
+    }
+}

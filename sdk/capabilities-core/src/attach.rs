@@ -96,6 +96,9 @@ pub enum ImageLoadError {
         /// The lowercased extension the name claimed.
         ext: String,
     },
+    /// Bytes handed over directly (a pasted clipboard image) that carry none of
+    /// the supported formats' signatures.
+    NotImageData,
     /// Larger than [`MAX_IMAGE_BYTES`], measured before or after the read.
     TooLarge {
         /// The observed size, in bytes.
@@ -122,6 +125,7 @@ impl std::fmt::Display for ImageLoadError {
                 f,
                 "named `.{ext}` but the content is not a png, jpeg, gif, or webp image"
             ),
+            Self::NotImageData => write!(f, "the data is not a png, jpeg, gif, or webp image"),
             Self::TooLarge { bytes } => write!(
                 f,
                 "image is {bytes} bytes, over the {MAX_IMAGE_BYTES}-byte limit"
@@ -159,6 +163,12 @@ pub struct LoadedImage {
 /// really a PNG is sent as one, and a `.png` that is really a credentials
 /// file is refused.
 pub fn try_load_image_part(path: &Path) -> Result<LoadedImage, ImageLoadError> {
+    try_read_image(path).map(|(_, loaded)| loaded)
+}
+
+/// [`try_load_image_part`], and the bytes it read as well: a frontend that
+/// draws the image (a thumbnail) reads the file once, through the same gates.
+pub fn try_read_image(path: &Path) -> Result<(Vec<u8>, LoadedImage), ImageLoadError> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -182,14 +192,33 @@ pub fn try_load_image_part(path: &Path) -> Result<LoadedImage, ImageLoadError> {
     let Some(media_type) = sniff_media_type(&bytes) else {
         return Err(ImageLoadError::NotAnImage { ext });
     };
-    let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    Ok(LoadedImage {
+    let loaded = encode(&bytes, media_type);
+    Ok((bytes, loaded))
+}
+
+/// `bytes`, whose signature says `media_type`, as the image part a provider takes.
+fn encode(bytes: &[u8], media_type: &'static str) -> LoadedImage {
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    LoadedImage {
         part: Part::Image {
             media_type: media_type.to_string(),
             data: data.into(),
         },
         media_type,
-    })
+    }
+}
+
+/// Encode image bytes already in memory (a clipboard image) as a
+/// [`Part::Image`], under the same size limit and signature check as a file.
+pub fn try_load_image_bytes(bytes: &[u8]) -> Result<LoadedImage, ImageLoadError> {
+    let len = bytes.len() as u64;
+    if len > MAX_IMAGE_BYTES {
+        return Err(ImageLoadError::TooLarge { bytes: len });
+    }
+    let Some(media_type) = sniff_media_type(bytes) else {
+        return Err(ImageLoadError::NotImageData);
+    };
+    Ok(encode(bytes, media_type))
 }
 
 /// [`try_load_image_part`] for callers that only branch on success — the
@@ -212,6 +241,19 @@ pub fn load_image_part(path: &Path) -> Option<Part> {
 /// in-text `@path`/bare-path detection.
 #[must_use]
 pub fn load_dropped_image(s: &str, cwd: &Path) -> Option<(String, Part)> {
+    let p = dropped_file(s, cwd)?;
+    let part = load_image_part(&p)?;
+    let name = p
+        .file_name()
+        .map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into());
+    Some((name, part))
+}
+
+/// The existing file a dropped/pasted string names, in every form a terminal
+/// delivers one (see [`load_dropped_image`]); `None` when `s` is not a lone
+/// existing file. Whether it is an image is the loader's to say.
+#[must_use]
+pub fn dropped_file(s: &str, cwd: &Path) -> Option<PathBuf> {
     let t = s.trim();
     // Strip one layer of matching surrounding quotes (some terminals quote a
     // dragged path whose name has spaces instead of backslash-escaping it).
@@ -222,12 +264,7 @@ pub fn load_dropped_image(s: &str, cwd: &Path) -> Option<(String, Part)> {
     // `resolve_image_path` handles `\ ` un-escaping, `~`, and cwd-join, but not
     // a `file://` scheme — strip it here.
     let t = t.strip_prefix("file://").unwrap_or(t);
-    let p = resolve_image_path(t, cwd)?;
-    let part = load_image_part(&p)?;
-    let name = p
-        .file_name()
-        .map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into());
-    Some((name, part))
+    resolve_image_path(t, cwd)
 }
 
 #[cfg(test)]
@@ -249,6 +286,25 @@ mod tests {
     fn is_png_named(out: Option<(String, Part)>, expect_name: &str) -> bool {
         matches!(out, Some((name, Part::Image { media_type, .. }))
                 if name == expect_name && media_type == "image/png")
+    }
+
+    #[test]
+    fn image_bytes_load_like_a_file_and_are_refused_like_one() {
+        let loaded = try_load_image_bytes(PNG_BYTES).unwrap();
+        assert_eq!(loaded.media_type, "image/png");
+        assert!(matches!(
+            loaded.part,
+            Part::Image { ref media_type, .. } if media_type == "image/png"
+        ));
+        assert!(matches!(
+            try_load_image_bytes(b"not an image at all"),
+            Err(ImageLoadError::NotImageData)
+        ));
+        let big = vec![0u8; (MAX_IMAGE_BYTES + 1) as usize];
+        assert!(matches!(
+            try_load_image_bytes(&big),
+            Err(ImageLoadError::TooLarge { .. })
+        ));
     }
 
     #[test]

@@ -17,6 +17,7 @@ use agent::{Agent, AgentEvent, AgentOp, AgentTask, Config, StorageDirs};
 use tokio::sync::mpsc;
 
 use crate::facts::Facts;
+use crate::settings::Saver;
 
 /// How long the agent gets to tear down when the window closes.
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
@@ -32,6 +33,8 @@ pub struct Booted {
     pub workspace: PathBuf,
     /// The tray's facts at the configured defaults.
     pub facts: Facts,
+    /// What saves a choice as the default (`⌘S` in a popover).
+    pub saver: Arc<Saver>,
     /// One-time notices from the start (an ignored `api_key:` line, a key a
     /// project config may not use, what a project config was refused), as
     /// the TUI shows them.
@@ -86,6 +89,7 @@ pub async fn boot() -> anyhow::Result<Booted> {
 /// TUI fetches them (`agent::boot_keys::prepare_off_thread`), with the same
 /// one-time notices.
 pub async fn boot_with(keys: KeySource) -> anyhow::Result<Booted> {
+    let credentials = keys.run_store();
     let storage = StorageDirs::lulu_home();
     let memory_capability = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
     let shared: [Arc<dyn Capability>; 3] = [
@@ -119,7 +123,10 @@ pub async fn boot_with(keys: KeySource) -> anyhow::Result<Booted> {
         agent::boot_keys::prepare_off_thread(cfg, global, keys, &ignored, None)
             .await
             .map_err(|error| anyhow::anyhow!(error))?;
-    notices.extend(project_notices(cfg.clone(), global).await?);
+    notices.extend(project_notices(cfg.clone(), global.clone()).await?);
+    let mut writer = agent::config_writer::ConfigWriter::new(agent::config::user_config_path());
+    writer.set_credentials(credentials);
+    let saver = Arc::new(Saver::new(cfg.clone(), global, writer));
 
     let (reply, built) = tokio::sync::oneshot::channel();
     let options = agent::BuildAgentOptions {
@@ -159,6 +166,7 @@ pub async fn boot_with(keys: KeySource) -> anyhow::Result<Booted> {
         memory,
         workspace,
         facts,
+        saver,
         notices: notices.iter().map(|notice| shown(notice)).collect(),
         telemetry,
     })

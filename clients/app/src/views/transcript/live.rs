@@ -9,7 +9,7 @@ use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
 use gpui_kit::{
     div, px, AnyElement, Context, FontWeight, HighlightStyle, InteractiveElement as _,
     IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledText, TestSupportExt as _, Window,
+    Styled as _, StyledText, TestSupportExt as _,
 };
 
 use super::button::icon_button;
@@ -45,7 +45,8 @@ pub(super) fn area(
         word_ms: ws.conversation.phase_ms(),
         waiting: ws.conversation.waiting.is_some(),
     });
-    if line.is_none() && ws.queue.is_empty() {
+    let waiting_behind = ws.queued_messages();
+    if line.is_none() && waiting_behind.is_empty() {
         return None;
     }
     let still = ws.is_clock_still();
@@ -64,7 +65,7 @@ pub(super) fn area(
             .line_height(px(20.))
             .children(line.map(|line| live_line(&line, t, still, tick, view.clone())))
             .children(
-                ws.queue
+                waiting_behind
                     .iter()
                     .enumerate()
                     .map(|(at, text)| queued(at, text, t, view.clone())),
@@ -238,41 +239,6 @@ fn queued(at: usize, text: &str, t: &Tokens, view: gpui_kit::WeakEntity<Workspac
 
 fn first_line(text: &str) -> String {
     text.lines().next().unwrap_or_default().to_string()
-}
-
-impl Workspace {
-    /// Hold `text` to be sent when the running turn ends (`enter` while a
-    /// turn runs). Sending the queue is the composer's.
-    pub fn queue_message(&mut self, text: String, cx: &mut Context<Self>) {
-        self.queue.push(text);
-        cx.notify();
-    }
-
-    /// Take the queued message `at` out of the queue and into the composer,
-    /// ahead of what is typed there.
-    pub(super) fn edit_queued(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if at >= self.queue.len() {
-            return;
-        }
-        let queued = self.queue.remove(at);
-        let typed = self.composer.read(cx).value().to_string();
-        let text = if typed.trim().is_empty() {
-            queued
-        } else {
-            format!("{queued}\n{typed}")
-        };
-        self.composer
-            .update(cx, |state, cx| state.set_value(text, window, cx));
-        cx.notify();
-    }
-
-    /// Drop the queued message `at`.
-    pub(super) fn remove_queued(&mut self, at: usize, cx: &mut Context<Self>) {
-        if at < self.queue.len() {
-            self.queue.remove(at);
-            cx.notify();
-        }
-    }
 }
 
 #[cfg(test)]

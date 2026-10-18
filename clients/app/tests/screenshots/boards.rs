@@ -454,7 +454,7 @@ fn clicks(
         !has(cx, handle, ("queued", 0usize)),
         "the queued message is gone"
     );
-    assert_eq!(cx.update(|cx| ws.read(cx).queue.len()), 0);
+    assert_eq!(cx.update(|cx| ws.read(cx).queued_messages().len()), 0);
 }
 
 /// The answer, the Done board's.

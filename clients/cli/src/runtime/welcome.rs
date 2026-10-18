@@ -353,7 +353,7 @@ impl Welcome {
         let hint = Style::default().fg(theme().hint);
         let mut spans = vec![Span::styled(crate::panels::pad("Mode", LABEL_WIDTH), hint)];
         spans.extend(Glyph::mode_spans(self.mode));
-        let blurb = crate::panels::settings::mode_blurb(self.mode);
+        let blurb = self.mode.blurb();
         spans.push(Span::styled(format!("  {blurb}"), hint));
         spans
     }

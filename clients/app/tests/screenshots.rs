@@ -18,8 +18,12 @@ mod live;
 mod boards;
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/composer.rs"]
+mod composer;
+
+#[cfg(target_os = "macos")]
 mod macos {
-    use super::{boards, live};
+    use super::{boards, composer, live};
     use std::path::PathBuf;
 
     use agent::{AgentEvent, ToolLabel};
@@ -250,6 +254,7 @@ mod macos {
         a_reader_who_scrolled_up_stays_there();
         capture("app-turn-dark", true);
         capture("app-turn-light", false);
+        composer::run(context, out_dir());
         live::turn(context(), out_dir());
         boards::working(context(), &out_dir());
         boards::done_board(context(), &out_dir(), true, false);

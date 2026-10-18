@@ -5,8 +5,9 @@ sidebar listing this workspace's sessions, the composer with its tray and the
 send/stop button, the tokens of §4 in `theme.rs`. The transcript is built
 (#454, §9.4 to §9.9 and §15 say how it departs from the boards, and why):
 folded turns, steps, diffs, Markdown, the live line, the queue, a virtual
-list; the Working and Done boards have headless screenshot tests.
-Everything else here is design
+list; the Working and Done boards have headless screenshot tests. The
+composer, its attachments, the tray and the four popovers are built (#455,
+"As built" under §9.12). Everything else here is design
 (2026-10-17, revised the same day on the rethink below). The work is epic
 #449, milestone "Lulu app", tickets #451 to #464. The mockups are the canvas "Lulu app design"
 (https://claude.ai/artifact/B4TSmDY9zxQPLZtNjDZiby), eleven boards, dark
@@ -282,6 +283,63 @@ gpui-component widget behind it (gpui-kit 0.6.1 → gpui-component 0.6.1).
 Steps' words, the problem titles, footers and notices are `agent::present`'s;
 the app says nothing of its own except its chrome.
 
+### As built (#455)
+
+Where the composer, the tray and the popovers depart from the design above,
+and why:
+
+- **The text is an `Editor`, not a `Textarea`.** gpui-component's textarea
+  cannot colour ranges of its text; only the editor mode takes decorations, so
+  the composer is an editor with its line numbers, folding, auto-close and
+  smart indent off. What each char is comes from `agent::typed` (moved out of
+  the TUI, which calls it too); the app only gives each its token. `⇧enter`
+  keeps the previous line's indent, an editor habit. Its height is estimated
+  from the lines and the width (one to eight rows), not measured.
+- **`↑` and `↓`** walk the history only from the first row going up and the
+  last going down, or while already walking; the end of the walk is an empty
+  composer, as in the TUI.
+- **Attachments** are chips in the text as in the TUI (`[Image #N]`, `[Pasted
+  text #N · …]`, coloured only while held) and cards on a row above it, each
+  with a remove that takes the chip and one adjacent blank out of the text and
+  touches nothing else in it. A dropped or pasted image is an image part when
+  sent, through the SDK's one image loader; any other dropped file is an
+  `@path` mention at the caret (a space in the path written `\ `, so it is
+  read); a lone path to an image pasted as text is an attachment; a long paste
+  (over 3 lines or 800 chars) is held and swapped for its text when sent. A
+  message with an image is always a turn for the model, even if it starts with
+  a `/command`.
+- **`enter` while a turn runs queues**: the message waits above the box as a
+  `↳` row with edit and remove, and goes when the turn ends. Edit puts the
+  message back under its chips, images included, when nothing is being
+  written; otherwise the draft stays and the message is left in the history.
+  `esc` closes a popover, else stops a running turn, else clears on the second
+  press within two seconds; under a question it does nothing here, since the
+  question is answered on its card (the TUI's rung 3), and the grey send button
+  does nothing either. `tab` indents nothing.
+- **One session per window**: a setting chosen or a message sent before the
+  first reply shares the one reservation of the session's id, so a choice made
+  in the same breath as a message lands on the session the message runs in.
+- **The tray's transient words** are for what a fact cannot say: the armed
+  `esc`, `enter queues while the turn runs`, a refusal, a saved default, a
+  command the app does not have yet. A choice that works says nothing: the
+  tray's own fact moving is the answer, shown at once and put back if the agent
+  refuses.
+- **The Model popover's `enter` swaps the running agent only; `⌘S` also saves it
+  as the default** (the board says `applies to this session`). The TUI's model
+  sheet saves on `enter`; the app follows its board and the other popovers.
+  The lists are fetched live and read again while one loads. The model in use is the one the session runs,
+  not the saved default. The row of a provider that lists no model says why, in
+  the reason alone (no terminal keys), and links to Providers, a Settings
+  section (#462): until the window exists the tray says keys are entered with
+  `/provider` in the terminal UI and are kept in the OS keyring, never in the
+  config file.
+- **Commands**: `/model`, `/mode`, `/effort`, `/thinking` and `/profile` open
+  their popover (their arguments are not read yet); every other command, and
+  `!cmd`, says it is not in the app yet until the palette (#461) and the shell
+  card exist.
+- A popover's focused row is `raised` alone (no `›`), and the popover sits
+  above the composer's box, level with its left edge.
+
 ## 10. Commands, Settings and Help
 
 tui.md §10's enum is the app's: one list in `sdk/agent`; the palette and
@@ -320,9 +378,9 @@ dark:
 | Working | Two folded turns, the current turn open with its steps, a running `Run` whose output streams in the pane's Steps tab, the live line with a Stop button, a queued message with edit and remove, a row's hover actions |
 | Done | The finished turn, its footer linking to the pane's Changes tab: two files, the chosen one's diff, Open in editor, Revert file, Commit 2 files… |
 | Approval | The question card with its three buttons and `why am I asked?`; the sidebar marking this session and another workspace's session as waiting; that session's question as a notification with Allow once / Deny / Open session |
-| Model popover | The tray's model pressed; the picker over the composer with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
+| Model popover (`app-model-popover-dark.png`, `-light.png`) | The tray's model pressed; the picker over the composer with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
 | Context inspector | The meter at 82% pressed; the stacked bar and its legend, what compacting would free, Compact now |
-| States | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray |
+| States | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray (the composer part is `app-composer-attachments.png`) |
 | Palette | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
 | Settings window | 1040 × 720: the sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
 | Help window | 1040 × 720: the sections, Keys by context with the key first on each row |

@@ -1,0 +1,407 @@
+//! The composer's boards (`app.md` §11, §9.1, §9.12), headless: the Model
+//! popover over the composer, and the composer with two attachments and a
+//! long paste, in bypass. Each renders to `target/screenshots/` and asserts
+//! what the board shows is there.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use agent::model_ops::{ModelList, ModelListState};
+use agent::ProviderName;
+use capability_permission::Mode;
+use gpui_kit::component::Root;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext};
+use lulu_app::facts::Facts;
+use lulu_app::sessions::SessionRow;
+use lulu_app::views::Workspace;
+
+/// A PNG of `width` × `height` whose pixels `colour` picks, written with
+/// stored (uncompressed) deflate blocks so the test needs no encoder.
+pub(crate) fn png(width: u32, height: u32, colour: impl Fn(u32, u32) -> [u8; 3]) -> Vec<u8> {
+    fn crc(bytes: &[u8]) -> u32 {
+        let mut crc = !0_u32;
+        for byte in bytes {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    0xEDB8_8320 ^ (crc >> 1)
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
+    fn chunk(out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
+        out.extend((data.len() as u32).to_be_bytes());
+        let mut body = kind.to_vec();
+        body.extend(data);
+        out.extend(&body);
+        out.extend(crc(&body).to_be_bytes());
+    }
+    let mut raw = Vec::new();
+    for y in 0..height {
+        raw.push(0);
+        for x in 0..width {
+            raw.extend(colour(x, y));
+        }
+    }
+    let (mut a, mut b) = (1_u32, 0_u32);
+    for byte in &raw {
+        a = (a + u32::from(*byte)) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    let mut zlib = vec![0x78, 0x01];
+    let mut blocks = raw.chunks(65_535).peekable();
+    while let Some(block) = blocks.next() {
+        zlib.push(u8::from(blocks.peek().is_none()));
+        zlib.extend((block.len() as u16).to_le_bytes());
+        zlib.extend((!(block.len() as u16)).to_le_bytes());
+        zlib.extend(block);
+    }
+    zlib.extend(((b << 16) | a).to_be_bytes());
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut header = Vec::new();
+    header.extend(width.to_be_bytes());
+    header.extend(height.to_be_bytes());
+    header.extend([8, 2, 0, 0, 0]);
+    chunk(&mut out, *b"IHDR", &header);
+    chunk(&mut out, *b"IDAT", &zlib);
+    chunk(&mut out, *b"IEND", &[]);
+    out
+}
+
+fn list(provider: &str, state: ModelListState) -> ModelList {
+    ModelList {
+        provider: ProviderName::new(provider).unwrap(),
+        state: Arc::new(Mutex::new(state)),
+        fetch: None,
+    }
+}
+
+fn loaded(provider: &str, models: &[&str]) -> ModelList {
+    list(
+        provider,
+        ModelListState::Loaded(models.iter().map(ToString::to_string).collect()),
+    )
+}
+
+/// The board's providers: a local Ollama, the `openai` provider on a local
+/// server (the model in use), Groq with a key that is not used, Anthropic.
+fn board_config() -> agent::Config {
+    serde_json::from_value(serde_json::json!({
+        "model": {"provider": "openai", "id": "nemotron-3.5-lightning"},
+        "providers": {
+            "ollama": {"protocol": "openai-compatible", "base_url": "http://127.0.0.1:11434/v1"},
+            "openai": {"base_url": "http://127.0.0.1:8080/v1"},
+            "groq": {"protocol": "openai-compatible", "base_url": "https://api.groq.com/openai/v1"},
+            "anthropic": {}
+        }
+    }))
+    .unwrap()
+}
+
+fn window(
+    cx: &mut HeadlessAppContext,
+    facts: Facts,
+    dark: bool,
+) -> (gpui_kit::AnyWindowHandle, Entity<Workspace>) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let mut entity = None;
+    let handle = cx
+        .open_window(size(px(1440.), px(900.)), |window, cx| {
+            let workspace = cx.new(|cx| {
+                let mut ws = Workspace::new(
+                    None,
+                    None,
+                    facts,
+                    PathBuf::from("/Users/you/lulu-coding-agent"),
+                    window,
+                    cx,
+                );
+                ws.hold_clock_still();
+                ws.set_sessions(
+                    vec![SessionRow {
+                        id: "s-1".to_string(),
+                        title: "Shell card says esc skip".to_string(),
+                        when: "now".to_string(),
+                    }],
+                    Some("s-1".to_string()),
+                );
+                ws
+            });
+            entity = Some(workspace.clone());
+            cx.new(|cx| Root::new(workspace, window, cx))
+        })
+        .unwrap();
+    (handle.into(), entity.unwrap())
+}
+
+fn save(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle, out: &Path, name: &str) {
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    let image = cx.capture_screenshot(handle).expect("Metal rendering");
+    let path = out.join(format!("{name}.png"));
+    image.save(&path).unwrap();
+    eprintln!("wrote {}", path.display());
+}
+
+/// The Model popover board: the tray's model pressed, the picker over the
+/// composer with providers as groups, the model in use, a provider whose key
+/// is not used linking to Settings, the engine facts on the detail line.
+fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &str) {
+    let config = board_config();
+    let model = config.model.clone();
+    let facts = Facts::new(config, model);
+    let (handle, ws) = window(&mut cx, facts, dark);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("fact-model", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.show_model_lists(
+                vec![
+                    loaded("ollama", &["qwen3-coder:30b", "gemma3:27b"]),
+                    loaded("openai", &["nemotron-3.5-lightning", "gpt-oss-20b"]),
+                    list(
+                        "groq",
+                        ModelListState::Error(
+                            agent::present::KeyNotUsed::OtherAddress.line().to_string(),
+                        ),
+                    ),
+                    loaded("anthropic", &["claude-sonnet-5-5", "claude-opus-5-5"]),
+                ],
+                cx,
+            );
+        });
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        for part in ["popover", "popover-list", "popover-foot", "fact-model"] {
+            assert!(window.try_find(part).is_some(), "{part} is drawn");
+        }
+        assert!(
+            window
+                .try_find(gpui_kit::SharedString::from(
+                    "popover-row-model:openai:nemotron-3.5-lightning"
+                ))
+                .is_some(),
+            "the model in use is a row"
+        );
+        assert!(
+            window
+                .try_find(gpui_kit::SharedString::from("popover-row-provider:groq"))
+                .is_some(),
+            "the provider with no usable key is a row"
+        );
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.facts.model(), "nemotron-3.5-lightning");
+    });
+    save(&mut cx, handle, out, name);
+}
+
+/// Choosing a row changes the tray; escape closes the popover.
+fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
+    let config = board_config();
+    let model = config.model.clone();
+    let (handle, ws) = window(&mut cx, Facts::new(config, model), true);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("fact-model", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.show_model_lists(
+                vec![loaded("openai", &["nemotron-3.5-lightning", "gpt-oss-20b"])],
+                cx,
+            );
+        });
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(
+            gpui_kit::SharedString::from("popover-row-model:openai:gpt-oss-20b"),
+            cx,
+        );
+        window.render_frame(cx);
+        assert!(window.try_find("popover").is_none(), "choosing closes it");
+    })
+    .unwrap();
+    cx.update(|cx| assert_eq!(ws.read(cx).facts.model(), "gpt-oss-20b"));
+
+    // ⇧⇥ cycles the mode and the tray shows it at once.
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.press("shift-tab", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update(|cx| assert_eq!(ws.read(cx).facts.mode(), Mode::Auto));
+    cx.update_window(handle, |_, window, cx| {
+        window.press("shift-tab", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update(|cx| assert_eq!(ws.read(cx).facts.mode(), Mode::Bypass));
+
+    // The mode fact opens its popover, `escape` closes it.
+    cx.update_window(handle, |_, window, cx| {
+        window.click("fact-mode", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("popover").is_some());
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("popover").is_none());
+    })
+    .unwrap();
+}
+
+/// Behind a running turn `enter` queues; taking a queued message back brings
+/// its images back under their chips; under a question `esc` and the grey
+/// button leave the turn alone.
+fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
+    let config = board_config();
+    let model = config.model.clone();
+    let (handle, ws) = window(&mut cx, Facts::new(config, model), true);
+    let dir = tempfile::tempdir().unwrap();
+    let shot = dir.path().join("shot.png");
+    std::fs::write(&shot, png(32, 24, |x, y| [x as u8 * 8, y as u8 * 10, 99])).unwrap();
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("first", cx)));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.input("second", cx);
+        window.render_frame(cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+        assert!(window.try_find(("queued", 0usize)).is_some(), "queued");
+        ws.update(cx, |ws, cx| {
+            ws.attach_paths(std::slice::from_ref(&shot), window, cx);
+        });
+        window.input("third", cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+        assert!(window.try_find(("queued", 1usize)).is_some());
+        assert!(
+            window.try_find("attached-1").is_none(),
+            "its image went with it"
+        );
+        window.click(("edit-queued", 1usize), cx);
+        window.render_frame(cx);
+        assert!(window.try_find(("queued", 1usize)).is_none(), "taken back");
+        assert!(
+            window.try_find("attached-1").is_some(),
+            "its image is back under its chip"
+        );
+    })
+    .unwrap();
+
+    // A question: `esc` and the grey button do not end the turn.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.apply_events(
+                vec![agent::AgentEvent::ApprovalRequest {
+                    approval_id: 1,
+                    tool_name: "write".to_string(),
+                    args: serde_json::json!({}),
+                    call_id: "c".to_string(),
+                    session_rule: None,
+                }],
+                cx,
+            );
+        });
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.press("escape", cx);
+        window.click("send", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert!(ws.conversation.running(), "the turn was not stopped");
+        assert!(ws.conversation.waiting.is_some());
+    });
+}
+
+/// The composer with two images, a long paste and typed text, bypass in the
+/// tray (the States board's composer).
+fn attachments(mut cx: HeadlessAppContext, out: &Path) {
+    let config = board_config();
+    let model = config.model.clone();
+    let (handle, ws) = window(&mut cx, Facts::new(config, model), true);
+    let dir = tempfile::tempdir().unwrap();
+    let shot = dir.path().join("shot.png");
+    std::fs::write(
+        &shot,
+        png(160, 112, |x, y| {
+            [(x * 255 / 160) as u8, 112, (y * 255 / 112) as u8]
+        }),
+    )
+    .unwrap();
+    let diagram = dir.path().join("diagram.png");
+    std::fs::write(&diagram, png(160, 112, |x, y| [240, (x ^ y) as u8, 90])).unwrap();
+    let log = "error[E0599]: no method named `layout`\n".repeat(212);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.input("why does the layout break? ", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, false, cx));
+    });
+    cx.update_window(handle, |_, window, cx| {
+        let ws = ws.clone();
+        ws.update(cx, |ws, cx| {
+            ws.attach_paths(&[shot.clone(), diagram.clone()], window, cx);
+            assert!(ws.paste_text(&log, window, cx), "a long paste is held");
+        });
+        window.render_frame(cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        for part in [
+            "attachments",
+            "attached-1",
+            "attached-2",
+            "pasted-3",
+            "composer",
+        ] {
+            assert!(window.try_find(part).is_some(), "{part} is drawn");
+        }
+    })
+    .unwrap();
+    cx.update(|cx| {
+        assert_eq!(ws.read(cx).facts.mode(), Mode::Bypass);
+    });
+    cx.run_until_parked();
+    save(&mut cx, handle, out, "app-composer-attachments");
+
+    // A remove takes the attachment and its chip out.
+    cx.update_window(handle, |_, window, cx| {
+        window.click(gpui_kit::SharedString::from("remove-[Image #2]"), cx);
+        window.render_frame(cx);
+        assert!(window.try_find("attached-2").is_none(), "the image is gone");
+        assert!(window.try_find("attached-1").is_some());
+    })
+    .unwrap();
+}
+
+pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: PathBuf) {
+    model_popover(context(), &out, true, "app-model-popover-dark");
+    model_popover(context(), &out, false, "app-model-popover-light");
+    choosing_changes_the_tray(context());
+    the_queue_and_a_question(context());
+    attachments(context(), &out);
+}

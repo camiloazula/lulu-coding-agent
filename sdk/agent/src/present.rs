@@ -1096,6 +1096,26 @@ impl KeyNotUsed {
         }
     }
 
+    /// Every reason, in a stable order.
+    pub const ALL: [Self; 4] = [
+        Self::ProjectConfig,
+        Self::OtherAddress,
+        Self::Unreadable,
+        Self::NewerLulu,
+    ];
+
+    /// What [`Self::line`] says without the keys that act on it: the reason
+    /// alone, for a frontend with its own way to enter the key.
+    #[must_use]
+    pub const fn reason(self) -> &'static str {
+        match self {
+            Self::ProjectConfig => "No API key used: a project config changed where its key goes.",
+            Self::OtherAddress => "No API key used: the saved key was entered for another address.",
+            Self::Unreadable => "No API key used: the saved key could not be read.",
+            Self::NewerLulu => "No API key used: the saved key was written by a newer lulu.",
+        }
+    }
+
     /// The sentence the Model tab gives in place of "No API key", for a provider
     /// whose model list is not asked for.
     #[must_use]

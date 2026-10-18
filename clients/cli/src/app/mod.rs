@@ -29,7 +29,7 @@ pub(crate) struct Attachment {
 impl Attachment {
     /// The breadcrumb shown in the input buffer and matched on submit.
     pub(crate) fn chip(&self) -> String {
-        format!("[Image #{}]", self.id)
+        agent::typed::image_chip(self.id)
     }
 }
 
@@ -42,7 +42,7 @@ pub(crate) struct PendingMsg {
 
 pub(crate) mod aside;
 pub(crate) mod detail;
-pub(crate) mod paste;
+
 pub(crate) mod question;
 pub(crate) mod shell;
 pub(crate) use agent::turn::Phase;
@@ -83,7 +83,7 @@ pub(crate) struct ComposerState {
     /// (shared with `[Image #N]`, so no two chips ever repeat). Kept for the
     /// session: a chip recalled from history, queued behind a turn or sent
     /// back by a failed load still names its text.
-    pub(crate) pastes: HashMap<usize, paste::PastedText>,
+    pub(crate) pastes: HashMap<usize, agent::paste::PastedText>,
     pub(crate) input_history: Vec<String>,
     /// The images a history entry brings back with it, by the entry's exact
     /// text (see `App::keep_images_in_history`): a failed load's queued message
