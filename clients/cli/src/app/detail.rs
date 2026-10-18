@@ -118,6 +118,14 @@ impl DetailView {
     }
 }
 
+/// The call a step is, by which the view follows it; none for a thought or a
+/// draft (and for a block with no id), which it follows by place.
+fn call_of(step: &TurnBlock) -> Option<String> {
+    step.call_id()
+        .filter(|call| !call.is_empty())
+        .map(str::to_string)
+}
+
 /// What a running step has printed so far, in bytes; `None` for a step that
 /// is not running.
 fn running_progress(step: &TurnBlock) -> Option<usize> {
@@ -184,10 +192,7 @@ impl App {
         if count == 0 {
             return false;
         }
-        let call = self
-            .detail_steps()
-            .last()
-            .and_then(|step| step.call_id().map(str::to_string));
+        let call = self.detail_steps().last().and_then(|step| call_of(step));
         self.detail = Some(DetailView::on(count - 1, call));
         true
     }
@@ -281,10 +286,7 @@ impl App {
         // index it last had.
         let (at, count, calls) = {
             let steps = self.detail_steps();
-            let calls: Vec<Option<String>> = steps
-                .iter()
-                .map(|step| step.call_id().map(str::to_string))
-                .collect();
+            let calls: Vec<Option<String>> = steps.iter().map(|step| call_of(step)).collect();
             let followed = self.detail.as_ref().and_then(|view| view.call.clone());
             let at = followed
                 .as_deref()
