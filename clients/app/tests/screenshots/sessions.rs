@@ -182,7 +182,9 @@ pub(crate) fn rig(
 ) -> Rig {
     let recorder = Recorder::default();
     let record = Rc::clone(&recorder.0);
-    // The scenario made these two before it asked for the window.
+    // The scenario asked for its folders before it asked for the window; they
+    // are only named here (a scenario that made no coco folder names a path
+    // that may not exist).
     let (lulu, coco) = (super::boards::repo_dir(), folder_dir("coco-mcp-inspector"));
     let mut out = None;
     let handle = cx
