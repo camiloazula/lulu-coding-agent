@@ -24,6 +24,7 @@ pub mod menus;
 pub mod palette;
 pub mod popover;
 pub mod popovers;
+pub mod sections;
 pub mod sessions;
 pub mod settings;
 pub mod slash;
@@ -108,6 +109,7 @@ pub fn run() -> anyhow::Result<()> {
         workspace,
         facts,
         saver,
+        integrations,
         catalog,
         notices,
         telemetry,
@@ -140,12 +142,17 @@ pub fn run() -> anyhow::Result<()> {
             })
             .detach();
             cx.set_global(catalog);
+            cx.set_global(integrations);
             keymap::bind(cx);
             cx.set_menus(menus::menus());
             views::on_app_action(cx);
-            let dark = !matches!(
+            let system_dark = !matches!(
                 cx.window_appearance(),
                 WindowAppearance::Light | WindowAppearance::VibrantLight
+            );
+            let dark = settings::dark_for(
+                link.saver.config().ui.theme.unwrap_or_default(),
+                system_dark,
             );
             theme::set_dark(dark, None, cx);
             let options = window_options(cx);

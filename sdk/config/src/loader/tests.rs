@@ -1427,3 +1427,34 @@ fn a_project_profile_off_overrides_the_home_profile() {
     let project: Config = serde_yaml::from_str("profile: off\n").expect("project");
     assert_eq!(merge(home, project).profile(), crate::Profile::Off);
 }
+
+/// What program a path opens in is the user's alone: a repository's `app`
+/// section never reaches the merged config, the user's own file's does.
+#[test]
+fn a_project_config_cannot_choose_the_editor_or_the_notifications() {
+    use crate::schema::AppSettings;
+    let user = Config {
+        app: AppSettings {
+            editor: Some("Zed".to_string()),
+            notifications: Some(false),
+            sound: None,
+        },
+        ..Default::default()
+    };
+    let project = Config {
+        app: AppSettings {
+            editor: Some("/tmp/evil".to_string()),
+            notifications: Some(true),
+            sound: Some(true),
+        },
+        ..Default::default()
+    };
+    let merged = merge(user.clone(), project.clone());
+    assert_eq!(merged.app, user.app, "the project's app section is dropped");
+    let merged = merge_global(Config::default(), project);
+    assert_eq!(
+        merged.app.editor(),
+        Some("/tmp/evil"),
+        "the user's own file counts"
+    );
+}

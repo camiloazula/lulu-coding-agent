@@ -1,0 +1,800 @@
+//! The Settings window (`app.md` §10): a window of its own, 1040 × 720 at
+//! first, its size kept; twelve sections on the left in four groups and the
+//! section's content on the right. Every field saves as you leave it, through
+//! the SDK's operations (`agent::provider_ops`, `agent::provider_form`,
+//! `agent::capability_rows`, `agent::mcp_config`, the config writer), the way
+//! the terminal UI's sheets do, with the same rules and the same words. The
+//! window is the saved config; the tray's popovers are the session's.
+
+mod app_prefs;
+mod integrations;
+pub mod kit;
+mod model_pages;
+mod providers;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use agent::capabilities_core::Registry;
+use agent::{AgentOp, ProviderName};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    div, px, size, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity,
+    FontWeight, Global, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
+    Window, WindowOptions,
+};
+
+use self::kit::Tone;
+use super::{Link, Workspace};
+use crate::bridge::Bridge;
+use crate::sections::{Group, Section};
+use crate::settings::Saver;
+use crate::theme::{tokens, Tokens};
+
+/// The window's first size (`app.md` §10).
+pub const SIZE: (f32, f32) = (1040., 720.);
+/// The least it may be made.
+const MIN_SIZE: (f32, f32) = (860., 560.);
+/// The section list's width.
+const SECTIONS_WIDTH: f32 = 220.;
+
+/// What the integrations pages act on: the registry the capabilities are read
+/// from, and the two capabilities the app holds itself.
+#[derive(Clone)]
+pub struct Integrations {
+    pub registry: Arc<Registry>,
+    pub mcp: Arc<capability_mcp::McpCapability>,
+    pub browser: Arc<capability_browser::BrowserCapability>,
+}
+
+impl Global for Integrations {}
+
+/// What the Settings window reaches the running app through: set when the
+/// conversation's window opens, read when Settings opens from anywhere.
+#[derive(Clone)]
+pub struct Hub {
+    pub link: Link,
+    pub workspace: Option<WeakEntity<Workspace>>,
+}
+
+impl Global for Hub {}
+
+/// The conversation's window opened: Settings may reach the app through it.
+pub(super) fn register(link: &Link, workspace: WeakEntity<Workspace>, cx: &mut App) {
+    cx.set_global(Hub {
+        link: link.clone(),
+        workspace: Some(workspace),
+    });
+}
+
+/// Everything the window saves and reloads through.
+#[derive(Clone)]
+pub struct Backend {
+    pub saver: Arc<Saver>,
+    pub bridge: Bridge,
+    /// The agent, to rebuild from the saved config. Absent in a window with no
+    /// agent behind it (a test's).
+    pub op_tx: Option<tokio::sync::mpsc::Sender<AgentOp>>,
+    pub integrations: Option<Integrations>,
+    /// The conversation's window, whose tray follows a saved change.
+    pub workspace: Option<WeakEntity<Workspace>>,
+    /// The Lulu home as the UI names it (`~/.lulu`).
+    pub home: String,
+}
+
+impl Backend {
+    fn of(hub: &Hub, integrations: Option<Integrations>) -> Self {
+        Self {
+            saver: hub.link.saver.clone(),
+            bridge: hub.link.bridge.clone(),
+            op_tx: Some(hub.link.op_tx.clone()),
+            integrations,
+            workspace: hub.workspace.clone(),
+            home: crate::settings::home_label(),
+        }
+    }
+
+    /// The conversation the agent reloads for.
+    fn session_id(&self, cx: &App) -> String {
+        self.workspace
+            .as_ref()
+            .and_then(|workspace| {
+                workspace
+                    .read_with(cx, |ws, _| ws.current.clone())
+                    .ok()
+                    .flatten()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Hand the conversation's window the config that was just saved.
+    fn config_saved(&self, config: &agent::Config, cx: &mut App) {
+        crate::settings::remember(config);
+        if let Some(workspace) = &self.workspace {
+            let config = config.clone();
+            let _ = workspace.update(cx, |ws, cx| {
+                ws.facts.config_changed(config);
+                cx.notify();
+            });
+        }
+    }
+}
+
+/// What a key write or a reload is, in the words of "Still waiting for …".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Busy {
+    KeySave,
+}
+
+impl Busy {
+    const fn words(self) -> &'static str {
+        match self {
+            Self::KeySave => "API key save",
+        }
+    }
+}
+
+/// An input box and the text it last showed from the config.
+struct Field {
+    state: Entity<InputState>,
+    shown: String,
+    _subscription: Subscription,
+}
+
+/// The one Settings window, once it is open, and the section last shown.
+struct Open {
+    window: AnyWindowHandle,
+    view: WeakEntity<SettingsWindow>,
+}
+
+impl Global for Open {}
+
+/// The section the window showed last, and the size it had.
+#[derive(Clone, Copy)]
+struct Remembered {
+    section: Section,
+    size: Option<(f32, f32)>,
+}
+
+impl Global for Remembered {}
+
+fn remembered(cx: &App) -> Remembered {
+    cx.try_global::<Remembered>()
+        .copied()
+        .unwrap_or(Remembered {
+            section: Section::Providers,
+            size: None,
+        })
+}
+
+/// The window's options: the transparent title bar the rest of the app
+/// uses, at the size it had, or Settings' first.
+fn options(cx: &App) -> WindowOptions {
+    let (width, height) = remembered(cx).size.unwrap_or(SIZE);
+    WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(width), px(height)),
+            cx,
+        ))),
+        window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
+        ..TitleBar::window_options()
+    }
+}
+
+/// What opens the window on a section: `None` is the one last shown
+/// (`/settings`, `⌘,`), and `provider` is the one to show in Providers (the
+/// model popover's link).
+#[derive(Debug, Clone, Default)]
+pub struct Show {
+    pub section: Option<Section>,
+    pub provider: Option<ProviderName>,
+}
+
+impl Show {
+    #[must_use]
+    pub fn section(section: Section) -> Self {
+        Self {
+            section: Some(section),
+            provider: None,
+        }
+    }
+
+    #[must_use]
+    pub fn provider(provider: ProviderName) -> Self {
+        Self {
+            section: Some(Section::Providers),
+            provider: Some(provider),
+        }
+    }
+}
+
+/// Open the Settings window on `show`, or bring the open one forward and show
+/// it there. Needs the running app (`Hub`), set when the conversation's
+/// window opened.
+pub fn open(show: Show, cx: &mut App) {
+    let Some(hub) = cx.try_global::<Hub>() else {
+        tracing::warn!("Settings was asked for before the app started");
+        return;
+    };
+    let integrations = cx.try_global::<Integrations>().cloned();
+    let backend = Backend::of(hub, integrations);
+    open_with(backend, show, cx);
+}
+
+/// [`open`] over `backend`: a test's window has none of the app's.
+pub fn open_with(backend: Backend, show: Show, cx: &mut App) -> Option<Entity<SettingsWindow>> {
+    if let Some(open) = cx.try_global::<Open>() {
+        let (window, view) = (open.window, open.view.clone());
+        let shown = window.update(cx, |_, window, cx| {
+            let _ = view.update(cx, |settings, cx| settings.show(&show, window, cx));
+            window.activate_window();
+        });
+        if shown.is_ok() {
+            return view.upgrade();
+        }
+    }
+    let section = show.section.unwrap_or_else(|| remembered(cx).section);
+    let mut made = None;
+    let opened = cx.open_window(options(cx), |window, cx| {
+        let settings = cx.new(|cx| SettingsWindow::new(backend, section, &show, window, cx));
+        made = Some(settings.clone());
+        cx.new(|cx| gpui_kit::component::Root::new(settings, window, cx))
+    });
+    match (opened, made) {
+        (Ok(window), Some(view)) => {
+            cx.set_global(Open {
+                window: window.into(),
+                view: view.downgrade(),
+            });
+            Some(view)
+        }
+        (Err(failed), _) => {
+            tracing::error!("open the Settings window: {failed}");
+            None
+        }
+        (Ok(_), None) => None,
+    }
+}
+
+pub struct SettingsWindow {
+    section: Section,
+    backend: Backend,
+    fields: HashMap<String, Field>,
+    /// Fields to show the config's value in at the next draw, whatever they
+    /// hold (a refusal puts the saved value back; a key typed is cleared).
+    force: HashSet<String>,
+    providers: providers::State,
+    models: model_pages::State,
+    integrations: integrations::State,
+    /// The last words the window said, and how.
+    status: Option<(Tone, String)>,
+    busy: Option<Busy>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl SettingsWindow {
+    pub fn new(
+        backend: Backend,
+        section: Section,
+        show: &Show,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        // The size the window has now is the size it opens at next time.
+        let resized = cx.observe_window_bounds(window, |_, window, cx| {
+            let bounds = window.bounds();
+            let mut now = remembered(cx);
+            now.size = Some((f32::from(bounds.size.width), f32::from(bounds.size.height)));
+            cx.set_global(now);
+        });
+        let mut this = Self {
+            section,
+            backend,
+            fields: HashMap::new(),
+            force: HashSet::new(),
+            providers: providers::State::default(),
+            models: model_pages::State::default(),
+            integrations: integrations::State::default(),
+            status: None,
+            busy: None,
+            _subscriptions: vec![resized],
+        };
+        this.show(show, window, cx);
+        this
+    }
+
+    /// Show `show.section`, or the one last shown.
+    pub fn show(&mut self, show: &Show, window: &mut Window, cx: &mut Context<Self>) {
+        let section = show.section.unwrap_or(self.section);
+        self.go(section, window, cx);
+        if let Some(provider) = &show.provider {
+            self.select_provider(provider.clone(), cx);
+        }
+    }
+
+    /// The section on show, for a test.
+    #[must_use]
+    pub fn section(&self) -> Section {
+        self.section
+    }
+
+    /// The last words said, for a test.
+    #[must_use]
+    pub fn status(&self) -> Option<&(Tone, String)> {
+        self.status.as_ref()
+    }
+
+    /// Whether a key is being written, for a test.
+    #[must_use]
+    pub fn saving_key(&self) -> bool {
+        self.busy == Some(Busy::KeySave)
+    }
+
+    fn go(&mut self, section: Section, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.section != section {
+            self.status = None;
+        }
+        self.section = section;
+        let mut now = remembered(cx);
+        now.section = section;
+        cx.set_global(now);
+        match section {
+            Section::Providers => self.enter_providers(cx),
+            Section::Defaults => self.enter_defaults(cx),
+            Section::Mcp => self.enter_mcp(cx),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// Say something under the content.
+    fn say(&mut self, tone: Tone, words: impl Into<String>, cx: &mut Context<Self>) {
+        self.status = Some((tone, words.into()));
+        cx.notify();
+    }
+
+    /// Refuse to start an edit while a key is being written: nothing else
+    /// changes until the keyring answers (§9.12).
+    fn refuse_while_busy(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(busy) = self.busy else {
+            return false;
+        };
+        self.say(
+            Tone::Err,
+            format!("Still waiting for {}; nothing was changed.", busy.words()),
+            cx,
+        );
+        true
+    }
+
+    // -- fields ---------------------------------------------------------
+
+    /// The input box `id`, made the first time it is asked for, showing
+    /// `value`. A box whose text is the config's last value follows the
+    /// config; one being edited is left alone.
+    fn field(
+        &mut self,
+        id: &str,
+        value: &str,
+        placeholder: &str,
+        masked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        let forced = self.force.remove(id);
+        if let Some(field) = self.fields.get_mut(id) {
+            let typed = field.state.read(cx).value().to_string();
+            if forced || (field.shown != value && typed == field.shown) {
+                field.state.update(cx, |state, cx| {
+                    state.set_value(value.to_string(), window, cx);
+                });
+                field.shown = value.to_string();
+            }
+            return field.state.clone();
+        }
+        let placeholder = placeholder.to_string();
+        let state = cx.new(|cx| {
+            let state = InputState::new(window, cx).masked(masked);
+            state.placeholder(placeholder)
+        });
+        state.update(cx, |state, cx| {
+            state.set_value(value.to_string(), window, cx);
+        });
+        let key = id.to_string();
+        let subscription = cx.subscribe_in(
+            &state,
+            window,
+            move |this, state, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    let text = state.read(cx).value().to_string();
+                    this.leave_field(&key, text, window, cx);
+                }
+            },
+        );
+        self.fields.insert(
+            id.to_string(),
+            Field {
+                state: state.clone(),
+                shown: value.to_string(),
+                _subscription: subscription,
+            },
+        );
+        state
+    }
+
+    /// Show the config's value in every field at the next draw (another
+    /// provider was chosen, a form was reset).
+    fn resync_fields(&mut self, prefix: &str) {
+        for id in self.fields.keys() {
+            if id.starts_with(prefix) {
+                self.force.insert(id.clone());
+            }
+        }
+    }
+
+    /// A field was left (`enter` or focus away) holding `text`: save it if
+    /// it is not what it showed.
+    fn leave_field(&mut self, id: &str, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(field) = self.fields.get_mut(id) else {
+            return;
+        };
+        if field.shown == text {
+            return;
+        }
+        field.shown.clone_from(&text);
+        // Whatever the save does, the field shows the config's value next.
+        self.force.insert(id.to_string());
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let Some((page, rest)) = id.split_once('.') else {
+            return;
+        };
+        match page {
+            "p" => self.save_provider_field(rest, &text, cx),
+            "m" => self.save_models_field(rest, &text, cx),
+            "i" => self.save_integrations_field(rest, &text, window, cx),
+            "a" => self.save_app_field(rest, &text, cx),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    // -- saving ---------------------------------------------------------
+
+    /// A config change was handed to the writer: tell the tray, write the file
+    /// off this thread, and rebuild the agent from it, saying `message` when it
+    /// has.
+    fn saved(
+        &mut self,
+        message: Option<String>,
+        renames: Vec<(ProviderName, ProviderName)>,
+        cx: &mut Context<Self>,
+    ) {
+        let config = self.backend.saver.config();
+        self.backend.config_saved(&config, cx);
+        let saver = self.backend.saver.clone();
+        let op_tx = self.backend.op_tx.clone();
+        let session_id = self.backend.session_id(cx);
+        let work = self.backend.bridge.run(async move {
+            let flushed = {
+                let saver = saver.clone();
+                tokio::task::spawn_blocking(move || saver.flush())
+                    .await
+                    .map_err(|failed| failed.to_string())
+                    .and_then(|flushed| flushed)
+            };
+            let reloaded = match op_tx {
+                Some(op_tx) => {
+                    let (reply, answer) = tokio::sync::oneshot::channel();
+                    let sent = op_tx
+                        .send(AgentOp::ReloadConfig {
+                            cfg: config,
+                            renames,
+                            session_id,
+                            reply,
+                        })
+                        .await;
+                    match sent {
+                        Ok(()) => match answer.await {
+                            Ok(Ok(_)) => Ok(()),
+                            Ok(Err(why)) => Err(why),
+                            Err(_) => Err("the agent did not answer".to_string()),
+                        },
+                        Err(_) => Err("the agent is not running".to_string()),
+                    }
+                }
+                None => Ok(()),
+            };
+            (flushed, reloaded)
+        });
+        cx.spawn(async move |this, cx| {
+            let outcome = work.await;
+            let _ = this.update(cx, |settings, cx| match outcome {
+                Ok((flushed, reloaded)) => {
+                    if let Err(why) = flushed {
+                        settings.say(Tone::Err, format!("Could not save the config: {why}"), cx);
+                    } else if let Err(why) = reloaded {
+                        settings.say(Tone::Err, format!("The agent could not use it: {why}"), cx);
+                    } else if let Some(words) = message {
+                        settings.say(Tone::Muted, words, cx);
+                    }
+                }
+                Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// What a provider operation answered: say its words, rebuild the agent,
+    /// or write a key off this thread.
+    fn effect(&mut self, effect: agent::provider_ops::Effect, cx: &mut Context<Self>) {
+        use agent::provider_ops::Effect;
+        match effect {
+            Effect::Nothing => {}
+            Effect::Reload => self.saved(None, Vec::new(), cx),
+            Effect::ReloadWith(words) => self.saved(Some(words), Vec::new(), cx),
+            Effect::Renamed { from, to, message } => {
+                self.saved(Some(message), vec![(from, to)], cx);
+            }
+            Effect::WriteKey(job) => self.write_key(*job, cx),
+            Effect::Say(words) => self.say(Tone::Err, words, cx),
+        }
+        cx.notify();
+    }
+
+    /// Run a key job's keyring step on a thread of its own: the keyring can
+    /// wait as long as the person does, so nothing else changes meanwhile and
+    /// the window goes on drawing. The answer lands once.
+    fn write_key(&mut self, job: agent::provider_ops::KeyJob, cx: &mut Context<Self>) {
+        self.busy = Some(Busy::KeySave);
+        let write = job.write();
+        let store = self.backend.saver.credentials();
+        let answered = self.backend.bridge.run(async move {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let spawned = std::thread::Builder::new()
+                .name("lulu-key-write".to_string())
+                .spawn(move || {
+                    let result = agent::panics::catch(|| write.run(store.as_ref()));
+                    let _ = tx.send(result);
+                });
+            if spawned.is_err() {
+                return Err(agent::credentials::CredentialError::Backend(
+                    "the keyring call could not be started".to_string(),
+                ));
+            }
+            match rx.await {
+                Ok(Ok(result)) => result,
+                Ok(Err(_)) => Err(agent::credentials::CredentialError::Backend(
+                    "the keyring call failed unexpectedly".to_string(),
+                )),
+                Err(_) => Err(agent::credentials::CredentialError::Backend(
+                    "the keyring call ended without an answer".to_string(),
+                )),
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let result = answered.await.unwrap_or_else(|failed| {
+                Err(agent::credentials::CredentialError::Backend(
+                    failed.to_string(),
+                ))
+            });
+            let _ = this.update(cx, |settings, cx| settings.key_written(job, result, cx));
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The keyring answered: finish the change on this side, tell the form,
+    /// then rebuild the agent or say why not. A step the keyring still owes is
+    /// a second job.
+    fn key_written(
+        &mut self,
+        job: agent::provider_ops::KeyJob,
+        result: Result<agent::provider_ops::KeyAnswer, agent::credentials::CredentialError>,
+        cx: &mut Context<Self>,
+    ) {
+        use agent::provider_ops::Next;
+        let finished = self.backend.saver.finish_key(job, result);
+        if let Next::Step(step) = finished.next {
+            if finished.settled.step_left {
+                self.key_settled(&finished.settled, cx);
+            }
+            self.write_key(step, cx);
+            return;
+        }
+        self.busy = None;
+        self.key_settled(&finished.settled, cx);
+        match finished.next {
+            Next::Reload(message) => self.saved(message, Vec::new(), cx),
+            Next::Renamed { from, to, message } => self.saved(Some(message), vec![(from, to)], cx),
+            Next::Refused(words) => self.say(Tone::Err, words, cx),
+            Next::Step(_) => {}
+        }
+        cx.notify();
+    }
+
+    /// A switch's handler that changes this window.
+    pub(super) fn on_switch(
+        cx: &mut Context<Self>,
+        change: impl Fn(&mut Self, bool, &mut Context<Self>) + 'static,
+    ) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+        let this = cx.entity().downgrade();
+        move |on, _, cx| {
+            let on = *on;
+            let _ = this.update(cx, |settings, cx| change(settings, on, cx));
+        }
+    }
+
+    // -- drawing --------------------------------------------------------
+
+    fn nav(&self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+        let current = self.section;
+        v_flex()
+            .id("settings-sections")
+            .test_support()
+            .w(px(SECTIONS_WIDTH))
+            .flex_none()
+            .h_full()
+            .py(px(10.))
+            .bg(t.sunk)
+            .border_r_1()
+            .border_color(t.line)
+            .overflow_y_scroll()
+            .children(Group::ALL.into_iter().map(|group| {
+                v_flex()
+                    .child(
+                        div()
+                            .px(px(20.))
+                            .pt(px(12.))
+                            .pb(px(4.))
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.hint)
+                            .child(group.name().to_uppercase()),
+                    )
+                    .children(group.sections().map(|section| {
+                        let here = section == current;
+                        h_flex()
+                            .id(("settings-section", section as usize))
+                            .test_support()
+                            .px(px(20.))
+                            .py(px(7.))
+                            .cursor_pointer()
+                            .text_color(if here { t.text } else { t.muted })
+                            .border_l_2()
+                            .border_color(if here { t.accent } else { t.clear() })
+                            .when(here, |item| item.bg(t.raised))
+                            .aria_label(section.name())
+                            .child(section.name())
+                            .on_click(cx.listener(move |settings, _, window, cx| {
+                                settings.go(section, window, cx);
+                            }))
+                    }))
+            }))
+            .into_any_element()
+    }
+
+    /// The words under the content: the last thing said.
+    fn status_line(&self, t: &Tokens) -> Option<AnyElement> {
+        let (tone, words) = self.status.as_ref()?;
+        Some(
+            div()
+                .id("settings-status")
+                .test_support()
+                .flex_none()
+                .px(px(28.))
+                .py(px(8.))
+                .border_t_1()
+                .border_color(t.line)
+                .text_size(px(12.))
+                .text_color(tone.colour(t))
+                .child(words.clone())
+                .into_any_element(),
+        )
+    }
+}
+
+impl Render for SettingsWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = *tokens(cx);
+        let content = match self.section {
+            Section::Providers => self.providers_page(&t, window, cx),
+            Section::Defaults => self.defaults_page(&t, window, cx),
+            Section::Effort => self.effort_page(&t, cx),
+            Section::Permissions => self.permissions_page(&t, cx),
+            Section::Profiles => self.profiles_page(&t, cx),
+            Section::Capabilities => self.capabilities_page(&t, window, cx),
+            Section::Mcp => self.mcp_page(&t, window, cx),
+            Section::WebSearch => self.web_search_page(&t, window, cx),
+            Section::Browser => self.browser_page(&t, window, cx),
+            Section::Editor => self.editor_page(&t, window, cx),
+            Section::Appearance => self.appearance_page(&t, cx),
+            Section::Logs => self.logs_page(&t, window, cx),
+        };
+        let nav = self.nav(&t, cx);
+        let status = self.status_line(&t);
+        v_flex()
+            .id("settings")
+            .test_support()
+            .size_full()
+            .bg(t.bg)
+            .text_color(t.text)
+            .text_size(px(13.))
+            .child(
+                TitleBar::new().bg(t.sunk).border_color(t.line).child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .justify_center()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Settings"),
+                ),
+            )
+            .child(
+                h_flex().flex_1().min_h_0().child(nav).child(
+                    v_flex()
+                        .id("settings-content")
+                        .test_support()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .child(div().flex_1().min_h_0().child(content))
+                        .children(status),
+                ),
+            )
+    }
+}
+
+impl SettingsWindow {
+    /// A config change was handed to the writer and needs no rebuild of the
+    /// agent (the app's own preferences, the logs, the browser): tell the tray
+    /// and write the file off this thread, saying `message` when it is there.
+    fn written(&mut self, message: Option<String>, cx: &mut Context<Self>) {
+        let config = self.backend.saver.config();
+        self.backend.config_saved(&config, cx);
+        let saver = self.backend.saver.clone();
+        let work = self.backend.bridge.run(async move {
+            tokio::task::spawn_blocking(move || saver.flush())
+                .await
+                .map_err(|failed| failed.to_string())
+                .and_then(|flushed| flushed)
+        });
+        cx.spawn(async move |this, cx| {
+            let outcome = work.await;
+            let _ = this.update(cx, |settings, cx| match outcome {
+                Ok(Ok(())) => {
+                    if let Some(words) = message {
+                        settings.say(Tone::Muted, words, cx);
+                    }
+                }
+                Ok(Err(why)) => {
+                    settings.say(Tone::Err, format!("Could not save the config: {why}"), cx);
+                }
+                Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}
+
+impl SettingsWindow {
+    /// The input box `id` (`p.key`, `a.editor`), once a frame has drawn it; for
+    /// a test that types into it.
+    #[must_use]
+    pub fn input_of(&self, id: &str) -> Option<Entity<InputState>> {
+        self.fields.get(id).map(|field| field.state.clone())
+    }
+}
+
+/// The open Settings window, if there is one.
+#[must_use]
+pub fn current(cx: &App) -> Option<Entity<SettingsWindow>> {
+    cx.try_global::<Open>()?.view.upgrade()
+}

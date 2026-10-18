@@ -13,6 +13,7 @@ use crate::panels::sheet::SheetEvent;
 use agent::config::schema::ProviderConfig;
 use agent::config::{BackendProtocol, ProviderName};
 use agent::config_writer::ConfigWriter;
+use agent::provider_form::Mode;
 use agent::provider_ops::connection_test::{Outcome, Standing, Test, TIMEOUT, WIDEST};
 use agent::providers::ProbeError;
 use std::sync::Mutex;
@@ -219,12 +220,12 @@ impl Harness {
     /// Wait for the test's answer and give the row it shows.
     async fn answered(&mut self) -> Row {
         assert_ne!(
-            self.form.test.standing(),
+            self.form.model.test.standing(),
             Standing::Idle,
             "a test was started"
         );
         until("the test's answer", || {
-            matches!(self.form.test.standing(), Standing::Answered(_))
+            matches!(self.form.model.test.standing(), Standing::Answered(_))
         })
         .await;
         self.form.refresh(&self.cfg);
@@ -339,8 +340,8 @@ async fn a_server_that_is_not_there_says_it_could_not_connect() {
 async fn a_server_that_never_answers_times_out_at_the_forms_limit() {
     let silent = silent().await;
     let mut harness = Harness::typed("Typed", &format!("{}/v1", silent.root), Some(TYPED));
-    harness.form.test =
-        std::mem::take(&mut harness.form.test).with_timeout(Duration::from_millis(100));
+    harness.form.model.test =
+        std::mem::take(&mut harness.form.model.test).with_timeout(Duration::from_millis(100));
     let row = harness.tested().await;
     assert_eq!(row.detail, "timed out after 100 ms");
     assert!(row.failed);
@@ -374,7 +375,8 @@ async fn leaving_the_form_stops_the_test() {
     let silent = silent().await;
     let mut harness = Harness::typed("Typed", &format!("{}/v1", silent.root), Some(TYPED));
     // A limit far past the wait below: only the abort can close it in time.
-    harness.form.test = std::mem::take(&mut harness.form.test).with_timeout(Duration::from_mins(5));
+    harness.form.model.test =
+        std::mem::take(&mut harness.form.model.test).with_timeout(Duration::from_mins(5));
     harness.press_test();
     until("the request to arrive", || {
         silent.accepted.load(Ordering::SeqCst) == 1
@@ -494,7 +496,7 @@ async fn a_form_with_nowhere_to_ask_says_what_is_missing() {
         PanelAction::Message(words) => assert!(words.contains("base URL"), "{words}"),
         other => panic!("{other:?}"),
     }
-    assert_eq!(harness.form.test.standing(), Standing::Idle);
+    assert_eq!(harness.form.model.test.standing(), Standing::Idle);
 }
 
 #[tokio::test]
@@ -503,7 +505,7 @@ async fn a_task_that_ended_without_an_answer_is_a_failure_not_a_wait_without_end
     let mut harness = Harness::typed("Typed", &format!("{}/v1", silent.root), Some(TYPED));
     harness.press_test();
     // The task dies without writing anything (a panic would do the same).
-    harness.form.test.abort_task();
+    harness.form.model.test.abort_task();
     let row = harness.answered().await;
     assert_eq!(row.detail, "the test ended without an answer");
     assert!(row.failed);
@@ -512,7 +514,7 @@ async fn a_task_that_ended_without_an_answer_is_a_failure_not_a_wait_without_end
 #[test]
 fn an_answer_put_in_by_hand_shows_like_a_real_one() {
     let mut form = ProviderForm::new_provider(&Config::default());
-    form.test = Test::standing_at(Some(Outcome {
+    form.model.test = Test::standing_at(Some(Outcome {
         words: "reachable · 12 models".to_string(),
         reachable: true,
     }));
@@ -581,7 +583,7 @@ async fn a_draft_never_borrows_the_opt_in_of_a_provider_with_its_name() {
         },
     );
     let mut harness = Harness::over(cfg, ProviderForm::new_provider);
-    if let Mode::New(draft) = &mut harness.form.mode {
+    if let Mode::New(draft) = &mut harness.form.model.mode {
         draft.name = Some(name);
         draft.base_url = Some("http://models.invalid/v1".to_string());
         draft.key = Some(TYPED.to_string().into());

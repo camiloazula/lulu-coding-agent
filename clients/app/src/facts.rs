@@ -169,6 +169,22 @@ impl Facts {
         self.config = config;
     }
 
+    /// The Settings window saved a config change: the facts are read against it
+    /// from now on, and a model whose provider was deleted is no model any more
+    /// (the agent is left with none, the state of a fresh install). The two
+    /// providers with a cloud of their own resolve with no section, so they
+    /// stay.
+    pub fn config_changed(&mut self, config: Config) {
+        self.config = config;
+        let gone = self.model.as_ref().is_some_and(|model| {
+            !self.config.providers.contains_key(&model.provider)
+                && model.provider.legacy_protocol().is_none()
+        });
+        if gone {
+            self.model = None;
+        }
+    }
+
     /// The effort levels the model takes, in display order; none without a
     /// model, or when its engine takes none.
     pub fn effort_levels(&self) -> Vec<&'static str> {

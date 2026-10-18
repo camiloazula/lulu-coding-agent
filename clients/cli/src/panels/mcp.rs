@@ -7,37 +7,20 @@
 //! its name, its transport (a choice), the fields of that transport, its
 //! trust, its timeouts, and a delete that asks first. Every change is saved
 //! at once and reloads MCP.
+//!
+//! What the servers are, what the list and the form say, and every change
+//! are `agent::mcp_config`'s, the same the app's window uses; this draws
+//! them as rows.
 
 use std::sync::Arc;
 
+use agent::mcp_config::{self, Field, ServerFormField, ServerFormKind, ServerStatus, SECONDS_UNIT};
 use agent::Config;
-use serde_json::{json, Value};
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
-use crate::format::{Unset, FACT_SEPARATOR};
+use crate::format::Unset;
 use agent::config_writer::ConfigWriter;
-
-mod config_edit;
-
-use config_edit::{
-    apply_mcp_config_change, array_to_text, default_server, enable_mcp, map_to_text,
-    materialize_transport_defaults, parse_map_preserving_redacted, parse_timeout,
-    sanitize_server_id, server_bool, server_bool_from_object, server_ids, server_map_value,
-    server_object, server_str_value, server_transport, server_u64_from_object, unique_server_id,
-    with_server_mut, with_servers_mut,
-};
-
-#[cfg(test)]
-use config_edit::parse_map;
-#[cfg(test)]
-use serde_json::Map;
-
-const MCP_CAPABILITY: &str = "mcp";
-const CONFIG_SERVERS: &str = "servers";
-/// How a secret in an environment or headers map shows (§8): its value is
-/// never drawn, and saving the mask back keeps it.
-const REDACTED_VALUE: &str = crate::format::SECRET_MASK;
 
 /// The list's row ids: a server's starts with [`SERVER`], then the actions.
 const SERVER: &str = "server:";
@@ -63,9 +46,32 @@ const STARTUP: &str = "startup";
 const TOOL_TIMEOUT: &str = "tool-timeout";
 const DELETE: &str = "delete";
 
-/// The timeouts' defaults, in seconds.
-const STARTUP_DEFAULT: u64 = 10;
-const TOOL_DEFAULT: u64 = 30;
+/// The row id of a typed field.
+const fn field_id(field: Field) -> &'static str {
+    match field {
+        Field::Name => NAME,
+        Field::Primary => PRIMARY,
+        Field::Secondary => SECONDARY,
+        Field::Map => MAP,
+        Field::MapFrom => MAP_FROM,
+        Field::StartupTimeout => STARTUP,
+        Field::ToolTimeout => TOOL_TIMEOUT,
+    }
+}
+
+/// The typed field a row id names.
+fn field_of(row: &str) -> Option<Field> {
+    Some(match row {
+        NAME => Field::Name,
+        PRIMARY => Field::Primary,
+        SECONDARY => Field::Secondary,
+        MAP => Field::Map,
+        MAP_FROM => Field::MapFrom,
+        STARTUP => Field::StartupTimeout,
+        TOOL_TIMEOUT => Field::ToolTimeout,
+        _ => return None,
+    })
+}
 
 #[derive(Debug)]
 pub(crate) struct McpSheet {
@@ -79,9 +85,12 @@ pub(crate) struct McpSheet {
 impl McpSheet {
     /// `global_cfg` is where the servers live: MCP is configured globally.
     pub(crate) fn new(mcp: Arc<capability_mcp::McpCapability>, global_cfg: &Config) -> Self {
-        let list = Sheet::new("MCP servers", Scope::Saved, list_rows(&mcp, global_cfg)).with_note(
-            "Each change is saved and reloads MCP; untrusted tools ask before they run.",
-        );
+        let list = Sheet::new(
+            mcp_config::LIST_TITLE,
+            Scope::Saved,
+            list_rows(&mcp, global_cfg),
+        )
+        .with_note(mcp_config::LIST_NOTE);
         Self {
             mcp,
             list,
@@ -92,7 +101,7 @@ impl McpSheet {
     /// Open the form of server `id`.
     fn open(&mut self, id: &str, global_cfg: &Config) {
         let form = Sheet::new(
-            &format!("MCP server {id}"),
+            &mcp_config::form_title(id),
             Scope::Saved,
             form_rows(id, global_cfg),
         )
@@ -122,8 +131,8 @@ impl McpSheet {
         writer: &ConfigWriter,
     ) -> PanelAction {
         match row {
-            ADD_STDIO => self.add_server(cfg, global_cfg, writer, "stdio"),
-            ADD_HTTP => self.add_server(cfg, global_cfg, writer, "http"),
+            ADD_STDIO => self.add_server(cfg, global_cfg, writer, mcp_config::STDIO),
+            ADD_HTTP => self.add_server(cfg, global_cfg, writer, mcp_config::HTTP),
             RELOAD => PanelAction::McpReload,
             DISCONNECT => PanelAction::McpDisconnect,
             DELETE => self.delete_server(cfg, global_cfg, writer),
@@ -138,20 +147,14 @@ impl McpSheet {
         writer: &ConfigWriter,
         transport: &'static str,
     ) -> PanelAction {
-        let id = unique_server_id(global_cfg, transport);
-        apply_mcp_config_change(cfg, global_cfg, writer, |config| {
-            enable_mcp(config);
-            with_servers_mut(config, |servers| {
-                servers.insert(id.clone(), default_server(transport));
-            });
-        });
+        let id = mcp_config::add_server(cfg, global_cfg, writer, transport);
         self.list.set_rows(list_rows(&self.mcp, global_cfg));
         self.list.set_focus(&format!("{SERVER}{id}"));
         self.open(&id, global_cfg);
         if let Some((_, form)) = &mut self.form {
             form.set_focus(PRIMARY);
         }
-        PanelAction::McpReloadWithMessage(format!("Added MCP server `{id}`."))
+        PanelAction::McpReloadWithMessage(mcp_config::added_notice(&id))
     }
 
     fn delete_server(
@@ -163,34 +166,24 @@ impl McpSheet {
         let Some((id, _)) = self.form.take() else {
             return PanelAction::None;
         };
-        apply_mcp_config_change(cfg, global_cfg, writer, |config| {
-            with_servers_mut(config, |servers| {
-                servers.remove(&id);
-            });
-        });
+        let message = mcp_config::delete_server(&id, cfg, global_cfg, writer);
         self.rebuild(global_cfg);
-        PanelAction::McpReloadWithMessage(format!("Deleted MCP server `{id}`."))
+        PanelAction::McpReloadWithMessage(message)
     }
 
     /// Enter on a transport: switch the server to it.
     fn set_transport(
-        &mut self,
         id: &str,
         next: &'static str,
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        if server_transport(global_cfg, id) == next {
-            return PanelAction::None;
+        if mcp_config::set_transport(id, next, cfg, global_cfg, writer) {
+            PanelAction::McpReloadWithMessage(mcp_config::transport_notice(next))
+        } else {
+            PanelAction::None
         }
-        apply_mcp_config_change(cfg, global_cfg, writer, |config| {
-            with_server_mut(config, id, |server| {
-                server.insert("transport".to_string(), Value::String(next.to_string()));
-                materialize_transport_defaults(server, next);
-            });
-        });
-        PanelAction::McpReloadWithMessage(format!("MCP transport set to `{next}`."))
     }
 
     fn toggle_trusted(
@@ -199,13 +192,7 @@ impl McpSheet {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let next = !server_bool(global_cfg, id, TRUSTED, false);
-        apply_mcp_config_change(cfg, global_cfg, writer, |config| {
-            with_server_mut(config, id, |server| {
-                server.insert(TRUSTED.to_string(), Value::Bool(next));
-            });
-        });
-        PanelAction::McpReloadWithMessage("Saved MCP `trusted`.".to_string())
+        PanelAction::McpReloadWithMessage(mcp_config::toggle_trusted(id, cfg, global_cfg, writer))
     }
 
     /// Enter in the field editor: the field's new text, saved.
@@ -218,86 +205,23 @@ impl McpSheet {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let raw = text.trim().to_string();
-        let http = server_transport(global_cfg, id) == "http";
-        let (field, value) = match row {
-            NAME => return self.rename(id, &raw, cfg, global_cfg, writer),
-            PRIMARY => (if http { "url" } else { "command" }, Value::String(raw)),
-            SECONDARY if http => (
-                "bearer_token_env",
-                if raw.is_empty() {
-                    Value::Null
-                } else {
-                    Value::String(raw)
-                },
-            ),
-            SECONDARY => (
-                "args",
-                Value::Array(
-                    raw.split_whitespace()
-                        .map(|arg| Value::String(arg.to_string()))
-                        .collect(),
-                ),
-            ),
-            MAP | MAP_FROM => {
-                let field = match (row == MAP, http) {
-                    (true, true) => "headers",
-                    (true, false) => "env",
-                    (false, true) => "headers_from",
-                    (false, false) => "env_from",
-                };
-                let parsed =
-                    parse_map_preserving_redacted(&raw, server_map_value(global_cfg, id, field));
-                (field, Value::Object(parsed))
-            }
-            STARTUP => (
-                "startup_timeout_secs",
-                json!(parse_timeout(&raw, STARTUP_DEFAULT)),
-            ),
-            TOOL_TIMEOUT => (
-                "tool_timeout_secs",
-                json!(parse_timeout(&raw, TOOL_DEFAULT)),
-            ),
-            _ => return PanelAction::None,
+        let Some(field) = field_of(row) else {
+            return PanelAction::None;
         };
-        apply_mcp_config_change(cfg, global_cfg, writer, |config| {
-            with_server_mut(config, id, |server| {
-                if value.is_null() {
-                    server.remove(field);
-                } else {
-                    server.insert(field.to_string(), value.clone());
+        match mcp_config::save_field(id, field, text, cfg, global_cfg, writer) {
+            Err(refusal) => PanelAction::Message(refusal),
+            Ok(None) => PanelAction::None,
+            Ok(Some(saved)) => {
+                if let Some(new_id) = &saved.renamed_to {
+                    self.follow_rename(new_id, global_cfg);
                 }
-            });
-        });
-        PanelAction::McpReloadWithMessage(format!("Saved MCP `{field}`."))
+                PanelAction::McpReloadWithMessage(saved.message)
+            }
+        }
     }
 
-    fn rename(
-        &mut self,
-        id: &str,
-        raw: &str,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        let new_id = sanitize_server_id(raw);
-        if new_id.is_empty() {
-            return PanelAction::Message("Server id cannot be empty.".to_string());
-        }
-        if new_id == id {
-            return PanelAction::None;
-        }
-        if server_object(global_cfg, &new_id).is_some() {
-            return PanelAction::Message(format!("Server `{new_id}` already exists."));
-        }
-        apply_mcp_config_change(cfg, global_cfg, writer, |config| {
-            with_servers_mut(config, |servers| {
-                if let Some(server) = servers.remove(id) {
-                    servers.insert(new_id.clone(), server);
-                }
-            });
-        });
-        // The form follows the server under its new name, on the next row.
+    /// The form follows the server under its new name, on the next row.
+    fn follow_rename(&mut self, new_id: &str, global_cfg: &Config) {
         let focus = self
             .form
             .as_ref()
@@ -305,23 +229,22 @@ impl McpSheet {
             .map(|row| row.id.clone());
         self.list.set_rows(list_rows(&self.mcp, global_cfg));
         self.list.set_focus(&format!("{SERVER}{new_id}"));
-        self.open(&new_id, global_cfg);
+        self.open(new_id, global_cfg);
         if let (Some((_, form)), Some(focus)) = (&mut self.form, focus) {
             form.set_focus(&focus);
         }
-        PanelAction::McpReloadWithMessage(format!("Renamed MCP server to `{new_id}`."))
     }
 }
 
 /// How many servers the global config holds.
 pub(crate) fn server_count(global_cfg: &Config) -> usize {
-    server_ids(global_cfg).len()
+    mcp_config::server_count(global_cfg)
 }
 
 /// Each server, a link to its form, then the actions.
 fn list_rows(mcp: &capability_mcp::McpCapability, global_cfg: &Config) -> Vec<Row> {
     let statuses = mcp.server_statuses();
-    let mut rows: Vec<Row> = server_ids(global_cfg)
+    let mut rows: Vec<Row> = mcp_config::server_ids(global_cfg)
         .into_iter()
         .map(|id| {
             let status = statuses.iter().find(|server| server.id == id);
@@ -329,12 +252,13 @@ fn list_rows(mcp: &capability_mcp::McpCapability, global_cfg: &Config) -> Vec<Ro
         })
         .collect();
     rows.extend([
-        Row::action(ADD_STDIO, "Add stdio server", false)
-            .detail("A server Lulu starts as a local program"),
-        Row::action(ADD_HTTP, "Add HTTP server", false).detail("A server Lulu reaches at a URL"),
-        Row::action(RELOAD, "Reload MCP config", false),
-        Row::action(DISCONNECT, "Disconnect all MCP", false)
-            .detail("Closes every session; the next MCP tool use reconnects."),
+        Row::action(ADD_STDIO, mcp_config::ADD_STDIO_LABEL, false)
+            .detail(mcp_config::ADD_STDIO_DETAIL),
+        Row::action(ADD_HTTP, mcp_config::ADD_HTTP_LABEL, false)
+            .detail(mcp_config::ADD_HTTP_DETAIL),
+        Row::action(RELOAD, mcp_config::RELOAD_LABEL, false),
+        Row::action(DISCONNECT, mcp_config::DISCONNECT_LABEL, false)
+            .detail(mcp_config::DISCONNECT_DETAIL),
     ]);
     rows
 }
@@ -347,35 +271,19 @@ fn server_row(
     status: Option<&capability_mcp::McpServerStatus>,
     global_cfg: &Config,
 ) -> Row {
-    let transport = status.map_or_else(|| server_transport(global_cfg, id), |s| s.transport);
-    let trusted = status.map_or_else(
-        || server_bool(global_cfg, id, TRUSTED, false),
-        |server| server.trusted,
-    );
-    let trust = if trusted { "trusted" } else { "untrusted" };
-    let (state, detail, failed) = match status {
-        None => (
-            "not loaded",
-            "Not loaded yet: reload MCP to start it.".to_string(),
-            false,
-        ),
-        Some(server) if server.status.starts_with("error:") => {
-            ("error", server.status.clone(), true)
-        }
-        Some(server) if server.connected => (
-            "connected",
-            server
-                .implementation
-                .clone()
-                .unwrap_or_else(|| server.status.clone()),
-            false,
-        ),
-        Some(server) => ("not connected", server.status.clone(), false),
-    };
-    let row = Row::link(&format!("{SERVER}{id}"), id, state)
-        .describe(&format!("{transport}{FACT_SEPARATOR}{trust}"))
-        .detail(&detail);
-    if failed {
+    let status = status.map(|status| ServerStatus {
+        id: status.id.clone(),
+        transport: status.transport,
+        trusted: status.trusted,
+        connected: status.connected,
+        status: status.status.clone(),
+        implementation: status.implementation.clone(),
+    });
+    let state = mcp_config::server_state(id, status.as_ref(), global_cfg);
+    let row = Row::link(&format!("{SERVER}{id}"), id, state.state)
+        .describe(&state.describe())
+        .detail(&state.detail);
+    if state.failed {
         row.failing()
     } else {
         row
@@ -384,84 +292,54 @@ fn server_row(
 
 /// Server `id`'s form: every field of its transport.
 fn form_rows(id: &str, global_cfg: &Config) -> Vec<Row> {
-    let Some(server) = server_object(global_cfg, id) else {
-        return Vec::new();
-    };
-    let http = server_str_value(server, "transport", "stdio") == "http";
-    let text = |value: String| Some(value).filter(|value| !value.is_empty());
-    let value = |id: &str, label: &str, stored: String| {
-        Row::value(id, label, text(stored).as_deref(), Unset::NotSet)
-    };
-    let (primary, secondary, map, map_from) = if http {
-        (
-            value(
-                PRIMARY,
-                "URL",
-                server_str_value(server, "url", "").to_string(),
-            ),
-            value(
-                SECONDARY,
-                "Bearer token env",
-                server_str_value(server, "bearer_token_env", "").to_string(),
-            )
-            .detail("The environment variable that holds the bearer token."),
-            value(MAP, "Headers", map_to_text(server.get("headers"))).detail(&format!(
-                "NAME=value, comma-separated; a secret shows as {REDACTED_VALUE}, kept as saved."
-            )),
-            value(
-                MAP_FROM,
-                "Headers from",
-                map_to_text(server.get("headers_from")),
-            )
-            .detail("NAME=VARIABLE, comma-separated: headers read from the environment."),
-        )
-    } else {
-        (
-            value(
-                PRIMARY,
-                "Command",
-                server_str_value(server, "command", "").to_string(),
-            ),
-            value(SECONDARY, "Args", array_to_text(server.get("args")))
-                .detail("Arguments, separated by spaces."),
-            value(MAP, "Env", map_to_text(server.get("env"))).detail(&format!(
-                "NAME=value, comma-separated; a secret shows as {REDACTED_VALUE}, kept as saved."
-            )),
-            value(MAP_FROM, "Env from", map_to_text(server.get("env_from")))
-                .detail("NAME=VARIABLE, comma-separated: variables passed on from yours."),
-        )
-    };
-    let seconds = |id: &str, label: &str, key: &str, default: u64| {
-        let stored = server
-            .get(key)
-            .map(|_| server_u64_from_object(server, key, default).to_string());
-        Row::value(
-            id,
-            label,
+    mcp_config::server_form(global_cfg, id)
+        .map(|form| form.fields.into_iter().map(form_row).collect())
+        .unwrap_or_default()
+}
+
+/// A form field's row.
+fn form_row(field: ServerFormField) -> Row {
+    let ServerFormField {
+        kind,
+        label,
+        value,
+        detail,
+    } = field;
+    let stored = Some(value).filter(|value| !value.is_empty());
+    let row = match kind {
+        ServerFormKind::Text { field } => {
+            Row::value(field_id(field), &label, stored.as_deref(), Unset::NotSet)
+        }
+        ServerFormKind::Transport { transport, chosen } => {
+            let id = if transport == mcp_config::HTTP {
+                HTTP
+            } else {
+                STDIO
+            };
+            // A transport says what it is beside its name, not under it.
+            return Row::choice(id, &label, chosen).describe(&detail);
+        }
+        ServerFormKind::Trusted { on } => Row::toggle(TRUSTED, &label, on),
+        ServerFormKind::Seconds {
+            field,
+            default_words,
+            ..
+        } => Row::value(
+            field_id(field),
+            &label,
             stored.as_deref(),
-            Unset::Default(Some(&format!("{default} seconds"))),
+            Unset::Default(Some(&default_words)),
         )
-        .unit("seconds")
+        .unit(SECONDS_UNIT),
+        ServerFormKind::Delete { asking } => {
+            return Row::action(DELETE, &label, true).asking(&asking);
+        }
     };
-    vec![
-        Row::value(NAME, "Name", Some(id), Unset::NotSet),
-        Row::choice(STDIO, "stdio", !http).describe("A local program"),
-        Row::choice(HTTP, "HTTP", http).describe("A URL"),
-        primary,
-        secondary,
-        map,
-        map_from,
-        Row::toggle(TRUSTED, "Trusted", server_bool_from_object(server, TRUSTED, false))
-            .detail("A trusted server's tools run without asking."),
-        seconds(STARTUP, "Startup timeout", "startup_timeout_secs", STARTUP_DEFAULT)
-            .detail(&format!(
-                "Seconds to wait for the server to start. Leave it empty to use the default, {STARTUP_DEFAULT}."
-            )),
-        seconds(TOOL_TIMEOUT, "Tool timeout", "tool_timeout_secs", TOOL_DEFAULT).detail(&format!(
-            "Seconds to wait for one tool call. Leave it empty to use the default, {TOOL_DEFAULT}."
-        )),
-        Row::action(DELETE, "Delete this server", true).asking(&format!("Delete MCP server {id}")),
-    ]
+    if detail.is_empty() {
+        row
+    } else {
+        row.detail(&detail)
+    }
 }
 
 impl SheetOwner for McpSheet {
@@ -502,8 +380,12 @@ impl SheetOwner for McpSheet {
             }
             (SheetEvent::Run(row), _) => self.run(&row, cfg, global_cfg, writer),
             (SheetEvent::Choose(row), Some(id)) => {
-                let next = if row == HTTP { "http" } else { "stdio" };
-                self.set_transport(&id, next, cfg, global_cfg, writer)
+                let next = if row == HTTP {
+                    mcp_config::HTTP
+                } else {
+                    mcp_config::STDIO
+                };
+                Self::set_transport(&id, next, cfg, global_cfg, writer)
             }
             (SheetEvent::Toggle(row), Some(id)) if row == TRUSTED => {
                 Self::toggle_trusted(&id, cfg, global_cfg, writer)

@@ -1,0 +1,1089 @@
+//! Settings › Capabilities, MCP servers, Web search and Browser (`app.md`
+//! §10, `tui.md` §9.12, §10): what the agent can do and the servers and
+//! programs behind it. Every name, description and group is the capability's
+//! own (`agent::capability_rows`); the MCP form's fields and words are
+//! `agent::mcp_config`'s, the browser's `agent::settings_fields::browser`'s.
+
+use agent::capabilities_core::CapabilityGroup;
+use agent::capability_rows::{
+    self, build_rows, choose_member, members_of, setting_fields, setting_id, slot_members, slot_on,
+    toggle_capability, toggle_slot, web_search_note, CapabilityNode, GroupState, Row,
+    SettingFieldKind, WEB_SEARCH,
+};
+use agent::mcp_config::{self, Field, ServerFormKind, ServerStatus};
+use agent::settings_fields::browser;
+use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::{
+    div, px, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+};
+
+use super::kit::{self, Kind, Tone};
+use super::SettingsWindow;
+use crate::theme::Tokens;
+
+/// What the integration pages keep between draws.
+#[derive(Default)]
+pub(super) struct State {
+    /// The MCP server whose form is open.
+    server: Option<String>,
+    /// Delete was pressed on that server and is waiting to be confirmed.
+    asking_delete: bool,
+    /// The capability whose settings are shown under its row.
+    expanded: Option<String>,
+}
+
+/// The id a typed MCP field's input box has.
+fn mcp_key(field: Field) -> &'static str {
+    match field {
+        Field::Name => "mcp.name",
+        Field::Primary => "mcp.primary",
+        Field::Secondary => "mcp.secondary",
+        Field::Map => "mcp.map",
+        Field::MapFrom => "mcp.mapfrom",
+        Field::StartupTimeout => "mcp.startup",
+        Field::ToolTimeout => "mcp.tool",
+    }
+}
+
+fn mcp_field(key: &str) -> Option<Field> {
+    [
+        Field::Name,
+        Field::Primary,
+        Field::Secondary,
+        Field::Map,
+        Field::MapFrom,
+        Field::StartupTimeout,
+        Field::ToolTimeout,
+    ]
+    .into_iter()
+    .find(|field| mcp_key(*field) == key)
+}
+
+/// One row of a list of what the agent has: its name, what it is, a control.
+fn item(
+    id: impl Into<gpui_kit::ElementId>,
+    label: &str,
+    description: &str,
+    control: AnyElement,
+    t: &Tokens,
+) -> AnyElement {
+    h_flex()
+        .id(id)
+        .test_support()
+        .items_center()
+        .gap(px(10.))
+        .px(px(10.))
+        .py(px(6.))
+        .aria_label(label.to_string())
+        .child(
+            div()
+                .w(px(170.))
+                .flex_none()
+                .font_weight(FontWeight::MEDIUM)
+                .child(label.to_string()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(t.muted)
+                .child(description.to_string()),
+        )
+        .child(div().flex_none().child(control))
+        .into_any_element()
+}
+
+fn locked_word(t: &Tokens) -> AnyElement {
+    div()
+        .italic()
+        .text_size(px(12.))
+        .text_color(t.hint)
+        .child("locked")
+        .into_any_element()
+}
+
+impl SettingsWindow {
+    /// MCP servers was opened: rest on the list.
+    pub(super) fn enter_mcp(&mut self, cx: &mut Context<Self>) {
+        let global = self.backend.saver.global();
+        let gone = self
+            .integrations
+            .server
+            .as_ref()
+            .is_some_and(|id| mcp_config::server_object(&global, id).is_none());
+        if gone {
+            self.integrations.server = None;
+        }
+        cx.notify();
+    }
+
+    /// Whether a turn is running: what must not change under it waits.
+    fn turn_running(&self, cx: &gpui_kit::App) -> bool {
+        self.backend
+            .workspace
+            .as_ref()
+            .and_then(|workspace| {
+                workspace
+                    .read_with(cx, |ws, _| ws.conversation.running())
+                    .ok()
+            })
+            .unwrap_or(false)
+    }
+
+    /// A text field of an integration was left holding `text`.
+    pub(super) fn save_integrations_field(
+        &mut self,
+        field: &str,
+        text: &str,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let saver = self.backend.saver.clone();
+        let Some(integ) = self.backend.integrations.clone() else {
+            return;
+        };
+        if field.starts_with("set:") {
+            let changed = saver.with_docs(|cfg, global, writer| {
+                let nodes = build_rows(cfg, &integ.registry);
+                capability_rows::set_setting(&nodes, field, Some(text), cfg, global, writer)
+            });
+            if changed {
+                self.saved(None, Vec::new(), cx);
+            }
+        } else if field == "browser.window" || field == "browser.chrome" {
+            let browser_cap = integ.browser;
+            saver.with_docs(|cfg, global, writer| {
+                let after = move |c: &agent::Config| browser_cap.configure_from(c);
+                if field == "browser.window" {
+                    browser::set_window(text, cfg, global, writer, after);
+                } else {
+                    browser::set_chrome(text, cfg, global, writer, after);
+                }
+            });
+            self.written(None, cx);
+        } else if let (Some(mcp_field), Some(id)) =
+            (mcp_field(field), self.integrations.server.clone())
+        {
+            let outcome = saver.with_docs(|cfg, global, writer| {
+                mcp_config::save_field(&id, mcp_field, text, cfg, global, writer)
+            });
+            match outcome {
+                Ok(Some(saved)) => {
+                    if let Some(renamed) = saved.renamed_to {
+                        self.integrations.server = Some(renamed);
+                        self.resync_fields("i.mcp");
+                    }
+                    self.mcp_changed(saved.message, cx);
+                }
+                Ok(None) => {}
+                Err(words) => self.say(Tone::Err, words, cx),
+            }
+        }
+    }
+
+    /// An MCP change was handed to the writer: write the file, then have MCP
+    /// read the servers again, saying `message` when it has.
+    fn mcp_changed(&mut self, message: String, cx: &mut Context<Self>) {
+        let Some(integ) = self.backend.integrations.clone() else {
+            return;
+        };
+        let saver = self.backend.saver.clone();
+        let work = self.backend.bridge.run(async move {
+            let config = {
+                let saver = saver.clone();
+                tokio::task::spawn_blocking(move || saver.flush().map(|()| saver.config()))
+                    .await
+                    .map_err(|failed| failed.to_string())
+                    .and_then(|flushed| flushed)?
+            };
+            integ.mcp.reload_global(config).await
+        });
+        cx.spawn(async move |this, cx| {
+            let outcome = work.await;
+            let _ = this.update(cx, |settings, cx| match outcome {
+                Ok(Ok(_)) => settings.say(Tone::Muted, message, cx),
+                Ok(Err(why)) => settings.say(Tone::Err, why, cx),
+                Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    // -- Capabilities ---------------------------------------------------
+
+    fn toggle_cap(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let Some(integ) = self.backend.integrations.clone() else {
+            return;
+        };
+        let saver = self.backend.saver.clone();
+        let changed = saver.with_docs(|cfg, global, writer| {
+            let nodes = build_rows(cfg, &integ.registry);
+            toggle_capability(&nodes, id, cfg, global, writer)
+        });
+        if changed {
+            self.saved(None, Vec::new(), cx);
+        }
+    }
+
+    fn toggle_slot_of(&mut self, slot: &str, cx: &mut Context<Self>) {
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let Some(integ) = self.backend.integrations.clone() else {
+            return;
+        };
+        let saver = self.backend.saver.clone();
+        let changed = saver.with_docs(|cfg, global, writer| {
+            let nodes = build_rows(cfg, &integ.registry);
+            toggle_slot(&nodes, slot, cfg, global, writer)
+        });
+        if changed {
+            self.saved(None, Vec::new(), cx);
+        }
+    }
+
+    /// The fields of a capability's settings, as rows under it.
+    fn setting_rows(
+        &mut self,
+        cap: &CapabilityNode,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut rows = Vec::new();
+        for (at, field) in setting_fields(cap).into_iter().enumerate() {
+            let input_id = format!("i.{}", field.id);
+            let label = field.label.clone();
+            match field.kind {
+                SettingFieldKind::Boolean { on } => {
+                    let row_id = field.id.clone();
+                    rows.push(kit::field(
+                        ("setting", at + cap.id.len() * 1000),
+                        &label,
+                        kit::switch(
+                            ("setting-switch", at + cap.id.len() * 1000),
+                            on,
+                            &label,
+                            t,
+                            SettingsWindow::on_switch(cx, move |settings, _, cx| {
+                                settings.flip_setting(&row_id, cx);
+                            }),
+                        ),
+                        None,
+                        t,
+                    ));
+                }
+                SettingFieldKind::Secret { set } => {
+                    let placeholder = agent::present::Unset::Secret.render();
+                    let placeholder = if set {
+                        placeholder
+                    } else {
+                        agent::present::Unset::NotSet.render()
+                    };
+                    let state = self.field(&input_id, "", &placeholder, true, window, cx);
+                    rows.push(kit::field(
+                        ("setting", at + cap.id.len() * 1000),
+                        &label,
+                        kit::input_box(&state, label.clone()),
+                        None,
+                        t,
+                    ));
+                }
+                SettingFieldKind::Text { stored, default } => {
+                    let placeholder = agent::present::Unset::Default(Some(&default)).render();
+                    let state = self.field(
+                        &input_id,
+                        &stored.unwrap_or_default(),
+                        &placeholder,
+                        false,
+                        window,
+                        cx,
+                    );
+                    rows.push(kit::field(
+                        ("setting", at + cap.id.len() * 1000),
+                        &label,
+                        kit::input_box(&state, label.clone()),
+                        None,
+                        t,
+                    ));
+                }
+            }
+        }
+        rows
+    }
+
+    fn flip_setting(&mut self, row_id: &str, cx: &mut Context<Self>) {
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let Some(integ) = self.backend.integrations.clone() else {
+            return;
+        };
+        let saver = self.backend.saver.clone();
+        let changed = saver.with_docs(|cfg, global, writer| {
+            let nodes = build_rows(cfg, &integ.registry);
+            capability_rows::set_setting(&nodes, row_id, None, cfg, global, writer)
+        });
+        if changed {
+            self.saved(None, Vec::new(), cx);
+        }
+    }
+
+    pub(super) fn capabilities_page(
+        &mut self,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(integ) = self.backend.integrations.clone() else {
+            return kit::page(
+                "capabilities",
+                "Capabilities",
+                vec![kit::note(
+                    "capabilities-none",
+                    "No agent is running.",
+                    Tone::Hint,
+                    t,
+                )],
+            );
+        };
+        let config = self.backend.saver.config();
+        let nodes = build_rows(&config, &integ.registry);
+        let mut body = vec![kit::note(
+            "capabilities-note",
+            "Changes apply from the next turn.",
+            Tone::Muted,
+            t,
+        )];
+        let mut group: Option<CapabilityGroup> = None;
+        for (at, node) in nodes.iter().enumerate() {
+            let (this_group, element) = match node {
+                Row::Group {
+                    slot,
+                    label,
+                    group,
+                    children,
+                    state,
+                } => {
+                    let control = if *state == GroupState::Locked {
+                        locked_word(t)
+                    } else {
+                        let slot = (*slot).to_string();
+                        kit::switch(
+                            ("capability-switch", at),
+                            slot_on(children),
+                            label,
+                            t,
+                            SettingsWindow::on_switch(cx, move |settings, _, cx| {
+                                settings.toggle_slot_of(&slot, cx);
+                            }),
+                        )
+                    };
+                    (
+                        *group,
+                        item(
+                            ("capability", at),
+                            label,
+                            capability_rows::SLOT_DESCRIPTION,
+                            control,
+                            t,
+                        ),
+                    )
+                }
+                Row::Capability { level: 0, cap } => {
+                    let control = if cap.locked {
+                        locked_word(t)
+                    } else {
+                        let id = cap.id.clone();
+                        kit::switch(
+                            ("capability-switch", at),
+                            cap.enabled,
+                            &cap.name,
+                            t,
+                            SettingsWindow::on_switch(cx, move |settings, _, cx| {
+                                settings.toggle_cap(&id, cx);
+                            }),
+                        )
+                    };
+                    (
+                        cap.group,
+                        item(("capability", at), &cap.name, &cap.description, control, t),
+                    )
+                }
+                // A slot's members are on the Web search page.
+                Row::Capability { .. } => continue,
+            };
+            if group != Some(this_group) {
+                group = Some(this_group);
+                body.push(kit::heading(this_group.as_str(), t).into_any_element());
+            }
+            body.push(element);
+            if let Row::Capability { level: 0, cap } = node {
+                if !cap.locked && !cap.settings.is_empty() {
+                    let open = self.integrations.expanded.as_deref() == Some(cap.id.as_str());
+                    let id = cap.id.clone();
+                    body.push(
+                        div()
+                            .px(px(10.))
+                            .child(kit::button(
+                                ("capability-settings", at),
+                                if open { "Hide settings" } else { "Settings" },
+                                Kind::Plain,
+                                t,
+                                cx.listener(move |settings, _, _, cx| {
+                                    let open = settings.integrations.expanded.as_deref()
+                                        == Some(id.as_str());
+                                    settings.integrations.expanded = (!open).then(|| id.clone());
+                                    cx.notify();
+                                }),
+                            ))
+                            .into_any_element(),
+                    );
+                    if open {
+                        let rows = self.setting_rows(cap, t, window, cx);
+                        body.push(
+                            v_flex()
+                                .px(px(10.))
+                                .gap(px(10.))
+                                .max_w(px(620.))
+                                .children(rows)
+                                .into_any_element(),
+                        );
+                    }
+                }
+            }
+        }
+        kit::page("capabilities", "Capabilities", body)
+    }
+
+    // -- Web search -----------------------------------------------------
+
+    pub(super) fn web_search_page(
+        &mut self,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(integ) = self.backend.integrations.clone() else {
+            return kit::page(
+                "web-search",
+                "Web search",
+                vec![kit::note(
+                    "web-search-none",
+                    "No agent is running.",
+                    Tone::Hint,
+                    t,
+                )],
+            );
+        };
+        let config = self.backend.saver.config();
+        let (members, on) = slot_members(&config, &integ.registry, WEB_SEARCH);
+        let nodes = build_rows(&config, &integ.registry);
+        let mut body = vec![
+            kit::note("web-search-note", web_search_note(on), Tone::Muted, t),
+            kit::note(
+                "web-search-switch",
+                "Turn web search on or off in Capabilities.",
+                Tone::Hint,
+                t,
+            ),
+        ];
+        for (at, member) in members.iter().enumerate() {
+            let id = member.id.clone();
+            let integ = integ.clone();
+            body.push(kit::choice(
+                ("web-search-provider", at),
+                &member.name,
+                &format!("{}  ·  {}", member.description, member.key.words()),
+                member.chosen,
+                t,
+                cx.listener(move |settings, _, _, cx| {
+                    if settings.refuse_while_busy(cx) {
+                        return;
+                    }
+                    let saver = settings.backend.saver.clone();
+                    let chosen = saver.with_docs(|cfg, global, writer| {
+                        choose_member(WEB_SEARCH, &id, &integ.registry, cfg, global, writer)
+                    });
+                    if chosen {
+                        settings.saved(None, Vec::new(), cx);
+                    }
+                }),
+            ));
+            if member.has_settings {
+                if let Some(cap) = members_of(&nodes, WEB_SEARCH)
+                    .into_iter()
+                    .find(|cap| cap.id == member.id)
+                {
+                    let rows = self.setting_rows(&cap, t, window, cx);
+                    body.push(
+                        v_flex()
+                            .pl(px(32.))
+                            .gap(px(10.))
+                            .max_w(px(620.))
+                            .children(rows)
+                            .into_any_element(),
+                    );
+                }
+            }
+        }
+        let _ = setting_id;
+        kit::page("web-search", "Web search", body)
+    }
+
+    // -- Browser --------------------------------------------------------
+
+    pub(super) fn browser_page(
+        &mut self,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(integ) = self.backend.integrations.clone() else {
+            return kit::page(
+                "browser",
+                browser::TITLE,
+                vec![kit::note(
+                    "browser-none",
+                    "No agent is running.",
+                    Tone::Hint,
+                    t,
+                )],
+            );
+        };
+        let config = self.backend.saver.config();
+        let running = integ.browser.is_running();
+        let window_value = browser::stored(&config, browser::WINDOW.id).unwrap_or_default();
+        let chrome_value = browser::stored(&config, browser::CHROME.id).unwrap_or_default();
+        let window_input = self.field(
+            "i.browser.window",
+            &window_value,
+            &agent::present::Unset::Default(None).render(),
+            false,
+            window,
+            cx,
+        );
+        let chrome_input = self.field(
+            "i.browser.chrome",
+            &chrome_value,
+            &agent::present::Unset::Default(Some(browser::CHROME_DEFAULT)).render(),
+            false,
+            window,
+            cx,
+        );
+        let browser_cap = integ.browser;
+        let body = vec![
+            kit::note("browser-note", browser::note(running), Tone::Muted, t),
+            v_flex()
+                .gap(px(12.))
+                .max_w(px(620.))
+                .child(kit::field(
+                    "browser-headless",
+                    browser::HEADLESS.label,
+                    kit::switch(
+                        "browser-headless-switch",
+                        browser::headless(&config),
+                        browser::HEADLESS.label,
+                        t,
+                        SettingsWindow::on_switch(cx, move |settings, _, cx| {
+                            if settings.refuse_while_busy(cx) {
+                                return;
+                            }
+                            let browser_cap = browser_cap.clone();
+                            settings.backend.saver.with_docs(|cfg, global, writer| {
+                                browser::toggle_headless(cfg, global, writer, move |c| {
+                                    browser_cap.configure_from(c);
+                                });
+                            });
+                            settings.written(None, cx);
+                        }),
+                    ),
+                    Some((browser::HEADLESS_DESCRIPTION.to_string(), Tone::Hint)),
+                    t,
+                ))
+                .child(kit::field(
+                    "browser-window",
+                    browser::WINDOW.label,
+                    kit::input_box(&window_input, "Window size"),
+                    Some((browser::WINDOW_DETAIL.to_string(), Tone::Hint)),
+                    t,
+                ))
+                .child(kit::field(
+                    "browser-chrome",
+                    browser::CHROME.label,
+                    kit::input_box(&chrome_input, "Chrome path"),
+                    None,
+                    t,
+                ))
+                .into_any_element(),
+            h_flex()
+                .gap(px(8.))
+                .child(kit::button(
+                    "browser-restart",
+                    browser::restart_label(running),
+                    Kind::Plain,
+                    t,
+                    cx.listener(|settings, _, _, cx| settings.browser_restart(cx)),
+                ))
+                .child(kit::button(
+                    "browser-stop",
+                    browser::STOP_LABEL,
+                    Kind::Plain,
+                    t,
+                    cx.listener(|settings, _, _, cx| settings.browser_stop(cx)),
+                ))
+                .into_any_element(),
+        ];
+        kit::page("browser", browser::TITLE, body)
+    }
+
+    fn browser_restart(&mut self, cx: &mut Context<Self>) {
+        if self.turn_running(cx) {
+            let words = agent::present::finish_turn_first("restarting the browser");
+            self.say(Tone::Err, words, cx);
+            return;
+        }
+        let Some(integ) = self.backend.integrations.clone() else {
+            return;
+        };
+        let work = self
+            .backend
+            .bridge
+            .run(async move { integ.browser.restart().await });
+        cx.spawn(async move |this, cx| {
+            let outcome = work.await;
+            let _ = this.update(cx, |settings, cx| match outcome {
+                Ok(Ok(())) => settings.say(Tone::Muted, browser::RESTARTED, cx),
+                Ok(Err(why)) => settings.say(Tone::Err, browser::restart_failed(&why), cx),
+                Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
+            });
+        })
+        .detach();
+        self.say(Tone::Muted, "Browser restart requested.", cx);
+    }
+
+    fn browser_stop(&mut self, cx: &mut Context<Self>) {
+        if self.turn_running(cx) {
+            let words = agent::present::finish_turn_first("stopping the browser");
+            self.say(Tone::Err, words, cx);
+            return;
+        }
+        let Some(integ) = self.backend.integrations.clone() else {
+            return;
+        };
+        let work = self
+            .backend
+            .bridge
+            .run(async move { integ.browser.stop().await });
+        cx.spawn(async move |this, cx| {
+            let _ = work.await;
+            let _ = this.update(cx, |settings, cx| {
+                settings.say(Tone::Muted, browser::STOPPED, cx);
+            });
+        })
+        .detach();
+    }
+
+    // -- MCP servers ----------------------------------------------------
+
+    fn add_mcp(&mut self, transport: &'static str, cx: &mut Context<Self>) {
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let saver = self.backend.saver.clone();
+        let id = saver.with_docs(|cfg, global, writer| {
+            mcp_config::add_server(cfg, global, writer, transport)
+        });
+        self.integrations.server = Some(id.clone());
+        self.integrations.asking_delete = false;
+        self.resync_fields("i.mcp");
+        self.mcp_changed(mcp_config::added_notice(&id), cx);
+    }
+
+    fn open_mcp(&mut self, id: String, cx: &mut Context<Self>) {
+        self.integrations.server = Some(id);
+        self.integrations.asking_delete = false;
+        self.resync_fields("i.mcp");
+        cx.notify();
+    }
+
+    fn delete_mcp(&mut self, cx: &mut Context<Self>) {
+        self.integrations.asking_delete = false;
+        let Some(id) = self.integrations.server.take() else {
+            return;
+        };
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let saver = self.backend.saver.clone();
+        let words = saver
+            .with_docs(|cfg, global, writer| mcp_config::delete_server(&id, cfg, global, writer));
+        self.mcp_changed(words, cx);
+    }
+
+    fn mcp_reload(&mut self, cx: &mut Context<Self>) {
+        if self.turn_running(cx) {
+            let words = agent::present::finish_turn_first("reloading MCP servers");
+            self.say(Tone::Err, words, cx);
+            return;
+        }
+        self.mcp_changed("MCP reload requested.".to_string(), cx);
+    }
+
+    fn mcp_disconnect(&mut self, cx: &mut Context<Self>) {
+        if self.turn_running(cx) {
+            let words = agent::present::finish_turn_first("disconnecting MCP servers");
+            self.say(Tone::Err, words, cx);
+            return;
+        }
+        let Some(integ) = self.backend.integrations.clone() else {
+            return;
+        };
+        let work = self
+            .backend
+            .bridge
+            .run(async move { integ.mcp.disconnect_all().await });
+        cx.spawn(async move |this, cx| {
+            let outcome = work.await;
+            let _ = this.update(cx, |settings, cx| match outcome {
+                Ok(Ok(())) => settings.say(Tone::Muted, mcp_config::DISCONNECTED, cx),
+                Ok(Err(why)) => settings.say(Tone::Err, mcp_config::disconnect_failed(&why), cx),
+                Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn mcp_page(
+        &mut self,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let global = self.backend.saver.global();
+        let statuses: Vec<ServerStatus> = self
+            .backend
+            .integrations
+            .as_ref()
+            .map(|integ| {
+                integ
+                    .mcp
+                    .server_statuses()
+                    .into_iter()
+                    .map(|status| ServerStatus {
+                        id: status.id,
+                        transport: status.transport,
+                        trusted: status.trusted,
+                        connected: status.connected,
+                        status: status.status,
+                        implementation: status.implementation,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let open = self.integrations.server.clone();
+        let mut list = Vec::new();
+        for (at, id) in mcp_config::server_ids(&global).into_iter().enumerate() {
+            let state = mcp_config::server_state(
+                &id,
+                statuses.iter().find(|status| status.id == id),
+                &global,
+            );
+            let here = open.as_deref() == Some(id.as_str());
+            let target = id.clone();
+            list.push(
+                h_flex()
+                    .id(("mcp-server", at))
+                    .test_support()
+                    .items_baseline()
+                    .gap(px(10.))
+                    .px(px(14.))
+                    .py(px(6.))
+                    .rounded(px(4.))
+                    .cursor_pointer()
+                    .hover(|row| row.bg(t.raised))
+                    .bg(if here { t.raised } else { t.clear() })
+                    .aria_label(id.clone())
+                    .child(
+                        div()
+                            .w(px(12.))
+                            .flex_none()
+                            .text_color(t.accent)
+                            .child(if here { "›" } else { "" }),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().font_weight(FontWeight::MEDIUM).child(id.clone()))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(if state.failed { t.err } else { t.hint })
+                                    .child(format!("{} · {}", state.describe(), state.state)),
+                            ),
+                    )
+                    .on_click(cx.listener(move |settings, _, _, cx| {
+                        settings.open_mcp(target.clone(), cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
+        let list_column = v_flex()
+            .id("mcp-list")
+            .test_support()
+            .w(px(300.))
+            .flex_none()
+            .h_full()
+            .px(px(8.))
+            .py(px(10.))
+            .gap(px(2.))
+            .border_r_1()
+            .border_color(t.line)
+            .overflow_y_scroll()
+            .children(list)
+            .child(
+                v_flex()
+                    .mt(px(8.))
+                    .px(px(6.))
+                    .gap(px(6.))
+                    .child(kit::button(
+                        "mcp-add-stdio",
+                        mcp_config::ADD_STDIO_LABEL,
+                        Kind::Plain,
+                        t,
+                        cx.listener(|settings, _, _, cx| settings.add_mcp(mcp_config::STDIO, cx)),
+                    ))
+                    .child(kit::button(
+                        "mcp-add-http",
+                        mcp_config::ADD_HTTP_LABEL,
+                        Kind::Plain,
+                        t,
+                        cx.listener(|settings, _, _, cx| settings.add_mcp(mcp_config::HTTP, cx)),
+                    ))
+                    .child(kit::button(
+                        "mcp-reload",
+                        mcp_config::RELOAD_LABEL,
+                        Kind::Plain,
+                        t,
+                        cx.listener(|settings, _, _, cx| settings.mcp_reload(cx)),
+                    ))
+                    .child(kit::button(
+                        "mcp-disconnect",
+                        mcp_config::DISCONNECT_LABEL,
+                        Kind::Plain,
+                        t,
+                        cx.listener(|settings, _, _, cx| settings.mcp_disconnect(cx)),
+                    )),
+            )
+            .child(
+                div()
+                    .px(px(14.))
+                    .pt(px(12.))
+                    .text_size(px(12.))
+                    .text_color(t.hint)
+                    .child(mcp_config::LIST_NOTE),
+            );
+        let form = match open
+            .as_deref()
+            .and_then(|id| mcp_config::server_form(&global, id))
+        {
+            Some(form) => self.mcp_form(form, t, window, cx),
+            None => v_flex()
+                .p(px(28.))
+                .gap(px(8.))
+                .child(kit::note(
+                    "mcp-empty",
+                    if mcp_config::server_count(&global) == 0 {
+                        "No servers yet. Add one to give lulu its tools."
+                    } else {
+                        "Choose a server to edit it."
+                    },
+                    Tone::Muted,
+                    t,
+                ))
+                .child(kit::note(
+                    "mcp-add-detail",
+                    format!(
+                        "{} · {}",
+                        mcp_config::ADD_STDIO_DETAIL,
+                        mcp_config::ADD_HTTP_DETAIL
+                    ),
+                    Tone::Hint,
+                    t,
+                ))
+                .child(kit::note(
+                    "mcp-disconnect-detail",
+                    mcp_config::DISCONNECT_DETAIL,
+                    Tone::Hint,
+                    t,
+                ))
+                .into_any_element(),
+        };
+        h_flex()
+            .id("mcp")
+            .test_support()
+            .items_start()
+            .size_full()
+            .child(list_column)
+            .child(form)
+            .into_any_element()
+    }
+
+    fn mcp_form(
+        &mut self,
+        form: mcp_config::ServerForm,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let asking = self.integrations.asking_delete;
+        let mut fields: Vec<AnyElement> = Vec::new();
+        let mut delete_words = String::new();
+        for (at, field) in form.fields.iter().enumerate() {
+            match &field.kind {
+                ServerFormKind::Text { field: typed } => {
+                    let state = self.field(
+                        &format!("i.{}", mcp_key(*typed)),
+                        &field.value,
+                        &agent::present::Unset::NotSet.render(),
+                        false,
+                        window,
+                        cx,
+                    );
+                    fields.push(kit::field(
+                        ("mcp-field", at),
+                        &field.label,
+                        kit::input_box(&state, field.label.clone()),
+                        (!field.detail.is_empty()).then(|| (field.detail.clone(), Tone::Hint)),
+                        t,
+                    ));
+                }
+                ServerFormKind::Transport { transport, chosen } => {
+                    let (id, next) = (form.id.clone(), *transport);
+                    fields.push(kit::choice(
+                        ("mcp-transport", at),
+                        &field.label,
+                        &field.detail,
+                        *chosen,
+                        t,
+                        cx.listener(move |settings, _, _, cx| {
+                            if settings.refuse_while_busy(cx) {
+                                return;
+                            }
+                            let saver = settings.backend.saver.clone();
+                            let changed = saver.with_docs(|cfg, global, writer| {
+                                mcp_config::set_transport(&id, next, cfg, global, writer)
+                            });
+                            if changed {
+                                settings.resync_fields("i.mcp");
+                                settings.mcp_changed(mcp_config::transport_notice(next), cx);
+                            }
+                        }),
+                    ));
+                }
+                ServerFormKind::Trusted { on } => {
+                    let id = form.id.clone();
+                    fields.push(kit::field(
+                        ("mcp-field", at),
+                        &field.label,
+                        kit::switch(
+                            ("mcp-trusted", at),
+                            *on,
+                            &field.label,
+                            t,
+                            SettingsWindow::on_switch(cx, move |settings, _, cx| {
+                                if settings.refuse_while_busy(cx) {
+                                    return;
+                                }
+                                let saver = settings.backend.saver.clone();
+                                let words = saver.with_docs(|cfg, global, writer| {
+                                    mcp_config::toggle_trusted(&id, cfg, global, writer)
+                                });
+                                settings.mcp_changed(words, cx);
+                            }),
+                        ),
+                        Some((field.detail.clone(), Tone::Hint)),
+                        t,
+                    ));
+                }
+                ServerFormKind::Seconds {
+                    field: typed,
+                    default_words,
+                    ..
+                } => {
+                    let state = self.field(
+                        &format!("i.{}", mcp_key(*typed)),
+                        &field.value,
+                        &agent::present::Unset::Default(Some(default_words)).render(),
+                        false,
+                        window,
+                        cx,
+                    );
+                    fields.push(kit::field(
+                        ("mcp-field", at),
+                        &format!("{} ({})", field.label, mcp_config::SECONDS_UNIT),
+                        kit::input_box(&state, field.label.clone()),
+                        Some((field.detail.clone(), Tone::Hint)),
+                        t,
+                    ));
+                }
+                ServerFormKind::Delete { asking: words } => delete_words.clone_from(words),
+            }
+        }
+        let bar = if asking {
+            h_flex()
+                .gap(px(10.))
+                .items_center()
+                .child(div().text_color(t.err).child(format!("{delete_words}?")))
+                .child(div().flex_1())
+                .child(kit::button(
+                    "mcp-delete-confirm",
+                    "Delete",
+                    Kind::Danger,
+                    t,
+                    cx.listener(|settings, _, _, cx| settings.delete_mcp(cx)),
+                ))
+                .child(kit::button(
+                    "mcp-delete-keep",
+                    "Keep",
+                    Kind::Plain,
+                    t,
+                    cx.listener(|settings, _, _, cx| {
+                        settings.integrations.asking_delete = false;
+                        cx.notify();
+                    }),
+                ))
+        } else {
+            h_flex().child(div().flex_1()).child(kit::button(
+                "mcp-delete",
+                "Delete server…",
+                Kind::Danger,
+                t,
+                cx.listener(|settings, _, _, cx| {
+                    settings.integrations.asking_delete = true;
+                    cx.notify();
+                }),
+            ))
+        };
+        v_flex()
+            .id("mcp-form")
+            .test_support()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .px(px(28.))
+            .py(px(22.))
+            .gap(px(14.))
+            .overflow_y_scroll()
+            .child(kit::title(mcp_config::form_title(&form.id)))
+            .child(v_flex().gap(px(12.)).max_w(px(620.)).children(fields))
+            .child(bar)
+            .into_any_element()
+    }
+}

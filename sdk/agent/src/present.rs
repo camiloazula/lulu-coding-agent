@@ -1040,6 +1040,26 @@ pub fn folder(path: &std::path::Path, home: Option<&std::path::Path>) -> String 
     }
 }
 
+/// Said when something that must not change under a running turn is asked for
+/// during one: `Finish or cancel the current turn before restarting the
+/// browser.`
+#[must_use]
+pub fn finish_turn_first(what: &str) -> String {
+    format!("Finish or cancel the current turn before {what}.")
+}
+
+/// What a title row says of where a setting is kept: `saved to ~/.lulu/config.yaml`,
+/// and for the providers `· API keys in the OS keyring`. `home` is the Lulu home
+/// as the client names it ([`folder`]).
+#[must_use]
+pub fn saved_scope(home: &str, with_keys: bool) -> String {
+    if with_keys {
+        format!("saved to {home}/config.yaml · API keys in the OS keyring")
+    } else {
+        format!("saved to {home}/config.yaml")
+    }
+}
+
 /// Why a key lulu holds, or the keyring has, is not used. The words are every
 /// frontend's: the Providers list, the Model tab's provider note and row, and
 /// ACP's `/provider`.

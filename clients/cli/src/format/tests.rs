@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use super::{above, home, is_label, label, more, path, whole_seconds, Unset, SECRET_MASK};
+use super::{above, home, is_label, label, more, path, whole_seconds, Unset};
+use agent::present::SECRET_MASK;
 
 /// A once-a-second counter stays in seconds from its first tick.
 #[test]

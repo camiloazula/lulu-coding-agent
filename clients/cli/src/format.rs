@@ -8,8 +8,9 @@
 use std::path::Path;
 
 pub(crate) use agent::present::{
-    duration, footer, since, tokens, whole_seconds, Unset, FACT_SEPARATOR, SECRET_MASK,
+    duration, footer, since, tokens, whole_seconds, Unset, FACT_SEPARATOR,
 };
+pub(crate) use agent::text::label;
 
 /// The content column's margin (§7): content starts this far in, and
 /// right-aligned meta ends this far before the edge. Its width is
@@ -110,17 +111,6 @@ pub(crate) fn more(hidden: usize) -> String {
 /// (§9.12). Drawn in `hint`.
 pub(crate) fn above(hidden: usize) -> String {
     format!("… {hidden} above")
-}
-
-/// A label in the one style §8 allows: sentence case, words apart, no
-/// trailing colon. `context_window` and `Max results:` become `Context
-/// window` and `Max results`; an acronym keeps its capitals (`MCP server`).
-pub(crate) fn label(text: &str) -> String {
-    let words = text.trim().trim_end_matches(':').replace('_', " ");
-    let mut chars = words.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
 }
 
 /// Whether `text` already is a label in the §8 style: [`label`] leaves it

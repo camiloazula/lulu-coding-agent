@@ -2,8 +2,9 @@
 //! and `/expand`.
 
 use crate::app::App;
-use crate::panels::integrations::{BROWSER, MCP, WEB_SEARCH};
+use crate::panels::integrations::{BROWSER, MCP};
 use crate::panels::{self, ActivePanel, SettingsSheet, SettingsTab};
+use agent::capability_rows::WEB_SEARCH;
 
 /// `/keys` (`/help`, `?` on an empty input): every key and command.
 pub(crate) fn keys(app: &mut App) {
@@ -45,7 +46,11 @@ pub(crate) fn logger(app: &mut App) {
 }
 
 pub(crate) fn telemetry(app: &mut App) {
-    open(app, SettingsTab::Logs, Some(panels::telemetry::ENABLED.id));
+    open(
+        app,
+        SettingsTab::Logs,
+        Some(agent::settings_fields::logs::TELEMETRY_ENABLED.id),
+    );
 }
 
 /// `/provider`: Settings › Providers.

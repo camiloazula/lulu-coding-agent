@@ -1,0 +1,722 @@
+//! Settings › Providers (`app.md` §10, `tui.md` §9.12): the providers lulu
+//! talks to as a list, and the form of the one chosen. Each field saves as you
+//! leave it, through `agent::provider_form::Form` and `agent::provider_ops`;
+//! the key goes to the OS keyring on a thread of its own, bound to the
+//! address, and never to the file; Test connection answers on its own line;
+//! Delete asks, and says what it does not undo.
+
+use std::time::Duration;
+
+use agent::present::{provider_summaries, ProviderKey};
+use agent::provider_form::{
+    self, engine_field, engine_options, engine_words, protocol_detail, protocol_words,
+    variable_field, Form, Outcome, NAME_DETAIL_NEW, STRICT_DETAIL,
+};
+use agent::provider_ops::connection_test::{Request, Standing, Test, ASKING, TESTING};
+use agent::provider_ops::{delete_consequence, not_yours_words, Settled};
+use agent::{BackendProtocol, ProviderName};
+use gpui_kit::component::h_flex;
+use gpui_kit::component::v_flex;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    div, px, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+};
+
+use super::kit::{self, Kind, Tone};
+use super::SettingsWindow;
+use crate::theme::{mono, Tokens};
+
+/// How often the window looks at a running test for its answer.
+const POLL: Duration = Duration::from_millis(150);
+
+/// The dropdown open under a field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Menu {
+    Protocol,
+    Engine,
+}
+
+/// What the Providers page keeps between draws.
+#[derive(Default)]
+pub(super) struct State {
+    /// The form of the provider chosen, or of the one being created.
+    pub form: Option<Form>,
+    /// Delete was pressed and is waiting to be confirmed.
+    pub asking_delete: bool,
+    pub menu: Option<Menu>,
+}
+
+impl SettingsWindow {
+    /// Providers was opened: rest on a provider when none is chosen.
+    pub(super) fn enter_providers(&mut self, cx: &mut Context<Self>) {
+        let config = self.backend.saver.config();
+        let gone = self
+            .providers
+            .form
+            .as_ref()
+            .is_some_and(|form| form.gone(&config));
+        if gone {
+            self.providers.form = None;
+        }
+        if self.providers.form.is_none() {
+            if let Some(first) = config.provider_names().into_iter().next() {
+                self.select_provider(first, cx);
+            }
+        }
+    }
+
+    /// Show `provider`'s form.
+    pub(super) fn select_provider(&mut self, provider: ProviderName, cx: &mut Context<Self>) {
+        self.section = crate::sections::Section::Providers;
+        self.providers.form = Some(Form::edit(provider));
+        self.providers.asking_delete = false;
+        self.providers.menu = None;
+        self.resync_fields("p.");
+        cx.notify();
+    }
+
+    fn add_provider(&mut self, cx: &mut Context<Self>) {
+        self.providers.form = Some(Form::new_provider());
+        self.providers.asking_delete = false;
+        self.providers.menu = None;
+        self.resync_fields("p.");
+        cx.notify();
+    }
+
+    /// The key write this page started ended as `settled` says.
+    pub(super) fn key_settled(&mut self, settled: &Settled, cx: &mut Context<Self>) {
+        let Some(form) = self.providers.form.as_mut() else {
+            return;
+        };
+        match form.settle(settled) {
+            Outcome::Stay => {}
+            Outcome::Created(name) => self.select_provider(name, cx),
+            Outcome::Deleted => {
+                self.providers.form = None;
+                self.providers.asking_delete = false;
+                self.enter_providers(cx);
+            }
+        }
+        // The keyring's answer may have changed what every field shows.
+        self.resync_fields("p.");
+        cx.notify();
+    }
+
+    /// A text field of the form was left holding `text`.
+    pub(super) fn save_provider_field(&mut self, field: &str, text: &str, cx: &mut Context<Self>) {
+        let saver = self.backend.saver.clone();
+        let Some(form) = self.providers.form.as_mut() else {
+            return;
+        };
+        let effect =
+            match field {
+                "name" => {
+                    saver.with_docs(|cfg, global, writer| form.save_name(text, cfg, global, writer))
+                }
+                "url" => saver
+                    .with_docs(|cfg, global, writer| form.save_base_url(text, cfg, global, writer)),
+                "env" => saver
+                    .with_docs(|cfg, global, writer| form.save_key_env(text, cfg, global, writer)),
+                "key" => form.save_key(text, &saver.config(), &saver.global()),
+                _ => return,
+            };
+        self.effect(effect, cx);
+    }
+
+    fn choose_protocol(&mut self, protocol: BackendProtocol, cx: &mut Context<Self>) {
+        self.providers.menu = None;
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let saver = self.backend.saver.clone();
+        let Some(form) = self.providers.form.as_mut() else {
+            return;
+        };
+        let effect =
+            saver.with_docs(|cfg, global, writer| form.set_protocol(protocol, cfg, global, writer));
+        self.resync_fields("p.");
+        self.effect(effect, cx);
+    }
+
+    fn choose_engine(&mut self, choice: agent::model::EngineChoice, cx: &mut Context<Self>) {
+        self.providers.menu = None;
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let saver = self.backend.saver.clone();
+        let Some(form) = self.providers.form.as_mut() else {
+            return;
+        };
+        let effect =
+            saver.with_docs(|cfg, global, writer| form.set_engine(choice, cfg, global, writer));
+        self.resync_fields("p.");
+        self.effect(effect, cx);
+    }
+
+    fn flip_strict(&mut self, cx: &mut Context<Self>) {
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let saver = self.backend.saver.clone();
+        let Some(form) = self.providers.form.as_mut() else {
+            return;
+        };
+        let effect =
+            saver.with_docs(|cfg, global, writer| form.toggle_strict_tools(cfg, global, writer));
+        self.effect(effect, cx);
+    }
+
+    fn create_provider(&mut self, cx: &mut Context<Self>) {
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let saver = self.backend.saver.clone();
+        let Some(form) = self.providers.form.as_mut() else {
+            return;
+        };
+        let (effect, outcome) =
+            saver.with_docs(|cfg, global, writer| form.create(cfg, global, writer));
+        if let Outcome::Created(name) = outcome {
+            self.select_provider(name, cx);
+        }
+        self.effect(effect, cx);
+    }
+
+    /// Delete was pressed: ask, saying what the deletion does not undo; a
+    /// provider only the project declares is not the user's to delete.
+    fn ask_delete(&mut self, cx: &mut Context<Self>) {
+        let Some(provider) = self
+            .providers
+            .form
+            .as_ref()
+            .and_then(|form| form.provider().cloned())
+        else {
+            return;
+        };
+        if !self
+            .backend
+            .saver
+            .global()
+            .providers
+            .contains_key(&provider)
+        {
+            self.say(Tone::Err, not_yours_words(&provider), cx);
+            return;
+        }
+        self.providers.asking_delete = true;
+        cx.notify();
+    }
+
+    fn delete_provider(&mut self, cx: &mut Context<Self>) {
+        self.providers.asking_delete = false;
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let saver = self.backend.saver.clone();
+        let Some(form) = self.providers.form.as_mut() else {
+            return;
+        };
+        let (effect, outcome) =
+            saver.with_docs(|cfg, global, writer| form.delete(cfg, global, writer));
+        if outcome == Outcome::Deleted {
+            self.providers.form = None;
+            self.enter_providers(cx);
+        }
+        self.effect(effect, cx);
+    }
+
+    /// Ask the server for its models, with what the form has; the answer is
+    /// read as it lands.
+    fn test_connection(&mut self, cx: &mut Context<Self>) {
+        let config = self.backend.saver.config();
+        let Some(form) = self.providers.form.as_mut() else {
+            return;
+        };
+        if form.test.running() {
+            return;
+        }
+        let request = match &form.mode {
+            provider_form::Mode::New(draft) => Request::for_draft(draft, &config),
+            provider_form::Mode::Edit(provider) => Request::for_provider(provider, &config),
+        };
+        let request = match request {
+            Ok(request) => request,
+            Err(words) => {
+                self.say(Tone::Err, words, cx);
+                return;
+            }
+        };
+        let started = self.backend.bridge.run(async move {
+            let mut test = Test::default();
+            test.begin(request);
+            test
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(test) = started.await else {
+                return;
+            };
+            let _ = this.update(cx, |settings, cx| {
+                if let Some(form) = settings.providers.form.as_mut() {
+                    form.test = test;
+                }
+                cx.notify();
+            });
+            loop {
+                cx.background_executor().timer(POLL).await;
+                let running = this
+                    .update(cx, |settings, cx| {
+                        cx.notify();
+                        settings
+                            .providers
+                            .form
+                            .as_ref()
+                            .is_some_and(|form| form.test.running())
+                    })
+                    .unwrap_or(false);
+                if !running {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    // -- drawing --------------------------------------------------------
+
+    pub(super) fn providers_page(
+        &mut self,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let config = self.backend.saver.config();
+        let chosen = self
+            .providers
+            .form
+            .as_ref()
+            .and_then(|form| form.provider().cloned());
+        let home = self.backend.home.clone();
+        let items: Vec<AnyElement> = provider_summaries(&config)
+            .into_iter()
+            .enumerate()
+            .map(|(at, provider)| {
+                let tone = match provider.key {
+                    ProviderKey::Set | ProviderKey::FromVariable => Tone::Ok,
+                    ProviderKey::NotSet => Tone::Hint,
+                    ProviderKey::KeyringUnavailable | ProviderKey::NotUsed(_) => Tone::Err,
+                };
+                let name = provider.name.clone();
+                let here = chosen.as_ref() == Some(&name);
+                h_flex()
+                    .id(("provider", at))
+                    .test_support()
+                    .items_start()
+                    .gap(px(10.))
+                    .px(px(14.))
+                    .py(px(6.))
+                    .rounded(px(4.))
+                    .cursor_pointer()
+                    .hover(|item| item.bg(t.raised))
+                    .when(here, |item| item.bg(t.raised))
+                    .aria_label(provider.name.to_string())
+                    .aria_value(provider.key_words())
+                    .child(
+                        div()
+                            .w(px(12.))
+                            .flex_none()
+                            .text_color(t.accent)
+                            .child(if here { "›" } else { "" }),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(provider.name.to_string()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(tone.colour(t))
+                                    .child(provider.key_words()),
+                            ),
+                    )
+                    .on_click(cx.listener(move |settings, _, _, cx| {
+                        settings.select_provider(name.clone(), cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let list = v_flex()
+            .id("providers-list")
+            .test_support()
+            .w(px(300.))
+            .flex_none()
+            .h_full()
+            .px(px(8.))
+            .py(px(10.))
+            .gap(px(2.))
+            .border_r_1()
+            .border_color(t.line)
+            .children(items)
+            .child(div().mt(px(8.)).px(px(6.)).child(kit::button(
+                "providers-add",
+                "+ Add provider",
+                Kind::Plain,
+                t,
+                cx.listener(|settings, _, _, cx| settings.add_provider(cx)),
+            )))
+            .child(
+                div()
+                    .px(px(14.))
+                    .pt(px(12.))
+                    .text_size(px(12.))
+                    .text_color(t.hint)
+                    .child(agent::present::saved_scope(&home, true)),
+            );
+        let form = if self.providers.form.is_some() {
+            self.provider_form(&config, t, window, cx)
+        } else {
+            v_flex()
+                .p(px(28.))
+                .child(kit::note(
+                    "providers-empty",
+                    "No providers yet. Add one to get started.",
+                    Tone::Muted,
+                    t,
+                ))
+                .into_any_element()
+        };
+        h_flex()
+            .id("providers")
+            .test_support()
+            .items_start()
+            .size_full()
+            .child(list)
+            .child(form)
+            .into_any_element()
+    }
+
+    fn provider_form(
+        &mut self,
+        config: &agent::Config,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(form) = self.providers.form.as_ref() else {
+            return div().into_any_element();
+        };
+        let creating = form.provider().is_none();
+        let title = form.title();
+        let view = form.view(config);
+        let key = form.key_field(config);
+        let variable = variable_field(&view);
+        let (engine_detail, engine_fails) = engine_field(&view);
+        let test = form.test.standing();
+        let asking = self.providers.asking_delete;
+        let menu = self.providers.menu;
+        let protocol = view.protocol;
+        let engine = view.engine;
+        let strict = view.strict;
+        let is_openai = view.is_openai();
+        let consequence = form
+            .provider()
+            .map(|provider| delete_consequence(provider, config))
+            .unwrap_or_default();
+        let named = form.provider().cloned();
+        let mono = mono(cx);
+
+        let name_value = view.name.clone().unwrap_or_default();
+        let url_value = view.base_url.clone().unwrap_or_default();
+        let env_value = variable.shown.clone().unwrap_or_default();
+        let name_input = self.field("p.name", &name_value, "not set", false, window, cx);
+        let url_input = self.field(
+            "p.url",
+            &url_value,
+            &view.base_url_unset().render(),
+            false,
+            window,
+            cx,
+        );
+        let key_input = self.field("p.key", "", &key.value.render(), true, window, cx);
+        let env_input = self.field("p.env", &env_value, "not set", false, window, cx);
+
+        let select = |id: &'static str, words: String, open: Menu, cx: &mut Context<Self>| {
+            h_flex()
+                .id(id)
+                .test_support()
+                .h(px(28.))
+                .px(px(10.))
+                .items_center()
+                .justify_between()
+                .rounded(px(4.))
+                .border_1()
+                .border_color(t.line)
+                .bg(t.surface)
+                .font_family(mono.clone())
+                .text_size(px(12.5))
+                .cursor_pointer()
+                .aria_label(id)
+                .aria_value(words.clone())
+                .child(words)
+                .child(div().text_color(t.hint).child("▾"))
+                .on_click(cx.listener(move |settings, _, _, cx| {
+                    settings.providers.menu = if settings.providers.menu == Some(open) {
+                        None
+                    } else {
+                        Some(open)
+                    };
+                    cx.notify();
+                }))
+        };
+        let protocol_select = v_flex()
+            .child(select(
+                "provider-protocol",
+                protocol_words(protocol).to_string(),
+                Menu::Protocol,
+                cx,
+            ))
+            .when(menu == Some(Menu::Protocol), |column| {
+                column.children(BackendProtocol::ALL.into_iter().map(|option| {
+                    kit::choice(
+                        ("protocol-choice", option as usize),
+                        option.config_str(),
+                        protocol_detail(option),
+                        protocol == Some(option),
+                        t,
+                        cx.listener(move |settings, _, _, cx| settings.choose_protocol(option, cx)),
+                    )
+                }))
+            });
+        let engine_select = v_flex()
+            .child(select(
+                "provider-engine",
+                engine_words(engine),
+                Menu::Engine,
+                cx,
+            ))
+            .when(menu == Some(Menu::Engine), |column| {
+                column.children(
+                    engine_options(protocol, engine)
+                        .into_iter()
+                        .enumerate()
+                        .map(|(at, option)| {
+                            let choice = option.choice;
+                            let label = match option.aside {
+                                Some(url) => format!("{}  ·  {url}", option.label),
+                                None => option.label.clone(),
+                            };
+                            kit::choice(
+                                ("engine-choice", at),
+                                &label,
+                                &option.detail,
+                                option.chosen,
+                                t,
+                                cx.listener(move |settings, _, _, cx| {
+                                    settings.choose_engine(choice, cx);
+                                }),
+                            )
+                        }),
+                )
+            });
+
+        let test_words = match &test {
+            Standing::Idle => None,
+            Standing::Asking => Some((Tone::Hint, format!("{TESTING} {ASKING}"))),
+            Standing::Answered(outcome) => Some((
+                if outcome.reachable {
+                    Tone::Hint
+                } else {
+                    Tone::Err
+                },
+                outcome.words.clone(),
+            )),
+        };
+        let key_tone = if key.failing { Tone::Err } else { Tone::Hint };
+
+        let fields = v_flex()
+            .gap(px(12.))
+            .max_w(px(620.))
+            .child(kit::field(
+                "provider-name",
+                "Name",
+                kit::input_box(&name_input, "Name"),
+                creating.then(|| (NAME_DETAIL_NEW.to_string(), Tone::Hint)),
+                t,
+            ))
+            .child(kit::field(
+                "provider-protocol-field",
+                "Protocol",
+                protocol_select,
+                None,
+                t,
+            ))
+            .child(kit::field(
+                "provider-url",
+                "Base URL",
+                kit::input_box(&url_input, "Base URL"),
+                None,
+                t,
+            ))
+            .child(kit::field(
+                "provider-key",
+                "API key",
+                kit::input_box(&key_input, "API key"),
+                Some((key.detail, key_tone)),
+                t,
+            ))
+            .child(kit::field(
+                "provider-env",
+                "API key variable",
+                kit::input_box(&env_input, "API key variable"),
+                Some((
+                    variable.detail.clone(),
+                    if variable.failing {
+                        Tone::Err
+                    } else {
+                        Tone::Hint
+                    },
+                )),
+                t,
+            ))
+            .when(is_openai, |column| {
+                column.child(kit::field(
+                    "provider-strict",
+                    "Strict tool calls",
+                    kit::switch(
+                        "provider-strict-switch",
+                        strict,
+                        "Strict tool calls",
+                        t,
+                        SettingsWindow::on_switch(cx, |settings, _, cx| settings.flip_strict(cx)),
+                    ),
+                    Some((STRICT_DETAIL.to_string(), Tone::Hint)),
+                    t,
+                ))
+            })
+            .child(kit::field(
+                "provider-engine-field",
+                "Engine",
+                engine_select,
+                Some((
+                    engine_detail,
+                    if engine_fails { Tone::Err } else { Tone::Hint },
+                )),
+                t,
+            ));
+
+        let bar = if asking {
+            h_flex()
+                .id("provider-delete-ask")
+                .test_support()
+                .gap(px(10.))
+                .items_center()
+                .child(div().text_color(t.err).child(format!(
+                    "Delete {}?",
+                    named.as_ref().map_or_else(String::new, ToString::to_string)
+                )))
+                .child(
+                    div()
+                        .text_color(t.muted)
+                        .text_size(px(12.))
+                        .child(consequence),
+                )
+                .child(div().flex_1())
+                .child(kit::button(
+                    "provider-delete-confirm",
+                    "Delete",
+                    Kind::Danger,
+                    t,
+                    cx.listener(|settings, _, _, cx| settings.delete_provider(cx)),
+                ))
+                .child(kit::button(
+                    "provider-delete-keep",
+                    "Keep",
+                    Kind::Plain,
+                    t,
+                    cx.listener(|settings, _, _, cx| {
+                        settings.providers.asking_delete = false;
+                        cx.notify();
+                    }),
+                ))
+        } else {
+            h_flex()
+                .id("provider-actions")
+                .test_support()
+                .gap(px(8.))
+                .items_center()
+                .child(kit::button(
+                    "provider-test",
+                    "Test connection",
+                    Kind::Plain,
+                    t,
+                    cx.listener(|settings, _, _, cx| settings.test_connection(cx)),
+                ))
+                .children(test_words.map(|(tone, words)| {
+                    div()
+                        .id("provider-test-answer")
+                        .test_support()
+                        .text_size(px(12.))
+                        .text_color(tone.colour(t))
+                        .child(words)
+                }))
+                .child(div().flex_1())
+                .child(if creating {
+                    kit::button(
+                        "provider-create",
+                        "Create provider",
+                        Kind::Primary,
+                        t,
+                        cx.listener(|settings, _, _, cx| settings.create_provider(cx)),
+                    )
+                } else {
+                    kit::button(
+                        "provider-delete",
+                        "Delete provider…",
+                        Kind::Danger,
+                        t,
+                        cx.listener(|settings, _, _, cx| settings.ask_delete(cx)),
+                    )
+                })
+        };
+        v_flex()
+            .id("provider-form")
+            .test_support()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .px(px(28.))
+            .py(px(22.))
+            .gap(px(16.))
+            .overflow_y_scroll()
+            .child(kit::title(title))
+            .child(fields)
+            .child(bar)
+            .child(kit::note(
+                "provider-footer",
+                if creating {
+                    "Nothing is saved until Create provider. A key typed here is kept in memory until then."
+                } else {
+                    "Each field saves when you leave it. A change to the address moves the saved key with it."
+                },
+                Tone::Hint,
+                t,
+            ))
+            .into_any_element()
+    }
+}
+
+impl SettingsWindow {
+    /// Show `test` as the form's connection test, for a scripted window (a
+    /// board draws the answer without asking a server).
+    pub fn set_test(&mut self, test: Test, cx: &mut Context<Self>) {
+        if let Some(form) = self.providers.form.as_mut() {
+            form.test = test;
+        }
+        cx.notify();
+    }
+}

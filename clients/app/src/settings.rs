@@ -6,10 +6,52 @@
 //! `persist_config` does. The client picks the file (`agent::config`), the
 //! SDK picks no location.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use agent::config_writer::{apply_config_change, ConfigWriter};
+use agent::credentials::{CredentialError, CredentialStore};
+use agent::provider_ops::{Finished, KeyAnswer, KeyJob};
 use agent::Config;
+
+/// The editor a path opens in (`app.editor`), as the config last said: the
+/// links in the transcript read it where no window state reaches them.
+static EDITOR: RwLock<Option<String>> = RwLock::new(None);
+
+/// The application a path opens in, `None` for the default text editor.
+#[must_use]
+pub fn editor() -> Option<String> {
+    EDITOR
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// Take `config`'s editor as the one paths open in.
+pub fn remember(config: &Config) {
+    *EDITOR.write().unwrap_or_else(PoisonError::into_inner) =
+        config.app.editor().map(str::to_string);
+}
+
+/// Whether the window draws dark under `choice` (`ui.theme`), where the system
+/// is in `appearance`: `auto` follows the system.
+#[must_use]
+pub fn dark_for(choice: agent::config::ThemeChoice, system_dark: bool) -> bool {
+    match choice {
+        agent::config::ThemeChoice::Auto => system_dark,
+        agent::config::ThemeChoice::Dark => true,
+        agent::config::ThemeChoice::Light => false,
+    }
+}
+
+/// The Lulu home as the UI names it (`~/.lulu`, or wherever `LULU_HOME` put
+/// it, shortened with `~` under the real home).
+#[must_use]
+pub fn home_label() -> String {
+    agent::present::folder(
+        agent::StorageDirs::lulu_home().root(),
+        std::env::home_dir().as_deref(),
+    )
+}
 
 /// The two config documents and the writer for the user's file.
 pub struct Saver {
@@ -32,6 +74,7 @@ impl std::fmt::Debug for Saver {
 
 impl Saver {
     pub fn new(runtime: Config, global: Config, writer: ConfigWriter) -> Self {
+        remember(&runtime);
         Self {
             writer,
             docs: Mutex::new(Docs {
@@ -58,6 +101,35 @@ impl Saver {
         let Docs { runtime, global } = &mut *docs;
         apply_config_change(runtime, global, &self.writer, mutate);
         (**runtime).clone()
+    }
+
+    /// Run `f` with both documents and the writer: what the SDK's provider
+    /// operations take (`agent::provider_ops`). The documents are the ones every
+    /// other save builds on, so what `f` changes is saved with the next flush.
+    pub fn with_docs<R>(
+        &self,
+        f: impl FnOnce(&mut Arc<Config>, &mut Arc<Config>, &ConfigWriter) -> R,
+    ) -> R {
+        let mut docs = self.docs();
+        let Docs { runtime, global } = &mut *docs;
+        f(runtime, global, &self.writer)
+    }
+
+    /// The user's own file's config, as it stands now.
+    pub fn global(&self) -> Config {
+        (*self.docs().global).clone()
+    }
+
+    /// Where provider keys are kept: what a key write runs against, off the
+    /// window's thread.
+    pub fn credentials(&self) -> Arc<dyn CredentialStore> {
+        Arc::clone(self.writer.credentials())
+    }
+
+    /// The window's half of a key write, once the keyring has answered: the
+    /// config changes as the job says and the file is handed to the writer.
+    pub fn finish_key(&self, job: KeyJob, result: Result<KeyAnswer, CredentialError>) -> Finished {
+        self.with_docs(|runtime, global, writer| job.finish(result, runtime, global, writer))
     }
 
     /// Wait for what was handed to the writer to reach the file. Blocks, so

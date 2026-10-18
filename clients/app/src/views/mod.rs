@@ -11,6 +11,7 @@ mod inspector;
 mod keycap;
 pub mod palette;
 mod popover;
+pub mod settings;
 mod sidebar;
 mod transcript;
 mod tray;
@@ -145,6 +146,10 @@ impl Workspace {
             sidebar_hidden: false,
             _subscriptions: Vec::new(),
         };
+        // Settings reaches the running app through this window.
+        if let Some(link) = &this.link {
+            settings::register(link, cx.weak_entity(), cx);
+        }
         this.refresh_sessions(cx);
         this
     }

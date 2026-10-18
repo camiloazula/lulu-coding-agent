@@ -1,0 +1,191 @@
+//! The sections of the Settings window (`app.md` §10): twelve, in four
+//! groups, and the slash commands that open them. The one list the window's
+//! navigation, the palette's Settings rows and the command dispatcher read.
+
+use agent::commands::Builtin;
+
+/// The four groups of the window's navigation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Group {
+    Model,
+    Agent,
+    Integrations,
+    App,
+}
+
+impl Group {
+    pub const ALL: [Self; 4] = [Self::Model, Self::Agent, Self::Integrations, Self::App];
+
+    /// The group's heading (drawn in capitals).
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Model => "Model",
+            Self::Agent => "Agent",
+            Self::Integrations => "Integrations",
+            Self::App => "App",
+        }
+    }
+
+    /// The sections of the group, in order.
+    pub fn sections(self) -> impl Iterator<Item = Section> {
+        Section::ALL
+            .into_iter()
+            .filter(move |section| section.group() == self)
+    }
+}
+
+/// A section of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Section {
+    Providers,
+    Defaults,
+    Effort,
+    Permissions,
+    Profiles,
+    Capabilities,
+    Mcp,
+    WebSearch,
+    Browser,
+    Editor,
+    Appearance,
+    Logs,
+}
+
+impl Section {
+    pub const ALL: [Self; 12] = [
+        Self::Providers,
+        Self::Defaults,
+        Self::Effort,
+        Self::Permissions,
+        Self::Profiles,
+        Self::Capabilities,
+        Self::Mcp,
+        Self::WebSearch,
+        Self::Browser,
+        Self::Editor,
+        Self::Appearance,
+        Self::Logs,
+    ];
+
+    /// The name in the navigation and in the palette.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Providers => "Providers",
+            Self::Defaults => "Defaults",
+            Self::Effort => "Effort and thinking",
+            Self::Permissions => "Permissions",
+            Self::Profiles => "Profiles",
+            Self::Capabilities => "Capabilities",
+            Self::Mcp => "MCP servers",
+            Self::WebSearch => "Web search",
+            Self::Browser => "Browser",
+            Self::Editor => "Editor and notifications",
+            Self::Appearance => "Appearance",
+            Self::Logs => "Logs and telemetry",
+        }
+    }
+
+    #[must_use]
+    pub const fn group(self) -> Group {
+        match self {
+            Self::Providers | Self::Defaults | Self::Effort => Group::Model,
+            Self::Permissions | Self::Profiles | Self::Capabilities => Group::Agent,
+            Self::Mcp | Self::WebSearch | Self::Browser => Group::Integrations,
+            Self::Editor | Self::Appearance | Self::Logs => Group::App,
+        }
+    }
+
+    /// The section a palette row or a saved name stands for.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|section| section.name() == name)
+    }
+
+    /// The section a slash command opens (`app.md` §10): `/settings` opens the
+    /// one last shown, so it names none. `/model`, `/mode`, `/effort`,
+    /// `/thinking` and `/profile` open the tray's popovers instead.
+    #[must_use]
+    pub const fn opened_by(builtin: Builtin) -> Option<Self> {
+        match builtin {
+            Builtin::Provider => Some(Self::Providers),
+            Builtin::Capabilities => Some(Self::Capabilities),
+            Builtin::Mcp => Some(Self::Mcp),
+            Builtin::Browser => Some(Self::Browser),
+            Builtin::Websearch => Some(Self::WebSearch),
+            Builtin::Logger | Builtin::Telemetry => Some(Self::Logs),
+            _ => None,
+        }
+    }
+}
+
+/// Whether a command opens the Settings window.
+#[must_use]
+pub const fn opens_settings(builtin: Builtin) -> bool {
+    matches!(builtin, Builtin::Settings) || Section::opened_by(builtin).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn four_groups_hold_twelve_sections_in_the_designs_order() {
+        let names: Vec<(&str, Vec<&str>)> = Group::ALL
+            .into_iter()
+            .map(|group| (group.name(), group.sections().map(Section::name).collect()))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                (
+                    "Model",
+                    vec!["Providers", "Defaults", "Effort and thinking"]
+                ),
+                ("Agent", vec!["Permissions", "Profiles", "Capabilities"]),
+                ("Integrations", vec!["MCP servers", "Web search", "Browser"]),
+                (
+                    "App",
+                    vec![
+                        "Editor and notifications",
+                        "Appearance",
+                        "Logs and telemetry"
+                    ]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn each_settings_command_opens_its_section() {
+        let opened = |builtin| Section::opened_by(builtin);
+        assert_eq!(opened(Builtin::Provider), Some(Section::Providers));
+        assert_eq!(opened(Builtin::Capabilities), Some(Section::Capabilities));
+        assert_eq!(opened(Builtin::Mcp), Some(Section::Mcp));
+        assert_eq!(opened(Builtin::Browser), Some(Section::Browser));
+        assert_eq!(opened(Builtin::Websearch), Some(Section::WebSearch));
+        assert_eq!(opened(Builtin::Logger), Some(Section::Logs));
+        assert_eq!(opened(Builtin::Telemetry), Some(Section::Logs));
+        assert_eq!(opened(Builtin::Settings), None);
+        assert!(opens_settings(Builtin::Settings));
+        // The popovers' commands stay popovers.
+        for builtin in [
+            Builtin::Model,
+            Builtin::Mode,
+            Builtin::Effort,
+            Builtin::Thinking,
+            Builtin::Profile,
+        ] {
+            assert!(!opens_settings(builtin), "{}", builtin.name());
+        }
+    }
+
+    #[test]
+    fn a_name_finds_its_section() {
+        for section in Section::ALL {
+            assert_eq!(Section::named(section.name()), Some(section));
+        }
+        assert_eq!(Section::named("Nothing"), None);
+    }
+}

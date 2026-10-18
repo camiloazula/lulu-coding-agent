@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 mod access;
+mod app;
 mod changed;
 mod key_for_route;
 mod logger;
@@ -18,6 +19,7 @@ mod ui;
 mod withheld_key;
 
 pub use access::{DEFAULT_EFFORT, DEFAULT_THINKING};
+pub use app::AppSettings;
 pub use changed::{Address, SessionChanges, Settlement};
 pub use logger::LoggerSettings;
 pub use model_access::{api_key_env_var, is_key_variable_name, SECRET_ENV_VARS};
@@ -157,6 +159,10 @@ pub struct Config {
     /// Terminal UI appearance: `ui.theme` and `ui.diff_palette`.
     #[serde(default)]
     pub ui: UiSettings,
+    /// The desktop app's own settings: `app.editor`, `app.notifications`, `app.sound`.
+    /// The user's alone; a project config's are dropped by the merge.
+    #[serde(default)]
+    pub app: AppSettings,
     /// Master kill-switch for all capabilities. `None` = unset (defaults to
     /// active); fold the default at read time via [`Config::capabilities_active`].
     /// `Option` so the merge can tell "explicitly re-asserted" from "omitted".

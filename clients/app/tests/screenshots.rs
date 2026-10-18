@@ -28,8 +28,12 @@ mod boards;
 mod composer;
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/settings.rs"]
+mod settings;
+
+#[cfg(target_os = "macos")]
 mod macos {
-    use super::{boards, composer, inspector, live, palette_help};
+    use super::{boards, composer, inspector, live, palette_help, settings};
     use std::path::PathBuf;
 
     use agent::{AgentEvent, ToolLabel};
@@ -257,10 +261,16 @@ mod macos {
     }
 
     pub(crate) fn run() {
+        // `cargo test -p lulu-app --test screenshots -- settings`: one board set.
+        if std::env::args().nth(1).as_deref() == Some("settings") {
+            settings::run(context, &out_dir());
+            return;
+        }
         a_reader_who_scrolled_up_stays_there();
         capture("app-turn-dark", true);
         capture("app-turn-light", false);
         composer::run(context, out_dir());
+        settings::run(context, &out_dir());
         palette_help::palette(context(), &out_dir(), true);
         palette_help::palette(context(), &out_dir(), false);
         palette_help::keys(context());

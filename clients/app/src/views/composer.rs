@@ -35,7 +35,7 @@ use gpui_kit::{
 
 use futures::FutureExt as _;
 
-use super::{inspector, popover, tray, Link, Workspace};
+use super::{inspector, popover, settings, tray, Link, Workspace};
 use crate::composer::{self, Attached, Held, HeldPaste, Submission};
 use crate::popover::{Answer, Sheet};
 use crate::popovers;
@@ -803,10 +803,15 @@ impl Workspace {
         match answer {
             Answer::None => {}
             Answer::Close => self.close_popover(window, cx),
-            Answer::Follow(_) => {
+            // A provider that lists no model links to its form in Settings; the
+            // corner link goes to the list.
+            Answer::Follow(id) => {
                 self.close_popover(window, cx);
-                self.say(
-                    "Settings is not in this build yet; enter the key with /provider in the terminal UI. Keys go to the OS keyring, never to the config file.",
+                settings::open(
+                    settings::Show {
+                        section: Some(crate::sections::Section::Providers),
+                        provider: popovers::provider_of(&id),
+                    },
                     cx,
                 );
             }

@@ -12,6 +12,7 @@
 use std::sync::Arc;
 
 use agent::config::{Config, Profile};
+use agent::settings_fields::logs;
 use capability_permission::Mode;
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
@@ -220,23 +221,13 @@ impl SheetOwner for ProfileSheet {
     }
 }
 
-/// Tracing levels offered, least to most verbose.
-const LEVELS: &[(&str, &str)] = &[
-    ("off", "No logging."),
-    ("error", "Errors only."),
-    ("warn", "Warnings and errors."),
-    ("info", "Normal operational detail. Default."),
-    ("debug", "Verbose: span open/close, internals."),
-    ("trace", "Everything. Very noisy."),
-];
-
 /// The logging switch's row id; `/logger` opens on it.
-pub(crate) const LOGGING: &str = "logging";
+pub(crate) const LOGGING: &str = logs::LOGGING.id;
 
 /// Settings › Logs (`/logger`, `/telemetry`): the daily-rotating file
 /// logger, then span export ([`super::telemetry`]). Changes are saved to the
-/// global config and applied live (`agent::telemetry::apply_logger`), no
-/// restart needed.
+/// global config and applied live, no restart needed; the rows, their words
+/// and the changes are `agent::settings_fields::logs`'s.
 #[derive(Debug)]
 pub(crate) struct LogsSheet {
     sheet: Sheet,
@@ -244,25 +235,22 @@ pub(crate) struct LogsSheet {
 
 impl LogsSheet {
     pub(crate) fn new(cfg: &Config) -> Self {
-        let mut sheet = Sheet::new("Logs", Scope::Saved, Self::rows(cfg))
-            .with_note("Changes apply at once, with no restart.");
+        let mut sheet =
+            Sheet::new(logs::TITLE, Scope::Saved, Self::rows(cfg)).with_note(logs::NOTE);
         // Open on the switch, not on the chosen level.
         sheet.set_focus(LOGGING);
         Self { sheet }
     }
 
     fn rows(cfg: &Config) -> Vec<Row> {
-        let level = cfg.logger.level();
         std::iter::once(
-            Row::toggle(LOGGING, "Logging", cfg.logger.enabled()).describe(&format!(
-                "Daily log files in {}/logs",
-                crate::format::lulu_home_label()
-            )),
+            Row::toggle(logs::LOGGING.id, logs::LOGGING.label, cfg.logger.enabled())
+                .describe(&logs::logging_description(&crate::format::lulu_home_label())),
         )
-        .chain(LEVELS.iter().map(|(name, description)| {
-            Row::choice(name, name, *name == level)
-                .describe(description)
-                .in_group("Level")
+        .chain(logs::level_options(cfg).into_iter().map(|level| {
+            Row::choice(level.name, level.name, level.chosen)
+                .describe(level.description)
+                .in_group(logs::LEVEL_GROUP)
         }))
         .chain(super::telemetry::rows(cfg))
         .collect()
@@ -293,24 +281,14 @@ impl SheetOwner for LogsSheet {
             self.sheet.set_rows(Self::rows(cfg));
             return PanelAction::None;
         }
-        let change: Box<dyn Fn(&mut Config)> = match event {
+        match event {
             SheetEvent::Toggle(id) if id == LOGGING => {
-                Box::new(|c: &mut Config| c.logger.enabled = Some(!c.logger.enabled()))
+                logs::toggle_logging(cfg, global_cfg, writer);
             }
-            SheetEvent::Choose(level) => {
-                Box::new(move |c: &mut Config| c.logger.level = Some(level.clone()))
-            }
+            SheetEvent::Choose(level) => logs::set_level(&level, cfg, global_cfg, writer),
             SheetEvent::Close => return PanelAction::Close,
             _ => return PanelAction::None,
-        };
-        agent::config_writer::apply_config_change_with(
-            cfg,
-            global_cfg,
-            writer,
-            change,
-            // Swap the file layer so the change takes effect at once.
-            |c| agent::telemetry::apply_logger(&c.logger),
-        );
+        }
         self.sheet.set_rows(Self::rows(cfg));
         PanelAction::None
     }

@@ -120,6 +120,7 @@ pub(super) fn fmt_config(config: &Config, f: &mut std::fmt::Formatter<'_>) -> st
         .field("logger", &config.logger)
         .field("telemetry", &config.telemetry)
         .field("ui", &config.ui)
+        .field("app", &config.app)
         .field("capabilities_active", &config.capabilities_active)
         .field("capabilities", &capabilities)
         .field("capability_slots", &config.capability_slots)

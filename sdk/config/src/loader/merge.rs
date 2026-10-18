@@ -3,7 +3,8 @@ use super::project_overrides::{
 };
 use super::project_providers::keep_project_providers;
 use crate::schema::{
-    CapabilityEntry, Config, LoggerSettings, ProjectKeyVariable, ProviderConfig, TelemetrySettings,
+    AppSettings, CapabilityEntry, Config, LoggerSettings, ProjectKeyVariable, ProviderConfig,
+    TelemetrySettings,
 };
 use model::ProviderName;
 use std::collections::{BTreeMap, HashMap};
@@ -47,6 +48,8 @@ pub(super) fn append_instructions(dst: &mut Option<String>, text: &str) {
 pub(super) fn merge(base: Config, overlay: Config) -> Config {
     let mut overlay = Config {
         telemetry: TelemetrySettings::default(),
+        // Which program a path opens in is the user's alone.
+        app: AppSettings::default(),
         ..overlay
     };
     keep_project_settings(&mut overlay);
@@ -71,6 +74,7 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         logger,
         telemetry,
         ui,
+        app,
         capabilities_active,
         capabilities,
         capability_slots,
@@ -108,6 +112,15 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
     }
     if ui.diff_palette.is_some() {
         base.ui.diff_palette = ui.diff_palette;
+    }
+    if app.editor.is_some() {
+        base.app.editor = app.editor;
+    }
+    if app.notifications.is_some() {
+        base.app.notifications = app.notifications;
+    }
+    if app.sound.is_some() {
+        base.app.sound = app.sound;
     }
     if profile.is_some() {
         base.profile = profile;
