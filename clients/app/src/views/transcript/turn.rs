@@ -99,7 +99,7 @@ fn first_line(words: &str) -> String {
 
 /// Your message behind the bar; the `@path`s in it in their colour, and a
 /// `/command` in `accent`. A turn that can fold carries the chevron that
-/// folds it again, in the gutter. The images it carried are thumbnails under
+/// folds it again, at the end of the row. The images it carried are thumbnails under
 /// the words (`images`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn user_bar(
@@ -153,13 +153,6 @@ pub(super) fn user_bar(
             row.cursor_pointer()
                 .hover(move |row| row.bg(t.raised))
                 .on_click(p.act(move |state| state.toggle_turn(at)))
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(-26.))
-                        .top(px(3.))
-                        .child(Glyph::Unfolded.icon(&t)),
-                )
         })
         .child(div().w(px(3.)).flex_none().rounded(px(1.)).bg(t.accent))
         .child(
@@ -170,6 +163,9 @@ pub(super) fn user_bar(
                 .child(StyledText::new(words).with_highlights(marks))
                 .children((!pictures.is_empty()).then(|| images::row(p, ix, at, pictures, cx))),
         )
+        .when(refold, |row| {
+            row.child(div().flex_none().pt(px(3.)).child(Glyph::Unfolded.icon(&t)))
+        })
         .into_any_element()
 }
 

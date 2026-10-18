@@ -23,6 +23,9 @@ mod inspector;
 #[path = "screenshots/live.rs"]
 mod live;
 #[cfg(target_os = "macos")]
+#[path = "screenshots/markdown.rs"]
+mod markdown;
+#[cfg(target_os = "macos")]
 #[path = "screenshots/palette_help.rs"]
 mod palette_help;
 #[cfg(target_os = "macos")]
@@ -71,7 +74,7 @@ mod closing;
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{
-        boards, cards, closing, commands, composer, files, golden, inspector, kept, live,
+        boards, cards, closing, commands, composer, files, golden, inspector, kept, live, markdown,
         palette_help, sessions, settings, sidebar, theme,
     };
     use std::path::PathBuf;
@@ -335,6 +338,7 @@ mod macos {
             settings::providers(context(), &out, dark);
             palette_help::help(context(), &out, dark);
             files::board(context(), &out, dark);
+            markdown::board(context(), &out, dark);
             sidebar_boards(&out, dark);
         }
     }
@@ -402,6 +406,15 @@ mod macos {
             golden::finish(false);
             return;
         }
+        // `-- markdown`: the Markdown board and the column's measure.
+        if std::env::args().nth(1).as_deref() == Some("markdown") {
+            for dark in [true, false] {
+                markdown::board(context(), &out_dir(), dark);
+            }
+            markdown::the_column_and_the_composer_share_a_measure(context());
+            golden::finish(false);
+            return;
+        }
         if std::env::args().nth(1).as_deref() == Some("live") {
             live::turn(context(), out_dir());
             return;
@@ -446,6 +459,7 @@ mod macos {
         closing::closing_a_session(context());
         closing::closing_a_workspace(context());
         sidebar_flows();
+        markdown::the_column_and_the_composer_share_a_measure(context());
         // The live turn runs once: it chooses the Lulu home, which a process
         // does once, so it is dark only.
         live::turn(context(), out_dir());

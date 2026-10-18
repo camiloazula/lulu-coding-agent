@@ -23,7 +23,7 @@ use image::RgbaImage;
 /// rail under 1180 px, and a search with its words marked), and the three that
 /// show the review pane and the inspector's limits, which the Working, Done
 /// and Context boards of the design drew.
-pub(crate) const BOARDS: [&str; 20] = [
+pub(crate) const BOARDS: [&str; 21] = [
     "app-empty",
     "app-working",
     "app-working-pane",
@@ -41,6 +41,7 @@ pub(crate) const BOARDS: [&str; 20] = [
     "app-settings-providers",
     "app-help",
     "app-files",
+    "app-markdown",
     "app-sidebar",
     "app-sidebar-narrow",
     "app-sidebar-search",

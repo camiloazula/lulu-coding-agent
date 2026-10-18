@@ -609,6 +609,29 @@ command once the larger `timeout` and the advice are in front of it.
   tells the adapter a thread is closed (or a thread is idle for a bound) and the
   adapter ends its conversation.
 
+## Left by the answer's Markdown (#515)
+
+- **Part of the answer's Markdown scale is not the library's to set.**
+  gpui-component 0.7.3's `TextViewStyle` styles the paragraph gap, a heading's
+  size, the code block, the table, its header and its cells, and inline code's
+  colour and background; the rest is fixed in the renderer (`gpui-base`,
+  `src/text/node.rs`, in [longbridge/gpui-kit](https://github.com/longbridge/gpui-kit);
+  no issue is filed upstream yet). The app takes what the library draws and has
+  no second renderer: inline code is in the answer's face at its size, where the
+  design asks for mono 13 px (`HighlightStyle` has no face or size); a list
+  marker is in `muted`, where the design asks for `hint` (`muted_foreground` is
+  one colour for markers, quotes and done tasks); an item's gap is 0.25 of the
+  body (3.5 px, the design says 4) and a nested list's indent is 1.4 of it
+  (19.6 px, "one gutter"); a heading's gaps are 1.1 to 1.6 of its size above and
+  0.35 below (about a line above, as the design says, but not settable); and an
+  h6 is `muted` (the design draws h4 and below as h3). *From:* #515. *Where:*
+  `clients/app/src/theme.rs` (`text_view_style`), `docs/design/app.md` §15 (The
+  Markdown scale). *Done when:* `TextViewStyle` of the component crate exposes
+  the heading refinement, a list's marker colour and spacing and inline code's
+  font (the base style already takes a heading refinement; the component
+  wrapper only passes a size), and the scale takes the design's values (re-check
+  with `cargo update -p gpui-kit`).
+
 ## Left by the Lulu app (epic #449)
 
 What the app's tickets left that is not in the two lists above (the review

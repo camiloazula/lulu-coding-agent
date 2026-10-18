@@ -36,7 +36,7 @@ use gpui_kit::{
 
 use futures::FutureExt as _;
 
-use super::{files, inspector, popover, settings, tray, Link, Workspace};
+use super::{files, inspector, popover, settings, tray, Link, Workspace, COLUMN_MARGIN};
 use crate::composer::{self, Attached, Held, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
 use crate::pictures::Picture;
@@ -61,7 +61,7 @@ const ROW: f32 = 18.75;
 const CHAR: f32 = 7.5;
 /// The text's room beside the box's padding and the send button; the sidebar's
 /// width (`Workspace::sidebar_width`) comes off the window too.
-const CHROME: f32 = 32. + 70.;
+const CHROME: f32 = 2. * COLUMN_MARGIN + 70.;
 /// The padding gpui-component puts inside an editor (its `Medium` size: 10 px
 /// across, 8 px down), which the composer takes back with a negative margin.
 const EDITOR_PAD: (f32, f32) = (10., 8.);
@@ -1255,7 +1255,7 @@ pub(super) fn render(
     let picker = files::render(ws, cx);
     let inspector = inspector::render(ws, cx);
 
-    v_flex().px(px(16.)).pb(px(16.)).pt(px(4.)).child(
+    v_flex().px(px(COLUMN_MARGIN)).pb(px(16.)).pt(px(4.)).child(
         v_flex()
             .id("composer")
             .test_support()
