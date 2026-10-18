@@ -233,21 +233,23 @@ pub(super) fn picker_app() -> crate::app::App {
         &mut app,
         "why is the status bar hidden when @clients/cli/src/tu",
     );
-    app.composer.fp_last_query = "clients/cli/src/tu".to_string();
     // What `file_picker::query_files` lists for `clients/cli/src/tu`: the
     // entries of that folder whose name holds `tu`, folders first.
-    app.composer.fp_entries = [
-        ("clients/cli/src/tui", true),
-        ("clients/cli/src/turn", true),
-        ("clients/cli/src/setup.rs", false),
-    ]
-    .into_iter()
-    .map(|(path, is_dir)| crate::file_picker::FileEntry {
-        rel_path: path.to_string(),
-        name: path.rsplit('/').next().unwrap().to_string(),
-        is_dir,
-    })
-    .collect();
+    app.composer.picker = agent::file_picker::Picker::listing(
+        "clients/cli/src/tu",
+        [
+            ("clients/cli/src/tui", true),
+            ("clients/cli/src/turn", true),
+            ("clients/cli/src/setup.rs", false),
+        ]
+        .into_iter()
+        .map(|(path, is_dir)| agent::file_picker::FileEntry {
+            rel_path: path.to_string(),
+            name: path.rsplit('/').next().unwrap().to_string(),
+            is_dir,
+        })
+        .collect(),
+    );
     app
 }
 

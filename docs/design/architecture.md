@@ -64,6 +64,7 @@ The seam to understand first is **agent -> capabilities**.
     behaviour (`turn::detail`). The one place a turn's rules live.
   - `typed` and `paste` - which characters of a line are a command, a path, an
     image chip or a held paste, and what a long paste becomes when sent;
+    `file_picker` - the `@` picker's files, rows, mention and what a choice writes;
     `choices` - the effort groups and their locked rows.
   - `question`, `shell`, `aside` and `ladder` - an approval's choices and what
     a deny settles; a `!cmd` run and what saving it sends; the side question

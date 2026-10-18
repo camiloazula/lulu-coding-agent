@@ -21,7 +21,7 @@ use image::RgbaImage;
 /// Approval board's second picture, with two workspaces, and the three that
 /// show the review pane and the inspector's limits, which the Working, Done
 /// and Context boards of the design drew.
-pub(crate) const BOARDS: [&str; 15] = [
+pub(crate) const BOARDS: [&str; 16] = [
     "app-empty",
     "app-working",
     "app-working-pane",
@@ -37,6 +37,7 @@ pub(crate) const BOARDS: [&str; 15] = [
     "app-palette",
     "app-settings-providers",
     "app-help",
+    "app-files",
 ];
 
 /// How far a channel may differ from the reference before the pixel counts as

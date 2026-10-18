@@ -35,7 +35,7 @@ use gpui_kit::{
 
 use futures::FutureExt as _;
 
-use super::{inspector, popover, settings, tray, Link, Workspace};
+use super::{files, inspector, popover, settings, tray, Link, Workspace};
 use crate::composer::{self, Attached, Held, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
 use crate::popover::{Answer, Sheet};
@@ -97,6 +97,9 @@ pub(super) struct Composer {
     decorations: TextDecorationCollection,
     held: Held,
     pub(super) open: Option<Open>,
+    /// The @ file picker: what it lists, narrowed by the text.
+    pub(super) files: agent::file_picker::Picker,
+    pub(super) files_scroll: ScrollHandle,
     /// Words the tray shows for a moment, and which saying they are.
     say: Option<(String, u64)>,
     said: u64,
@@ -145,6 +148,8 @@ impl Composer {
             decorations,
             held: Held::default(),
             open: None,
+            files: agent::file_picker::Picker::default(),
+            files_scroll: ScrollHandle::new(),
             say: None,
             said: 0,
             esc_armed: None,
@@ -235,13 +240,14 @@ impl Workspace {
     }
 
     /// The text changed: colour it, and end what a keystroke ends.
-    fn edited(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn edited(&mut self, cx: &mut Context<Self>) {
         self.composer.esc_armed = None;
         let text = self.composer.text(cx);
         if self.composer.recalled.as_deref() != Some(text.as_str()) {
             self.composer.recalled = None;
             self.composer.held.stop_browsing();
         }
+        self.follow_files(cx);
         self.restyle(cx);
         cx.notify();
     }
@@ -627,6 +633,8 @@ impl Workspace {
                     self.close_palette(window, cx);
                 } else if self.inspector_open() {
                     self.close_inspector(window, cx);
+                } else if self.files_open() {
+                    self.close_files(cx);
                 } else {
                     self.close_popover(window, cx);
                 }
@@ -675,11 +683,7 @@ impl Workspace {
     }
 
     /// Give the keyboard back to the text.
-    pub(in crate::views) fn composer_takes_keyboard(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn composer_takes_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.composer
             .editor
             .update(cx, |state, cx| state.focus(window, cx));
@@ -1179,8 +1183,7 @@ fn look_style(look: Look, t: &Tokens) -> Option<HighlightStyle> {
 /// inside it, whole otherwise.
 fn mention_of(path: &Path, workspace: &Path) -> String {
     let shown = path.strip_prefix(workspace).unwrap_or(path);
-    // A space ends an `@` mention unless it is written `\ ` (the loader undoes it).
-    format!("@{}", shown.display().to_string().replace(' ', "\\ "))
+    agent::file_picker::mention(&shown.display().to_string())
 }
 
 /// Whether a file's name says it is an image the model takes.
@@ -1228,6 +1231,8 @@ pub(super) fn render(
     let running = ws.conversation.running() || pane_waits;
     let waiting = ws.conversation.waiting.is_some();
     sync_editor(ws, waiting, window, cx);
+    // The caret may have moved without the text changing.
+    ws.follow_files(cx);
 
     let text = ws.composer.text(cx);
     let columns = ((window.viewport_size().width.as_f32() - CHROME) / CHAR) as usize;
@@ -1241,6 +1246,7 @@ pub(super) fn render(
         .collect();
     let pastes = ws.composer.held.pastes_in(&text);
     let popover = popover::render(ws, cx);
+    let picker = files::render(ws, cx);
     let inspector = inspector::render(ws, cx);
 
     v_flex().px(px(16.)).pb(px(16.)).pt(px(4.)).child(
@@ -1262,6 +1268,7 @@ pub(super) fn render(
                 ws.attach_paths(paths.paths(), window, cx);
             }))
             .children(popover)
+            .children(picker)
             .children(inspector)
             .when(!images.is_empty() || !pastes.is_empty(), |el| {
                 el.child(attachments(&images, &pastes, &t, cx))
@@ -1285,9 +1292,15 @@ pub(super) fn render(
                             // The keys the composer owns, ahead of the editor's.
                             // `enter` sends: stopped here, so the editor never takes it for a
                             // newline; `shift+enter` is the editor's own.
+                            //
+                            // While the `@` picker shows, `enter` and `tab` insert its focused
+                            // row and `↑↓` move over its rows (§9.14).
                             .capture_action(cx.listener(|ws, action: &Enter, window, cx| {
+                                // `shift+enter` and `⌘⏎` are not a choice: the editor's own.
                                 if !action.shift && !action.secondary {
-                                    ws.send(window, cx);
+                                    if !ws.choose_mention(true, window, cx) {
+                                        ws.send(window, cx);
+                                    }
                                     cx.stop_propagation();
                                 }
                             }))
@@ -1302,12 +1315,12 @@ pub(super) fn render(
                                 }
                             }))
                             .capture_action(cx.listener(|ws, _: &MoveUp, window, cx| {
-                                if ws.walk_history(true, window, cx) {
+                                if ws.files_move(-1, cx) || ws.walk_history(true, window, cx) {
                                     cx.stop_propagation();
                                 }
                             }))
                             .capture_action(cx.listener(|ws, _: &MoveDown, window, cx| {
-                                if ws.walk_history(false, window, cx) {
+                                if ws.files_move(1, cx) || ws.walk_history(false, window, cx) {
                                     cx.stop_propagation();
                                 }
                             }))
@@ -1315,8 +1328,9 @@ pub(super) fn render(
                                 ws.cycle_mode(cx);
                                 cx.stop_propagation();
                             }))
-                            .capture_action(cx.listener(|_, _: &IndentInline, _, cx| {
+                            .capture_action(cx.listener(|ws, _: &IndentInline, window, cx| {
                                 // `tab` indents nothing in a message.
+                                ws.choose_mention(false, window, cx);
                                 cx.stop_propagation();
                             }))
                             .child(

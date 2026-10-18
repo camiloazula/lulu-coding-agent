@@ -230,6 +230,7 @@ impl Workspace {
             detail: self.pane_covers(),
             surface: self.palette.is_some()
                 || self.composer.open.is_some()
+                || self.files_open()
                 || self.inspector_open(),
             approval: self.conversation.question.is_some(),
             confirmation: false,

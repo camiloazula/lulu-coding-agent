@@ -5,14 +5,19 @@
 
 use std::time::Instant;
 
+/// The home folder a window with its clock held still names paths under, so a
+/// board that shows one reads the same on every machine.
+pub const STILL_HOME: &str = "/Users/you";
+
 /// Where the window's time comes from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Clock {
     /// The wall clock.
     #[default]
     Wall,
-    /// Held still: every turn takes no time, and every session was used
-    /// `just now` (now is the epoch, so each saved time is ahead of it).
+    /// Held still: every turn takes no time, every session was used
+    /// `just now` (now is the epoch, so each saved time is ahead of it), and
+    /// the home folder paths are named under is [`STILL_HOME`].
     Still,
 }
 
@@ -22,6 +27,15 @@ impl Clock {
         match self {
             Self::Wall => u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX),
             Self::Still => 0,
+        }
+    }
+
+    /// The home folder paths are named under (`~/…`): the real one, or
+    /// [`STILL_HOME`] while the clock is held still.
+    pub fn home(self) -> Option<std::path::PathBuf> {
+        match self {
+            Self::Wall => std::env::home_dir(),
+            Self::Still => Some(std::path::PathBuf::from(STILL_HOME)),
         }
     }
 
@@ -45,5 +59,9 @@ mod tests {
         assert_eq!(Clock::Still.elapsed_ms(long_ago), 0);
         assert!(Clock::Wall.elapsed_ms(long_ago) >= 5);
         assert_eq!(Clock::Still.now_utc(), chrono::DateTime::UNIX_EPOCH);
+        assert_eq!(
+            Clock::Still.home().as_deref(),
+            Some(std::path::Path::new("/Users/you"))
+        );
     }
 }

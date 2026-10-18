@@ -10,9 +10,9 @@ use agent::Config;
 use agent::Part;
 use agent::SlashCommandSpec;
 
-use crate::file_picker;
 use crate::panels::ActivePanel;
 use agent::config_writer::ConfigWriter;
+use agent::file_picker;
 
 /// An image attached in the composer via drag-drop. Held as structured state
 /// (not text) so the path never has to be re-parsed out of the input: the
@@ -92,14 +92,12 @@ pub(crate) struct ComposerState {
     pub(crate) history_idx: i32,
     /// The `/` palette's focus: rows moved from where it starts (`cmd_focus`).
     pub(crate) palette_idx: i32,
-    pub(crate) file_index: Option<Vec<file_picker::FileEntry>>,
+    /// The `@` picker's state (`agent::file_picker`): the files read, the
+    /// mention it follows and its rows.
+    pub(crate) picker: file_picker::Picker,
     pub(crate) file_index_rx: Option<std::sync::mpsc::Receiver<Vec<file_picker::FileEntry>>>,
     /// The folder the file picker lists from, named on its title row.
     pub(crate) fp_root: PathBuf,
-    pub(crate) fp_entries: Vec<file_picker::FileEntry>,
-    pub(crate) fp_idx: usize,
-    pub(crate) fp_at_char: Option<usize>,
-    pub(crate) fp_last_query: String,
     /// The input text `esc` closed the command list or the file picker at:
     /// both stay closed until the text changes (the esc ladder, spec §6.2).
     pub(crate) closed_for: Option<String>,
@@ -472,13 +470,9 @@ impl App {
                 history_images: HashMap::new(),
                 history_idx: -1,
                 palette_idx: 0,
-                file_index: None,
+                picker: file_picker::Picker::default(),
                 file_index_rx: Some(file_index_rx),
                 fp_root,
-                fp_entries: Vec::new(),
-                fp_idx: 0,
-                fp_at_char: None,
-                fp_last_query: String::new(),
                 closed_for: None,
                 esc_armed_at: None,
             },

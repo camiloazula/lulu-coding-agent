@@ -146,7 +146,7 @@ fn shell_ranges(chars: &[char]) -> Option<Shell> {
 }
 
 /// Each `@path`: an `@` at the start of a word with at least one more char
-/// before the next blank, so an address like `a@b.c` stays plain.
+/// before the next blank (a `\ ` escape is not a blank), so an address like `a@b.c` stays plain.
 fn path_ranges(chars: &[char]) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     let mut at = 0;
@@ -154,10 +154,16 @@ fn path_ranges(chars: &[char]) -> Vec<Range<usize>> {
         let word_start = at == 0 || chars[at - 1].is_whitespace();
         let has_path = chars.get(at + 1).is_some_and(|ch| !ch.is_whitespace());
         if chars[at] == '@' && word_start && has_path {
-            let end = chars[at..]
-                .iter()
-                .position(|ch| ch.is_whitespace())
-                .map_or(chars.len(), |len| at + len);
+            // A backslash and the char after it are one escape (`\ ` is a
+            // space in the path), as the loader reads a mention.
+            let mut end = at + 1;
+            while end < chars.len() && !chars[end].is_whitespace() {
+                end += if chars[end] == '\\' && end + 1 < chars.len() {
+                    2
+                } else {
+                    1
+                };
+            }
             found.push(at..end);
             at = end;
         } else {
@@ -228,6 +234,20 @@ mod tests {
         assert!(all(&looks, 6..9, Look::Plain));
         assert!(all(&looks, 9..18, Look::Path));
         assert!(all(&looks, 18..26, Look::Plain));
+    }
+
+    /// A path with escaped spaces is one path, to its end, as the loader reads
+    /// it: the colour covers `@notes/plan\ notes.md`, not up to its first space.
+    #[test]
+    fn an_escaped_space_stays_in_the_path() {
+        let text = "see @notes/plan\\ notes.md now @a\\";
+        let looks = looked(text, None);
+        assert!(all(&looks, 4..25, Look::Path), "{looks:?}");
+        assert!(all(&looks, 25..30, Look::Plain));
+        assert!(
+            all(&looks, 30..33, Look::Path),
+            "a trailing backslash ends it"
+        );
     }
 
     /// A `!cmd` is a shell command on its first line: the `!` and the command

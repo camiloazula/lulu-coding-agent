@@ -5,7 +5,6 @@ mod app;
 mod aside;
 mod engine_check;
 mod events;
-mod file_picker;
 mod format;
 mod glyph;
 mod home;

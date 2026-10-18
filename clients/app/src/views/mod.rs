@@ -7,6 +7,7 @@ mod composer;
 pub use commands::on_app_action;
 pub use composer::Which;
 mod empty;
+mod files;
 pub mod help;
 mod inspector;
 mod keycap;

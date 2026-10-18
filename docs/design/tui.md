@@ -1016,7 +1016,14 @@ Folders end in `/` with `folder` on the right; a path's folder in muted,
 the typed part bold. Keys: `↑↓ move · tab insert · enter insert and keep
 typing · ctrl+c clear · esc close` (`ctrl+c` clears the input, which closes
 it). Like the `/` palette, its border is `hint` and the
-input's `line` while it is open (§4 Focus).
+input's `line` while it is open (§4 Focus). A path's spaces, a leading `~` and
+its backslashes are written escaped (`@my\ dir/a\ b.md`, `@\~$plan.docx`), as a
+dropped file's are and as the loader reads them, and the fragment keeps its
+escapes (the query is the name without them), so a folder with a space in its
+name can be gone into; the path is coloured whole (`tag_path`). A folder's
+listing shows at most 20 rows, as a query's does. `tab` on a file leaves
+`@path` against the caret, still a mention, so the picker goes on listing it
+until the text moves on (`enter` adds the space that ends it).
 
 ### 9.15 Detail view
 
