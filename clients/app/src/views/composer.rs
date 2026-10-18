@@ -38,6 +38,7 @@ use futures::FutureExt as _;
 use super::{files, inspector, popover, settings, tray, Link, Workspace};
 use crate::composer::{self, Attached, Held, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
+use crate::pictures::Picture;
 use crate::popover::{Answer, Sheet};
 use crate::popovers;
 use crate::theme::{mono, tokens, Tokens};
@@ -367,7 +368,8 @@ impl Workspace {
         // before the message is shown, so a run not in the conversation yet
         // lands above it.
         let shell = self.take_shell_parts(cx);
-        self.conversation.begin(sent.shown.clone());
+        self.conversation
+            .begin_with(sent.shown.clone(), Picture::all(&sent.images));
         self.transcript.touch();
         self.transcript.follow(cx);
         self.keep_ticking(cx);

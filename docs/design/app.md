@@ -57,7 +57,7 @@ something; the app changes each:
 | Printed rows cannot change | A flat transcript | Turns fold to one row; steps group under their turn (§9.4) |
 | No second column | `ctrl+o` on the alternate screen | A review pane beside the conversation: Steps, and Changes with per-file diffs, revert, open in editor, commit (§14) |
 | A sheet must replace the screen | The one sheet below the input | The tray's facts open popovers over the composer; Settings and Help are windows of their own (§9.12, §10) |
-| Cells cannot show an image | `[Image #N]` chips | Thumbnails in the composer and drag and drop (§9.1); in the transcript an image is still its chip (left for later, `docs/backlog.md`) |
+| Cells cannot show an image | `[Image #N]` chips | Thumbnails in the composer and drag and drop (§9.1), and in the transcript, in a sent message's turn, a thumbnail under the words that opens in the pane (§9.4, §15) |
 | No pointer | Hint rows | Links on every path, hover actions on rows, buttons on problems, no hint row (§6, §9.10) |
 | No system | The status line | Notifications, a dock badge, a menu bar, `⌘,` settings, window state kept (§6, §13) |
 
@@ -331,7 +331,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.1 | Input | The composer: `surface`, 10 px radius, full width. Attachments as thumbnails on a row above the text (an image shows itself, a long paste its name and size, each with a remove); then the text, one to eight rows, typed text in its colours, with the send button at its right (§5); then the tray (§7). Files and images drop onto it or paste into it. `enter` sends or queues; `⇧enter` a new line. Placeholder `Ask Lulu anything, or drop files here`; disabled under a question with `Answer the question above to continue` | `Editor` (gpui-component's input in editor mode, the only mode that colours ranges; see below) with the TUI's typed-text colouring; the tray's facts are own buttons |
 | 9.2 | Hint row | None (§6) | |
 | 9.3 | Status line | The tray (§7) | own row in the composer |
-| 9.4 | Your message, and the turn | A turn is the unit. Open: your message behind an `accent` bar, its steps grouped under it, the answer, the footer with `N files changed` linking to the Changes tab. Done and not the last, it folds to one row: `▸`, your words cut to a third of the width behind the bar, the summary in muted, `N steps · +A −D · time` on the right; click unfolds. The last turn stays open; a turn with a problem stays open | `MessageScroller` (a virtual list that follows its tail) over own rows |
+| 9.4 | Your message, and the turn | A turn is the unit. Open: your message behind an `accent` bar, its steps grouped under it, the answer, the footer with `N files changed` linking to the Changes tab. A message that carried images shows a thumbnail each in a row under its words (§15); a click opens the image whole in the pane (§14). Done and not the last, it folds to one row: `▸`, your words cut to a third of the width behind the bar, the summary in muted, `N steps · +A −D · time` on the right; click unfolds. The last turn stays open; a turn with a problem stays open | `MessageScroller` (a virtual list that follows its tail) over own rows |
 | 9.5 | Reasoning | `◇ Thought for 3s ▸` in hint; live, `◇ Thinking…` and its last three rows; click opens it in the pane | own row |
 | 9.6 | Step | One row: glyph, verb bold, target muted, meta hint. A path in the target is a link to the editor; hover shows open-in-editor and copy; a running `Run` says `output in the pane`, where its command shows and the lines it has printed so far, then its result once it ends (§14); click opens the step in the pane; three reads fold | own row |
 | 9.7 | Edit and diff | A `surface` block with a 1 px `line` border: number, sign, code in syntax colours; row and word tints; hunk headers; folded after 12 rows with the whole in the pane | `SyntaxHighlighter` (tree-sitter) over the diff's lines |
@@ -706,7 +706,7 @@ Seventeen boards, thirty-four references (each board is `app-<name>-dark.png` an
 |---|---|---|---|
 | Empty session | `app-empty-dark.png`, `app-empty-light.png` | 1440 × 900 | Two workspaces in the sidebar, one session running and one waiting in the other workspace; the composer centred with its tray; Pick up with the running session; three starters from the workspace |
 | Working | `app-working-dark.png`, `app-working-light.png` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line with a Stop button, a queued message with edit and remove |
-| Done | `app-done-dark.png`, `app-done-light.png` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed` |
+| Done | `app-done-dark.png`, `app-done-light.png` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed`; its message carries a dropped PNG, a thumbnail under the words (§15) |
 | Working, with the pane | `app-working-pane-dark.png`, `app-working-pane-light.png` | 1440 × 900 | The review pane beside the transcript on the running `Run`: the Steps tab, the step row and `step N of M`, and the lines the command has printed so far under its command (§14) |
 | Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: two files, the first one's diff against its base, Open in editor, Revert file and Commit 2 files… (§14) |
 | Approval | `app-approval-dark.png`, `app-approval-light.png` | 1100 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
@@ -727,7 +727,7 @@ for review, each in dark and light (`-dark`, `-light`): the commit dialog
 (`app-commit-dialog-*`), the Settings window's other sections
 (`app-settings-<section>-*`), Help's Commands, tools and About
 (`app-help-tools-*`, `app-help-about-*`), the composer with attachments
-(`app-composer-attachments-*`), the turn of the first start (`app-turn-*`) and
+(`app-composer-attachments-*`), the Done board's image opened in the pane (`app-image-pane-*`), the turn of the first start (`app-turn-*`) and
 the 2,000-step session (`app-2000-steps-*`); and `app-live-turn.png`, the turn
 of a real agent against a loopback fake model, in dark only, because that test
 chooses the Lulu home, which a process does once. Beside them the suite checks, with no
@@ -743,7 +743,7 @@ Added: several sessions and workspaces at once with live state,
 notifications and a dock badge; folded turns; the review pane with Changes,
 revert, open in editor and commit; popovers from the tray; the context
 inspector; Settings and Help as windows; thumbnails and drag and drop in the
-composer; links on paths and hover actions; buttons on problems and cards;
+composer, and thumbnails of a sent message's images in its turn; links on paths and hover actions; buttons on problems and cards;
 session search; an editable queue; starters from the workspace.
 
 Not added: a second design. No rule, setting or word exists only in the app:
@@ -955,7 +955,11 @@ files checked; the commit runs through the shell backend and shows as a `Run`
 step). The Steps tab is the TUI's detail view: the step row and `step N of M`,
 the whole content, search, copy, `←→` between steps; a running command shows
 its command here and the lines it has printed so far, which its result
-replaces when it ends.
+replaces when it ends. A click on a thumbnail in the transcript (§15) opens that
+image whole in the Steps tab in place of a step, with its format, size and
+weight on the rule; `esc` closes the pane, as on a step, and the pane forgets the
+image, so `⇧⌘O` opens it again on the steps. `←→`, search and copy have
+nothing to do there and are left unbound until a step is chosen again.
 
 ### How the pane is built
 
@@ -1089,6 +1093,30 @@ How the transcript differs from the first design, and what it adds:
   done is read again only if the reducer gave it another block (a command's
   output lands in the turn before it), and a new conversation resets the
   list.
+- **Images.** A message's image parts are not in the reducer's blocks (it holds
+  the words), so the conversation keeps them beside it, one list of pictures per
+  turn (`Conversation::pictures`, filled when a turn begins with images and
+  when a saved session is replayed: a user message's image parts are what the
+  agent recorded with it, through the memory capability's store, as the TUI
+  reads them). Each is a thumbnail in a row under the words, in a 144 × 96 px
+  box of its own whatever the image or its state, so a decode that ends never
+  changes the row's height. A `Picture` is the part's media type and base64 with
+  a hash of both, **taken off the window's thread** (it reads up to 6.7 MB of
+  base64) the first time the picture is drawn; what is drawn is a copy decoded
+  and cut down to 320 px (the pane's: 1600 px) off the window's thread, kept in
+  `pictures::Cache` by that hash and size, so an image sent twice or drawn on
+  every frame is decoded once. One cache serves every session of the app (a
+  GPUI global, so an image seen in two sessions is decoded once), holds 96 MB
+  of bitmaps and lets go of the oldest; each image it lets go of, or holds when
+  the app ends, is released from the GPU as well (`App::drop_image`: GPUI keeps
+  a painted image's texture until it is told to drop it). Only a row that is
+  drawn asks for its copy. The limits of what may be attached are the SDK's
+  image loader's, applied when the image is dropped (§9.1); an image part that
+  is here has passed them, so nothing here checks a size or a format again, and
+  one that cannot be decoded says `can't show this image`. A click opens it in
+  the pane (§14). After `/resume` the thumbnails come from the saved image
+  parts; history keeps image parts as they were, and a turn that compaction
+  replaced by its summary is one turn of words, so it has no thumbnail.
 - **Folding.** A done turn that is not the last and ended well folds to `▸`,
   your words cut to 36% of the width behind the `accent` bar, the answer's
   first sentence in muted, `N steps · +A −D · time`. A click unfolds it; its

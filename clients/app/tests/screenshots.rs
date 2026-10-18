@@ -307,6 +307,9 @@ mod macos {
             boards::working_pane(context(), &out, dark);
             boards::done_board(context(), &out, dark, false);
             boards::done_board(context(), &out, dark, true);
+            if dark {
+                boards::an_image_shows_after_resume(context());
+            }
             boards::done_pane(context(), &out, dark);
             cards::approval_board(context(), &out, dark);
             sessions::approval_board(context(), &out, dark);

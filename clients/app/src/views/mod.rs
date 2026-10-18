@@ -354,6 +354,21 @@ impl Workspace {
         cx.notify();
     }
 
+    /// [`Self::begin_turn`] for a message that carried `images` (image
+    /// parts); for a scripted window.
+    pub fn begin_turn_with_images(
+        &mut self,
+        prompt: &str,
+        images: &[agent::model::Part],
+        cx: &mut Context<Self>,
+    ) {
+        self.conversation
+            .begin_with(prompt.to_string(), crate::pictures::Picture::all(images));
+        self.transcript.touch();
+        self.keep_ticking(cx);
+        cx.notify();
+    }
+
     /// The turn could not start: say why where its answer would have been.
     fn not_sent(&mut self, why: String, cx: &mut Context<Self>) {
         self.conversation.apply(&AgentEvent::Error {

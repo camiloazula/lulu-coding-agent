@@ -2,18 +2,20 @@
 //! or, once the turn is done and is not the last, the one row it folds to.
 
 use agent::present;
-use gpui_kit::component::h_flex;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, relative, AnyElement, FontWeight, HighlightStyle, InteractiveElement as _,
+    div, px, relative, AnyElement, App, FontWeight, HighlightStyle, InteractiveElement as _,
     IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, StyledText, TestSupportExt as _,
 };
 
 use super::frame::FrameTurn;
+use super::images;
 use super::plan;
 use super::Paint;
 use crate::icons::Glyph;
+use crate::pictures::Picture;
 
 /// What a folded row's words may take of its width.
 const WORDS_SHARE: f32 = 0.36;
@@ -93,7 +95,9 @@ fn first_line(words: &str) -> String {
 
 /// Your message behind the bar; the `@path`s in it in their colour, and a
 /// `/command` in `accent`. A turn that can fold carries the chevron that
-/// folds it again, in the gutter.
+/// folds it again, in the gutter. The images it carried are thumbnails under
+/// the words (`images`).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn user_bar(
     p: &Paint,
     ix: usize,
@@ -101,6 +105,8 @@ pub(super) fn user_bar(
     text: &str,
     verb_len: Option<usize>,
     refold: bool,
+    pictures: &[Picture],
+    cx: &mut App,
 ) -> AnyElement {
     let t = p.t;
     let mut marks: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
@@ -153,11 +159,12 @@ pub(super) fn user_bar(
         })
         .child(div().w(px(3.)).flex_none().rounded(px(1.)).bg(t.accent))
         .child(
-            div()
+            v_flex()
                 .flex_1()
                 .min_w_0()
                 .text_color(t.text)
-                .child(StyledText::new(words).with_highlights(marks)),
+                .child(StyledText::new(words).with_highlights(marks))
+                .children((!pictures.is_empty()).then(|| images::row(p, ix, at, pictures, cx))),
         )
         .into_any_element()
 }

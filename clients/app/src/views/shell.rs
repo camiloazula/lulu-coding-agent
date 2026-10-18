@@ -1106,10 +1106,10 @@ fn title_of(meta: &SessionMeta) -> String {
 /// messages: the first whose message or answer does.
 fn turn_holding(messages: &[agent::model::Message], find: &str) -> Option<usize> {
     let find = find.to_lowercase();
-    crate::conversation::saved_turns(messages)
+    crate::conversation::saved_words(messages)
         .iter()
-        .position(|(said, answer)| {
-            said.to_lowercase().contains(&find) || answer.to_lowercase().contains(&find)
+        .position(|turn| {
+            turn.said.to_lowercase().contains(&find) || turn.answer.to_lowercase().contains(&find)
         })
 }
 
