@@ -29,6 +29,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::sync::mpsc;
@@ -284,9 +285,18 @@ impl State {
                 entry.writes = entry.writes.saturating_add(1);
                 entry.seen = Seen::Unknown;
             }
-            Line::Settle { path, seen } => {
+            Line::Settle {
+                path,
+                seen,
+                reverted,
+            } => {
                 if let Some(entry) = self.files.get_mut(path) {
                     entry.seen = seen.clone();
+                    if *reverted {
+                        // The file is the base again: an editor's change that
+                        // was on it is gone, whatever the session writes next.
+                        entry.drifted = false;
+                    }
                 }
             }
             Line::Forget { path } => {
@@ -308,8 +318,14 @@ enum Line {
         #[serde(default, skip_serializing_if = "is_false")]
         drifted: bool,
     },
-    /// The write is over: this is what the path holds.
-    Settle { path: PathBuf, seen: Seen },
+    /// The write is over: this is what the path holds. `reverted`: it was a
+    /// revert, which puts the base back.
+    Settle {
+        path: PathBuf,
+        seen: Seen,
+        #[serde(default, skip_serializing_if = "is_false")]
+        reverted: bool,
+    },
     /// The first write of `path` failed before it changed anything: the
     /// session never touched it.
     Forget { path: PathBuf },
@@ -364,7 +380,7 @@ impl Store {
                         Some(Base::Absent | Base::Unavailable) | None => true,
                     }
             }
-            Line::Settle { path, seen } => {
+            Line::Settle { path, seen, .. } => {
                 self.contains(path)
                     && match seen {
                         Seen::Sha(sha) => is_digest(sha),
@@ -482,6 +498,68 @@ pub fn recorded_paths(workspace: &Path, dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// How long a changed path waits before it is compared with its base, so the
+/// writes of a burst are one comparison.
+const TELL_AFTER: std::time::Duration = std::time::Duration::from_millis(40);
+
+/// What the record held of a path when it changed: the path's entry (none
+/// once it left the record) and its base.
+type Changed = (Option<Tracked>, Option<Content>);
+
+/// The subscribers to a record, and the paths they have yet to be told of.
+#[derive(Default)]
+struct Announcer {
+    watchers: Mutex<Vec<mpsc::UnboundedSender<ChangeEvent>>>,
+    /// Changed paths, each with what the record held of it when it last
+    /// changed.
+    waiting: Mutex<BTreeMap<PathBuf, Changed>>,
+    /// A task is telling.
+    running: AtomicBool,
+}
+
+impl Announcer {
+    /// Whether anyone listens (a closed stream is forgotten).
+    fn listening(&self) -> bool {
+        let mut watchers = self.watchers.lock().unwrap_or_else(PoisonError::into_inner);
+        watchers.retain(|watcher| !watcher.is_closed());
+        !watchers.is_empty()
+    }
+
+    /// Tell the subscribers how each waiting path differs from its base,
+    /// until none is waiting.
+    async fn tell(self: Arc<Self>, roots: Vec<PathBuf>) {
+        loop {
+            tokio::time::sleep(TELL_AFTER).await;
+            let batch =
+                std::mem::take(&mut *self.waiting.lock().unwrap_or_else(PoisonError::into_inner));
+            for (path, (tracked, base)) in batch {
+                let roots = roots.clone();
+                let Ok(event) = tokio::task::spawn_blocking(move || {
+                    crate::working_set::change_event(&roots, &path, tracked, base)
+                })
+                .await
+                else {
+                    continue;
+                };
+                self.watchers
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .retain(|watcher| watcher.send(event.clone()).is_ok());
+            }
+            self.running.store(false, Ordering::SeqCst);
+            // A path that came in as this ended is told by whoever runs.
+            let waiting = !self
+                .waiting
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_empty();
+            if !waiting || self.running.swap(true, Ordering::SeqCst) {
+                return;
+            }
+        }
+    }
+}
+
 /// The session's record. See the module docs.
 #[derive(Default)]
 pub(crate) struct ChangeRecord {
@@ -490,8 +568,9 @@ pub(crate) struct ChangeRecord {
     /// The workspace roots a path is read under, to say how a file differs
     /// from its base ([`Self::announce`]).
     roots: Vec<PathBuf>,
-    /// Who asked to hear of each change ([`Self::subscribe`]).
-    watchers: Mutex<Vec<mpsc::UnboundedSender<ChangeEvent>>>,
+    /// Who asked to hear of each change ([`Self::subscribe`]), and what they
+    /// have yet to be told.
+    announcer: Arc<Announcer>,
     /// Saves go one at a time, in the order the writes happened.
     saving: tokio::sync::Mutex<()>,
 }
@@ -511,7 +590,7 @@ impl ChangeRecord {
             state: Mutex::new(state),
             store,
             roots: roots.to_vec(),
-            watchers: Mutex::new(Vec::new()),
+            announcer: Arc::default(),
             saving: tokio::sync::Mutex::new(()),
         }
     }
@@ -651,13 +730,23 @@ impl ChangeRecord {
 
     /// The change to `key` is over: it holds `seen`.
     pub(crate) async fn settle(&self, key: &Path, seen: Seen) {
+        self.settle_with(key, seen, false).await;
+    }
+
+    /// [`Self::settle`] for a revert, which puts the base back.
+    pub(crate) async fn settle_reverted(&self, key: &Path, seen: Seen) {
+        self.settle_with(key, seen, true).await;
+    }
+
+    async fn settle_with(&self, key: &Path, seen: Seen, reverted: bool) {
         let line = Line::Settle {
             path: key.to_path_buf(),
             seen,
+            reverted,
         };
         self.lock().apply(&line);
         self.save(None, line).await;
-        self.announce(key).await;
+        self.announce(key);
     }
 
     /// The change `began` did not happen: `key` holds what it did before. A
@@ -671,50 +760,46 @@ impl ChangeRecord {
             Line::Settle {
                 path: key.to_path_buf(),
                 seen: began.previous,
+                reverted: false,
             }
         };
         self.lock().apply(&line);
         self.save(None, line).await;
-        self.announce(key).await;
+        self.announce(key);
     }
 
     /// Hear of every change from now on, one per write, revert or dropped
     /// path. The stream ends when the record is dropped.
     pub(crate) fn subscribe(&self) -> mpsc::UnboundedReceiver<ChangeEvent> {
         let (sender, receiver) = mpsc::unbounded_channel();
-        self.watchers
+        self.announcer
+            .watchers
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(sender);
         receiver
     }
 
-    /// Tell the subscribers how `key` differs from its base now. Nothing is
-    /// read or compared when nobody listens.
-    async fn announce(&self, key: &Path) {
-        {
-            let mut watchers = self.watchers.lock().unwrap_or_else(PoisonError::into_inner);
-            watchers.retain(|watcher| !watcher.is_closed());
-            if watchers.is_empty() {
-                return;
-            }
+    /// Leave word that `key` changed. Nothing is kept for a record nobody
+    /// listens to. The file is read and compared with its base off the
+    /// tool's path, a moment later, so a burst of writes to one file is
+    /// compared once.
+    fn announce(&self, key: &Path) {
+        if !self.announcer.listening() {
+            return;
         }
         let tracked = self.get(key);
         let base = tracked
             .as_ref()
             .map(|tracked| self.base_content(&tracked.base));
-        let (roots, path) = (self.roots.clone(), key.to_path_buf());
-        let Ok(event) = tokio::task::spawn_blocking(move || {
-            crate::working_set::change_event(&roots, &path, tracked, base)
-        })
-        .await
-        else {
-            return;
-        };
-        self.watchers
+        self.announcer
+            .waiting
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .retain(|watcher| watcher.send(event.clone()).is_ok());
+            .insert(key.to_path_buf(), (tracked, base));
+        if !self.announcer.running.swap(true, Ordering::SeqCst) {
+            tokio::spawn(self.announcer.clone().tell(self.roots.clone()));
+        }
     }
 
     async fn save(&self, blob: Option<(String, Arc<Vec<u8>>)>, line: Line) {

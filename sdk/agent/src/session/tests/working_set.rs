@@ -239,8 +239,38 @@ async fn a_revert_asks_over_the_approval_route_and_is_recorded() {
 }
 
 /// A model that answers with fixed text and keeps every request it was sent.
+/// While `fail_next` is set, the next stream fails (and the flag is cleared).
 struct Recording {
     requests: Arc<Mutex<Vec<model::CompletionRequest>>>,
+    fail_next: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// A maintainer that says it folded the conversation and touches nothing.
+struct Folds;
+
+#[async_trait::async_trait]
+impl capabilities_core::HistoryMaintainer for Folds {
+    async fn maintain(
+        &self,
+        _ctx: &capabilities_core::HistoryMaintenanceContext,
+    ) -> capabilities_core::HistoryMaintenanceOutcome {
+        capabilities_core::HistoryMaintenanceOutcome::Replaced {
+            before: 4,
+            after: 2,
+        }
+    }
+}
+
+struct FoldsCap;
+
+impl capabilities_core::Capability for FoldsCap {
+    fn name(&self) -> &'static str {
+        "test-folds"
+    }
+
+    fn history_maintainer(&self) -> Option<Arc<dyn capabilities_core::HistoryMaintainer>> {
+        Some(Arc::new(Folds))
+    }
 }
 
 #[async_trait::async_trait]
@@ -268,6 +298,17 @@ impl model::Model for Recording {
 
     fn stream(&self, req: model::CompletionRequest) -> model::BoxStream {
         self.requests.lock().unwrap().push(req);
+        if self
+            .fail_next
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            return Box::pin(futures::stream::iter(vec![Err(
+                model::ModelError::ServerOutOfMemory {
+                    status: 507,
+                    message: "no room".to_string(),
+                },
+            )]));
+        }
         Box::pin(futures::stream::iter(vec![
             Ok(model::StreamEvent::TextDelta("ok".to_string())),
             Ok(model::StreamEvent::Done {
@@ -339,7 +380,8 @@ async fn chat(op_tx: &mpsc::Sender<AgentOp>, events: &mut mpsc::Receiver<AgentEv
     while !matches!(events.recv().await, Some(AgentEvent::TurnIdle)) {}
 }
 
-/// A revert is told to the model with the request that follows it, once: the
+/// A revert is told to the model with the request that follows it, until the
+/// model has answered one: the
 /// file's name and that its content is as the session first saw it, so the
 /// next edit does not build on content that is gone. A file the session
 /// created is told as removed.
@@ -348,14 +390,20 @@ async fn the_request_after_a_revert_carries_a_note_once() {
     let workspace = Workspace::new();
     std::fs::write(workspace.dir.path().join("a.txt"), "base\n").unwrap();
     let requests = Arc::new(Mutex::new(Vec::new()));
+    let fail_next = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let agent = test_agent_with_model_and_capabilities(
         Arc::new(Recording {
             requests: requests.clone(),
+            fail_next: fail_next.clone(),
         }),
         vec![workspace.dir.path().to_path_buf()],
         vec![
             Arc::new(workspace.io.clone()),
             capability_permission::register(),
+            Arc::new(FoldsCap),
+            Arc::new(capability_memory::MemoryCapability::with_file_backend(
+                workspace.dir.path().join(".sessions"),
+            )),
         ],
     );
     let bundle = agent.bundle.clone();
@@ -383,13 +431,32 @@ async fn the_request_after_a_revert_carries_a_note_once() {
         "a revert makes no request"
     );
 
+    // The first request gets no answer (the stream fails), and the
+    // conversation is compacted before the next: neither costs the note.
+    fail_next.store(true, std::sync::atomic::Ordering::SeqCst);
     chat(&op_tx, &mut events, "go on").await;
+    let (reply, folded) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::Compact {
+            session_id: "s".into(),
+            reply,
+        })
+        .await
+        .unwrap();
+    assert_eq!(folded.await.unwrap(), Ok((4, 2)));
+    chat(&op_tx, &mut events, "try again").await;
     chat(&op_tx, &mut events, "and again").await;
     task.request_shutdown();
     task.await.unwrap();
 
     let requests = requests.lock().unwrap();
-    let first = request_text(&requests[0]);
+    assert_eq!(requests.len(), 3);
+    let failed = request_text(&requests[0]);
+    assert!(
+        failed.contains(&crate::present::reverted("a.txt")),
+        "{failed}"
+    );
+    let first = request_text(&requests[1]);
     assert!(
         first.contains(&crate::present::reverted("a.txt")),
         "{first}"
@@ -399,10 +466,10 @@ async fn the_request_after_a_revert_carries_a_note_once() {
         first.contains("first saw") && first.contains("a.txt"),
         "the note names the file and says it is as the session first saw it"
     );
-    let second = request_text(requests.last().unwrap());
+    let second = request_text(&requests[2]);
     assert!(
         !second.contains("first saw"),
-        "the note goes once, with the request that follows the revert: {second}"
+        "the note goes once, with the request the model answered: {second}"
     );
 }
 

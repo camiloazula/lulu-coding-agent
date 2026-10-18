@@ -269,3 +269,52 @@ fn a_change_heard_while_the_list_is_being_read_is_not_lost(cx: &mut TestAppConte
     w.settle(cx, "the read to be shown", |w, cx| w.paths(cx).len() == 2);
     assert_eq!(w.paths(cx), ["a.rs", "b.rs"]);
 }
+
+/// The record hears of its tools' writes, not of what a `bash` run did to a
+/// file: only a turn that ran one is followed by a cold read.
+#[gpui::test]
+fn a_turn_that_ran_bash_is_followed_by_one_cold_read(cx: &mut TestAppContext) {
+    let w = open(cx, vec![file("a.rs", 1)], None);
+    cx.update(|cx| {
+        w.ws.update(cx, |ws, _| ws.set_sessions(Vec::new(), Some("s1".into())));
+    });
+    w.apply(cx, vec![AgentEvent::TurnIdle]);
+    w.settle(cx, "the first read", |w, cx| w.paths(cx) == ["a.rs"]);
+    let reads = || w.asked.working_sets.load(Ordering::SeqCst);
+    assert_eq!(reads(), 1);
+
+    let turn = |cx: &mut TestAppContext, tool: &str| {
+        cx.update(|cx| w.ws.update(cx, |ws, cx| ws.begin_turn("go", cx)));
+        w.apply(
+            cx,
+            vec![
+                AgentEvent::ToolStart {
+                    name: tool.to_string(),
+                    label: agent::ToolLabel {
+                        verb: "Run".to_string(),
+                        target: agent::model::LabelTarget::Text("x".to_string()),
+                    },
+                    args: serde_json::json!({}),
+                    call_id: "c1".to_string(),
+                },
+                AgentEvent::ToolEnd {
+                    call_id: "c1".to_string(),
+                    result: "{}".to_string(),
+                },
+                AgentEvent::Done {
+                    input_tokens: 1,
+                    output_tokens: 1,
+                },
+                AgentEvent::TurnIdle,
+            ],
+        );
+    };
+    turn(cx, "write");
+    cx.run_until_parked();
+    assert_eq!(reads(), 1, "a write is heard, not read");
+
+    turn(cx, "bash");
+    w.settle(cx, "the cold read", |w, _| {
+        w.asked.working_sets.load(Ordering::SeqCst) == 2
+    });
+}

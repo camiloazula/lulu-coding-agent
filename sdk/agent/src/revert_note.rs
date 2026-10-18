@@ -3,13 +3,17 @@
 //! A revert puts a file back to what the session first saw, so the model's
 //! next `edit` or `write` could build on content that is gone. The bundle
 //! writes down each revert it performs ([`note`]); the run loop adds one line
-//! per revert to the tail of the request that follows ([`pending`]) and takes
-//! them once that request is built ([`consumed`]), so a note goes once. The
-//! words are [`crate::present::reverted`] and [`crate::present::removed`].
+//! per revert to the tail of the request that follows ([`pending`]) and
+//! forgets them once the model has answered that request ([`delivered`]). A
+//! request that gets no answer (a failed or cancelled stream, a retry, a
+//! thinking cut-off that asks again) leaves them for the next one, so the
+//! model is told once it has heard. The words are [`crate::present::reverted`]
+//! and [`crate::present::removed`].
 //!
 //! The notes are the session's own state, so another session never sees them
 //! and a session boundary drops them. Nothing is saved: a note belongs to the
-//! request that follows, not to the conversation.
+//! request that follows, not to the conversation, so compaction, which
+//! rewrites the saved conversation only, leaves them alone.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -26,29 +30,44 @@ struct Reverted {
     removed: bool,
 }
 
-type Notes = Mutex<Vec<Reverted>>;
+#[derive(Default)]
+struct Notes {
+    list: Vec<Reverted>,
+    /// How many of the first `list` went in the request last built.
+    sent: usize,
+}
+
+type Store = Mutex<Notes>;
 
 /// Write down that `path` was reverted in the session with `state`.
 pub(crate) fn note(state: &SessionState, path: &str, removed: bool) {
-    let notes = state.get_or_insert_with(OWNER, KEY, Notes::default);
+    let notes = state.get_or_insert_with(OWNER, KEY, Store::default);
     let mut notes = notes.lock().unwrap_or_else(PoisonError::into_inner);
     // Reverted again before the model heard: only the last says what is so.
-    notes.retain(|reverted| reverted.path != path);
-    notes.push(Reverted {
+    if let Some(at) = notes.list.iter().position(|found| found.path == path) {
+        notes.list.remove(at);
+        if at < notes.sent {
+            notes.sent -= 1;
+        }
+    }
+    notes.list.push(Reverted {
         path: path.to_string(),
         removed,
     });
 }
 
-/// The words for the notes written down so far, and how many they cover:
-/// pass the count to [`consumed`] once the request they went in is built.
-pub(crate) fn pending(state: &SessionState) -> Option<(String, usize)> {
-    let notes = state.get::<Notes>(OWNER, KEY)?;
-    let notes = notes.lock().unwrap_or_else(PoisonError::into_inner);
-    if notes.is_empty() {
+/// The words for the notes written down so far, for the request being built.
+/// They stay until [`delivered`], so a request that is built again carries
+/// them again.
+pub(crate) fn pending(state: &SessionState) -> Option<String> {
+    let notes = state.get::<Store>(OWNER, KEY)?;
+    let mut notes = notes.lock().unwrap_or_else(PoisonError::into_inner);
+    if notes.list.is_empty() {
         return None;
     }
+    notes.sent = notes.list.len();
     let lines: Vec<String> = notes
+        .list
         .iter()
         .map(|reverted| {
             if reverted.removed {
@@ -58,16 +77,17 @@ pub(crate) fn pending(state: &SessionState) -> Option<(String, usize)> {
             }
         })
         .collect();
-    Some((lines.join("\n"), notes.len()))
+    Some(lines.join("\n"))
 }
 
-/// The first `count` notes went to the model: forget them. A revert that came
-/// in meanwhile stays for the next request.
-pub(crate) fn consumed(state: &SessionState, count: usize) {
-    if let Some(notes) = state.get::<Notes>(OWNER, KEY) {
+/// The model answered the request [`pending`] last went into: forget the
+/// notes in it. A revert that came in meanwhile stays for the next request.
+pub(crate) fn delivered(state: &SessionState) {
+    if let Some(notes) = state.get::<Store>(OWNER, KEY) {
         let mut notes = notes.lock().unwrap_or_else(PoisonError::into_inner);
-        let count = count.min(notes.len());
-        notes.drain(..count);
+        let sent = notes.sent.min(notes.list.len());
+        notes.list.drain(..sent);
+        notes.sent = 0;
     }
 }
 
@@ -76,14 +96,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_note_goes_once_and_a_second_revert_of_a_path_replaces_the_first() {
+    fn a_note_goes_until_the_model_answers_and_a_second_revert_of_a_path_replaces_the_first() {
         let state = SessionState::default();
         assert_eq!(pending(&state), None);
         note(&state, "a.rs", false);
         note(&state, "b.rs", true);
         note(&state, "a.rs", false);
-        let (words, count) = pending(&state).unwrap();
-        assert_eq!(count, 2);
+        let words = pending(&state).unwrap();
         assert_eq!(
             words,
             format!(
@@ -92,12 +111,22 @@ mod tests {
                 crate::present::reverted("a.rs")
             )
         );
-        // A revert that arrives while the request is built is for the next.
+        // No answer: the next request carries them again.
+        assert_eq!(pending(&state).as_deref(), Some(words.as_str()));
+        // A revert that arrives while the request is out is for the next.
         note(&state, "c.rs", false);
-        consumed(&state, count);
-        let (words, count) = pending(&state).unwrap();
-        assert_eq!((words, count), (crate::present::reverted("c.rs"), 1));
-        consumed(&state, count);
+        // A path reverted again while its note is out is not told twice.
+        note(&state, "b.rs", false);
+        delivered(&state);
+        assert_eq!(
+            pending(&state).unwrap(),
+            format!(
+                "{}\n{}",
+                crate::present::reverted("c.rs"),
+                crate::present::reverted("b.rs")
+            )
+        );
+        delivered(&state);
         assert_eq!(pending(&state), None);
     }
 }

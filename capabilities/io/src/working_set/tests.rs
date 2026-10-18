@@ -573,12 +573,83 @@ async fn a_subscriber_hears_every_write_and_revert() {
         serde_json::json!({"path": "dir", "content": "x"}),
     )
     .await;
-    while let Ok(event) = heard.try_recv() {
-        assert_eq!(event.file, None, "{event:?}");
-    }
 
-    // The stream ends with the record.
+    // The stream ends with the record (what was still to be told comes first,
+    // and says no file differs).
     ctx.session_state.clear();
     drop(ctx);
-    assert!(heard.recv().await.is_none());
+    while let Some(event) = heard.recv().await {
+        assert_eq!(event.file, None, "{event:?}");
+    }
+}
+
+/// A revert puts the base back, and with it drops the editor's change the
+/// first write found: when the model writes the file again, the next revert
+/// has nothing outside the session to warn of. The mark is saved as well.
+#[tokio::test]
+async fn a_revert_clears_what_it_discarded_from_the_warning() {
+    let session = Session::new();
+    let ctx = session.ctx(SessionState::new());
+    let working_set = session.io.working_set().unwrap();
+    session.put("a.txt", "one\n");
+    session
+        .call(&ctx, "read", serde_json::json!({"path": "a.txt"}))
+        .await;
+    session.put("a.txt", "editor\n");
+    session
+        .call(
+            &ctx,
+            "write",
+            serde_json::json!({"path": "a.txt", "content": "session\n"}),
+        )
+        .await;
+    let outside = working_set.sides(&ctx, "a.txt").await.unwrap().outside;
+    assert!(outside.before_first_write);
+
+    working_set.revert(&ctx, "a.txt").await.unwrap();
+    session
+        .call(
+            &ctx,
+            "write",
+            serde_json::json!({"path": "a.txt", "content": "again\n"}),
+        )
+        .await;
+    let outside = working_set.sides(&ctx, "a.txt").await.unwrap().outside;
+    assert!(!outside.any(), "{outside:?}");
+
+    let resumed = session.ctx(SessionState::new());
+    let outside = working_set.sides(&resumed, "a.txt").await.unwrap().outside;
+    assert!(!outside.any(), "a resumed record agrees: {outside:?}");
+}
+
+/// A tool's write does not wait for the comparison: the file is read and
+/// compared a moment later, once for the writes that came meanwhile, and what
+/// is told in the end is the file as it stands.
+#[tokio::test]
+async fn a_burst_of_writes_to_one_file_is_told_as_it_ends() {
+    let session = Session::new();
+    let ctx = session.ctx(SessionState::new());
+    let working_set = session.io.working_set().unwrap();
+    session.put("a.txt", "base\n");
+    let mut heard = working_set.subscribe(&ctx).await;
+    for n in 1..=5 {
+        session
+            .call(
+                &ctx,
+                "write",
+                serde_json::json!({"path": "a.txt", "content": format!("v{n}\n")}),
+            )
+            .await;
+    }
+    let mut told = 0;
+    let last = loop {
+        let event = heard.recv().await.unwrap();
+        told += 1;
+        let file = event.file.expect("the file differs from its base");
+        if file.writes == 5 {
+            break file;
+        }
+    };
+    assert!(told < 5, "the burst is not told write by write: {told}");
+    assert_eq!((last.path.as_str(), last.added), ("a.txt", 1));
 }

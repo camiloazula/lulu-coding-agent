@@ -219,6 +219,16 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The last turn ran a `bash` call, which can change a file the record
+    /// did not hear of.
+    pub(in crate::views) fn last_turn_ran_bash(&self) -> bool {
+        self.conversation.turns().last().is_some_and(|turn| {
+            turn.blocks.iter().any(
+                |block| matches!(block, agent::turn::Block::ToolCall { name, .. } if name == "bash"),
+            )
+        })
+    }
+
     /// The Changes tab is what the pane shows.
     fn changes_on_show(&self) -> bool {
         self.pane.open && self.pane.tab == Tab::Changes

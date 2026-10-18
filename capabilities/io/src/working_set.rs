@@ -225,7 +225,7 @@ impl WorkingSet for IoWorkingSet {
         match done {
             Ok(()) => {
                 record
-                    .settle(&tracked.path, Seen::of_base(&tracked.base))
+                    .settle_reverted(&tracked.path, Seen::of_base(&tracked.base))
                     .await;
                 Ok(())
             }

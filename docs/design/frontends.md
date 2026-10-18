@@ -135,8 +135,10 @@ are gated as a write and a `bash` call and fail safe. Where it is shown:
   files, with the diff against what the session first saw, Revert and Commit.
   Both come from `AgentOp::WorkingSet`, which reads the disk: how many recorded
   files differ from their base now. The app reads it once and then keeps the
-  list by `AgentEvent::WorkingSetChanged` (`AgentOp::WatchChanges`), never by
-  asking again. `/status` counts the record alone, with no
+  list by `AgentEvent::WorkingSetChanged` (`AgentOp::WatchChanges`), not by
+  asking again after every turn; the record hears only of its tools' writes, so
+  a turn that ran `bash` (which can change a recorded file: `git checkout`, a
+  formatter) is followed by one more read. `/status` counts the record alone, with no
   file read, so the two can differ once `bash` or an editor has touched a
   recorded file.
 

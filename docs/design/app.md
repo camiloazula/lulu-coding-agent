@@ -1048,8 +1048,12 @@ Where the pane differs from the first design, and why:
   the window learns its session and when the tab opens, which also catches an
   editor's change since) and then keeps its list by what the agent tells
   (`AgentOp::WatchChanges`, `AgentEvent::WorkingSetChanged`: one per write or
-  revert, the row the file now makes or none), never by asking again after a
-  turn, a revert or a commit. A change heard while a read is out is told again
+  revert, the row the file now makes or none), not by asking again after a
+  turn, a revert or a commit. The record hears only of its tools' writes, so a
+  turn that ran `bash` (`git checkout`, a formatter) is followed by one more
+  cold read, and the footer's count and the rows are the disk's again. The tool
+  write itself does not wait for the comparison: the file is read and compared a
+  moment later, once for a burst of writes. A change heard while a read is out is told again
   over it; a change to the chosen file reads its diff again (`FileSides`) when
   the tab is on show. A session boundary ends the watch (`/clear`, a loaded
   session), so the window follows again once it knows its session. Rows:
@@ -1071,7 +1075,10 @@ Where the pane differs from the first design, and why:
   its first write, and the second by comparing what the session last left with
   the disk now (`FileSides::outside`); the pane reads the file's sides again
   when it asks, so the words are as of then. The revert is told to the model
-  with its next request, once (`present::reverted`; sessions.md). It is `AgentOp::RevertChange`: a write of the session's, gated and
+  with its next request, until the model has answered one that carries it
+  (`present::reverted`; sessions.md). A revert clears the first of the two
+  (it puts the base back), so a later write and revert warn only of what is
+  still there. It is `AgentOp::RevertChange`: a write of the session's, gated and
   recorded. Its step, `✓ Revert src/x.rs`, is added to the transcript as the
   revert starts and settles, like your own `!cmd` in the TUI, so it is not saved
   with the conversation. When the gate asks (default mode) the question carries

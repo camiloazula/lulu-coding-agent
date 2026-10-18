@@ -26,4 +26,5 @@ What the model must know once, because something happened outside its turn,
 goes at the end of the next request and nowhere else: a revert the person made
 (`present::reverted`, `present::removed`, one line each) is told with the
 request that follows it and not repeated. The run loop adds it before the
-capabilities' own tail blocks and takes it once the request is built.
+capabilities' own tail blocks and forgets it once the model has answered the
+request that carried it, so a failed or retried request carries it again.

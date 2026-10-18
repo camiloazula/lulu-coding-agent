@@ -271,6 +271,13 @@ impl Workspace {
         }
         self.follow_changes(cx);
         if idle {
+            // The record hears of its tools' writes, not of what a `bash`
+            // run did to a file (`git checkout`, a formatter): a turn that
+            // ran one is followed by one cold read, so the footer's count and
+            // the rows are the disk's.
+            if self.last_turn_ran_bash() {
+                self.read_changes(cx);
+            }
             // What ended while nobody looked is `done` in the sidebar until
             // they do; a turn that ended in a problem is `stopped early`
             // instead, which does not wait to be looked at.
