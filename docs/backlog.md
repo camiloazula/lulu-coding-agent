@@ -631,6 +631,14 @@ badge and its notifications are written against the Metal path.
   `credential-store` on Linux. *From:* #478 (PR #479). *Done when:* either
   crate releases on zbus 6 (bump it, drop the three ignores), or the date has
   come and the ignores are renewed with a reason.
+- **The boards' stand-in agent keeps sessions from one run to the next.**
+  `sessions::stand_in` makes `/tmp/lulu-boards/stand-in` with
+  `create_dir_all` and its memory file backend keeps the sessions it saves in
+  `stand-in/sessions`, so each run's stand-in sees the earlier runs' sessions;
+  no board draws it today. *From:* #509 (PR #514). *Where:*
+  `clients/app/tests/screenshots/sessions.rs`. *Done when:* `stand-in/` is
+  emptied once per run, after the lock in `run()` (not in `stand_in()`, which
+  a flow calls twice for one folder).
 - **The commit message has no draft** and **a command's output does not
   stream** are under the review pane (#460) above; **system notifications in
   an app bundle** is under the sessions (#458).

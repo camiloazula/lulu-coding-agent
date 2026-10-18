@@ -235,3 +235,210 @@ fn every_board_is_there() {
 pub(crate) fn scratch() -> PathBuf {
     PathBuf::from("/tmp/lulu-boards")
 }
+
+/// What a folder under `root` may be named: one plain name, so that `""`,
+/// `"."`, `".."` and a path with a slash cannot reach `root` or past it.
+fn is_a_name(name: &std::ffi::OsStr) -> bool {
+    let mut parts = Path::new(name).components();
+    matches!(parts.next(), Some(std::path::Component::Normal(_))) && parts.next().is_none()
+}
+
+/// Fail unless `root` is a real directory. `/tmp` is writable by everyone, so
+/// `root` can be a link someone else made; `remove_dir_all` follows a link in
+/// a parent folder, and a link to a checkout would have the checkout emptied.
+fn real_directory(root: &Path) -> std::io::Result<()> {
+    let kind = std::fs::symlink_metadata(root)?.file_type();
+    if kind.is_dir() {
+        return Ok(());
+    }
+    Err(std::io::Error::other(format!(
+        "{} is not a real directory (a link, or a file); not touching it",
+        root.display()
+    )))
+}
+
+/// `dir`, a folder directly under `root`, made again and empty; the same
+/// folder in a real `root` only.
+fn empty_in(root: &Path, dir: &Path) -> std::io::Result<PathBuf> {
+    real_directory(root)?;
+    if dir.parent() != Some(root) || !dir.file_name().is_some_and(is_a_name) {
+        return Err(std::io::Error::other(format!(
+            "{} is not a folder directly under {}",
+            dir.display(),
+            root.display()
+        )));
+    }
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    std::fs::create_dir_all(dir)?;
+    Ok(dir.to_path_buf())
+}
+
+/// `dir`, a folder directly under [`scratch`], made again and empty. A
+/// fixture a board draws is built from nothing each time it is asked for, so
+/// what an earlier run, another run's `.git/HEAD` or another fixture of this
+/// run left in the folder cannot show in a board.
+pub(crate) fn emptied(dir: &Path) -> PathBuf {
+    empty_in(&scratch(), dir).unwrap()
+}
+
+/// The name of the lock file in the folder.
+const LOCK: &str = ".lock";
+
+/// Whether `file` is still the file at `path`: not removed, not replaced by
+/// another one that a second run could lock at once.
+fn holds(file: &std::fs::File, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+
+    match (file.metadata(), std::fs::metadata(path)) {
+        (Ok(held), Ok(there)) => held.dev() == there.dev() && held.ino() == there.ino(),
+        _ => false,
+    }
+}
+
+/// Who the lock file says holds it.
+fn holder(path: &Path) -> String {
+    match std::fs::read_to_string(path) {
+        Ok(text) if !text.trim().is_empty() => format!("pid {}", text.trim()),
+        _ => "a process that has not said who it is".to_string(),
+    }
+}
+
+/// The exclusive advisory lock on the lock file in `root`, with the holder's
+/// pid written into it. The lock is of the file, so it is taken, then checked
+/// that the file is still the one at the path (a run that removed the folder
+/// and made it again would otherwise be locking a file nobody else holds),
+/// and taken again on the new file if it is not.
+fn lock_at(root: &Path) -> std::io::Result<std::fs::File> {
+    use std::io::Write as _;
+
+    let path = root.join(LOCK);
+    let mut said = false;
+    loop {
+        std::fs::create_dir_all(root)?;
+        real_directory(root)?;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => {
+                if !said {
+                    eprintln!(
+                        "screenshots: {} is held by {}; waiting for it",
+                        root.display(),
+                        holder(&path)
+                    );
+                    said = true;
+                }
+                file.lock()?;
+            }
+            Err(std::fs::TryLockError::Error(error)) => return Err(error),
+        }
+        if holds(&file, &path) {
+            file.set_len(0)?;
+            write!(file, "{}", std::process::id())?;
+            file.flush()?;
+            return Ok(file);
+        }
+    }
+}
+
+/// Take turns with any other run of the boards on this machine: the lock on
+/// a file in [`scratch`], held until the returned file is dropped (or the
+/// process ends, which releases it even if it was killed). `scratch` is one
+/// folder for every run, so two runs would otherwise rebuild each other's
+/// fixtures under the boards being drawn.
+pub(crate) fn lock() -> std::fs::File {
+    lock_at(&scratch()).unwrap()
+}
+
+/// What the run checks of its own guards before it draws anything, so that
+/// a change that loosens one fails here and not as a flaky board: the lock
+/// is held (a second handle finds it busy), the fixture is emptied (a planted
+/// `.git/HEAD` is gone after `repo()`), a link as the folder is refused with
+/// what is behind it left alone, and a replaced lock file is noticed.
+pub(crate) fn guards() {
+    let second = std::fs::File::open(scratch().join(LOCK)).unwrap();
+    assert!(
+        matches!(second.try_lock(), Err(std::fs::TryLockError::WouldBlock)),
+        "this run does not hold the lock on {}",
+        scratch().join(LOCK).display()
+    );
+
+    let planted = super::boards::repo_dir().join(".git");
+    std::fs::create_dir_all(&planted).unwrap();
+    std::fs::write(planted.join("HEAD"), "ref: refs/heads/left-behind\n").unwrap();
+    let repo = super::boards::repo();
+    let left: Vec<_> = walk(&repo);
+    assert_eq!(
+        left,
+        vec![repo.join("clients/cli/src/tui/mod.rs")],
+        "repo() leaves only the file the answer names"
+    );
+
+    let temp = tempfile::tempdir().unwrap();
+    let behind = temp.path().join("behind");
+    std::fs::create_dir_all(behind.join("victim")).unwrap();
+    std::fs::write(behind.join("victim/file"), "kept").unwrap();
+    let linked = temp.path().join("linked");
+    std::os::unix::fs::symlink(&behind, &linked).unwrap();
+    assert!(
+        empty_in(&linked, &linked.join("victim")).is_err(),
+        "a link as the folder is refused"
+    );
+    assert!(
+        lock_at(&linked).is_err(),
+        "a link as the folder is not locked in"
+    );
+    assert_eq!(
+        std::fs::read_to_string(behind.join("victim/file")).unwrap(),
+        "kept",
+        "what is behind the link is untouched"
+    );
+    let real = temp.path().join("real");
+    std::fs::create_dir_all(&real).unwrap();
+    for outside in [
+        real.clone(),
+        real.join("a/b"),
+        real.join(".."),
+        PathBuf::new(),
+    ] {
+        assert!(
+            empty_in(&real, &outside).is_err(),
+            "{} is not a folder directly under the root",
+            outside.display()
+        );
+    }
+
+    let first = lock_at(&real).unwrap();
+    let lock = real.join(LOCK);
+    assert!(holds(&first, &lock), "the file locked is the file there");
+    std::fs::remove_file(&lock).unwrap();
+    assert!(!holds(&first, &lock), "a removed lock file is noticed");
+    std::fs::write(&lock, "").unwrap();
+    assert!(!holds(&first, &lock), "a replaced lock file is noticed");
+}
+
+/// Every file under `dir`, sorted.
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap().filter_map(Result::ok) {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    files
+}
