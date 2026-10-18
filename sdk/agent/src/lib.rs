@@ -138,7 +138,7 @@ mod window_plan_tests;
 pub use builder::AgentBuilder;
 pub use bundle::{
     build_agent, detect_model_engine, preload_model_metadata, read_model_engine_limits,
-    AgentBundle, BuildAgentError, BuildAgentOptions, RereadWhy, RevertError,
+    AgentBundle, BuildAgentError, BuildAgentOptions, RereadWhy, RevertError, ShellError,
 };
 
 // What the builder takes, so an agent described in code needs no other

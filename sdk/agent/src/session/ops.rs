@@ -4,7 +4,7 @@ use tokio::sync::oneshot;
 
 use capabilities_core::{ChangedFile, FileSides, WorkingSetError};
 
-use crate::{ContextBreakdown, RevertError, SlashCommandSpec, StatusReport};
+use crate::{ContextBreakdown, RevertError, ShellError, SlashCommandSpec, StatusReport};
 
 /// An operation for the agent.
 ///
@@ -172,10 +172,36 @@ pub enum AgentOp {
     /// `ApprovalResponse`), and is recorded like any other write. It is
     /// ordered against turns: while one runs, the revert waits for it to
     /// settle, so it can never be undone by a tool still writing the file.
+    ///
+    /// `call_id` is the id the frontend shows the revert's step under; the
+    /// approval it raises carries it, so a frontend's question names the step
+    /// and a denial settles that step.
     RevertChange {
         session_id: String,
         path: String,
+        call_id: String,
         reply: oneshot::Sender<Result<(), RevertError>>,
+    },
+    /// Run one shell command in `session_id`'s shell (the review pane's
+    /// `git commit`) and answer with the result string the `bash` tool would give
+    /// the model, so a frontend can show it as a step. The command is gated as a
+    /// `bash` call: it asks the permission gate like one, through the same
+    /// approval route (`AgentEvent::ApprovalRequest`, answered by
+    /// `ApprovalResponse`), and nothing runs unless the gate allows it. It runs in
+    /// the session's working directory under the tool's timeout and kill rules. It
+    /// is ordered against turns: while one runs, the command waits for it to
+    /// settle, so it never races a tool of the turn. A `Cancel` while it waits
+    /// answers `Err(ShellError::Denied("cancelled"))`.
+    ///
+    /// `call_id` is the id the frontend shows the run's step under; the
+    /// approval it raises carries it, so a frontend's question names the step
+    /// and a denial settles that step.
+    RunShell {
+        session_id: String,
+        command: String,
+        timeout_secs: u32,
+        call_id: String,
+        reply: oneshot::Sender<Result<String, ShellError>>,
     },
     /// List the slash commands a non-TUI frontend (e.g. ACP) can run
     /// headlessly: the agent's built-in text/action verbs plus every loaded

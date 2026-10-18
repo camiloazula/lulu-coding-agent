@@ -160,6 +160,7 @@ impl Agent {
             | AgentOp::ReserveSessionId { .. }
             | AgentOp::Compact { .. }
             | AgentOp::RevertChange { .. }
+            | AgentOp::RunShell { .. }
             | AgentOp::Slash { .. }) => {
                 // These operations mutate conversation/capability state and
                 // carry their own reply. Keep FIFO order and retain the sender

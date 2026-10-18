@@ -1,0 +1,705 @@
+//! The review pane (`app.md` §7, §14): 480 px on the right, `sunk`, two tabs
+//! with their counts, a close button and a footer row of keys. Under 1280 px
+//! it replaces the transcript. It opens with `⇧⌘O`, with `/expand`, or with a
+//! click on a row of the transcript or on the turn footer's `N files changed`.
+//!
+//! **Steps** is the TUI's detail view (`agent::turn::detail` holds what is
+//! shared: which steps exist, what a step opens, `step N of M`, search, copy):
+//! the step's row, the whole content, `←→` between steps, `/` search, `y`
+//! copy. **Changes** is the io capability's record of what the session's
+//! tools wrote: a row per file, the chosen file's diff against its base,
+//! Open in editor, Revert file (asks) and Commit N files…, which runs through
+//! the shell backend and shows as a `Run` step.
+//!
+//! `Pane` is the state; this module draws it and turns its keys into the
+//! window's changes. What the pane asks of the agent lives in `actions`.
+
+mod actions;
+mod changes;
+pub(super) mod commit;
+mod steps;
+mod widgets;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use agent::turn::detail::{self, Row, Search};
+use agent::turn::Block;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::{h_flex, v_flex, Icon};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    div, px, AnyElement, AppContext as _, ClipboardItem, Context, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    TestSupportExt as _, Window,
+};
+
+use super::transcript::{icon_button, DiffBlock};
+use super::Workspace;
+use crate::keymap::{self, Act};
+use crate::review::ChangeRow;
+use crate::theme::{tokens, Tokens};
+
+/// The pane's width beside the transcript (§7).
+pub const WIDTH: f32 = 480.;
+/// Under this width the pane replaces the transcript (§7).
+pub const REPLACES_BELOW: f32 = 1280.;
+/// A row of content text: the pane's line height.
+const ROW: f32 = 20.;
+
+/// A tab of the pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    #[default]
+    Steps,
+    Changes,
+}
+
+/// A step, by something that does not change as the conversation grows: a
+/// tool call by its id, a thought or a rejected draft by its place in its
+/// turn.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum StepKey {
+    Call(String),
+    Block(usize, usize),
+}
+
+impl StepKey {
+    /// The key of `step`, block `at` of turn `turn`.
+    pub(in crate::views) fn of(step: &Block, turn: usize, at: usize) -> Self {
+        match step.call_id() {
+            Some(id) => Self::Call(id.to_string()),
+            None => Self::Block(turn, at),
+        }
+    }
+}
+
+/// The step shown, drawn: its lines, and its diff when it is one.
+struct Drawn {
+    key: StepKey,
+    /// Which block it was drawn from (a step that settles is another block).
+    block: usize,
+    dark: bool,
+    lines: Rc<Vec<Row>>,
+    diff: Option<Rc<DiffBlock>>,
+}
+
+/// The search field on the Steps tab's lower rule.
+struct Find {
+    input: Entity<InputState>,
+    search: Search,
+    _events: Subscription,
+}
+
+/// The chosen file of the Changes tab, compared with its base.
+pub(super) struct Compared {
+    pub change: agent::present::FileChange,
+    /// The diff, drawn for the theme in force.
+    drawn: RefCell<Option<(bool, Rc<DiffBlock>)>>,
+}
+
+/// The pane's state.
+pub struct Pane {
+    focus: FocusHandle,
+    open: bool,
+    tab: Tab,
+    shown: Option<StepKey>,
+    scroll: ScrollHandle,
+    /// A line to bring into view at the next frame (a search match).
+    reveal: Option<usize>,
+    find: Option<Find>,
+    /// What the last key did, when it says so (a copy). `true` for a failure.
+    notice: Option<(String, bool)>,
+    drawn: Option<Drawn>,
+    rows: Vec<ChangeRow>,
+    chosen: Option<String>,
+    compared: Option<Compared>,
+    /// The file whose revert is being asked.
+    asking: Option<String>,
+    /// The commit dialog, while it is open.
+    commit: Option<commit::Commit>,
+    /// A revert or a commit is with the agent.
+    busy: bool,
+    /// Steps the window added itself, for their ids.
+    runs: u32,
+}
+
+impl Pane {
+    pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
+        Self {
+            focus: cx.focus_handle(),
+            open: false,
+            tab: Tab::Steps,
+            shown: None,
+            scroll: ScrollHandle::new(),
+            reveal: None,
+            find: None,
+            notice: None,
+            drawn: None,
+            rows: Vec::new(),
+            chosen: None,
+            compared: None,
+            asking: None,
+            commit: None,
+            busy: false,
+            runs: 0,
+        }
+    }
+
+    /// The step the transcript marks as open in the pane.
+    pub(in crate::views) fn shown_key(&self) -> Option<StepKey> {
+        (self.open && self.tab == Tab::Steps)
+            .then(|| self.shown.clone())
+            .flatten()
+    }
+
+    /// Something in the pane takes `esc` before the pane itself does.
+    fn has_layer(&self) -> bool {
+        self.commit.is_some() || self.asking.is_some() || self.find.is_some() || self.open
+    }
+
+    /// Forget everything about the conversation that was cleared.
+    pub(in crate::views) fn reset(&mut self) {
+        self.shown = None;
+        self.drawn = None;
+        self.find = None;
+        self.rows.clear();
+        self.chosen = None;
+        self.compared = None;
+        self.asking = None;
+        self.commit = None;
+        self.notice = None;
+    }
+}
+
+impl Workspace {
+    /// A revert or a commit of the pane's waits on a question: `esc` and Stop
+    /// cancel it (`AgentOp::Cancel` answers it `Denied`, nothing runs).
+    pub(in crate::views) fn pane_run_waits(&self) -> bool {
+        self.pane.busy && self.conversation.waiting.is_some()
+    }
+
+    /// Whether the pane is open.
+    #[must_use]
+    pub fn pane_open(&self) -> bool {
+        self.pane.open
+    }
+
+    /// The tab the pane is on.
+    #[must_use]
+    pub fn pane_tab(&self) -> Tab {
+        self.pane.tab
+    }
+
+    /// The step the pane shows, if it is on the Steps tab.
+    #[must_use]
+    pub fn pane_step(&self) -> Option<StepKey> {
+        self.pane.shown_key()
+    }
+
+    /// Open the pane on `tab` and give it the keyboard.
+    pub fn open_pane(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+        self.pane.open = true;
+        self.pane.tab = tab;
+        self.pane.notice = None;
+        match tab {
+            Tab::Steps => self.show_last_step_unless_shown(),
+            Tab::Changes => self.refresh_changes(cx),
+        }
+        window.focus(&self.pane.focus, cx);
+        cx.notify();
+    }
+
+    /// Close the pane and give the keyboard back to the composer.
+    pub fn close_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pane.open = false;
+        self.pane.find = None;
+        self.pane.asking = None;
+        self.pane.commit = None;
+        self.composer
+            .editor
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    /// `⇧⌘O`: open the pane on the tab it was on, or close it.
+    pub(super) fn toggle_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pane.open {
+            self.close_pane(window, cx);
+        } else {
+            self.open_pane(self.pane.tab, window, cx);
+        }
+    }
+
+    /// A click on a row: the pane on that step.
+    pub(super) fn open_step(&mut self, key: StepKey, window: &mut Window, cx: &mut Context<Self>) {
+        self.pane.shown = Some(key);
+        self.pane.scroll = ScrollHandle::new();
+        self.pane.find = None;
+        self.open_pane(Tab::Steps, window, cx);
+    }
+
+    /// A click on the footer's `N files changed`: the Changes tab.
+    pub(super) fn open_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_pane(Tab::Changes, window, cx);
+    }
+
+    /// `/expand`: the last step in the pane, as `ctrl+o` opens it in the
+    /// terminal. With no step yet, it says so.
+    pub fn expand(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pane.shown = None;
+        self.pane.scroll = ScrollHandle::new();
+        self.pane.find = None;
+        if self.transcript.steps().is_empty() {
+            self.notice("No step to open yet".to_string(), cx);
+            return;
+        }
+        self.open_pane(Tab::Steps, window, cx);
+    }
+
+    /// `esc` and `⌘W`: the innermost thing the pane has open closes first.
+    pub(super) fn close_pane_top(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pane = &mut self.pane;
+        if pane.commit.take().is_some() || pane.asking.take().is_some() {
+            window.focus(&self.pane.focus, cx);
+            cx.notify();
+        } else if self.pane.find.is_some() {
+            self.close_find(window, cx);
+        } else {
+            self.close_pane(window, cx);
+        }
+    }
+
+    /// Whether `⌘W` and `esc` would close something of the pane's.
+    pub(super) fn pane_has_layer(&self) -> bool {
+        self.pane.has_layer()
+    }
+
+    /// Select the last step when none (or one that is gone) is shown.
+    fn show_last_step_unless_shown(&mut self) {
+        let steps = self.transcript.steps();
+        let shown = self
+            .pane
+            .shown
+            .as_ref()
+            .is_some_and(|key| steps.iter().any(|(step, _)| step == key));
+        if !shown {
+            self.pane.shown = steps.last().map(|(key, _)| key.clone());
+            self.pane.scroll = ScrollHandle::new();
+        }
+    }
+
+    /// The ordinal of the step shown among `steps`, the last when none is.
+    fn shown_at(&self, steps: &[(StepKey, &Block)]) -> Option<usize> {
+        self.pane
+            .shown
+            .as_ref()
+            .and_then(|key| steps.iter().position(|(step, _)| step == key))
+            .or(steps.len().checked_sub(1))
+    }
+
+    /// `←` `→`: the previous or the next step, from its top.
+    fn step_by(&mut self, next: bool, cx: &mut Context<Self>) {
+        let target = {
+            let steps = self.transcript.steps();
+            let Some(at) = self.shown_at(&steps) else {
+                return;
+            };
+            let to = detail::neighbour(at, steps.len(), next);
+            (to != at).then(|| steps[to].0.clone())
+        };
+        if let Some(key) = target {
+            self.pane.shown = Some(key);
+            self.pane.scroll = ScrollHandle::new();
+            self.pane.notice = None;
+            cx.notify();
+        }
+    }
+
+    /// `↑` `↓` on the Steps tab: scroll the content a row, never past its end.
+    fn scroll_by(&mut self, rows: f32, cx: &mut Context<Self>) {
+        let scroll = &self.pane.scroll;
+        let mut at = scroll.offset();
+        let last = scroll.max_offset().y;
+        at.y = (at.y - px(rows * ROW)).clamp(-last, px(0.));
+        scroll.set_offset(at);
+        cx.notify();
+    }
+
+    /// `y`: the shown step's content, as plain text, on the clipboard.
+    fn copy_step(&mut self, cx: &mut Context<Self>) {
+        let text = {
+            let steps = self.transcript.steps();
+            self.shown_at(&steps)
+                .map(|at| detail::content(steps[at].1).plain())
+        };
+        let Some(text) = text else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.pane.notice = Some(("Copied the content".to_string(), false));
+        cx.notify();
+    }
+
+    /// `/`: open the search field on the lower rule.
+    fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pane.find.is_some() || self.pane.tab != Tab::Steps {
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("search"));
+        let events = cx.subscribe_in(
+            &input,
+            window,
+            |ws, input, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => {
+                    let query = input.read(cx).value().to_string();
+                    ws.search_for(query, cx);
+                }
+                InputEvent::PressEnter { .. } => ws.next_match(cx),
+                _ => {
+                    let _ = window;
+                }
+            },
+        );
+        input.update(cx, |state, cx| state.focus(window, cx));
+        self.pane.find = Some(Find {
+            input,
+            search: Search::default(),
+            _events: events,
+        });
+        self.pane.notice = None;
+        cx.notify();
+    }
+
+    /// `esc` in the search field: close it and give the keys back to the pane.
+    fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pane.find = None;
+        window.focus(&self.pane.focus, cx);
+        cx.notify();
+    }
+
+    /// The query changed: the first occurrence at or below the top.
+    fn search_for(&mut self, query: String, cx: &mut Context<Self>) {
+        let rows = self.shown_lines();
+        let Some(find) = self.pane.find.as_mut() else {
+            return;
+        };
+        find.search.query = query;
+        let found =
+            detail::occurrences(rows.iter().map(|row| row.text.as_str()), &find.search.query);
+        self.pane.reveal = find.search.seek(&found, 0);
+        cx.notify();
+    }
+
+    /// `enter` in the search field: the next occurrence, the last to the first.
+    fn next_match(&mut self, cx: &mut Context<Self>) {
+        let rows = self.shown_lines();
+        let Some(find) = self.pane.find.as_mut() else {
+            return;
+        };
+        let found =
+            detail::occurrences(rows.iter().map(|row| row.text.as_str()), &find.search.query);
+        find.search.advance(found.len());
+        self.pane.reveal = found.get(find.search.current).map(|(row, _)| *row);
+        cx.notify();
+    }
+
+    /// The lines of the step shown, for the search to look in.
+    fn shown_lines(&self) -> Rc<Vec<Row>> {
+        self.pane
+            .drawn
+            .as_ref()
+            .map(|drawn| drawn.lines.clone())
+            .unwrap_or_default()
+    }
+
+    /// The pane's keys, while it has the keyboard and nothing in it is being
+    /// typed into.
+    pub(super) fn pane_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keystroke = &event.keystroke;
+        let modifiers = keystroke.modifiers;
+        if self.pane.commit.is_some()
+            || self.pane.find.is_some()
+            || modifiers.control
+            || modifiers.alt
+            || modifiers.platform
+        {
+            return;
+        }
+        let tab = self.pane.tab;
+        let handled = match (tab, keystroke.key.as_str()) {
+            // A question of the pane's own run is answered with its safe
+            // choice first: nothing runs.
+            (_, "escape") if self.pane_run_waits() => {
+                self.stop(cx);
+                true
+            }
+            (_, "escape") => {
+                self.close_pane_top(window, cx);
+                true
+            }
+            (Tab::Steps, "left") => {
+                self.step_by(false, cx);
+                true
+            }
+            (Tab::Steps, "right") => {
+                self.step_by(true, cx);
+                true
+            }
+            (Tab::Steps, "up") => {
+                self.scroll_by(-1., cx);
+                true
+            }
+            (Tab::Steps, "down") => {
+                self.scroll_by(1., cx);
+                true
+            }
+            (Tab::Steps, "/") => {
+                self.open_find(window, cx);
+                true
+            }
+            (Tab::Steps, "y") => {
+                self.copy_step(cx);
+                true
+            }
+            (Tab::Changes, "up") => {
+                self.move_file(false, cx);
+                true
+            }
+            (Tab::Changes, "down") => {
+                self.move_file(true, cx);
+                true
+            }
+            (Tab::Changes, "enter") => {
+                if self.pane.asking.is_some() {
+                    self.revert_asked(cx);
+                } else {
+                    self.open_chosen(cx);
+                }
+                true
+            }
+            _ => false,
+        };
+        if handled {
+            cx.stop_propagation();
+        }
+    }
+}
+
+/// The pane, drawn: `beside` the transcript at 480 px, or in its place.
+pub(super) fn render(
+    ws: &mut Workspace,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+    beside: bool,
+) -> impl IntoElement {
+    super::transcript::keep_current(ws, cx);
+    let t = *tokens(cx);
+    let running = ws.conversation.running_calls();
+    let tick = ws.tick;
+    let on_steps = ws.pane.tab == Tab::Steps;
+    let step_count = ws.transcript.steps().len();
+    let change_count = ws.pane.rows.len();
+
+    let body: AnyElement = if on_steps {
+        steps::tab(ws, &running, tick, &t, cx)
+    } else {
+        changes::tab(ws, window, &t, cx)
+    };
+    let keys = keys_for(ws.pane.tab, ws.pane.asking.is_some());
+
+    v_flex()
+        .id("pane")
+        .test_support()
+        .key_context("Pane")
+        .track_focus(&ws.pane.focus)
+        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
+            ws.pane_key(event, window, cx);
+        }))
+        // A press anywhere in it gives it the keyboard.
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|ws, _, window, cx| {
+                if ws.pane.find.is_none() && ws.pane.commit.is_none() {
+                    window.focus(&ws.pane.focus, cx);
+                }
+            }),
+        )
+        .when(beside, |pane| pane.w(px(WIDTH)).flex_none())
+        .when(!beside, |pane| pane.flex_1().min_w_0())
+        .h_full()
+        .bg(t.sunk)
+        .when(beside, |pane| pane.border_l_1().border_color(t.line))
+        .text_size(px(13.))
+        .child(tabs(ws.pane.tab, step_count, change_count, &t, cx))
+        .child(body)
+        .child(widgets::keys_row(&keys, &t))
+}
+
+/// The two tabs with their counts, and the close button.
+fn tabs(
+    current: Tab,
+    steps: usize,
+    changes: usize,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let t = *t;
+    let tab = |id: &'static str, label: &'static str, count: usize, which: Tab| {
+        let active = current == which;
+        h_flex()
+            .id(id)
+            .test_support()
+            .aria_label(label)
+            .aria_value(count.to_string())
+            .aria_expanded(active)
+            .gap(px(6.))
+            .px(px(10.))
+            .py(px(6.))
+            .mb(px(-1.))
+            .cursor_pointer()
+            .border_b_2()
+            .border_color(if active { t.accent } else { t.sunk })
+            .text_size(px(12.5))
+            .text_color(if active { t.text } else { t.muted })
+            .font_weight(if active {
+                gpui_kit::FontWeight::SEMIBOLD
+            } else {
+                gpui_kit::FontWeight::NORMAL
+            })
+            .on_click(cx.listener(move |ws, _, window, cx| match which {
+                Tab::Steps => ws.open_pane(Tab::Steps, window, cx),
+                Tab::Changes => ws.open_pane(Tab::Changes, window, cx),
+            }))
+            .child(label)
+            .child(
+                div()
+                    .text_color(t.hint)
+                    .font_weight(gpui_kit::FontWeight::NORMAL)
+                    .child(count.to_string()),
+            )
+    };
+    h_flex()
+        .id("pane-tabs")
+        .flex_none()
+        .items_end()
+        .gap(px(2.))
+        .px(px(12.))
+        .pt(px(8.))
+        .border_b_1()
+        .border_color(t.line)
+        .child(tab("tab-steps", "Steps", steps, Tab::Steps))
+        .child(tab("tab-changes", "Changes", changes, Tab::Changes))
+        .child(div().flex_1())
+        .child(div().pb(px(4.)).child(icon_button(
+            "pane-close",
+            Icon::new(IconName::X),
+            "Close the pane",
+            &t,
+            cx.listener(|ws, _, window, cx| ws.close_pane(window, cx)),
+        )))
+}
+
+/// The keys the footer lists for `tab`: each key as the keymap spells it,
+/// with the words the board gives it.
+fn keys_for(tab: Tab, asking: bool) -> Vec<(String, &'static str)> {
+    if asking {
+        return vec![
+            ("enter".to_string(), "revert"),
+            ("esc".to_string(), "cancel"),
+        ];
+    }
+    let commit = keymap::for_act(Act::Commit).map_or_else(String::new, keymap::Binding::label);
+    match tab {
+        Tab::Steps => vec![
+            ("← →".to_string(), "previous or next step"),
+            ("/".to_string(), "search"),
+            ("y".to_string(), "copy"),
+            ("esc".to_string(), "back"),
+        ],
+        Tab::Changes => vec![
+            ("↑ ↓".to_string(), "file"),
+            ("enter".to_string(), "open in editor"),
+            (commit, "commit"),
+            ("esc".to_string(), "back"),
+        ],
+    }
+}
+
+/// A line of muted words in the pane's body: an empty tab says why.
+pub(super) fn empty(words: impl Into<SharedString>, t: &Tokens) -> AnyElement {
+    div()
+        .id("pane-empty")
+        .test_support()
+        .px(px(16.))
+        .py(px(16.))
+        .text_color(t.muted)
+        .child(words.into())
+        .into_any_element()
+}
+
+/// The key `keycap` for a footer entry, for the tests of the footer.
+#[cfg(test)]
+fn footer_labels(tab: Tab) -> Vec<String> {
+    keys_for(tab, false)
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keymap::{Context as KeyContext, BINDINGS};
+
+    /// Every key the footer lists is a row of the keymap's review pane
+    /// (or the commit chord), so the footer and Help cannot disagree.
+    #[test]
+    fn the_footer_lists_keys_the_keymap_has() {
+        for tab in [Tab::Steps, Tab::Changes] {
+            for label in footer_labels(tab) {
+                let found = BINDINGS.iter().any(|binding| {
+                    binding.context == KeyContext::ReviewPane && binding.label() == label
+                });
+                assert!(found, "{label} is not a review pane key");
+            }
+        }
+    }
+
+    #[test]
+    fn the_changes_footer_spells_commit_the_way_the_menu_does() {
+        let keys = keys_for(Tab::Changes, false);
+        assert!(keys
+            .iter()
+            .any(|(key, words)| key == "⌘⏎" && *words == "commit"));
+    }
+
+    #[test]
+    fn a_step_is_known_by_its_call_or_its_place() {
+        let call = Block::ToolCall {
+            call_id: "c1".to_string(),
+            name: "read".to_string(),
+            label: agent::ToolLabel {
+                verb: "Read".to_string(),
+                target: agent::model::LabelTarget::None,
+            },
+            args: serde_json::json!({}),
+            status: agent::turn::ToolStatus::Done,
+            result: None,
+            elapsed_ms: None,
+        };
+        assert_eq!(StepKey::of(&call, 2, 5), StepKey::Call("c1".to_string()));
+        let thought = Block::Thinking {
+            text: "hm".to_string(),
+            elapsed_ms: None,
+        };
+        assert_eq!(StepKey::of(&thought, 2, 5), StepKey::Block(2, 5));
+    }
+}

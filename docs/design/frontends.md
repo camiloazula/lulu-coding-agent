@@ -71,7 +71,11 @@ How each client takes the blocks is its own, and is not a rule:
   one that takes blocks away for good reads the stream;
 - the TUI and the app draw the same diff under an edit: `agent::turn::diff`
   holds its rows, its hunk headers and the definition they name, its fold and
-  the words that changed; each frontend colours and lays it out.
+  the words that changed; each frontend colours and lays it out;
+- the TUI and the app share the detail view's behaviour: `agent::turn::detail`
+  holds which steps exist, what a step opens on (`Content`), `step N of M`,
+  stepping, the search (`Search`, `occurrences`) and the text `y` copies; each
+  frontend draws the content and searches the rows it draws.
 
 ## Harnesses to extend before mocking a neighbour
 

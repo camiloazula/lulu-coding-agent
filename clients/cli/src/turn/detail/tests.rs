@@ -2,6 +2,9 @@
 
 use super::*;
 use crate::turn::render::block_to_lines;
+use crate::turn::step::LOCAL_RUN;
+use crate::turn::ToolStatus;
+use serde_json::Value;
 
 fn text(line: &Line<'_>) -> String {
     line.spans
@@ -179,71 +182,6 @@ fn a_thought_shows_its_reasoning() {
     );
 }
 
-/// Every step, oldest first: a folded run is each of its steps; messages,
-/// answers, notices and an empty thought are not steps.
-#[test]
-fn the_steps_are_every_tool_call_thought_and_draft() {
-    let read = |path: &str| {
-        tool(
-            "read",
-            serde_json::json!({ "path": path }),
-            ToolStatus::Done,
-            Value::Null,
-        )
-    };
-    let blocks = [
-        TurnBlock::UserBar {
-            text: "go".to_string(),
-            verb_len: None,
-        },
-        TurnBlock::Thinking {
-            text: " ".to_string(),
-            elapsed_ms: None,
-        },
-        TurnBlock::Thinking {
-            text: "why".to_string(),
-            elapsed_ms: None,
-        },
-        TurnBlock::Steps {
-            steps: vec![read("a"), read("b"), read("c")],
-        },
-        TurnBlock::Text {
-            text: "done".to_string(),
-        },
-        TurnBlock::RejectedDraft {
-            text: "draft".to_string(),
-            capability: "grounding".to_string(),
-            reason: "no".to_string(),
-            continues: false,
-        },
-        TurnBlock::System {
-            text: "→".to_string(),
-        },
-    ];
-    let found = steps(&blocks);
-    assert_eq!(found.len(), 5);
-    assert!(matches!(found[0], TurnBlock::Thinking { text, .. } if text == "why"));
-    for (at, path) in ["a", "b", "c"].into_iter().enumerate() {
-        assert!(matches!(found[1 + at], TurnBlock::ToolCall { args, .. } if args["path"] == path));
-    }
-    assert!(matches!(found[4], TurnBlock::RejectedDraft { .. }));
-}
-
-/// The search ignores case, finds every occurrence in reading order, and
-/// never overlaps one with the next.
-#[test]
-fn occurrences_ignore_case_and_come_in_reading_order() {
-    let body = vec![
-        Line::from(vec![Span::raw("  Time"), Span::raw("out timeout")]),
-        Line::from("  nothing"),
-        Line::from("  TIMEOUT"),
-    ];
-    assert_eq!(occurrences(&body, "timeout"), [(0, 2), (0, 10), (2, 2)]);
-    assert_eq!(occurrences(&body, "aa"), []);
-    assert_eq!(occurrences(&[Line::from("aaaa")], "aa"), [(0, 0), (0, 2)]);
-    assert!(occurrences(&body, "").is_empty());
-}
-
 /// A match is painted on `accent_soft` across the spans it spans; the
 /// current one is also bold; the rest of the row keeps its style.
 #[test]
@@ -266,11 +204,12 @@ fn a_match_is_highlighted_across_spans() {
     assert!(!other.spans[0].style.add_modifier.contains(Modifier::BOLD));
 }
 
-/// `y` copies the content without the gutter or trailing spaces.
+/// `y` copies the content as its source text: the command whole, not the
+/// rows as drawn.
 #[test]
 fn the_copy_is_the_content_as_plain_text() {
     let run = failed_run();
-    let copied = plain(&body(&run, 80));
+    let copied = shared::content(&run).plain();
     assert!(copied.starts_with("$ cargo test\n  --workspace\n\nthe command failed\n"));
     assert!(copied.ends_with("line 7\nline 8"));
 }

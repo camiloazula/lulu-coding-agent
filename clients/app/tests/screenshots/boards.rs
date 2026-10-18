@@ -238,10 +238,14 @@ fn play(
 }
 
 /// Open the window on a still clock with the board's sidebar.
-fn open(cx: &mut HeadlessAppContext, ws_out: &mut Option<Entity<Workspace>>) -> WindowHandle<Root> {
+fn open(
+    cx: &mut HeadlessAppContext,
+    width: f32,
+    ws_out: &mut Option<Entity<Workspace>>,
+) -> WindowHandle<Root> {
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
     let facts = Facts::new(agent::Config::default(), Some(model));
-    cx.open_window(size(px(1100.), px(900.)), |window, cx| {
+    cx.open_window(size(px(width), px(900.)), |window, cx| {
         let workspace = cx.new(|cx| {
             let mut ws = Workspace::new(None, None, facts, repo(), window, cx);
             ws.hold_clock_still();
@@ -269,8 +273,18 @@ fn session(
     cx: &mut HeadlessAppContext,
     rest: Vec<Beat>,
 ) -> (WindowHandle<Root>, Entity<Workspace>) {
+    session_at(cx, 1100., rest)
+}
+
+/// [`session`] in a window `width` px wide (the pane sits beside the
+/// transcript from 1280 px).
+fn session_at(
+    cx: &mut HeadlessAppContext,
+    width: f32,
+    rest: Vec<Beat>,
+) -> (WindowHandle<Root>, Entity<Workspace>) {
     let mut ws = None;
-    let handle = open(cx, &mut ws);
+    let handle = open(cx, width, &mut ws);
     let ws = ws.unwrap();
     for (prompt, beats) in earlier_turns() {
         cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
@@ -444,10 +458,17 @@ fn clicks(
 
     let edit = rows_of(cx, handle, "step", count + 3)[0];
     assert!(!has(cx, handle, ("diff", edit)));
-    click(cx, ("step", edit).into());
-    assert!(has(cx, handle, ("diff", edit)), "the edit shows its diff");
-    click(cx, ("step", edit).into());
+    click(cx, ("diff-toggle", edit).into());
+    assert!(
+        has(cx, handle, ("diff", edit)),
+        "the chevron shows the diff"
+    );
+    click(cx, ("diff-toggle", edit).into());
     assert!(!has(cx, handle, ("diff", edit)));
+    assert!(
+        !cx.update(|cx| ws.read(cx).pane_open()),
+        "the chevron does not open the pane"
+    );
 
     click(cx, ("remove-queued", 0usize).into());
     assert!(
@@ -525,7 +546,7 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
 /// the end. What it measures is written to stderr.
 pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path) {
     let mut ws = None;
-    let handle = open(&mut cx, &mut ws);
+    let handle = open(&mut cx, 1100., &mut ws);
     let ws = ws.unwrap();
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("run the whole suite", cx)));
     let build = Instant::now();
@@ -618,4 +639,320 @@ pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path) {
         "a frame in a long session stays well inside a second: {worst:?}"
     );
     capture(&mut cx, handle, out, "app-2000-steps");
+}
+
+/// Click the element `id` and draw twice.
+fn click_on(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) {
+    let id = id.into();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(id, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+/// Press `key` and draw twice.
+fn press(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.press(key, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+fn render_twice(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+    for _ in 0..2 {
+        cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+            .unwrap();
+    }
+}
+
+/// The text of the pane's lines, in order.
+fn pane_lines(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> Vec<String> {
+    cx.update_window(handle.into(), |_, window, _| {
+        (0..200usize)
+            .map_while(|ix| window.try_find(("pane-row", ix)))
+            .map(|row| row.label().unwrap_or_default().to_string())
+            .collect()
+    })
+    .unwrap()
+}
+
+/// The Working board's pane (`app-mockups/Working.dc.html`): 1440 px wide,
+/// so the pane sits beside the transcript, on the running `Run`. The shell
+/// backend returns a command's output when the command ends, so the pane
+/// says so while it runs and shows the output once it has.
+pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path) {
+    let mut beats = third_turn_to_the_run();
+    beats.push(Beat::Events(vec![
+        run("c6", "cargo test -p lulu shell_card"),
+        AgentEvent::UsageUpdate {
+            input_tokens: 6_100,
+            output_tokens: 3_100,
+        },
+    ]));
+    beats.push(wait(14_000));
+    let (handle, ws) = session_at(&mut cx, 1440., beats);
+    render_twice(&mut cx, handle);
+    assert!(!has(&mut cx, handle, "pane"), "closed until asked");
+
+    // A click on the running Run opens it in the pane.
+    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let steps = rows_of(&mut cx, handle, "step", count);
+    click_on(&mut cx, handle, ("step", steps[2]));
+    assert!(cx.update(|cx| ws.read(cx).pane_open()));
+    assert!(has(&mut cx, handle, "pane"));
+    assert!(
+        has(&mut cx, handle, "transcript"),
+        "beside the transcript at 1440 px"
+    );
+    assert_eq!(
+        value_of(&mut cx, handle, "pane-head"),
+        "step 12 of 12",
+        "the step row and its place among the steps"
+    );
+    assert_eq!(value_of(&mut cx, handle, "tab-steps"), "12");
+    assert_eq!(value_of(&mut cx, handle, "tab-changes"), "0");
+    assert!(has(&mut cx, handle, "pane-not-streamed"));
+    assert_eq!(
+        cx.update_window(handle.into(), |_, window, _| window
+            .try_find(("step", steps[2]))
+            .and_then(|found| found.expanded()))
+            .unwrap(),
+        Some(true),
+        "the row open in the pane is marked in the transcript"
+    );
+    render_twice(&mut cx, handle);
+    capture(&mut cx, handle, out, "app-working-pane-dark");
+
+    // ← steps back to the edit before it, whose content is its whole diff.
+    press(&mut cx, handle, "left");
+    assert_eq!(value_of(&mut cx, handle, "pane-head"), "step 11 of 12");
+    assert!(
+        has(&mut cx, handle, "pane-diff"),
+        "an edit shows its whole diff"
+    );
+    press(&mut cx, handle, "right");
+    assert_eq!(value_of(&mut cx, handle, "pane-head"), "step 12 of 12");
+    press(&mut cx, handle, "right");
+    assert_eq!(
+        value_of(&mut cx, handle, "pane-head"),
+        "step 12 of 12",
+        "no step after the last"
+    );
+
+    // The run ends: its output is there to read, and to search.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.apply_events(vec![run_end("c6")], cx);
+        });
+    });
+    render_twice(&mut cx, handle);
+    assert!(!has(&mut cx, handle, "pane-not-streamed"));
+    let lines = pane_lines(&mut cx, handle);
+    assert!(
+        lines.iter().any(|line| line.contains("test result: ok")),
+        "{lines:?}"
+    );
+    press(&mut cx, handle, "/");
+    assert!(has(&mut cx, handle, "pane-find"), "/ opens the search");
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.input("TEST", cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(
+        has(&mut cx, handle, "pane-place"),
+        "its place among the matches"
+    );
+    press(&mut cx, handle, "escape");
+    assert!(
+        !has(&mut cx, handle, "pane-find"),
+        "esc closes the search first"
+    );
+    assert!(cx.update(|cx| ws.read(cx).pane_open()), "and not the pane");
+
+    // y copies the content as plain text.
+    press(&mut cx, handle, "y");
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert!(copied.is_some_and(|text| text.contains("test result: ok")));
+    assert!(has(&mut cx, handle, "pane-notice"), "and says so");
+
+    // Under 1280 px the pane takes the transcript's place.
+    press(&mut cx, handle, "escape");
+    assert!(!cx.update(|cx| ws.read(cx).pane_open()), "esc closes it");
+    assert!(!has(&mut cx, handle, "pane"));
+}
+
+fn changed(path: &str, added: usize, removed: usize) -> agent::capabilities_core::ChangedFile {
+    agent::capabilities_core::ChangedFile {
+        path: path.to_string(),
+        kind: agent::capabilities_core::ChangeKind::Modified,
+        added,
+        removed,
+        writes: 1,
+    }
+}
+
+/// The Done board's pane (`app-mockups/Done.dc.html`): the footer's `2
+/// files changed` opens the Changes tab on the first file, its diff against
+/// the base under the rows, and Open in editor, Revert file and Commit 2
+/// files…. Revert asks first; Commit opens its dialog with the files checked.
+pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let mut beats = third_turn_to_the_run();
+    beats.extend(answer_beats());
+    let (handle, ws) = session_at(&mut cx, 1440., beats);
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.set_changes(
+                vec![
+                    changed("clients/cli/src/tui/shell.rs", 1, 1),
+                    changed("clients/cli/src/tui/tests.rs", 2, 2),
+                ],
+                cx,
+            );
+            ws.set_sides(
+                &agent::capabilities_core::FileSides {
+                    path: "clients/cli/src/tui/shell.rs".to_string(),
+                    base: Some(KEYS_BEFORE.as_bytes().to_vec()),
+                    current: Some(KEYS_AFTER.as_bytes().to_vec()),
+                },
+                cx,
+            );
+        });
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(!has(&mut cx, handle, "pane"));
+
+    click_on(&mut cx, handle, "files-changed");
+    assert!(
+        cx.update(|cx| ws.read(cx).pane_open()),
+        "the footer's link opens the pane"
+    );
+    assert_eq!(
+        cx.update(|cx| ws.read(cx).pane_tab()),
+        lulu_app::views::Tab::Changes
+    );
+    assert_eq!(value_of(&mut cx, handle, "tab-changes"), "2");
+    assert_eq!(value_of(&mut cx, handle, ("change", 0usize)), "M +1 −1");
+    assert_eq!(value_of(&mut cx, handle, ("change", 1usize)), "M +2 −2");
+    assert!(has(&mut cx, handle, "pane-diff"), "the chosen file's diff");
+    for button in ["open-in-editor", "revert-file", "commit"] {
+        assert!(has(&mut cx, handle, button), "{button}");
+    }
+    assert!(has(&mut cx, handle, "pane-keys"), "the footer of keys");
+    render_twice(&mut cx, handle);
+    capture(
+        &mut cx,
+        handle,
+        out,
+        if dark {
+            "app-done-pane-dark"
+        } else {
+            "app-done-pane-light"
+        },
+    );
+
+    // ↓ chooses the next file; its diff is read when the agent answers.
+    press(&mut cx, handle, "down");
+    assert_eq!(
+        cx.update(|cx| ws.read(cx).chosen_file().map(ToString::to_string)),
+        Some("clients/cli/src/tui/tests.rs".to_string())
+    );
+    press(&mut cx, handle, "up");
+
+    // Revert asks before it does anything.
+    click_on(&mut cx, handle, "revert-file");
+    assert!(has(&mut cx, handle, "revert-confirm"), "it asks");
+    assert!(!has(&mut cx, handle, "revert-file"));
+    click_on(&mut cx, handle, "revert-cancel");
+    assert!(
+        has(&mut cx, handle, "revert-file"),
+        "cancelled: nothing happened"
+    );
+
+    // Commit opens its dialog, every file checked.
+    click_on(&mut cx, handle, "commit");
+    assert!(has(&mut cx, handle, "commit-dialog"));
+    assert_eq!(
+        cx.update_window(handle.into(), |_, window, _| window
+            .try_find(("commit-file", 1usize))
+            .and_then(|found| found.expanded()))
+            .unwrap(),
+        Some(true)
+    );
+    click_on(&mut cx, handle, ("commit-file", 1usize));
+    assert_eq!(
+        cx.update_window(handle.into(), |_, window, _| window
+            .try_find(("commit-file", 1usize))
+            .and_then(|found| found.expanded()))
+            .unwrap(),
+        Some(false),
+        "a file can be left out"
+    );
+    // Without a message nothing is committed, and it says why.
+    click_on(&mut cx, handle, "commit-go");
+    assert!(has(&mut cx, handle, "commit-error"));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        if dark {
+            "app-commit-dialog-dark"
+        } else {
+            "app-commit-dialog-light"
+        },
+    );
+    press(&mut cx, handle, "escape");
+    assert!(
+        !has(&mut cx, handle, "commit-dialog"),
+        "esc cancels the dialog"
+    );
+    assert!(
+        cx.update(|cx| ws.read(cx).pane_open()),
+        "and leaves the pane"
+    );
+
+    // ⇧⌘O closes the pane, and opens it again where it was.
+    cx.update(lulu_app::keymap::bind);
+    press(&mut cx, handle, "cmd-shift-o");
+    assert!(!cx.update(|cx| ws.read(cx).pane_open()));
+    press(&mut cx, handle, "cmd-shift-o");
+    assert_eq!(
+        cx.update(|cx| ws.read(cx).pane_tab()),
+        lulu_app::views::Tab::Changes
+    );
+}
+
+/// Under 1280 px the pane replaces the transcript.
+pub(crate) fn narrow_pane(mut cx: HeadlessAppContext) {
+    let mut beats = third_turn_to_the_run();
+    beats.extend(answer_beats());
+    let (handle, ws) = session_at(&mut cx, 1100., beats);
+    render_twice(&mut cx, handle);
+    assert!(has(&mut cx, handle, "transcript"));
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.expand(window, cx));
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(has(&mut cx, handle, "pane"));
+    assert!(
+        !has(&mut cx, handle, "transcript"),
+        "the pane took its place"
+    );
+    assert!(has(&mut cx, handle, "composer"), "the composer stays");
 }

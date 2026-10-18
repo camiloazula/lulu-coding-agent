@@ -55,8 +55,8 @@ fn three_steps() -> App {
 }
 
 fn shown_command(app: &mut App) -> String {
-    let (content, _) = app.detail_content().unwrap();
-    detail::plain(&content.body)
+    app.detail_text()
+        .unwrap()
         .lines()
         .next()
         .unwrap_or_default()

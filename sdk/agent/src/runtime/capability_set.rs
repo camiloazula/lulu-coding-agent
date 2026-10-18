@@ -318,6 +318,13 @@ impl CapabilitySet {
         self.caps.iter().find_map(|cap| cap.working_set())
     }
 
+    /// The first loaded capability's [`Capability::shell`]: the shell a frontend
+    /// runs one command in.
+    #[must_use]
+    pub fn shell(&self) -> Option<Arc<dyn capabilities_core::Shell>> {
+        self.caps.iter().find_map(|cap| cap.shell())
+    }
+
     /// [`Capability::status_rows`] in registration order, concatenated. A
     /// panicking capability is logged and contributes no rows.
     #[must_use]

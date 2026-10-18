@@ -14,6 +14,7 @@
 //! right; the content scrolls between the rules. With the search open, the
 //! lower rule is its field: `/ query`, and `2 of 5` on the right.
 
+use agent::turn::detail::Search;
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
@@ -99,7 +100,7 @@ pub(crate) fn render(app: &mut App, frame: &mut Frame) {
     let lower = area.bottom().saturating_sub(3);
     let field = inner(lower);
     if let Some(search) = &view.search {
-        let (line, caret) = search_row(&search.query, search.current, found.len(), width);
+        let (line, caret) = search_row(search, found.len(), width);
         frame.render_widget(Paragraph::new(line), field);
         frame.set_cursor_position((field.x + caret, field.y));
     } else if let Some((text, failed)) = &view.notice {
@@ -168,13 +169,10 @@ fn rule(width: usize) -> Line<'static> {
 /// The search field: `/ query` in `text`, and on the right the occurrence
 /// the view is on (`2 of 5`) or `no matches`, in `hint`; and the caret's
 /// column.
-fn search_row(query: &str, current: usize, found: usize, width: usize) -> (Line<'static>, u16) {
+fn search_row(search: &Search, found: usize, width: usize) -> (Line<'static>, u16) {
     let cells = width.saturating_sub(usize::from(LEFT_GUTTER + RIGHT_MARGIN));
-    let place = match (query.is_empty(), found) {
-        (true, _) => String::new(),
-        (false, 0) => "no matches".to_string(),
-        (false, found) => format!("{} of {found}", current + 1),
-    };
+    let place = search.place(found);
+    let query = search.query.as_str();
     let lead = Span::styled(
         "/ ",
         Style::default()

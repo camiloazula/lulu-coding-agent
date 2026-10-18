@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use agent::turn::Block;
+use agent::turn::{detail, Block};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
@@ -31,14 +31,19 @@ use gpui_kit::component::text::TextViewStyle;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     div, px, AnyElement, App, AppContext as _, ClickEvent, Context, Entity,
-    InteractiveElement as _, IntoElement, ParentElement as _, SharedString, StyleRefinement,
-    Styled as _, TestSupportExt as _, WeakEntity, Window,
+    InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, TestSupportExt as _, WeakEntity,
+    Window,
 };
 
+pub(in crate::views) use self::button::{icon_button, open_in_editor};
 use self::diff::Edits;
+pub(in crate::views) use self::diff::{render as render_diff, DiffBlock, DiffRow, Marks};
 use self::frame::Frame;
 use self::plan::{Opened, Place, Row};
 use self::prose::Linked;
+pub(in crate::views) use self::step::ring;
+use super::pane::StepKey;
 use super::Workspace;
 use crate::conversation::Conversation;
 use crate::theme::{self, tokens, Tokens};
@@ -198,13 +203,6 @@ impl TranscriptState {
         }
     }
 
-    pub(super) fn toggle_thought(&mut self, turn: usize, block: usize) {
-        let opened = self.opened_mut();
-        if !opened.thoughts.remove(&(turn, block)) {
-            opened.thoughts.insert((turn, block));
-        }
-    }
-
     pub(super) fn toggle_diff(&mut self, turn: usize, call_id: &str) {
         let opened = self.opened_mut();
         let key = (turn, call_id.to_string());
@@ -229,6 +227,35 @@ impl TranscriptState {
     pub fn unfold_turn(&mut self, at: usize) {
         self.opened_mut().turns.insert(at);
     }
+
+    /// Every step of the conversation, oldest first, each with the key the
+    /// pane knows it by: the detail view's list (`agent::turn::detail`), a
+    /// folded run of reads as each of its reads. Read from the frame, so it
+    /// is as current as the last [`Self::sync`].
+    pub(in crate::views) fn steps(&self) -> Vec<(StepKey, &Block)> {
+        let mut out = Vec::new();
+        for (turn, kept) in self.frame.turns.iter().enumerate() {
+            for (at, entry) in kept.blocks.iter().enumerate() {
+                for step in detail::steps(std::iter::once(&*entry.block)) {
+                    out.push((StepKey::of(step, turn, at), step));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Bring the transcript's frame up to the conversation without drawing the
+/// list: the pane reads the steps from it, and it is drawn in the transcript's
+/// place when the window is narrow.
+pub(super) fn keep_current(ws: &mut Workspace, cx: &mut Context<Workspace>) {
+    ws.transcript.sync(
+        &ws.conversation,
+        &ws.workspace,
+        ws.notices.len(),
+        ws.conversation.waiting.is_some(),
+        cx,
+    );
 }
 
 /// What a row needs to be drawn, taken once per frame.
@@ -253,6 +280,8 @@ pub(super) struct Paint {
     text_style: TextViewStyle,
     /// What the session's tools wrote, from the io capability's record.
     files_changed: usize,
+    /// The step the review pane shows, whose row is marked.
+    pane_shown: Option<StepKey>,
 }
 
 impl Paint {
@@ -268,6 +297,22 @@ impl Paint {
                 ws.transcript.stale = true;
                 cx.notify();
             });
+        }
+    }
+
+    /// A click handler that opens the step `key` in the review pane.
+    fn open_step(&self, key: StepKey) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let view = self.view.clone();
+        move |_, window, cx| {
+            let _ = view.update(cx, |ws, cx| ws.open_step(key.clone(), window, cx));
+        }
+    }
+
+    /// A click handler that opens the pane's Changes tab.
+    fn open_changes(&self) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let view = self.view.clone();
+        move |_, window, cx| {
+            let _ = view.update(cx, |ws, cx| ws.open_changes(window, cx));
         }
     }
 
@@ -289,13 +334,7 @@ impl Paint {
 }
 
 pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
-    ws.transcript.sync(
-        &ws.conversation,
-        &ws.workspace,
-        ws.notices.len(),
-        ws.conversation.waiting.is_some(),
-        cx,
-    );
+    keep_current(ws, cx);
     let t = *tokens(cx);
     let mono = theme::mono(cx);
     let running = ws.conversation.running_calls().into_iter().collect();
@@ -316,6 +355,7 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
         highlight: theme::highlight_theme(cx),
         text_style: theme::text_view_style(cx),
         files_changed: ws.files_changed,
+        pane_shown: ws.pane.shown_key(),
     };
     let rows = ws.transcript.rows.clone();
     let list = ws.transcript.list.clone();
@@ -386,6 +426,18 @@ fn block_view(p: &Paint, ix: usize, turn: usize, at: usize) -> AnyElement {
         },
         Block::ToolCall { .. } => step::step_row(p, ix, turn, block, false),
         Block::Steps { steps } => step::fold_row(p, ix, turn, at, steps),
+        // A rejected draft is a step of the pane too: a click opens it there.
+        Block::RejectedDraft { .. } => div()
+            .id(("draft", ix))
+            .test_support()
+            .aria_label("Open the rejected draft")
+            .cursor_pointer()
+            .on_click(p.open_step(StepKey::Block(turn, at)))
+            .child(
+                prose::aside(p, ix, block, turn + 1 == p.frame.turns.len())
+                    .unwrap_or_else(|| div().into_any_element()),
+            )
+            .into_any_element(),
         other => prose::aside(p, ix, other, turn + 1 == p.frame.turns.len())
             .unwrap_or_else(|| div().into_any_element()),
     }

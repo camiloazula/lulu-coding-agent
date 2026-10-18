@@ -33,7 +33,7 @@ const HIGHLIGHT_LIMIT: usize = 400_000;
 
 /// One line of code in the block.
 #[derive(Debug, Clone)]
-pub(super) struct Line {
+pub(in crate::views) struct Line {
     /// Its number in the new file, or in the old one for a removed line.
     pub number: usize,
     pub sign: Sign,
@@ -44,7 +44,7 @@ pub(super) struct Line {
 
 /// One row of the block.
 #[derive(Debug, Clone)]
-pub(super) enum DiffRow {
+pub(in crate::views) enum DiffRow {
     /// `⋯ fn client · lines 38–43`.
     Hunk(String),
     Line(Line),
@@ -52,7 +52,7 @@ pub(super) enum DiffRow {
 
 /// The rows of a diff, and what its fold left out.
 #[derive(Debug, Clone)]
-pub(super) struct DiffBlock {
+pub(in crate::views) struct DiffBlock {
     pub rows: Vec<DiffRow>,
     /// `… 21 more lines`, when the fold left some out.
     pub more: Option<String>,
@@ -137,10 +137,32 @@ pub(super) fn language_of(path: &str) -> &'static str {
     }
 }
 
+/// What is laid over the code of the rows of a diff: for each row (by its
+/// place in the block) the byte ranges of its text and their styles, in order
+/// and apart.
+pub(in crate::views) type Marks = HashMap<usize, Vec<(Range<usize>, HighlightStyle)>>;
+
 impl DiffBlock {
+    /// This block with `marks` laid over the code of its rows (the matches of
+    /// a search): the tint is combined with the syntax colours and the changed
+    /// words' tint already there.
+    pub(in crate::views) fn marked(&self, marks: &Marks) -> Self {
+        let mut rows = self.rows.clone();
+        for (at, over) in marks {
+            if let Some(DiffRow::Line(line)) = rows.get_mut(*at) {
+                let under = std::mem::take(&mut line.highlights);
+                line.highlights = combine_highlights(under, over.iter().cloned()).collect();
+            }
+        }
+        Self {
+            rows,
+            more: self.more.clone(),
+        }
+    }
+
     /// The rows of `change` as `extent` shows them, each line's syntax
     /// colours from `theme`.
-    pub(super) fn build(
+    pub(in crate::views) fn build(
         change: &FileChange,
         extent: Extent,
         theme: &HighlightTheme,
@@ -301,7 +323,7 @@ fn glyph(sign: Sign) -> &'static str {
 
 /// The block as the transcript draws it. `on_more` opens the rows folded
 /// away.
-pub(super) fn render(
+pub(in crate::views) fn render(
     id: impl Into<ElementId>,
     block: &DiffBlock,
     tokens: &Tokens,

@@ -15,7 +15,7 @@ use model::{ApprovalProvider, ModelRef};
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, warn};
 
-use crate::{build_agent, AgentBundle, BuildAgentOptions, RevertError};
+use crate::{build_agent, AgentBundle, BuildAgentOptions, RevertError, ShellError};
 use approval::{ApprovalSenders, InlineApprovalProvider};
 
 mod approval;
@@ -24,6 +24,7 @@ mod compaction;
 mod events;
 mod ops;
 mod revert;
+mod shell;
 mod slash;
 pub(crate) mod support;
 mod turn;
@@ -737,9 +738,10 @@ impl Agent {
                 AgentOp::RevertChange {
                     session_id,
                     path,
+                    call_id,
                     reply,
                 } => match self
-                    .run_revert(&session_id, &path, &mut op_rx, &event_tx)
+                    .run_revert(&session_id, &path, &call_id, &mut op_rx, &event_tx)
                     .await
                 {
                     BusyResult::Completed(result) => {
@@ -747,6 +749,32 @@ impl Agent {
                     }
                     BusyResult::Cancelled => {
                         let _ = reply.send(Err(RevertError::Denied("cancelled".into())));
+                    }
+                    BusyResult::Shutdown => break 'agent,
+                },
+
+                AgentOp::RunShell {
+                    session_id,
+                    command,
+                    timeout_secs,
+                    call_id,
+                    reply,
+                } => match self
+                    .run_shell(
+                        &session_id,
+                        &command,
+                        timeout_secs,
+                        &call_id,
+                        &mut op_rx,
+                        &event_tx,
+                    )
+                    .await
+                {
+                    BusyResult::Completed(result) => {
+                        let _ = reply.send(result);
+                    }
+                    BusyResult::Cancelled => {
+                        let _ = reply.send(Err(ShellError::Denied("cancelled".into())));
                     }
                     BusyResult::Shutdown => break 'agent,
                 },

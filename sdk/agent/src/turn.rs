@@ -13,7 +13,9 @@
 //!   [`Transcript::turns`] groups the blocks under it, with what a done turn
 //!   says of itself ([`TurnView`]);
 //! - [`Transcript::deny`] settles a denied call and the calls it stops;
-//! - [`steps`] holds what a step is beyond its words and the fold rule.
+//! - [`steps`] holds what a step is beyond its words and the fold rule;
+//! - [`detail`] holds what the detail view shows of a step: which steps exist,
+//!   what a step opens on, stepping, search and copy.
 //!
 //! Nothing here draws: a block has no colour, glyph, width or key. The words
 //! a block says come from [`crate::present`]. How a frontend takes blocks
@@ -21,6 +23,7 @@
 //! [`Transcript::pending`] and [`Transcript::taken`] are the hand-over.
 
 mod block;
+pub mod detail;
 pub mod diff;
 mod draft;
 mod fold;

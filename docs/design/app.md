@@ -9,7 +9,8 @@ list; the Working and Done boards have headless screenshot tests. The
 composer, its attachments, the tray and the four popovers are built (#455,
 "As built" under §9.12), and the context inspector from the meter (#456, "As built" below it). The keymap, the menu bar, the palette and the Help window
 are built (#461, §6, §9.13, §10). The Settings window is built (#462, "As built"
-under §9.12). Everything else here is design
+under §9.12). The review pane, Steps and Changes with revert and commit, is built
+(#460, §14). Everything else here is design
 (2026-10-17, revised the same day on the rethink below). The work is epic
 #449, milestone "Lulu app", tickets #451 to #464. The mockups are the canvas "Lulu app design"
 (https://claude.ai/artifact/B4TSmDY9zxQPLZtNjDZiby), eleven boards, dark
@@ -297,7 +298,7 @@ gpui-component widget behind it (gpui-kit 0.6.1 → gpui-component 0.6.1).
 | 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, anchored above the composer; a title row with scope and `⌘S` where a save applies; a filter; rows in groups; a detail line; a keys row. A **window** for Settings and Help (§10): sections on the left, content on the right, fields that save as you leave them. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch beside its word | `Popover` + `List`; `Settings`/`SettingGroup`/`SettingItem`; `Switch`, `Input`, `Select`, `Button` |
 | 9.13 | Palette | An overlay over a scrim, 640 px, 120 px from the top; filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen says it is not available until the sessions arrive; a setting opens the Settings window on its section: the rows are `Section › Row` over §10's twelve sections, named by `sections::Section`, the one list the window's navigation reads too. The filter is `Command`'s own (a search icon and a placeholder), not the board's `⌘K` label | `Command` (`filterable(false)`, the TUI's rules), `Kbd` drawn as a bordered key |
 | 9.14 | File picker | A popover anchored to the composer, same rows as the TUI; dropping a file does the same without it | `Popover` + `List` |
-| 9.15 | Detail view | The review pane's Steps tab (§14) | `Dock` panel |
+| 9.15 | Detail view | The review pane's Steps tab (§14) | own panel (§14 says why not `Dock`) |
 | 9.16 | Welcome | None. An empty session shows the composer in the middle of the centre column, 760 px wide at most, with its tray; under it **Pick up**, the last session as a starter (`Resume … · running · 4 steps in`), and **Or begin with**, three starters drawn from the workspace (the files changed since the last session, the gates, a symbol); one click sends them. The composer moves to the bottom when the first message goes. No mark, version, tagline or path: those are the app icon and About (§10); the workspace is the sidebar | own |
 | 9.17 | Aside | A card in the live area, `line` border, `Aside` and `not saved`, the answer, then Keep in the conversation / Dismiss as buttons | own card |
 | 9.18 | Shell card | The same card: the run's row with `open in the pane`, the output's tail, then Save into the conversation (primary) / Skip | own card |
@@ -526,7 +527,8 @@ dark:
 
 Working and Done have theirs (#454: `target/screenshots/app-working-dark.png`,
 `app-done-dark.png`, and `app-done-light-diff.png` for the Light board's diff
-inline); Palette and Help have theirs (#461: `tests/screenshots/palette_help.rs`;
+inline); their panes have theirs too (#460: `app-working-pane-dark.png`,
+`app-done-pane-dark.png`, `app-done-pane-light.png` and the commit dialog's); Palette and Help have theirs (#461: `tests/screenshots/palette_help.rs`;
 dark and light for the palette, the Keys, tools and About sections for
 Help); Settings has its own (#462: `tests/screenshots/settings.rs`, run alone
 with `cargo test -p lulu-app --test screenshots -- settings`: the board dark and
@@ -593,6 +595,83 @@ backend and shows as a `Run` step). The Steps tab is the TUI's detail view:
 the step row and `step N of M`, the whole content, search, copy, `←→`
 between steps; a running command's output streams here.
 
+### As built (#460)
+
+Where the pane departs from the design above, and why:
+
+- **An own panel, not a `Dock`.** gpui-component's `DockArea` owns the whole
+  window as a tree of tab groups that drag, zoom and persist; the centre would
+  have to be a panel holding the transcript and the composer, and the window
+  has nothing to drag. The pane is a 480 px column on the right (`sunk`, a
+  1 px `line` on its left) that the window lays out beside the transcript, or
+  in its place under 1280 px (`pane::REPLACES_BELOW`); the composer stays
+  under either. Its width is not resizable and not yet kept between launches.
+- **Opening.** `⇧⌘O` toggles it on the tab it was on (Steps the first time),
+  a click on a step row, a thought or a rejected draft opens that step, the turn footer's `N
+  files changed` opens Changes, and `/expand` typed in the composer opens the
+  last step (`ctrl+o` in the terminal). `/expand` is not listed in the palette
+  or the menu bar: `⇧⌘O` is the window's name for it. `esc` is the ladder's
+  next rung inside it: the commit dialog or the revert question, then the
+  search, then the pane; `⌘W` closes the same things. The pane takes the
+  keyboard when it opens and when it is pressed; `esc` gives it back to the
+  composer. The row open in the pane is marked `raised` in the transcript.
+- **Steps** is `agent::turn::detail`, moved out of the TUI so both read one
+  rule: which steps exist (a folded run of reads is each of its reads), what
+  a step opens (an edit's whole diff, a command in full then what it
+  returned, a read's excerpt, a thought, a rejected draft), `step N of M`,
+  `←→`, search (case-insensitive, `enter` for the next, `N of M` at the right
+  of the field) and copy (`y` copies the content as plain text and says so on
+  the lower rule). The content is drawn as lines in `text`, `muted` or `hint`
+  by what they are, a diff through the transcript's diff block; a thought is
+  shown as the text it is, not rendered as Markdown, so that search can mark
+  its matches (in a diff they lie over the code). `↑↓` scroll a row. The TUI's `y` now copies the step's source
+  text rather than its wrapped rows.
+- **Output does not stream.** The shell backend (`capability-io`'s `bash`)
+  returns a command's output when the command ends and no agent event carries
+  a part of it, so a running `Run` shows its command and says `Output arrives
+  when the command ends: the shell backend does not stream it yet.`; the
+  output is there once it ends. The Working board's streamed lines wait for a
+  backend that reports as it goes.
+- **Changes** reads the io capability's record (`AgentOp::WorkingSet`,
+  `FileSides`): `M`/`A`/`D` in `warn`/`ok`/`err`, the path, `+N −M` (`+N` for
+  a file the session created), the first file chosen, `↑↓` to choose. The diff
+  is the whole file against its base. A change you make in the editor, or a
+  file `bash` writes, is not in it. After a commit the files stay listed: the
+  record compares with what the session first saw, not with git.
+- **Revert file asks in place.** Pressing it replaces the buttons with the
+  question (`Put src/x.rs back to what the session first saw?`, or `Remove` for
+  a file the session created) and Revert file / Cancel; `enter` and `esc` do the
+  same. It is `AgentOp::RevertChange`: a write of the session's, gated and
+  recorded. Its step, `✓ Revert src/x.rs`, is added to the transcript as the
+  revert starts and settles, like your own `!cmd` in the TUI, so it is not saved
+  with the conversation. When the gate asks (default mode) the question carries
+  the step's id (`revert-N`, `shell-N`: `AgentOp::RevertChange` and `RunShell`
+  take the frontend's call id), so the question card (#457) names the step.
+  Until the card is built the window says it cannot answer, and `esc` or Stop
+  cancel the run (`AgentOp::Cancel` answers it `Denied`: nothing runs), with or
+  without a model turn.
+- **A revert or a commit waits for the turn.** While a model turn runs the
+  buttons are disabled and `⌘⏎` says so: the agent would hold the op until the
+  turn settles, and the step added at once would join that turn and be settled
+  as failed by it. They are not queued (`docs/backlog.md`).
+- **Commit N files…** is a dialog over a scrim (the one the design allows): a
+  message field, every changed file checked, Cancel and Commit (`⌘⏎`). The
+  message is a plain field: a draft from the aside agent would be a model call
+  with the diff in it each time the dialog opens, and is left for later. It
+  runs `git -C <workspace> --literal-pathspecs add -A -- <files> && git -C
+  <workspace> --literal-pathspecs commit -m <message> -- <files>` through
+  `AgentOp::RunShell` (`-C`, because the shell keeps the directory a model's own
+  `cd` left it in; literal, because a file named `[id].tsx` is that file and not
+  a pattern that takes `i.tsx` with it), which the permission gate sees as a `bash` call (a rule
+  kept for it covers the model's `bash` too), and the transcript shows a `Run`
+  step with the command in full in the pane. Only the files checked are
+  committed, whatever else is staged.
+- Tests: `tests/screenshots/boards.rs` draws the Working board's pane
+  (`app-working-pane-dark.png`) and the Done board's (`app-done-pane-dark.png`,
+  `-light.png`, and the commit dialog), and `review.rs` runs the real agent: a
+  fake model writes three files, a revert removes the one the session
+  created, a commit takes the one file checked.
+
 ## 15. The transcript as built (#454)
 
 Where the built transcript departs from the boards, and what it adds:
@@ -625,8 +704,9 @@ Where the built transcript departs from the boards, and what it adds:
   only, not the board's `41 lines · 18.2s`: no size is defined for a run that
   worked. A failure's reasons sit under the row behind a 2 px `line` rule.
   Hover shows open in editor and copy on a row whose target is a path; the
-  path itself is a link. A click on a step opens it in the pane once the pane
-  exists (#456); until then a click on an edit shows its diff under it.
+  path itself is a link. A click on a step opens it in the pane (§14); an
+  edit's chevron at the end of its row shows its diff under it, as the Light
+  board does.
 - **Links open files, never programs.** A path comes from the model (a step's
   target, a code span in its answer), so a link opens only a regular file
   inside the workspace, resolved without following links
@@ -660,9 +740,9 @@ Where the built transcript departs from the boards, and what it adds:
 - **Footer.** `24.8s · 6.1k in · 412 out`, and on the last turn
   ` · N files changed` from the io capability's record (`AgentOp::WorkingSet`,
   asked when a turn ends). It is the session's count, so earlier turns do not
-  carry it. It links to the Changes tab when the pane exists (#456).
-- **Reasoning** (§9.5). `◇ Thought for 3s ▸`; a click reads all of it inline
-  (the pane's Steps tab takes over with #456); live, `◇ Thinking…` and the
+  carry it. It links to the Changes tab (§14).
+- **Reasoning** (§9.5). `◇ Thought for 3s ▸`; a click reads all of it in the
+  pane's Steps tab (§14); live, `◇ Thinking…` and the
   last three rows.
 - **Live area.** Under the list while a turn runs: the ring, the word for what
   the turn does (`agent::turn::Phase`) with the light crossing it, the time in

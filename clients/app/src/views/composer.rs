@@ -577,6 +577,12 @@ impl Workspace {
         // composer is not for writing: this window has no card to answer it
         // with yet, so the key does nothing here rather than end the turn.
         if self.conversation.waiting.is_some() {
+            // The question of a pane run (a revert, a commit) has no card to
+            // answer it with here, and `esc` is its safe choice: nothing runs.
+            if self.pane_run_waits() {
+                self.stop(cx);
+                return true;
+            }
             return false;
         }
         if self.conversation.running() {
@@ -1133,7 +1139,10 @@ pub(super) fn render(
         .read(cx)
         .focus_handle(cx)
         .is_focused(window);
-    let running = ws.conversation.running();
+    // A revert or a commit from the review pane that waits on a question has
+    // no turn to stop, and Stop is what cancels it.
+    let pane_waits = ws.pane_run_waits();
+    let running = ws.conversation.running() || pane_waits;
     let waiting = ws.conversation.waiting.is_some();
     sync_editor(ws, waiting, window, cx);
 
@@ -1236,7 +1245,7 @@ pub(super) fn render(
                                     .aria_label("Message"),
                             ),
                     )
-                    .child(send_button(&t, running, waiting, cx)),
+                    .child(send_button(&t, running, waiting && !pane_waits, cx)),
             )
             .child(div().h(px(1.)).bg(t.line))
             .child(tray::render(ws, window, cx)),

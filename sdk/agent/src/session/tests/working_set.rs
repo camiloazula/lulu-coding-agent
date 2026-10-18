@@ -112,6 +112,7 @@ async fn a_revert_waits_for_the_running_turn() {
             AgentOp::RevertChange {
                 session_id: "s".into(),
                 path: "a.txt".into(),
+                call_id: "revert-1".into(),
                 reply,
             },
             &event_tx,
@@ -157,9 +158,14 @@ async fn a_revert_asks_over_the_approval_route_and_is_recorded() {
             tool_name,
             args,
             session_rule,
+            call_id,
             ..
         } => {
             assert_eq!(tool_name, "revert");
+            assert_eq!(
+                call_id, "revert-1",
+                "the question names the frontend's step"
+            );
             assert_eq!(args["action"], "restore");
             assert_eq!(session_rule.as_deref(), Some("revert"));
             Some(approval_id)
@@ -172,6 +178,7 @@ async fn a_revert_asks_over_the_approval_route_and_is_recorded() {
         .send(AgentOp::RevertChange {
             session_id: "s".into(),
             path: "a.txt".into(),
+            call_id: "revert-1".into(),
             reply,
         })
         .await
@@ -197,6 +204,7 @@ async fn a_revert_asks_over_the_approval_route_and_is_recorded() {
         .send(AgentOp::RevertChange {
             session_id: "s".into(),
             path: "a.txt".into(),
+            call_id: "revert-1".into(),
             reply,
         })
         .await

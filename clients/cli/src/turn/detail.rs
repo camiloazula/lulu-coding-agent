@@ -5,12 +5,11 @@
 //! A step is a tool call, a settled thought or a rejected draft; a folded
 //! run of reads (`✓ Read    3 files  ▸`) is each of its reads.
 
-use agent::capabilities_core::ToolIdentity;
+use agent::turn::detail::{self as shared, Content, Tone};
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
-use serde_json::Value;
 
 use crate::sanitize::sanitize_lines;
 use crate::theme::theme;
@@ -18,41 +17,10 @@ use crate::turn::diff_render;
 use crate::turn::render::{
     block_to_lines, rejected_draft_row, render_text_block, thinking_row, LEFT_GUTTER, RIGHT_MARGIN,
 };
-use crate::turn::step::{Verb, LOCAL_RUN};
-use crate::turn::{ToolStatus, TurnBlock};
+use crate::turn::TurnBlock;
 
 /// Cells a tab stands for in a step's output.
 const TAB: &str = "    ";
-
-/// The steps among `blocks`, in order, a folded run as each of its steps.
-pub(crate) fn steps<'a>(blocks: impl IntoIterator<Item = &'a TurnBlock>) -> Vec<&'a TurnBlock> {
-    let mut out = Vec::new();
-    for block in blocks {
-        match block {
-            TurnBlock::Steps { steps: folded } => out.extend(folded.iter()),
-            block if is_step(block) => out.push(block),
-            _ => {}
-        }
-    }
-    out
-}
-
-/// Whether `block` is a step or holds one: what the detail view opens on.
-pub(crate) fn has_step(block: &TurnBlock) -> bool {
-    match block {
-        TurnBlock::Steps { steps: folded } => !folded.is_empty(),
-        block => is_step(block),
-    }
-}
-
-/// A step of its own: a tool call, a rejected draft, a thought with words.
-fn is_step(block: &TurnBlock) -> bool {
-    match block {
-        TurnBlock::ToolCall { .. } | TurnBlock::RejectedDraft { .. } => true,
-        TurnBlock::Thinking { text, .. } => !text.trim().is_empty(),
-        _ => false,
-    }
-}
 
 /// The step's row, as scrollback shows it, at `width`: a thought or a draft
 /// with `▾`, as its content is under it here.
@@ -76,22 +44,19 @@ pub(crate) fn row(step: &TurnBlock, width: usize) -> Line<'static> {
 /// The step's whole content at `width`, one screen row per line: every row
 /// starts in the content column and ends before the right margin.
 pub(crate) fn body(step: &TurnBlock, width: usize) -> Vec<Line<'static>> {
-    let mut lines = sanitize_lines(match step {
-        TurnBlock::Thinking { text, .. } => render_text_block(text, width),
-        TurnBlock::RejectedDraft { text, reason, .. } => {
-            let mut out = wrapped(reason.trim(), width, Style::default().fg(theme().muted));
+    let mut lines = sanitize_lines(match shared::content(step) {
+        Content::Diff(change) => diff_render::whole(&change, width).rows,
+        Content::Markdown(text) => render_text_block(&text, width),
+        Content::Draft { reason, text } => {
+            let mut out = wrapped(&reason, width, Style::default().fg(theme().muted));
             out.push(Line::default());
-            out.extend(render_text_block(text, width));
+            out.extend(render_text_block(&text, width));
             out
         }
-        TurnBlock::ToolCall {
-            name,
-            args,
-            status,
-            result,
-            ..
-        } => tool_body(name, args, *status, result.as_deref(), width),
-        _ => Vec::new(),
+        Content::Pieces(pieces) => pieces
+            .iter()
+            .flat_map(|piece| wrapped(&piece.text, width, style(piece.tone)))
+            .collect(),
     });
     // A blank row is empty (markdown's keep their gutter), and the content
     // ends on its last word.
@@ -106,102 +71,23 @@ pub(crate) fn body(step: &TurnBlock, width: usize) -> Vec<Line<'static>> {
     lines
 }
 
+/// How a tone reads.
+fn style(tone: Tone) -> Style {
+    let theme = theme();
+    match tone {
+        Tone::Text => Style::default().fg(theme.text),
+        Tone::Muted => Style::default().fg(theme.muted),
+        Tone::Hint => Style::default().fg(theme.hint),
+        Tone::Err => Style::default().fg(theme.err),
+        Tone::Strong => Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+    }
+}
+
 /// A row with nothing to see: spaces only, on no background.
 fn blank(line: &Line<'_>) -> bool {
     line.spans
         .iter()
         .all(|span| span.content.trim().is_empty() && span.style.bg.is_none())
-}
-
-/// A tool call's content: an edit's or a write's whole diff, else the
-/// command it ran (in full) and what it returned.
-fn tool_body(
-    name: &str,
-    args: &Value,
-    status: ToolStatus,
-    result: Option<&str>,
-    width: usize,
-) -> Vec<Line<'static>> {
-    if let Some(diff) = result.and_then(|result| diff_render::whole(name, status, result, width)) {
-        return diff.rows;
-    }
-    let mut out = Vec::new();
-    let command = args
-        .get("command")
-        .or_else(|| args.get("value"))
-        .and_then(Value::as_str)
-        .filter(|_| Verb::of(name) == Some(Verb::Run));
-    if let Some(command) = command {
-        let bold = Style::default()
-            .fg(theme().text)
-            .add_modifier(Modifier::BOLD);
-        out.extend(wrapped(&format!("$ {command}"), width, bold));
-        out.push(Line::default());
-    }
-    for (text, style) in returned(name, status, result) {
-        out.extend(wrapped(&text, width, style));
-    }
-    out
-}
-
-/// What a step returned, each piece in its style: its summary, then its
-/// output (a command's, a read's excerpt, or the result's data), or its
-/// error.
-fn returned(name: &str, status: ToolStatus, result: Option<&str>) -> Vec<(String, Style)> {
-    let text = Style::default().fg(theme().text);
-    let muted = Style::default().fg(theme().muted);
-    let hint = Style::default().fg(theme().hint);
-    let err = Style::default().fg(theme().err);
-    let Some(raw) = result.filter(|_| status != ToolStatus::Running) else {
-        return vec![("No output yet".to_string(), hint)];
-    };
-    let Ok(parsed) = serde_json::from_str::<Value>(raw) else {
-        return vec![(raw.to_string(), text)];
-    };
-    let field = |key: &str| {
-        parsed
-            .get(key)
-            .and_then(Value::as_str)
-            .filter(|value| !value.trim().is_empty())
-            .map(str::to_string)
-    };
-    let data = parsed.get("data").filter(|data| !data.is_null());
-    // An edit's or a write's data is the file before and after: its diff, or
-    // (cut short, failed) nothing to show.
-    let writes = matches!(
-        ToolIdentity::parse(name),
-        Some(ToolIdentity::Edit | ToolIdentity::Write)
-    );
-    let output = data.and_then(|data| {
-        ["output", "excerpt"]
-            .into_iter()
-            .find_map(|key| data.get(key).and_then(Value::as_str))
-            .map(str::to_string)
-            .or_else(|| (!writes).then(|| serde_json::to_string_pretty(data).unwrap_or_default()))
-    });
-    let mut out = Vec::new();
-    // The user's own `!cmd` keeps what it printed as its summary.
-    let summary_style = if output.is_some() || name != LOCAL_RUN {
-        muted
-    } else {
-        text
-    };
-    if status == ToolStatus::Error {
-        let error = field("error").or_else(|| field("summary"));
-        out.extend(error.map(|error| (error, err)));
-    } else {
-        out.extend(field("summary").map(|summary| (summary, summary_style)));
-    }
-    if let Some(output) = output.filter(|output| !output.trim().is_empty()) {
-        if !out.is_empty() {
-            out.push((String::new(), text));
-        }
-        out.push((output, text));
-    }
-    if out.is_empty() {
-        out.push(("No output".to_string(), hint));
-    }
-    out
 }
 
 /// `text` wrapped into rows in the content column, in `style`; blank lines
@@ -228,59 +114,6 @@ fn wrapped(text: &str, width: usize, style: Style) -> Vec<Line<'static>> {
         }
     }
     out
-}
-
-/// The content as `y` copies it: each row's text, without the gutter or
-/// trailing spaces.
-pub(crate) fn plain(body: &[Line<'_>]) -> String {
-    let gutter = " ".repeat(usize::from(LEFT_GUTTER));
-    body.iter()
-        .map(|line| {
-            let text: String = line
-                .spans
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect();
-            let text = text.trim_end();
-            text.strip_prefix(gutter.as_str())
-                .unwrap_or(text)
-                .to_string()
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// Where `query` occurs in `body`, ignoring case: `(row, first char)` of
-/// each occurrence, in reading order. An empty query occurs nowhere.
-pub(crate) fn occurrences(body: &[Line<'_>], query: &str) -> Vec<(usize, usize)> {
-    let needle: Vec<char> = query.chars().map(fold_case).collect();
-    if needle.is_empty() {
-        return Vec::new();
-    }
-    let mut out = Vec::new();
-    for (at, line) in body.iter().enumerate() {
-        let hay: Vec<char> = line
-            .spans
-            .iter()
-            .flat_map(|span| span.content.chars())
-            .map(fold_case)
-            .collect();
-        let mut start = 0;
-        while start + needle.len() <= hay.len() {
-            if hay[start..start + needle.len()] == needle[..] {
-                out.push((at, start));
-                start += needle.len();
-            } else {
-                start += 1;
-            }
-        }
-    }
-    out
-}
-
-/// `ch` as the search compares it: its first lowercase form.
-fn fold_case(ch: char) -> char {
-    ch.to_lowercase().next().unwrap_or(ch)
 }
 
 /// `line` with the chars `from..from + len` of each range painted as a match:

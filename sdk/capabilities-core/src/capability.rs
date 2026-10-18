@@ -2,8 +2,8 @@
 
 use crate::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
-    OutputVerdict, RequestEdit, SessionMemory, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow,
-    ToolGate, WorkingSet,
+    OutputVerdict, RequestEdit, SessionMemory, Shell, SlashCmd, SlashCommandSpec, SlashOutcome,
+    StatusRow, ToolGate, WorkingSet,
 };
 use async_trait::async_trait;
 use config::Config;
@@ -500,6 +500,13 @@ pub trait Capability: Send + Sync + 'static {
     /// active I/O backend. A frontend asks it through
     /// [`crate::WorkingSet`] what changed and to revert a file.
     fn working_set(&self) -> Option<Arc<dyn WorkingSet>> {
+        None
+    }
+
+    /// The shell this capability runs commands in, supplied by the active I/O
+    /// backend. A frontend runs one command in it through [`crate::Shell`]
+    /// (the SDK asks the permission gate first, as for a `bash` call).
+    fn shell(&self) -> Option<Arc<dyn Shell>> {
         None
     }
 
