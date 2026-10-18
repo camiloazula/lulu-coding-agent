@@ -172,11 +172,12 @@ the gates.
 ## Dependencies and licences
 
 `deny.toml` is the policy, and `just deny` enforces it over the whole graph,
-the app's included: crates come from crates.io only; the licence must be MIT,
-Apache-2.0, BSD, ISC, Zlib, a public-domain-style dedication or MPL-2.0; no GPL,
-AGPL, LGPL or source-available licence; no web view (the app is drawn by GPUI,
+the app's included: crates come from crates.io only; the licence must be on the
+allow list in `deny.toml` (permissive ones such as MIT, Apache-2.0, BSD, ISC and
+Zlib, and MPL-2.0); no GPL, AGPL, LGPL or source-available licence; no web view (the app is drawn by GPUI,
 never a web engine) and no OpenSSL; every RustSec advisory fails, bar the ones
-`deny.toml` ignores with a reason and a re-check date. MPL-2.0 is allowed
+`deny.toml` ignores, each with a reason and a re-check date or the event that
+reopens it (the three zbus notices: 2026-11-18, or a release on zbus 6). MPL-2.0 is allowed
 because its larger-work clause lets lulu keep its own licence for a program that
 links an MPL crate unmodified (the app's GPUI tree has cbindgen, a build tool,
 and `option-ext`); what it asks is attribution. That is the notices files:

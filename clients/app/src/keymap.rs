@@ -36,7 +36,8 @@ pub enum Act {
     ReviewPane,
     /// Commit the session's changes, from the Changes tab (`⌘⏎`).
     Commit,
-    /// Close the popover, the pane or the window, in that order (`⌘W`).
+    /// Close the palette, the inspector, a popover, the pane's top layer or the
+    /// pane, then the window, in that order (`⌘W`).
     CloseTop,
     /// Show or hide the sidebar (`⌘B`).
     ToggleSidebar,
@@ -439,8 +440,13 @@ pub const BINDINGS: &[Binding] = &[
     .command(Builtin::Settings),
     Binding::new(Window, "", "Toggle sidebar", "Show or hide it")
         .chords(&[chord("cmd-b", Act::ToggleSidebar)]),
-    Binding::new(Window, "", "Close", "The palette, then the window")
-        .chords(&[chord("cmd-w", Act::CloseTop)]),
+    Binding::new(
+        Window,
+        "",
+        "Close",
+        "The palette, the inspector, a popover, the pane, then the window",
+    )
+    .chords(&[chord("cmd-w", Act::CloseTop)]),
     Binding::new(Window, "", "Quit", "")
         .chords(&[chord("cmd-q", command(Builtin::Exit))])
         .command(Builtin::Exit),

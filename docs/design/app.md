@@ -304,8 +304,9 @@ state are kept between launches. Sound is off by default.
 
 Widths: the window is 1100 px wide at least (and 640 high). The sidebar is
 260 px, or hidden with `⌘B`; the first design's collapse of the sidebar to its
-glyphs under 1180 px is not built, since the window cannot get that narrow and
-a hidden sidebar gives the room back. Under 1280 px the pane replaces the
+glyphs under 1180 px is not built (the window can be narrower than that, down
+to 1100 px, and keeps its 260 px sidebar there); `⌘B` hides it and gives the
+room back. Under 1280 px the pane replaces the
 transcript instead of sitting beside it. The tray drops the profile when the
 centre column is under 760 px and shortens the model to its first word under
 620 px.

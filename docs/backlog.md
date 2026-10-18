@@ -647,8 +647,11 @@ badge and its notifications are written against the Metal path.
 - **Help marks keys the app has as `not built yet`.** `!`, `y a n` and `esc` in
   the question's context were built by #457 (PR #475) after #461 (PR #470) set
   `.pending()` on them in `BINDINGS`, and the Help reference shows the marks.
-  *Where:* `keymap.rs`, then `-- bless`. *Done when:* the three rows read like
-  any built key and the Help references are re-blessed.
+  (The Window › Close row's words and `Act::CloseTop`'s comment named only the
+  palette and the window; they now name the real order, which needs no
+  re-bless, since that row is below the reference's fold.) *Where:*
+  `keymap.rs`, then `-- bless`. *Done when:* the three rows read like any built
+  key and the Help references are re-blessed.
 - **Settings: `esc` does not close it, and its size is kept only while the app
   runs.** A field has the keyboard, so `esc` leaves a field and `⌘W` closes the
   window; the size is not in `app-state.json`. *From:* #462 (PR #476). *Where:*
@@ -687,6 +690,18 @@ badge and its notifications are written against the Metal path.
   #451 (PR #468). *Done when:* a person has opened `just run-app` on a local
   provider, typed a turn, dropped a file, answered a question from the other
   session's notification and seen the badge.
+- **A session opened from disk shows its turns as saved, without steps.** A
+  session saves each turn as your message and its final answer only
+  ([sessions.md](design/sessions.md)), so a replayed turn has no steps, thoughts
+  or diffs, and its Changes come from the io record, not the transcript. *From:*
+  #458 (PR #477). *Where:* `conversation.rs` (the replay) and what a session
+  saves. *Done when:* a session saves what a turn did, or the app says a
+  replayed turn is the saved words only.
+- **The sidebar does not collapse to glyphs under 1180 px.** The first design
+  drew it; the window can be 1100 px wide and keeps its 260 px sidebar (`⌘B`
+  hides it). *From:* #451 (PR #468), #458 (PR #477). *Where:* `views/shell.rs`,
+  `views/sidebar.rs`. *Done when:* a window under 1180 px shows the sidebar as
+  its state icons, or the design drops the collapse.
 - **Not built in the sidebar:** reordering, an unread count per workspace and
   a branch for a worktree (`.git` is a file there, which the workspace-context
   capability does not read either). *From:* #458 (PR #477). *Where:*

@@ -124,10 +124,13 @@ are gated as a write and a `bash` call and fail safe. Where it is shown:
 
 - the TUI, ACP and one-shot say it in `/status`, as a `changed files` row
   (`none`, or `3 (2 modified, 1 added)`), counted from the record alone;
-- the app shows the same count in a turn's footer (`N files changed`) and lists
-  the files in the review pane's Changes tab, with the diff against what the
-  session first saw, Revert and Commit. It has no `/status` yet
-  ([backlog](../backlog.md)).
+- the app has no `/status` yet ([backlog](../backlog.md)). Its last turn's
+  footer shows `N files changed`, and the review pane's Changes tab lists the
+  files, with the diff against what the session first saw, Revert and Commit.
+  Both come from `AgentOp::WorkingSet`, which reads the disk: how many recorded
+  files differ from their base now. `/status` counts the record alone, with no
+  file read, so the two can differ once `bash` or an editor has touched a
+  recorded file.
 
 Revert, Commit and the Changes tab are the app's alone: only a window has a
 place to show a diff and ask. A `bash` run that writes files, and a change made
@@ -139,6 +142,8 @@ Both hold the answer back until its segment ends (a draft may still be
 rejected and neither can take a chunk back), and neither has a screen of its
 own, so some of what the TUI and the app draw is not theirs to show:
 
+- **Steps and the footer, in one-shot.** It prints the answer and nothing
+  of how it was reached. (ACP sends both.)
 - **The live line, the meter and the tray.** An editor draws its own working
   state, and `ContextUsage` is not sent over ACP; one-shot prints the answer
   on stdout and the notices on stderr, so a script reads the answer alone.
@@ -158,8 +163,11 @@ own, so some of what the TUI and the app draw is not theirs to show:
 - **Queued messages and the esc ladder.** An editor sends one prompt at a time
   and cancels with `session/cancel`; one-shot has one prompt.
 
-What they do show, they show through the same blocks: the steps, the footer,
-the notices and the problems are the reducer's, in `agent::present`'s words.
+What each does show comes through the same blocks, in `agent::present`'s
+words. ACP shows the steps (as tool calls, with their diffs), the footer (as the
+turn's last thought), the notices and the problems. One-shot shows less: the
+answer on stdout, and on stderr the notices, a rejected draft and the problem of
+an incomplete turn; it prints no steps and no footer.
 
 ## Harnesses to extend before mocking a neighbour
 

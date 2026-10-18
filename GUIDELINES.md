@@ -86,9 +86,10 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
 - **All workspace file traversal goes through
   `capabilities_core::workspace_fs`.** [Architecture](docs/design/architecture.md)
 - **Dependencies are permissive, and the notices travel with the binary.**
-  MIT, Apache-2.0, BSD, ISC, Zlib and MPL-2.0 (file-level copyleft, attribution
-  only) are allowed; no GPL, AGPL, LGPL or source-available licence, and `just
-  deny` fails on one. A dependency change regenerates the notices files
+  A crate must carry a licence on the allow list in `deny.toml` (MIT, Apache-2.0,
+  BSD and MPL-2.0, a file-level copyleft that asks for attribution only, among
+  them); no GPL, AGPL, LGPL or source-available licence, and `just deny` fails
+  on one. A dependency change regenerates the notices files
   (`just notices`), and `just notices-check` fails when they are stale.
   [Architecture](docs/design/architecture.md)
 - **Do not re-enable the disabled clippy lints**, and gate a deliberate panic
