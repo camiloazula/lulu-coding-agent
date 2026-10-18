@@ -571,7 +571,7 @@ session-scoped; the window is the saved config.
 context, the key first on each row, filterable), Commands (every slash
 command with key, alias and description, filterable), What each tool does
 (each tool's label and description, read from the started agent's tools:
-`Catalog`), About (the mark, the version, the tagline `agent::present::TAGLINE`).
+`Catalog`), About (the mark, the version, the tagline `agent::present::TAGLINE`, and under them the app's third-party notices, `THIRD-PARTY-NOTICES-lulu-app.md` embedded at build time, as a list that scrolls).
 One window at a time: opening it again brings it forward. It takes `esc`
 (clear the filter, then close) and the filter has the keyboard, so letters
 narrow the list; a section starts unfiltered. A key whose part of the app is

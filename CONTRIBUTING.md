@@ -53,10 +53,10 @@ included.
 once:
 
 ```sh
-cargo install cargo-deny                    # for just deny
-cargo install cargo-about                   # for just notices and notices-check
-cargo install cargo-llvm-cov                # for just coverage
-rustup component add llvm-tools-preview     # for just coverage
+cargo install cargo-deny                                  # for just deny
+cargo install cargo-about --locked --version 0.9.2  # for just notices and notices-check
+cargo install cargo-llvm-cov                              # for just coverage
+rustup component add llvm-tools-preview                   # for just coverage
 ```
 
 Other recipes:
@@ -66,7 +66,7 @@ Other recipes:
 - `just notices` writes `THIRD-PARTY-NOTICES-lulu.md` and
   `THIRD-PARTY-NOTICES-lulu-app.md`, the licences of the crates each shipped
   binary (`lulu`, `lulu-app`) is built from. Run it after a dependency change
-  and commit both files. They need `cargo install cargo-about`.
+  and commit both files. They need `cargo install cargo-about --locked --version 0.9.2`.
 
 - `just screenshots` regenerates the README's tour and stills from the headless
   UI tests.

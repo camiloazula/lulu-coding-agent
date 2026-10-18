@@ -1,9 +1,11 @@
 # Third-party notices: lulu-app
 
 Every crate this binary is built from, with its version and the licence it is
-used under; each licence text follows once, with the crates it covers. Written
-by `just notices` from `Cargo.lock` (cargo-about, `about.toml`); `just
-notices-check` fails when this file no longer matches.
+used under; each licence text follows once, with the crates it covers. The
+crates are the union of the three platforms (aarch64 and x86_64 macOS, x86_64
+Linux), a superset of what any one build links. Written by `just notices` from
+`Cargo.lock` (cargo-about, `about.toml`); `just notices-check` fails when this
+file no longer matches.
 
 ## Crates
 

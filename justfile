@@ -64,14 +64,13 @@ test-app:
 run-app:
     cargo run {{app}}
 
-# The binaries a release ships, each with the package that builds it.
-# `clients/cli/tests/notices.rs` keeps this list and the notices files in step.
-#
 # cargo-about writes each binary's notices: the crates it ships with (normal
-# dependencies, the platforms deny.toml audits) and each licence text once
-# (about.toml, about.hbs). It reads Cargo.lock and builds nothing. Needs
-# `cargo install cargo-about`.
-about := "cargo about generate --locked --fail -c about.toml about.hbs"
+# dependencies, the union of the platforms deny.toml audits) and each licence
+# text once (about.toml, about.hbs). It reads Cargo.lock and builds nothing;
+# `--frozen` keeps it offline, so every machine writes the same file. Needs
+# `cargo install cargo-about --locked --version 0.9.2`, the version the files
+# are written with.
+about := "cargo about generate --frozen --fail -c about.toml about.hbs"
 
 # Write THIRD-PARTY-NOTICES-lulu.md and THIRD-PARTY-NOTICES-lulu-app.md, the
 # third-party licences of each binary a release ships.

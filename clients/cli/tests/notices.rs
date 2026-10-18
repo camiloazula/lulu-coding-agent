@@ -24,9 +24,11 @@ fn section<'a>(notices: &'a str, name: &str) -> &'a str {
     let head = format!("### {name}\n");
     let start = notices.find(&head).expect("the named licence section");
     let rest = &notices[start + head.len()..];
-    let fence = rest.find("\n```\n").expect("a fenced licence text");
-    let close = rest[fence + 5..].find("\n```\n").expect("the fence closes");
-    &rest[..fence + 5 + close]
+    let open = rest.find("```text\n").expect("the licence text opens");
+    let close = rest[open..]
+        .find("\n```\n")
+        .expect("the licence text closes");
+    &rest[..open + close]
 }
 
 /// The app links `option-ext` (via `dirs`), unmodified and under MPL-2.0, so its
