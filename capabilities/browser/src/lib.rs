@@ -14,9 +14,17 @@
 //! Each capability instance owns one lazily launched Chrome and its CDP
 //! `Handler` task. It uses an ephemeral profile (chromiumoxide's default temp
 //! `user-data-dir`), so it never touches the user's real cookies/sessions.
+//!
+//! **Sessions share the process, not the page.** Several agents (the desktop
+//! app runs one per session) may share one instance. The process is the
+//! capability's; the page a session browses is that session's, kept in its
+//! `SessionState` ([`SessionPage`]). A session's boundary drops its state, and
+//! with it the page: [`Capability::reset_session`] then closes the pages
+//! released and stops Chrome only when no session holds a page any more, so one
+//! session starting or resetting never interrupts another's call.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use async_trait::async_trait;
 use capabilities_core::{Capability, CapabilityContext};
@@ -133,7 +141,11 @@ struct BrowserState {
     lifecycle: Mutex<()>,
     browser: Mutex<Option<Browser>>,
     handler: Mutex<Option<tokio::task::JoinHandle<()>>>,
-    page: Mutex<Option<Page>>,
+    /// How many sessions hold a [`SessionPage`]: while any does, Chrome stays.
+    sessions: AtomicUsize,
+    /// Pages of sessions whose state was dropped, closed by the next
+    /// [`Capability::reset_session`] (a drop cannot await).
+    released: std::sync::Mutex<Vec<Page>>,
     running: AtomicBool,
     shutdown_requested: AtomicBool,
     /// Monotonic lifecycle token. Odd values admit work; even values are a
@@ -150,13 +162,46 @@ impl Default for BrowserState {
             lifecycle: Mutex::new(()),
             browser: Mutex::new(None),
             handler: Mutex::new(None),
-            page: Mutex::new(None),
+            sessions: AtomicUsize::new(0),
+            released: std::sync::Mutex::new(Vec::new()),
             running: AtomicBool::new(false),
             shutdown_requested: AtomicBool::new(true),
             lifecycle_epoch: AtomicU64::new(0),
             generation: AtomicU64::new(0),
             settings: RwLock::new(Settings::default()),
         }
+    }
+}
+
+/// Where a session keeps its page, in its `SessionState`: the page and the
+/// generation of the Chrome it belongs to (a stop, a restart or a crash makes
+/// it stale). Dropping it, which is what a session's boundary does, releases the
+/// page to the next [`Capability::reset_session`] and lets go of the process.
+struct SessionPage {
+    state: Arc<BrowserState>,
+    slot: Mutex<Option<(u64, Page)>>,
+}
+
+impl SessionPage {
+    fn new(state: Arc<BrowserState>) -> Self {
+        state.sessions.fetch_add(1, Ordering::SeqCst);
+        Self {
+            state,
+            slot: Mutex::new(None),
+        }
+    }
+}
+
+impl Drop for SessionPage {
+    fn drop(&mut self) {
+        if let Some((_, page)) = self.slot.get_mut().take() {
+            self.state
+                .released
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(page);
+        }
+        self.state.sessions.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -191,7 +236,7 @@ impl BrowserCapability {
             .state
             .settings
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+            .unwrap_or_else(PoisonError::into_inner);
         settings.headless = headless;
         settings.window = window;
         settings.chrome = chrome;
@@ -224,7 +269,7 @@ impl BrowserCapability {
         self.state
             .settings
             .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
 
@@ -351,26 +396,57 @@ fn launch_err<E: std::fmt::Display>(e: E) -> BrowserError {
     BrowserError::Launch(e.to_string())
 }
 
-/// The current page, creating a blank one when `create` is set (navigate) and
+/// The session's page, creating a blank one when `create` is set (navigate) and
 /// erroring when it isn't (the model must navigate before reading/clicking).
 /// Launches Chrome lazily on first use and spawns its CDP handler task.
 impl BrowserCapability {
-    async fn get_page(&self, create: bool) -> Result<Page, BrowserError> {
-        let epoch = self.current_epoch()?;
-        self.get_page_for_epoch(create, epoch).await
+    /// The page this session keeps in its state.
+    fn session_page(&self, ctx: &CapabilityContext) -> Arc<SessionPage> {
+        ctx.session_state
+            .get_or_insert_with("browser", "page", || SessionPage::new(self.state.clone()))
     }
 
-    async fn get_page_for_epoch(&self, create: bool, epoch: u64) -> Result<Page, BrowserError> {
+    async fn get_page(&self, ctx: &CapabilityContext, create: bool) -> Result<Page, BrowserError> {
+        let epoch = self.current_epoch()?;
+        let session = self.session_page(ctx);
+        self.get_page_for_epoch(create, epoch, &session).await
+    }
+
+    async fn get_page_for_epoch(
+        &self,
+        create: bool,
+        epoch: u64,
+        session: &SessionPage,
+    ) -> Result<Page, BrowserError> {
+        self.open(create, epoch, Some(session))
+            .await?
+            .ok_or(BrowserError::NoPage)
+    }
+
+    /// Launch Chrome when it is not running; with a `session`, also hand back
+    /// its page, opening one when `create` is set.
+    async fn open(
+        &self,
+        create: bool,
+        epoch: u64,
+        session: Option<&SessionPage>,
+    ) -> Result<Option<Page>, BrowserError> {
         self.ensure_epoch(epoch)?;
-        if let Some(page) = self.state.page.lock().await.as_ref() {
-            self.ensure_epoch(epoch)?;
-            return Ok(page.clone());
+        let mut slot = match session {
+            Some(session) => Some(session.slot.lock().await),
+            None => None,
+        };
+        if let Some((generation, page)) = slot.as_deref().and_then(Option::as_ref) {
+            if *generation == self.state.generation.load(Ordering::SeqCst) {
+                self.ensure_epoch(epoch)?;
+                return Ok(Some(page.clone()));
+            }
         }
         if !create {
             return Err(BrowserError::NoPage);
         }
 
-        let page = {
+        let (page, generation) = {
             let mut guard = self.state.browser.lock().await;
             self.ensure_epoch(epoch)?;
             if guard.is_none() {
@@ -387,7 +463,8 @@ impl BrowserCapability {
                     let mut browser = state.browser.lock().await;
                     if state.generation.load(Ordering::SeqCst) == my_generation {
                         *browser = None;
-                        *state.page.lock().await = None;
+                        // Every session's page of this Chrome is stale now.
+                        state.generation.fetch_add(1, Ordering::SeqCst);
                         state.running.store(false, Ordering::Relaxed);
                     }
                 });
@@ -408,6 +485,9 @@ impl BrowserCapability {
                 }
                 *guard = Some(browser);
             }
+            if slot.is_none() {
+                return Ok(None);
+            }
             let page = match guard.as_ref() {
                 Some(browser) => match browser.new_page("about:blank").await {
                     Ok(page) => page,
@@ -422,7 +502,6 @@ impl BrowserCapability {
                         // handler after releasing this guard.
                         let handler = self.state.handler.lock().await.take();
                         self.state.running.store(false, Ordering::Relaxed);
-                        *self.state.page.lock().await = None;
                         drop(guard);
                         if let Some(browser) = browser {
                             close_browser(browser).await;
@@ -440,7 +519,6 @@ impl BrowserCapability {
                 let browser = guard.take();
                 let handler = self.state.handler.lock().await.take();
                 self.state.running.store(false, Ordering::Relaxed);
-                *self.state.page.lock().await = None;
                 drop(guard);
                 if let Some(browser) = browser {
                     close_browser(browser).await;
@@ -450,16 +528,17 @@ impl BrowserCapability {
                 }
                 return Err(error);
             }
-            // Publish before dropping the browser mutex. A concurrent shutdown
-            // then clears this page after acquiring the same mutex, so the
-            // write cannot resurrect stale state after `stop` returns.
-            *self.state.page.lock().await = Some(page.clone());
-            page
+            // The generation is read before the browser mutex is let go, so a
+            // stop that follows makes this page stale rather than current.
+            (page, self.state.generation.load(Ordering::SeqCst))
         };
-        Ok(page)
+        if let Some(slot) = slot.as_deref_mut() {
+            *slot = Some((generation, page.clone()));
+        }
+        Ok(Some(page))
     }
 
-    /// Close the running Chrome and clear this capability's current page.
+    /// Close the running Chrome: every session's page goes stale with it.
     pub async fn stop(&self) {
         let closed_epoch = self.close_admission();
         let _lifecycle = self.state.lifecycle.lock().await;
@@ -477,7 +556,6 @@ impl BrowserCapability {
             finish_handler(handler).await;
         }
         self.state.running.store(false, Ordering::Relaxed);
-        *self.state.page.lock().await = None;
     }
 
     /// Stop the current Chrome and relaunch it with this instance's settings.
@@ -497,17 +575,66 @@ impl BrowserCapability {
         let epoch = self
             .reopen_admission(closed_epoch)
             .ok_or_else(|| String::from(BrowserError::LifecycleChanged))?;
-        self.get_page_for_epoch(true, epoch)
+        self.open(true, epoch, None)
             .await
             .map(|_| ())
             .map_err(String::from)
     }
 
+    /// A session's boundary: close the pages of sessions whose state was
+    /// dropped, and stop Chrome only when no session holds a page any more.
+    /// It takes no admission away, so a call in flight in another session
+    /// finishes: the process is stopped by the last session to let go of it,
+    /// never by one that starts or resets.
+    async fn release_sessions(&self) {
+        let _lifecycle = self.state.lifecycle.lock().await;
+        let pages = std::mem::take(
+            &mut *self
+                .state
+                .released
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        // Checked again under the browser mutex that a launch for a session
+        // needs, so a session that took hold after the first look keeps Chrome.
+        let idle = if self.state.sessions.load(Ordering::SeqCst) == 0 && self.is_running() {
+            let mut guard = self.state.browser.lock().await;
+            if self.state.sessions.load(Ordering::SeqCst) == 0 {
+                self.state.generation.fetch_add(1, Ordering::SeqCst);
+                let handler = self.state.handler.lock().await.take();
+                self.state.running.store(false, Ordering::Relaxed);
+                Some((guard.take(), handler))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        match idle {
+            Some((browser, handler)) => {
+                // The pages go with the process.
+                drop(pages);
+                if let Some(browser) = browser {
+                    close_browser(browser).await;
+                }
+                if let Some(handler) = handler {
+                    finish_handler(handler).await;
+                }
+            }
+            None => {
+                for page in pages {
+                    let _ = tokio::time::timeout(BROWSER_IO_TIMEOUT, page.close()).await;
+                }
+            }
+        }
+    }
+
     async fn focus_element(
         &self,
+        ctx: &CapabilityContext,
         selector: &str,
     ) -> Result<chromiumoxide::element::Element, BrowserError> {
-        let page = self.get_page(false).await?;
+        let page = self.get_page(ctx, false).await?;
         let element =
             page.find_element(selector)
                 .await
@@ -585,8 +712,11 @@ impl Capability for BrowserCapability {
         self.configure_lifecycle(cfg);
     }
 
+    /// Only this session's own: its state, with its page, was dropped by the
+    /// bundle just before, so the page is detached here and Chrome stays for
+    /// any other session that uses it.
     async fn reset_session(&self) {
-        self.stop().await;
+        self.release_sessions().await;
     }
 
     async fn shutdown(&self) {

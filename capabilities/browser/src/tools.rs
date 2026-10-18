@@ -111,10 +111,11 @@ impl BrowserCapability {
     #[tracing::instrument(name = "tool.browser_navigate", skip_all, fields(tool.url = %args.url))]
     pub(super) async fn browser_navigate(
         &self,
+        ctx: CapabilityContext,
         args: NavigateArgs,
     ) -> Result<ToolResponse<NavigateData>, String> {
         validate_url(&args.url)?;
-        let page = self.get_page(true).await?;
+        let page = self.get_page(&ctx, true).await?;
         page.goto(&args.url).await.map_err(BrowserError::from)?;
         page.wait_for_navigation()
             .await
@@ -152,10 +153,11 @@ impl BrowserCapability {
     #[tracing::instrument(name = "tool.browser_snapshot", skip_all)]
     pub(super) async fn browser_snapshot(
         &self,
+        ctx: CapabilityContext,
         args: SnapshotArgs,
     ) -> Result<ToolResponse<SnapshotData>, String> {
         let SnapshotArgs {} = args; // no inputs; consume to satisfy the macro
-        let page = self.get_page(false).await?;
+        let page = self.get_page(&ctx, false).await?;
         let title = page
             .get_title()
             .await
@@ -185,9 +187,10 @@ impl BrowserCapability {
     #[tracing::instrument(name = "tool.browser_click", skip_all, fields(tool.selector = %args.selector))]
     pub(super) async fn browser_click(
         &self,
+        ctx: CapabilityContext,
         args: ClickArgs,
     ) -> Result<ToolResponse<ActionData>, String> {
-        self.focus_element(&args.selector).await?;
+        self.focus_element(&ctx, &args.selector).await?;
         Ok(ToolResponse::ok(
             format!("clicked `{}`", args.selector),
             ActionData {
@@ -206,9 +209,10 @@ impl BrowserCapability {
     #[tracing::instrument(name = "tool.browser_type", skip_all, fields(tool.selector = %args.selector))]
     pub(super) async fn browser_type(
         &self,
+        ctx: CapabilityContext,
         args: TypeArgs,
     ) -> Result<ToolResponse<ActionData>, String> {
-        let element = self.focus_element(&args.selector).await?;
+        let element = self.focus_element(&ctx, &args.selector).await?;
         element
             .type_str(&args.text)
             .await
@@ -235,7 +239,7 @@ impl BrowserCapability {
         args: ScreenshotArgs,
     ) -> Result<ToolResponse<ScreenshotData>, String> {
         use chromiumoxide::page::ScreenshotParams;
-        let page = self.get_page(false).await?;
+        let page = self.get_page(&ctx, false).await?;
         let bytes = page
             .screenshot(ScreenshotParams::builder().build())
             .await
