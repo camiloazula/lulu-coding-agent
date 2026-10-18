@@ -1,0 +1,75 @@
+//! The project config of a folder, read on its own: what a host with several
+//! workspaces needs, since [`super::load_config`] reads the working directory's.
+//!
+//! A [`ProjectFile`] is the nearest `.lulu/config.yaml` at or above a folder,
+//! parsed once. It is laid over the user's config ([`ProjectFile::over`]) with
+//! the same merge and the same refusals as the loader's, whenever that config
+//! changes, with no file read; and it says what it tried to set that only the
+//! user's own file may ([`ProjectFile::ignored`]), for the notices every
+//! frontend gives once.
+
+use std::path::{Path, PathBuf};
+
+use super::{
+    find_project_config, key_route, merge, parse_file, project_overrides, project_telemetry,
+    ConfigError, IgnoredApiKeys, IgnoredProjectSettings, IgnoredProjectTelemetry, ProjectForbids,
+};
+use crate::schema::Config;
+
+/// A project's config file, parsed.
+#[derive(Debug, Clone)]
+pub struct ProjectFile {
+    path: PathBuf,
+    doc: Config,
+}
+
+/// What a project file tried to set and lulu does not honour, each as the data
+/// its notice is made from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ignored {
+    pub api_keys: Option<IgnoredApiKeys>,
+    pub telemetry: Option<IgnoredProjectTelemetry>,
+    pub settings: Option<IgnoredProjectSettings>,
+    pub forbids: Option<ProjectForbids>,
+}
+
+impl ProjectFile {
+    /// The project config at or above `folder`: `Ok(None)` when there is none
+    /// (or the only one found is a user-global file, which is never a
+    /// project's), an error when the file cannot be read or parsed.
+    pub fn find(folder: &Path) -> Result<Option<Self>, ConfigError> {
+        let Some(path) = find_project_config(folder) else {
+            return Ok(None);
+        };
+        let doc = parse_file(&path)?;
+        Ok(Some(Self { path, doc }))
+    }
+
+    /// The file.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// `global` with this file merged over it, as the loader merges the
+    /// working directory's: refused when the result has a provider with no
+    /// protocol, and a provider whose route the file moves loses its key.
+    pub fn over(&self, global: &Config) -> Result<Config, ConfigError> {
+        let mut merged = merge(global.clone(), self.doc.clone());
+        super::check_protocols(&self.path, &merged)?;
+        key_route::withhold_keys(global, &mut merged, &self.path);
+        Ok(merged)
+    }
+
+    /// What this file set that lulu ignores. `global` is the user's own
+    /// config; `merged` is the config [`Self::over`] made of it.
+    #[must_use]
+    pub fn ignored(&self, global: &Config, merged: &Config) -> Ignored {
+        Ignored {
+            api_keys: super::api_keys_in_file(&self.path, false),
+            telemetry: project_telemetry::project_telemetry_in(self.path.clone()),
+            settings: project_overrides::project_settings_in(self.path.clone(), global),
+            forbids: project_overrides::project_forbids_in(merged, self.path.clone()),
+        }
+    }
+}

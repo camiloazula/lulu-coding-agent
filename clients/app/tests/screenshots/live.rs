@@ -403,6 +403,16 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     );
     super::commands::then_run_them_live(&mut cx, handle.into(), &shell, &ws);
 
+    super::closing::then_close_and_own_config(
+        &mut cx,
+        handle.into(),
+        &shell,
+        &fleet,
+        &kept_saver,
+        &state_path,
+        &requests,
+    );
+
     bridge
         .block_on_for(DEADLINE, async move { fleet.shutdown().await })
         .expect("the agents stop");

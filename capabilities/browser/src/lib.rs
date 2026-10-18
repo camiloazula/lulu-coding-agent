@@ -287,7 +287,11 @@ impl BrowserCapability {
             .map(|_| open_epoch)
     }
 
-    fn is_accepting_work(&self) -> bool {
+    /// Whether the capability admits work: it has been adopted by a bundle and
+    /// no permanent shutdown has closed it. A host that stops one agent of
+    /// several checks that the browser they share was left alone.
+    #[must_use]
+    pub fn is_accepting_work(&self) -> bool {
         !self.state.shutdown_requested.load(Ordering::SeqCst)
             && self.state.lifecycle_epoch.load(Ordering::SeqCst) & 1 == 1
     }

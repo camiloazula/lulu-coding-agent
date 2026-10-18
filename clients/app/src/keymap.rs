@@ -37,8 +37,13 @@ pub enum Act {
     /// Commit the session's changes, from the Changes tab (`⌘⏎`).
     Commit,
     /// Close the palette, the inspector, a popover, the pane's top layer or the
-    /// pane, then the window, in that order (`⌘W`).
+    /// pane, then the session in front (the window, when it is the only one and
+    /// has said nothing), in that order (`⌘W`).
     CloseTop,
+    /// Close the session in front: what `⌘W` does once nothing else is open.
+    CloseSession,
+    /// Close the workspace of the session in front, and its sessions (`⇧⌘W`).
+    CloseWorkspace,
     /// Show or hide the sidebar (`⌘B`).
     ToggleSidebar,
     /// The Help window's About section.
@@ -60,6 +65,8 @@ impl Act {
             Self::ReviewPane => "Review pane".to_string(),
             Self::Commit => "Commit changes".to_string(),
             Self::CloseTop => "Close".to_string(),
+            Self::CloseSession => "Close session".to_string(),
+            Self::CloseWorkspace => "Close workspace".to_string(),
             Self::ToggleSidebar => "Toggle sidebar".to_string(),
             Self::About => format!("About {}", crate::APP_NAME),
         }
@@ -71,7 +78,11 @@ impl Act {
     #[must_use]
     pub const fn context(self) -> Option<&'static str> {
         match self {
-            Self::Palette | Self::About | Self::CloseTop | Self::Command(_) => None,
+            Self::Palette
+            | Self::About
+            | Self::CloseTop
+            | Self::CloseSession
+            | Self::Command(_) => None,
             Self::CycleMode
             | Self::NewSession
             | Self::OpenWorkspace
@@ -79,6 +90,7 @@ impl Act {
             | Self::Switch(_)
             | Self::ReviewPane
             | Self::Commit
+            | Self::CloseWorkspace
             | Self::ToggleSidebar => Some(WORKSPACE),
         }
     }
@@ -346,6 +358,13 @@ pub const BINDINGS: &[Binding] = &[
         chord("cmd-8", Act::Switch(8)),
         chord("cmd-9", Act::Switch(9)),
     ]),
+    Binding::new(
+        Sessions,
+        "",
+        "Close workspace",
+        "Its sessions close with it; a turn or a question waiting asks first",
+    )
+    .chords(&[chord("cmd-shift-w", Act::CloseWorkspace)]),
     Binding::new(ReviewPane, "← →", "Previous or next step", ""),
     Binding::new(ReviewPane, "↑ ↓", "Scroll", "Steps: a step's whole content"),
     Binding::new(
@@ -416,7 +435,7 @@ pub const BINDINGS: &[Binding] = &[
         Window,
         "",
         "Close",
-        "The palette, the inspector, a popover, the pane, then the window",
+        "The palette, the inspector, a popover, the pane, then the session, then the window",
     )
     .chords(&[chord("cmd-w", Act::CloseTop)]),
     Binding::new(Window, "", "Quit", "")
@@ -581,6 +600,7 @@ mod tests {
             (Act::ReviewPane, "⇧⌘O"),
             (Act::Commit, "⌘⏎"),
             (Act::CloseTop, "⌘W"),
+            (Act::CloseWorkspace, "⇧⌘W"),
             (Act::ToggleSidebar, "⌘B"),
         ] {
             assert_eq!(

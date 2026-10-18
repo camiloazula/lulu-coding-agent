@@ -44,7 +44,7 @@ pub(crate) enum Seen {
 }
 
 /// A folder named `name` in the boards' temporary directory.
-fn folder(name: &str) -> PathBuf {
+pub(crate) fn folder(name: &str) -> PathBuf {
     let dir = super::golden::scratch().join(name);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -66,7 +66,7 @@ fn saved(list: &[(&str, &str, &str)]) -> Vec<SessionRow> {
 }
 
 /// A scripted session in `path`, saved as `id`, on a still clock.
-fn session(
+pub(crate) fn session(
     window: &mut Window,
     cx: &mut App,
     path: &Path,
@@ -144,7 +144,7 @@ fn stand_in_with(bridge: &Bridge, saver: Arc<Saver>) -> (Link, Arc<Mutex<Vec<See
 }
 
 /// The question the second workspace's board session asks.
-fn bridge_question(approval_id: u64) -> Vec<AgentEvent> {
+pub(crate) fn bridge_question(approval_id: u64) -> Vec<AgentEvent> {
     vec![
         super::boards::run("c9", "cargo test -p coco-mcp"),
         AgentEvent::ApprovalRequest {
@@ -159,16 +159,16 @@ fn bridge_question(approval_id: u64) -> Vec<AgentEvent> {
 
 /// A window of scripted sessions over a [`Shell`] with the boards' two
 /// workspaces in its sidebar.
-struct Rig {
-    handle: WindowHandle<Root>,
-    shell: Entity<Shell>,
-    sessions: Vec<Entity<Workspace>>,
-    record: Rc<RefCell<Record>>,
+pub(crate) struct Rig {
+    pub(crate) handle: WindowHandle<Root>,
+    pub(crate) shell: Entity<Shell>,
+    pub(crate) sessions: Vec<Entity<Workspace>>,
+    pub(crate) record: Rc<RefCell<Record>>,
 }
 
 /// Open a window `width` wide over the sessions `wire` makes, listed under the
 /// boards' two workspaces, with `front` in front.
-fn rig(
+pub(crate) fn rig(
     cx: &mut HeadlessAppContext,
     width: f32,
     front: usize,
@@ -245,25 +245,25 @@ fn rig(
 
 impl Rig {
     /// Play `events` into session `at`.
-    fn play(&self, cx: &mut HeadlessAppContext, at: usize, events: Vec<AgentEvent>) {
+    pub(crate) fn play(&self, cx: &mut HeadlessAppContext, at: usize, events: Vec<AgentEvent>) {
         cx.update(|cx| {
             self.sessions[at].update(cx, |ws, cx| ws.apply_events(events, cx));
         });
         render(cx, self.handle);
     }
 
-    fn begin(&self, cx: &mut HeadlessAppContext, at: usize, prompt: &str) {
+    pub(crate) fn begin(&self, cx: &mut HeadlessAppContext, at: usize, prompt: &str) {
         cx.update(|cx| {
             self.sessions[at].update(cx, |ws, cx| ws.begin_turn(prompt, cx));
         });
         render(cx, self.handle);
     }
 
-    fn front(&self, cx: &mut HeadlessAppContext) -> usize {
+    pub(crate) fn front(&self, cx: &mut HeadlessAppContext) -> usize {
         cx.update(|cx| self.shell.read(cx).front_index())
     }
 
-    fn row(&self, cx: &mut HeadlessAppContext, at: usize) -> (String, String) {
+    pub(crate) fn row(&self, cx: &mut HeadlessAppContext, at: usize) -> (String, String) {
         let label = cx
             .update_window(self.handle.into(), |_, window, _| {
                 window
@@ -1100,6 +1100,11 @@ pub(crate) fn scripted(body: &str) -> (Duration, Option<String>) {
         .and_then(|message| message["content"].as_str())
         .unwrap_or_default()
         .to_string();
+    if last_user.contains("stuck answer") {
+        // Longer than any test waits: a turn that is running until it is
+        // stopped.
+        return (Duration::from_mins(2), None);
+    }
     if last_user.contains("slow answer") {
         return (Duration::from_millis(1500), None);
     }
@@ -1150,7 +1155,7 @@ fn write_note(path: &str) -> String {
         .collect()
 }
 
-fn wait_until(
+pub(crate) fn wait_until(
     cx: &mut HeadlessAppContext,
     handle: gpui_kit::AnyWindowHandle,
     what: &str,
@@ -1170,7 +1175,7 @@ fn wait_until(
 }
 
 /// Type `text` into the session in front and send it.
-fn say(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle, text: &str) {
+pub(crate) fn say(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle, text: &str) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.input(text, cx);
@@ -1673,10 +1678,10 @@ pub(crate) fn then_two_workspaces(
     });
 }
 
-fn cx_ref(cx: &mut HeadlessAppContext) -> &mut HeadlessAppContext {
+pub(crate) fn cx_ref(cx: &mut HeadlessAppContext) -> &mut HeadlessAppContext {
     cx
 }
 
-fn handle_of(handle: gpui_kit::AnyWindowHandle) -> WindowHandle<Root> {
+pub(crate) fn handle_of(handle: gpui_kit::AnyWindowHandle) -> WindowHandle<Root> {
     handle.downcast::<Root>().expect("the app's window")
 }

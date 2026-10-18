@@ -339,13 +339,22 @@ impl Workspace {
             | Act::SearchSessions
             | Act::Switch(_)
             | Act::ToggleSidebar => self.ask_shell(act, window, cx),
-            // The palette, then the popover, then the pane, then the window
-            // (§6).
+            // A close the window is asking about is answered by the key that
+            // asked: the second press closes.
+            Act::CloseTop | Act::CloseSession if self.shell_asks(cx) => {
+                self.ask_shell(Act::CloseSession, window, cx);
+            }
+            // The palette, then the popover, then the pane, then the session
+            // and last the window (§6, §13).
             Act::CloseTop if self.palette.is_some() => self.close_palette(window, cx),
             Act::CloseTop if self.inspector_open() => self.close_inspector(window, cx),
             Act::CloseTop if self.composer.open.is_some() => self.close_popover(window, cx),
             Act::CloseTop if self.pane_has_layer() => self.close_pane_top(window, cx),
+            Act::CloseTop if self.shell().is_some() => {
+                self.ask_shell(Act::CloseSession, window, cx);
+            }
             Act::CloseTop => window.remove_window(),
+            Act::CloseSession | Act::CloseWorkspace => self.ask_shell(act, window, cx),
             Act::ReviewPane => self.toggle_pane(window, cx),
             Act::Commit => self.commit_key(window, cx),
         }
@@ -395,6 +404,12 @@ impl Workspace {
             // the last step; it is not listed (`⇧⌘O` is the window's way).
             Builtin::Expand => self.expand(window, cx),
         }
+    }
+
+    /// Whether the window is asking whether to close a session or a workspace.
+    fn shell_asks(&self, cx: &Context<Self>) -> bool {
+        self.shell()
+            .is_some_and(|shell| shell.read(cx).is_asking_to_close())
     }
 
     /// Ask the window this session is one of to do `act`, once this update is

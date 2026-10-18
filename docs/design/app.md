@@ -197,7 +197,9 @@ current workspace, `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9
 switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
 `⌘,` settings, `⌘W` closes the palette, the context inspector, a tray
 popover, the pane's top layer (the commit dialog, the revert question, its
-search) or the pane, then the window, in that order. Keys are spelled the way the menu
+search) or the pane, then the session in front (the window, when it is the
+only one and has said nothing), in that order, `⇧⌘W` the workspace of the
+session in front with its sessions. Keys are spelled the way the menu
 bar spells them (`⇧⌘F`, `⇧⌘O`): one spelling, derived from the stroke.
 
 There is no hint row under the composer. A window is discoverable in three
@@ -709,6 +711,7 @@ Sixteen boards, thirty-two references (each board is `app-<name>-dark.png` and
 | Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: two files, the first one's diff against its base, Open in editor, Revert file and Commit 2 files… (§14) |
 | Approval | `app-approval-dark.png`, `app-approval-light.png` | 1100 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
 | Approval, two workspaces | `app-approval-sessions-dark.png`, `app-approval-sessions-light.png` | 1440 × 900 | The sidebar marking this session and another workspace's as waiting, and that session's question as a notification with Allow once / Deny / Open session |
+| Close ask | `app-close-ask-dark.png`, `app-close-ask-light.png` | 1440 × 900 | `⌘W` pressed on a session whose turn runs: the card over the top of the window asking `Close “refactor the bridge”?`, with Close session, Keep open and the keys `⏎ or ⌘W` closes and `esc` keeps (§13) |
 | Model popover | `app-model-popover-dark.png`, `app-model-popover-light.png` | 1440 × 900 | The tray's model pressed; the picker over the composer with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
 | Context inspector | `app-context-dark.png`, `app-context-light.png` | 1440 × 900 | The meter at 82% pressed; the stacked bar and its legend, what compacting would free, Compact now |
 | Context inspector, limits | `app-context-limits-dark.png`, `app-context-limits-light.png` | 1440 × 900 | The same with Engine and limits… opened: `/model`'s read-only rows inside the popover |
@@ -800,11 +803,34 @@ Where several sessions and workspaces differ from the first design, and why:
   capability last, so one for all would hand a folder's servers another's
   folder); the sessions of a folder share theirs, and the Settings window drives
   the first folder's (a change to the server list reaches another folder's
-  capability when its agents rebuild). The browser is shared. There is no way to
-  close a session yet: its agent lives until the app quits. An agent that is
+  capability when its agents rebuild). The browser is shared. An agent that is
   being started is counted: asking again for the same saved session (a double
   click, `⌘N` twice, Pick up and a search hit) starts nothing, and the session
   is the new agent's from the moment it is adopted, before its turns are read.
+- **Closing a session or a workspace** (`views/shell/closing.rs`,
+  `Fleet::close`). `⌘W` (once the palette, the inspector, a popover and the
+  pane have nothing open), the `×` that shows on a session's row when it is
+  hovered, or File › Close closes a session; `⇧⌘W`, the `×` on a workspace's
+  header or File › Close workspace closes a workspace and every session open in
+  it. A turn running or a question waiting asks first, on a card of the window's
+  (the Close ask board: `⏎` or `⌘W` again closes, `esc` or Keep open leaves
+  everything as it was, and a workspace's card counts what runs and waits);
+  nothing asks of a session that is doing nothing. Closing stops the session's
+  agent without the agent's own shutdown, which would tear down every capability
+  in its bundle, the shared MCP and browser among them: its turn is cancelled
+  and waited for (five seconds at most), its loop is ended where it stands, and
+  only what the agent owns alone, its memory capability's claims on ids it
+  reserved and never saved, is released. The other sessions run on; a waiting
+  question is not answered for you, its turn is stopped. The session stays the
+  memory capability's, saved as it was and listed in its workspace. A workspace
+  closed leaves the sidebar, its sessions leave the window, its MCP servers stop
+  (the first folder's are the Settings window's and stay), and `app-state.json`
+  forgets it with the next write. The window is never left with no session
+  while it has a workspace: closing the last open session starts an empty one
+  in its workspace, and the nearest session of the workspace comes to the front
+  when the one in front closes. `⌘W` on the only session, when it has said
+  nothing, closes the window as it did; closing the last workspace leaves the
+  window saying `No workspace is open` with `⌘O`.
 - **Each session is a `Workspace` entity** with its own agent, conversation,
   transcript list, pane (and its width), composer text, queue, popovers, facts
   and question, so switching loses nothing and a turn goes on behind. `Shell`
@@ -816,13 +842,18 @@ Where several sessions and workspaces differ from the first design, and why:
   when it comes to the front.
 - **The folder** the first session works in is the one the app was started in,
   unless that is `/` (what the Finder starts an app in): then the workspace it
-  was last left on, else the home folder. The config the app runs on is the
-  user's file with the project config of that folder, and only in that folder:
-  an agent in any other runs on the user's file alone, because a cloned
+  was last left on, else the home folder. The config an agent runs on is the
+  user's file with the project config of its own folder over it, read from that
+  folder (`agent::project_config::read_folder`, which `Fleet::start` calls for
+  every folder but the first, whose config is read at boot): a cloned
   repository's `instructions` are added to the prompt as workspace content and
-  must not follow a session into another repository. A folder's own
-  `.lulu/config.yaml` is not read for it yet. A config saved in Settings is
-  handed to every agent with the renames, each for its own folder and
+  must not follow a session into another repository, so a folder never has
+  another's. What a folder's project config may not set (telemetry, a program,
+  an address, a credential, a permission, a slot's backend) is ignored and said
+  in the TUI's words (tui.md §9.9) as notices on the folder's first session,
+  once for each time the workspace is opened. A config saved in Settings is
+  handed to every agent with the renames, each for its own folder (the user's
+  file with that folder's project config over it, never the first folder's) and
   session, and the tray of a session follows its agent's answer.
 - **State beside a session's name** is the agent's: `⠋` and `running` while a
   turn runs; `⊘` and `waiting on you` while a question waits; `▲` and `stopped
@@ -879,15 +910,22 @@ Where several sessions and workspaces differ from the first design, and why:
   pane's width (its left edge is dragged, 320 to 760 px), whether the sidebar
   is shown and the workspaces, in `app-state.json` in the Lulu home, written
   off the window's thread 400 ms after a change. Nothing of a session is in it.
-- **Not built**: closing a session or a workspace, reordering, an unread count
-  per workspace, and a branch for a worktree (`.git` is a file there, which the
-  workspace-context capability does not read either).
+- **Not built**: reordering, an unread count per workspace, and a branch for a
+  worktree (`.git` is a file there, which the workspace-context capability does
+  not read either).
 - Tests: `tests/screenshots/sessions.rs` draws the two boards and walks the
   states, `⌘1…9`, the cards and the system notices with a stand-in agent, and, in
   the live test, runs two sessions in two workspaces at once on real agents
   against a loopback fake model, answers a question from the other session's
   card (the file is written in that workspace only), opens a session found by
   search at its turn and reads back what the window kept.
+  `tests/screenshots/closing.rs` draws the Close ask board, walks the asks on
+  scripted sessions and, in the live test, closes a session mid-turn on a real
+  agent (it asks, `esc` keeps, then it closes and the agent stops while the
+  others still answer), closes a workspace and checks `app-state.json`, and
+  opens a workspace whose own `.lulu/config.yaml` chooses the model (the
+  request names it) and sets what a project may not (the notices);
+  `fleet.rs` checks that closing one agent leaves the browser admitting work.
 
 ## 14. Review
 

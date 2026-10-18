@@ -5,6 +5,7 @@ use thiserror::Error;
 
 pub(crate) mod key_route;
 mod merge;
+mod project_file;
 mod project_overrides;
 mod project_providers;
 mod project_telemetry;
@@ -12,6 +13,7 @@ mod writer;
 
 pub(crate) use key_route::address_spelling;
 use merge::{merge, merge_global};
+pub use project_file::{Ignored, ProjectFile};
 pub use project_overrides::{
     is_global_only, project_forbids, project_may_set, project_settings, IgnoredProjectSettings,
     ProjectForbids, GLOBAL_ENABLED, GLOBAL_ONLY, PROJECT_MAY_SET, SLOT_BACKENDS,
