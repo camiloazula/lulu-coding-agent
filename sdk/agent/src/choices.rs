@@ -38,7 +38,7 @@ pub struct Choice {
 }
 
 impl Choice {
-    fn choice(id: &str, label: &str, chosen: bool, group: &'static str) -> Self {
+    fn pick(id: &str, label: &str, chosen: bool, group: &'static str) -> Self {
         Self {
             id: id.to_string(),
             label: label.to_string(),
@@ -51,7 +51,7 @@ impl Choice {
     fn locked(id: &str, label: &str, why: &'static str, group: &'static str) -> Self {
         Self {
             locked: Some(why),
-            ..Self::choice(id, label, false, group)
+            ..Self::pick(id, label, false, group)
         }
     }
 
@@ -70,7 +70,7 @@ impl Choice {
 pub fn effort_levels(levels: &[&'static str], current: &str) -> Vec<Choice> {
     levels
         .iter()
-        .map(|level| Choice::choice(level, level, *level == current, EFFORT_GROUP))
+        .map(|level| Choice::pick(level, level, *level == current, EFFORT_GROUP))
         .collect()
 }
 
@@ -88,7 +88,7 @@ pub fn thinking(state: Option<&str>) -> Vec<Choice> {
         Some(state) => ["on", "off"]
             .into_iter()
             .map(|value| {
-                Choice::choice(
+                Choice::pick(
                     &format!("{THINKING_ID}{value}"),
                     value,
                     value == state,

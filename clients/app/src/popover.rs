@@ -1,0 +1,450 @@
+//! The tray's popovers as plain data (`app.md` §9.12): a title row with its
+//! scope and `⌘S` where a save applies, a filter, rows in groups, a detail
+//! line for the focused row, and a keys row. This holds what a popover shows
+//! and how its focus and filter move; `views::popover` draws it and
+//! `popovers` builds one from the agent's facts. Nothing here touches a
+//! window, so its tests run without one.
+//!
+//! The rules are the TUI's sheet (`tui.md` §9.12): letters filter (space is
+//! a letter, matching label, description or group in any case), `↑↓` move
+//! over the rows that can be chosen (a locked row is skipped), `enter`
+//! chooses, `⌘S` chooses and saves as the default, `esc` closes.
+
+/// What the popover's title row says about where a choice applies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// This session only; `⌘S` makes the choice the default too.
+    Session,
+    /// Read only, nothing to choose.
+    ReadOnly,
+}
+
+impl Scope {
+    /// The words after the title.
+    pub const fn words(self) -> &'static str {
+        match self {
+            Scope::Session => "applies to this session",
+            Scope::ReadOnly => "read only",
+        }
+    }
+
+    /// Whether `⌘S` saves a choice as the default.
+    pub const fn saves(self) -> bool {
+        matches!(self, Scope::Session)
+    }
+}
+
+/// What a row is and does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// One of the group: `enter` chooses it; `chosen` marks the one in use.
+    Choice { chosen: bool },
+    /// Opens elsewhere (Settings): `enter` follows it.
+    Link,
+    /// Cannot be chosen, and says why; the cursor skips it.
+    Locked,
+}
+
+/// One row of a popover.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    /// What the sheet answers with.
+    pub id: String,
+    pub label: String,
+    /// The muted words after the label.
+    pub describe: String,
+    /// The fact on the right: `in use`, or the link's words.
+    pub value: String,
+    /// The group heading it sits under, `None` for an ungrouped list.
+    pub group: Option<String>,
+    /// The line under the list while the row has the focus.
+    pub detail: Option<String>,
+    pub kind: Kind,
+    /// Its words are an error and drawn in `err`.
+    pub failing: bool,
+}
+
+impl Row {
+    fn new(id: &str, label: &str, kind: Kind) -> Self {
+        Self {
+            id: id.to_string(),
+            label: label.to_string(),
+            describe: String::new(),
+            value: String::new(),
+            group: None,
+            detail: None,
+            kind,
+            failing: false,
+        }
+    }
+
+    /// A row to choose; `chosen` marks the one in use.
+    pub fn choice(id: &str, label: &str, chosen: bool) -> Self {
+        let row = Self::new(id, label, Kind::Choice { chosen });
+        if chosen {
+            row.value("in use")
+        } else {
+            row
+        }
+    }
+
+    /// A row that opens elsewhere.
+    pub fn link(id: &str, label: &str) -> Self {
+        Self::new(id, label, Kind::Link)
+    }
+
+    /// A row that cannot be chosen.
+    pub fn locked(id: &str, label: &str) -> Self {
+        Self::new(id, label, Kind::Locked)
+    }
+
+    pub fn describe(mut self, words: &str) -> Self {
+        self.describe = words.to_string();
+        self
+    }
+
+    pub fn value(mut self, words: &str) -> Self {
+        self.value = words.to_string();
+        self
+    }
+
+    pub fn in_group(mut self, group: &str) -> Self {
+        self.group = Some(group.to_string());
+        self
+    }
+
+    pub fn detail(mut self, words: &str) -> Self {
+        self.detail = Some(words.to_string());
+        self
+    }
+
+    pub fn failing(mut self) -> Self {
+        self.failing = true;
+        self
+    }
+
+    /// Whether `enter` does something on it.
+    pub fn actionable(&self) -> bool {
+        !matches!(self.kind, Kind::Locked)
+    }
+
+    /// Whether the filter keeps it: the words match its label, its
+    /// description or its group, in any case.
+    fn matches(&self, filter: &str) -> bool {
+        if filter.is_empty() {
+            return true;
+        }
+        let filter = filter.to_lowercase();
+        [
+            Some(self.label.as_str()),
+            Some(self.describe.as_str()),
+            self.group.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|field| field.to_lowercase().contains(&filter))
+    }
+}
+
+/// What a key in a popover asks of the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// Nothing for the window to do.
+    None,
+    /// Choose the row `id`; with `save`, also make it the default.
+    Choose { id: String, save: bool },
+    /// Follow the link row `id`.
+    Follow(String),
+    /// Close the popover.
+    Close,
+}
+
+/// A popover: its words, its rows, its filter and its focus.
+#[derive(Clone, Debug)]
+pub struct Sheet {
+    pub title: String,
+    pub scope: Scope,
+    /// The link in the title row's corner (`Providers…`), if the popover has
+    /// one: its label and the id it follows.
+    pub corner: Option<(String, String)>,
+    /// A line of guidance under the list, above the keys.
+    pub note: Option<String>,
+    /// What the list says when it has no rows.
+    pub empty: String,
+    rows: Vec<Row>,
+    filter: String,
+    /// The focused row's id, kept across a refresh of the rows.
+    focus: Option<String>,
+    /// The person moved the focus or typed: the rows no longer pull it back
+    /// to the one in use.
+    moved: bool,
+}
+
+impl Sheet {
+    pub fn new(title: &str, scope: Scope, rows: Vec<Row>) -> Self {
+        let mut sheet = Self {
+            title: title.to_string(),
+            scope,
+            corner: None,
+            note: None,
+            empty: "nothing to choose".to_string(),
+            rows,
+            filter: String::new(),
+            focus: None,
+            moved: false,
+        };
+        sheet.focus_chosen();
+        sheet
+    }
+
+    pub fn with_corner(mut self, label: &str, id: &str) -> Self {
+        self.corner = Some((label.to_string(), id.to_string()));
+        self
+    }
+
+    pub fn with_note(mut self, words: &str) -> Self {
+        self.note = Some(words.to_string());
+        self
+    }
+
+    pub fn with_empty(mut self, words: &str) -> Self {
+        self.empty = words.to_string();
+        self
+    }
+
+    /// Every row, filtered or not.
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    /// The rows the filter keeps, in order.
+    pub fn visible(&self) -> Vec<&Row> {
+        self.rows
+            .iter()
+            .filter(|row| row.matches(&self.filter))
+            .collect()
+    }
+
+    /// The filter as typed.
+    pub fn filter(&self) -> &str {
+        &self.filter
+    }
+
+    /// The focused row, if the filter leaves any.
+    pub fn focused(&self) -> Option<&Row> {
+        let visible = self.visible();
+        self.focus
+            .as_deref()
+            .and_then(|id| visible.iter().find(|row| row.id == id).copied())
+            .or_else(|| visible.iter().find(|row| row.actionable()).copied())
+            .or_else(|| visible.first().copied())
+    }
+
+    /// Put the focus on the row `id`, if the filter shows it.
+    pub fn focus_on(&mut self, id: &str) {
+        if self.visible().iter().any(|row| row.id == id) {
+            self.focus = Some(id.to_string());
+            self.moved = true;
+        }
+    }
+
+    /// The focus starts on the row in use.
+    fn focus_chosen(&mut self) {
+        let chosen = self
+            .rows
+            .iter()
+            .find(|row| matches!(row.kind, Kind::Choice { chosen: true }))
+            .map(|row| row.id.clone());
+        self.focus = chosen;
+    }
+
+    /// Replace the rows (a model list that arrived, a setting that moved):
+    /// the focus and the filter stay where they were.
+    pub fn set_rows(&mut self, rows: Vec<Row>) {
+        self.rows = rows;
+        if !self.moved {
+            self.focus_chosen();
+        }
+    }
+
+    /// A character typed: it goes on the filter, and the focus goes to the
+    /// first row that can be chosen.
+    pub fn type_char(&mut self, ch: char) {
+        if ch.is_control() {
+            return;
+        }
+        self.filter.push(ch);
+        self.focus = None;
+        self.moved = true;
+    }
+
+    /// `backspace`: one character off the filter.
+    pub fn backspace(&mut self) {
+        self.filter.pop();
+        self.focus = None;
+        self.moved = true;
+    }
+
+    /// `↑` (negative) or `↓` (positive): over the rows that can be chosen,
+    /// stopping at the ends.
+    pub fn move_focus(&mut self, by: isize) {
+        let visible = self.visible();
+        let order: Vec<&Row> = visible
+            .iter()
+            .copied()
+            .filter(|row| row.actionable())
+            .collect();
+        if order.is_empty() {
+            return;
+        }
+        let at = self
+            .focused()
+            .and_then(|focused| order.iter().position(|row| row.id == focused.id))
+            .unwrap_or(0);
+        let to = at
+            .saturating_add_signed(by)
+            .min(order.len().saturating_sub(1));
+        self.focus = Some(order[to].id.clone());
+        self.moved = true;
+    }
+
+    /// `enter`, or `⌘S` with `save`.
+    pub fn enter(&self, save: bool) -> Answer {
+        let Some(row) = self.focused() else {
+            return Answer::None;
+        };
+        match &row.kind {
+            Kind::Choice { .. } => Answer::Choose {
+                id: row.id.clone(),
+                save,
+            },
+            Kind::Link if !save => Answer::Follow(row.id.clone()),
+            Kind::Link | Kind::Locked => Answer::None,
+        }
+    }
+
+    /// The detail line: the focused row's, else none.
+    pub fn detail(&self) -> Option<&str> {
+        self.focused().and_then(|row| row.detail.as_deref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sheet() -> Sheet {
+        Sheet::new(
+            "Model",
+            Scope::Session,
+            vec![
+                Row::choice("a", "qwen3-coder", false).in_group("OLLAMA"),
+                Row::choice("b", "nemotron", true)
+                    .describe("mlx_lm · 32k window")
+                    .in_group("OPENAI"),
+                Row::locked("c", "thinking").describe("no switch"),
+                Row::link("d", "Provider")
+                    .describe("No API key used")
+                    .in_group("GROQ"),
+                Row::choice("e", "gpt-oss", false).in_group("OPENAI"),
+            ],
+        )
+    }
+
+    #[test]
+    fn the_focus_starts_on_the_row_in_use() {
+        assert_eq!(sheet().focused().unwrap().id, "b");
+        let none = Sheet::new("X", Scope::Session, vec![Row::choice("a", "a", false)]);
+        assert_eq!(none.focused().unwrap().id, "a", "else the first row");
+    }
+
+    #[test]
+    fn the_arrows_skip_a_locked_row_and_stop_at_the_ends() {
+        let mut sheet = sheet();
+        sheet.move_focus(1);
+        assert_eq!(sheet.focused().unwrap().id, "d", "locked c is skipped");
+        sheet.move_focus(1);
+        sheet.move_focus(1);
+        assert_eq!(sheet.focused().unwrap().id, "e", "stops at the last");
+        sheet.move_focus(-10);
+        assert_eq!(sheet.focused().unwrap().id, "a", "stops at the first");
+    }
+
+    #[test]
+    fn letters_filter_by_label_description_or_group_in_any_case() {
+        let mut sheet = sheet();
+        for ch in "OPENAI".chars() {
+            sheet.type_char(ch);
+        }
+        let ids: Vec<_> = sheet.visible().iter().map(|row| row.id.clone()).collect();
+        assert_eq!(ids, ["b", "e"], "the group matches");
+        assert_eq!(sheet.focused().unwrap().id, "b");
+        sheet.backspace();
+        sheet.type_char('x');
+        assert!(sheet.visible().is_empty(), "OPENA + x matches nothing");
+        assert!(sheet.focused().is_none());
+        assert_eq!(sheet.enter(false), Answer::None);
+        let mut spaced = self::sheet();
+        spaced.type_char('3');
+        spaced.type_char(' ');
+        spaced.type_char('c');
+        assert!(spaced.visible().is_empty(), "a space is filter text");
+        spaced.type_char('\u{7}');
+        assert_eq!(spaced.filter(), "3 c", "a control char is not text");
+    }
+
+    #[test]
+    fn enter_chooses_and_save_chooses_and_saves() {
+        let mut sheet = sheet();
+        assert_eq!(
+            sheet.enter(false),
+            Answer::Choose {
+                id: "b".into(),
+                save: false
+            }
+        );
+        assert_eq!(
+            sheet.enter(true),
+            Answer::Choose {
+                id: "b".into(),
+                save: true
+            }
+        );
+        sheet.move_focus(1);
+        assert_eq!(sheet.enter(false), Answer::Follow("d".into()));
+        assert_eq!(sheet.enter(true), Answer::None, "a link saves nothing");
+    }
+
+    #[test]
+    fn a_refresh_of_the_rows_keeps_the_focus_and_the_filter() {
+        let mut sheet = sheet();
+        sheet.type_char('p');
+        sheet.move_focus(1);
+        let rows = sheet.rows().to_vec();
+        sheet.set_rows(rows);
+        assert_eq!(sheet.filter(), "p");
+        assert_eq!(sheet.focused().unwrap().id, "d");
+    }
+
+    #[test]
+    fn the_detail_line_is_the_focused_rows() {
+        let mut sheet = Sheet::new(
+            "Mode",
+            Scope::Session,
+            vec![
+                Row::choice("a", "a", true).detail("about a"),
+                Row::choice("b", "b", false),
+            ],
+        );
+        assert_eq!(sheet.detail(), Some("about a"));
+        sheet.move_focus(1);
+        assert_eq!(sheet.detail(), None);
+    }
+
+    #[test]
+    fn the_scope_says_where_a_choice_applies() {
+        assert_eq!(Scope::Session.words(), "applies to this session");
+        assert!(Scope::Session.saves());
+        assert!(!Scope::ReadOnly.saves());
+    }
+}

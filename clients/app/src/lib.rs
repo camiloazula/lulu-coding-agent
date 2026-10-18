@@ -13,9 +13,13 @@ pub mod assets;
 pub mod boot;
 pub mod bridge;
 pub mod clock;
+pub mod composer;
 pub mod conversation;
 pub mod facts;
+pub mod popover;
+pub mod popovers;
 pub mod sessions;
+pub mod settings;
 pub mod theme;
 pub mod views;
 
@@ -101,6 +105,7 @@ pub fn run() -> anyhow::Result<()> {
         memory,
         workspace,
         facts,
+        saver,
         notices,
         telemetry,
     } = booted;
@@ -109,6 +114,7 @@ pub fn run() -> anyhow::Result<()> {
         bridge: bridge.clone(),
         op_tx,
         memory,
+        saver,
     };
     // Taken once, by the quit observer.
     let teardown = Rc::new(RefCell::new(Some((task, telemetry))));

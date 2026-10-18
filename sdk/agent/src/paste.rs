@@ -5,6 +5,7 @@
 //! like `[Image #N]`: it moves, wraps and deletes with the words around it.
 
 use std::collections::HashMap;
+use std::hash::BuildHasher;
 use std::ops::Range;
 
 /// A paste of more lines than this becomes a chip.
@@ -95,7 +96,10 @@ pub fn chip_ranges(chars: &[char]) -> Vec<(Range<usize>, usize)> {
 }
 
 /// The paste whose chip reads exactly `chip`, among the `pastes` held.
-fn held_in<'a>(chip: &[char], pastes: &'a HashMap<usize, PastedText>) -> Option<&'a PastedText> {
+fn held_in<'a, S: BuildHasher>(
+    chip: &[char],
+    pastes: &'a HashMap<usize, PastedText, S>,
+) -> Option<&'a PastedText> {
     let id = chip_ranges(chip)
         .into_iter()
         .find(|(range, _)| range.start == 0 && range.end == chip.len())
@@ -106,7 +110,10 @@ fn held_in<'a>(chip: &[char], pastes: &'a HashMap<usize, PastedText>) -> Option<
 
 /// Where the chips of the `pastes` held sit in `chars`: a chip that was edited
 /// or that names no paste is not among them.
-pub fn held_ranges(chars: &[char], pastes: &HashMap<usize, PastedText>) -> Vec<Range<usize>> {
+pub fn held_ranges<S: BuildHasher>(
+    chars: &[char],
+    pastes: &HashMap<usize, PastedText, S>,
+) -> Vec<Range<usize>> {
     chip_ranges(chars)
         .into_iter()
         .filter(|(range, _)| held_in(&chars[range.clone()], pastes).is_some())
@@ -118,7 +125,7 @@ pub fn held_ranges(chars: &[char], pastes: &HashMap<usize, PastedText>) -> Vec<R
 /// One pass, left to right: a chip written inside a pasted text is that text,
 /// not another paste. A chip that was edited, or that names no paste, stays as
 /// it is.
-pub fn expand(text: &str, pastes: &HashMap<usize, PastedText>) -> String {
+pub fn expand<S: BuildHasher>(text: &str, pastes: &HashMap<usize, PastedText, S>) -> String {
     if pastes.is_empty() {
         return text.to_string();
     }
@@ -139,7 +146,11 @@ pub fn expand(text: &str, pastes: &HashMap<usize, PastedText>) -> String {
 
 /// Whether the chip `text` names paste `id` among the `pastes` held, written
 /// exactly as it was.
-pub fn holds(id: usize, text: &str, pastes: &HashMap<usize, PastedText>) -> bool {
+pub fn holds<S: BuildHasher>(
+    id: usize,
+    text: &str,
+    pastes: &HashMap<usize, PastedText, S>,
+) -> bool {
     pastes.get(&id).is_some_and(|held| held.chip == text)
 }
 

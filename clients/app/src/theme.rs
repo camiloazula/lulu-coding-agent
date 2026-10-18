@@ -153,6 +153,16 @@ impl Tokens {
         }
     }
 
+    /// The shadow under a popover (§4): the darkest ground at 45 %, in the
+    /// light theme the text colour at 18 %.
+    pub fn shadow(&self) -> Hsla {
+        if self.dark {
+            at(self.sunk, 0.45)
+        } else {
+            at(self.text, 0.18)
+        }
+    }
+
     /// Nothing at all: a box with no fill.
     pub fn clear(&self) -> Hsla {
         at(self.bg, 0.)

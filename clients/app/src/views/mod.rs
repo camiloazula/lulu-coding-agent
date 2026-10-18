@@ -3,8 +3,11 @@
 //! header, no status line, no hint row.
 
 mod composer;
+pub use composer::Which;
+mod popover;
 mod sidebar;
 mod transcript;
+mod tray;
 
 pub use transcript::TranscriptState;
 
@@ -16,7 +19,6 @@ use agent::{AgentEvent, AgentOp};
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::StreamExt as _;
 use gpui_kit::component::h_flex;
-use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::{
     div, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Subscription, TestSupportExt as _, Window,
@@ -27,6 +29,7 @@ use crate::clock::Clock;
 use crate::conversation::{Conversation, Effect};
 use crate::facts::Facts;
 use crate::sessions::{self, SessionRow};
+use crate::settings::Saver;
 use crate::theme::tokens;
 
 /// How often the window ticks while a turn runs.
@@ -38,6 +41,8 @@ pub struct Link {
     pub bridge: Bridge,
     pub op_tx: tokio::sync::mpsc::Sender<AgentOp>,
     pub memory: Arc<dyn SessionMemory>,
+    /// What saves a choice as the default (`⌘S` in a popover).
+    pub saver: Arc<Saver>,
 }
 
 /// The window's root view.
@@ -46,9 +51,6 @@ pub struct Workspace {
     pub conversation: Conversation,
     /// The transcript's list and what the person opened in it.
     pub transcript: TranscriptState,
-    /// Messages sent while a turn runs, held to go behind it (the live area
-    /// shows them with edit and remove).
-    pub queue: Vec<String>,
     /// How many files the session's tools have changed, from the io
     /// capability's record: the last turn's footer says so.
     pub files_changed: usize,
@@ -68,7 +70,7 @@ pub struct Workspace {
     pub notices: Vec<String>,
     workspace: PathBuf,
     clock: Clock,
-    composer: Entity<TextareaState>,
+    composer: composer::Composer,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -83,21 +85,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let composer = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(1, 8)
-                .submit_on_enter(true)
-                .placeholder("Ask Lulu anything, or drop files here")
-        });
-        let enter = cx.subscribe_in(
-            &composer,
-            window,
-            |this, _, event: &InputEvent, window, cx| {
-                if let InputEvent::PressEnter { shift: false, .. } = event {
-                    this.send(window, cx);
-                }
-            },
-        );
+        let composer = composer::Composer::new(window, cx);
         if let Some(mut events) = events {
             // Everything already queued when the task wakes is applied in
             // one update: a burst of streamed text redraws once.
@@ -114,12 +102,10 @@ impl Workspace {
             })
             .detach();
         }
-        composer.update(cx, |state, cx| state.focus(window, cx));
         let mut this = Self {
             link,
             conversation: Conversation::default(),
             transcript: TranscriptState::new(cx),
-            queue: Vec::new(),
             files_changed: 0,
             tick: 0,
             ticking: false,
@@ -130,7 +116,7 @@ impl Workspace {
             workspace,
             clock: Clock::default(),
             composer,
-            _subscriptions: vec![enter],
+            _subscriptions: Vec::new(),
         };
         this.refresh_sessions(cx);
         this
@@ -179,7 +165,7 @@ impl Workspace {
                 AgentEvent::SessionCleared => {
                     self.facts.reset_settings();
                     self.files_changed = 0;
-                    self.queue.clear();
+                    self.composer.clear_queue();
                     self.transcript.reset();
                 }
                 AgentEvent::TurnIdle => idle = true,
@@ -196,6 +182,8 @@ impl Workspace {
         if idle {
             self.refresh_files_changed(cx);
         }
+        // The turn that just ended frees what was written behind it.
+        self.send_next_queued(cx);
         // The list follows the end by itself while the reader is there.
         self.transcript.touch();
         self.keep_ticking(cx);
@@ -269,58 +257,6 @@ impl Workspace {
         self.transcript.touch();
         self.keep_ticking(cx);
         cx.notify();
-    }
-
-    /// Send what the composer holds, as a new turn. Empty text, or a turn
-    /// already running, sends nothing (queueing is #455's).
-    fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.conversation.running() {
-            return;
-        }
-        let text = self.composer.read(cx).value().trim().to_string();
-        if text.is_empty() {
-            return;
-        }
-        self.composer
-            .update(cx, |state, cx| state.set_value("", window, cx));
-        self.conversation.begin(text.clone());
-        self.transcript.touch();
-        self.transcript.follow(cx);
-        self.keep_ticking(cx);
-        cx.notify();
-        let Some(link) = self.link.clone() else {
-            return;
-        };
-        let current = self.current.clone();
-        let cwd = self.workspace.to_string_lossy().into_owned();
-        let op_tx = link.op_tx.clone();
-        let sent = link.bridge.run(async move {
-            let session_id = match current {
-                Some(id) => id,
-                None => reserve_session_id(&op_tx, cwd).await?,
-            };
-            op_tx
-                .send(AgentOp::Chat {
-                    session_id: session_id.clone(),
-                    text,
-                    images: Vec::new(),
-                })
-                .await
-                .map_err(|_| "the agent stopped".to_string())?;
-            Ok::<_, String>(session_id)
-        });
-        cx.spawn(async move |this, cx| {
-            let outcome = sent.await;
-            let _ = this.update(cx, |ws, cx| match outcome {
-                Ok(Ok(id)) => {
-                    ws.current.get_or_insert(id);
-                }
-                Ok(Err(why)) => ws.not_sent(why, cx),
-                // A panic says so, with its message (the bridge logged it).
-                Err(failed) => ws.not_sent(failed.to_string(), cx),
-            });
-        })
-        .detach();
     }
 
     /// The turn could not start: say why where its answer would have been.

@@ -109,6 +109,10 @@ pub fn provider_note(provider: &ProviderName, cfg: &Config) -> String {
     format!("Provider  {}", facts.join(FACT_SEPARATOR))
 }
 
+/// What a provider with no key says in its model list when nothing explains it
+/// further: the TUI offers `ctrl+e`, the app its Providers section.
+pub const NO_API_KEY: &str = "No API key: ctrl+e to add one.";
+
 /// Spawn the live model-list fetch for one provider, writing bare model names
 /// into `state`. Returns `None` (and sets the error) when the official cloud
 /// has no API key, so the fetch never starts; a custom `base_url` may be
@@ -135,7 +139,7 @@ pub fn spawn_models_fetch_within(
         } else if let Some(unused) = crate::present::KeyNotUsed::of(cfg, provider) {
             unused.line().to_string()
         } else {
-            "No API key: ctrl+e to add one.".to_string()
+            NO_API_KEY.to_string()
         };
         *state.lock().unwrap_or_else(PoisonError::into_inner) = ModelListState::Error(words);
         return None;

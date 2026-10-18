@@ -236,6 +236,19 @@ pub fn load_image_part(path: &Path) -> Option<Part> {
 /// in-text `@path`/bare-path detection.
 #[must_use]
 pub fn load_dropped_image(s: &str, cwd: &Path) -> Option<(String, Part)> {
+    let p = dropped_file(s, cwd)?;
+    let part = load_image_part(&p)?;
+    let name = p
+        .file_name()
+        .map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into());
+    Some((name, part))
+}
+
+/// The existing file a dropped/pasted string names, in every form a terminal
+/// delivers one (see [`load_dropped_image`]); `None` when `s` is not a lone
+/// existing file. Whether it is an image is the loader's to say.
+#[must_use]
+pub fn dropped_file(s: &str, cwd: &Path) -> Option<PathBuf> {
     let t = s.trim();
     // Strip one layer of matching surrounding quotes (some terminals quote a
     // dragged path whose name has spaces instead of backslash-escaping it).
@@ -246,12 +259,7 @@ pub fn load_dropped_image(s: &str, cwd: &Path) -> Option<(String, Part)> {
     // `resolve_image_path` handles `\ ` un-escaping, `~`, and cwd-join, but not
     // a `file://` scheme — strip it here.
     let t = t.strip_prefix("file://").unwrap_or(t);
-    let p = resolve_image_path(t, cwd)?;
-    let part = load_image_part(&p)?;
-    let name = p
-        .file_name()
-        .map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into());
-    Some((name, part))
+    resolve_image_path(t, cwd)
 }
 
 #[cfg(test)]
