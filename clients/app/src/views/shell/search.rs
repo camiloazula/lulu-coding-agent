@@ -30,9 +30,15 @@ impl Shell {
             return;
         };
         let memory = Arc::clone(&env.memory);
-        let listed = env
-            .bridge
-            .run(async move { memory.list_sessions(SEARCH_SCOPE).await });
+        let listed = env.bridge.run(async move {
+            let mut all = Vec::new();
+            for meta in memory.list_sessions(SEARCH_SCOPE).await {
+                // The folder is resolved here, off the window's thread.
+                let key = directory::resolve(Path::new(&meta.cwd));
+                all.push((meta, key));
+            }
+            all
+        });
         cx.spawn(async move |this, cx| {
             if let Ok(all) = listed.await {
                 let _ = this.update(cx, |shell, cx| {
@@ -86,9 +92,19 @@ impl Shell {
             cx.background_executor().timer(SEARCH_PAUSE).await;
             let memory = Arc::clone(&env.memory);
             let wanted = query.clone();
+            // Every match is asked for, and the open workspaces' are kept after:
+            // the best twenty of all of them may be in folders that are closed.
             let found = env
                 .bridge
-                .run(async move { memory.search_transcripts(&wanted, RESULTS).await })
+                .run(async move {
+                    let hits = memory.search_transcripts(&wanted, SEARCH_SCOPE).await;
+                    hits.into_iter()
+                        .map(|hit| {
+                            let key = directory::resolve(Path::new(&hit.meta.cwd));
+                            (hit, key)
+                        })
+                        .collect::<Vec<_>>()
+                })
                 .await;
             let Ok(hits) = found else {
                 return;
@@ -100,10 +116,11 @@ impl Shell {
                 let now = shell.clock.now_utc();
                 shell.search.found = hits
                     .into_iter()
-                    .map(|hit| Hit {
+                    .map(|(hit, key)| Hit {
                         when: agent::present::since(&hit.meta.timestamp, now).unwrap_or_default(),
                         title: title_of(&hit.meta),
                         cwd: PathBuf::from(&hit.meta.cwd),
+                        key,
                         id: hit.meta.id,
                         quote: Some(hit.quote),
                     })
@@ -121,23 +138,24 @@ impl Shell {
             return Vec::new();
         }
         let now = self.clock.now_utc();
-        let in_open_workspace = |cwd: &Path| directory::position(&self.groups, cwd).is_some();
+        let in_open_workspace = |key: &Path| directory::position_of(&self.groups, key).is_some();
         let mut hits: Vec<Hit> = self
             .search
             .all
             .iter()
-            .filter(|meta| title_of(meta).to_lowercase().contains(&query))
-            .filter(|meta| in_open_workspace(Path::new(&meta.cwd)))
-            .map(|meta| Hit {
+            .filter(|(meta, _)| title_of(meta).to_lowercase().contains(&query))
+            .filter(|(_, key)| in_open_workspace(key))
+            .map(|(meta, key)| Hit {
                 id: meta.id.clone(),
                 title: title_of(meta),
                 cwd: PathBuf::from(&meta.cwd),
+                key: key.clone(),
                 quote: None,
                 when: agent::present::since(&meta.timestamp, now).unwrap_or_default(),
             })
             .collect();
         for hit in &self.search.found {
-            if !hits.iter().any(|seen| seen.id == hit.id) && in_open_workspace(&hit.cwd) {
+            if !hits.iter().any(|seen| seen.id == hit.id) && in_open_workspace(&hit.key) {
                 hits.push(hit.clone());
             }
         }

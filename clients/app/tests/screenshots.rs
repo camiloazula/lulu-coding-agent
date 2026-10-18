@@ -292,6 +292,11 @@ mod macos {
             sessions::states_and_switching(context());
             sessions::answers_from_afar(context());
             sessions::finished_in_the_background(context());
+            sessions::reloads_reach_every_agent(context());
+            sessions::a_question_left_behind_is_announced(context());
+            sessions::a_finished_turn_is_shown_when_the_window_returns(context());
+            sessions::a_question_left_behind_is_announced(context());
+            sessions::a_finished_turn_is_shown_when_the_window_returns(context());
             return;
         }
         a_reader_who_scrolled_up_stays_there();
@@ -313,6 +318,7 @@ mod macos {
         sessions::states_and_switching(context());
         sessions::answers_from_afar(context());
         sessions::finished_in_the_background(context());
+        sessions::reloads_reach_every_agent(context());
         live::turn(context(), out_dir());
         boards::working(context(), &out_dir());
         boards::done_board(context(), &out_dir(), true, false);

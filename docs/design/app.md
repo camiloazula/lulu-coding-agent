@@ -664,14 +664,25 @@ Where several sessions and workspaces depart from the design above, and why:
   at a time (the ops that arrive during one wait), so two sessions run at once
   only if each has an agent. The window starts one when a session is opened
   (new, clicked in the sidebar, found by search, picked up), on the bridge's
-  runtime, and they all stop when the app quits. They share the one memory
-  capability, so a session is still the memory capability's: ids, transcripts
-  and paths have the owner they always had and the app saves nothing. They share
-  the MCP and browser capabilities the Settings window drives. Each gets an io
-  capability rooted in the folder of its session
+  runtime, and they all stop when the app quits. A session is still the memory
+  capability's: ids, transcripts and paths have the owner they always had and
+  the app saves nothing. Each agent has a memory capability of its own over the
+  one store (a session boundary drops the claims on the ids that capability
+  reserved and never saved, all of them, so a shared instance would let a new
+  agent take another's reservation; the claims are files in the store, so the
+  instances agree), and the window lists, searches and loads through another.
+  Each gets an io capability rooted in the folder of its session
   (`LocalIo::with_workspace`), which is how a second workspace's tools, shell and
-  git branch are that folder's. There is no way to close a session yet: its agent
-  lives until the app quits.
+  git branch are that folder's, and an MCP capability of its own for each
+  folder (a server has one list of roots, set by whichever agent bound the
+  capability last, so one for all would hand a folder's servers another's
+  folder); the sessions of a folder share theirs, and the Settings window drives
+  the first folder's (a change to the server list reaches another folder's
+  capability when its agents rebuild). The browser is shared. There is no way to
+  close a session yet: its agent lives until the app quits. An agent that is
+  being started is counted: asking again for the same saved session (a double
+  click, `⌘N` twice, Pick up and a search hit) starts nothing, and the session
+  is the new agent's from the moment it is adopted, before its turns are read.
 - **Each session is a `Workspace` entity** with its own agent, conversation,
   transcript list, pane (and its width), composer text, queue, popovers, facts
   and question, so switching loses nothing and a turn goes on behind. `Shell`
@@ -683,9 +694,14 @@ Where several sessions and workspaces depart from the design above, and why:
   when it comes to the front.
 - **The folder** the first session works in is the one the app was started in,
   unless that is `/` (what the Finder starts an app in): then the workspace it
-  was last left on, else the home folder. A second workspace reads the same
-  config as the first (the user's file and the project config of the folder the
-  app started in): a folder's own `.lulu/config.yaml` is not read for it yet.
+  was last left on, else the home folder. The config the app runs on is the
+  user's file with the project config of that folder, and only in that folder:
+  an agent in any other runs on the user's file alone, because a cloned
+  repository's `instructions` are added to the prompt as workspace content and
+  must not follow a session into another repository. A folder's own
+  `.lulu/config.yaml` is not read for it yet. A config saved in Settings is
+  handed to every agent with the renames, each for its own folder and
+  session, and the tray of a session follows its agent's answer.
 - **State beside a session's name** is the agent's: `⠋` and `running` while a
   turn runs; `⊘` and `waiting on you` while a question waits; `▲` and `stopped
   early` while the last turn ended in a problem (until the next turn); `✓` and
@@ -700,8 +716,11 @@ Where several sessions and workspaces depart from the design above, and why:
   in it.
 - **Search** (`⇧⌘F`, `/resume`) is the field at the top of the sidebar: titles
   match at once, transcripts through the memory capability's search 150 ms
-  after the typing pauses, both limited to sessions of the open workspaces
-  (the palette's Sessions group stays across all of them). `enter` or a click
+  after the typing pauses (every match is asked for, and those of the open
+  workspaces kept: the best twenty of all of them may be in closed folders), both
+  limited to sessions of the open workspaces (the palette's Sessions group stays
+  across all of them). Folders are resolved once, when a workspace or a hit is
+  read (off the window's thread), never while drawing. `enter` or a click
   opens the match; a transcript match opens at the first turn whose message or
   answer holds the words, unfolded and scrolled to. A session opened from
   disk is replayed from what is saved: each turn as your message and the answer,
@@ -709,9 +728,12 @@ Where several sessions and workspaces depart from the design above, and why:
 - **Notifications.** A question or a finished turn in a session that is not in
   front (or with the window behind) is announced: while the window is in front as
   a card at its top right, as the board draws it; while it is behind as the
-  system's notification (gpui's, with the same buttons; outside an app bundle
-  the system declines to deliver, so a build run with `cargo run` shows only the
-  card). Allow once and Deny answer the question in that session's agent
+  system's notification (gpui's, with the same buttons). Outside an app bundle
+  the system declines to deliver, so a build run with `cargo run` shows nothing
+  while the window is behind; when it comes back, the questions still waiting
+  and the turns that finished unseen are cards again. A question asked while its
+  session was in front is announced once the session is left or the window goes
+  behind (it was not before: nobody had been told). Allow once and Deny answer the question in that session's agent
   through the permission capability's op (a deny stops its turn), and only the
   question the notification was about: a press on a notice whose question has
   moved on answers nothing. Open session switches. A notice is taken back when
@@ -720,7 +742,9 @@ Where several sessions and workspaces depart from the design above, and why:
   on plays the system's alert (`afplay`) with each; the badge does not depend on
   either. The finished-turn card goes by itself after eight seconds.
 - **The empty session** draws when a session has no turn and nothing runs, waits
-  or is open at its side. Pick up is the newest saved session of the workspace
+  or is open at its side. What it offers is read once the workspace's saved
+  sessions have been listed, so it is there in the first session and after
+  `⌘O`. Pick up is the newest saved session of the workspace
   with what it is doing or when it was used; Or begin with offers, in this order
   and no more than three: the files the last session changed (read from the io
   capability's saved record, `capability_io::recorded_paths`: no agent is
@@ -731,7 +755,7 @@ Where several sessions and workspaces depart from the design above, and why:
 - **Kept between launches** (`window_state.rs`): the window's size, the review
   pane's width (its left edge is dragged, 320 to 760 px), whether the sidebar
   is shown and the workspaces, in `app-state.json` in the Lulu home, written
-  400 ms after a change. Nothing of a session is in it.
+  off the window's thread 400 ms after a change. Nothing of a session is in it.
 - **Not built**: closing a session or a workspace, reordering, an unread count
   per workspace, and a branch for a worktree (`.git` is a file there, which the
   workspace-context capability does not read either).

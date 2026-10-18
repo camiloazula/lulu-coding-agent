@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use agent::capabilities_core::{Capability as _, CodeIntelligence, SessionMemory};
 use agent::{AgentEvent, AgentOp, ApprovalAnswer};
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
@@ -20,8 +21,7 @@ use lulu_app::facts::Facts;
 use lulu_app::notify::{Kind, Record, Recorder};
 use lulu_app::sessions::SessionRow;
 use lulu_app::settings::Saver;
-use lulu_app::starters::{self, PickUp, Starter, Starters};
-use lulu_app::views::{Link, Shell, Workspace};
+use lulu_app::views::{Env, Link, Shell, Workspace};
 use lulu_app::window_state::WindowState;
 use serde_json::json;
 
@@ -34,6 +34,13 @@ pub(crate) enum Seen {
     Answer(u64, ApprovalAnswer),
     Cancel,
     Chat(String),
+    /// A config handed to the agent: the session it was for, how many
+    /// renames came with it, and whether it carried a project's config.
+    Reload {
+        session: String,
+        renames: usize,
+        project: bool,
+    },
 }
 
 /// A folder named `name` in the boards' temporary directory.
@@ -77,6 +84,18 @@ fn session(
 /// A link to a stand-in agent: it answers the session reservation and writes
 /// down what the permission capability's ops are.
 fn stand_in(bridge: &Bridge) -> (Link, Arc<Mutex<Vec<Seen>>>) {
+    let dir = std::env::temp_dir().join("lulu-boards").join("stand-in");
+    std::fs::create_dir_all(&dir).unwrap();
+    let saver = Arc::new(Saver::new(
+        agent::Config::default(),
+        agent::Config::default(),
+        agent::config_writer::ConfigWriter::new(dir.join("config.yaml")),
+    ));
+    stand_in_with(bridge, saver)
+}
+
+/// [`stand_in`] on a saver of the test's.
+fn stand_in_with(bridge: &Bridge, saver: Arc<Saver>) -> (Link, Arc<Mutex<Vec<Seen>>>) {
     let (op_tx, mut op_rx) = tokio::sync::mpsc::channel::<AgentOp>(64);
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&seen);
@@ -93,6 +112,20 @@ fn stand_in(bridge: &Bridge) -> (Link, Arc<Mutex<Vec<Seen>>>) {
                 } => Seen::Answer(approval_id, answer),
                 AgentOp::Cancel => Seen::Cancel,
                 AgentOp::Chat { text, .. } => Seen::Chat(text),
+                AgentOp::ReloadConfig {
+                    cfg,
+                    renames,
+                    session_id,
+                    reply,
+                } => {
+                    let note = Seen::Reload {
+                        session: session_id,
+                        renames: renames.len(),
+                        project: cfg.project_instructions.is_some(),
+                    };
+                    let _ = reply.send(Ok(cfg.model.clone()));
+                    note
+                }
                 _ => continue,
             };
             log.lock().unwrap().push(note);
@@ -105,11 +138,7 @@ fn stand_in(bridge: &Bridge) -> (Link, Arc<Mutex<Vec<Seen>>>) {
         bridge: bridge.clone(),
         op_tx,
         memory: memory.handle(),
-        saver: Arc::new(Saver::new(
-            agent::Config::default(),
-            agent::Config::default(),
-            agent::config_writer::ConfigWriter::new(dir.join("config.yaml")),
-        )),
+        saver,
     };
     (link, seen)
 }
@@ -144,6 +173,7 @@ fn rig(
     width: f32,
     front: usize,
     active: bool,
+    real: Option<(Env, Option<Arc<dyn CodeIntelligence>>)>,
     wire: impl FnOnce(&mut Window, &mut App) -> Vec<Entity<Workspace>>,
 ) -> Rig {
     let recorder = Recorder::default();
@@ -153,30 +183,44 @@ fn rig(
     let handle = cx
         .open_window(size(px(width), px(900.)), |window, cx| {
             let sessions = wire(window, cx);
+            let scripted = real.is_none();
+            let (env, code) = match real {
+                Some((env, code)) => (Some(env), code),
+                None => (None, None),
+            };
             let shell = cx.new(|cx| {
-                let mut shell = Shell::new(None, WindowState::default(), window, cx);
-                shell.hold_clock_still();
+                let mut shell = Shell::new(env, WindowState::default(), window, cx);
+                // The lists a real window reads are as old as they are.
+                if scripted {
+                    shell.hold_clock_still();
+                }
                 shell.set_poster(Box::new(recorder));
-                shell.set_saved(
-                    &lulu,
-                    saved(&[
-                        ("s-run", "Shell card says esc skip", "just now"),
-                        ("s-1", "Chips take syn_* colours", "yesterday"),
-                        ("s-2", "Long paste as a chip", "2d ago"),
-                    ]),
-                    Some("main".to_string()),
-                );
-                shell.set_saved(
-                    &coco,
-                    saved(&[
-                        ("s-bridge", "Refactor the bridge", "1h ago"),
-                        ("s-3", "Headless screenshot flows", "3d ago"),
-                    ]),
-                    Some("bridge-rewrite".to_string()),
-                );
-                for ws in &sessions {
+                if scripted {
+                    shell.set_saved(
+                        &lulu,
+                        saved(&[
+                            ("s-run", "Shell card says esc skip", "just now"),
+                            ("s-1", "Chips take syn_* colours", "yesterday"),
+                            ("s-2", "Long paste as a chip", "2d ago"),
+                        ]),
+                        Some("main".to_string()),
+                    );
+                    shell.set_saved(
+                        &coco,
+                        saved(&[
+                            ("s-bridge", "Refactor the bridge", "1h ago"),
+                            ("s-3", "Headless screenshot flows", "3d ago"),
+                        ]),
+                        Some("bridge-rewrite".to_string()),
+                    );
+                }
+                for (at, ws) in sessions.iter().enumerate() {
                     let path = ws.read(cx).folder().to_path_buf();
-                    shell.adopt(ws.clone(), path, window, cx);
+                    if at == 0 && !scripted {
+                        shell.adopt_first(ws.clone(), path, code.clone(), window, cx);
+                    } else {
+                        shell.adopt(ws.clone(), path, window, cx);
+                    }
                 }
                 shell.switch_to(front, window, cx);
                 shell
@@ -243,30 +287,70 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
-    let rig = rig(&mut cx, 1440., 0, false, |window, cx| {
+    // What the empty session offers is read from the workspace, not set: a
+    // justfile, Rust source the code capability maps, and sessions saved
+    // through the memory capability, the last of which has an io record of
+    // three files.
+    std::fs::write(lulu.join("justfile"), "verify:\n    cargo test\n").unwrap();
+    std::fs::create_dir_all(lulu.join("src")).unwrap();
+    std::fs::write(
+        lulu.join("src/plan.rs"),
+        "pub struct WindowPlan;\n\nimpl WindowPlan {\n    pub fn proactive_threshold(&self) -> usize {\n        0\n    }\n\n    pub fn compact_trigger(&self) -> usize {\n        1\n    }\n}\n",
+    )
+    .unwrap();
+    let store = tempfile::tempdir().unwrap();
+    let bridge = Bridge::new().unwrap();
+    let memory_capability = Arc::new(capability_memory::MemoryCapability::with_file_backend(
+        store.path().join("sessions"),
+    ));
+    let memory = memory_capability.handle();
+    // Oldest first, a second apart, so that the list is in this order.
+    for (id, title, cwd) in [
+        ("s-3", "Headless screenshot flows", &coco),
+        ("s-bridge", "Refactor the bridge", &coco),
+        ("s-2", "Long paste as a chip", &lulu),
+        ("s-1", "Chips take syn_* colours", &lulu),
+        ("s-run", "Shell card says esc skip", &lulu),
+    ] {
+        save_session(&bridge, &memory, id, title, cwd);
+        std::thread::sleep(Duration::from_millis(1100));
+    }
+    let layout = memory.layout("s-run").expect("a layout");
+    let changes = lulu.join(&layout.changes);
+    std::fs::create_dir_all(&changes).unwrap();
+    let lines: Vec<String> = [
+        "clients/cli/src/tui/shell.rs",
+        "clients/cli/src/tui/tests.rs",
+        "docs/design/tui.md",
+    ]
+    .iter()
+    .map(|file| json!({"op": "begin", "path": lulu.join(file), "base": null}).to_string())
+    .collect();
+    std::fs::write(changes.join("index.jsonl"), lines.join("\n") + "\n").unwrap();
+
+    let saver = Arc::new(Saver::new(
+        agent::Config::default(),
+        agent::Config::default(),
+        agent::config_writer::ConfigWriter::new(store.path().join("config.yaml")),
+    ));
+    let fleet = lulu_app::fleet::Fleet::new(
+        memory_capability,
+        capability_mcp::register(),
+        capability_browser::register(),
+        Arc::clone(&saver),
+        agent::StorageDirs::at(store.path()),
+        &lulu,
+    );
+    let env = Env {
+        fleet,
+        bridge,
+        memory: Arc::clone(&memory),
+        saver,
+        state_path: None,
+    };
+    let code = lulu_sdk_io(&lulu).code_intelligence();
+    let rig = rig(&mut cx, 1440., 0, false, Some((env, code)), |window, cx| {
         let empty = session(window, cx, &lulu, None, None);
-        let starters = Starters {
-            pick_up: Some(PickUp {
-                id: "s-run".to_string(),
-                title: "Shell card says esc skip".to_string(),
-            }),
-            begin: vec![
-                starters::changed(&[
-                    PathBuf::from("clients/cli/src/tui/shell.rs"),
-                    PathBuf::from("clients/cli/src/tui/tests.rs"),
-                    PathBuf::from("docs/design/tui.md"),
-                ])
-                .unwrap(),
-                Starter {
-                    before: "Find what calls ".to_string(),
-                    code: Some("WindowPlan::proactive_threshold".to_string()),
-                    after: String::new(),
-                    prompt: "Find what calls `WindowPlan::proactive_threshold`.".to_string(),
-                },
-                starters::gates("verify:\n    cargo test\n").unwrap(),
-            ],
-        };
-        empty.update(cx, |ws, cx| ws.set_starters(starters, cx));
         // The session that runs, and the one in the other workspace that
         // waits on you: both were doing it before the window drew them.
         let running = session(window, cx, &lulu, Some("s-run"), None);
@@ -281,6 +365,38 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         });
         vec![empty, running, waiting]
     });
+    // The sidebar's lists and the starters arrive from the memory capability
+    // and the workspace, off the window's thread.
+    wait_for(&mut cx, rig.handle, "the lists and the starters", |cx| {
+        cx.update(|cx| {
+            let shell = rig.shell.read(cx);
+            shell.groups().len() == 2
+                && shell.groups()[0].saved.len() == 3
+                && shell.groups()[1].saved.len() == 2
+                && rig.sessions[0].read(cx).starters.begin.len() == 3
+        })
+    });
+    let offered = cx.update(|cx| rig.sessions[0].read(cx).starters.clone());
+    assert_eq!(
+        offered.pick_up.as_ref().map(|pick| pick.id.as_str()),
+        Some("s-run"),
+        "the newest session of the workspace"
+    );
+    assert_eq!(
+        offered.begin[0].text(),
+        "Review the 3 files the last session changed",
+        "from the io record of the last session"
+    );
+    assert_eq!(
+        offered.begin[1].code.as_deref(),
+        Some("proactive_threshold"),
+        "a symbol of the code capability's map: {:?}",
+        offered.begin[1]
+    );
+    assert_eq!(
+        offered.begin[2].text(),
+        "Run just verify and fix what fails"
+    );
 
     // The empty session: no transcript, the composer and the starters.
     for part in ["empty-session", "composer", "tray", "starters", "pick-up"] {
@@ -300,8 +416,6 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     for part in [
         ("group", 0_usize),
         ("group", 1),
-        ("branch", 0),
-        ("branch", 1),
         ("new-session", 0),
         ("new-session", 1),
     ] {
@@ -315,10 +429,10 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "the empty session in front"
     );
     assert_eq!(words(1), ("Shell card says esc skip", "running"));
-    assert_eq!(words(2), ("Chips take syn_* colours", "yesterday"));
-    assert_eq!(words(3), ("Long paste as a chip", "2d ago"));
+    assert_eq!(rows[2].0, "Chips take syn_* colours");
+    assert_eq!(rows[3].0, "Long paste as a chip");
     assert_eq!(words(4), ("Refactor the bridge", "waiting on you"));
-    assert_eq!(words(5), ("Headless screenshot flows", "3d ago"));
+    assert_eq!(rows[5].0, "Headless screenshot flows");
     capture(
         &mut cx,
         rig.handle,
@@ -358,6 +472,39 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     });
 }
 
+/// A session saved through the memory capability: your first words, an
+/// answer.
+fn save_session(
+    bridge: &Bridge,
+    memory: &Arc<dyn SessionMemory>,
+    id: &str,
+    title: &str,
+    cwd: &Path,
+) {
+    let memory = Arc::clone(memory);
+    let (id, title, cwd) = (
+        id.to_string(),
+        title.to_string(),
+        cwd.to_string_lossy().into_owned(),
+    );
+    bridge
+        .block_on_for(Duration::from_secs(30), async move {
+            let messages = vec![
+                agent::model::Message::user(title),
+                agent::model::Message::assistant_text("Done."),
+            ];
+            memory.save_transcript(&id, &messages, "fake", &cwd).await
+        })
+        .unwrap()
+        .unwrap();
+}
+
+/// The io capability rooted in `folder`, whose code intelligence the starters
+/// read.
+fn lulu_sdk_io(folder: &Path) -> lulu_sdk::capabilities::io::LocalIo {
+    lulu_sdk::capabilities::io::LocalIo::with_workspace(vec![folder.to_path_buf()]).unwrap()
+}
+
 // -- the Approval board ---------------------------------------------------------
 
 /// The Approval board (§9.11, §11): this session's question as a card, the
@@ -368,7 +515,7 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path) {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, super::boards::KEYS_BEFORE).unwrap();
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
-    let rig = rig(&mut cx, 1440., 0, true, |window, cx| {
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
         let here = session(window, cx, &lulu, Some("s-run"), None);
         let there = session(window, cx, &coco, Some("s-bridge"), None);
         there.update(cx, |ws, cx| ws.begin_turn("refactor the bridge", cx));
@@ -455,7 +602,7 @@ impl Rig {
 /// session keeps while another is in front.
 pub(crate) fn states_and_switching(mut cx: HeadlessAppContext) {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
-    let rig = rig(&mut cx, 1440., 0, true, |window, cx| {
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
         vec![
             session(window, cx, &lulu, None, None),
             session(window, cx, &lulu, Some("s-run"), None),
@@ -571,7 +718,7 @@ pub(crate) fn answers_from_afar(mut cx: HeadlessAppContext) {
     let bridge = Bridge::new().unwrap();
     let (link, seen) = stand_in(&bridge);
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
-    let rig = rig(&mut cx, 1440., 0, true, |window, cx| {
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
         vec![
             session(window, cx, &lulu, None, None),
             session(window, cx, &coco, Some("s-bridge"), Some(link)),
@@ -695,7 +842,7 @@ pub(crate) fn answers_from_afar(mut cx: HeadlessAppContext) {
 /// it ends `done`.
 pub(crate) fn finished_in_the_background(mut cx: HeadlessAppContext) {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
-    let rig = rig(&mut cx, 1440., 0, true, |window, cx| {
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
         vec![
             session(window, cx, &lulu, None, None),
             session(window, cx, &coco, Some("s-bridge"), None),
@@ -732,6 +879,196 @@ pub(crate) fn finished_in_the_background(mut cx: HeadlessAppContext) {
         "1h ago",
         "looked at, done is over"
     );
+}
+
+// -- what nobody was looking at ------------------------------------------------------
+
+/// A question asked while its session was in front is announced once the
+/// session is left, or the window goes behind: nobody was told of it before.
+pub(crate) fn a_question_left_behind_is_announced(mut cx: HeadlessAppContext) {
+    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    let rig = rig(&mut cx, 1440., 1, true, None, |window, cx| {
+        vec![
+            session(window, cx, &lulu, None, None),
+            session(window, cx, &coco, Some("s-bridge"), None),
+        ]
+    });
+    // The second session is in front and asks: its own card is the notice.
+    rig.begin(&mut cx, 1, "refactor the bridge");
+    rig.play(&mut cx, 1, bridge_question(1));
+    assert!(rig.shell_announced(&mut cx).is_empty());
+    // The first comes forward: the question is left unanswered and unseen,
+    // so it is announced now.
+    press(&mut cx, rig.handle, "cmd-1");
+    let cards = rig.shell_announced(&mut cx);
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    assert_eq!(cards[0].kind, Kind::Question { approval_id: 1 });
+    // And not twice.
+    press(&mut cx, rig.handle, "cmd-1");
+    assert_eq!(rig.shell_announced(&mut cx).len(), 1);
+
+    // Back in front, looked at: the card goes. The window goes behind, with
+    // the question still waiting: the system is told.
+    press(&mut cx, rig.handle, "cmd-5");
+    assert!(rig.shell_announced(&mut cx).is_empty());
+    assert_eq!(rig.front(&mut cx), 1);
+    cx.update(|cx| {
+        rig.shell
+            .update(cx, |shell, cx| shell.set_active(false, cx));
+    });
+    let up = rig.record.borrow().up.clone();
+    assert_eq!(up.len(), 1, "{up:?}");
+    assert_eq!(up[0].kind, Kind::Question { approval_id: 1 });
+}
+
+/// A turn that finished while the window was behind is a card again when it
+/// comes back, if it was not looked at.
+pub(crate) fn a_finished_turn_is_shown_when_the_window_returns(mut cx: HeadlessAppContext) {
+    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![
+            session(window, cx, &lulu, None, None),
+            session(window, cx, &coco, Some("s-bridge"), None),
+        ]
+    });
+    rig.begin(&mut cx, 1, "refactor the bridge");
+    cx.update(|cx| {
+        rig.shell
+            .update(cx, |shell, cx| shell.set_active(false, cx));
+    });
+    rig.play(
+        &mut cx,
+        1,
+        vec![
+            super::boards::text("The bridge is refactored."),
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ],
+    );
+    let up = rig.record.borrow().up.clone();
+    assert_eq!(up.len(), 1, "the system was told: {up:?}");
+    assert_eq!(up[0].kind, Kind::Finished);
+    assert!(rig.shell_announced(&mut cx).is_empty());
+    cx.update(|cx| rig.shell.update(cx, |shell, cx| shell.set_active(true, cx)));
+    render(&mut cx, rig.handle);
+    assert!(
+        rig.record.borrow().up.is_empty(),
+        "taken back from the system"
+    );
+    let cards = rig.shell_announced(&mut cx);
+    assert_eq!(cards.len(), 1, "a card in the window: {cards:?}");
+    assert_eq!(cards[0].kind, Kind::Finished);
+}
+
+// -- a saved config reaches every agent -----------------------------------------
+
+/// A config saved in Settings is handed to the agent of every open session,
+/// each for its own session, with the renames, and a folder other than the
+/// one the app started in gets the user's file alone. What an agent answers in
+/// the background moves its session's tray.
+pub(crate) fn reloads_reach_every_agent(mut cx: HeadlessAppContext) {
+    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    let bridge = Bridge::new().unwrap();
+    let store = tempfile::tempdir().unwrap();
+    let merged = agent::Config {
+        project_instructions: Some("from the cloned repository".to_string()),
+        ..agent::Config::default()
+    };
+    let saver = Arc::new(Saver::new(
+        merged,
+        agent::Config::default(),
+        agent::config_writer::ConfigWriter::new(store.path().join("config.yaml")),
+    ));
+    let memory_capability = Arc::new(capability_memory::MemoryCapability::with_file_backend(
+        store.path().join("sessions"),
+    ));
+    let fleet = lulu_app::fleet::Fleet::new(
+        Arc::clone(&memory_capability),
+        capability_mcp::register(),
+        capability_browser::register(),
+        Arc::clone(&saver),
+        agent::StorageDirs::at(store.path()),
+        &lulu,
+    );
+    let (front_link, front_seen) = stand_in_with(&bridge, Arc::clone(&saver));
+    let (back_link, back_seen) = stand_in_with(&bridge, Arc::clone(&saver));
+    saver.add_agent(
+        front_link.op_tx.clone(),
+        lulu_app::directory::resolve(&lulu),
+    );
+    saver.add_agent(back_link.op_tx.clone(), lulu_app::directory::resolve(&coco));
+    saver.set_agent_session(&back_link.op_tx, "s-bridge");
+    let env = Env {
+        fleet,
+        bridge: bridge.clone(),
+        memory: memory_capability.handle(),
+        saver: Arc::clone(&saver),
+        state_path: None,
+    };
+    let front_tx = front_link.op_tx.clone();
+    let mut sessions = Vec::new();
+    let handle = cx
+        .open_window(size(px(1100.), px(900.)), |window, cx| {
+            let front = session(window, cx, &lulu, Some("s-run"), Some(front_link));
+            let back = session(window, cx, &coco, Some("s-bridge"), Some(back_link));
+            sessions = vec![front.clone(), back.clone()];
+            let shell = cx.new(|cx| {
+                let mut shell = Shell::new(Some(env), WindowState::default(), window, cx);
+                shell.set_poster(Box::new(Recorder::default()));
+                shell.adopt(front, lulu.clone(), window, cx);
+                shell.adopt(back, coco.clone(), window, cx);
+                shell.switch_to(0, window, cx);
+                shell
+            });
+            cx.new(|cx| Root::new(shell, window, cx))
+        })
+        .unwrap();
+    render(&mut cx, handle);
+
+    // A provider is renamed: both agents are told, the other for its own
+    // session and with the rename, on the config of its folder.
+    let renamed = vec![(
+        agent::ProviderName::new("alpha").unwrap(),
+        agent::ProviderName::new("beta").unwrap(),
+    )];
+    let reloaded = bridge
+        .block_on_for(
+            Duration::from_secs(30),
+            lulu_app::views::settings::jobs::reload_agent(
+                Arc::clone(&saver),
+                Some(front_tx),
+                "s-run".to_string(),
+                renamed,
+            ),
+        )
+        .unwrap();
+    assert!(reloaded.agent.is_some_and(|answer| answer.is_ok()));
+    wait_for(&mut cx, handle, "the background agent to be told", |_| {
+        !back_seen.lock().unwrap().is_empty()
+    });
+    assert_eq!(
+        front_seen.lock().unwrap().clone(),
+        [Seen::Reload {
+            session: "s-run".to_string(),
+            renames: 1,
+            project: true
+        }],
+        "the folder the app started in has its project config"
+    );
+    assert_eq!(
+        back_seen.lock().unwrap().clone(),
+        [Seen::Reload {
+            session: "s-bridge".to_string(),
+            renames: 1,
+            project: false
+        }],
+        "the other session is reloaded for its own conversation, with the rename, and \
+         without another folder's project config"
+    );
+    let _ = sessions;
 }
 
 // -- two workspaces, live ---------------------------------------------------------
@@ -846,7 +1183,7 @@ pub(crate) fn then_two_workspaces(
     cx: &mut HeadlessAppContext,
     handle: gpui_kit::AnyWindowHandle,
     shell: &Entity<Shell>,
-    memory: &Arc<dyn agent::capabilities_core::SessionMemory>,
+    memory: &Arc<dyn SessionMemory>,
     bridge: &Bridge,
     saver: &Arc<Saver>,
     state_path: &Path,
@@ -1205,6 +1542,88 @@ pub(crate) fn then_two_workspaces(
         "the match's turn is unfolded: {with_turn_open} rows against {plain}"
     );
 
+    // Asking twice for the same thing starts one agent: a double click on a
+    // saved row, a repeated `⌘N`. A second agent on one session would save
+    // under its id as well, and the store keeps the last save.
+    let third = {
+        let reserved = {
+            let memory = Arc::clone(memory);
+            let cwd = second_folder.clone();
+            bridge
+                .block_on_for(super::live::DEADLINE, async move {
+                    memory.reserve_session_id(&cwd).await
+                })
+                .unwrap()
+                .unwrap()
+        };
+        let saving = Arc::clone(memory);
+        let (id, cwd) = (reserved.clone(), cwd);
+        bridge
+            .block_on_for(super::live::DEADLINE, async move {
+                let messages = vec![
+                    agent::model::Message::user("old-c: a question"),
+                    agent::model::Message::assistant_text("An answer."),
+                ];
+                saving.save_transcript(&id, &messages, "fake", &cwd).await
+            })
+            .unwrap()
+            .unwrap();
+        reserved
+    };
+    let before = cx.update(|cx| shell.read(cx).open_count());
+    cx.update_window(handle, |_, window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.open_session(&third, None, window, cx);
+            shell.open_session(&third, None, window, cx);
+            shell.new_session(second_folder.clone(), window, cx);
+            shell.new_session(second_folder.clone(), window, cx);
+        });
+    })
+    .unwrap();
+    wait_until(cx, handle, "the two agents to start", |cx| {
+        cx.update(|cx| shell.read(cx).open_count() >= before + 2)
+    });
+    // Time for a second agent to arrive, if one was going to.
+    let settled = Instant::now();
+    while settled.elapsed() < Duration::from_secs(2) {
+        std::thread::sleep(Duration::from_millis(20));
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+    }
+    cx.update(|cx| {
+        let shell = shell.read(cx);
+        assert_eq!(shell.open_count(), before + 2, "one agent each, not two");
+        let on_third = (0..shell.open_count())
+            .filter(|at| {
+                shell
+                    .session(*at)
+                    .is_some_and(|ws| ws.read(cx).current.as_deref() == Some(third.as_str()))
+            })
+            .count();
+        assert_eq!(on_third, 1, "the saved session is on one agent");
+    });
+    // The new empty session offers the workspace's last session, read once
+    // the list was: Pick up has it.
+    let empty = cx.update(|cx| {
+        let shell = shell.read(cx);
+        (0..shell.open_count())
+            .filter_map(|at| shell.session(at).cloned())
+            .find(|ws| ws.read(cx).is_empty() && ws.read(cx).folder() == second_folder.as_path())
+            .expect("the new empty session")
+    });
+    wait_until(cx, handle, "the empty session to offer Pick up", |cx| {
+        cx.update(|cx| empty.read(cx).starters.pick_up.is_some())
+    });
+    cx.update(|cx| {
+        let pick = empty.read(cx).starters.pick_up.clone().unwrap();
+        let listed = &shell.read(cx).groups()[1].saved;
+        assert!(
+            listed.iter().any(|row| row.id == pick.id),
+            "Pick up is one of the workspace's saved sessions: {pick:?}"
+        );
+    });
+
     // What the window keeps between launches is on disk: the workspaces, the
     // pane's width, and the sidebar's state.
     let front = cx.update(|cx| shell.read(cx).front().cloned().unwrap());
@@ -1212,6 +1631,10 @@ pub(crate) fn then_two_workspaces(
     press(cx_ref(cx), handle_of(handle), "cmd-b");
     assert!(cx.update(|cx| shell.read(cx).sidebar_hidden()));
     cx.update(|cx| shell.update(cx, Shell::keep_now));
+    // Written off the window's thread: it is there a moment later.
+    wait_until(cx, handle, "the state to be written", |_| {
+        WindowState::load(state_path).pane_width == Some(600.)
+    });
     let kept = WindowState::load(state_path);
     assert!(
         kept.workspaces.contains(&second_folder),

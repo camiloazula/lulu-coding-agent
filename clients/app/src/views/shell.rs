@@ -18,7 +18,7 @@
 mod announce;
 mod search;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -86,8 +86,9 @@ struct Slot {
     /// it.
     key: u64,
     ws: Entity<Workspace>,
-    /// The workspace group it is listed under.
-    path: PathBuf,
+    /// The workspace group it is listed under, by its place in the list
+    /// (groups are only ever added).
+    group: usize,
     last: Glance,
     _watch: Subscription,
 }
@@ -103,6 +104,9 @@ pub(super) struct Hit {
     pub id: String,
     pub title: String,
     pub cwd: PathBuf,
+    /// The folder, resolved when the hit was read (off the window's thread):
+    /// what the groups are compared by.
+    pub key: PathBuf,
     /// The words around the match in the transcript; none for a title.
     pub quote: Option<String>,
     pub when: String,
@@ -113,8 +117,9 @@ pub(super) struct Search {
     pub input: Entity<InputState>,
     /// The filter as typed.
     pub query: String,
-    /// The newest sessions of every workspace, for matching titles.
-    all: Vec<SessionMeta>,
+    /// The newest sessions of every workspace with their folders resolved,
+    /// for matching titles.
+    all: Vec<(SessionMeta, PathBuf)>,
     /// Transcript matches for [`Self::query`].
     found: Vec<Hit>,
     waiting: Option<Task<()>>,
@@ -127,6 +132,17 @@ struct Resume {
     find: Option<String>,
 }
 
+/// An agent that is being started: the session it is for, so that asking again
+/// before it is there starts nothing (two agents on one id would save under it
+/// both, and the store keeps the last save).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Starting {
+    /// A saved session, by id.
+    Saved(String),
+    /// A new session in the group at this place.
+    New(usize),
+}
+
 /// The window's root view.
 pub struct Shell {
     env: Option<Env>,
@@ -136,7 +152,9 @@ pub struct Shell {
     next_key: u64,
     poster: Box<dyn Poster>,
     /// System notifications up, by tag.
-    posted: HashSet<String>,
+    posted: HashMap<String, Notice>,
+    /// Agents on their way (see [`Starting`]).
+    starting: HashSet<Starting>,
     toasts: Vec<Toast>,
     kept: WindowState,
     size: Option<(f32, f32)>,
@@ -204,7 +222,8 @@ impl Shell {
             front: 0,
             next_key: 1,
             poster: Box::new(notify::System),
-            posted: HashSet::new(),
+            posted: HashMap::new(),
+            starting: HashSet::new(),
             toasts: Vec::new(),
             kept,
             search: Search {
@@ -221,6 +240,7 @@ impl Shell {
             _subscriptions: subscriptions,
         };
         this.watch_branches(cx);
+        this.watch_reloads(cx);
         this
     }
 
@@ -346,9 +366,9 @@ impl Shell {
                 let here: Vec<Open> = opens
                     .iter()
                     .filter(|open| {
-                        self.open.get(open.slot).is_some_and(|slot| {
-                            directory::position(&self.groups, &slot.path) == Some(at)
-                        })
+                        self.open
+                            .get(open.slot)
+                            .is_some_and(|slot| slot.group == at)
                     })
                     .cloned()
                     .collect();
@@ -380,11 +400,17 @@ impl Shell {
             .position(|slot| slot.ws.read(cx).current.as_deref() == Some(id))
     }
 
-    fn group_at(&mut self, path: &Path) -> &mut Group {
-        let at = directory::position(&self.groups, path).unwrap_or_else(|| {
+    /// The place of the group for `path`, added if it is new. It resolves the
+    /// path, once: this is for a folder just chosen or met, never for drawing.
+    fn group_index(&mut self, path: &Path) -> usize {
+        directory::position(&self.groups, path).unwrap_or_else(|| {
             self.groups.push(Group::new(path.to_path_buf()));
             self.groups.len() - 1
-        });
+        })
+    }
+
+    fn group_at(&mut self, path: &Path) -> &mut Group {
+        let at = self.group_index(path);
         &mut self.groups[at]
     }
 
@@ -410,14 +436,11 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        self.group_at(&path);
+        let group = self.group_index(&path);
         let key = self.next_key;
         self.next_key += 1;
         let weak = cx.weak_entity();
         let pane = self.kept.pane_width;
-        if let Some(link) = ws.read(cx).link() {
-            link.saver.add_agent(link.op_tx.clone());
-        }
         ws.update(cx, |ws, cx| {
             ws.shell = Some(weak);
             if let Some(width) = pane {
@@ -429,7 +452,7 @@ impl Shell {
         self.open.push(Slot {
             key,
             ws,
-            path,
+            group,
             last,
             _watch: watch,
         });
@@ -463,7 +486,7 @@ impl Shell {
         self.sync_looking(cx);
         // What was saved while this session was behind: its tray follows.
         if let Some(env) = &self.env {
-            let config = env.saver.config();
+            let config = env.saver.config_in(&self.groups[self.open[at].group].key);
             self.open[at].ws.update(cx, |ws, cx| {
                 ws.facts.set_config(config);
                 cx.notify();
@@ -471,6 +494,8 @@ impl Shell {
         }
         let key = self.open[at].key;
         self.withdraw(key, cx);
+        // The session just left may be waiting on you, and no one is looking.
+        self.announce_waiting(cx);
         if let Some(link) = self.open[at].ws.read(cx).link().cloned() {
             let weak = self.open[at].ws.downgrade();
             super::settings::register(&link, weak, cx);
@@ -486,7 +511,7 @@ impl Shell {
         self.toasts.retain(|toast| toast.notice.session != key);
         let tags: Vec<String> = self
             .posted
-            .iter()
+            .keys()
             .filter(|tag| notify::parse_tag(tag).is_some_and(|(session, _)| session == key))
             .cloned()
             .collect();
@@ -509,18 +534,15 @@ impl Shell {
     /// A session in the folder `path`, new: the one already there and empty
     /// if there is one, else a fresh agent.
     pub fn new_session(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let group = self.group_index(&path);
         let empty = self.open.iter().position(|slot| {
-            directory::position(&self.groups, &slot.path)
-                == directory::position(&self.groups, &path)
-                && slot.ws.read(cx).is_empty()
-                && slot.ws.read(cx).current.is_none()
+            slot.group == group && slot.ws.read(cx).is_empty() && slot.ws.read(cx).current.is_none()
         });
         if let Some(at) = empty {
             self.switch_to(at, window, cx);
             return;
         }
-        self.group_at(&path);
-        self.start(path, None, window, cx);
+        self.start(path, Starting::New(group), None, window, cx);
     }
 
     /// Open the session `id`: in front if it is open, else on an agent
@@ -544,6 +566,11 @@ impl Shell {
             return;
         };
         let id = id.to_string();
+        // On its way already (a double click, a second press of the same
+        // key): it comes to the front when it is there.
+        if self.starting.contains(&Starting::Saved(id.clone())) {
+            return;
+        }
         // The folder it was saved in: a listed session says so; one found
         // by search may be in a workspace not listed yet.
         let known = self
@@ -552,9 +579,11 @@ impl Shell {
             .find(|group| group.saved.iter().any(|row| row.id == id))
             .map(|group| group.path.clone());
         if let Some(path) = known {
-            self.start(path, Some(Resume { id, find }), window, cx);
+            let marker = Starting::Saved(id.clone());
+            self.start(path, marker, Some(Resume { id, find }), window, cx);
             return;
         }
+        self.starting.insert(Starting::Saved(id.clone()));
         let memory = Arc::clone(&env.memory);
         let wanted = id.clone();
         let meta = env
@@ -562,12 +591,17 @@ impl Shell {
             .run(async move { memory.session_meta(&wanted).await });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Some(meta)) = meta.await else {
+                let _ = this.update(cx, |shell, _| {
+                    shell.starting.remove(&Starting::Saved(id));
+                });
                 return;
             };
             let _ = this.update_in(cx, |shell, window, cx| {
                 let path = PathBuf::from(&meta.cwd);
-                shell.group_at(&path);
-                shell.start(path, Some(Resume { id, find }), window, cx);
+                let marker = Starting::Saved(id.clone());
+                // Counted already, above, while the folder was being found.
+                shell.starting.remove(&marker);
+                shell.start(path, marker, Some(Resume { id, find }), window, cx);
             });
         })
         .detach();
@@ -578,6 +612,7 @@ impl Shell {
     fn start(
         &mut self,
         path: PathBuf,
+        marker: Starting,
         resume: Option<Resume>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -589,6 +624,10 @@ impl Shell {
             );
             return;
         };
+        // One agent at a time for each thing asked for.
+        if !self.starting.insert(marker.clone()) {
+            return;
+        }
         let fleet = env.fleet.clone();
         let folder = path.clone();
         let started = env
@@ -597,11 +636,12 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let started = match started.await {
                 Ok(Ok(started)) => started,
-                Ok(Err(why)) => return fail(&this, why, cx),
-                Err(failed) => return fail(&this, failed.to_string(), cx),
+                Ok(Err(why)) => return start_failed(&this, &marker, why, cx),
+                Err(failed) => return start_failed(&this, &marker, failed.to_string(), cx),
             };
             let _ = this.update_in(cx, |shell, window, cx| {
                 shell.adopt_started(started, path, resume, window, cx);
+                shell.starting.remove(&marker);
             });
         })
         .detach();
@@ -634,11 +674,15 @@ impl Shell {
             saver: Arc::clone(&env.saver),
         };
         let clock = self.clock;
+        let resuming = resume.as_ref().map(|resume| resume.id.clone());
         let ws = cx.new(|cx| {
             let mut ws = Workspace::new(Some(link), Some(events), facts, workspace, window, cx);
             if clock == Clock::Still {
                 ws.hold_clock_still();
             }
+            // Its session from the first moment, not once the transcript has
+            // been read: asking for the session meanwhile finds this one.
+            ws.current = resuming;
             ws
         });
         self.adopt(ws.clone(), path.clone(), window, cx);
@@ -685,7 +729,9 @@ impl Shell {
         .detach();
     }
 
-    /// Read what the empty session of `ws` offers, off the window's thread.
+    /// Read what the empty session of `ws` offers, off the window's thread:
+    /// the workspace's saved sessions are listed there, after they have been
+    /// read, so Pick up has the session it is for.
     fn gather_starters(
         &mut self,
         ws: &Entity<Workspace>,
@@ -697,10 +743,7 @@ impl Shell {
             return;
         };
         let memory = Arc::clone(&env.memory);
-        let saved = directory::position(&self.groups, &path)
-            .map(|at| self.groups[at].saved.clone())
-            .unwrap_or_default();
-        let gathered = env.bridge.run(starters::gather(path, saved, memory, code));
+        let gathered = env.bridge.run(starters::gather(path, memory, code));
         let ws = ws.downgrade();
         cx.spawn(async move |_, cx| {
             if let Ok(starters) = gathered.await {
@@ -761,12 +804,9 @@ impl Shell {
 
     /// Add `path` to the sidebar and put a session in it in front.
     pub fn open_workspace(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.group_at(&path);
+        let group = self.group_index(&path);
         self.refresh_groups(cx);
-        let there = self.open.iter().position(|slot| {
-            directory::position(&self.groups, &slot.path)
-                == directory::position(&self.groups, &path)
-        });
+        let there = self.open.iter().position(|slot| slot.group == group);
         match there {
             Some(at) => self.switch_to(at, window, cx),
             None => self.new_session(path, window, cx),
@@ -893,6 +933,51 @@ impl Shell {
         }
     }
 
+    /// Move the tray of each session whose agent rebuilt in the background
+    /// from a config the Settings window saved (`Saver::land`).
+    fn watch_reloads(&mut self, cx: &mut Context<Self>) {
+        let Some(env) = &self.env else {
+            return;
+        };
+        let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        env.saver.landed_to(tx);
+        cx.spawn(async move |this, cx| {
+            use futures::StreamExt as _;
+            while let Some(landed) = rx.next().await {
+                if this
+                    .update(cx, |shell, cx| shell.landed(landed, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// An agent answered a reload of the config: when it took it, its
+    /// session's tray follows, with the renames, as the front session's does.
+    fn landed(&mut self, landed: crate::settings::Landed, cx: &mut Context<Self>) {
+        let Ok(model) = landed.answer else {
+            return;
+        };
+        for slot in &self.open {
+            let same = slot
+                .ws
+                .read(cx)
+                .link()
+                .is_some_and(|link| link.op_tx.same_channel(&landed.op_tx));
+            if same {
+                let (config, renames, model) =
+                    (landed.config.clone(), landed.renames.clone(), model.clone());
+                slot.ws.update(cx, |ws, cx| {
+                    ws.facts.reloaded(config, &renames, model);
+                    cx.notify();
+                });
+            }
+        }
+    }
+
     /// Keep the branches live while the app runs.
     fn watch_branches(&mut self, cx: &mut Context<Self>) {
         if self.env.is_none() {
@@ -947,8 +1032,16 @@ impl Shell {
             workspaces: self.groups.iter().map(|group| group.path.clone()).collect(),
         };
         if state != self.kept {
-            if let Err(error) = state.save(&path) {
-                tracing::warn!(path = %path.display(), %error, "the app's state was not kept");
+            // Written off the window's thread: the home may be on a slow
+            // volume.
+            if let Some(env) = &self.env {
+                let (to, what) = (path, state.clone());
+                drop(env.bridge.run(async move {
+                    let written = tokio::task::spawn_blocking(move || what.save(&to)).await;
+                    if let Ok(Err(error)) = written {
+                        tracing::warn!(%error, "the app's state was not kept");
+                    }
+                }));
             }
             self.kept = state;
         }
@@ -980,9 +1073,18 @@ fn turn_holding(messages: &[agent::model::Message], find: &str) -> Option<usize>
         })
 }
 
-/// Say, in the session in front, why something did not open.
-fn fail(this: &WeakEntity<Shell>, why: String, cx: &mut gpui_kit::AsyncApp) {
-    let _ = this.update(cx, |shell, cx| shell.say(&why, cx));
+/// An agent did not start: say why in the session in front, and let the
+/// same be asked for again.
+fn start_failed(
+    this: &WeakEntity<Shell>,
+    marker: &Starting,
+    why: String,
+    cx: &mut gpui_kit::AsyncApp,
+) {
+    let _ = this.update(cx, |shell, cx| {
+        shell.starting.remove(marker);
+        shell.say(&why, cx);
+    });
 }
 
 fn fail_in(ws: &WeakEntity<Workspace>, why: String, cx: &mut gpui_kit::AsyncApp) {

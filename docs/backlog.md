@@ -579,12 +579,12 @@ command once the larger `timeout` and the advice are in front of it.
   `Fleet` (`fleet.rs`: stopping one agent needs the shared MCP and browser
   capabilities left alone). *Done when:* a session closes, its agent stops, and a
   running turn or a waiting question asks first.
-- **A second workspace does not read its own `.lulu/config.yaml`.** Every
-  agent starts from the config the app saves (the user's file with the project
-  config of the folder the app started in). *Where:* a `config` loader that
-  takes a folder, and `Fleet::start`. *Done when:* a session in a folder runs on
-  that folder's project config, with the notices the TUI gives for what it
-  refuses.
+- **A second workspace does not read its own `.lulu/config.yaml`.** An agent
+  in a folder other than the one the app started in runs on the user's file
+  alone (`Saver::config_in`), so another repository's config does not follow it.
+  *Where:* a `config` loader that takes a folder, and `Fleet::start`. *Done
+  when:* a session in a folder runs on that folder's project config, with the
+  notices the TUI gives for what it refuses.
 - **System notifications are not checked in an app bundle.** gpui declines to
   deliver them outside one, so `cargo run` shows only the in-window card.
   *Where:* the app's packaging. *Done when:* a bundle posts one with Allow once

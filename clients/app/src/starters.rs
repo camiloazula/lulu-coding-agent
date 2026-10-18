@@ -13,8 +13,6 @@ use std::sync::Arc;
 use agent::capabilities_core::{CodeIntelligence, RepoMapRequest, SessionMemory};
 use serde_json::Value;
 
-use crate::sessions::SessionRow;
-
 /// The recipes that stand for "the gates", in the order a project is likely
 /// to call them.
 const GATE_RECIPES: [&str; 5] = ["verify", "check", "ci", "test", "lint"];
@@ -179,14 +177,17 @@ fn find_files(value: &Value) -> Option<&Vec<Value>> {
 }
 
 /// The empty session of `workspace`: its last session to pick up, and what
-/// to begin with. Reads the justfile, the last session's record and the code
+/// to begin with. It lists the workspace's saved sessions itself (so what it
+/// reads is what is there when it runs, not what a sidebar had read by then),
+/// then reads the justfile, the last session's record and the code
 /// capability's map, none of which is needed for the window to draw.
 pub async fn gather(
     workspace: PathBuf,
-    saved: Vec<SessionRow>,
     memory: Arc<dyn SessionMemory>,
     code: Option<Arc<dyn CodeIntelligence>>,
 ) -> Starters {
+    let listed = crate::sessions::workspace_sessions(|n| memory.list_sessions(n), &workspace).await;
+    let saved = crate::sessions::rows(listed, chrono::Utc::now());
     let last = saved.first().cloned();
     let pick_up = last.as_ref().map(|row| PickUp {
         id: row.id.clone(),

@@ -153,6 +153,7 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
         browser,
         saver.clone(),
         storage,
+        &workspace,
     );
     let Started {
         op_tx,

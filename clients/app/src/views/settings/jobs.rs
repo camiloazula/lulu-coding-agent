@@ -49,19 +49,46 @@ pub async fn reload_agent(
             .map_err(|failed| failed.to_string())
             .and_then(|flushed| flushed)
     };
-    let config = saver.config();
+    // The agent of a folder other than the one the app started in runs on the
+    // user's own file alone (`Saver::config_in`).
+    let own = op_tx.as_ref().and_then(|op_tx| saver.agent(op_tx));
+    let config = own
+        .as_ref()
+        .map_or_else(|| saver.config(), |own| saver.config_in(&own.folder));
     let agent = match op_tx {
         None => None,
         Some(op_tx) => {
-            // The other sessions' agents rebuild from it when they are next
-            // idle, never under a turn that is running (`RefreshConfig`).
+            // The other sessions' agents rebuild too, each for its own
+            // session and folder, and carrying the renames, so a provider's
+            // rename keeps their model and their meters. A turn running there
+            // holds it to the next idle boundary, so nothing waits for the
+            // answers here: they move those sessions' trays when they come.
             for other in saver.other_agents(&op_tx) {
-                let _ = other
-                    .send(AgentOp::RefreshConfig {
-                        cfg: config.clone(),
-                        session_id: String::new(),
+                let (reply, answer) = tokio::sync::oneshot::channel();
+                let cfg = saver.config_in(&other.folder);
+                let sent = other
+                    .op_tx
+                    .send(AgentOp::ReloadConfig {
+                        cfg: cfg.clone(),
+                        renames: renames.clone(),
+                        session_id: other.session.clone(),
+                        reply,
                     })
                     .await;
+                if sent.is_err() {
+                    continue;
+                }
+                let (saver, renames) = (Arc::clone(&saver), renames.clone());
+                tokio::spawn(async move {
+                    if let Ok(answer) = answer.await {
+                        saver.land(crate::settings::Landed {
+                            op_tx: other.op_tx,
+                            config: cfg,
+                            renames,
+                            answer,
+                        });
+                    }
+                });
             }
             let (reply, answer) = tokio::sync::oneshot::channel();
             let sent = op_tx

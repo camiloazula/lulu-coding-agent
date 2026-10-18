@@ -39,10 +39,21 @@ impl State {
     }
 }
 
+/// `path` as the file system names it (symbolic links and `..` resolved), or as
+/// given if it cannot be. It asks the file system, so it is called once when a
+/// folder is first met, never while drawing.
+#[must_use]
+pub fn resolve(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// A workspace in the sidebar: a folder, and the branch it is on now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group {
     pub path: PathBuf,
+    /// The folder resolved, read once: what two spellings of it are compared
+    /// by.
+    pub key: PathBuf,
     /// The git branch, as the workspace-context capability reads it each
     /// request; `None` outside a repository.
     pub branch: Option<String>,
@@ -54,6 +65,7 @@ impl Group {
     #[must_use]
     pub fn new(path: PathBuf) -> Self {
         Self {
+            key: resolve(&path),
             path,
             branch: None,
             saved: Vec::new(),
@@ -151,15 +163,18 @@ pub fn waiting(open: &[Open]) -> usize {
         .count()
 }
 
-/// Whether `path` is one of the groups already (the same folder once both
-/// are resolved).
+/// Which group is the folder `key` (already resolved), by the keys read when
+/// the groups were made: no file-system call.
+#[must_use]
+pub fn position_of(groups: &[Group], key: &Path) -> Option<usize> {
+    groups.iter().position(|group| group.key == key)
+}
+
+/// Whether `path` is one of the groups already (the same folder once both are
+/// resolved). It resolves `path`: for a folder just chosen, not for drawing.
 #[must_use]
 pub fn position(groups: &[Group], path: &Path) -> Option<usize> {
-    let resolved = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let wanted = resolved(path);
-    groups
-        .iter()
-        .position(|group| resolved(&group.path) == wanted)
+    position_of(groups, &resolve(path))
 }
 
 #[cfg(test)]
