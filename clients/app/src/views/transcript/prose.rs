@@ -3,8 +3,10 @@
 //! `surface` with syntax colours, the paths in it links; the footer; a
 //! notice; a problem.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::Arc;
 
 use agent::present::{self, Problem};
 use agent::turn::{Block, Failure};
@@ -17,17 +19,26 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, TestSupportExt as _,
 };
 
-use super::button::open_in_editor;
+use super::button::{open_in_editor, openable};
 use super::Paint;
 
 /// The scheme the app gives a path it turned into a link, so that a click
 /// on it is told from a click on a web address.
 const FILE: &str = "lulu-file:";
 
+/// An answer's text with its file spans made links, and the files it
+/// linked: a click follows `lulu-file:` only for one of those, never for a
+/// link the model wrote itself.
+#[derive(Clone)]
+pub(super) struct Linked {
+    pub text: SharedString,
+    pub paths: Arc<HashSet<String>>,
+}
+
 /// The answer, as Markdown.
-pub(super) fn answer(p: &Paint, ix: usize, turn: usize, at: usize, text: &str) -> AnyElement {
+pub(super) fn answer(p: &Paint, ix: usize, turn: usize, at: usize, linked: &Linked) -> AnyElement {
     let workspace = p.workspace.clone();
-    let linked = linkify(text, &p.workspace);
+    let paths = linked.paths.clone();
     div()
         .id(("answer", ix))
         .test_support()
@@ -37,13 +48,15 @@ pub(super) fn answer(p: &Paint, ix: usize, turn: usize, at: usize, text: &str) -
         .child(
             TextView::markdown(
                 SharedString::from(format!("answer-{turn}-{at}")),
-                SharedString::from(linked),
+                linked.text.clone(),
             )
             .style(p.text_style.clone())
             .selectable(true)
             .on_link_click(move |url, _, _, _| {
                 if let Some(path) = url.strip_prefix(FILE) {
-                    open_in_editor(&workspace, path);
+                    if paths.contains(path) {
+                        open_in_editor(&workspace, path);
+                    }
                 } else {
                     open_url(url);
                 }
@@ -65,9 +78,12 @@ fn open_url(url: &str) {
 }
 
 /// `text` with each inline-code span that names a file of the workspace
-/// made a link to it. Fenced code is left alone.
-pub(super) fn linkify(text: &str, workspace: &Path) -> String {
+/// made a link to it. Fenced code is left alone. `known` holds the files
+/// already found to be there, so a streamed answer asks the file system once
+/// per file, not once per word.
+pub(super) fn linkify(text: &str, workspace: &Path, known: &mut HashSet<String>) -> Linked {
     let mut out = String::with_capacity(text.len());
+    let mut paths = HashSet::new();
     let mut fenced = false;
     for line in text.split_inclusive('\n') {
         if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
@@ -79,12 +95,20 @@ pub(super) fn linkify(text: &str, workspace: &Path) -> String {
             out.push_str(line);
             continue;
         }
-        out.push_str(&linkify_line(line, workspace));
+        out.push_str(&linkify_line(line, workspace, known, &mut paths));
     }
-    out
+    Linked {
+        text: out.into(),
+        paths: Arc::new(paths),
+    }
 }
 
-fn linkify_line(line: &str, workspace: &Path) -> String {
+fn linkify_line(
+    line: &str,
+    workspace: &Path,
+    known: &mut HashSet<String>,
+    paths: &mut HashSet<String>,
+) -> String {
     let parts: Vec<&str> = line.split('`').collect();
     // An odd number of backticks leaves the last span open: not code.
     if parts.len() < 3 || parts.len().is_multiple_of(2) {
@@ -94,8 +118,9 @@ fn linkify_line(line: &str, workspace: &Path) -> String {
     for (at, part) in parts.iter().enumerate() {
         if at % 2 == 0 {
             out.push_str(part);
-        } else if let Some(path) = file_in(part, workspace) {
+        } else if let Some(path) = file_in(part, workspace, known) {
             let _ = write!(out, "[`{part}`]({FILE}{path})");
+            paths.insert(path.to_string());
         } else {
             out.push('`');
             out.push_str(part);
@@ -107,7 +132,7 @@ fn linkify_line(line: &str, workspace: &Path) -> String {
 
 /// The file a code span names, if it names one that exists: a path, with
 /// or without the `:line` an editor shows after it.
-fn file_in<'a>(span: &'a str, workspace: &Path) -> Option<&'a str> {
+fn file_in<'a>(span: &'a str, workspace: &Path, known: &mut HashSet<String>) -> Option<&'a str> {
     if span.is_empty() || span.len() > 240 || span.chars().any(|c| c.is_whitespace() || c == ')') {
         return None;
     }
@@ -119,7 +144,15 @@ fn file_in<'a>(span: &'a str, workspace: &Path) -> Option<&'a str> {
         || path
             .rsplit_once('.')
             .is_some_and(|(stem, ext)| !stem.is_empty() && (1..=5).contains(&ext.len()));
-    (looks_like_a_file && super::button::resolve(workspace, path).is_file()).then_some(path)
+    if !looks_like_a_file {
+        return None;
+    }
+    if known.contains(path) {
+        return Some(path);
+    }
+    openable(workspace, path)?;
+    known.insert(path.to_string());
+    Some(path)
 }
 
 /// The turn's footer: `24.8s · 6.1k in · 412 out`, and for the last turn
@@ -289,25 +322,68 @@ mod tests {
         dir
     }
 
+    fn linked(text: &str, dir: &Path) -> Linked {
+        linkify(text, dir, &mut HashSet::new())
+    }
+
     #[test]
     fn a_code_span_that_names_a_file_of_the_workspace_becomes_a_link() {
         let dir = workspace();
+        let own = dir.path().canonicalize().unwrap();
         let text = "See `src/lib.rs` and `README.md:12`, not `self.state` or `src/gone.rs`.\n";
+        let done = linked(text, &own);
         assert_eq!(
-            linkify(text, dir.path()),
+            done.text,
             "See [`src/lib.rs`](lulu-file:src/lib.rs) and [`README.md:12`](lulu-file:README.md), not `self.state` or `src/gone.rs`.\n"
+        );
+        let mut paths: Vec<&str> = done.paths.iter().map(String::as_str).collect();
+        paths.sort_unstable();
+        assert_eq!(paths, ["README.md", "src/lib.rs"], "the files it linked");
+    }
+
+    #[test]
+    fn a_span_outside_the_workspace_or_a_folder_is_not_a_link() {
+        let dir = workspace();
+        let own = dir.path().canonicalize().unwrap();
+        let done = linked(
+            "`/etc/hosts` `../x.rs` `src/` `/Applications/Calculator.app`\n",
+            &own,
+        );
+        assert!(done.paths.is_empty(), "{:?}", done.paths);
+        assert!(!done.text.contains("lulu-file"));
+    }
+
+    #[test]
+    fn a_file_found_once_is_not_asked_for_again() {
+        let dir = workspace();
+        let own = dir.path().canonicalize().unwrap();
+        let mut known = HashSet::new();
+        let _ = linkify("`src/lib.rs`\n", &own, &mut known);
+        std::fs::remove_file(own.join("src/lib.rs")).unwrap();
+        let again = linkify("`src/lib.rs` more\n", &own, &mut known);
+        assert!(
+            again.text.contains("lulu-file:src/lib.rs"),
+            "{}",
+            again.text
         );
     }
 
     #[test]
     fn fenced_code_and_open_spans_are_left_as_they_are() {
         let dir = workspace();
+        let own = dir.path().canonicalize().unwrap();
         let fenced = "```\n`src/lib.rs`\n```\nafter `src/lib.rs`\n";
-        let linked = linkify(fenced, dir.path());
-        assert!(linked.starts_with("```\n`src/lib.rs`\n```\n"), "{linked}");
-        assert!(linked.ends_with("after [`src/lib.rs`](lulu-file:src/lib.rs)\n"));
+        let done = linked(fenced, &own);
+        assert!(
+            done.text.starts_with("```\n`src/lib.rs`\n```\n"),
+            "{}",
+            done.text
+        );
+        assert!(done
+            .text
+            .ends_with("after [`src/lib.rs`](lulu-file:src/lib.rs)\n"));
         assert_eq!(
-            linkify("an open `src/lib.rs span\n", dir.path()),
+            linked("an open `src/lib.rs span\n", &own).text,
             "an open `src/lib.rs span\n"
         );
     }

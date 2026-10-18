@@ -167,7 +167,9 @@ pub(super) fn user_bar(
         .into_any_element()
 }
 
-/// The `@path` words of a message, as byte ranges.
+/// The `@path` words of a message, as byte ranges. This is the TUI's
+/// typed-text rule (`tui/typed.rs`) for paths alone; #472 promotes it to
+/// `agent::typed`, and this goes when that lands.
 pub(super) fn at_paths(text: &str) -> Vec<std::ops::Range<usize>> {
     let mut found = Vec::new();
     let mut start = None;
@@ -205,6 +207,8 @@ mod tests {
             elapsed_ms: ms,
             problem: false,
             summary: "The card lives in tui/shell.rs.".to_string(),
+            raw_len: 0,
+            last_stamp: 0,
         }
     }
 

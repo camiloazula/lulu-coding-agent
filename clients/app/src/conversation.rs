@@ -70,12 +70,27 @@ impl Conversation {
         )
     }
 
-    /// How long the step `call_id` has been running, as the clock reads it.
-    pub fn running_ms(&self, call_id: &str) -> Option<u64> {
-        let at = self.transcript.started(call_id)?.at;
-        Some(
-            u64::try_from(self.now().saturating_duration_since(at).as_millis()).unwrap_or(u64::MAX),
+    /// How long the live line's word has been the same, as the clock reads
+    /// it: the glint sweeps from the moment the word changes.
+    pub fn phase_ms(&self) -> u64 {
+        u64::try_from(
+            self.now()
+                .saturating_duration_since(self.transcript.live.phase_at)
+                .as_millis(),
         )
+        .unwrap_or(u64::MAX)
+    }
+
+    /// Every step that has started and not ended, with how long it has run.
+    pub fn running_calls(&self) -> Vec<(String, u64)> {
+        let now = self.now();
+        self.transcript
+            .started_calls()
+            .map(|(call_id, started)| {
+                let ms = now.saturating_duration_since(started.at).as_millis();
+                (call_id.clone(), u64::try_from(ms).unwrap_or(u64::MAX))
+            })
+            .collect()
     }
 
     /// A new turn for `prompt`, running.

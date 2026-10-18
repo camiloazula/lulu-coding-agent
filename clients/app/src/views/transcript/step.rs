@@ -4,16 +4,17 @@
 //! three reads are one row that unfolds; an edit's chevron shows its diff
 //! (§9.7); a failure's reasons sit under it behind a rule.
 
+use agent::capabilities_core::ToolIdentity;
 use agent::model::LabelTarget;
 use agent::present;
 use agent::turn::{steps, Block, ToolStatus, Verb};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    div, percentage, px, AnyElement, FontWeight, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, Transformation,
 };
 
 use super::button::{copy_path, icon_button, open_in_editor};
@@ -21,20 +22,28 @@ use super::diff::{self, EditInfo};
 use super::Paint;
 use crate::conversation::target_words;
 
-/// The icon of a step in `status`, and the token it is painted in (§5). A
-/// running step is the ring, turning unless the clock is held still.
+/// The ring (§5, `⠋`): one turn in eight ticks of the window's clock
+/// (`Workspace::tick`, 80 ms like the TUI's), still when the clock is held.
+/// It turns with that tick, not with a frame callback of its own: that would
+/// draw the whole window at the display's rate for as long as the turn runs.
+pub(super) fn ring(t: &crate::theme::Tokens, tick: u32) -> AnyElement {
+    Icon::new(IconName::LoaderCircle)
+        .small()
+        .text_color(t.accent)
+        .transform(Transformation::rotate(percentage(
+            (tick % RING_TICKS) as f32 / RING_TICKS as f32,
+        )))
+        .into_any_element()
+}
+
+/// Ticks in one turn of the ring.
+const RING_TICKS: u32 = 8;
+
+/// The icon of a step in `status`, painted in its token (§5).
 fn state_icon(p: &Paint, status: ToolStatus) -> AnyElement {
     let t = p.t;
     match status {
-        ToolStatus::Running if p.still => Icon::new(IconName::LoaderCircle)
-            .small()
-            .text_color(t.accent)
-            .into_any_element(),
-        ToolStatus::Running => Spinner::new()
-            .icon(Icon::new(IconName::LoaderCircle))
-            .small()
-            .color(t.accent)
-            .into_any_element(),
+        ToolStatus::Running => ring(&t, p.tick),
         ToolStatus::Done => Icon::new(IconName::CircleCheck)
             .small()
             .text_color(t.ok)
@@ -63,7 +72,7 @@ fn meta_text(p: &Paint, block: &Block, edit: Option<&EditInfo>) -> String {
     if *status == ToolStatus::Running {
         let mut words = format!(
             "running {}",
-            present::duration(p.running.get(call_id).copied().unwrap_or_default())
+            present::whole_seconds(p.running.get(call_id).copied().unwrap_or_default() / 1_000)
         );
         if Verb::of(name) == Some(Verb::Run) {
             words.push_str(present::FACT_SEPARATOR);
@@ -73,10 +82,31 @@ fn meta_text(p: &Paint, block: &Block, edit: Option<&EditInfo>) -> String {
     }
     match edit {
         Some(edit) => present::with_meta(
-            &format!("+{} −{}", edit.added, edit.removed),
+            &counts(edit),
             &elapsed_ms.map(present::duration).unwrap_or_default(),
         ),
         None => steps::meta(name, *status, result.as_deref(), *elapsed_ms),
+    }
+}
+
+/// `+1 −1`, or `+12` for a new file, which has nothing removed (the TUI's
+/// words, `diff_counts`).
+fn counts(edit: &EditInfo) -> String {
+    if edit.created {
+        format!("+{}", edit.added)
+    } else {
+        format!("+{} −{}", edit.added, edit.removed)
+    }
+}
+
+/// The verb of a step: the call's own, except that a `write` over a file
+/// that was there says `Edit`, as `edit` declares it and the TUI's row says.
+fn verb_of(name: &str, label: &agent::ToolLabel, edit: Option<&EditInfo>) -> String {
+    let replaced = Verb::of(name) == Some(Verb::Create) && edit.is_some_and(|edit| !edit.created);
+    if replaced {
+        ToolIdentity::Edit.display().verb.into_owned()
+    } else {
+        label.verb.clone()
     }
 }
 
@@ -97,7 +127,9 @@ fn meta(p: &Paint, block: &Block, edit: Option<&EditInfo>) -> AnyElement {
         .gap(px(6.))
         .text_color(t.hint)
         .child(div().text_color(t.ok).child(format!("+{}", edit.added)))
-        .child(div().text_color(t.err).child(format!("−{}", edit.removed)))
+        .when(!edit.created, |row| {
+            row.child(div().text_color(t.err).child(format!("−{}", edit.removed)))
+        })
         .children(time.map(|time| format!("{}{time}", present::FACT_SEPARATOR.trim_start())))
         .into_any_element()
 }
@@ -203,7 +235,13 @@ fn output_rows(p: &Paint, block: &Block) -> Option<AnyElement> {
 
 /// A single step's row, with its diff and its output under it. `nested`:
 /// it sits inside an unfolded run of reads, one level in.
-pub(super) fn step_row(p: &Paint, ix: usize, block: &Block, nested: bool) -> AnyElement {
+pub(super) fn step_row(
+    p: &Paint,
+    ix: usize,
+    turn: usize,
+    block: &Block,
+    nested: bool,
+) -> AnyElement {
     let t = p.t;
     let Block::ToolCall {
         call_id,
@@ -217,20 +255,22 @@ pub(super) fn step_row(p: &Paint, ix: usize, block: &Block, nested: bool) -> Any
         return div().into_any_element();
     };
     let edit = (*status == ToolStatus::Done)
-        .then(|| p.edit(call_id, name, result.as_deref()))
+        .then(|| p.edit(turn, call_id, name, result.as_deref()))
         .flatten();
-    let diff_open = edit.is_some() && p.opened.diffs.contains(call_id);
+    let key = (turn, call_id.clone());
+    let diff_open = edit.is_some() && p.opened.diffs.contains(&key);
+    let verb = verb_of(name, label, edit.as_deref());
     let group: SharedString = format!("step-{ix}").into();
     let path = matches!(label.target, LabelTarget::Path(_)).then(|| target_words(&label.target));
     let toggle = edit.is_some().then(|| {
         let id = call_id.clone();
-        p.act(move |state| state.toggle_diff(&id))
+        p.act(move |state| state.toggle_diff(turn, &id))
     });
     let row = h_flex()
         .id(("step", ix))
         .test_support()
         .group(group.clone())
-        .aria_label(format!("{} {}", label.verb, target_words(&label.target)))
+        .aria_label(format!("{verb} {}", target_words(&label.target)))
         .aria_value(meta_text(p, block, edit.as_deref()))
         .when(edit.is_some(), |row| row.aria_expanded(diff_open))
         .items_center()
@@ -251,7 +291,7 @@ pub(super) fn step_row(p: &Paint, ix: usize, block: &Block, nested: bool) -> Any
                 .flex_none()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(t.text)
-                .child(label.verb.clone()),
+                .child(verb),
         )
         .child(
             h_flex()
@@ -278,16 +318,15 @@ pub(super) fn step_row(p: &Paint, ix: usize, block: &Block, nested: bool) -> Any
     let mut column = v_flex().gap(px(4.)).child(row);
     if diff_open {
         if let Some(edit) = &edit {
-            let shown = edit.block(&p.highlight, &t);
+            let whole = p.opened.whole_diffs.contains(&key);
+            let shown = edit.block(whole, &p.highlight, &t);
             let id = call_id.clone();
-            let whole = p.opened.whole_diffs.contains(call_id);
             column = column.child(diff::render(
                 ("diff", ix),
                 &shown,
-                whole,
                 &t,
                 &p.mono,
-                p.act(move |state| state.open_whole_diff(&id)),
+                p.act(move |state| state.open_whole_diff(turn, &id)),
             ));
         }
     }

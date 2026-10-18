@@ -29,6 +29,9 @@ use crate::facts::Facts;
 use crate::sessions::{self, SessionRow};
 use crate::theme::tokens;
 
+/// How often the window ticks while a turn runs.
+const TICK: std::time::Duration = std::time::Duration::from_millis(80);
+
 /// The window's way to the agent: absent when a test draws a scripted turn.
 #[derive(Clone)]
 pub struct Link {
@@ -49,6 +52,12 @@ pub struct Workspace {
     /// How many files the session's tools have changed, from the io
     /// capability's record: the last turn's footer says so.
     pub files_changed: usize,
+    /// The window's tick, once every 80 ms while a turn runs (as the TUI's):
+    /// it turns the ring and moves the light, and draws the clock of a turn.
+    /// Nothing animates on a frame callback of its own, which would draw the
+    /// whole window at the display's rate.
+    tick: u32,
+    ticking: bool,
     pub facts: Facts,
     /// This workspace's saved sessions, newest first.
     pub sessions: Vec<SessionRow>,
@@ -112,6 +121,8 @@ impl Workspace {
             transcript: TranscriptState::new(cx),
             queue: Vec::new(),
             files_changed: 0,
+            tick: 0,
+            ticking: false,
             facts,
             sessions: Vec::new(),
             current: None,
@@ -169,6 +180,7 @@ impl Workspace {
                     self.facts.reset_settings();
                     self.files_changed = 0;
                     self.queue.clear();
+                    self.transcript.reset();
                 }
                 AgentEvent::TurnIdle => idle = true,
                 _ => {}
@@ -186,7 +198,34 @@ impl Workspace {
         }
         // The list follows the end by itself while the reader is there.
         self.transcript.touch();
+        self.keep_ticking(cx);
         cx.notify();
+    }
+
+    /// Tick every 80 ms while a turn runs, on a clock that moves (a held
+    /// clock is a test's and never ticks).
+    fn keep_ticking(&mut self, cx: &mut Context<Self>) {
+        if self.ticking || self.clock == Clock::Still || !self.conversation.running() {
+            return;
+        }
+        self.ticking = true;
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(TICK).await;
+            let go = this.update(cx, |ws, cx| {
+                let running = ws.conversation.running();
+                if running {
+                    ws.tick = ws.tick.wrapping_add(1);
+                } else {
+                    ws.ticking = false;
+                }
+                cx.notify();
+                running
+            });
+            if !matches!(go, Ok(true)) {
+                break;
+            }
+        })
+        .detach();
     }
 
     /// Ask the io capability's record how many files this session's tools
@@ -228,6 +267,7 @@ impl Workspace {
     pub fn begin_turn(&mut self, prompt: &str, cx: &mut Context<Self>) {
         self.conversation.begin(prompt.to_string());
         self.transcript.touch();
+        self.keep_ticking(cx);
         cx.notify();
     }
 
@@ -246,6 +286,7 @@ impl Workspace {
         self.conversation.begin(text.clone());
         self.transcript.touch();
         self.transcript.follow(cx);
+        self.keep_ticking(cx);
         cx.notify();
         let Some(link) = self.link.clone() else {
             return;

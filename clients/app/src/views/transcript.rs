@@ -18,8 +18,8 @@ mod step;
 mod turn;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -38,6 +38,7 @@ use gpui_kit::{
 use self::diff::Edits;
 use self::frame::Frame;
 use self::plan::{Opened, Place, Row};
+use self::prose::Linked;
 use super::Workspace;
 use crate::conversation::Conversation;
 use crate::theme::{self, tokens, Tokens};
@@ -55,6 +56,12 @@ pub struct TranscriptState {
     rows: Rc<Vec<Row>>,
     opened: Rc<Opened>,
     edits: Rc<RefCell<Edits>>,
+    /// Each answer's text with its file spans made links, by turn and block,
+    /// for the stamp of the text it was made from: made once when the text
+    /// changes, never while drawing (it asks the file system).
+    linked: Rc<HashMap<(usize, usize), (u64, Linked)>>,
+    /// Files found to be files of the workspace, for `linked`.
+    known_files: HashSet<String>,
     /// The conversation or what is open changed: read the turns again
     /// before the next frame.
     stale: bool,
@@ -68,12 +75,24 @@ impl TranscriptState {
             rows: Rc::new(Vec::new()),
             opened: Rc::new(Opened::default()),
             edits: Rc::new(RefCell::new(Edits::new())),
+            linked: Rc::new(HashMap::new()),
+            known_files: HashSet::new(),
             stale: true,
         }
     }
 
     /// The conversation moved on: read its turns again before the next frame.
     pub(super) fn touch(&mut self) {
+        self.stale = true;
+    }
+
+    /// A new conversation: nothing read, opened or linked before belongs to
+    /// it.
+    pub(super) fn reset(&mut self) {
+        self.frame = Rc::new(Frame::default());
+        self.opened = Rc::new(Opened::default());
+        self.edits.borrow_mut().clear();
+        self.linked = Rc::new(HashMap::new());
         self.stale = true;
     }
 
@@ -93,6 +112,7 @@ impl TranscriptState {
     fn sync(
         &mut self,
         conversation: &Conversation,
+        workspace: &Path,
         notices: usize,
         waiting: bool,
         cx: &mut Context<Workspace>,
@@ -102,13 +122,9 @@ impl TranscriptState {
         }
         self.stale = false;
         let turns = conversation.turns();
-        if turns.len() < self.frame.turns.len() {
-            // A new conversation: nothing opened before belongs to it.
-            self.opened = Rc::new(Opened::default());
-            self.edits.borrow_mut().clear();
-        }
         Rc::make_mut(&mut self.frame).sync(&turns);
         drop(turns);
+        self.link_answers(workspace);
         let rows = plan::plan(&self.frame, notices, waiting, &self.opened);
         let change = plan::change(&self.rows, &rows);
         self.rows = Rc::new(rows);
@@ -120,6 +136,41 @@ impl TranscriptState {
                 list.remeasure_items(at..at + 1, cx);
             }
         });
+    }
+
+    /// Make the links of every answer whose text changed since it was last
+    /// linked, in the turns that are drawn open.
+    fn link_answers(&mut self, workspace: &Path) {
+        let mut linked = (*self.linked).clone();
+        let mut changed = false;
+        let mut seen = HashSet::new();
+        for (turn, kept) in self.frame.turns.iter().enumerate() {
+            if plan::folded(&self.frame, turn, &self.opened) {
+                continue;
+            }
+            for (block, entry) in kept.blocks.iter().enumerate() {
+                let Block::Text { text } = &*entry.block else {
+                    continue;
+                };
+                seen.insert((turn, block));
+                if linked
+                    .get(&(turn, block))
+                    .is_some_and(|(stamp, _)| *stamp == entry.stamp)
+                {
+                    continue;
+                }
+                let made = prose::linkify(text, workspace, &mut self.known_files);
+                linked.insert((turn, block), (entry.stamp, made));
+                changed = true;
+            }
+        }
+        if linked.len() != seen.len() {
+            linked.retain(|key, _| seen.contains(key));
+            changed = true;
+        }
+        if changed {
+            self.linked = Rc::new(linked);
+        }
     }
 
     /// Show the end of the conversation and follow it again.
@@ -154,20 +205,24 @@ impl TranscriptState {
         }
     }
 
-    pub(super) fn toggle_diff(&mut self, call_id: &str) {
+    pub(super) fn toggle_diff(&mut self, turn: usize, call_id: &str) {
         let opened = self.opened_mut();
-        if !opened.diffs.remove(call_id) {
-            opened.diffs.insert(call_id.to_string());
+        let key = (turn, call_id.to_string());
+        if !opened.diffs.remove(&key) {
+            opened.diffs.insert(key);
         }
     }
 
-    pub(super) fn open_whole_diff(&mut self, call_id: &str) {
-        self.opened_mut().whole_diffs.insert(call_id.to_string());
+    pub(super) fn open_whole_diff(&mut self, turn: usize, call_id: &str) {
+        self.opened_mut()
+            .whole_diffs
+            .insert((turn, call_id.to_string()));
     }
 
-    /// Open the diff of the step `call_id`, for a scripted window.
-    pub fn show_diff(&mut self, call_id: &str) {
-        self.opened_mut().diffs.insert(call_id.to_string());
+    /// Open the diff of the step `call_id` of turn `turn`, for a scripted
+    /// window.
+    pub fn show_diff(&mut self, turn: usize, call_id: &str) {
+        self.opened_mut().diffs.insert((turn, call_id.to_string()));
     }
 
     /// Unfold the turn `at`, for a scripted window.
@@ -183,14 +238,16 @@ pub(super) struct Paint {
     sans: SharedString,
     workspace: PathBuf,
     view: WeakEntity<Workspace>,
-    /// The clock is held still: nothing turns or sweeps.
-    still: bool,
     frame: Rc<Frame>,
     opened: Rc<Opened>,
     notices: Rc<Vec<String>>,
     waiting: Option<String>,
     /// How long each running step has run, by call id.
     running: HashMap<String, u64>,
+    /// The window's 80 ms tick: what turns the ring.
+    tick: u32,
+    /// Each answer's links (`TranscriptState::linked`).
+    linked: Rc<HashMap<(usize, usize), (u64, Linked)>>,
     edits: Rc<RefCell<Edits>>,
     highlight: Arc<HighlightTheme>,
     text_style: TextViewStyle,
@@ -216,10 +273,16 @@ impl Paint {
 
     /// The edit the successful step `call_id` made, if it made one; read
     /// from its result once.
-    fn edit(&self, call_id: &str, name: &str, result: Option<&str>) -> Option<Rc<diff::EditInfo>> {
+    fn edit(
+        &self,
+        turn: usize,
+        call_id: &str,
+        name: &str,
+        result: Option<&str>,
+    ) -> Option<Rc<diff::EditInfo>> {
         self.edits
             .borrow_mut()
-            .entry(call_id.to_string())
+            .entry((turn, call_id.to_string()))
             .or_insert_with(|| result.and_then(|result| diff::EditInfo::of(name, result)))
             .clone()
     }
@@ -228,39 +291,27 @@ impl Paint {
 pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     ws.transcript.sync(
         &ws.conversation,
+        &ws.workspace,
         ws.notices.len(),
         ws.conversation.waiting.is_some(),
         cx,
     );
     let t = *tokens(cx);
     let mono = theme::mono(cx);
-    let running = ws
-        .transcript
-        .frame
-        .turns
-        .last()
-        .into_iter()
-        .flat_map(|turn| &turn.blocks)
-        .filter_map(|entry| match &*entry.block {
-            Block::ToolCall { call_id, .. } if entry.block.is_running_step() => ws
-                .conversation
-                .running_ms(call_id)
-                .map(|ms| (call_id.clone(), ms)),
-            _ => None,
-        })
-        .collect();
+    let running = ws.conversation.running_calls().into_iter().collect();
     let paint = Paint {
         t,
         mono: mono.clone(),
         sans: theme::sans(cx),
         workspace: ws.workspace.clone(),
         view: cx.weak_entity(),
-        still: ws.is_clock_still(),
         frame: ws.transcript.frame.clone(),
         opened: ws.transcript.opened.clone(),
         notices: Rc::new(ws.notices.clone()),
         waiting: ws.conversation.waiting.clone(),
         running,
+        tick: ws.tick,
+        linked: ws.transcript.linked.clone(),
         edits: ws.transcript.edits.clone(),
         highlight: theme::highlight_theme(cx),
         text_style: theme::text_view_style(cx),
@@ -281,7 +332,7 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
             .max_w(px(CONTENT_WIDTH + GUTTER + 24.)),
     )
     .with_bottom_fade(t.bg);
-    let live = live::area(ws, &t, &mono, cx);
+    let live = live::area(ws, &t, &mono, ws.tick, cx);
     v_flex()
         .id("transcript")
         .test_support()
@@ -303,7 +354,7 @@ fn row_view(p: &Paint, ix: usize, row: &Row) -> AnyElement {
         Place::Folded(at) => turn::folded(p, ix, at, &p.frame.turns[at]),
         Place::Block(turn, block) => block_view(p, ix, turn, block),
         Place::Member(turn, block, member) => match &*p.frame.turns[turn].blocks[block].block {
-            Block::Steps { steps } => step::step_row(p, ix, &steps[member], true),
+            Block::Steps { steps } => step::step_row(p, ix, turn, &steps[member], true),
             _ => div().into_any_element(),
         },
         Place::Waiting => prose::notice(
@@ -329,8 +380,11 @@ fn block_view(p: &Paint, ix: usize, turn: usize, at: usize) -> AnyElement {
         Block::Thinking { text, elapsed_ms } => {
             step::thought_row(p, ix, turn, at, text, *elapsed_ms)
         }
-        Block::Text { text } => prose::answer(p, ix, turn, at, text),
-        Block::ToolCall { .. } => step::step_row(p, ix, block, false),
+        Block::Text { .. } => match p.linked.get(&(turn, at)) {
+            Some((_, linked)) => prose::answer(p, ix, turn, at, linked),
+            None => div().into_any_element(),
+        },
+        Block::ToolCall { .. } => step::step_row(p, ix, turn, block, false),
         Block::Steps { steps } => step::fold_row(p, ix, turn, at, steps),
         other => prose::aside(p, ix, other, turn + 1 == p.frame.turns.len())
             .unwrap_or_else(|| div().into_any_element()),

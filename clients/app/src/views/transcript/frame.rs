@@ -12,7 +12,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use agent::turn::{steps, Block, ToolStatus, TurnView, FOLD_AT};
+use agent::turn::{steps, Block, ToolStatus, TurnView};
 
 /// One block, and what it was when it was taken: if the stamp is the same
 /// the next time, the block is the same.
@@ -38,6 +38,12 @@ pub(super) struct FrameTurn {
     pub problem: bool,
     /// The answer's first sentence, or the problem's title.
     pub summary: String,
+    /// How many blocks the reducer held for the turn, and the stamp of the
+    /// last one when the frame last read it: a done turn that still holds
+    /// the same is not read again; one that was given another (a command's
+    /// output lands in the turn before it) is.
+    pub raw_len: usize,
+    pub last_stamp: u64,
 }
 
 /// The conversation's turns, oldest first.
@@ -47,13 +53,14 @@ pub(super) struct Frame {
 }
 
 impl Frame {
-    /// Bring the frame up to `turns`. A turn that was done and still is has
-    /// not changed; any other is compared block by block.
+    /// Bring the frame up to `turns`. A turn that was done, still is and
+    /// holds the blocks it held has not changed; any other is compared block
+    /// by block.
     pub(super) fn sync(&mut self, turns: &[TurnView<'_>]) {
         self.turns.truncate(turns.len());
         for (at, view) in turns.iter().enumerate() {
             match self.turns.get_mut(at) {
-                Some(kept) if kept.done && view.done => {}
+                Some(kept) if kept.done && view.done && kept.holds(view) => {}
                 Some(kept) => kept.refresh(view),
                 None => self.turns.push(FrameTurn::of(view)),
             }
@@ -73,12 +80,22 @@ impl FrameTurn {
             elapsed_ms: None,
             problem: false,
             summary: String::new(),
+            raw_len: 0,
+            last_stamp: 0,
         };
         turn.refresh(view);
         turn
     }
 
+    /// The reducer's blocks for this turn are the ones the frame read.
+    fn holds(&self, view: &TurnView<'_>) -> bool {
+        self.raw_len == view.blocks.len()
+            && view.blocks.last().map_or(0, |last| stamp(last)) == self.last_stamp
+    }
+
     fn refresh(&mut self, view: &TurnView<'_>) {
+        self.raw_len = view.blocks.len();
+        self.last_stamp = view.blocks.last().map_or(0, |last| stamp(last));
         self.message = view.message.map(ToString::to_string);
         self.done = view.done;
         self.steps = view.steps;
@@ -98,32 +115,28 @@ impl FrameTurn {
                 stamp,
             },
         };
+        // Three or more settled reads (or searches) in a row are one block:
+        // this window redraws what it drew, so it folds the whole turn at
+        // once, by the places the reducer's rule gives (`steps::fold_spans`).
+        let spans = steps::fold_spans(blocks);
         let mut at = 0;
+        let mut spans = spans.into_iter().peekable();
         while at < blocks.len() {
-            // Three or more settled reads (or searches) in a row are one
-            // block: this window redraws what it drew, so it folds the whole
-            // turn at once (`steps::fold_runs`' rule, without copying it).
-            if let Some(verb) = steps::fold_verb(blocks[at]) {
-                let mut end = at + 1;
-                while end < blocks.len() && steps::fold_verb(blocks[end]) == Some(verb) {
-                    end += 1;
-                }
-                if end - at >= FOLD_AT {
-                    let mut hasher = DefaultHasher::new();
-                    5u8.hash(&mut hasher);
-                    blocks[at..end]
+            if let Some(span) = spans.next_if(|span| span.start == at) {
+                let mut hasher = DefaultHasher::new();
+                5u8.hash(&mut hasher);
+                blocks[span.clone()]
+                    .iter()
+                    .for_each(|member| stamp(member).hash(&mut hasher));
+                let entry = take(entries.len(), hasher.finish(), &|| Block::Steps {
+                    steps: blocks[span.clone()]
                         .iter()
-                        .for_each(|member| stamp(member).hash(&mut hasher));
-                    let entry = take(entries.len(), hasher.finish(), &|| Block::Steps {
-                        steps: blocks[at..end]
-                            .iter()
-                            .map(|member| (*member).clone())
-                            .collect(),
-                    });
-                    entries.push(entry);
-                    at = end;
-                    continue;
-                }
+                        .map(|member| (*member).clone())
+                        .collect(),
+                });
+                entries.push(entry);
+                at = span.end;
+                continue;
             }
             let block = blocks[at];
             let entry = take(entries.len(), stamp(block), &|| block.clone());
@@ -241,6 +254,31 @@ mod tests {
         conversation.apply(&AgentEvent::SessionCleared);
         frame.sync(&conversation.turns());
         assert!(frame.turns.is_empty());
+    }
+
+    #[test]
+    fn a_block_that_lands_in_a_turn_that_is_over_is_read() {
+        let mut conversation = Conversation::default();
+        conversation.begin("q".to_string());
+        conversation.apply(&text("Done."));
+        conversation.apply(&AgentEvent::Done {
+            input_tokens: 1,
+            output_tokens: 1,
+        });
+        conversation.apply(&AgentEvent::TurnIdle);
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        let before = frame.turns[0].blocks.len();
+        // An error that arrives after the turn went idle belongs to it.
+        conversation.apply(&AgentEvent::Error {
+            message: "late".to_string(),
+            source: agent::AgentErrorSource::Run,
+        });
+        frame.sync(&conversation.turns());
+        assert!(
+            frame.turns[0].blocks.len() > before,
+            "the late block is drawn"
+        );
     }
 
     #[test]

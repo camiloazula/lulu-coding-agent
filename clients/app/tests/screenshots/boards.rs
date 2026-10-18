@@ -487,7 +487,7 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
         ws.update(cx, |ws, cx| {
             ws.set_files_changed(2);
             if diff_inline {
-                ws.transcript.show_diff("c4");
+                ws.transcript.show_diff(2, "c4");
             }
             cx.notify();
         });
@@ -566,16 +566,27 @@ pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path) {
     };
     let _ = frame(&mut cx);
     // What one more streamed word of the answer costs at the end of 2000
-    // steps: the reducer's turns, the frame, the plan and the list.
-    let began = Instant::now();
+    // steps, all of it: the event applied, the reducer's turns read, the
+    // frame and the plan made (`sync`, which runs in the frame) and the list
+    // drawn.
+    let mut event_worst = Duration::ZERO;
+    let mut event_total = Duration::ZERO;
     for word in 0..10 {
+        let began = Instant::now();
         cx.update(|cx| {
             ws.update(cx, |ws, cx| {
                 ws.apply_events(vec![text(&format!("word{word} "))], cx);
             });
         });
+        let _ = frame(&mut cx);
+        let spent = began.elapsed();
+        event_worst = event_worst.max(spent);
+        event_total += spent;
     }
-    eprintln!("one streamed event applied in {:?}", began.elapsed() / 10);
+    eprintln!(
+        "one streamed event, applied and drawn: mean {:?}, worst {event_worst:?}",
+        event_total / 10
+    );
     let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
     let rows = cx.update(|cx| ws.read(cx).transcript.row_count());
     eprintln!("{rows} rows");

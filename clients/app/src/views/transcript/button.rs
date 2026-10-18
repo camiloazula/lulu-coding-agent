@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use agent::capabilities_core::workspace_fs;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     div, px, App, ClickEvent, ClipboardItem, InteractiveElement as _, IntoElement,
@@ -41,22 +42,28 @@ pub(super) fn icon_button(
         .on_click(on_click)
 }
 
-/// The file `path` names, where the agent works: a relative path is the
-/// workspace's.
-pub(super) fn resolve(workspace: &Path, path: &str) -> PathBuf {
-    let path = Path::new(path);
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        workspace.join(path)
-    }
+/// The regular file `path` names inside `workspace`, or `None`. A link is
+/// the model's choice (a step's target comes from the call's arguments, a
+/// code span from its answer), so it opens only what the agent's own file
+/// tools could read: confined to the workspace without following a link
+/// (`workspace_fs`), and a file, never a folder or a bundle.
+pub(super) fn openable(workspace: &Path, path: &str) -> Option<PathBuf> {
+    let resolved =
+        workspace_fs::resolve_existing(&[workspace.to_path_buf()], Some(Path::new(path))).ok()?;
+    let metadata = workspace_fs::metadata_nofollow(&resolved.path, "file").ok()?;
+    metadata.is_file().then_some(resolved.path)
 }
 
-/// Open `path` in the editor. Until Settings names one (#461), that is what
-/// `open` does on the Mac: the file's own application.
+/// Open `path` as text. Until Settings names an editor (#461) that is what
+/// `open -t` does on the Mac: the default text editor, so a file is read and
+/// never run (a bare `open` would start an application or a script).
 pub(super) fn open_in_editor(workspace: &Path, path: &str) {
-    let file = resolve(workspace, path);
+    let Some(file) = openable(workspace, path) else {
+        tracing::warn!(path, "not opened: it is not a file of the workspace");
+        return;
+    };
     let spawned = std::process::Command::new("open")
+        .arg("-t")
         .arg(&file)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -82,13 +89,50 @@ pub(super) fn copy_path(cx: &mut App, path: &str) {
 mod tests {
     use super::*;
 
+    fn workspace() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src/bundle.app")).unwrap();
+        std::fs::write(dir.path().join("src/lib.rs"), "").unwrap();
+        std::fs::write(dir.path().join("run.command"), "").unwrap();
+        dir
+    }
+
     #[test]
-    fn a_relative_path_is_the_workspaces_and_an_absolute_one_is_its_own() {
-        let workspace = Path::new("/work/lulu");
-        assert_eq!(
-            resolve(workspace, "src/lib.rs"),
-            Path::new("/work/lulu/src/lib.rs")
+    fn a_file_of_the_workspace_opens_by_a_relative_or_an_absolute_path() {
+        let dir = workspace();
+        let own = dir.path().canonicalize().unwrap();
+        let lib = openable(&own, "src/lib.rs").expect("relative");
+        assert!(lib.ends_with("src/lib.rs"));
+        assert!(openable(&own, lib.to_str().unwrap()).is_some(), "absolute");
+        // It is opened as text, so a script in the workspace is still a file.
+        assert!(openable(&own, "run.command").is_some());
+    }
+
+    #[test]
+    fn nothing_outside_the_workspace_a_folder_or_a_link_opens() {
+        let dir = workspace();
+        let own = dir.path().canonicalize().unwrap();
+        for outside in [
+            "/etc/hosts",
+            "/Applications/Calculator.app",
+            "../x",
+            "src/../../x",
+        ] {
+            assert!(openable(&own, outside).is_none(), "{outside}");
+        }
+        assert!(openable(&own, "src").is_none(), "a folder");
+        assert!(
+            openable(&own, "src/bundle.app").is_none(),
+            "a bundle is a folder"
         );
-        assert_eq!(resolve(workspace, "/etc/hosts"), Path::new("/etc/hosts"));
+        assert!(
+            openable(&own, "src/missing.rs").is_none(),
+            "a file that is not there"
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/etc/hosts", own.join("hosts")).unwrap();
+            assert!(openable(&own, "hosts").is_none(), "a link is not followed");
+        }
     }
 }

@@ -21,10 +21,10 @@ pub(super) struct Opened {
     pub turns: HashSet<usize>,
     /// Folds of three or more reads, as `(turn, block)`.
     pub folds: HashSet<(usize, usize)>,
-    /// Edits whose diff is shown, by call id.
-    pub diffs: HashSet<String>,
-    /// Diffs shown past their twelfth row, by call id.
-    pub whole_diffs: HashSet<String>,
+    /// Edits whose diff is shown, by turn and call id.
+    pub diffs: HashSet<(usize, String)>,
+    /// Diffs shown past their fold, by turn and call id.
+    pub whole_diffs: HashSet<(usize, String)>,
     /// Thoughts read in full, as `(turn, block)`.
     pub thoughts: HashSet<(usize, usize)>,
 }
@@ -140,10 +140,11 @@ fn openness(turn: usize, block: usize, shown: &Block, opened: &Opened) -> u64 {
         bits |= 4;
     }
     if let Some(id) = shown.call_id() {
-        if opened.diffs.contains(id) {
+        let key = (turn, id.to_string());
+        if opened.diffs.contains(&key) {
             bits |= 8;
         }
-        if opened.whole_diffs.contains(id) {
+        if opened.whole_diffs.contains(&key) {
             bits |= 16;
         }
     }
