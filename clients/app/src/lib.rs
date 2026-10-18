@@ -20,6 +20,7 @@ pub mod directory;
 pub mod facts;
 pub mod fleet;
 pub mod help;
+pub mod icons;
 pub mod inspector;
 pub mod keymap;
 pub mod menus;
@@ -43,7 +44,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::component::{Root, TitleBar};
-use gpui_kit::{px, size, AppContext as _, Bounds, WindowAppearance, WindowBounds, WindowOptions};
+use gpui_kit::{px, size, AppContext as _, Bounds, WindowBounds, WindowOptions};
 
 use crate::bridge::Bridge;
 use crate::views::{Env, Link, Shell, Workspace};
@@ -190,17 +191,22 @@ pub fn run() -> anyhow::Result<()> {
             keymap::bind(cx);
             cx.set_menus(menus::menus());
             views::on_app_action(cx);
-            let system_dark = !matches!(
-                cx.window_appearance(),
-                WindowAppearance::Light | WindowAppearance::VibrantLight
-            );
-            let dark = settings::dark_for(
+            theme::choose(
                 link.saver.config().ui.theme.unwrap_or_default(),
-                system_dark,
+                cx.window_appearance(),
+                None,
+                cx,
             );
-            theme::set_dark(dark, None, cx);
             let options = window_options(cx, &kept);
             let opened = cx.open_window(options, |window, cx| {
+                // `auto` goes with the system when it changes (§4).
+                window
+                    .observe_window_appearance(|window, cx| {
+                        if theme::follow_system(window.appearance(), Some(window), cx) {
+                            cx.refresh_windows();
+                        }
+                    })
+                    .detach();
                 let folder = workspace.clone();
                 let first = cx.new(|cx| {
                     let mut ws =

@@ -158,16 +158,7 @@ impl SettingsWindow {
                         .backend
                         .saver
                         .change(move |cfg| cfg.ui.theme = Some(choice));
-                    let system_dark = !matches!(
-                        window.appearance(),
-                        gpui_kit::WindowAppearance::Light
-                            | gpui_kit::WindowAppearance::VibrantLight
-                    );
-                    crate::theme::set_dark(
-                        crate::settings::dark_for(choice, system_dark),
-                        Some(window),
-                        cx,
-                    );
+                    crate::theme::choose(choice, window.appearance(), Some(window), cx);
                     cx.refresh_windows();
                     settings.written(None, cx);
                 }),

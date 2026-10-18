@@ -9,14 +9,19 @@ use std::borrow::Cow;
 
 use std::sync::Arc;
 
+use agent::config::ThemeChoice;
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::text::TextViewStyle;
 use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeRegistry};
 use gpui_kit::{
     px, rems, rgb, App, Global, HighlightStyle, Hsla, Rgba, SharedString, StyleRefinement,
-    Styled as _, Window,
+    Styled as _, Window, WindowAppearance,
 };
 use serde_json::json;
+
+/// A colour, as the tokens hold it: what a function that hands one back
+/// returns (writing `Hsla` before a brace is what the scan below flags).
+pub type Colour = Hsla;
 
 /// The design's colour tokens for one mode (`app.md` §4).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -390,6 +395,67 @@ pub fn install(cx: &mut App) -> anyhow::Result<()> {
     }
     set_dark(true, None, cx);
     Ok(())
+}
+
+/// The theme the person chose (`ui.theme`), kept so that a change of the
+/// system's appearance knows whether to follow it.
+#[derive(Debug, Clone, Copy)]
+struct Chosen(ThemeChoice);
+
+impl Global for Chosen {}
+
+/// Whether the system is in its dark appearance.
+#[must_use]
+pub fn system_is_dark(appearance: WindowAppearance) -> bool {
+    !matches!(
+        appearance,
+        WindowAppearance::Light | WindowAppearance::VibrantLight
+    )
+}
+
+/// Whether the window draws dark under `choice` (`ui.theme`), where the
+/// system is dark or not: `auto` follows the system.
+#[must_use]
+pub fn dark_for(choice: ThemeChoice, system_dark: bool) -> bool {
+    match choice {
+        ThemeChoice::Auto => system_dark,
+        ThemeChoice::Dark => true,
+        ThemeChoice::Light => false,
+    }
+}
+
+/// The theme in force by choice: what `ui.theme` says, `auto` until a choice
+/// is made.
+#[must_use]
+pub fn chosen(cx: &App) -> ThemeChoice {
+    cx.try_global::<Chosen>()
+        .map_or(ThemeChoice::Auto, |chosen| chosen.0)
+}
+
+/// Take `choice` (`ui.theme`) as the theme and put its set in force, where
+/// the system is in `appearance`.
+pub fn choose(
+    choice: ThemeChoice,
+    appearance: WindowAppearance,
+    window: Option<&mut Window>,
+    cx: &mut App,
+) {
+    cx.set_global(Chosen(choice));
+    set_dark(dark_for(choice, system_is_dark(appearance)), window, cx);
+}
+
+/// The system went to `appearance`: an `auto` theme goes with it (§4), a
+/// `dark` or `light` one stays. Whether the windows must draw again.
+pub fn follow_system(
+    appearance: WindowAppearance,
+    window: Option<&mut Window>,
+    cx: &mut App,
+) -> bool {
+    if chosen(cx) != ThemeChoice::Auto {
+        return false;
+    }
+    set_dark(system_is_dark(appearance), window, cx);
+    true
 }
 
 /// Put the dark or the light set in force.

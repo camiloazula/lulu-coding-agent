@@ -2,8 +2,7 @@
 //! or, once the turn is done and is not the last, the one row it folds to.
 
 use agent::present;
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, Icon, Sizable as _};
+use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, relative, AnyElement, FontWeight, HighlightStyle, InteractiveElement as _,
@@ -14,6 +13,7 @@ use gpui_kit::{
 use super::frame::FrameTurn;
 use super::plan;
 use super::Paint;
+use crate::icons::Glyph;
 
 /// What a folded row's words may take of its width.
 const WORDS_SHARE: f32 = 0.36;
@@ -41,12 +41,7 @@ pub(super) fn folded(p: &Paint, ix: usize, at: usize, turn: &FrameTurn) -> AnyEl
         .line_height(px(20.))
         .hover(move |row| row.bg(t.raised))
         .on_click(p.act(move |state| state.toggle_turn(at)))
-        .child(
-            div()
-                .w(px(14.))
-                .flex_none()
-                .child(Icon::new(IconName::ChevronRight).small().text_color(t.hint)),
-        )
+        .child(div().w(px(14.)).flex_none().child(Glyph::Folded.icon(&t)))
         .child(
             div()
                 .flex_none()
@@ -153,7 +148,7 @@ pub(super) fn user_bar(
                         .absolute()
                         .left(px(-26.))
                         .top(px(3.))
-                        .child(Icon::new(IconName::ChevronDown).small().text_color(t.hint)),
+                        .child(Glyph::Unfolded.icon(&t)),
                 )
         })
         .child(div().w(px(3.)).flex_none().rounded(px(1.)).bg(t.accent))

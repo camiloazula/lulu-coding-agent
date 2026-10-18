@@ -1,8 +1,9 @@
-//! Renders the window headlessly (macOS, Metal) with a scripted turn, dark
-//! and light, and writes the PNGs to `target/screenshots/` for review. It
-//! also asserts that the frame renders and that the window's parts are
-//! there. Skipped on other platforms. Comparing each render with a
-//! reference, board by board (`app.md` §11), is #463's.
+//! Renders the window headlessly (macOS, Metal) from scripted sessions on a
+//! held clock, dark and light, and writes the PNGs to `target/screenshots/`
+//! for review. Each board of `app.md` §11 is compared with its reference under
+//! `docs/design/app-screens/` (`golden`; `-- bless` writes them again), and
+//! the checks around them assert that the frame renders and that the window's
+//! parts are there. Skipped on other platforms.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 // As for the binary (`src/main.rs`): Apple's linker notes the size of GPUI's
@@ -27,6 +28,14 @@ mod review;
 mod boards;
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/golden.rs"]
+mod golden;
+
+#[cfg(target_os = "macos")]
+#[path = "screenshots/theme.rs"]
+mod theme;
+
+#[cfg(target_os = "macos")]
 #[path = "screenshots/composer.rs"]
 mod composer;
 
@@ -44,7 +53,9 @@ mod sessions;
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::{boards, cards, composer, inspector, live, palette_help, sessions, settings};
+    use super::{
+        boards, cards, composer, golden, inspector, live, palette_help, sessions, settings, theme,
+    };
     use std::path::PathBuf;
 
     use agent::{AgentEvent, ToolLabel};
@@ -273,10 +284,49 @@ mod macos {
         cx.update(|cx| assert!(list.read(cx).is_following_tail()));
     }
 
+    /// The eleven boards of `app.md` §11 (the Light board is Done with its
+    /// diff inline), each in dark and light, and the Approval board's second
+    /// picture: rendered from scripted sessions on a held clock and compared
+    /// with `docs/design/app-screens/`.
+    fn boards() {
+        for dark in [true, false] {
+            let out = out_dir();
+            sessions::empty_board(context(), &out, dark);
+            boards::working(context(), &out, dark);
+            boards::done_board(context(), &out, dark, false);
+            boards::done_board(context(), &out, dark, true);
+            cards::approval_board(context(), &out, dark);
+            sessions::approval_board(context(), &out, dark);
+            composer::model_popover(
+                context(),
+                &out,
+                dark,
+                &golden::named("app-model-popover", dark),
+            );
+            inspector::board(context(), &out, dark, &golden::named("app-context", dark));
+            cards::states_board(context(), &out, dark);
+            palette_help::palette(context(), &out, dark);
+            settings::providers(context(), &out, dark);
+            palette_help::help(context(), &out, dark);
+        }
+    }
+
     pub(crate) fn run() {
-        // `cargo test -p lulu-app --test screenshots -- settings`: one board set.
+        // `cargo test -p lulu-app --test screenshots -- bless`: render the
+        // boards again and write the references that changed.
+        if std::env::args().nth(1).as_deref() == Some("bless") {
+            golden::bless();
+            boards();
+            golden::finish(true);
+            return;
+        }
+        // `-- settings`: the Settings window's board and checks.
         if std::env::args().nth(1).as_deref() == Some("settings") {
+            for dark in [true, false] {
+                settings::providers(context(), &out_dir(), dark);
+            }
             settings::run(context, &out_dir());
+            golden::finish(false);
             return;
         }
         if std::env::args().nth(1).as_deref() == Some("live") {
@@ -286,48 +336,44 @@ mod macos {
         // `-- sessions`: the boards and flows of the sessions ticket, without
         // the live turn.
         if std::env::args().nth(1).as_deref() == Some("sessions") {
-            sessions::empty_board(context(), &out_dir(), true);
-            sessions::empty_board(context(), &out_dir(), false);
-            sessions::approval_board(context(), &out_dir());
+            for dark in [true, false] {
+                sessions::empty_board(context(), &out_dir(), dark);
+                sessions::approval_board(context(), &out_dir(), dark);
+            }
             sessions::states_and_switching(context());
             sessions::answers_from_afar(context());
             sessions::finished_in_the_background(context());
             sessions::reloads_reach_every_agent(context());
             sessions::a_question_left_behind_is_announced(context());
             sessions::a_finished_turn_is_shown_when_the_window_returns(context());
-            sessions::a_question_left_behind_is_announced(context());
-            sessions::a_finished_turn_is_shown_when_the_window_returns(context());
+            golden::finish(false);
             return;
         }
+        boards();
+        theme::roles_agree_in_both_themes(context);
+        theme::auto_follows_the_system(context());
         a_reader_who_scrolled_up_stays_there();
         capture("app-turn-dark", true);
         capture("app-turn-light", false);
         composer::run(context, out_dir());
         settings::run(context, &out_dir());
-        cards::run(context, out_dir());
-        palette_help::palette(context(), &out_dir(), true);
-        palette_help::palette(context(), &out_dir(), false);
+        cards::run(context);
         palette_help::keys(context());
-        palette_help::help(context(), &out_dir());
-        inspector::board(context(), &out_dir(), true, "app-context-dark");
-        inspector::board(context(), &out_dir(), false, "app-context-light");
-        inspector::limits_and_command(context(), &out_dir());
-        sessions::empty_board(context(), &out_dir(), true);
-        sessions::empty_board(context(), &out_dir(), false);
-        sessions::approval_board(context(), &out_dir());
+        for dark in [true, false] {
+            inspector::limits_and_command(context(), &out_dir(), dark);
+        }
         sessions::states_and_switching(context());
         sessions::answers_from_afar(context());
         sessions::finished_in_the_background(context());
         sessions::reloads_reach_every_agent(context());
         live::turn(context(), out_dir());
-        boards::working(context(), &out_dir());
-        boards::done_board(context(), &out_dir(), true, false);
-        boards::done_board(context(), &out_dir(), false, true);
-        boards::working_pane(context(), &out_dir());
-        boards::done_pane(context(), &out_dir(), true);
-        boards::done_pane(context(), &out_dir(), false);
+        for dark in [true, false] {
+            boards::working_pane(context(), &out_dir(), dark);
+            boards::done_pane(context(), &out_dir(), dark);
+        }
         boards::narrow_pane(context());
         boards::two_thousand_steps(context(), &out_dir());
+        golden::finish(true);
     }
 }
 

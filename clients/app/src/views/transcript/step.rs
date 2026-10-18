@@ -8,51 +8,27 @@ use agent::capabilities_core::ToolIdentity;
 use agent::model::LabelTarget;
 use agent::present;
 use agent::turn::{steps, Block, ToolStatus, Verb};
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, percentage, px, AnyElement, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Transformation,
+    div, px, AnyElement, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
 };
 
 use super::button::{copy_path, icon_button, open_in_editor};
 use super::diff::{self, EditInfo};
 use super::Paint;
 use crate::conversation::target_words;
+use crate::icons::{self, Chrome, Glyph};
 use crate::views::pane::StepKey;
-
-/// The ring (§5, `⠋`): one turn in eight ticks of the window's clock
-/// (`Workspace::tick`, 80 ms like the TUI's), still when the clock is held.
-/// It turns with that tick, not with a frame callback of its own: that would
-/// draw the whole window at the display's rate for as long as the turn runs.
-pub(in crate::views) fn ring(t: &crate::theme::Tokens, tick: u32) -> AnyElement {
-    Icon::new(IconName::LoaderCircle)
-        .small()
-        .text_color(t.accent)
-        .transform(Transformation::rotate(percentage(
-            (tick % RING_TICKS) as f32 / RING_TICKS as f32,
-        )))
-        .into_any_element()
-}
-
-/// Ticks in one turn of the ring.
-const RING_TICKS: u32 = 8;
 
 /// The icon of a step in `status`, painted in its token (§5).
 fn state_icon(p: &Paint, status: ToolStatus) -> AnyElement {
     let t = p.t;
     match status {
-        ToolStatus::Running => ring(&t, p.tick),
-        ToolStatus::Done => Icon::new(IconName::CircleCheck)
-            .small()
-            .text_color(t.ok)
-            .into_any_element(),
-        ToolStatus::Error => Icon::new(IconName::CircleX)
-            .small()
-            .text_color(t.err)
-            .into_any_element(),
+        ToolStatus::Running => icons::ring(&t, p.tick),
+        ToolStatus::Done => Glyph::Done.element(&t),
+        ToolStatus::Error => Glyph::Failed.element(&t),
     }
 }
 
@@ -176,7 +152,7 @@ fn hover_actions(p: &Paint, ix: usize, group: &SharedString, path: &str) -> AnyE
         .group_hover(group.clone(), gpui_kit::Styled::visible)
         .child(icon_button(
             ("open", ix),
-            Icon::new(IconName::ExternalLink),
+            Chrome::OpenInEditor.icon(),
             "Open in editor",
             &t,
             move |_, _, cx| {
@@ -186,7 +162,7 @@ fn hover_actions(p: &Paint, ix: usize, group: &SharedString, path: &str) -> AnyE
         ))
         .child(icon_button(
             ("copy", ix),
-            Icon::new(IconName::Copy),
+            Chrome::Copy.icon(),
             "Copy path",
             &t,
             move |_, _, cx| {
@@ -306,10 +282,7 @@ pub(super) fn step_row(
         .cursor_pointer()
         .on_click(p.open_step(step_key))
         .child(div().w(px(14.)).flex_none().child(if waits {
-            Icon::new(IconName::CircleQuestionMark)
-                .small()
-                .text_color(t.warn)
-                .into_any_element()
+            Glyph::Waiting.element(&t)
         } else {
             state_icon(p, *status)
         }))
@@ -353,15 +326,7 @@ pub(super) fn step_row(
                         cx.stop_propagation();
                         toggle(event, window, cx);
                     })
-                    .child(
-                        Icon::new(if diff_open {
-                            IconName::ChevronDown
-                        } else {
-                            IconName::ChevronRight
-                        })
-                        .small()
-                        .text_color(t.hint),
-                    ),
+                    .child(Glyph::fold(diff_open).icon(&t)),
             )
         });
     let mut column = v_flex().gap(px(4.)).child(row);
@@ -460,14 +425,7 @@ pub(super) fn fold_row(
                 .flex_none()
                 .gap(px(6.))
                 .text_color(t.hint)
-                .child(
-                    Icon::new(if open {
-                        IconName::ChevronDown
-                    } else {
-                        IconName::ChevronRight
-                    })
-                    .small(),
-                )
+                .child(Glyph::fold(open).icon(&t))
                 .child(present::duration(total)),
         )
         .into_any_element()
@@ -524,10 +482,10 @@ pub(super) fn thought_row(
                     div()
                         .w(px(14.))
                         .flex_none()
-                        .child(Icon::new(IconName::Sparkles).small().text_color(t.hint)),
+                        .child(Glyph::Reasoning.icon(&t)),
                 )
                 .child(words)
-                .child(Icon::new(IconName::ChevronRight).small()),
+                .child(Glyph::Folded.icon(&t)),
         )
         .when(!shown.is_empty(), |column| {
             column.child(

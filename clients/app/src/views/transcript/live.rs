@@ -4,8 +4,7 @@
 //! behind it, each with edit and remove.
 
 use agent::present;
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, px, AnyElement, Context, FontWeight, HighlightStyle, InteractiveElement as _,
     IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
@@ -13,8 +12,8 @@ use gpui_kit::{
 };
 
 use super::button::icon_button;
-use super::step::ring;
 use super::turn::at_paths;
+use crate::icons::{self, Chrome, Glyph};
 use crate::theme::{self, Tokens};
 use crate::views::Workspace;
 
@@ -114,12 +113,9 @@ fn live_line(
 ) -> AnyElement {
     let t = *t;
     let ring = if still {
-        Icon::new(IconName::LoaderCircle)
-            .small()
-            .text_color(t.accent)
-            .into_any_element()
+        Glyph::Running.element(&t)
     } else {
-        ring(&t, tick)
+        icons::ring(&t, tick)
     };
     let lit = if still {
         Vec::new()
@@ -211,7 +207,7 @@ fn queued(at: usize, text: &str, t: &Tokens, view: gpui_kit::WeakEntity<Workspac
         .items_center()
         .gap(px(10.))
         .text_color(t.hint)
-        .child(Icon::new(IconName::CornerDownRight).small())
+        .child(Glyph::Queued.icon(&t))
         .child(
             div()
                 .min_w_0()
@@ -224,7 +220,7 @@ fn queued(at: usize, text: &str, t: &Tokens, view: gpui_kit::WeakEntity<Workspac
                 .gap(px(2.))
                 .child(icon_button(
                     ("edit-queued", at),
-                    Icon::new(IconName::Pencil),
+                    Chrome::Edit.icon(),
                     "Edit the queued message",
                     &t,
                     move |_, window, cx| {
@@ -233,7 +229,7 @@ fn queued(at: usize, text: &str, t: &Tokens, view: gpui_kit::WeakEntity<Workspac
                 ))
                 .child(icon_button(
                     ("remove-queued", at),
-                    Icon::new(IconName::X),
+                    Chrome::Dismiss.icon(),
                     "Remove the queued message",
                     &t,
                     move |_, _, cx| {

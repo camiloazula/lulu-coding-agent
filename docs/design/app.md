@@ -1,23 +1,18 @@
 # The app design ("calm desktop")
 
-Status: the foundation is built (#451): `clients/app`, one window with the
-sidebar listing this workspace's sessions, the composer with its tray and the
-send/stop button, the tokens of §4 in `theme.rs`. The transcript is built
-(#454, §9.4 to §9.9 and §15 say how it departs from the boards, and why):
-folded turns, steps, diffs, Markdown, the live line, the queue, a virtual
-list; the Working and Done boards have headless screenshot tests. The
-composer, its attachments, the tray and the four popovers are built (#455,
-"As built" under §9.12), and the context inspector from the meter (#456, "As built" below it). The keymap, the menu bar, the palette and the Help window
-are built (#461, §6, §9.13, §10). The Settings window is built (#462, "As built"
-under §9.12). The review pane, Steps and Changes with revert and commit, is built
-(#460, §14). The question card, the problem buttons and the shell and aside cards are built (#457, "As built (#457)" under §9.12). Several sessions and workspaces at once, the sidebar's search, notifications, the dock badge, the empty session and what the window keeps between launches are built (#458, "As built (#458)" under §13). Everything else here is design
-(2026-10-17, revised the same day on the rethink below). The work is epic
-#449, milestone "Lulu app", tickets #451 to #464. The mockups are the canvas "Lulu app design"
-(https://claude.ai/artifact/B4TSmDY9zxQPLZtNjDZiby), eleven boards, dark
-and light; this file says what they show and the rules they keep. When the
-app is built this file becomes its spec the way [tui.md](tui.md) is the
-TUI's: a change to what the app draws changes this file, the code and its
-screenshots together.
+Status: built, as epic #449 (milestone "Lulu app", tickets #451 to #464): the
+foundation and the sidebar (#451), the transcript (#454, §15), the composer,
+its attachments, the tray and the four popovers (#455, §9.12), the context
+inspector (#456, §9.19), the question card, the problem buttons and the shell
+and aside cards (#457, §9.11), several sessions and workspaces at once
+(#458, §13), the review pane (#460, §14), the keymap, the menu bar, the
+palette and the Help window (#461, §6, §9.13, §10), the Settings window
+(#462, §10), the icons, the light theme and the screens (#463, §4, §5, §11).
+The first design was a canvas of eleven mockup boards, dark and light; the
+screenshot tests replaced them (§11), and where the built app differs from the
+words the first design used, this file says how and why. A change to what the
+app draws changes this file, the code and its screenshots together, as
+[tui.md](tui.md) is the TUI's spec.
 
 The app is the fourth frontend. It depends on `sdk/` and `capabilities/`
 only, as `clients/acp` does, never on `clients/cli`; it is drawn by GPUI
@@ -115,7 +110,7 @@ the TUI).
   notification; 8 px on a diff block and a starter; 6 px on buttons; 4 px
   on rows and inputs; 3 px on keys and thumbnails. Shadow only under a
   popover, the palette and a notification. Buttons are 30 px tall.
-- **Theme**: `ui.theme: auto | dark | light`; `auto` follows the system.
+- **Theme**: `ui.theme: auto | dark | light`. `auto` follows the system: it is read at start and again whenever the system's appearance changes while the app runs (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Choosing one in Settings › Appearance applies at once to every window. Both sets are complete: the table's Light column is `Tokens::light()`. Every element has the same role in both: a token is a role, never a colour, so a view names the token and the theme picks the value; `tests/screenshots/theme.rs` draws one window in both and asserts that the sidebar, the transcript, the composer and the send button are drawn in `sunk`, `bg`, `surface` and `accent` in each, `icons.rs` asserts that each icon has the same shape and token in both, and every board of §11 is a reference in both.
 - **Cursor**: the caret in the composer and in a field being edited is a
   7 × 15 block in `accent`, blinking; the one thing that blinks.
 
@@ -123,29 +118,52 @@ the TUI).
 
 The TUI's glyphs (tui.md §5) are the app's icons: one meaning each, the
 same meaning as the TUI's, drawn as 14 px stroke icons (Lucide shapes,
-2 px stroke, from gpui-kit's assets) painted in the row's token, so colour
-still comes with a shape. A test fails if a status icon is drawn from a
-literal elsewhere.
+2 px stroke, from gpui-kit's assets, the few the app adds listed in
+`assets.rs`) painted in the row's token, so colour still comes with a shape.
+`icons.rs` is the one place an icon is named: a view asks for a `Glyph` (a
+meaning the TUI draws as a character; `Glyph::look` is the table below) or a
+`Chrome` icon (what an icon-only button does; the button paints it), and a
+test fails when another module names an icon or an SVG path, so a status icon
+is never drawn from a literal elsewhere. Other tests there assert the table
+(each glyph's shape and token), that each glyph has the same shape and role
+in dark and light, the send button's three states, the meter's colours and
+that every icon resolves in the asset source.
 
 | TUI glyph | Icon | Meaning |
 |---|---|---|
-| `❯` | none; the composer has a round `accent` send button with an up arrow, which is a square Stop while a turn runs and grey under a question | the input |
+| `❯` | none; the composer has a round `accent` send button with an up arrow, which is a square Stop while a turn runs and `hint` under a question | the input |
 | `▌` | a 3 px `accent` bar | your message |
-| `◇` | sparkles, hint | reasoning |
-| `✓` | check in a circle, ok | done |
-| `⠋` | a ring arc turning, accent | the live line, a running session |
-| `⊙` | the same ring, accent | a step running |
-| `✗` | x in a circle, err | failed |
-| `⊘` | a question mark in a circle, warn | waiting on you; pause in a circle, hint, for stopped by you |
-| `▲` | a triangle with a mark, warn | stopped early; also the bypass mode's shield with a slash |
-| `↻` | a counter-clockwise arrow | draft rejected and retried |
-| `→` | info in a circle, muted | a notice |
+| `◇` | sparkles, `hint` | reasoning |
+| `✓` | check in a circle, `ok` | done |
+| `⠋` | a ring arc turning, `accent` | the live line, a running session |
+| `⊙` | the same ring, `accent` | a step running |
+| `✗` | x in a circle, `err` | failed |
+| `⊘` | a question mark in a circle, `warn` | waiting on you |
+| `⊘` | pause in a circle, `hint` | stopped by you |
+| `▲` | a triangle with a mark, `warn` | stopped early; a problem that is not a failure |
+| `↻` | a counter-clockwise arrow, `muted` | draft rejected and retried; Pick up's Resume, in `accent` |
+| `→` | info in a circle, `muted` | a notice |
 | `›` | none: the focused row is `raised` alone | focus |
 | `●` `◆` `▲` (modes) | a shield with a check (default), a bolt (auto), a shield with a slash (bypass), each in the mode's token | the permission mode |
-| `▸` `▾` | a chevron, right or down | folded, unfolded |
+| `▸` `▾` | a chevron, right or down, `hint` | folded, unfolded |
 | `└` | a 2 px `line` rule down the left of the sub-rows | a step's output |
-| `↳` | a corner-down-right arrow | a queued message |
-| `▰` | a bar, 56 × 6 px, `accent` fill on `line`, `warn` past the threshold | the context meter |
+| `↳` | a corner-down-right arrow, `hint` | a queued message |
+| `▰` | a bar, 56 × 6 px, `accent` fill on `line`, `warn` past the proactive mark | the context meter |
+
+- **The ring turns with the window's tick**, not with an animation of its
+  own: one turn in eight ticks of 80 ms (`Workspace::tick`, as the TUI's
+  spinner), only while a turn runs, because a library animation asks for a
+  frame at the display's rate and draws the whole window each time. On a held
+  clock, in a session row, or in a card that is only drawn, it stands still.
+- **The meter** is `icons::meter`: its fill is `icons::meter_fill`, and the
+  figure beside it is `warn` past the mark too.
+- **The send button** is `icons::send_look`: 30 px round; Send an up arrow in
+  `accent`, Stop a square in `accent` while a turn runs, in `hint` and
+  inert while a question waits.
+- **Small things that are not icons of a meaning** (the tick in a checked box,
+  the thumbnail of a pasted text, a search field's magnifier, the sidebar's
+  plus and toggle, open in editor, copy, edit, remove, close, a starter's
+  chevron) are `Chrome`: named once, painted by the control.
 
 The sidebar uses the same icons for a session's state. Every icon-only
 button (new session, close the pane, edit or remove a queued message, open
@@ -185,9 +203,8 @@ tooltip is `keymap::tip` over it, and a command's key in the palette and in
 Help is `keymap::command_key`; a test walks the table and finds every
 binding in the menu bar or in Help. Keys a widget handles itself (`enter`,
 `y a n`, `@`) are rows with no chord. The commands with a key are `/mode`
-(`⇧⇥`), `/settings` (`⌘,`), `/keys` (`?`) and `/exit` (`⌘Q`); the board
-shows `⌘,` beside `/model`, which is a slip: `⌘,` is Settings, and `/model`
-opens the tray's popover.
+(`⇧⇥`), `/settings` (`⌘,`), `/keys` (`?`) and `/exit` (`⌘Q`); `/model` opens the
+tray's popover (the first design drew `⌘,` beside it, a slip: `⌘,` is Settings).
 
 Keys stay on screen only where they are the action list of a thing in
 front of you: the question card's choices with their letters, a popover's
@@ -306,10 +323,9 @@ gpui-component widget behind it (gpui-kit 0.6.1 → gpui-component 0.6.1).
 Steps' words, the problem titles, footers and notices are `agent::present`'s;
 the app says nothing of its own except its chrome.
 
-### As built (#455)
+### The composer, the tray and the popovers
 
-Where the composer, the tray and the popovers depart from the design above,
-and why:
+How they are built, where it differs from the first design, and why:
 
 - **The text is an `Editor`, not a `Textarea`.** gpui-component's textarea
   cannot colour ranges of its text; only the editor mode takes decorations, so
@@ -335,7 +351,7 @@ and why:
   `↳` row with edit and remove, and goes when the turn ends. Edit puts the
   message back under its chips, images included, when nothing is being
   written; otherwise the draft stays and the message is left in the history.
-  `esc` walks the ladder (`agent::ladder`, "As built (#457)"): a popover, a
+  `esc` walks the ladder (`agent::ladder`, under the question card below): a popover, a
   question's safe choice, the shell card, the aside card, a running turn, then
   the text on the second press within two seconds; the grey send button under a
   question does nothing. `tab` indents nothing.
@@ -348,8 +364,8 @@ and why:
   tray's own fact moving is the answer, shown at once and put back if the agent
   refuses.
 - **The Model popover's `enter` swaps the running agent only; `⌘S` also saves it
-  as the default** (the board says `applies to this session`). The TUI's model
-  sheet saves on `enter`; the app follows its board and the other popovers.
+  as the default** (the first design says `applies to this session`). The TUI's model
+  sheet saves on `enter`; the app follows that design and the other popovers.
   The lists are fetched live and read again while one loads. The model in use is the one the session runs,
   not the saved default. The row of a provider that lists no model says why, in
   the reason alone (no terminal keys), and links to Providers, a Settings
@@ -362,19 +378,19 @@ and why:
 - A popover's focused row is `raised` alone (no `›`), and the popover sits
   above the composer's box, level with its left edge.
 
-### As built (#456)
+### The context inspector
 
-The context inspector (§9.19) is the meter's popover: a press on the meter,
-`/context` (from the composer, the palette or the menu) and the board's
-`app-context-dark.png` / `-light.png` / `app-context-limits.png`. Where it
-departs from the board, and why:
+The inspector (§9.19) is the meter's popover: a press on the meter or
+`/context` (from the composer, the palette or the menu); `app-context-dark.png`
+and `-light.png` are its references. How it differs from the first design, and
+why:
 
 - **The figures are `/context`'s, divided, never counted again.** The report the terminal lists (`ContextBreakdown`: carried history, tool schemas, system prompt, `WindowPlan`) gained a `ContextDetail` from the same request: the part of the system prompt capabilities add, the turns, and what compacting would do. The four parts add up to the segments of `/context` (the segments are found by the SDK's constants, `HISTORY_SEGMENT` and the others). A test asserts it, and a live test asserts the window's figures equal the real agent's report for the same session.
-- **No tool-output part and no Shed old tool output button.** A session saves each turn as its user message and final answer only; tool calls and results are dropped when the turn settles (`sessions.md`). Between turns the saved conversation holds no tool output, so the board's part and button would always read 0 and be disabled. The request cycle already sheds a running turn's tool output on its own copy. The conversation part is the whole carried history.
+- **No tool-output part and no Shed old tool output button.** A session saves each turn as its user message and final answer only; tool calls and results are dropped when the turn settles (`sessions.md`). Between turns the saved conversation holds no tool output, so the first design's part and button would always read 0 and be disabled. The request cycle already sheds a running turn's tool output on its own copy. The conversation part is the whole carried history.
 - **"Workspace and skills", not "Project guide and skills".** The guide is never in the system message: the prompt names it, and the guard makes the model read it, and that read is not kept after the turn. What capabilities add to
   every request is the workspace (date, folder, branch, the guide's name) and the
   skills, and that is the second part.
-- **The marks are the plan's, not the board's 80% and 90%.** The title warns at
+- **The marks are the plan's, not the first design's 80% and 90%.** The title warns at
   `WindowPlan::proactive` and the paragraph names `compact_trigger`: at a 32k
   window the proactive mark is the input budget, 75%, and a turn that ends past
   89% is compacted. The percent rounds down, as the meter's does, so the title
@@ -388,15 +404,15 @@ departs from the board, and why:
   reaches the transcript from the agent's event. The button is disabled with nothing to fold.
 - **Engine and limits…** opens `/model`'s read-only rows (`model_fact_rows`)
   inside the popover, rather than a window of their own.
-- The popover hangs from the composer's right edge (the board's 40 px inset is
+- The popover hangs from the composer's right edge (the first design's 40 px inset is
   the composer's own margin), shares the shell of §9.12 and has no filter.
   `esc` closes it, `enter` is Compact now, and the meter, focusing the text or
   opening a fact's popover close it.
 
-### As built (#462)
+### The Settings window
 
-The Settings window (`clients/app/src/views/settings/`, its sections and
-commands in `sections.rs`) departs from the board, and adds, as follows.
+The window (`clients/app/src/views/settings/`, its sections and commands in
+`sections.rs`) differs from the first design, and adds, as follows.
 
 - **Everything the TUI's sheets reach is the SDK's.** The provider form's rows
   are `agent::provider_form` (the key field with every reason a key is not
@@ -408,8 +424,8 @@ commands in `sections.rs`) departs from the board, and adds, as follows.
   `agent::mcp_config`, the browser's and the logs' fields are
   `agent::settings_fields`, effort, mode and profile are `agent::choices` and
   `agent::commands::plan`. Moving them out of `clients/cli` changed no golden
-  screen. So the words are the TUI's, where the board's sketch differs: the
-  list says `no API key` where the board says `no key needed`, and a key the
+  screen. So the words are the TUI's, where the first design's sketch differs: the
+  list says `no API key` where it says `no key needed`, and a key the
   keyring holds for another address says `key not used (entered for another
   address)` in the list and `not set` in the field, with the reason under it.
   A project config that moves a provider's address shows `key not used
@@ -471,10 +487,10 @@ commands in `sections.rs`) departs from the board, and adds, as follows.
   waiting for API key save; nothing was changed.`); there is no `Still waiting
   for config reload`: each save sends its own reload, in order.
 
-### As built (#457)
+### The question card, the problem buttons and the cards
 
 The question card, the buttons after a problem, the shell card and the aside
-card, and where they depart from the design:
+card, and how they differ from the first design:
 
 - **The SDK holds what they are; the window holds how they look.** The
   question (`agent::question`: the choices, `Choice::SAFE`, the title, the
@@ -506,15 +522,14 @@ card, and where they depart from the design:
   A question the pane's own run raises (a revert, a commit) shows on the same
   card with the pane's call id; a deny there sends the stop and settles nothing
   of a turn, since none runs, and the pane's own run ends it.
-- **The live line gives way to the card** (the board draws it so): the step
+- **The live line gives way to the card** (as the first design draws it): the step
   the question is about says `waiting on you` in `warn` where its ring would
   turn, and the card is the one place for the eye. The preview is the diff
   through the transcript's block (folded as it folds, `… N more lines` opens
   the rest), `$ command` with `in <dir>`, or one line. `why am I asked?`
   opens the mode's reason as a sentence and says where to change the mode.
-  The Approval board's sidebar markers (`waiting on you` beside sessions) and
-  the notification for another session's question belong to the sessions
-  ticket (#458, §13); this ticket has one question per window.
+  A question in another session is the sidebar's `waiting on you` marker and a
+  notification (§13): the card is the front session's.
 - **Problem buttons are on the latest problem only**, while nothing runs: the
   first button is primary (`Resume`, `Try again`, else `Start over`), and
   `enter` on an empty composer is the first button where the TUI has an
@@ -523,7 +538,7 @@ card, and where they depart from the design:
   `/retry` (the notice `Running the last question again from scratch.`, a turn
   nobody asked for), `Try another model…`, `Change provider…` and `Cap the
   context window…` open the Model popover, `Compact the conversation` is
-  `/compact` through the command dispatcher, like the menu and the palette (the notice is the reducer's `Compacted`). The States board shows two problems
+  `/compact` through the command dispatcher, like the menu and the palette (the notice is the reducer's `Compacted`). The States screen shows two problems
   with buttons; an older problem has been answered by what came after it, so
   the app draws the buttons on the last one only.
 - **`!cmd`** runs at once with no approval, in a turn or between turns; its
@@ -578,40 +593,67 @@ narrow the list; a section starts unfiltered. A key whose part of the app is
 not built yet is marked `not built yet` in Keys (`Act::built`, the one list
 the window's own "not available yet" notice reads too). The Help menu, the
 sidebar's Help item and `?` on an empty composer open it too (`?` is typed
-anywhere else). The list scrolls; the board's `… 9 more` is that scroll. Skills keep
+anywhere else). The list scrolls; the first design's `… 9 more` is that scroll. Skills keep
 their own sheet, as a popover from the sidebar's Skills item.
 
 ## 11. Screens
 
-The canvas's eleven boards, 1440 × 900 unless noted, all but the last
-dark:
+The design's record is its screenshots, as [tui.md](tui.md) §11's is its golden
+screens (the first design's mockups, the canvas "Lulu app design" and its eleven
+boards, were removed when they landed; they are in git history before #463).
+Each board is a headless render (macOS, Metal, 2×) of a scripted session on a
+held clock, so it is the same on every run, in `tests/screenshots/`
+(`harness = false`, `main` on the main thread, as gpui-kit's own render
+tests): the test writes it to `target/screenshots/` and compares it with the
+reference committed in `docs/design/app-screens/`, in dark and light. A
+reference is a PNG named `app-<board>-dark.png` or `-light.png`.
 
-| Board | Shows |
-|---|---|
-| Empty session (`app-empty-dark.png`, `app-empty-light.png`) | Two workspaces in the sidebar, one session running and one waiting in the other workspace; the composer centred with its tray; Pick up with the running session; three starters from the workspace |
-| Working | Two folded turns, the current turn open with its steps, a running `Run` whose output streams in the pane's Steps tab, the live line with a Stop button, a queued message with edit and remove, a row's hover actions |
-| Done | The finished turn, its footer linking to the pane's Changes tab: two files, the chosen one's diff, Open in editor, Revert file, Commit 2 files… |
-| Approval (`app-approval-dark.png`, `app-approval-sessions-dark.png`) | The question card with its three buttons and `why am I asked?`; the sidebar marking this session and another workspace's session as waiting; that session's question as a notification with Allow once / Deny / Open session. Built (#457, #458): the card, the step saying `waiting on you`, the disabled composer, the sidebar markers and the notification (`-sessions-` is the two-workspace board) |
-| Model popover (`app-model-popover-dark.png`, `-light.png`) | The tray's model pressed; the picker over the composer with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
-| Context inspector (`app-context-dark.png`, `-light.png`, `app-context-limits.png`) | The meter at 82% pressed; the stacked bar and its legend, what compacting would free, Compact now; Engine and limits… opened |
-| States | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray (the composer part is `app-composer-attachments.png`) |
-| Palette | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
-| Settings window (`app-settings-providers-dark.png`, `-light.png`, and one still of each other section) | 1040 × 720: the sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
-| Help window | 1040 × 720: the sections, Keys by context with the key first on each row |
-| Light | Done in the light tokens, with the diff inline |
+A pixel counts as different when a channel is more than 4 of 255 away; one
+difference fails the run, which names the board, how many pixels and where, and
+writes `-diff.png` (the render with the differing pixels red) beside the
+render. The run fails too when a board was not rendered or a reference belongs
+to no board. A change to what the app draws is a change to the references, in
+the same pull request:
 
-Working and Done have theirs (#454: `target/screenshots/app-working-dark.png`,
-`app-done-dark.png`, and `app-done-light-diff.png` for the Light board's diff
-inline); their panes have theirs too (#460: `app-working-pane-dark.png`,
-`app-done-pane-dark.png`, `app-done-pane-light.png` and the commit dialog's); Approval and States have theirs (#457: `tests/screenshots/cards.rs`, `app-approval-dark.png`, `app-states-dark.png`; #458: `tests/screenshots/sessions.rs`, the Empty session board dark and light and the Approval board with two workspaces); Palette and Help have theirs (#461: `tests/screenshots/palette_help.rs`;
-dark and light for the palette, the Keys, tools and About sections for
-Help); Settings has its own (#462: `tests/screenshots/settings.rs`, run alone
-with `cargo test -p lulu-app --test screenshots -- settings`: the board dark and
-light, a still of every section, a key saved in the window that the next start
-finds, a project that moves an address, the eight commands, the theme and the
-editor); the others get theirs with their tickets. Each board gets a headless
-screenshot test on Coco's pattern (`tests/screenshots.rs`, macOS, `harness = false`), compared the
-way the TUI's goldens are.
+```sh
+cargo test -p lulu-app --test screenshots -- bless
+```
+
+renders the eleven boards again and writes the references that no longer match
+(and removes those that are no board's); read the PNG diff in the pull request
+before committing it, as the TUI's goldens are read. A board that shows a path
+makes its folder under `/tmp/lulu-boards`, the same on every machine. The
+rest of the suite asserts on the rows, their labels and values, by id and what
+a click does, and writes further stills (below) that are not compared.
+
+| Board | Reference (`app-…`, dark and light) | Window | Shows |
+|---|---|---|---|
+| Empty session | `empty` | 1440 × 900 | Two workspaces in the sidebar, one session running and one waiting in the other workspace; the composer centred with its tray; Pick up with the running session; three starters from the workspace |
+| Working | `working` | 1100 × 900 | Two folded turns, the current turn open with its thought, its three reads folded, two edits and a running `Run`, the live line with a Stop button, a queued message with edit and remove |
+| Done | `done` | 1100 × 900 | The finished turn, its answer and footer saying `2 files changed` |
+| Approval | `approval`, `approval-sessions` (1440 × 900) | 1100 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop; the second picture has two workspaces, the sidebar marking this session and another workspace's as waiting, and that session's question as a notification with Allow once / Deny / Open session |
+| Model popover | `model-popover` | 1440 × 900 | The tray's model pressed; the picker over the composer with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
+| Context inspector | `context` | 1440 × 900 | The meter at 82% pressed; the stacked bar and its legend, what compacting would free, Compact now |
+| States | `states` | 1100 × 900 | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray |
+| Palette | `palette` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
+| Settings window | `settings-providers` | 1040 × 720 | The sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
+| Help window | `help` | 1040 × 720 | The sections, Keys by context with the key first on each row |
+| Light | `done-diff` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
+
+The stills the suite writes to `target/screenshots/` without comparing them,
+dark where it says nothing, are for review: the Working and Done boards' pane
+(`app-working-pane-*`, `app-done-pane-*`) and the commit dialog
+(`app-commit-dialog-*`), the inspector with Engine and limits… open
+(`app-context-limits-*`), the Settings window's other sections
+(`app-settings-<section>-dark`), Help's Commands, tools and About
+(`app-help-tools`, `app-help-about`), the composer with attachments, the turn
+of a real agent against a loopback fake model (`app-live-turn`) and the
+2,000-step session (`app-2000-steps`). Beside them the suite checks, with no
+picture: that the theme's roles agree (§4), the icons (§5), that `auto` follows
+the system, and the flows each section of this file describes.
+
+Partial runs, `cargo test -p lulu-app --test screenshots -- settings`, `-- sessions`
+and `-- live`, run one window's checks and compare the boards they render.
 
 ## 12. What the window adds, and what it does not
 
@@ -656,9 +698,9 @@ once:
 - Search (`⇧⌘F`) runs over titles and transcripts of every workspace and
   opens the match's session at the turn.
 
-### As built (#458)
+### How sessions and workspaces are built
 
-Where several sessions and workspaces depart from the design above, and why:
+Where several sessions and workspaces differ from the first design, and why:
 
 - **One agent per open session** (`fleet.rs`). An `agent::Agent` runs one turn
   at a time (the ops that arrive during one wait), so two sessions run at once
@@ -727,7 +769,7 @@ Where several sessions and workspaces depart from the design above, and why:
   never its steps (a session saves nothing else, `sessions.md`).
 - **Notifications.** A question or a finished turn in a session that is not in
   front (or with the window behind) is announced: while the window is in front as
-  a card at its top right, as the board draws it; while it is behind as the
+  a card at its top right, as the first design draws it; while it is behind as the
   system's notification (gpui's, with the same buttons). Outside an app bundle
   the system declines to deliver, so a build run with `cargo run` shows nothing
   while the window is behind; when it comes back, the questions still waiting
@@ -780,9 +822,9 @@ backend and shows as a `Run` step). The Steps tab is the TUI's detail view:
 the step row and `step N of M`, the whole content, search, copy, `←→`
 between steps; a running command's output streams here.
 
-### As built (#460)
+### How the pane is built
 
-Where the pane departs from the design above, and why:
+Where the pane differs from the first design, and why:
 
 - **An own panel, not a `Dock`.** gpui-component's `DockArea` owns the whole
   window as a tree of tab groups that drag, zoom and persist; the centre would
@@ -857,9 +899,9 @@ Where the pane departs from the design above, and why:
   fake model writes three files, a revert removes the one the session
   created, a commit takes the one file checked.
 
-## 15. The transcript as built (#454)
+## 15. The transcript
 
-Where the built transcript departs from the boards, and what it adds:
+How the transcript differs from the first design, and what it adds:
 
 - **Rows, not turns.** The list (`MessageScroller`, gpui-component's virtual
   list that follows its tail and offers a jump button) holds one row per
@@ -886,7 +928,7 @@ Where the built transcript departs from the boards, and what it adds:
   output in the pane` for a `Run`, in whole seconds as the TUI's live line
   counts them (`present::whole_seconds`). A `write` over a file that was
   there says `Edit`, as the TUI's row does. A settled `Run` shows its time
-  only, not the board's `41 lines · 18.2s`: no size is defined for a run that
+  only, not the first design's `41 lines · 18.2s`: no size is defined for a run that
   worked. A failure's reasons sit under the row behind a 2 px `line` rule.
   Hover shows open in editor and copy on a row whose target is a path; the
   path itself is a link. A click on a step opens it in the pane (§14); an

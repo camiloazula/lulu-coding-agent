@@ -10,18 +10,19 @@ use std::sync::Arc;
 
 use agent::present::{self, Problem, Way};
 use agent::turn::{Block, Failure};
-use gpui_kit::assets::IconName;
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, relative, AnyElement, FontWeight, Hsla, InteractiveElement as _, IntoElement as _,
+    div, px, relative, AnyElement, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _,
 };
 
 use super::button::{open_in_editor, openable};
 use super::Paint;
+use crate::icons::Glyph;
+use crate::theme::Tokens;
 
 /// The scheme the app gives a path it turned into a link, so that a click
 /// on it is told from a click on a web address.
@@ -202,15 +203,15 @@ pub(super) fn files_changed(count: usize) -> String {
 }
 
 /// A line in `colour` after its icon (§9.9).
-pub(super) fn notice(icon: IconName, colour: Hsla, words: String, ix: usize) -> AnyElement {
+pub(super) fn notice(glyph: Glyph, t: &Tokens, words: String, ix: usize) -> AnyElement {
     h_flex()
         .id(("notice", ix))
         .test_support()
         .items_start()
         .gap(px(8.))
         .text_size(px(13.))
-        .text_color(colour)
-        .child(div().flex_none().pt(px(2.)).child(Icon::new(icon).small()))
+        .text_color(glyph.paint(t))
+        .child(div().flex_none().pt(px(2.)).child(glyph.icon(t)))
         .child(div().flex_1().min_w_0().child(words))
         .into_any_element()
 }
@@ -226,25 +227,23 @@ pub(super) fn problem(
     ways: &'static [Way],
 ) -> AnyElement {
     let t = p.t;
-    let (icon, colour) = if failed {
-        (IconName::CircleX, t.err)
+    let glyph = if failed {
+        Glyph::Failed
     } else {
-        (IconName::TriangleAlert, t.warn)
+        Glyph::StoppedEarly
     };
+    let colour = glyph.paint(&t);
     v_flex()
         .id(("problem", ix))
         .test_support()
         .gap(px(4.))
         .child(
-            h_flex()
-                .gap(px(8.))
-                .child(Icon::new(icon).small().text_color(colour))
-                .child(
-                    div()
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(colour)
-                        .child(title.to_string()),
-                ),
+            h_flex().gap(px(8.)).child(glyph.icon(&t)).child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(colour)
+                    .child(title.to_string()),
+            ),
         )
         .child(
             div()
@@ -271,12 +270,12 @@ pub(super) fn aside(
 ) -> Option<AnyElement> {
     let t = p.t;
     Some(match block {
-        Block::System { text } => notice(IconName::Info, t.muted, text.clone(), ix),
+        Block::System { text } => notice(Glyph::Notice, &t, text.clone(), ix),
         Block::RejectedDraft {
             capability, reason, ..
         } => notice(
-            IconName::RotateCcw,
-            t.muted,
+            Glyph::Retried,
+            &t,
             format!(
                 "{capability} rejected this draft: {}",
                 agent::first_line(reason)
@@ -296,8 +295,8 @@ pub(super) fn aside(
             if last_turn { p.files_changed } else { 0 },
         ),
         Block::Cancelled { elapsed_ms } => notice(
-            IconName::CirclePause,
-            t.hint,
+            Glyph::StoppedByYou,
+            &t,
             present::stopped_by_you(*elapsed_ms),
             ix,
         ),

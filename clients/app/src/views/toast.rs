@@ -5,8 +5,7 @@
 //! notice becomes when the window is behind (`notify`); the three answers are
 //! the same and so is what they do (`Shell::respond`).
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, point, px, BoxShadow, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, TestSupportExt as _,
@@ -14,6 +13,7 @@ use gpui_kit::{
 
 use super::shell::Shell;
 use super::transcript::pill;
+use crate::icons::Glyph;
 use crate::notify::{Action, Kind, Notice};
 use crate::theme::{mono, tokens, Tokens};
 
@@ -46,11 +46,8 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl Into
 
 fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let asks = matches!(notice.kind, Kind::Question { .. });
-    let (icon, paint) = if asks {
-        (IconName::CircleQuestionMark, t.warn)
-    } else {
-        (IconName::CircleCheck, t.ok)
-    };
+    let glyph = if asks { Glyph::Waiting } else { Glyph::Done };
+    let paint = glyph.paint(t);
     let (session, kind) = (notice.session, notice.kind);
     let shell = cx.entity();
     let buttons = notice.actions().into_iter().map(|action| {
@@ -98,7 +95,7 @@ fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement
                 .text_size(px(13.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(paint)
-                .child(Icon::new(icon).small().text_color(paint))
+                .child(glyph.icon(t))
                 .child(
                     div()
                         .min_w_0()

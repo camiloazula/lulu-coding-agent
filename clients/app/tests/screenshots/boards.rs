@@ -1,7 +1,7 @@
-//! The Working and Done boards of `docs/design/app-mockups/`, rendered
+//! The Working and Done boards (`docs/design/app.md` §11), rendered
 //! headlessly from scripted sessions with the clock held still (a step takes
-//! the time the script lets pass), written to `target/screenshots/` and
-//! asserted on their key elements; and the 2,000-step session the list has
+//! the time the script lets pass), written to `target/screenshots/`, compared
+//! with their references (`golden`) and asserted on their key elements; and the 2,000-step session the list has
 //! to scroll at the frame rate.
 
 use std::path::{Path, PathBuf};
@@ -208,9 +208,7 @@ pub(crate) fn sessions() -> Vec<SessionRow> {
 /// A folder named as the board's workspace, holding the file the answer
 /// names so that it becomes a link.
 pub(crate) fn repo() -> PathBuf {
-    let dir = std::env::temp_dir()
-        .join("lulu-boards")
-        .join("lulu-coding-agent");
+    let dir = super::golden::scratch().join("lulu-coding-agent");
     let file = dir.join("clients/cli/src/tui/mod.rs");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "").unwrap();
@@ -268,9 +266,7 @@ pub(crate) fn capture(
     let image = cx
         .capture_screenshot(handle.into())
         .expect("Metal rendering");
-    let path = out.join(format!("{name}.png"));
-    image.save(&path).unwrap();
-    eprintln!("wrote {}", path.display());
+    super::golden::record(&image, out, name);
 }
 
 /// Play the first two turns and the third's `rest`, in front of the board's
@@ -346,7 +342,10 @@ pub(crate) fn rows_of(
 /// The Working board: two folded turns, the third open with its thought, its
 /// three reads folded, two edits and a `Run` still going, the live line with
 /// its Stop button and a queued message.
-pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path) {
+pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
     let mut beats = third_turn_to_the_run();
     beats.push(Beat::Events(vec![
         run("c6", "cargo test -p lulu shell_card"),
@@ -414,7 +413,12 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path) {
             .unwrap();
     }
     eprintln!("a frame of the Working board: {:?}", began.elapsed() / 5);
-    capture(&mut cx, handle, out, "app-working-dark");
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-working", dark),
+    );
     clicks(&mut cx, handle, &ws, count, &folded);
 }
 
@@ -540,11 +544,12 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
         rows_of(&mut cx, handle, "diff", count).len(),
         usize::from(diff_inline)
     );
-    let name = match (dark, diff_inline) {
-        (true, _) => "app-done-dark",
-        (false, _) => "app-done-light-diff",
+    let board = if diff_inline {
+        "app-done-diff"
+    } else {
+        "app-done"
     };
-    capture(&mut cx, handle, out, name);
+    capture(&mut cx, handle, out, &super::golden::named(board, dark));
 }
 
 /// Two thousand steps in one turn: the list holds them as rows, draws the
@@ -690,11 +695,14 @@ fn pane_lines(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> Vec<St
     .unwrap()
 }
 
-/// The Working board's pane (`app-mockups/Working.dc.html`): 1440 px wide,
+/// The Working board's pane (§14): 1440 px wide,
 /// so the pane sits beside the transcript, on the running `Run`. The shell
 /// backend returns a command's output when the command ends, so the pane
 /// says so while it runs and shows the output once it has.
-pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path) {
+pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
     let mut beats = third_turn_to_the_run();
     beats.push(Beat::Events(vec![
         run("c6", "cargo test -p lulu shell_card"),
@@ -735,7 +743,12 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path) {
         "the row open in the pane is marked in the transcript"
     );
     render_twice(&mut cx, handle);
-    capture(&mut cx, handle, out, "app-working-pane-dark");
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-working-pane", dark),
+    );
 
     // ← steps back to the edit before it, whose content is its whole diff.
     press(&mut cx, handle, "left");
@@ -807,7 +820,7 @@ fn changed(path: &str, added: usize, removed: usize) -> agent::capabilities_core
     }
 }
 
-/// The Done board's pane (`app-mockups/Done.dc.html`): the footer's `2
+/// The Done board's pane (§14): the footer's `2
 /// files changed` opens the Changes tab on the first file, its diff against
 /// the base under the rows, and Open in editor, Revert file and Commit 2
 /// files…. Revert asks first; Commit opens its dialog with the files checked.

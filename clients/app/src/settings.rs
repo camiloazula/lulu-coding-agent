@@ -41,17 +41,6 @@ impl Editor {
     }
 }
 
-/// Whether the window draws dark under `choice` (`ui.theme`), where the system
-/// is in `appearance`: `auto` follows the system.
-#[must_use]
-pub fn dark_for(choice: agent::config::ThemeChoice, system_dark: bool) -> bool {
-    match choice {
-        agent::config::ThemeChoice::Auto => system_dark,
-        agent::config::ThemeChoice::Dark => true,
-        agent::config::ThemeChoice::Light => false,
-    }
-}
-
 /// The Lulu home as the UI names it (`~/.lulu`, or wherever `LULU_HOME` put
 /// it, shortened with `~` under the real home).
 #[must_use]

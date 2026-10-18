@@ -10,9 +10,8 @@
 //! session's title and workspace in muted after it, so the folder is never
 //! out of sight ([`gutter`]).
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _, TitleBar};
+use gpui_kit::component::{h_flex, v_flex, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement,
@@ -25,6 +24,7 @@ use agent::commands::Builtin;
 use super::keycap::keycap;
 use super::shell::{Hit, Shell};
 use crate::directory::{Entry, State};
+use crate::icons::{self, Chrome, Glyph};
 use crate::keymap::{self, Act, Do};
 use crate::theme::{mono, tokens, Tokens};
 
@@ -88,7 +88,7 @@ fn search_field(shell: &Shell, t: &Tokens) -> impl IntoElement {
         .rounded(px(4.))
         .bg(t.bg)
         .text_size(px(12.))
-        .child(Icon::new(IconName::Search).small().text_color(t.hint))
+        .child(Chrome::Search.painted(t.hint))
         .child(
             div().flex_1().min_w_0().child(
                 Input::new(&shell.search.input)
@@ -181,7 +181,7 @@ fn header(
                 .text_color(muted)
                 .hover(move |button| button.bg(raised).text_color(text))
                 .aria_label(label)
-                .child(Icon::new(IconName::Plus).small())
+                .child(Chrome::NewSession.icon())
                 .on_click(cx.listener(move |shell, _, window, cx| {
                     shell.new_session(path.clone(), window, cx);
                 })),
@@ -191,13 +191,12 @@ fn header(
 /// The icon of a session's state, painted in its token (§5); none for a
 /// session with nothing to say.
 fn state_icon(state: State, t: &Tokens) -> Option<AnyElement> {
-    let icon = |name: IconName, paint| Icon::new(name).small().text_color(paint).into_any_element();
     match state {
         State::Idle => None,
-        State::Running => Some(super::transcript::ring(t, 0)),
-        State::Waiting => Some(icon(IconName::CircleQuestionMark, t.warn)),
-        State::Stopped => Some(icon(IconName::TriangleAlert, t.warn)),
-        State::Done => Some(icon(IconName::CircleCheck, t.ok)),
+        State::Running => Some(icons::ring(t, 0)),
+        State::Waiting => Some(Glyph::Waiting.element(t)),
+        State::Stopped => Some(Glyph::StoppedEarly.element(t)),
+        State::Done => Some(Glyph::Done.element(t)),
     }
 }
 
@@ -415,7 +414,7 @@ pub(super) fn gutter(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
                 .text_color(muted)
                 .hover(move |button| button.bg(raised).text_color(text))
                 .aria_label("Show the sidebar")
-                .child(Icon::new(IconName::PanelLeft).small())
+                .child(Chrome::Sidebar.icon())
                 .on_click(cx.listener(|_, _, window, cx| {
                     window.dispatch_action(Box::new(Do(Act::ToggleSidebar)), cx);
                 })),

@@ -5,14 +5,14 @@
 //! that the workspace suggests; one click sends them. The composer moves to the
 //! bottom when the first message goes, which is the usual layout.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
+use gpui_kit::component::{h_flex, v_flex, Icon};
 use gpui_kit::{
     div, px, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
 use super::{composer, Workspace};
+use crate::icons::{Chrome, Glyph};
 use crate::starters::Starter;
 use crate::theme::{mono, tokens, Tokens};
 
@@ -65,7 +65,7 @@ pub(super) fn render(
                                 .gap(px(8.))
                                 .text_size(px(13.))
                                 .text_color(t.muted)
-                                .child(Icon::new(IconName::Info).small().text_color(t.muted))
+                                .child(Glyph::Notice.icon(&t))
                                 .child(text)
                         }))
                 }))
@@ -80,7 +80,7 @@ pub(super) fn render(
                             v_flex().gap(px(6.)).child(label("PICK UP", &t)).child(
                                 starter(
                                     "pick-up",
-                                    Icon::new(IconName::RotateCcw).small().text_color(t.accent),
+                                    Chrome::Resume.painted(t.accent),
                                     h_flex()
                                         .gap(px(4.))
                                         .min_w_0()
@@ -115,9 +115,7 @@ pub(super) fn render(
                                     let prompt = one.prompt.clone();
                                     starter(
                                         ("starter", at),
-                                        Icon::new(IconName::ChevronRight)
-                                            .small()
-                                            .text_color(t.accent),
+                                        Chrome::Begin.painted(t.accent),
                                         words(&one, &t, cx),
                                         &t,
                                     )

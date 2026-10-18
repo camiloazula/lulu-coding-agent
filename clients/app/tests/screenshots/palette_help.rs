@@ -170,9 +170,7 @@ fn save(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, out: &Path, nam
     let image = cx
         .capture_screenshot(handle.into())
         .expect("Metal rendering");
-    let path = out.join(format!("{name}.png"));
-    image.save(&path).unwrap();
-    eprintln!("wrote {}", path.display());
+    super::golden::record(&image, out, name);
 }
 
 fn press(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
@@ -499,10 +497,13 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
 }
 
 /// The Help board and its sections.
-pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path) {
+pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update(|cx| {
         lulu_app::keymap::bind(cx);
         cx.set_global(catalog());
+        if !dark {
+            lulu_app::theme::set_dark(false, None, cx);
+        }
     });
     let mut entity = None;
     let handle = cx
@@ -567,7 +568,12 @@ pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path) {
         window.click(("help-section", 0usize), cx);
     })
     .unwrap();
-    save(&mut cx, handle, out, "app-help-keys");
+    save(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-help", dark),
+    );
 
     // The sections: Commands, What each tool does, About.
     cx.update_window(handle.into(), |_, window, cx| {

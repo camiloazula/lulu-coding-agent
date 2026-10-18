@@ -4,9 +4,8 @@
 
 use agent::aside::{Card, Status};
 use agent::present;
-use gpui_kit::assets::IconName;
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, relative, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
@@ -15,6 +14,7 @@ use gpui_kit::{
 };
 
 use super::button::pill;
+use crate::icons::Glyph;
 use crate::theme::{text_view_style, Tokens};
 use crate::views::Workspace;
 
@@ -100,11 +100,7 @@ fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<Workspace>) -> An
             .test_support()
             .gap(px(8.))
             .text_color(t.muted)
-            .child(
-                Icon::new(IconName::LoaderCircle)
-                    .small()
-                    .text_color(t.accent),
-            )
+            .child(Glyph::Running.icon(&t))
             .child(if still { "Thinking" } else { "Thinking…" })
             .into_any_element(),
         Status::Answered(answer) => div()
@@ -126,7 +122,7 @@ fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<Workspace>) -> An
             .test_support()
             .gap(px(8.))
             .text_color(t.muted)
-            .child(Icon::new(IconName::CircleX).small().text_color(t.err))
+            .child(Glyph::Failed.icon(&t))
             .child(reason.clone())
             .into_any_element(),
     }

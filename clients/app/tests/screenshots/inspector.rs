@@ -211,17 +211,15 @@ fn save(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle, out: &Pa
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))
         .unwrap();
     let image = cx.capture_screenshot(handle).expect("Metal rendering");
-    let path = out.join(format!("{name}.png"));
-    image.save(&path).unwrap();
-    eprintln!("wrote {}", path.display());
+    super::golden::record(&image, out, name);
 }
 
 /// Engine and limits… shows `/model`'s read-only rows under the legend, and
 /// `/context` (the one dispatcher) opens the inspector from the composer.
-pub(crate) fn limits_and_command(mut cx: HeadlessAppContext, out: &Path) {
+pub(crate) fn limits_and_command(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // The keys the app binds, so `⌘W` reaches the window's ladder.
     cx.update(lulu_app::keymap::bind);
-    let (handle, ws) = window(&mut cx, board_facts(), true);
+    let (handle, ws) = window(&mut cx, board_facts(), dark);
     cx.update_window(handle, |_, window, cx| {
         ws.update(cx, |ws, cx| {
             ws.set_composer_text("/context", window, cx);
@@ -244,7 +242,12 @@ pub(crate) fn limits_and_command(mut cx: HeadlessAppContext, out: &Path) {
         assert!(window.try_find("inspector-limits").is_some());
     })
     .unwrap();
-    save(&mut cx, handle, out, "app-context-limits");
+    save(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-context-limits", dark),
+    );
     // `⌘W` closes it first, before it would close the window.
     let windows = cx.update(|cx| cx.windows().len());
     cx.update_window(handle, |_, window, cx| {
