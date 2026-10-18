@@ -1,7 +1,7 @@
 //! The answer and what stands around it (`app.md` §9.8, §9.9, §9.10): the
-//! answer as Markdown, inline code on `accent_soft`, fenced code in
-//! `surface` with syntax colours, the paths in it links; the footer; a
-//! notice; a problem.
+//! answer as Markdown in the app's own scale (`theme::text_view_style`),
+//! inline code on `raised`, fenced code in `surface` with syntax colours, the
+//! paths in it links; the footer; a notice; a problem.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -22,7 +22,7 @@ use gpui_kit::{
 use super::button::{open_in_editor, openable};
 use super::Paint;
 use crate::icons::Glyph;
-use crate::theme::Tokens;
+use crate::theme::{self, Tokens};
 
 /// The scheme the app gives a path it turned into a link, so that a click
 /// on it is told from a click on a web address.
@@ -44,8 +44,8 @@ pub(super) fn answer(p: &Paint, ix: usize, turn: usize, at: usize, linked: &Link
     div()
         .id(("answer", ix))
         .test_support()
-        .text_size(px(14.))
-        .line_height(relative(1.6))
+        .text_size(px(theme::ANSWER_SIZE))
+        .line_height(relative(theme::ANSWER_LINE))
         .text_color(p.t.text)
         .child(
             TextView::markdown(

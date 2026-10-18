@@ -6,7 +6,8 @@
 //! follows what streams in while the reader is at the end, and a button
 //! brings back one who scrolled up. Under it, the live area (`live`).
 //!
-//! Content is 880 px wide at most, left-aligned with a 40 px gutter.
+//! Content spans the composer's width, with the composer's side margin
+//! (`COLUMN_MARGIN`), at every window width.
 
 mod button;
 mod cards;
@@ -51,10 +52,7 @@ use crate::icons::Glyph;
 use crate::pictures::{Picture, Pictures};
 use crate::theme::{self, tokens, Tokens};
 
-/// The widest the transcript's content gets.
-const CONTENT_WIDTH: f32 = 880.;
-/// The left gutter.
-const GUTTER: f32 = 40.;
+use super::COLUMN_MARGIN;
 
 /// What the transcript remembers between frames: its list, the reducer's
 /// turns as the list reads them, the rows, and what the person opened.
@@ -437,15 +435,9 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
     let scroller = MessageScroller::new("transcript-list", list, move |ix, _, cx| {
         row_view(&paint, ix, &rows[ix], cx)
     })
-    // The rows carry their own gutter and spacing (`plan::Row::gap`).
+    // The rows carry their own margin and spacing (`plan::Row::gap`).
     .with_list_style(StyleRefinement::default().pt(px(24.)).pb(px(16.)))
-    .with_row_style(
-        StyleRefinement::default()
-            .pl(px(GUTTER))
-            .pr(px(24.))
-            .pb(px(0.))
-            .max_w(px(CONTENT_WIDTH + GUTTER + 24.)),
-    )
+    .with_row_style(StyleRefinement::default().px(px(COLUMN_MARGIN)).pb(px(0.)))
     .with_bottom_fade(t.bg);
     let live = live::area(ws, &t, &mono, ws.tick, cx);
     v_flex()

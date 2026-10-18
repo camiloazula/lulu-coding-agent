@@ -22,10 +22,12 @@ use image::RgbaImage;
 /// board (a turn running when `⌘W` is pressed), the sidebar's three (full, the
 /// rail under 1180 px, and a search with its words marked), and the three that
 /// show the review pane and the inspector's limits, which the Working, Done
-/// and Context boards of the design drew.
-pub(crate) const BOARDS: [&str; 20] = [
+/// and Context boards of the design drew, the Markdown board (§9.8) and the
+/// Working board with its first turn unfolded.
+pub(crate) const BOARDS: [&str; 22] = [
     "app-empty",
     "app-working",
+    "app-working-unfolded",
     "app-working-pane",
     "app-done",
     "app-done-diff",
@@ -41,6 +43,7 @@ pub(crate) const BOARDS: [&str; 20] = [
     "app-settings-providers",
     "app-help",
     "app-files",
+    "app-markdown",
     "app-sidebar",
     "app-sidebar-narrow",
     "app-sidebar-search",

@@ -14,7 +14,7 @@ use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::text::TextViewStyle;
 use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeRegistry};
 use gpui_kit::{
-    px, rems, rgb, App, Global, HighlightStyle, Hsla, Rgba, SharedString, StyleRefinement,
+    px, rems, rgb, App, Global, HighlightStyle, Hsla, Pixels, Rgba, SharedString, StyleRefinement,
     Styled as _, Window, WindowAppearance,
 };
 use serde_json::json;
@@ -288,27 +288,60 @@ pub fn highlight_theme(cx: &App) -> Arc<HighlightTheme> {
     cx.theme().highlight_theme.clone()
 }
 
-/// How an answer's Markdown looks (§9.8): inline code on `accent_soft`,
-/// fenced code in `surface` with the syntax colours of the tokens.
+/// An answer's body text: Inter 14 px at 1.6 (§4, §9.8). A `TextView` takes
+/// both from the element around it, so the views that draw Markdown read them
+/// here.
+pub const ANSWER_SIZE: f32 = 14.;
+pub const ANSWER_LINE: f32 = 1.6;
+/// The gap between an answer's blocks.
+const BLOCK_GAP: f32 = 10.;
+
+/// A Markdown heading's size by level (§9.8): h1 18 px, h2 16 px, and h3 and
+/// everything below it the body's 14 px, set apart by weight (semibold in the
+/// library) and the space around it.
+fn heading_size(level: u8) -> Pixels {
+    px(match level {
+        1 => 18.,
+        2 => 16.,
+        _ => ANSWER_SIZE,
+    })
+}
+
+/// How an answer's Markdown looks (§9.8): the heading scale, a 10 px gap
+/// between blocks, inline code on `raised` in `text`, fenced code in `surface`
+/// with a `line` border and the syntax colours of the tokens, tables with
+/// `line` borders under a `hint` header. Links, rules, quote bars and the
+/// colour of the body come from the theme (`theme_config`); what the library
+/// does not style is listed in `docs/backlog.md`.
 pub fn text_view_style(cx: &App) -> TextViewStyle {
     let t = tokens(cx);
     let code_block = StyleRefinement::default()
         .bg(t.surface)
         .border_1()
         .border_color(t.line)
-        .rounded(px(4.))
+        .rounded(px(8.))
         .font_family(mono(cx))
         .text_size(px(12.5));
+    let table = StyleRefinement::default()
+        .border_1()
+        .border_color(t.line)
+        .rounded(px(8.));
+    let table_head = StyleRefinement::default().text_color(t.hint);
+    // A gap is in rems, and the window's rem is the theme's font size.
+    let rem = cx.theme().font_size.as_f32();
     TextViewStyle {
         highlight_theme: highlight_theme(cx),
         is_dark: t.dark,
         ..TextViewStyle::default()
     }
-    .paragraph_gap(rems(0.65))
+    .paragraph_gap(rems(BLOCK_GAP / rem))
+    .heading_font_size(|level, _| heading_size(level))
     .code_block(code_block)
+    .table(table)
+    .table_head(table_head)
     .inline_code(HighlightStyle {
-        color: Some(t.accent),
-        background_color: Some(t.accent_soft),
+        color: Some(t.text),
+        background_color: Some(t.raised),
         ..HighlightStyle::default()
     })
 }
@@ -391,7 +424,7 @@ fn theme_config(name: &str, t: &Tokens, font: &str, mono: &str) -> serde_json::V
             "danger.foreground": hex(t.bg),
             "success.background": hex(t.ok),
             "warning.background": hex(t.warn),
-            "link": hex(t.tag_path),
+            "link": hex(t.accent),
             "scrollbar.background": clear,
             "scrollbar.thumb.background": hex(t.line),
             "scrollbar.thumb.hover.background": hex(t.hint),

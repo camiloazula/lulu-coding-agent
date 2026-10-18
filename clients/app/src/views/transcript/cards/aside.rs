@@ -15,7 +15,7 @@ use gpui_kit::{
 
 use super::button::pill;
 use crate::icons::Glyph;
-use crate::theme::{text_view_style, Tokens};
+use crate::theme::{self, text_view_style, Tokens};
 use crate::views::Workspace;
 
 /// `Aside` and, on the right, what it is not.
@@ -106,8 +106,8 @@ fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<Workspace>) -> An
         Status::Answered(answer) => div()
             .id("aside-answer")
             .test_support()
-            .text_size(px(14.))
-            .line_height(relative(1.6))
+            .text_size(px(theme::ANSWER_SIZE))
+            .line_height(relative(theme::ANSWER_LINE))
             .child(
                 TextView::markdown(
                     SharedString::from(format!("aside-{}", card.id)),

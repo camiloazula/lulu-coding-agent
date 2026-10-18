@@ -510,7 +510,7 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         out,
         &super::golden::named("app-working", dark),
     );
-    clicks(&mut cx, handle, &ws, count, &folded);
+    clicks(&mut cx, handle, &ws, count, &folded, out, dark);
 }
 
 /// What a click does on the Working board: a folded turn unfolds into its
@@ -522,6 +522,8 @@ fn clicks(
     ws: &Entity<Workspace>,
     count: usize,
     folded: &[usize],
+    out: &Path,
+    dark: bool,
 ) {
     let click = |cx: &mut HeadlessAppContext, id: gpui_kit::ElementId| {
         cx.update_window(handle.into(), |_, window, cx| {
@@ -540,6 +542,14 @@ fn clicks(
         "its message, behind the bar"
     );
     assert_eq!(rows_of(cx, handle, "folded", before + 20).len(), 1);
+    // A turn that can fold again carries its `▾` before the bar, where the
+    // folded row's `▸` was, so the bars line up.
+    capture(
+        cx,
+        handle,
+        out,
+        &super::golden::named("app-working-unfolded", dark),
+    );
     click(cx, ("user", 0usize).into());
     assert_eq!(rows(cx), before, "a click on its message folds it again");
 
