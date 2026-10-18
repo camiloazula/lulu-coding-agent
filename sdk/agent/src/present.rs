@@ -764,6 +764,17 @@ pub const CONVERSATION_CLEARED: &str = "Conversation cleared.";
 /// What `/clear` says when the agent was not there to reset.
 pub const CLEARED_AGENT_GONE: &str = "The local view was cleared, but the agent is unavailable.";
 
+/// What a folded turn replayed from a saved session says where a live one
+/// says its steps, lines and time: a session saves each turn as your message
+/// and its answer, so the rest is unknown (`docs/design/sessions.md`).
+pub const SAVED_WORDS_ONLY: &str = "saved words only";
+
+/// What a saved session keeps. A frontend that opens one says it where it
+/// shows the session: a replayed turn in the app, the notice a load leaves in
+/// the TUI and over ACP.
+pub const SAVED_KEEPS: &str =
+    "A saved session keeps your messages and its answers, not the steps behind them.";
+
 /// What a session is doing while a question waits for its answer: the sidebar
 /// says it beside the session, and the step it gates says it too.
 pub const WAITING_ON_YOU: &str = "waiting on you";

@@ -147,6 +147,17 @@ settled as failed by that turn's end); a held commit is checked against what
 the person reviewed first ([app.md](app.md) §14). A `bash` run that writes files, and a change made
 outside the session's tools, are not in the record, in any frontend.
 
+### A saved session replays the words only
+
+A session saves your message and the answer of each turn and nothing between
+([sessions.md](sessions.md), which says why), so no frontend can replay what a
+turn did. The ones that open a session say so in the same words
+(`present::SAVED_KEEPS`; `SAVED_WORDS_ONLY` for a folded row): the app replays
+the turns through the reducer (`Transcript::replay_saved`, `TurnView::saved`)
+and marks each one, and the TUI and ACP leave the sentence in the notice a
+`/resume` load leaves. A change here is a change in the SDK and one drawing
+test per frontend, as for any turn.
+
 ## What ACP and one-shot do not show, and why
 
 Both hold the answer back until its segment ends (a draft may still be

@@ -503,7 +503,10 @@ impl AcpState {
         match self.load_agent_session(id).await {
             Ok(()) => {
                 self.switch_conversation(id);
-                Resume::Done(format!("Session loaded: `{id}`."), true)
+                Resume::Done(
+                    format!("Session loaded: `{id}`. {}", present::SAVED_KEEPS),
+                    true,
+                )
             }
             Err(error) => Resume::Done(
                 command_failure(format!("Session load failed: {error}")),

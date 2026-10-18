@@ -70,8 +70,12 @@ pub(super) fn folded(p: &Paint, ix: usize, at: usize, turn: &FrameTurn) -> AnyEl
 }
 
 /// `3 steps · +4 −2 · 8.1s`: what the turn did, in the words of
-/// `agent::present`.
+/// `agent::present`; a turn replayed from a saved session did not keep it, and
+/// says `saved words only` instead of a count of nothing.
 pub(super) fn folded_meta(turn: &FrameTurn) -> String {
+    if turn.saved {
+        return present::SAVED_WORDS_ONLY.to_string();
+    }
     let mut facts = Vec::new();
     if turn.steps > 0 {
         facts.push(format!(
@@ -208,6 +212,7 @@ mod tests {
             removed,
             elapsed_ms: ms,
             problem: false,
+            saved: false,
             summary: "The card lives in tui/shell.rs.".to_string(),
             raw_len: 0,
             last_stamp: 0,
@@ -223,6 +228,15 @@ mod tests {
         );
         assert_eq!(folded_meta(&turn(1, 0, 0, None)), "1 step");
         assert_eq!(folded_meta(&turn(0, 0, 0, Some(900))), "900ms");
+    }
+
+    #[test]
+    fn a_turn_replayed_from_a_saved_session_says_it_kept_the_words_only() {
+        let saved = FrameTurn {
+            saved: true,
+            ..turn(0, 0, 0, Some(0))
+        };
+        assert_eq!(folded_meta(&saved), "saved words only");
     }
 
     #[test]

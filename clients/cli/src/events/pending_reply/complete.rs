@@ -186,7 +186,10 @@ async fn complete(
                 app.dismiss_aside();
                 // So were the `!cmd` runs asking or saved for it (§9.18).
                 app.shell.clear();
-                format!("Session loaded: {session_id}")
+                format!(
+                    "Session loaded: {session_id}. {}",
+                    agent::present::SAVED_KEEPS
+                )
             });
             if !loaded && !changed.is_empty() {
                 // Its notice said "for this session"; the session never came.

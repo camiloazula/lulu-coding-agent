@@ -33,10 +33,58 @@ resource and its `SessionLayout`. Never build a `.lulu/sessions` path by hand.
   `new_messages`.
 - The bundle's conversation layer records durable cross-turn history as
   user/final-assistant pairs taken from `new_messages` (ids kept, tool calls
-  and results dropped) and saves them through the memory resource.
+  and results dropped, [below](#a-session-saves-your-words-and-the-answer-and-says-so))
+  and saves them through the memory resource.
 - Between turns the conversation lives only in memory's store. Never cache it
   in the session layer or in a frontend, and no session-layer function reads or
   writes it.
+
+## A session saves your words and the answer, and says so
+
+Decided on #488 (epic #483, decision 3): a session does **not** also save what
+a turn did. The transcript holds each turn as your message and its final
+answer, and nothing else is saved beside it: no steps, no thoughts, no diff
+counts, no time, no record of a problem. A session opened from disk shows
+exactly that, and every frontend that opens one says so in the same words
+(`present::SAVED_WORDS_ONLY`, `present::SAVED_KEEPS`):
+
+- the app replays the turns through the reducer (`Transcript::replay_saved`:
+  `TurnView::saved` is set, the turn has no steps, lines or time); a folded
+  replayed turn says `saved words only` where a live one says `3 steps · 8.1s`,
+  and an open one ends in the notice `A saved session keeps your messages and
+  its answers, not the steps behind them.` The Changes tab still lists the
+  files of the io record (above), so what a past turn *wrote* is not lost;
+- the TUI and ACP show no earlier turns on `/resume` (the agent has them as
+  context; the TUI fills the input history with your messages), and the notice
+  the load leaves carries the same sentence;
+- one-shot has no resume.
+
+Why not a record of what a turn did (a compact file beside the transcript,
+owned by memory, ignored by compaction, replayed through the reducer):
+
+- **It would break the reason tool output is dropped.** Tool calls and results
+  stay out of durable history on purpose: they are large, they can hold file
+  contents, command output and secrets that redaction only removes from a
+  *request*, and the model never needs them again. A step's meta (`Read
+  src/lib.rs`, `Run cargo test`, its size) is that output's summary, and a
+  command line itself can carry a token. Saving them is saving what was
+  dropped, in a smaller file.
+- **It is a second thing to own and keep right.** A new file per session means a
+  schema and its versions, a bound on its size per turn and per session, the
+  orphan sweep, delete, search, the sessions list, and compaction having to
+  leave it alone while it rewrites the transcript beside it; each is a way for
+  the record and the transcript to disagree (a compacted turn whose steps
+  remain). The reducer would also need a second input for a settled step that
+  never ran, with every block kind's rules.
+- **Its value is small.** What matters of a past turn is kept already: the
+  words are in the transcript, the files it wrote are in the io record and its
+  Changes tab, and the model's context is the pairs. What the record would add
+  is a count of steps and a time on a folded row.
+
+If a session ever saves what a turn did, that is a new design: it would be a
+record of the memory capability's (one owner), carry no tool output, stay
+bounded per turn, and be dropped by deletion and left alone by compaction;
+this page would change with it.
 
 ## Compaction rewrites memory's store
 

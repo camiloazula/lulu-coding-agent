@@ -249,6 +249,39 @@ mod tests {
         assert!(!app.aside.is_open());
     }
 
+    /// A loaded session says what a session keeps (your messages and its
+    /// answers, not the steps) in the notice the load leaves, in the words
+    /// every frontend uses.
+    #[tokio::test]
+    async fn a_loaded_session_says_it_kept_the_words_only() {
+        let mut app = test_app();
+        let generation = app
+            .begin_agent_reply(PendingAgentReplyKind::SessionLoad)
+            .unwrap();
+
+        deliver(
+            &mut app,
+            PendingReplyEvent::new(
+                generation,
+                PendingReplyPayload::SessionLoad {
+                    session_id: "3fa2c1".to_string(),
+                    prompts: Vec::new(),
+                    result: Ok(Ok(())),
+                },
+            ),
+        )
+        .await;
+
+        let said = format!("Session loaded: 3fa2c1. {}", agent::present::SAVED_KEEPS);
+        assert!(
+            app.conversation.transcript.pending_blocks.iter().any(
+                |block| matches!(block, crate::turn::TurnBlock::System { text } if *text == said)
+            ),
+            "{:?}",
+            app.conversation.transcript.pending_blocks
+        );
+    }
+
     /// A setting changed while a `/resume` load is pending lands on the
     /// session being loaded: the op names it (no fresh id is reserved),
     /// what the agent confirms for it is kept, and the loaded session shows

@@ -82,6 +82,8 @@ pub(super) struct Mark {
     pub(super) message: Option<String>,
     pub(super) began: Instant,
     pub(super) ended: Option<Instant>,
+    /// The turn was replayed from a saved session ([`Transcript::replay_saved`]).
+    pub(super) saved: bool,
 }
 
 /// What the turn does and has done, apart from its blocks.
@@ -276,6 +278,7 @@ impl Transcript {
             message: text,
             began: now,
             ended: None,
+            saved: false,
         });
         self.live.streaming = true;
         self.live.began = Some(now);
@@ -290,6 +293,32 @@ impl Transcript {
         self.copy_continues = false;
         // A new turn answers the last one's problem, whatever it was.
         self.live.redo = None;
+    }
+
+    /// Put one turn of a saved session into the conversation, settled. A
+    /// session saves each turn as your message and its answer and nothing
+    /// between (`docs/design/sessions.md`), so the turn has no steps, no
+    /// lines and no time: it says so ([`TurnView::saved`], and a notice at its
+    /// end) instead of showing a count of nothing.
+    pub fn replay_saved(&mut self, message: String, answer: String) {
+        let now = self.now();
+        self.begin_at(
+            Some(UserMessage {
+                text: message,
+                verb_len: None,
+            }),
+            now,
+        );
+        if !answer.trim().is_empty() {
+            self.push(Block::Text { text: answer });
+        }
+        self.push(Block::System {
+            text: present::SAVED_KEEPS.to_string(),
+        });
+        self.finish();
+        if let Some(mark) = self.marks.last_mut() {
+            mark.saved = true;
+        }
     }
 
     /// The turn is over: steps still running (the turn ended before their

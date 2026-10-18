@@ -2556,6 +2556,30 @@ async fn loading_or_clearing_a_threads_session_announces_the_default() {
     );
 }
 
+/// `/resume load` says what a session keeps, in the words every frontend
+/// uses: your messages and its answers, not the steps.
+#[tokio::test]
+async fn loading_a_session_says_it_kept_the_words_only() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let a = initialize_and_open(&cx, &harness.dir.0).await?;
+        let saved = saved_session(harness).await?;
+        prompt(&cx, &a, &format!("/session load {saved}")).await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    assert!(
+        client.updates.iter().any(|update| matches!(
+            update,
+            SessionUpdate::AgentMessageChunk(chunk)
+                if matches!(&chunk.content, ContentBlock::Text(text)
+                    if text.text.contains(agent::present::SAVED_KEEPS))
+        )),
+        "{:?}",
+        client.updates
+    );
+}
+
 /// The updates that ended each call, by call id, in order.
 fn call_ends(client: &ClientSide) -> Vec<(String, ToolCallUpdateFields)> {
     client

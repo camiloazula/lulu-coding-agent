@@ -36,6 +36,8 @@ pub(super) struct FrameTurn {
     pub elapsed_ms: Option<u64>,
     /// The turn ended in a stop, an early end or a failure.
     pub problem: bool,
+    /// Replayed from a saved session: your message and the answer only.
+    pub saved: bool,
     /// The answer's first sentence, or the problem's title.
     pub summary: String,
     /// How many blocks the reducer held for the turn, and the stamp of the
@@ -79,6 +81,7 @@ impl FrameTurn {
             removed: 0,
             elapsed_ms: None,
             problem: false,
+            saved: false,
             summary: String::new(),
             raw_len: 0,
             last_stamp: 0,
@@ -103,6 +106,7 @@ impl FrameTurn {
         self.removed = view.removed;
         self.elapsed_ms = view.elapsed_ms;
         self.problem = view.problem.is_some();
+        self.saved = view.saved;
         self.summary.clone_from(&view.summary);
         let old = std::mem::take(&mut self.blocks);
         let blocks = &view.blocks;
