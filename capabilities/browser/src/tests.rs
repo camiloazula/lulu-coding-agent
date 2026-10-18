@@ -140,22 +140,31 @@ fn navigate(url: &str) -> tools::NavigateArgs {
     serde_json::from_value(serde_json::json!({ "url": url })).unwrap()
 }
 
-/// The ticket's case (#510): two agents share one browser capability. One
-/// resets its session (every agent's first step, and every `/new`) while the
-/// other's browser call is in flight, and that call is not interrupted: it is
-/// parked where it would wait for a slow launch, the reset runs to its end, and
-/// the call then goes on to the launch itself rather than failing with the
-/// lifecycle having changed or the browser shutting down.
+/// A session with its own state, as an agent's session has.
+fn session_context() -> CapabilityContext {
+    let mut ctx = CapabilityContext::detached();
+    ctx.session_state = SessionState::new();
+    ctx
+}
+
+/// The ticket's case (#510), on one capability shared by two sessions (the
+/// two agents of the app, as far as the browser can tell): one resets (every
+/// agent's first step, and every `/new`) while the other's browser call is in
+/// flight and Chrome is running, and that call is not interrupted. It is parked
+/// where it would wait for a slow launch; the reset runs to its end without
+/// taking the browser or its generation, and the call then goes on to the
+/// launch itself rather than failing with the lifecycle having changed or the
+/// browser shutting down. A reset that ignored the holders would wait for the
+/// browser the test holds, or move the generation, and fail here.
 #[tokio::test]
 async fn a_reset_in_one_session_does_not_interrupt_a_call_in_another() {
     let capability = capability_without_chrome();
     let epoch = capability.current_epoch().unwrap();
-    let (mut first, mut second) = (CapabilityContext::detached(), CapabilityContext::detached());
-    let (first_state, second_state) = (SessionState::new(), SessionState::new());
-    first.session_state = first_state.clone();
-    second.session_state = second_state;
-    // The first agent has used the browser.
-    capability.session_page(&first);
+    let (first, second) = (session_context(), session_context());
+    // The first agent has used the browser, and Chrome is up.
+    capability.session_page(&first).hold();
+    capability.state.running.store(true, Ordering::SeqCst);
+    let generation = capability.state.generation.load(Ordering::SeqCst);
 
     // The second agent's call is in flight: past its admission, parked on the
     // browser while the launch is held up.
@@ -165,11 +174,9 @@ async fn a_reset_in_one_session_does_not_interrupt_a_call_in_another() {
     assert_eq!(capability.state.sessions.load(Ordering::SeqCst), 2);
 
     // The first agent's boundary: the bundle drops the session's state, then
-    // every capability's `reset_session` runs.
+    // every capability's `reset_session` runs. Bounded, so a reset that waits
+    // for the held launch fails the test instead of hanging it.
     drop(first);
-    drop(first_state);
-    // Bounded, so a reset that waits for the held launch fails the test
-    // instead of hanging it.
     tokio::time::timeout(
         std::time::Duration::from_secs(5),
         capability.reset_session(),
@@ -183,6 +190,15 @@ async fn a_reset_in_one_session_does_not_interrupt_a_call_in_another() {
         epoch,
         "the reset did not start a lifecycle change"
     );
+    assert_eq!(
+        capability.state.generation.load(Ordering::SeqCst),
+        generation,
+        "the other session's page is still the current one"
+    );
+    assert!(
+        capability.is_running(),
+        "Chrome stays for the one that holds it"
+    );
     assert_eq!(capability.state.sessions.load(Ordering::SeqCst), 1);
 
     drop(launching);
@@ -193,35 +209,58 @@ async fn a_reset_in_one_session_does_not_interrupt_a_call_in_another() {
     );
 }
 
-/// Chrome is stopped by the last session to let go of it, and a session that
-/// lets go leaves its page's count behind it.
+/// Chrome is stopped by the last session to let go of it, with or without a
+/// boundary after it, and a session that holds nothing holds nothing.
 #[tokio::test]
-async fn every_session_holds_the_browser_until_it_lets_go() {
+async fn the_last_session_to_let_go_stops_chrome() {
     let capability = capability_without_chrome();
-    let contexts: Vec<_> = (0..2)
-        .map(|_| {
-            let mut ctx = CapabilityContext::detached();
-            ctx.session_state = SessionState::new();
-            capability.session_page(&ctx);
-            ctx
-        })
-        .collect();
+    let (first, second) = (session_context(), session_context());
+    let tracker = second.cleanup_tracker();
+    capability.session_page(&first).hold();
+    capability.session_page(&second).hold();
+    // The same session asking again is the same hold.
+    capability.session_page(&second).hold();
+    capability.state.running.store(true, Ordering::SeqCst);
+    let generation = capability.state.generation.load(Ordering::SeqCst);
     let sessions = || capability.state.sessions.load(Ordering::SeqCst);
     assert_eq!(sessions(), 2);
-    // The same session asking again is the same page.
-    capability.session_page(&contexts[0]);
-    assert_eq!(sessions(), 2);
 
-    let mut contexts = contexts.into_iter();
-    drop(contexts.next());
+    drop(first);
     capability.reset_session().await;
     assert_eq!(sessions(), 1, "the other session still holds it");
-    assert!(capability.is_accepting_work());
+    assert!(capability.is_running());
+    assert_eq!(
+        capability.state.generation.load(Ordering::SeqCst),
+        generation,
+        "its page was not made stale"
+    );
 
-    drop(contexts.next());
-    capability.reset_session().await;
+    // The last one lets go: no boundary follows (an agent stopped where it
+    // stands), and the drop frees Chrome by itself.
+    drop(second);
+    tracker.wait().await;
     assert_eq!(sessions(), 0);
-    assert!(capability.is_accepting_work(), "a reset never closes it");
+    assert!(
+        !capability.is_running(),
+        "the last session to let go stops it"
+    );
+    assert_eq!(
+        capability.state.generation.load(Ordering::SeqCst),
+        generation + 1
+    );
+    assert!(capability.is_accepting_work(), "a release never closes it");
+}
+
+/// A session whose call only reads, and finds no page, does not hold Chrome.
+#[tokio::test]
+async fn a_session_that_found_no_page_holds_nothing() {
+    let capability = capability_without_chrome();
+    let ctx = session_context();
+    assert!(matches!(
+        capability.get_page(&ctx, false).await,
+        Err(BrowserError::NoPage)
+    ));
+    assert_eq!(capability.state.sessions.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

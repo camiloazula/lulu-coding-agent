@@ -188,13 +188,13 @@ impl AcpState {
     }
 
     /// Point the active thread's turns at the saved conversation
-    /// `session_id` (`/session load`).
-    pub(crate) fn switch_conversation(&self, session_id: &str) {
-        if let Ok(mut active) = self.active_session.lock() {
-            if let Some(active) = active.as_mut() {
-                active.conversation = session_id.to_string();
-            }
-        }
+    /// `session_id` (`/session load`). Returns the conversation it left, when
+    /// there was one and it is another.
+    pub(crate) fn switch_conversation(&self, session_id: &str) -> Option<String> {
+        let mut active = self.active_session.lock().ok()?;
+        let active = active.as_mut()?;
+        let left = std::mem::replace(&mut active.conversation, session_id.to_string());
+        (left != session_id).then_some(left)
     }
 
     /// If `text` is a `/verb …` invoking one of the advertised commands, return

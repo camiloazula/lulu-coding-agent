@@ -20,14 +20,17 @@
 //! capability's; the page a session browses is that session's, kept in its
 //! `SessionState` ([`SessionPage`]). A session's boundary drops its state, and
 //! with it the page: [`Capability::reset_session`] then closes the pages
-//! released and stops Chrome only when no session holds a page any more, so one
-//! session starting or resetting never interrupts another's call.
+//! released and stops Chrome only when no session holds one any more, so one
+//! session starting or resetting never interrupts another's call. The last
+//! session to let go also schedules that release itself, so Chrome does not
+//! outlive its last user when no boundary follows (an agent stopped where it
+//! stands).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use async_trait::async_trait;
-use capabilities_core::{Capability, CapabilityContext};
+use capabilities_core::{AsyncCleanupTracker, Capability, CapabilityContext};
 use chromiumoxide::browser::{Browser, BrowserConfig};
 use chromiumoxide::error::CdpError;
 use chromiumoxide::page::Page;
@@ -141,7 +144,8 @@ struct BrowserState {
     lifecycle: Mutex<()>,
     browser: Mutex<Option<Browser>>,
     handler: Mutex<Option<tokio::task::JoinHandle<()>>>,
-    /// How many sessions hold a [`SessionPage`]: while any does, Chrome stays.
+    /// How many sessions hold Chrome (asked for a page and have not let go):
+    /// while any does, Chrome stays.
     sessions: AtomicUsize,
     /// Pages of sessions whose state was dropped, closed by the next
     /// [`Capability::reset_session`] (a drop cannot await).
@@ -176,18 +180,33 @@ impl Default for BrowserState {
 /// Where a session keeps its page, in its `SessionState`: the page and the
 /// generation of the Chrome it belongs to (a stop, a restart or a crash makes
 /// it stale). Dropping it, which is what a session's boundary does, releases the
-/// page to the next [`Capability::reset_session`] and lets go of the process.
+/// page to the next release and lets go of the process.
 struct SessionPage {
     state: Arc<BrowserState>,
+    /// Where the release the last session to let go schedules is tracked, so
+    /// the agent waits for it before it tears the capability down.
+    cleanup: AsyncCleanupTracker,
+    /// Whether this session counts in [`BrowserState::sessions`]: it has asked
+    /// for a page (a call that only reads, and finds none, holds nothing).
+    held: AtomicBool,
     slot: Mutex<Option<(u64, Page)>>,
 }
 
 impl SessionPage {
-    fn new(state: Arc<BrowserState>) -> Self {
-        state.sessions.fetch_add(1, Ordering::SeqCst);
+    fn new(state: Arc<BrowserState>, cleanup: AsyncCleanupTracker) -> Self {
         Self {
             state,
+            cleanup,
+            held: AtomicBool::new(false),
             slot: Mutex::new(None),
+        }
+    }
+
+    /// The session takes hold of Chrome, once. Done before it waits for the
+    /// browser mutex a launch holds, so a release that follows sees it.
+    fn hold(&self) {
+        if !self.held.swap(true, Ordering::SeqCst) {
+            self.state.sessions.fetch_add(1, Ordering::SeqCst);
         }
     }
 }
@@ -201,7 +220,17 @@ impl Drop for SessionPage {
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(page);
         }
-        self.state.sessions.fetch_sub(1, Ordering::SeqCst);
+        let last = *self.held.get_mut() && self.state.sessions.fetch_sub(1, Ordering::SeqCst) == 1;
+        // The last to let go frees Chrome and the pages released, with no
+        // boundary to wait for. A drop cannot await: the release is spawned,
+        // tracked (outside a runtime there is nothing to free it on).
+        if last && tokio::runtime::Handle::try_current().is_ok() {
+            let capability = BrowserCapability {
+                state: self.state.clone(),
+            };
+            self.cleanup
+                .spawn(async move { capability.release_sessions().await });
+        }
     }
 }
 
@@ -402,8 +431,9 @@ fn launch_err<E: std::fmt::Display>(e: E) -> BrowserError {
 impl BrowserCapability {
     /// The page this session keeps in its state.
     fn session_page(&self, ctx: &CapabilityContext) -> Arc<SessionPage> {
-        ctx.session_state
-            .get_or_insert_with("browser", "page", || SessionPage::new(self.state.clone()))
+        ctx.session_state.get_or_insert_with("browser", "page", || {
+            SessionPage::new(self.state.clone(), ctx.cleanup_tracker())
+        })
     }
 
     async fn get_page(&self, ctx: &CapabilityContext, create: bool) -> Result<Page, BrowserError> {
@@ -444,6 +474,9 @@ impl BrowserCapability {
         }
         if !create {
             return Err(BrowserError::NoPage);
+        }
+        if let Some(session) = session {
+            session.hold();
         }
 
         let (page, generation) = {
@@ -581,13 +614,18 @@ impl BrowserCapability {
             .map_err(String::from)
     }
 
-    /// A session's boundary: close the pages of sessions whose state was
-    /// dropped, and stop Chrome only when no session holds a page any more.
-    /// It takes no admission away, so a call in flight in another session
-    /// finishes: the process is stopped by the last session to let go of it,
-    /// never by one that starts or resets.
-    async fn release_sessions(&self) {
-        let _lifecycle = self.state.lifecycle.lock().await;
+    /// Let go of what sessions that are gone held: close the pages released,
+    /// and stop Chrome when no session holds it any more. It takes no
+    /// admission away, so a call in flight in another session finishes: the
+    /// process is stopped by the last session to let go of it, never by one
+    /// that starts or resets.
+    ///
+    /// The boundary of a session runs it (the [`Capability::reset_session`]
+    /// hook), and so does the last session to drop its state. A host that stops
+    /// an agent where it stands, with no boundary and no shutdown (the app's
+    /// close of a session), calls it for the same reason.
+    pub async fn release_sessions(&self) {
+        let lifecycle = self.state.lifecycle.lock().await;
         let pages = std::mem::take(
             &mut *self
                 .state
@@ -603,29 +641,31 @@ impl BrowserCapability {
                 self.state.generation.fetch_add(1, Ordering::SeqCst);
                 let handler = self.state.handler.lock().await.take();
                 self.state.running.store(false, Ordering::Relaxed);
-                Some((guard.take(), handler))
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        match idle {
-            Some((browser, handler)) => {
-                // The pages go with the process.
-                drop(pages);
-                if let Some(browser) = browser {
+                // The mutex is kept until Chrome has exited: a session that
+                // takes hold next launches on a profile directory the old
+                // process no longer has, not beside it.
+                if let Some(browser) = guard.take() {
                     close_browser(browser).await;
                 }
+                drop(guard);
                 if let Some(handler) = handler {
                     finish_handler(handler).await;
                 }
+                true
+            } else {
+                false
             }
-            None => {
-                for page in pages {
-                    let _ = tokio::time::timeout(BROWSER_IO_TIMEOUT, page.close()).await;
-                }
-            }
+        } else {
+            false
+        };
+        drop(lifecycle);
+        if !idle {
+            // Concurrent, and outside the lifecycle lock: a hung Chrome costs
+            // one wait, and a stop or restart does not wait behind it.
+            futures::future::join_all(pages.into_iter().map(|page| async move {
+                let _ = tokio::time::timeout(BROWSER_IO_TIMEOUT, page.close()).await;
+            }))
+            .await;
         }
     }
 

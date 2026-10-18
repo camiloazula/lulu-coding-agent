@@ -37,8 +37,8 @@
 //! its loop ends where it stands, and only what the agent owns alone (its
 //! memory capability's claims on ids) is released. The browser and the other
 //! sessions' MCP servers keep running; the closed session's browser page is
-//! detached ([`Capability::reset_session`]), and Chrome stays while any other
-//! session holds a page. A folder's own MCP capability goes
+//! detached ([`capability_browser::BrowserCapability::release_sessions`]), and
+//! Chrome stays while any other session holds it. A folder's own MCP capability goes
 //! when its workspace is closed ([`Fleet::forget_folder`]).
 
 use std::collections::HashSet;
@@ -358,8 +358,10 @@ impl Fleet {
         // Stopped, not asked to shut down: see above.
         task.abort();
         let _ = task.await;
-        // The agent's state, and the browser page in it, went with its task.
-        if tokio::time::timeout(SHUTDOWN_LIMIT, self.browser.reset_session())
+        // The agent's state, and the browser page in it, went with its task
+        // (or goes with it when a turn that has not settled is dropped, which
+        // frees Chrome itself); what is released now is released here.
+        if tokio::time::timeout(SHUTDOWN_LIMIT, self.browser.release_sessions())
             .await
             .is_err()
         {
@@ -448,6 +450,16 @@ impl Fleet {
                 tracing::warn!("an agent did not stop in time; stopping it");
                 abort.abort();
             }
+        }
+        // The agents' own shutdown reaches the browser they share, but with no
+        // agent left (all closed, or a Chrome Settings restarted with no
+        // session using it) nothing would: the fleet shares it, so it ends it,
+        // for good, as quitting does.
+        if tokio::time::timeout(SHUTDOWN_LIMIT, self.browser.shutdown())
+            .await
+            .is_err()
+        {
+            tracing::warn!("the browser did not stop in time");
         }
     }
 }
@@ -622,6 +634,41 @@ mod tests {
         bridge
             .block_on_for(limit, async move { all.shutdown().await })
             .unwrap();
+    }
+
+    /// Quitting ends the shared browser even when no agent is left to do it:
+    /// every session was closed, or a Chrome was started from Settings with no
+    /// session using it.
+    #[test]
+    fn quitting_with_no_agent_left_still_ends_the_browser() {
+        let bridge = crate::bridge::Bridge::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let storage = StorageDirs::at(dir.path());
+        let config = config_at(dir.path());
+        let saver = Arc::new(Saver::new(
+            config.clone(),
+            config,
+            agent::config_writer::ConfigWriter::new(dir.path().join("saved.yaml")),
+        ));
+        let browser = capability_browser::register();
+        browser.configure(&Config::default());
+        assert!(browser.is_accepting_work());
+        let fleet = Fleet::new(
+            Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
+            capability_mcp::register(),
+            Arc::clone(&browser),
+            saver,
+            storage,
+            dir.path(),
+        );
+        assert_eq!(fleet.running(), 0);
+        bridge
+            .block_on_for(
+                Duration::from_mins(1),
+                async move { fleet.shutdown().await },
+            )
+            .unwrap();
+        assert!(!browser.is_accepting_work(), "the browser was ended");
     }
 
     /// A second folder runs on its own project config, said once in the TUI's

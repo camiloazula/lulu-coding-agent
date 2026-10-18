@@ -576,6 +576,39 @@ command once the larger `timeout` and the advice are in front of it.
   *Where:* `clients/app/tests`. *Done when:* a test posts from the bundle and
   presses a button where macOS allows it.
 
+## Left by a new session stopping the shared Chrome (#510, PR #513)
+
+- **The sessions share one browser context.** Every session's page is a
+  `new_page` in Chrome's default context, so cookies, localStorage, logins and
+  the cache are shared between concurrent sessions, and they survive a session's
+  reset while any other session holds Chrome. *From:* #510 (PR #513, the review).
+  *Where:* `capabilities/browser/src/lib.rs` (`open`, `SessionPage`,
+  `release_sessions`). *Done when:* each session has its own context
+  (`Browser::create_browser_context`, the page created with its
+  `browser_context_id`), kept in its `SessionPage` and disposed of
+  (`dispose_browser_context`) when the session lets go, and a test shows a
+  cookie set in one session is not seen in another. The profile directory is
+  chromiumoxide's fixed default, so it also persists across launches; a
+  per-launch `user_data_dir` would make "ephemeral profile" true.
+- **A reset of one ACP thread drops every thread's unsaved memory claims.**
+  `Capability::reset_session` gets no session id, and the memory capability's
+  claims on ids reserved and never saved belong to the capability, so in ACP
+  (one agent, many threads) a `ResetSession`, `LoadSession` or `/clear` on one
+  thread releases all of them (the app builds a memory capability per agent and
+  is not affected). *From:* #510 (PR #513, the review). *Where:*
+  `capabilities/memory/src/capability.rs` (`reset_session`). *Done when:* each
+  claim lives in the claiming session's `SessionState` (a guard that releases on
+  drop, as the browser's page does) and a test shows one thread's boundary
+  leaves another's reservation.
+- **An ACP thread keeps its browser page until its conversation is replaced,
+  deleted or cleared, or the process ends.** ACP has one active thread and no
+  way to say a thread was closed, so a thread the editor merely stops using keeps
+  its page (and Chrome) for the agent's life; `/session load` and a delete end
+  the conversation they leave. *From:* #510 (PR #513). *Where:*
+  `clients/acp/src/commands/catalog.rs` (`activate_session`). *Done when:* ACP
+  tells the adapter a thread is closed (or a thread is idle for a bound) and the
+  adapter ends its conversation.
+
 ## Left by the Lulu app (epic #449)
 
 What the app's tickets left that is not in the two lists above (the review

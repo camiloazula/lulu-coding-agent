@@ -502,7 +502,16 @@ impl AcpState {
     async fn load_session(&self, id: &str) -> Resume {
         match self.load_agent_session(id).await {
             Ok(()) => {
-                self.switch_conversation(id);
+                // The load resets the conversation it opens, not the one the
+                // thread leaves: its state (its browser page among it) would
+                // stay for the agent's life, so its boundary runs now. No
+                // turn runs in it: `/session` is itself a prompt and holds the
+                // lock every turn takes.
+                if let Some(left) = self.switch_conversation(id) {
+                    if let Err(error) = self.reset_agent_session(&left).await {
+                        tracing::warn!(%error, session = %left, "could not end the conversation left");
+                    }
+                }
                 Resume::Done(
                     format!("Session loaded: `{id}`. {}", present::SAVED_KEEPS),
                     true,
@@ -610,7 +619,7 @@ impl AcpState {
         }
         let cwd = self.active_cwd().unwrap_or_default();
         let fresh = self.mint_conversation_id(&cwd).await;
-        self.switch_conversation(&fresh);
+        let _ = self.switch_conversation(&fresh);
         (
             format!(
                 "Session deleted: `{deleted}`. This thread continues in a new session: `{fresh}`."
