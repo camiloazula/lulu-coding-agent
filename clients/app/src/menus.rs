@@ -1,0 +1,217 @@
+//! The menu bar (`docs/design/app.md` §6): every command of
+//! `agent::commands::Builtin` the window offers, the app's own items, and
+//! the key of each one, which the system shows beside the item because the
+//! item asks for the same [`Act`] the key does ([`crate::keymap`]).
+//!
+//! [`model`] is the bar as data, for the test that walks the keymap;
+//! [`menus`] turns it into what GPUI hands the system.
+
+use agent::capabilities_core::CommandScope;
+use agent::commands::Builtin;
+use gpui_kit::{Menu, MenuItem};
+
+use crate::keymap::{Act, Do};
+use crate::APP_NAME;
+
+/// One entry of a menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Entry {
+    Item { name: String, act: Act },
+    Submenu { name: String, items: Vec<Entry> },
+    Separator,
+}
+
+/// One menu of the bar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuModel {
+    pub name: String,
+    pub items: Vec<Entry>,
+}
+
+/// An item under the one name its act has.
+fn item(act: Act) -> Entry {
+    Entry::Item {
+        name: act.name(),
+        act,
+    }
+}
+
+/// An item the platform names its own way (`Settings…`, `Quit Lulu`).
+fn titled(name: impl Into<String>, act: Act) -> Entry {
+    Entry::Item {
+        name: name.into(),
+        act,
+    }
+}
+
+/// The name an item of the Commands menu carries: the command as it is
+/// typed.
+#[must_use]
+pub fn command_name(builtin: Builtin) -> String {
+    Act::Command(builtin).name()
+}
+
+/// The commands the window offers: every builtin the terminal alone does not
+/// keep (`/expand` acts on what the terminal draws).
+pub fn commands() -> impl Iterator<Item = Builtin> {
+    Builtin::ALL
+        .into_iter()
+        .filter(|builtin| builtin.scope() != CommandScope::Tui)
+}
+
+/// The bar: the app's menu, File, View, Commands, Help.
+#[must_use]
+pub fn model() -> Vec<MenuModel> {
+    let menu = |name: &str, items: Vec<Entry>| MenuModel {
+        name: name.to_string(),
+        items,
+    };
+    vec![
+        menu(
+            APP_NAME,
+            vec![
+                item(Act::About),
+                Entry::Separator,
+                titled("Settings…", Act::Command(Builtin::Settings)),
+                Entry::Separator,
+                titled(format!("Quit {APP_NAME}"), Act::Command(Builtin::Exit)),
+            ],
+        ),
+        menu(
+            "File",
+            vec![
+                item(Act::NewSession),
+                item(Act::OpenWorkspace),
+                item(Act::SearchSessions),
+                Entry::Submenu {
+                    name: "Sessions".to_string(),
+                    items: (1..=9).map(|n| item(Act::Switch(n))).collect(),
+                },
+                Entry::Separator,
+                item(Act::CloseTop),
+            ],
+        ),
+        menu(
+            "View",
+            vec![
+                item(Act::Palette),
+                Entry::Separator,
+                item(Act::ToggleSidebar),
+                item(Act::ReviewPane),
+                item(Act::Commit),
+                Entry::Separator,
+                item(Act::CycleMode),
+            ],
+        ),
+        menu(
+            "Commands",
+            commands()
+                .map(|builtin| item(Act::Command(builtin)))
+                .collect(),
+        ),
+        menu(
+            "Help",
+            vec![titled(
+                format!("{APP_NAME} Keys and Commands"),
+                Act::Command(Builtin::Keys),
+            )],
+        ),
+    ]
+}
+
+/// The name of the first item that asks for `act`.
+#[must_use]
+pub fn name_of(act: Act) -> Option<String> {
+    fn find(entries: &[Entry], act: Act) -> Option<String> {
+        entries.iter().find_map(|entry| match entry {
+            Entry::Item { name, act: found } if *found == act => Some(name.clone()),
+            Entry::Submenu { items, .. } => find(items, act),
+            _ => None,
+        })
+    }
+    model().iter().find_map(|menu| find(&menu.items, act))
+}
+
+/// Every [`Act`] some item of `entries` asks for.
+fn collect(entries: &[Entry], into: &mut Vec<Act>) {
+    for entry in entries {
+        match entry {
+            Entry::Item { act, .. } => into.push(*act),
+            Entry::Submenu { items, .. } => collect(items, into),
+            Entry::Separator => {}
+        }
+    }
+}
+
+/// Every [`Act`] the bar offers.
+#[must_use]
+pub fn acts() -> Vec<Act> {
+    let mut acts = Vec::new();
+    for menu in model() {
+        collect(&menu.items, &mut acts);
+    }
+    acts
+}
+
+fn native(entries: Vec<Entry>) -> Vec<MenuItem> {
+    entries
+        .into_iter()
+        .map(|entry| match entry {
+            Entry::Item { name, act } => MenuItem::action(name, Do(act)),
+            Entry::Submenu { name, items } => MenuItem::submenu(Menu {
+                name: name.into(),
+                items: native(items),
+                disabled: false,
+            }),
+            Entry::Separator => MenuItem::separator(),
+        })
+        .collect()
+}
+
+/// The bar as GPUI hands it to the system.
+#[must_use]
+pub fn menus() -> Vec<Menu> {
+    model()
+        .into_iter()
+        .map(|menu| Menu {
+            name: menu.name.into(),
+            items: native(menu.items),
+            disabled: false,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_command_the_window_offers_is_in_the_bar_and_the_terminals_is_not() {
+        let acts = acts();
+        for builtin in Builtin::ALL {
+            let listed = acts.contains(&Act::Command(builtin));
+            assert_eq!(
+                listed,
+                builtin.scope() != CommandScope::Tui,
+                "{}",
+                builtin.name()
+            );
+        }
+        let menu = model()
+            .into_iter()
+            .find(|menu| menu.name == "Commands")
+            .unwrap();
+        assert_eq!(menu.items.len(), commands().count());
+    }
+
+    #[test]
+    fn the_bar_reaches_gpui() {
+        let bar = menus();
+        assert_eq!(
+            bar.iter()
+                .map(|menu| menu.name.as_ref())
+                .collect::<Vec<_>>(),
+            [APP_NAME, "File", "View", "Commands", "Help"]
+        );
+    }
+}

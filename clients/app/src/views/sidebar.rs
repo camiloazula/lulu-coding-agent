@@ -10,8 +10,12 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
 };
 
+use agent::commands::Builtin;
+
+use super::keycap::keycap;
 use super::Workspace;
-use crate::theme::tokens;
+use crate::keymap::{self, Act, Do};
+use crate::theme::{tokens, Tokens};
 
 /// The sidebar's width.
 pub(super) const WIDTH: f32 = 260.;
@@ -134,6 +138,46 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoEl
                         )
                 })),
         )
+        .child(nav(&t, cx))
+}
+
+/// The foot of the sidebar (§7): Open workspace…, Settings, Skills, Help,
+/// each with its key where it has one. A click asks for what the key and
+/// the menu bar ask for.
+fn nav(t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
+    let items = [
+        (Act::OpenWorkspace.name(), Act::OpenWorkspace),
+        ("Settings".to_string(), Act::Command(Builtin::Settings)),
+        ("Skills".to_string(), Act::Command(Builtin::Skills)),
+        ("Help".to_string(), Act::Command(Builtin::Keys)),
+    ];
+    v_flex()
+        .id("sidebar-nav")
+        .test_support()
+        .flex_none()
+        .px(px(8.))
+        .py(px(8.))
+        .gap(px(2.))
+        .border_t_1()
+        .border_color(t.line)
+        .children(items.into_iter().enumerate().map(|(at, (name, act))| {
+            h_flex()
+                .id(("nav", at))
+                .test_support()
+                .h(px(28.))
+                .px(px(8.))
+                .gap(px(8.))
+                .rounded(px(4.))
+                .text_size(px(13.))
+                .text_color(t.muted)
+                .cursor_pointer()
+                .hover(|item| item.bg(t.raised).text_color(t.text))
+                .child(div().flex_1().child(name))
+                .children(keymap::for_act(act).map(|binding| keycap(binding.label(), t, false)))
+                .on_click(cx.listener(move |_, _, window, cx| {
+                    window.dispatch_action(Box::new(Do(act)), cx);
+                }))
+        }))
 }
 
 /// The first line of `text`, as a row shows it.

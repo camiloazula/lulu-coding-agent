@@ -1,0 +1,616 @@
+//! The app's keymap (`docs/design/app.md` §6): every key the window answers
+//! to, in one table the other surfaces read. The grammar is the TUI's with
+//! `⌘` where it says `ctrl`, plus the keys only a window has (`⌘N`, `⌘O`,
+//! `⇧⌘F`, `⌘1…9`, `⇧⌘O`, `⌘⏎`, `⌘,`, `⌘W`, `⌘B`), spelled the way the menu bar spells them.
+//!
+//! [`BINDINGS`] is the table. The chords in it are what [`bind`] hands GPUI;
+//! the menu bar (`menus`) puts each chord's [`Act`] in a menu, where the
+//! system shows its key; the Help window's Keys section lists every row,
+//! chorded or typed; a tooltip on a control a key duplicates is built from
+//! it ([`tip`]); and a command's key in the palette and in Help's Commands
+//! section is [`command_key`]. A test walks the table and finds each row in
+//! the menu bar or the Help window.
+
+use agent::commands::Builtin;
+use gpui_kit::{App, KeyBinding};
+
+/// Something the app does that a key, a menu item, the palette or a button
+/// can ask for: a slash command, or one of the window's own items.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Act {
+    /// A builtin slash command (`agent::commands::Builtin`, §10).
+    Command(Builtin),
+    /// The palette (`⌘K`).
+    Palette,
+    /// The next permission mode (`⇧⇥`).
+    CycleMode,
+    /// A session in the current workspace (`⌘N`).
+    NewSession,
+    /// Open another workspace (`⌘O`).
+    OpenWorkspace,
+    /// Search sessions (`⇧⌘F`).
+    SearchSessions,
+    /// The session in the sidebar's `n`th place, from 1 (`⌘1…9`).
+    Switch(u8),
+    /// The review pane (`⇧⌘O`).
+    ReviewPane,
+    /// Commit the session's changes, from the Changes tab (`⌘⏎`).
+    Commit,
+    /// Close the popover, the pane or the window, in that order (`⌘W`).
+    CloseTop,
+    /// Show or hide the sidebar (`⌘B`).
+    ToggleSidebar,
+    /// The Help window's About section.
+    About,
+}
+
+impl Act {
+    /// The item's one name, in the menu bar, Help, the sidebar and a notice.
+    #[must_use]
+    pub fn name(self) -> String {
+        match self {
+            Self::Command(builtin) => format!("/{}", builtin.name()),
+            Self::Palette => "Commands".to_string(),
+            Self::CycleMode => "Cycle mode".to_string(),
+            Self::NewSession => "New session".to_string(),
+            Self::OpenWorkspace => "Open workspace".to_string(),
+            Self::SearchSessions => "Search sessions".to_string(),
+            Self::Switch(n) => format!("Switch to session {n}"),
+            Self::ReviewPane => "Review pane".to_string(),
+            Self::Commit => "Commit changes".to_string(),
+            Self::CloseTop => "Close".to_string(),
+            Self::ToggleSidebar => "Toggle sidebar".to_string(),
+            Self::About => format!("About {}", crate::APP_NAME),
+        }
+    }
+
+    /// Whether the window does it yet. The rest are items whose part of the
+    /// app comes later (Settings, sessions, the review pane, the context
+    /// inspector): the window says so when one is asked for, and Help marks the
+    /// key. The one list both read.
+    #[must_use]
+    pub const fn built(self) -> bool {
+        match self {
+            Self::Palette | Self::About | Self::ToggleSidebar | Self::CloseTop => true,
+            Self::Command(builtin) => matches!(
+                builtin,
+                Builtin::Keys
+                    | Builtin::Exit
+                    | Builtin::Mode
+                    | Builtin::Model
+                    | Builtin::Effort
+                    | Builtin::Thinking
+                    | Builtin::Profile
+            ),
+            Self::CycleMode => true,
+            Self::NewSession
+            | Self::OpenWorkspace
+            | Self::SearchSessions
+            | Self::Switch(_)
+            | Self::ReviewPane
+            | Self::Commit => false,
+        }
+    }
+
+    /// Where its chord is listened for: the conversation's window for the
+    /// ones a widget could want for itself (`⇧⇥`, `⌘⏎`), so a widget's own
+    /// binding, deeper in the tree, wins; everywhere for the app's own.
+    #[must_use]
+    pub const fn context(self) -> Option<&'static str> {
+        match self {
+            Self::Palette | Self::About | Self::CloseTop | Self::Command(_) => None,
+            Self::CycleMode
+            | Self::NewSession
+            | Self::OpenWorkspace
+            | Self::SearchSessions
+            | Self::Switch(_)
+            | Self::ReviewPane
+            | Self::Commit
+            | Self::ToggleSidebar => Some(WORKSPACE),
+        }
+    }
+}
+
+/// The key context of the conversation's window.
+pub const WORKSPACE: &str = "Workspace";
+/// The key context of the Help window.
+pub const HELP: &str = "Help";
+
+/// The one GPUI action: a key, a menu item or a button asks for an [`Act`].
+#[derive(Debug, Clone, PartialEq, gpui_kit::Action)]
+#[action(namespace = lulu, no_json)]
+pub struct Do(pub Act);
+
+/// Where a key works, as Help's Keys section groups them, in its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Context {
+    /// The text box, and the keys that reach the palette and the review
+    /// pane from it.
+    Composer,
+    /// A question card.
+    Question,
+    /// Sessions and workspaces.
+    Sessions,
+    /// The review pane.
+    ReviewPane,
+    /// The palette.
+    Palette,
+    /// A popover over the composer.
+    Popover,
+    /// The window and the app.
+    Window,
+}
+
+impl Context {
+    /// Every context, in the order Help lists them.
+    pub const ALL: [Self; 7] = [
+        Self::Composer,
+        Self::Question,
+        Self::Sessions,
+        Self::ReviewPane,
+        Self::Palette,
+        Self::Popover,
+        Self::Window,
+    ];
+
+    /// The group's heading in Help.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Composer => "Composer",
+            Self::Question => "Question",
+            Self::Sessions => "Sessions",
+            Self::ReviewPane => "Review pane",
+            Self::Palette => "Palette",
+            Self::Popover => "Popovers",
+            Self::Window => "Window",
+        }
+    }
+}
+
+/// A key GPUI listens for and what it asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chord {
+    /// GPUI's spelling: `cmd-shift-f`.
+    pub stroke: &'static str,
+    pub act: Act,
+}
+
+/// One row of the keymap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Binding {
+    pub context: Context,
+    /// The key as a widget takes it (`enter`, `y a n`), empty for a row
+    /// with chords: those are spelled from the chord ([`chord_label`]).
+    pub typed: &'static str,
+    /// What GPUI listens for. Empty for a key a widget handles itself
+    /// (`enter` in the text box, `y` on a question).
+    pub chords: &'static [Chord],
+    /// The slash command doing the same, whose palette row shows this key.
+    pub command: Option<Builtin>,
+    /// What it does, in a word or three (a tooltip's words too).
+    pub word: &'static str,
+    /// The rest, when a word is not enough.
+    pub detail: &'static str,
+    /// The key is not handled yet (a typed key whose widget comes later);
+    /// a chorded row is pending while its act is not [`Act::built`].
+    pub pending: bool,
+}
+
+impl Binding {
+    const fn new(
+        context: Context,
+        label: &'static str,
+        word: &'static str,
+        detail: &'static str,
+    ) -> Self {
+        Self {
+            context,
+            typed: label,
+            chords: &[],
+            command: None,
+            word,
+            detail,
+            pending: false,
+        }
+    }
+
+    /// The key is not handled yet.
+    const fn pending(mut self) -> Self {
+        self.pending = true;
+        self
+    }
+
+    /// The key as the app writes it, the first thing on a Help row: `⌘K`.
+    /// A chord is spelled the way the system spells it in the menu bar.
+    #[must_use]
+    pub fn label(&self) -> String {
+        match self.chords {
+            [] => self.typed.to_string(),
+            [chord] => chord_label(chord.stroke),
+            [first, ..] => {
+                // ⌘1…9: the first chord without its digit, then the range.
+                let first = chord_label(first.stroke);
+                format!("{}1…9", first.trim_end_matches('1'))
+            }
+        }
+    }
+
+    /// What it does: the item's name where the row is one app item's key.
+    #[must_use]
+    pub fn word(&self) -> String {
+        match self.chords {
+            [chord] if !matches!(chord.act, Act::Command(_)) => chord.act.name(),
+            _ => self.word.to_string(),
+        }
+    }
+
+    /// Whether the window does it yet.
+    #[must_use]
+    pub fn built(&self) -> bool {
+        !self.pending && self.chords.iter().all(|chord| chord.act.built())
+    }
+
+    const fn chords(mut self, chords: &'static [Chord]) -> Self {
+        self.chords = chords;
+        self
+    }
+
+    const fn command(mut self, command: Builtin) -> Self {
+        self.command = Some(command);
+        self
+    }
+}
+
+const fn chord(stroke: &'static str, act: Act) -> Chord {
+    Chord { stroke, act }
+}
+
+const fn command(builtin: Builtin) -> Act {
+    Act::Command(builtin)
+}
+
+use Context::{Composer, Palette, Popover, Question, ReviewPane, Sessions, Window};
+
+/// Every key of the app, by context, in the order Help lists them.
+pub const BINDINGS: &[Binding] = &[
+    Binding::new(
+        Composer,
+        "enter",
+        "Send",
+        "While a turn runs, queues the message behind it",
+    ),
+    Binding::new(Composer, "⇧enter", "New line", ""),
+    Binding::new(
+        Composer,
+        "↑ ↓",
+        "History",
+        "Earlier messages, attachments and all",
+    ),
+    Binding::new(
+        Composer,
+        "/",
+        "Commands",
+        "At the start: the palette, filtered to commands and skills",
+    ),
+    Binding::new(
+        Composer,
+        "@",
+        "Files",
+        "The file picker; or drop files onto the composer",
+    )
+    .pending(),
+    Binding::new(
+        Composer,
+        "!",
+        "Shell",
+        "At the start: run your own command; its card asks whether to save the output",
+    )
+    .pending(),
+    Binding::new(
+        Composer,
+        "",
+        "Commands",
+        "Commands, settings, skills, sessions across workspaces",
+    )
+    .chords(&[chord("cmd-k", Act::Palette)]),
+    Binding::new(
+        Composer,
+        "",
+        "Cycle mode",
+        "Cycle default, auto, bypass for this session",
+    )
+    .chords(&[chord("shift-tab", Act::CycleMode)])
+    .command(Builtin::Mode),
+    Binding::new(
+        Composer,
+        "",
+        "Review pane",
+        "Steps and Changes beside the conversation",
+    )
+    .chords(&[chord("cmd-shift-o", Act::ReviewPane)]),
+    Binding::new(Composer, "?", "Help", "On an empty composer: this window").command(Builtin::Keys),
+    Binding::new(
+        Composer,
+        "esc",
+        "Back one level",
+        "Cancel the edit, close, deny, skip, stop the turn, then clear on a second press",
+    ),
+    Binding::new(
+        Question,
+        "y a n",
+        "Answer",
+        "Allow once, allow for this session, deny; ↑↓ and enter work too",
+    )
+    .pending(),
+    Binding::new(
+        Question,
+        "esc",
+        "Deny",
+        "The safe choice; stops the turn so you can say why",
+    )
+    .pending(),
+    Binding::new(Sessions, "", "New session", "In the current workspace")
+        .chords(&[chord("cmd-n", Act::NewSession)]),
+    Binding::new(Sessions, "", "Open workspace", "").chords(&[chord("cmd-o", Act::OpenWorkspace)]),
+    Binding::new(
+        Sessions,
+        "",
+        "Search sessions",
+        "Titles and transcripts, every workspace",
+    )
+    .chords(&[chord("cmd-shift-f", Act::SearchSessions)]),
+    Binding::new(Sessions, "", "Switch session", "In the sidebar's order").chords(&[
+        chord("cmd-1", Act::Switch(1)),
+        chord("cmd-2", Act::Switch(2)),
+        chord("cmd-3", Act::Switch(3)),
+        chord("cmd-4", Act::Switch(4)),
+        chord("cmd-5", Act::Switch(5)),
+        chord("cmd-6", Act::Switch(6)),
+        chord("cmd-7", Act::Switch(7)),
+        chord("cmd-8", Act::Switch(8)),
+        chord("cmd-9", Act::Switch(9)),
+    ]),
+    Binding::new(ReviewPane, "← →", "Previous or next step", "").pending(),
+    Binding::new(ReviewPane, "↑ ↓", "Scroll", "A step's whole content").pending(),
+    Binding::new(ReviewPane, "enter", "Open in editor", "On a changed file").pending(),
+    Binding::new(ReviewPane, "/", "Search", "In the step's content").pending(),
+    Binding::new(ReviewPane, "y", "Copy", "The step's content").pending(),
+    Binding::new(
+        ReviewPane,
+        "",
+        "Commit changes",
+        "The session's changed files, with a message you confirm",
+    )
+    .chords(&[chord("cmd-enter", Act::Commit)]),
+    Binding::new(Palette, "↑ ↓", "Move", ""),
+    Binding::new(Palette, "enter", "Run, open or load", ""),
+    Binding::new(
+        Palette,
+        "⇥",
+        "Complete into the composer",
+        "A command or skill",
+    ),
+    Binding::new(Palette, "esc", "Close", "The first press clears the filter"),
+    Binding::new(Popover, "↑ ↓", "Move", ""),
+    Binding::new(Popover, "enter", "Use", "The focused row"),
+    Binding::new(
+        Popover,
+        "⌘S",
+        "Save as default",
+        "Where a choice is for this session only",
+    ),
+    Binding::new(Popover, "esc", "Close", ""),
+    Binding::new(
+        Window,
+        "",
+        "Settings",
+        "A window of its own: providers, defaults, permissions, integrations",
+    )
+    .chords(&[chord("cmd-,", command(Builtin::Settings))])
+    .command(Builtin::Settings),
+    Binding::new(Window, "", "Toggle sidebar", "Show or hide it")
+        .chords(&[chord("cmd-b", Act::ToggleSidebar)]),
+    Binding::new(Window, "", "Close", "The palette, then the window")
+        .chords(&[chord("cmd-w", Act::CloseTop)]),
+    Binding::new(Window, "", "Quit", "")
+        .chords(&[chord("cmd-q", command(Builtin::Exit))])
+        .command(Builtin::Exit),
+];
+
+/// A chord as the system spells it in the menu bar: the modifiers in its
+/// order (`⌃⌥⇧⌘`), then the key.
+#[must_use]
+pub fn chord_label(stroke: &str) -> String {
+    let mut modifiers = [false; 4];
+    let mut key = "";
+    // The key is the last part; a `-` key would end the stroke with it.
+    for part in stroke.split('-') {
+        match part {
+            "ctrl" => modifiers[0] = true,
+            "alt" => modifiers[1] = true,
+            "shift" => modifiers[2] = true,
+            "cmd" => modifiers[3] = true,
+            other => key = other,
+        }
+    }
+    let key = match key {
+        "tab" => "⇥".to_string(),
+        "enter" => "⏎".to_string(),
+        "escape" => "⎋".to_string(),
+        "" => ",".to_string(),
+        other => other.to_uppercase(),
+    };
+    let mut label = String::new();
+    for (held, glyph) in modifiers.into_iter().zip(["⌃", "⌥", "⇧", "⌘"]) {
+        if held {
+            label.push_str(glyph);
+        }
+    }
+    label + &key
+}
+
+/// The binding GPUI listens for under `act`, if any.
+#[must_use]
+pub fn for_act(act: Act) -> Option<&'static Binding> {
+    BINDINGS
+        .iter()
+        .find(|binding| binding.chords.iter().any(|chord| chord.act == act))
+}
+
+/// The key a slash command shows beside its name: `⌘,` for `/settings`,
+/// `?` for `/keys`; the one its binding is marked with, or `None`.
+#[must_use]
+pub fn command_key(builtin: Builtin) -> Option<String> {
+    BINDINGS
+        .iter()
+        .find(|binding| binding.command == Some(builtin))
+        .map(Binding::label)
+}
+
+/// A tooltip's words for a control that duplicates a key: `Commands  ⌘K`.
+/// `act` names the key by the chord it asks for; the words are the control's.
+#[must_use]
+pub fn tip(words: &str, act: Act) -> String {
+    match for_act(act) {
+        Some(binding) => format!("{words}  {}", binding.label()),
+        None => words.to_string(),
+    }
+}
+
+/// The tooltip of a control that duplicates a typed key (`enter` sends).
+#[must_use]
+pub fn tip_for(words: &str, context: Context, typed: &str) -> String {
+    match BINDINGS
+        .iter()
+        .find(|binding| binding.context == context && binding.typed == typed)
+    {
+        Some(binding) => format!("{words}  {}", binding.typed),
+        None => words.to_string(),
+    }
+}
+
+/// Hand GPUI every chord of the keymap, each in its [`Act::context`].
+pub fn bind(cx: &mut App) {
+    cx.bind_keys(
+        BINDINGS
+            .iter()
+            .flat_map(|binding| binding.chords)
+            .map(|chord| KeyBinding::new(chord.stroke, Do(chord.act), chord.act.context())),
+    );
+    // `esc` in the Help window, wherever its keyboard is: the window's own
+    // ladder (clear the filter, then close).
+    cx.bind_keys([KeyBinding::new(
+        "escape",
+        gpui_kit::component::input::Escape,
+        Some(HELP),
+    )]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_chord_is_a_stroke_gpui_parses_and_none_is_bound_twice() {
+        let mut seen = std::collections::HashSet::new();
+        for binding in BINDINGS {
+            for chord in binding.chords {
+                assert!(
+                    gpui_kit::Keystroke::parse(chord.stroke).is_ok(),
+                    "{}",
+                    chord.stroke
+                );
+                assert!(seen.insert(chord.stroke), "{} is bound twice", chord.stroke);
+            }
+        }
+    }
+
+    /// A row is a typed key or chords, never both and never neither; its
+    /// label is spelled from its stroke, so the two cannot drift.
+    #[test]
+    fn a_row_is_typed_or_chorded_and_a_chord_is_spelled_from_its_stroke() {
+        for binding in BINDINGS {
+            assert_ne!(
+                binding.typed.is_empty(),
+                binding.chords.is_empty(),
+                "{}",
+                binding.word
+            );
+            if let [chord] = binding.chords {
+                assert_eq!(binding.label(), chord_label(chord.stroke));
+                if !matches!(chord.act, Act::Command(_)) {
+                    assert_eq!(binding.word, chord.act.name(), "one name per item");
+                }
+            }
+        }
+        for (stroke, label) in [
+            ("cmd-k", "⌘K"),
+            ("cmd-shift-o", "⇧⌘O"),
+            ("cmd-shift-f", "⇧⌘F"),
+            ("shift-tab", "⇧⇥"),
+            ("cmd-enter", "⌘⏎"),
+            ("cmd-,", "⌘,"),
+        ] {
+            assert_eq!(chord_label(stroke), label);
+        }
+    }
+
+    #[test]
+    fn app_md_names_these_keys() {
+        for (builtin, key) in [
+            (Builtin::Settings, "⌘,"),
+            (Builtin::Keys, "?"),
+            (Builtin::Mode, "⇧⇥"),
+            (Builtin::Exit, "⌘Q"),
+        ] {
+            assert_eq!(command_key(builtin).as_deref(), Some(key), "{builtin:?}");
+        }
+        for (act, key) in [
+            (Act::Palette, "⌘K"),
+            (Act::NewSession, "⌘N"),
+            (Act::OpenWorkspace, "⌘O"),
+            (Act::SearchSessions, "⇧⌘F"),
+            (Act::Switch(4), "⌘1…9"),
+            (Act::ReviewPane, "⇧⌘O"),
+            (Act::Commit, "⌘⏎"),
+            (Act::CloseTop, "⌘W"),
+            (Act::ToggleSidebar, "⌘B"),
+        ] {
+            assert_eq!(
+                for_act(act).map(Binding::label).as_deref(),
+                Some(key),
+                "{act:?}"
+            );
+        }
+        assert_eq!(tip("Commands", Act::Palette), "Commands  ⌘K");
+        assert_eq!(tip("Nothing", Act::About), "Nothing");
+    }
+
+    /// Only the commands a binding is marked with have a key.
+    #[test]
+    fn a_command_has_the_key_its_binding_is_marked_with() {
+        let keyed: Vec<Builtin> = Builtin::ALL
+            .into_iter()
+            .filter(|builtin| command_key(*builtin).is_some())
+            .collect();
+        let marked: Vec<Builtin> = Builtin::ALL
+            .into_iter()
+            .filter(|builtin| {
+                BINDINGS
+                    .iter()
+                    .any(|binding| binding.command == Some(*builtin))
+            })
+            .collect();
+        assert_eq!(keyed, marked);
+        assert_eq!(keyed.len(), 4);
+    }
+
+    #[test]
+    fn a_chord_a_widget_could_want_is_bound_in_the_workspace_not_everywhere() {
+        assert_eq!(Act::CycleMode.context(), Some(WORKSPACE));
+        assert_eq!(Act::Commit.context(), Some(WORKSPACE));
+        assert_eq!(Act::Command(Builtin::Exit).context(), None);
+        assert_eq!(Act::Palette.context(), None);
+    }
+}

@@ -13,7 +13,7 @@ use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
 use async_trait::async_trait;
-use model::Message;
+use model::{Message, Role};
 
 use crate::spill::is_safe_session_id;
 
@@ -31,6 +31,86 @@ pub struct SessionMeta {
     pub turns: usize,
     /// The first line of the first user message, for a list row.
     pub title: Option<String>,
+}
+
+/// How many of the newest sessions [`SessionMemory::search_transcripts`]
+/// reads.
+pub const SEARCH_SCOPE: usize = 200;
+/// How many characters of a transcript's text a search reads.
+const SEARCH_TEXT: usize = 100_000;
+/// How much of the text around a match a quote keeps, before and after it.
+const QUOTE_AROUND: (usize, usize) = (8, 56);
+
+/// A session whose transcript holds the words searched for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranscriptHit {
+    pub meta: SessionMeta,
+    /// The words around the first match, on one line.
+    pub quote: String,
+}
+
+/// The text around the first place `query` (any case) is in `text`, on one
+/// line and cut at whole words, with `…` where it was cut; `None` when it
+/// is not there or `query` is blank.
+#[must_use]
+pub fn quote_around(text: &str, query: &str) -> Option<String> {
+    let query: Vec<char> = query.trim().chars().flat_map(char::to_lowercase).collect();
+    if query.is_empty() {
+        return None;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let lower: Vec<char> = chars
+        .iter()
+        .map(|ch| ch.to_lowercase().next().unwrap_or(*ch))
+        .collect();
+    let first =
+        (0..=lower.len().checked_sub(query.len())?).find(|at| lower[*at..].starts_with(&query))?;
+    let last = first + query.len() - 1;
+    let mut from = first.saturating_sub(QUOTE_AROUND.0);
+    let mut to = (last + 1 + QUOTE_AROUND.1).min(chars.len());
+    if from > 0 {
+        if let Some(space) = chars[from..first].iter().position(|ch| ch.is_whitespace()) {
+            from += space + 1;
+        }
+    }
+    if to < chars.len() {
+        if let Some(space) = chars[last + 1..to]
+            .iter()
+            .rposition(|ch| ch.is_whitespace())
+        {
+            to = last + 1 + space;
+        }
+    }
+    let said: String = chars[from..to].iter().collect();
+    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    Some(format!(
+        "{}{said}{}",
+        if from > 0 { "…" } else { "" },
+        if to < chars.len() { "…" } else { "" }
+    ))
+}
+
+/// What you and the assistant wrote in `messages`, one message a line,
+/// cut at the characters a search reads.
+fn spoken_text(messages: &[Message]) -> String {
+    let mut text = String::new();
+    for message in messages {
+        if !matches!(message.role, Role::User | Role::Assistant) {
+            continue;
+        }
+        let said = message.text_content();
+        if said.is_empty() {
+            continue;
+        }
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&said);
+        if text.chars().count() >= SEARCH_TEXT {
+            return text.chars().take(SEARCH_TEXT).collect();
+        }
+    }
+    text
 }
 
 /// Why a [`SessionMemory`] operation failed.
@@ -180,6 +260,30 @@ pub trait SessionMemory: Send + Sync + 'static {
     /// The durable transcript saved under `session_id`.
     async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError>;
 
+    /// The newest [`SEARCH_SCOPE`] sessions, of every workspace, whose
+    /// transcripts hold `query` (any case) in what was said, newest first,
+    /// at most `limit`, each with the words around the match. A backend
+    /// with an index of its own overrides it; this reads the transcripts,
+    /// so what was just saved is found.
+    async fn search_transcripts(&self, query: &str, limit: usize) -> Vec<TranscriptHit> {
+        let mut hits = Vec::new();
+        if query.trim().is_empty() {
+            return hits;
+        }
+        for meta in self.list_sessions(SEARCH_SCOPE).await {
+            if hits.len() >= limit {
+                break;
+            }
+            let Ok(messages) = self.load_transcript(&meta.id).await else {
+                continue;
+            };
+            if let Some(quote) = quote_around(&spoken_text(&messages), query) {
+                hits.push(TranscriptHit { meta, quote });
+            }
+        }
+        hits
+    }
+
     /// Remove every trace of a session: its transcript and its workspace-local
     /// directory. `Ok(false)` when no transcript was saved under the id.
     async fn delete_session(&self, session_id: &str) -> Result<bool, MemoryError>;
@@ -200,6 +304,33 @@ pub trait SessionMemory: Send + Sync + 'static {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quote_is_the_text_around_the_match_on_one_line_at_whole_words() {
+        let text = "First we looked at the shell card.\n\nThen we agreed to move the runtime to its own thread, which keeps the window free of it and the whole thing simpler to test.";
+        assert_eq!(
+            quote_around(text, "MOVE the runtime").as_deref(),
+            Some("…to move the runtime to its own thread, which keeps the window free of it…")
+        );
+        assert_eq!(quote_around(text, "nowhere"), None);
+        assert_eq!(quote_around(text, "  "), None);
+        assert_eq!(quote_around("move it", "move").as_deref(), Some("move it"));
+    }
+
+    #[test]
+    fn only_what_you_and_the_assistant_wrote_is_searched_and_it_is_cut() {
+        let messages = [
+            Message::system("a system prompt"),
+            Message::user("refactor the bridge"),
+            Message::assistant_text("move the runtime\nto its own thread"),
+        ];
+        assert_eq!(
+            spoken_text(&messages),
+            "refactor the bridge\nmove the runtime\nto its own thread"
+        );
+        let long = [Message::user("x".repeat(SEARCH_TEXT * 2))];
+        assert_eq!(spoken_text(&long).chars().count(), SEARCH_TEXT);
+    }
 
     fn layout() -> SessionLayout {
         SessionLayout::under(Path::new(".lulu/sessions"), "session-9").unwrap()

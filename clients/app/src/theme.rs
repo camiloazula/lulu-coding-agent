@@ -71,6 +71,10 @@ pub struct Tokens {
     pub sign_add: Hsla,
     /// A removed word's tint and the removed sign cell.
     pub sign_remove: Hsla,
+    /// What a palette dims the window with.
+    pub scrim: Hsla,
+    /// The shadow under a palette.
+    pub shadow: Hsla,
     /// Whether this is the dark set.
     pub dark: bool,
 }
@@ -115,6 +119,8 @@ impl Tokens {
             diff_remove: at(err, 0.12),
             sign_add: at(ok, 0.32),
             sign_remove: at(err, 0.32),
+            scrim: at(rgb(0x000000).into(), 0.35),
+            shadow: at(rgb(0x000000).into(), 0.45),
             dark: true,
         }
     }
@@ -149,6 +155,8 @@ impl Tokens {
             diff_remove: at(err, 0.10),
             sign_add: at(ok, 0.28),
             sign_remove: at(err, 0.28),
+            scrim: at(rgb(0x000000).into(), 0.2),
+            shadow: at(rgb(0x000000).into(), 0.18),
             dark: false,
         }
     }
@@ -429,6 +437,8 @@ mod tests {
         assert_eq!(hex(dark.diff_add), "#8fc26b1f", "ok 12%");
         assert_eq!(hex(light.sign_remove), "#d92d2047", "err 28%");
         assert_eq!(hex(light.surface), "#ffffff");
+        assert_eq!(hex(dark.scrim), "#00000059", "black 35%");
+        assert_eq!(hex(light.scrim), "#00000033", "black 20%");
     }
 
     #[test]

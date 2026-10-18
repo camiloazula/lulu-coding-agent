@@ -12,14 +12,20 @@
 pub mod assets;
 pub mod boot;
 pub mod bridge;
+pub mod catalog;
 pub mod clock;
 pub mod composer;
 pub mod conversation;
 pub mod facts;
+pub mod help;
+pub mod keymap;
+pub mod menus;
+pub mod palette;
 pub mod popover;
 pub mod popovers;
 pub mod sessions;
 pub mod settings;
+pub mod slash;
 pub mod theme;
 pub mod views;
 
@@ -28,10 +34,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::component::{Root, TitleBar};
-use gpui_kit::{
-    px, size, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, WindowAppearance, WindowBounds,
-    WindowOptions,
-};
+use gpui_kit::{px, size, AppContext as _, Bounds, WindowAppearance, WindowBounds, WindowOptions};
 
 use crate::bridge::Bridge;
 use crate::views::{Link, Workspace};
@@ -51,8 +54,6 @@ const BOOT_LIMIT: Duration = Duration::from_mins(5);
 /// How long quitting waits for the agent's teardown, which bounds itself
 /// at five seconds (`boot::shutdown`).
 const QUIT_LIMIT: Duration = Duration::from_secs(10);
-
-gpui_kit::actions!(lulu, [Quit]);
 
 /// The window's options: the title bar is transparent, so the sidebar runs
 /// to the top edge and holds the window controls (§7).
@@ -106,6 +107,7 @@ pub fn run() -> anyhow::Result<()> {
         workspace,
         facts,
         saver,
+        catalog,
         notices,
         telemetry,
     } = booted;
@@ -136,13 +138,10 @@ pub fn run() -> anyhow::Result<()> {
                 async {}
             })
             .detach();
-            cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-            cx.set_menus(vec![Menu {
-                name: APP_NAME.into(),
-                items: vec![MenuItem::action(format!("Quit {APP_NAME}"), Quit)],
-                disabled: false,
-            }]);
-            cx.on_action(|_: &Quit, cx| cx.quit());
+            cx.set_global(catalog);
+            keymap::bind(cx);
+            cx.set_menus(menus::menus());
+            views::on_app_action(cx);
             let dark = !matches!(
                 cx.window_appearance(),
                 WindowAppearance::Light | WindowAppearance::VibrantLight

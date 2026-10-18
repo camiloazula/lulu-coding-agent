@@ -23,6 +23,10 @@ pub mod glyph {
     pub const NOTICE: &str = "→";
 }
 
+/// What lulu is, said after its version in the terminal's welcome and in the
+/// app's About.
+pub const TAGLINE: &str = "coding agent for local LLMs";
+
 /// Between facts on one row: `5.4s · 1.8k in · 312 out`.
 pub const FACT_SEPARATOR: &str = " · ";
 

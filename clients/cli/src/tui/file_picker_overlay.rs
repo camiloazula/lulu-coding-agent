@@ -8,8 +8,8 @@ use ratatui::layout::Rect;
 
 use crate::app::App;
 use crate::file_picker::FileEntry;
-use crate::panels::palette::fuzzy;
 use crate::panels::sheet::{Row, Scope, Sheet};
+use agent::commands::fuzzy;
 
 /// What a folder shows on the right.
 const FOLDER: &str = "folder";

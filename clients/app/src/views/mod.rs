@@ -2,8 +2,13 @@
 //! window controls, the transcript, and the composer with its tray. No
 //! header, no status line, no hint row.
 
+mod commands;
 mod composer;
+pub use commands::on_app_action;
 pub use composer::Which;
+pub mod help;
+mod keycap;
+pub mod palette;
 mod popover;
 mod sidebar;
 mod transcript;
@@ -14,23 +19,25 @@ pub use transcript::TranscriptState;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use agent::capabilities_core::SessionMemory;
+use agent::capabilities_core::{SessionMemory, SessionMeta};
 use agent::{AgentEvent, AgentOp};
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::StreamExt as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::{
-    div, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _,
-    Subscription, TestSupportExt as _, Window,
+    div, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, TestSupportExt as _, Window,
 };
 
 use crate::bridge::{drain_ready, Bridge};
 use crate::clock::Clock;
 use crate::conversation::{Conversation, Effect};
 use crate::facts::Facts;
+use crate::keymap;
 use crate::sessions::{self, SessionRow};
 use crate::settings::Saver;
 use crate::theme::tokens;
+use palette::Palette;
 
 /// How often the window ticks while a turn runs.
 const TICK: std::time::Duration = std::time::Duration::from_millis(80);
@@ -71,6 +78,17 @@ pub struct Workspace {
     workspace: PathBuf,
     clock: Clock,
     composer: composer::Composer,
+    /// The palette over the window, while it is open.
+    palette: Option<Entity<Palette>>,
+    palette_events: Option<Subscription>,
+    /// The saved sessions of every workspace, for the palette's Sessions
+    /// group: read when the palette opens and again when a session is saved.
+    all_sessions: Vec<SessionMeta>,
+    /// The search of transcripts for the palette's filter, waiting out the
+    /// typing; a newer one replaces it.
+    search: Option<gpui_kit::Task<()>>,
+    /// `⌘B` hid the sidebar.
+    sidebar_hidden: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -116,6 +134,11 @@ impl Workspace {
             workspace,
             clock: Clock::default(),
             composer,
+            palette: None,
+            palette_events: None,
+            all_sessions: Vec::new(),
+            search: None,
+            sidebar_hidden: false,
             _subscriptions: Vec::new(),
         };
         this.refresh_sessions(cx);
@@ -178,6 +201,7 @@ impl Workspace {
         }
         if saved {
             self.refresh_sessions(cx);
+            self.refresh_all_sessions(cx);
         }
         if idle {
             self.refresh_files_changed(cx);
@@ -346,13 +370,18 @@ async fn reserve_session_id(
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
+        let sidebar = (!self.sidebar_hidden).then(|| sidebar::render(self, cx));
         h_flex()
             .id("workspace")
             .test_support()
+            .key_context(keymap::WORKSPACE)
+            .relative()
             .size_full()
             .bg(t.bg)
             .text_color(t.text)
-            .child(sidebar::render(self, cx))
+            .on_action(cx.listener(Self::on_do))
+            .capture_key_down(cx.listener(Self::on_key))
+            .children(sidebar)
             .child(
                 div()
                     .flex()
@@ -363,5 +392,6 @@ impl Render for Workspace {
                     .child(transcript::render(self, cx))
                     .child(composer::render(self, window, cx)),
             )
+            .children(self.palette.clone())
     }
 }
