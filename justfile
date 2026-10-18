@@ -2,7 +2,7 @@
 #
 # Recipes name their packages with `-p`, never `--workspace`: the desktop app
 # (`lulu-app`) is built on GPUI, which takes minutes and a Mac to compile, so
-# only the app's own recipes (`clippy-app`, `test-app`, `run-app`) build it.
+# only the app's own recipes (`clippy-app`, `test-app`, `run-app`, `bundle`) build it.
 # `clients/cli/tests/architecture.rs` keeps `core` naming every other package.
 
 core := "-p lulu -p acp -p agent -p model -p providers -p capabilities-core -p config -p secure-storage -p credential-store -p keyed-http -p telemetry -p tool-macro -p redaction -p lulu-sdk -p capability-io -p capability-permission -p capability-memory -p sessions -p capability-redaction -p capability-sanitizer -p capability-grounding -p capability-compaction -p capability-workspace-context -p capability-skills -p capability-code -p capability-browser -p capability-mcp -p capability-tool-search -p capability-vision -p capability-web-fetch -p web-search-core -p capability-web-search-ddg -p capability-web-search-exa -p capability-web-search-langsearch -p capability-web-search-tavily -p http-host -p sdk-agent"
@@ -68,16 +68,22 @@ run-app:
 
 # The bundle is also what lets the system deliver notifications (CONTRIBUTING.md,
 # "The app bundle"). macOS only; needs Xcode's command line tools (`sips`,
-# `iconutil`, `plutil`, `vtool`).
-# Build the desktop app as target/bundle/Lulu.app: release profile, unsigned.
-bundle:
-    cargo build {{app}} --release --locked
-    just _assemble target/release/lulu-app {{ `cargo pkgid -p lulu-app | sed 's/.*@//'` }} target/bundle
+# `iconutil`, `plutil`, `vtool`, `codesign`). The binary is built with
+# `[profile.dist]` (Cargo.toml), which `lulu`'s own installs do not use.
+# It reads the binary from cargo's own target directory (`target` here is
+# `cargo metadata`'s `target_directory`: CARGO_TARGET_DIR or `build.target-dir`
+# count), never from a path it assumes.
+# Build the desktop app as <target>/bundle/Lulu.app, with an ad hoc seal and no developer.
+bundle target=`cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p'`:
+    cargo build {{app}} --profile dist --locked
+    just _assemble {{target}}/dist/lulu-app {{ `cargo pkgid -p lulu-app | sed 's/.*@//'` }} {{target}}/bundle
 
 # Assemble `out`/Lulu.app around the binary `bin`: the Info.plist of
 # clients/app/bundle with the version in it, the icon (clients/app/assets/icon.png
-# as an .icns), and the licences and the notices in its Resources. The bundle
-# test (clients/app/tests/bundle.rs) runs this with a throwaway `out`.
+# as an .icns), and the licences and the notices in its Resources. Then an ad hoc
+# seal over all of it: without one the Info.plist is not bound to the binary and
+# the system treats the bundle as broken. The bundle test (clients/app/tests/bundle.rs)
+# runs this with a throwaway `out`.
 _assemble bin version out:
     rm -rf {{out}}/Lulu.app {{out}}/Lulu.iconset
     mkdir -p {{out}}/Lulu.app/Contents/MacOS {{out}}/Lulu.app/Contents/Resources {{out}}/Lulu.iconset
@@ -88,39 +94,41 @@ _assemble bin version out:
     iconutil -c icns {{out}}/Lulu.iconset -o {{out}}/Lulu.app/Contents/Resources/Lulu.icns
     cp LICENSE-MIT LICENSE-APACHE NOTICE THIRD-PARTY-NOTICES-lulu-app.md {{out}}/Lulu.app/Contents/Resources/
     rm -r {{out}}/Lulu.iconset
+    codesign --force --sign - {{out}}/Lulu.app
+    codesign --verify --strict {{out}}/Lulu.app
     du -sh {{out}}/Lulu.app
 
 # `identity` is a "Developer ID Application: ..." name or hash from `security
 # find-identity -v -p codesigning`; `-` signs ad hoc: a seal, but no developer.
 # Sign the bundle with the hardened runtime and a secure timestamp, then verify it.
-bundle-sign identity:
-    codesign --force --options runtime --timestamp --sign "{{identity}}" target/bundle/Lulu.app
-    codesign --verify --strict --verbose=2 target/bundle/Lulu.app
+bundle-sign identity target=`cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p'`:
+    codesign --force --options runtime --timestamp --sign "{{identity}}" {{target}}/bundle/Lulu.app
+    codesign --verify --strict --verbose=2 {{target}}/bundle/Lulu.app
 
 # `profile` is a keychain profile made once with `xcrun notarytool store-credentials`.
 # Notarize the signed bundle with Apple and staple the ticket to it.
-bundle-notarize profile:
-    ditto -c -k --keepParent target/bundle/Lulu.app target/bundle/Lulu-notarize.zip
-    xcrun notarytool submit target/bundle/Lulu-notarize.zip --keychain-profile "{{profile}}" --wait
-    xcrun stapler staple target/bundle/Lulu.app
-    xcrun stapler validate target/bundle/Lulu.app
-    rm target/bundle/Lulu-notarize.zip
+bundle-notarize profile target=`cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p'`:
+    ditto -c -k --keepParent {{target}}/bundle/Lulu.app {{target}}/bundle/Lulu-notarize.zip
+    xcrun notarytool submit {{target}}/bundle/Lulu-notarize.zip --keychain-profile "{{profile}}" --wait
+    xcrun stapler staple {{target}}/bundle/Lulu.app
+    xcrun stapler validate {{target}}/bundle/Lulu.app
+    rm {{target}}/bundle/Lulu-notarize.zip
 
 # Holds Lulu.app with LICENSE-MIT, LICENSE-APACHE, NOTICE and
 # THIRD-PARTY-NOTICES-lulu-app.md beside it; refused when the notices are behind
 # Cargo.lock. Run `just bundle` (then `bundle-sign`, `bundle-notarize`) first.
-# Zip the bundle as the release archive, target/bundle/lulu-app-v<version>-<target>.zip.
-bundle-archive: notices-check
-    just _archive {{ `cargo pkgid -p lulu-app | sed 's/.*@//'` }} {{ `rustc -vV | sed -n 's/^host: //p'` }}
+# Zip the bundle as the release archive, <target>/bundle/lulu-app-v<version>-<triple>.zip.
+bundle-archive target=`cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p'`: notices-check
+    just _archive {{ `cargo pkgid -p lulu-app | sed 's/.*@//'` }} {{ `rustc -vV | sed -n 's/^host: //p'` }} {{target}}/bundle
 
-_archive version target:
-    rm -rf target/bundle/lulu-app-v{{version}}-{{target}} target/bundle/lulu-app-v{{version}}-{{target}}.zip
-    mkdir -p target/bundle/lulu-app-v{{version}}-{{target}}
-    ditto target/bundle/Lulu.app target/bundle/lulu-app-v{{version}}-{{target}}/Lulu.app
-    cp LICENSE-MIT LICENSE-APACHE NOTICE THIRD-PARTY-NOTICES-lulu-app.md target/bundle/lulu-app-v{{version}}-{{target}}/
-    ditto -c -k --keepParent target/bundle/lulu-app-v{{version}}-{{target}} target/bundle/lulu-app-v{{version}}-{{target}}.zip
-    rm -r target/bundle/lulu-app-v{{version}}-{{target}}
-    ls -l target/bundle/lulu-app-v{{version}}-{{target}}.zip
+_archive version triple out:
+    rm -rf {{out}}/lulu-app-v{{version}}-{{triple}} {{out}}/lulu-app-v{{version}}-{{triple}}.zip
+    mkdir -p {{out}}/lulu-app-v{{version}}-{{triple}}
+    ditto {{out}}/Lulu.app {{out}}/lulu-app-v{{version}}-{{triple}}/Lulu.app
+    cp LICENSE-MIT LICENSE-APACHE NOTICE THIRD-PARTY-NOTICES-lulu-app.md {{out}}/lulu-app-v{{version}}-{{triple}}/
+    ditto -c -k --keepParent {{out}}/lulu-app-v{{version}}-{{triple}} {{out}}/lulu-app-v{{version}}-{{triple}}.zip
+    rm -r {{out}}/lulu-app-v{{version}}-{{triple}}
+    ls -l {{out}}/lulu-app-v{{version}}-{{triple}}.zip
 
 # cargo-about writes each binary's notices: the crates it ships with (normal
 # dependencies, the union of the platforms deny.toml audits) and each licence

@@ -211,11 +211,14 @@ sha2          = { version = "0.11" }
 grep-searcher = { version = "0.1" }
 grep-regex    = { version = "0.1" }
 
-# Release builds ship as the binaries a person downloads (`just bundle` builds
-# `lulu-app` with it). Thin LTO and one codegen unit trade build time for a
-# smaller, faster binary; `strip` drops the symbols (a clean `lulu-app` release
-# build was 107 MB, 91 MB stripped, before LTO). Tuned as Coco's is.
-[profile.release]
+# The desktop app's bundle (`just bundle`) is built with this profile, not
+# `release`: `cargo install lulu` and every other release build keep their
+# symbols and their build speed. Thin LTO and one codegen unit trade build
+# time for a smaller, faster binary, and `strip` drops the symbols (a clean
+# `lulu-app` release build was 107 MB, 91 MB stripped). Tuned as Coco's release
+# profile is.
+[profile.dist]
+inherits = "release"
 lto = "thin"
 codegen-units = 1
 strip = true

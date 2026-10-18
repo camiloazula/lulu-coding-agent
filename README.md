@@ -379,11 +379,14 @@ open target/bundle/Lulu.app
 ```
 
 `just bundle` needs Rust 1.95, [`just`](https://github.com/casey/just) and
-Xcode's command line tools; GPUI takes a few minutes to compile. Drag
-`Lulu.app` to `/Applications` to keep it. The bundle is unsigned: one built on
-your machine opens as it is. It is also what lets macOS deliver the app's
-notifications (a question waiting in a session you are not looking at, with
-Allow once and Deny on the banner), which `cargo run -p lulu-app` cannot.
+Xcode's command line tools; GPUI takes a few minutes to compile. It builds with
+its own `dist` profile, so the `lulu` that `cargo install` makes is unchanged.
+Drag `Lulu.app` to `/Applications` to keep it. The bundle is sealed ad hoc, with
+no developer behind it: one built on your machine opens as it is. A bundle is
+also what lets macOS deliver the app's notifications (a question waiting in a
+session while the window is behind, answered from the banner), which
+`cargo run -p lulu-app` cannot; CONTRIBUTING's "The app bundle" says what has
+been checked of that and what not yet.
 
 ## Quickstart
 

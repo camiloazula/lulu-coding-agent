@@ -816,8 +816,9 @@ Where several sessions and workspaces differ from the first design, and why:
   behind (it was not before: nobody had been told). Allow once and Deny answer the question in that session's agent
   through the permission capability's op (a deny stops its turn), and only the
   question the notification was about: a press on a notice whose question has
-  moved on answers nothing. Open session switches. A notice is taken back when
-  its question is over or the session comes to the front. The dock badge counts
+  moved on answers nothing, nor does a press on one an earlier launch left (its tag
+  carries the launch's mark). Open session switches. A notice is taken back when
+  its question is over, the session comes to the front, or the app quits. The dock badge counts
   the sessions waiting on you. `app.notifications` off posts nothing; `app.sound`
   on plays the system's alert (`afplay`) with each; the badge does not depend on
   either. The finished-turn card goes by itself after eight seconds.

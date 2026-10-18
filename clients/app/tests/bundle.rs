@@ -8,7 +8,11 @@
 //! macOS only: `sips`, `iconutil`, `plutil` and `codesign` are the platform's.
 
 #![cfg(target_os = "macos")]
-#![allow(clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a test fails by panicking, and the helpers here say what failed"
+)]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -78,6 +82,17 @@ fn the_bundle_is_a_runnable_app_with_its_icon_licences_and_notices() {
     let app = assemble(out.path());
     let plist = info_plist(&app);
 
+    // Sealed as it comes out of the recipe: the Info.plist is bound to the
+    // binary, which the system needs of a bundle it lets post notifications.
+    run(
+        "codesign",
+        &[
+            "--verify",
+            "--strict",
+            app.to_str().expect("a temporary path is UTF-8"),
+        ],
+    );
+
     // The id is what gpui's notification guard reads (no id, no
     // notifications) and what the system keeps the person's choice under.
     assert_eq!(
@@ -99,10 +114,18 @@ fn the_bundle_is_a_runnable_app_with_its_icon_licences_and_notices() {
     let executable = app
         .join("Contents/MacOS")
         .join(text(&plist, "CFBundleExecutable"));
-    assert_eq!(
-        std::fs::read(&executable).expect("the binary is in the bundle"),
-        std::fs::read(env!("CARGO_BIN_EXE_lulu-app")).expect("the binary built for this test"),
-    );
+    // The binary the recipe was given, sealed (so its signature, and its size,
+    // are no longer the build's): a 64-bit Mach-O that can be run.
+    let bytes = std::fs::read(&executable).expect("the binary is in the bundle");
+    assert_eq!(&bytes[..4], [0xcf, 0xfa, 0xed, 0xfe], "a 64-bit Mach-O");
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&executable)
+            .expect("the binary")
+            .permissions()
+            .mode();
+        assert!(mode & 0o111 != 0, "executable");
+    }
 
     let resources = app.join("Contents/Resources");
     let icon = std::fs::read(resources.join(format!("{}.icns", text(&plist, "CFBundleIconFile"))))
@@ -127,12 +150,13 @@ fn the_bundle_is_a_runnable_app_with_its_icon_licences_and_notices() {
 }
 
 #[test]
-fn the_bundle_takes_a_signature_and_the_seal_covers_it() {
+fn the_bundle_takes_the_release_signature_and_the_seal_covers_it() {
     let out = tempfile::tempdir().expect("a temporary folder");
     let app = assemble(out.path());
     let app = app.to_str().expect("a temporary path is UTF-8");
 
-    // Ad hoc ("-"): the recipe's `bundle-sign` with no developer identity.
+    // Ad hoc ("-") with the hardened runtime: `bundle-sign -`, which signs again
+    // what the recipe sealed, with no developer identity.
     run(
         "codesign",
         &["--force", "--options", "runtime", "--sign", "-", app],

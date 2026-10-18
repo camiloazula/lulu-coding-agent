@@ -188,6 +188,11 @@ impl Shell {
                 shell.size = Some((size.width.as_f32(), size.height.as_f32()));
                 shell.keep_soon(cx);
             }),
+            // What this launch posted does not outlive it.
+            cx.on_app_quit(|shell, cx| {
+                shell.dismiss_all(cx);
+                async {}
+            }),
         ];
         let weak = cx.weak_entity();
         let handle = window.window_handle();

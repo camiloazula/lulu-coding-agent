@@ -813,7 +813,10 @@ pub(crate) fn answers_from_afar(mut cx: HeadlessAppContext) {
     );
     let up = rig.record.borrow().up.clone();
     assert_eq!(up.len(), 1, "{up:?}");
-    assert_eq!(up[0].tag(), "s2-q5");
+    assert_eq!(
+        up[0].tag(),
+        lulu_app::notify::tag(2, Kind::Question { approval_id: 5 })
+    );
     assert_eq!(
         up[0].actions(),
         [

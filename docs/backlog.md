@@ -594,11 +594,13 @@ command once the larger `timeout` and the advice are in front of it.
   notices the TUI gives for what it refuses.
 - **The system's notification buttons are pressed by hand only.** The bundle
   posts a question's notification with Allow once, Deny and Open, and the
-  headless tests press the same buttons through a recording poster; the
+  headless tests press the same buttons through gpui's test platform; the
   permission prompt and the banner belong to macOS, which a test reaches only
   through Accessibility access (CONTRIBUTING's manual script). The script
   has not yet been run by a person: the session that built the bundle had no
-  screen and no Accessibility access. *From:* #494.
+  screen and no Accessibility access. Seen so far: from a sealed bundle macOS
+  shows its permission prompt and takes the question's notification into
+  delivery; no button has answered a question. *From:* #494.
   *Where:* `clients/app/tests`. *Done when:* a test posts from the bundle and
   presses a button where macOS allows it.
 - **The sidebar's ring does not turn**, and a search match is not marked in its
