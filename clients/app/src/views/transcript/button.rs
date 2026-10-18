@@ -58,13 +58,13 @@ pub(super) fn openable(workspace: &Path, path: &str) -> Option<PathBuf> {
 /// user's own choice: a project config cannot set it), else, as `open -t`
 /// does on the Mac, in the default text editor, so a file is read and never
 /// run (a bare `open` would start an application or a script).
-pub(super) fn open_in_editor(workspace: &Path, path: &str) {
+pub(super) fn open_in_editor(workspace: &Path, path: &str, cx: &App) {
     let Some(file) = openable(workspace, path) else {
         tracing::warn!(path, "not opened: it is not a file of the workspace");
         return;
     };
     let mut open = std::process::Command::new("open");
-    match crate::settings::editor() {
+    match crate::settings::Editor::current(cx) {
         Some(editor) => open.arg("-a").arg(editor),
         None => open.arg("-t"),
     };

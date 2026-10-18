@@ -143,6 +143,7 @@ pub fn run() -> anyhow::Result<()> {
             .detach();
             cx.set_global(catalog);
             cx.set_global(integrations);
+            cx.set_global(settings::Editor::of(&link.saver.config()));
             keymap::bind(cx);
             cx.set_menus(menus::menus());
             views::on_app_action(cx);

@@ -6,30 +6,39 @@
 //! `persist_config` does. The client picks the file (`agent::config`), the
 //! SDK picks no location.
 
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use agent::config_writer::{apply_config_change, ConfigWriter};
 use agent::credentials::{CredentialError, CredentialStore};
 use agent::provider_ops::{Finished, KeyAnswer, KeyJob};
-use agent::Config;
+use agent::{Config, ProviderName};
+use gpui_kit::{App, Global};
 
-/// The editor a path opens in (`app.editor`), as the config last said: the
-/// links in the transcript read it where no window state reaches them.
-static EDITOR: RwLock<Option<String>> = RwLock::new(None);
+/// The application a path opens in (`app.editor`), as the config last said:
+/// the transcript's links and the review pane read it where no window state
+/// reaches them. `None` is the default text editor.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Editor(pub Option<String>);
 
-/// The application a path opens in, `None` for the default text editor.
-#[must_use]
-pub fn editor() -> Option<String> {
-    EDITOR
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
-}
+impl Global for Editor {}
 
-/// Take `config`'s editor as the one paths open in.
-pub fn remember(config: &Config) {
-    *EDITOR.write().unwrap_or_else(PoisonError::into_inner) =
-        config.app.editor().map(str::to_string);
+impl Editor {
+    /// The editor `config` names.
+    #[must_use]
+    pub fn of(config: &Config) -> Self {
+        Self(config.app.editor().map(str::to_string))
+    }
+
+    /// The editor paths open in now, `None` for the default text editor.
+    #[must_use]
+    pub fn current(cx: &App) -> Option<String> {
+        cx.try_global::<Self>().and_then(|editor| editor.0.clone())
+    }
+
+    /// Take `config`'s editor as the one paths open in.
+    pub fn remember(config: &Config, cx: &mut App) {
+        cx.set_global(Self::of(config));
+    }
 }
 
 /// Whether the window draws dark under `choice` (`ui.theme`), where the system
@@ -57,6 +66,10 @@ pub fn home_label() -> String {
 pub struct Saver {
     writer: ConfigWriter,
     docs: Mutex<Docs>,
+    /// The provider whose key a job is writing to the keyring right now. A job
+    /// runs whole whether or not the window that started it is open, and a
+    /// window opened meanwhile sees it here: no second job overlaps the first.
+    keying: Mutex<Option<ProviderName>>,
 }
 
 struct Docs {
@@ -74,14 +87,38 @@ impl std::fmt::Debug for Saver {
 
 impl Saver {
     pub fn new(runtime: Config, global: Config, writer: ConfigWriter) -> Self {
-        remember(&runtime);
         Self {
             writer,
             docs: Mutex::new(Docs {
                 runtime: Arc::new(runtime),
                 global: Arc::new(global),
             }),
+            keying: Mutex::new(None),
         }
+    }
+
+    /// Claim the keyring for `provider`'s key write: false when another write
+    /// holds it (nothing else changes until the keyring answers, §9.12).
+    pub fn begin_key(&self, provider: &ProviderName) -> bool {
+        let mut keying = self.keying.lock().unwrap_or_else(PoisonError::into_inner);
+        if keying.is_some() {
+            return false;
+        }
+        *keying = Some(provider.clone());
+        true
+    }
+
+    /// The key write ended, whole.
+    pub fn end_key(&self) {
+        *self.keying.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// The provider whose key is being written, if one is.
+    pub fn key_busy(&self) -> Option<ProviderName> {
+        self.keying
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn docs(&self) -> std::sync::MutexGuard<'_, Docs> {

@@ -52,10 +52,10 @@ pub(super) fn answer(p: &Paint, ix: usize, turn: usize, at: usize, linked: &Link
             )
             .style(p.text_style.clone())
             .selectable(true)
-            .on_link_click(move |url, _, _, _| {
+            .on_link_click(move |url, _, _, cx| {
                 if let Some(path) = url.strip_prefix(FILE) {
                     if paths.contains(path) {
-                        open_in_editor(&workspace, path);
+                        open_in_editor(&workspace, path, cx);
                     }
                 } else {
                     open_url(url);

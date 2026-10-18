@@ -8,6 +8,7 @@
 
 mod app_prefs;
 mod integrations;
+pub mod jobs;
 pub mod kit;
 mod model_pages;
 mod providers;
@@ -112,35 +113,85 @@ impl Backend {
 
     /// Hand the conversation's window the config that was just saved.
     fn config_saved(&self, config: &agent::Config, cx: &mut App) {
-        crate::settings::remember(config);
+        crate::settings::Editor::remember(config, cx);
         if let Some(workspace) = &self.workspace {
             let config = config.clone();
             let _ = workspace.update(cx, |ws, cx| {
-                ws.facts.config_changed(config);
+                ws.facts.set_config(config);
                 cx.notify();
             });
         }
     }
-}
 
-/// What a key write or a reload is, in the words of "Still waiting for …".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Busy {
-    KeySave,
-}
-
-impl Busy {
-    const fn words(self) -> &'static str {
-        match self {
-            Self::KeySave => "API key save",
-        }
+    /// The agent answered a reload: when it took the config, the tray follows
+    /// it, as the TUI's status line does (the model it runs on, the efforts
+    /// moved with a rename or forgotten with a deletion); a reload that failed
+    /// moves nothing.
+    fn land(&self, reloaded: &jobs::Reloaded, cx: &mut App) {
+        let (Some(workspace), Some(Ok(model))) = (&self.workspace, &reloaded.agent) else {
+            return;
+        };
+        let (config, renames, model) = (
+            reloaded.config.clone(),
+            reloaded.renames.clone(),
+            model.clone(),
+        );
+        let _ = workspace.update(cx, |ws, cx| {
+            ws.facts.reloaded(config, &renames, model);
+            cx.notify();
+        });
     }
 }
 
-/// An input box and the text it last showed from the config.
+/// What a finished save says: why it did not work, else `message`.
+fn outcome_words(reloaded: &jobs::Reloaded, message: Option<String>) -> Option<(Tone, String)> {
+    if let Err(why) = &reloaded.flushed {
+        return Some((Tone::Err, format!("Could not save the config: {why}")));
+    }
+    if let Some(Err(why)) = &reloaded.agent {
+        return Some((Tone::Err, format!("The agent could not use it: {why}")));
+    }
+    message.map(|words| (Tone::Muted, words))
+}
+
+/// A key job ended (or its task was lost): tell the tray and, if the window
+/// that started it is still open, the window.
+fn land_key(
+    outcome: Result<jobs::KeyRun, crate::bridge::Failed>,
+    backend: &Backend,
+    window: &WeakEntity<SettingsWindow>,
+    cx: &mut App,
+) {
+    let run = match outcome {
+        Ok(run) => run,
+        Err(failed) => {
+            let _ = window.update(cx, |settings, cx| {
+                settings.say(Tone::Err, failed.to_string(), cx);
+            });
+            return;
+        }
+    };
+    for settled in &run.settled {
+        let _ = window.update(cx, |settings, cx| settings.key_settled(settled, cx));
+    }
+    let said = match run.end {
+        jobs::KeyEnd::Reloaded { reloaded, message } => {
+            backend.land(&reloaded, cx);
+            outcome_words(&reloaded, message)
+        }
+        jobs::KeyEnd::Refused(words) => Some((Tone::Err, words)),
+    };
+    if let Some((tone, words)) = said {
+        let _ = window.update(cx, |settings, cx| settings.say(tone, words, cx));
+    }
+}
+
+/// An input box, the text it last showed from the config and the placeholder
+/// it shows now.
 struct Field {
     state: Entity<InputState>,
     shown: String,
+    placeholder: String,
     _subscription: Subscription,
 }
 
@@ -272,7 +323,6 @@ pub struct SettingsWindow {
     integrations: integrations::State,
     /// The last words the window said, and how.
     status: Option<(Tone, String)>,
-    busy: Option<Busy>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -300,9 +350,14 @@ impl SettingsWindow {
             models: model_pages::State::default(),
             integrations: integrations::State::default(),
             status: None,
-            busy: None,
             _subscriptions: vec![resized],
         };
+        // The close button with a field mid-edit saves it first.
+        let closing = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            let _ = closing.update(cx, |settings, cx| settings.leave_for_close(window, cx));
+            true
+        });
         this.show(show, window, cx);
         this
     }
@@ -331,7 +386,7 @@ impl SettingsWindow {
     /// Whether a key is being written, for a test.
     #[must_use]
     pub fn saving_key(&self) -> bool {
-        self.busy == Some(Busy::KeySave)
+        self.backend.saver.key_busy().is_some()
     }
 
     fn go(&mut self, section: Section, _window: &mut Window, cx: &mut Context<Self>) {
@@ -360,12 +415,12 @@ impl SettingsWindow {
     /// Refuse to start an edit while a key is being written: nothing else
     /// changes until the keyring answers (§9.12).
     fn refuse_while_busy(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(busy) = self.busy else {
+        if self.backend.saver.key_busy().is_none() {
             return false;
-        };
+        }
         self.say(
             Tone::Err,
-            format!("Still waiting for {}; nothing was changed.", busy.words()),
+            "Still waiting for API key save; nothing was changed.",
             cx,
         );
         true
@@ -394,12 +449,21 @@ impl SettingsWindow {
                 });
                 field.shown = value.to_string();
             }
+            // The words a field shows when empty follow the config as it is now:
+            // `saving…` while a key is written, `•••••••• set` after, and this
+            // provider's state, not the first one drawn.
+            if field.placeholder != placeholder {
+                field.placeholder = placeholder.to_string();
+                field.state.update(cx, |state, cx| {
+                    state.set_placeholder(placeholder.to_string(), window, cx);
+                });
+            }
             return field.state.clone();
         }
-        let placeholder = placeholder.to_string();
+        let shown_placeholder = placeholder.to_string();
         let state = cx.new(|cx| {
             let state = InputState::new(window, cx).masked(masked);
-            state.placeholder(placeholder)
+            state.placeholder(shown_placeholder)
         });
         state.update(cx, |state, cx| {
             state.set_value(value.to_string(), window, cx);
@@ -420,6 +484,7 @@ impl SettingsWindow {
             Field {
                 state: state.clone(),
                 shown: value.to_string(),
+                placeholder: placeholder.to_string(),
                 _subscription: subscription,
             },
         );
@@ -468,7 +533,7 @@ impl SettingsWindow {
 
     /// A config change was handed to the writer: tell the tray, write the file
     /// off this thread, and rebuild the agent from it, saying `message` when it
-    /// has.
+    /// has. The work holds no window: it ends whether or not this one is open.
     fn saved(
         &mut self,
         message: Option<String>,
@@ -477,57 +542,31 @@ impl SettingsWindow {
     ) {
         let config = self.backend.saver.config();
         self.backend.config_saved(&config, cx);
-        let saver = self.backend.saver.clone();
-        let op_tx = self.backend.op_tx.clone();
-        let session_id = self.backend.session_id(cx);
-        let work = self.backend.bridge.run(async move {
-            let flushed = {
-                let saver = saver.clone();
-                tokio::task::spawn_blocking(move || saver.flush())
-                    .await
-                    .map_err(|failed| failed.to_string())
-                    .and_then(|flushed| flushed)
-            };
-            let reloaded = match op_tx {
-                Some(op_tx) => {
-                    let (reply, answer) = tokio::sync::oneshot::channel();
-                    let sent = op_tx
-                        .send(AgentOp::ReloadConfig {
-                            cfg: config,
-                            renames,
-                            session_id,
-                            reply,
-                        })
-                        .await;
-                    match sent {
-                        Ok(()) => match answer.await {
-                            Ok(Ok(_)) => Ok(()),
-                            Ok(Err(why)) => Err(why),
-                            Err(_) => Err("the agent did not answer".to_string()),
-                        },
-                        Err(_) => Err("the agent is not running".to_string()),
+        let work = self.backend.bridge.run(jobs::reload_agent(
+            self.backend.saver.clone(),
+            self.backend.op_tx.clone(),
+            self.backend.session_id(cx),
+            renames,
+        ));
+        let (backend, window, app) = (self.backend.clone(), cx.entity().downgrade(), cx.to_async());
+        cx.foreground_executor()
+            .spawn(async move {
+                let outcome = work.await;
+                app.update(|cx| match outcome {
+                    Ok(reloaded) => {
+                        backend.land(&reloaded, cx);
+                        if let Some((tone, words)) = outcome_words(&reloaded, message) {
+                            let _ = window.update(cx, |settings, cx| settings.say(tone, words, cx));
+                        }
                     }
-                }
-                None => Ok(()),
-            };
-            (flushed, reloaded)
-        });
-        cx.spawn(async move |this, cx| {
-            let outcome = work.await;
-            let _ = this.update(cx, |settings, cx| match outcome {
-                Ok((flushed, reloaded)) => {
-                    if let Err(why) = flushed {
-                        settings.say(Tone::Err, format!("Could not save the config: {why}"), cx);
-                    } else if let Err(why) = reloaded {
-                        settings.say(Tone::Err, format!("The agent could not use it: {why}"), cx);
-                    } else if let Some(words) = message {
-                        settings.say(Tone::Muted, words, cx);
+                    Err(failed) => {
+                        let _ = window.update(cx, |settings, cx| {
+                            settings.say(Tone::Err, failed.to_string(), cx);
+                        });
                     }
-                }
-                Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
-            });
-        })
-        .detach();
+                });
+            })
+            .detach();
         cx.notify();
     }
 
@@ -548,74 +587,37 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    /// Run a key job's keyring step on a thread of its own: the keyring can
-    /// wait as long as the person does, so nothing else changes meanwhile and
-    /// the window goes on drawing. The answer lands once.
+    /// Run a key job to its end, whole: the keyring's step on a thread of its
+    /// own (it can wait as long as the person does), the config's half, the
+    /// steps the keyring still owes, the file and the agent's rebuild, all on
+    /// the runtime holding no window (`jobs`). Nothing else changes meanwhile,
+    /// in this window or one opened later (`Saver::begin_key`); the window, if
+    /// it is open when the job ends, is told the outcome.
     fn write_key(&mut self, job: agent::provider_ops::KeyJob, cx: &mut Context<Self>) {
-        self.busy = Some(Busy::KeySave);
-        let write = job.write();
-        let store = self.backend.saver.credentials();
-        let answered = self.backend.bridge.run(async move {
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            let spawned = std::thread::Builder::new()
-                .name("lulu-key-write".to_string())
-                .spawn(move || {
-                    let result = agent::panics::catch(|| write.run(store.as_ref()));
-                    let _ = tx.send(result);
-                });
-            if spawned.is_err() {
-                return Err(agent::credentials::CredentialError::Backend(
-                    "the keyring call could not be started".to_string(),
-                ));
+        if !self.backend.saver.begin_key(job.provider()) {
+            self.say(
+                Tone::Err,
+                format!("Still waiting for API key save; {}", job.not_started()),
+                cx,
+            );
+            if let Some(form) = self.providers.form.as_mut() {
+                form.saving = false;
             }
-            match rx.await {
-                Ok(Ok(result)) => result,
-                Ok(Err(_)) => Err(agent::credentials::CredentialError::Backend(
-                    "the keyring call failed unexpectedly".to_string(),
-                )),
-                Err(_) => Err(agent::credentials::CredentialError::Backend(
-                    "the keyring call ended without an answer".to_string(),
-                )),
-            }
-        });
-        cx.spawn(async move |this, cx| {
-            let result = answered.await.unwrap_or_else(|failed| {
-                Err(agent::credentials::CredentialError::Backend(
-                    failed.to_string(),
-                ))
-            });
-            let _ = this.update(cx, |settings, cx| settings.key_written(job, result, cx));
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// The keyring answered: finish the change on this side, tell the form,
-    /// then rebuild the agent or say why not. A step the keyring still owes is
-    /// a second job.
-    fn key_written(
-        &mut self,
-        job: agent::provider_ops::KeyJob,
-        result: Result<agent::provider_ops::KeyAnswer, agent::credentials::CredentialError>,
-        cx: &mut Context<Self>,
-    ) {
-        use agent::provider_ops::Next;
-        let finished = self.backend.saver.finish_key(job, result);
-        if let Next::Step(step) = finished.next {
-            if finished.settled.step_left {
-                self.key_settled(&finished.settled, cx);
-            }
-            self.write_key(step, cx);
             return;
         }
-        self.busy = None;
-        self.key_settled(&finished.settled, cx);
-        match finished.next {
-            Next::Reload(message) => self.saved(message, Vec::new(), cx),
-            Next::Renamed { from, to, message } => self.saved(Some(message), vec![(from, to)], cx),
-            Next::Refused(words) => self.say(Tone::Err, words, cx),
-            Next::Step(_) => {}
-        }
+        let work = self.backend.bridge.run(jobs::run_key_job(
+            self.backend.saver.clone(),
+            self.backend.op_tx.clone(),
+            self.backend.session_id(cx),
+            job,
+        ));
+        let (backend, window, app) = (self.backend.clone(), cx.entity().downgrade(), cx.to_async());
+        cx.foreground_executor()
+            .spawn(async move {
+                let outcome = work.await;
+                app.update(|cx| land_key(outcome, &backend, &window, cx));
+            })
+            .detach();
         cx.notify();
     }
 
@@ -722,6 +724,21 @@ impl Render for SettingsWindow {
         v_flex()
             .id("settings")
             .test_support()
+            .capture_any_mouse_down(cx.listener(
+                |settings, event: &gpui_kit::MouseDownEvent, window, cx| {
+                    settings.leave_focused(event.position, window, cx);
+                },
+            ))
+            .on_action(
+                cx.listener(|settings, action: &crate::keymap::Do, window, cx| {
+                    if action.0 == crate::keymap::Act::CloseTop {
+                        settings.leave_for_close(window, cx);
+                        window.remove_window();
+                    } else {
+                        cx.propagate();
+                    }
+                }),
+            )
             .size_full()
             .bg(t.bg)
             .text_color(t.text)
@@ -797,4 +814,61 @@ impl SettingsWindow {
 #[must_use]
 pub fn current(cx: &App) -> Option<Entity<SettingsWindow>> {
     cx.try_global::<Open>()?.view.upgrade()
+}
+
+impl SettingsWindow {
+    /// Something was pressed outside the fields being typed in: leave every one
+    /// that holds what it did not show, so a button or a row sees the typed
+    /// values (Create provider with the key just typed, Test connection, a
+    /// section change). Focus does not move on a press of a plain element, so no
+    /// `Blur` says it; this does. A press inside the field that has the keyboard
+    /// is the caret moving, not a leaving.
+    fn leave_focused(
+        &mut self,
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.leave_dirty(Some(at), window, cx);
+    }
+
+    /// `⌘W` or the close button with a field mid-edit: save it first.
+    fn leave_for_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_dirty(None, window, cx);
+    }
+
+    fn leave_dirty(
+        &mut self,
+        pressed: Option<gpui_kit::Point<gpui_kit::Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut dirty: Vec<(String, String)> = Vec::new();
+        for (id, field) in &self.fields {
+            let text = field.state.read(cx).value().to_string();
+            if text == field.shown {
+                continue;
+            }
+            let focused = gpui_kit::Focusable::focus_handle(&field.state, cx).is_focused(window);
+            let inside =
+                pressed.is_some_and(|at| field.state.read(cx).input_bounds().contains(&at));
+            if focused && inside {
+                continue;
+            }
+            dirty.push((id.clone(), text));
+        }
+        dirty.sort();
+        for (id, text) in dirty {
+            self.leave_field(&id, text, window, cx);
+        }
+    }
+}
+
+impl SettingsWindow {
+    /// The words box `id` shows when it is empty, as the window last set them;
+    /// for a test.
+    #[must_use]
+    pub fn placeholder_of(&self, id: &str) -> Option<String> {
+        self.fields.get(id).map(|field| field.placeholder.clone())
+    }
 }

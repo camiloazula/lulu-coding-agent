@@ -448,7 +448,12 @@ pub(crate) fn appearance_and_editor_are_saved(mut cx: HeadlessAppContext) {
     type_into(&mut cx, handle, &settings, "a.editor", "Zed");
     frame(&mut cx, handle);
     assert_eq!(saver.config().app.editor(), Some("Zed"));
-    assert_eq!(lulu_app::settings::editor().as_deref(), Some("Zed"));
+    cx.update(|cx| {
+        assert_eq!(
+            lulu_app::settings::Editor::current(cx).as_deref(),
+            Some("Zed")
+        );
+    });
     // A name that would be read as an option is refused and nothing is saved.
     type_into(&mut cx, handle, &settings, "a.editor", "-a");
     frame(&mut cx, handle);
@@ -458,7 +463,6 @@ pub(crate) fn appearance_and_editor_are_saved(mut cx: HeadlessAppContext) {
         assert_eq!(tone, lulu_app::views::settings::kit::Tone::Err);
     });
     saver.change(|cfg| cfg.app.editor = None);
-    lulu_app::settings::remember(&saver.config());
 }
 
 /// Every board of this window, in one go (`cargo test -p lulu-app --test
@@ -470,6 +474,8 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     a_project_that_moves_the_address_shows_the_same_words(context());
     every_section_has_its_page(context());
     delete_asks_first(context());
+    a_key_job_finishes_when_its_window_closes(context());
+    pressing_create_saves_the_field_being_typed(context());
     appearance_and_editor_are_saved(context());
     the_other_sections(context(), out);
     commands_open_their_section(context());
@@ -477,6 +483,172 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
 
 /// The other eleven sections, drawn dark, for review: each is a page with its
 /// own id, over a registry the way the app starts it.
+/// A keyring whose writes wait at a gate until the test lets them through, so
+/// a test can do things while a key is being written.
+struct Gated {
+    inner: MemoryStore,
+    open: Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+}
+
+impl agent::credentials::CredentialStore for Gated {
+    fn get(
+        &self,
+        account: &str,
+    ) -> Result<Option<SecretString>, agent::credentials::CredentialError> {
+        self.inner.get(account)
+    }
+
+    fn set(
+        &self,
+        account: &str,
+        secret: &SecretString,
+    ) -> Result<(), agent::credentials::CredentialError> {
+        let (lock, wake) = &*self.open;
+        let mut open = lock.lock().unwrap();
+        while !*open {
+            open = wake.wait(open).unwrap();
+        }
+        drop(open);
+        self.inner.set(account, secret)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), agent::credentials::CredentialError> {
+        self.inner.delete(account)
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+fn groq_without_key() -> Config {
+    let mut cfg = Config::default();
+    cfg.add_provider(
+        name("Groq"),
+        ProviderConfig {
+            protocol: Some(BackendProtocol::OpenAi),
+            base_url: Some("https://api.groq.com/openai/v1".to_string()),
+            ..Default::default()
+        },
+    );
+    cfg
+}
+
+/// The placeholder of the box `id`, as the window shows it now.
+fn placeholder_of(
+    cx: &mut HeadlessAppContext,
+    settings: &Entity<SettingsWindow>,
+    id: &str,
+) -> String {
+    cx.update(|cx| {
+        settings
+            .read(cx)
+            .placeholder_of(id)
+            .expect("the box is drawn")
+    })
+}
+
+/// A key job runs whole when its window closes: the keyring's entry and the
+/// file's mark both land, a window opened meanwhile sees the busy state, and
+/// the key field says `saving…`, then `•••••••• set`.
+pub(crate) fn a_key_job_finishes_when_its_window_closes(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let groq = name("Groq");
+    let gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+    let store = Arc::new(Gated {
+        inner: MemoryStore::new(),
+        open: Arc::clone(&gate),
+    });
+    let cfg = groq_without_key();
+    let mut writer = ConfigWriter::new(dir.path().join("config.yaml"));
+    writer.set_credentials(store.clone());
+    let saver = Arc::new(Saver::new(cfg.clone(), cfg.clone(), writer));
+    let (mut backend, _) = backend(&cfg, dir.path());
+    backend.saver = saver.clone();
+    let (handle, settings) = open_settings(&mut cx, backend.clone(), Show::provider(groq.clone()));
+    assert_eq!(placeholder_of(&mut cx, &settings, "p.key"), "not set");
+    type_into(&mut cx, handle, &settings, "p.key", "sk-closed-window");
+    wait_until(&mut cx, "the write to start", |_| {
+        saver.key_busy().is_some()
+    });
+    frame(&mut cx, handle);
+    assert_eq!(placeholder_of(&mut cx, &settings, "p.key"), "saving…");
+    // The window closes while the keyring has not answered.
+    cx.update_window(handle.into(), |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+    // A window opened meanwhile sees it, and starts nothing over it.
+    let (reopened_handle, reopened) = open_settings(&mut cx, backend, Show::provider(groq.clone()));
+    cx.update(|cx| assert!(reopened.read(cx).saving_key()));
+    frame(&mut cx, reopened_handle);
+    assert_eq!(placeholder_of(&mut cx, &reopened, "p.key"), "saving…");
+    // The keyring answers: the job ends whole with no window of its own.
+    {
+        let (lock, wake) = &*gate;
+        *lock.lock().unwrap() = true;
+        wake.notify_all();
+    }
+    wait_until(&mut cx, "the job to end", |_| saver.key_busy().is_none());
+    assert!(
+        saver.global().providers[&groq].has_keyring_secret,
+        "the file's mark followed the entry"
+    );
+    assert!(agent::credentials::read_provider_key(store.as_ref(), &groq)
+        .unwrap()
+        .is_some());
+    frame(&mut cx, reopened_handle);
+    assert_eq!(
+        placeholder_of(&mut cx, &reopened, "p.key"),
+        agent::present::Unset::Secret.render()
+    );
+}
+
+/// What was typed last is saved by pressing a button, with no `enter`: Create
+/// provider sees the key just typed.
+pub(crate) fn pressing_create_saves_the_field_being_typed(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(MemoryStore::new());
+    let (backend, saver) = backend_keeping(&Config::default(), dir.path(), store.clone());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::default());
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("providers-add", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    for (id, text) in [
+        ("p.name", "Work"),
+        ("p.url", "http://127.0.0.1:9/v1"),
+        ("p.key", "sk-typed-last"),
+    ] {
+        let input = cx
+            .update(|cx| settings.read(cx).input_of(id))
+            .expect("drawn");
+        cx.update_window(handle.into(), |_, window, cx| {
+            input.update(cx, |state, cx| {
+                state.set_value("", window, cx);
+                state.focus(window, cx);
+            });
+            window.input(text, cx);
+        })
+        .unwrap();
+        frame(&mut cx, handle);
+    }
+    // No `enter` on the last one: the press of the button leaves it.
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("provider-create", cx);
+    })
+    .unwrap();
+    wait_until(&mut cx, "the provider to be created with its key", |_| {
+        saver.key_busy().is_none() && saver.config().providers.contains_key(&name("Work"))
+    });
+    let entry = agent::credentials::read_provider_key(store.as_ref(), &name("Work"))
+        .unwrap()
+        .expect("the key was kept");
+    assert!(entry.is_ok());
+}
+
 pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path) {
     use agent::capabilities_core::Capability;
     use agent::model_ops::{ModelList, ModelListState};

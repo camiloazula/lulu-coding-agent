@@ -27,11 +27,16 @@ const POLL: Duration = Duration::from_millis(200);
 pub(super) struct State {
     /// One live fetch per provider, for the default model's list.
     lists: Vec<ModelList>,
+    /// The lists were handed in (a scripted window): no fetch replaces them.
+    scripted: bool,
 }
 
 impl SettingsWindow {
     /// Defaults was opened: ask every provider for its models.
     pub(super) fn enter_defaults(&mut self, cx: &mut Context<Self>) {
+        if self.models.scripted {
+            return;
+        }
         let config = self.backend.saver.config();
         let started = self.backend.bridge.run(async move {
             config
@@ -75,6 +80,7 @@ impl SettingsWindow {
     /// Show `lists` as the providers' models, for a scripted window.
     pub fn set_model_lists(&mut self, lists: Vec<ModelList>, cx: &mut Context<Self>) {
         self.models.lists = lists;
+        self.models.scripted = true;
         cx.notify();
     }
 
@@ -181,7 +187,8 @@ impl SettingsWindow {
                                 "Fix in Providers",
                                 Kind::Plain,
                                 t,
-                                cx.listener(move |settings, _, _, cx| {
+                                cx.listener(move |settings, _, window, cx| {
+                                    settings.go(crate::sections::Section::Providers, window, cx);
                                     settings.select_provider(target.clone(), cx);
                                 }),
                             ))

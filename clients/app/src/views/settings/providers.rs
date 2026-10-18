@@ -12,8 +12,8 @@ use agent::provider_form::{
     self, engine_field, engine_options, engine_words, protocol_detail, protocol_words,
     variable_field, Form, Outcome, NAME_DETAIL_NEW, STRICT_DETAIL,
 };
-use agent::provider_ops::connection_test::{Request, Standing, Test, ASKING, TESTING};
-use agent::provider_ops::{delete_consequence, not_yours_words, Settled};
+use agent::provider_ops::connection_test::{Standing, Test, ASKING, TESTING};
+use agent::provider_ops::{delete_consequence, not_yours_words, Effect, Settled};
 use agent::{BackendProtocol, ProviderName};
 use gpui_kit::component::h_flex;
 use gpui_kit::component::v_flex;
@@ -68,7 +68,6 @@ impl SettingsWindow {
 
     /// Show `provider`'s form.
     pub(super) fn select_provider(&mut self, provider: ProviderName, cx: &mut Context<Self>) {
-        self.section = crate::sections::Section::Providers;
         self.providers.form = Some(Form::edit(provider));
         self.providers.asking_delete = false;
         self.providers.menu = None;
@@ -236,47 +235,29 @@ impl SettingsWindow {
         if form.test.running() {
             return;
         }
-        let request = match &form.mode {
-            provider_form::Mode::New(draft) => Request::for_draft(draft, &config),
-            provider_form::Mode::Edit(provider) => Request::for_provider(provider, &config),
+        // The SDK's form starts the test (as a task of the runtime the guard enters).
+        let effect = {
+            let _runtime = self.backend.bridge.enter();
+            form.run_test(&config)
         };
-        let request = match request {
-            Ok(request) => request,
-            Err(words) => {
-                self.say(Tone::Err, words, cx);
-                return;
-            }
-        };
-        let started = self.backend.bridge.run(async move {
-            let mut test = Test::default();
-            test.begin(request);
-            test
-        });
-        cx.spawn(async move |this, cx| {
-            let Ok(test) = started.await else {
-                return;
-            };
-            let _ = this.update(cx, |settings, cx| {
-                if let Some(form) = settings.providers.form.as_mut() {
-                    form.test = test;
-                }
-                cx.notify();
-            });
-            loop {
-                cx.background_executor().timer(POLL).await;
-                let running = this
-                    .update(cx, |settings, cx| {
-                        cx.notify();
-                        settings
-                            .providers
-                            .form
-                            .as_ref()
-                            .is_some_and(|form| form.test.running())
-                    })
-                    .unwrap_or(false);
-                if !running {
-                    break;
-                }
+        if let Effect::Say(words) = effect {
+            self.say(Tone::Err, words, cx);
+            return;
+        }
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(POLL).await;
+            let running = this
+                .update(cx, |settings, cx| {
+                    cx.notify();
+                    settings
+                        .providers
+                        .form
+                        .as_ref()
+                        .is_some_and(|form| form.test.running())
+                })
+                .unwrap_or(false);
+            if !running {
+                break;
             }
         })
         .detach();
@@ -413,7 +394,10 @@ impl SettingsWindow {
         let creating = form.provider().is_none();
         let title = form.title();
         let view = form.view(config);
-        let key = form.key_field(config);
+        // `saving…` while this provider's key is written, by this window or a
+        // closed one: the saver holds the slot until the job ends.
+        let writing = form.saving || self.backend.saver.key_busy() == form.named();
+        let key = provider_form::key_field(&view, config, writing);
         let variable = variable_field(&view);
         let (engine_detail, engine_fails) = engine_field(&view);
         let test = form.test.standing();

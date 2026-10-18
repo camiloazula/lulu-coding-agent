@@ -8,7 +8,7 @@
 //! `agent::reasoning_shown` for the reasoning words and
 //! `ModelFacts::gauge_plan` for where the meter turns `warn`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use agent::config::Config;
 use agent::{ModelRef, ProviderName};
@@ -26,6 +26,9 @@ pub struct Facts {
     /// (the agent keeps one of each per provider name).
     effort: HashMap<ProviderName, String>,
     thinking: HashMap<ProviderName, String>,
+    /// The providers of the last config the agent took, for what it forgets and
+    /// moves when it rebuilds ([`Self::reloaded`]).
+    agent_providers: BTreeSet<ProviderName>,
     used_tokens: usize,
     window_tokens: usize,
 }
@@ -34,6 +37,7 @@ impl Facts {
     /// The facts of a session that chose nothing yet, under `config`.
     pub fn new(config: Config, model: Option<ModelRef>) -> Self {
         Self {
+            agent_providers: config.providers.keys().cloned().collect(),
             config,
             model,
             chosen: HashMap::new(),
@@ -169,18 +173,47 @@ impl Facts {
         self.config = config;
     }
 
-    /// The Settings window saved a config change: the facts are read against it
-    /// from now on, and a model whose provider was deleted is no model any more
-    /// (the agent is left with none, the state of a fresh install). The two
-    /// providers with a cloud of their own resolve with no section, so they
-    /// stay.
-    pub fn config_changed(&mut self, config: Config) {
+    /// The agent rebuilt from `config` (the Settings window saved a change) and
+    /// answered that it now runs on `resolved`: the facts follow, as the TUI's
+    /// status line does when a reload succeeds (a reload that fails never gets
+    /// here, so it moves nothing).
+    ///
+    /// The agent moved every session's effort and thinking with the renamed
+    /// providers (`renames`) and forgot those of the providers its config lost;
+    /// this copy does the same, so a provider added or renamed later under a
+    /// forgotten name starts at the saved default. The model is the one the
+    /// agent says (a renamed provider's model keeps showing), and none when the
+    /// config has none and neither has the agent: its provider was deleted.
+    pub fn reloaded(
+        &mut self,
+        config: Config,
+        renames: &[(ProviderName, ProviderName)],
+        resolved: Option<ModelRef>,
+    ) {
+        let sent: BTreeSet<ProviderName> = config.providers.keys().cloned().collect();
         self.config = config;
-        let gone = self.model.as_ref().is_some_and(|model| {
-            !self.config.providers.contains_key(&model.provider)
-                && model.provider.legacy_protocol().is_none()
-        });
-        if gone {
+        let moved: Vec<&(ProviderName, ProviderName)> =
+            renames.iter().filter(|(_, to)| sent.contains(to)).collect();
+        for gone in self
+            .agent_providers
+            .iter()
+            .filter(|name| !sent.contains(*name) && !moved.iter().any(|(from, _)| from == *name))
+        {
+            self.effort.remove(gone);
+            self.thinking.remove(gone);
+        }
+        // All at once: a swap or a cycle of names loses no level.
+        for table in [&mut self.effort, &mut self.thinking] {
+            let carried: Vec<(ProviderName, String)> = moved
+                .iter()
+                .filter_map(|(from, to)| Some((to.clone(), table.remove(from)?)))
+                .collect();
+            table.extend(carried);
+        }
+        self.agent_providers = sent;
+        if resolved.is_some() && resolved != self.model {
+            self.model = resolved;
+        } else if resolved.is_none() && self.config.model.is_none() {
             self.model = None;
         }
     }
@@ -293,6 +326,55 @@ impl Facts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn with_providers(names: &[&str]) -> Config {
+        let mut cfg = Config::default();
+        for name in names {
+            cfg.add_provider(
+                ProviderName::new(name).unwrap(),
+                agent::ProviderConfig {
+                    protocol: Some(agent::config::BackendProtocol::OpenAi),
+                    base_url: Some("http://127.0.0.1:1/v1".to_string()),
+                    ..Default::default()
+                },
+            );
+        }
+        cfg
+    }
+
+    /// Renaming the provider in use keeps the tray's model (the agent's answer
+    /// names it) and moves the session's effort with the name; a deleted
+    /// provider's choices are forgotten, so a later one under that name starts
+    /// at the default.
+    #[test]
+    fn a_reload_moves_the_sessions_choices_with_a_rename_and_forgets_a_deleted_provider() {
+        let old: ModelRef = "Local:m".parse().unwrap();
+        let mut facts = Facts::new(with_providers(&["Local", "Other"]), Some(old));
+        facts.setting_changed(agent::EFFORT_SETTING, "high");
+        let renamed: ModelRef = "Home:m".parse().unwrap();
+        let rename = (
+            ProviderName::new("Local").unwrap(),
+            ProviderName::new("Home").unwrap(),
+        );
+        facts.reloaded(
+            with_providers(&["Home", "Other"]),
+            std::slice::from_ref(&rename),
+            Some(renamed.clone()),
+        );
+        assert_eq!(
+            facts.model_ref(),
+            Some(&renamed),
+            "the tray keeps its model"
+        );
+        assert_eq!(facts.effort(), "high", "the effort moved with the name");
+        // The provider is deleted: the agent has no model, and the choices go.
+        let mut gone = with_providers(&["Other"]);
+        gone.model = None;
+        facts.reloaded(gone, &[], None);
+        assert!(facts.model_ref().is_none());
+        facts.set_model(renamed);
+        assert_ne!(facts.effort(), "high", "nothing is left for a later one");
+    }
 
     #[test]
     fn a_session_that_chose_nothing_shows_the_configured_defaults() {
