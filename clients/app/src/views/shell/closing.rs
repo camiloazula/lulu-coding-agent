@@ -8,8 +8,8 @@
 //! the memory capability's and stays in its history.
 //!
 //! A turn running or a question waiting asks first, on a card of the window's
-//! (not a dialog): the close happens on `⏎`, `⌘W` again or its button, and
-//! `esc` or Keep open leaves everything as it was. Nothing answers a waiting
+//! (not a dialog): the close happens on `⌘W` again or its button, and `⏎`,
+//! `esc` or Keep open leave everything as it was. Nothing answers a waiting
 //! question for you: closing stops the turn it belonged to.
 
 use std::fmt::Write as _;
@@ -62,6 +62,29 @@ fn reason(state: State) -> Option<&'static str> {
     }
 }
 
+/// What closing throws away besides the turn: the messages queued behind it
+/// and what is written in the composer, as words ("2 queued messages and the
+/// draft"), empty when there is nothing.
+fn losses(queued: usize, drafts: usize, one_session: bool) -> String {
+    let mut parts = Vec::new();
+    match queued {
+        0 => {}
+        1 => parts.push("1 queued message".to_string()),
+        n => parts.push(format!("{n} queued messages")),
+    }
+    match (drafts, one_session) {
+        (0, _) => {}
+        (_, true) => parts.push("the draft".to_string()),
+        (1, false) => parts.push("1 draft".to_string()),
+        (n, false) => parts.push(format!("{n} drafts")),
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" It also drops {}.", parts.join(" and "))
+    }
+}
+
 /// `n` sessions, in words.
 fn sessions(n: usize) -> String {
     if n == 1 {
@@ -86,6 +109,29 @@ impl Shell {
             .map(|ask| (ask.title.as_str(), ask.body.as_str()))
     }
 
+    /// How many times the workspace of this folder (resolved) was closed.
+    pub(super) fn closes_of(&self, key: &std::path::Path) -> u64 {
+        self.closed.get(key).copied().unwrap_or(0)
+    }
+
+    /// Whether the ask up is about one session.
+    pub(super) fn asks_about_a_session(&self) -> bool {
+        self.asking
+            .as_ref()
+            .is_some_and(|ask| matches!(ask.what, Closing::Session(_)))
+    }
+
+    /// The ask about a session becomes the ask about its workspace.
+    pub(super) fn widen_close_to_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Closing::Session(key)) = self.asking.take().map(|ask| ask.what) else {
+            return;
+        };
+        self.asking_keys = None;
+        if let Some(at) = self.slot_of_key(key) {
+            self.close_workspace(self.open[at].group, window, cx);
+        }
+    }
+
     // -- a session ---------------------------------------------------------
 
     /// Close the open session `at`: at once when nothing is going on in it,
@@ -100,11 +146,14 @@ impl Shell {
             self.drop_session(key, window, cx);
             return;
         };
-        let title = slot.ws.read(cx).title();
+        let ws = slot.ws.read(cx);
+        let title = ws.title();
+        let drafts = usize::from(!ws.composer.text(cx).trim().is_empty());
+        let body = format!("{why}{}", losses(ws.queued_messages().len(), drafts, true));
         let ask = Ask {
             what: Closing::Session(key),
             title: format!("Close “{title}”?"),
-            body: why.to_string(),
+            body,
             yes: "Close session",
         };
         self.put_up(ask, window, cx);
@@ -175,7 +224,22 @@ impl Shell {
             .filter(|(n, _)| *n > 0)
             .map(|(n, what)| format!("{n} {what}"))
             .collect();
-        let _ = write!(body, " ({}); closing stops their turns.", parts.join(", "));
+        let (queued, drafts) = self.open.iter().filter(|slot| slot.group == group).fold(
+            (0, 0),
+            |(queued, drafts), slot| {
+                let ws = slot.ws.read(cx);
+                (
+                    queued + ws.queued_messages().len(),
+                    drafts + usize::from(!ws.composer.text(cx).trim().is_empty()),
+                )
+            },
+        );
+        let _ = write!(
+            body,
+            " ({}); closing stops their turns.{}",
+            parts.join(", "),
+            losses(queued, drafts, false)
+        );
         let ask = Ask {
             what: Closing::Workspace(key),
             title: format!("Close {name}?"),
@@ -211,6 +275,7 @@ impl Shell {
             .map(|(at, _)| at)
             .collect();
         let stops = self.take_slots(&here, window, cx);
+        *self.closed.entry(key.to_path_buf()).or_default() += 1;
         self.groups.remove(group);
         for slot in &mut self.open {
             if slot.group > group {
@@ -256,9 +321,10 @@ impl Shell {
         }
     }
 
-    /// Put `ask` up and listen for its keys: `⏎` closes, `esc` keeps. The
-    /// field and the composer have these keys for themselves, so they are
-    /// taken before they get there, while the ask is up and only then.
+    /// Put `ask` up and listen for its keys: `⏎` and `esc` keep, so a send
+    /// typed past the card never closes anything. The field and the composer
+    /// have these keys for themselves, so they are taken before they get
+    /// there, while the ask is up and only then.
     fn put_up(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
         let (this, own) = (cx.weak_entity(), window.window_handle());
         self.asking_keys = Some(cx.intercept_keystrokes(move |event, window, cx| {
@@ -266,12 +332,12 @@ impl Shell {
             if window.window_handle() != own || key.modifiers.modified() {
                 return;
             }
-            let close = match key.key.as_str() {
-                "enter" => true,
-                "escape" => false,
-                _ => return,
-            };
-            let _ = this.update(cx, |shell, cx| shell.answer_close(close, window, cx));
+            // The composer has `⏎` for itself and the card guards a turn: both
+            // keys keep. Only `⌘W` again and the button close.
+            if !matches!(key.key.as_str(), "enter" | "escape") {
+                return;
+            }
+            let _ = this.update(cx, |shell, cx| shell.answer_close(false, window, cx));
             cx.stop_propagation();
         }));
         self.asking = Some(ask);
@@ -328,24 +394,32 @@ impl Shell {
 
     /// Stop the agents behind `stops` on the bridge's runtime; with `folder`,
     /// forget that workspace's own capabilities after.
-    fn stop_agents(
+    pub(super) fn stop_agents(
         &mut self,
         stops: Vec<tokio::sync::mpsc::Sender<agent::AgentOp>>,
         folder: Option<PathBuf>,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) {
         let Some(env) = self.env.clone() else {
             return;
         };
         let fleet = env.fleet.clone();
-        drop(env.bridge.run(async move {
+        let stopped = env.bridge.run(async move {
             for op_tx in stops {
                 fleet.close(&op_tx).await;
             }
             if let Some(folder) = folder {
                 fleet.forget_folder(&folder).await;
             }
-        }));
+        });
+        // The cancelled turn is saved while the agent stops, so the lists are
+        // read again once it has, not before: a session closed in its first
+        // turn stays listed, and an older one has its new time.
+        cx.spawn(async move |this, cx| {
+            let _ = stopped.await;
+            let _ = this.update(cx, Shell::refresh_groups);
+        })
+        .detach();
     }
 
     /// An empty session in the workspace `group` at `path`: the window never
@@ -461,10 +535,10 @@ fn card(
                         .items_center()
                         .text_size(px(11.))
                         .text_color(t.hint)
-                        .child(keycap("⏎", t, false))
-                        .children(close_key.is_some().then_some("or"))
                         .children(close_key.map(|key| keycap(key, t, false)))
                         .child("closes")
+                        .child(keycap("⏎", t, false))
+                        .child("or")
                         .child(keycap("esc", t, false))
                         .child("keeps"),
                 ),

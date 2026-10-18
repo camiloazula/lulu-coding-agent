@@ -7,6 +7,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{Entity, HeadlessAppContext};
 use lulu_app::fleet::Fleet;
 use lulu_app::settings::Saver;
@@ -96,15 +97,46 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     });
     rig.begin(&mut cx, 1, "refactor the bridge");
     rig.play(&mut cx, 1, vec![super::boards::text("Working.")]);
+    // A message queued behind the turn and a half-written one.
+    cx.update(|cx| {
+        rig.sessions[1].update(cx, |ws, cx| {
+            ws.queue_message("then the shell card".into(), cx);
+        });
+    });
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.input("and also", cx);
+    })
+    .unwrap();
 
-    // A running turn asks. `esc` keeps it, as does the button.
+    // A running turn asks, and says what else goes. `esc` keeps it, as does
+    // `⏎` (the composer's own key: it never closes) and the button.
     press(&mut cx, rig.handle, "cmd-w");
     let (title, body) = asked(&mut cx, &rig).expect("a running turn asks first");
     assert_eq!(title, "Close “refactor the bridge”?");
-    assert_eq!(body, "A turn is running; closing stops it.");
+    assert_eq!(
+        body,
+        "A turn is running; closing stops it. It also drops 1 queued message and the draft."
+    );
     assert_eq!(open_count(&mut cx, &rig), 3, "nothing closed yet");
     press(&mut cx, rig.handle, "escape");
     assert_eq!(asked(&mut cx, &rig), None, "esc keeps it");
+    assert_eq!(open_count(&mut cx, &rig), 3);
+    press(&mut cx, rig.handle, "cmd-w");
+    press(&mut cx, rig.handle, "enter");
+    assert_eq!(asked(&mut cx, &rig), None, "⏎ keeps it");
+    assert_eq!(open_count(&mut cx, &rig), 3);
+    // The workspace's key, with the session's ask up, asks about the
+    // workspace instead.
+    press(&mut cx, rig.handle, "cmd-w");
+    press(&mut cx, rig.handle, "cmd-shift-w");
+    let (title, body) = asked(&mut cx, &rig).expect("the workspace's own ask");
+    assert_eq!(title, "Close coco-mcp-inspector?");
+    assert_eq!(
+        body,
+        "2 sessions open in it (1 running); closing stops their turns. It also drops 1 queued \
+         message and 1 draft."
+    );
+    click(&mut cx, rig.handle, "close-ask-no");
     assert_eq!(open_count(&mut cx, &rig), 3);
     press(&mut cx, rig.handle, "cmd-w");
     click(&mut cx, rig.handle, "close-ask-no");
@@ -204,6 +236,9 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
     assert_eq!(open_count(&mut cx, &rig), 3, "kept");
     press(&mut cx, rig.handle, "cmd-shift-w");
     press(&mut cx, rig.handle, "enter");
+    assert_eq!(open_count(&mut cx, &rig), 3, "⏎ keeps it");
+    press(&mut cx, rig.handle, "cmd-shift-w");
+    press(&mut cx, rig.handle, "cmd-shift-w");
     assert_eq!(open_count(&mut cx, &rig), 1, "both sessions closed with it");
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
@@ -405,45 +440,111 @@ pub(crate) fn then_close_and_own_config(
         assert_ne!(model_of(chat), "project-model", "not the project's model");
     }
 
-    // A turn that is running when its session closes: the ask, then the stop.
-    let at = cx.update(|cx| {
-        let shell = shell.read(cx);
-        (0..shell.open_count())
-            .find(|at| shell.session(*at).map(Entity::entity_id) == Some(bravo.entity_id()))
-            .unwrap()
-    });
+    // A turn that is running in a session's first turn when it closes: the
+    // ask, then the stop.
+    let open_before = cx.update(|cx| shell.read(cx).open_count());
     cx.update_window(handle, |_, window, cx| {
-        shell.update(cx, |shell, cx| shell.switch_to(at, window, cx));
+        shell.update(cx, |shell, cx| {
+            shell.new_session(project.clone(), window, cx);
+        });
     })
     .unwrap();
+    wait_until(cx, handle, "a new session in the project", |cx| {
+        cx.update(|cx| shell.read(cx).open_count() == open_before + 1)
+    });
+    let stuck = cx.update(|cx| shell.read(cx).front().cloned().unwrap());
     say(cx, handle, "stuck answer");
     wait_until(cx, handle, "the turn to be running", |cx| {
-        cx.update(|cx| bravo.read(cx).conversation.running())
+        cx.update(|cx| stuck.read(cx).conversation.running())
+    });
+    // The model has been asked: the turn is past what a cancel could miss.
+    wait_until(cx, handle, "the model to be asked", |_| {
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|body| body.contains("stuck answer"))
     });
     let (open_now, running_now) = (cx.update(|cx| shell.read(cx).open_count()), fleet.running());
     press(cx_ref(cx), handle_of(handle), "cmd-w");
     cx.update(|cx| {
         let shell = shell.read(cx);
         let (title, body) = shell.close_asked().expect("a running turn asks first");
-        assert!(title.starts_with("Close “"), "{title}");
+        assert_eq!(title, "Close “stuck answer”?");
         assert_eq!(body, "A turn is running; closing stops it.");
         assert_eq!(shell.open_count(), open_now, "still open");
     });
     assert_eq!(fleet.running(), running_now, "its agent runs on");
-    press(cx_ref(cx), handle_of(handle), "escape");
+    // `⏎` is the composer's: it keeps, and never sends or closes.
+    press(cx_ref(cx), handle_of(handle), "enter");
     assert!(cx.update(|cx| shell.read(cx).close_asked().is_none()));
     assert!(
-        cx.update(|cx| bravo.read(cx).conversation.running()),
+        cx.update(|cx| stuck.read(cx).conversation.running()),
         "kept"
     );
+    press(cx_ref(cx), handle_of(handle), "cmd-w");
+    press(cx_ref(cx), handle_of(handle), "escape");
+    assert!(cx.update(|cx| shell.read(cx).close_asked().is_none()));
     press(cx_ref(cx), handle_of(handle), "cmd-w");
     click(cx_ref(cx), handle_of(handle), "close-ask-yes");
     cx.update(|cx| assert_eq!(shell.read(cx).open_count(), open_now - 1));
     wait_until(cx, handle, "its agent to stop", |_| {
         fleet.running() == running_now - 1
     });
+    // The cancelled turn was saved while the agent stopped, and the sidebar
+    // lists it once it has: the session stays, and opens again.
+    let project_key = project.canonicalize().unwrap();
+    let group_of = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| {
+            shell
+                .read(cx)
+                .groups()
+                .iter()
+                .position(|group| group.key == project_key)
+                .expect("the project's workspace is listed")
+        })
+    };
+    wait_until(cx, handle, "the closed session to be listed", |cx| {
+        let group = group_of(cx);
+        cx.update(|cx| {
+            shell.read(cx).groups()[group]
+                .saved
+                .iter()
+                .any(|row| row.title == "stuck answer")
+        })
+    });
+    let group = group_of(cx);
+    let id = cx.update(|cx| {
+        shell.read(cx).groups()[group]
+            .saved
+            .iter()
+            .find(|row| row.title == "stuck answer")
+            .map(|row| row.id.clone())
+            .unwrap()
+    });
+    cx.update_window(handle, |_, window, cx| {
+        shell.update(cx, |shell, cx| shell.open_session(&id, None, window, cx));
+    })
+    .unwrap();
+    wait_until(cx, handle, "the closed session to open again", |cx| {
+        cx.update(|cx| {
+            shell.read(cx).open_count() == open_now
+                && shell.read(cx).front().is_some_and(|ws| {
+                    ws.read(cx)
+                        .conversation
+                        .turns()
+                        .first()
+                        .and_then(|turn| turn.message)
+                        == Some("stuck answer")
+                })
+        })
+    });
 
     // The others are unharmed: the first session answers again.
+    cx.update_window(handle, |_, window, cx| {
+        shell.update(cx, |shell, cx| shell.switch_to(0, window, cx));
+    })
+    .unwrap();
     cx.update(|cx| {
         assert_eq!(
             shell.read(cx).front().map(Entity::entity_id),
@@ -464,33 +565,47 @@ pub(crate) fn then_close_and_own_config(
         })
     });
 
-    // The project's workspace closes; the app forgets it and its config.
-    let project_key = project.canonicalize().unwrap();
-    let group = cx.update(|cx| {
-        shell
-            .read(cx)
-            .groups()
-            .iter()
-            .position(|group| group.key == project_key)
-            .expect("the project's workspace is listed")
-    });
+    // The project's workspace closes while a session is on its way into it:
+    // that agent does not bring the workspace back, and nothing it used is
+    // forgotten under it; the app forgets the workspace and its config.
+    let running_with = fleet.running();
+    let group = group_of(cx);
     cx.update_window(handle, |_, window, cx| {
-        shell.update(cx, |shell, cx| shell.close_workspace(group, window, cx));
+        shell.update(cx, |shell, cx| {
+            shell.new_session(project.clone(), window, cx);
+            shell.close_workspace(group, window, cx);
+        });
     })
     .unwrap();
     cx.update(|cx| assert_eq!(shell.read(cx).groups().len(), 1));
+    let settled = std::time::Instant::now();
+    while settled.elapsed() < std::time::Duration::from_secs(3) {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+    }
+    cx.update(|cx| {
+        assert_eq!(
+            shell.read(cx).groups().len(),
+            1,
+            "a start that was on its way did not bring the workspace back"
+        );
+    });
+    wait_until(cx, handle, "every agent of the workspace to stop", |_| {
+        fleet.running() == running_with - 2
+    });
     cx.update(|cx| shell.update(cx, Shell::keep_now));
     wait_until(cx, handle, "the app to forget the project", |_| {
         !WindowState::load(state_path).workspaces.contains(&project)
     });
-    assert_eq!(
+    wait_until(cx, handle, "its config to be forgotten", |_| {
         saver
             .config_in(&project_key)
             .model
             .as_ref()
             .map(ToString::to_string)
-            .as_deref(),
-        Some("openai:fake"),
-        "its config went with it"
-    );
+            .as_deref()
+            == Some("openai:fake")
+    });
 }

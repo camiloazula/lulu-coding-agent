@@ -157,6 +157,8 @@ pub struct Shell {
     /// Agents on their way (see [`Starting`]).
     starting: HashSet<Starting>,
     toasts: Vec<Toast>,
+    /// How many times each workspace (by its folder, resolved) was closed.
+    closed: HashMap<PathBuf, u64>,
     /// A close that waits for your word (see [`closing`]).
     asking: Option<closing::Ask>,
     /// The listener for the ask's keys, up while the ask is.
@@ -235,6 +237,7 @@ impl Shell {
             posted: HashMap::new(),
             starting: HashSet::new(),
             toasts: Vec::new(),
+            closed: HashMap::new(),
             asking: None,
             asking_keys: None,
             kept,
@@ -642,6 +645,10 @@ impl Shell {
         }
         let fleet = env.fleet.clone();
         let folder = path.clone();
+        // The workspace may be closed while this agent is on its way: the
+        // folder's close count tells (see [`closing`]).
+        let key = directory::resolve(&path);
+        let closes = self.closes_of(&key);
         let started = env
             .bridge
             .run(async move { fleet.start(folder).await.map_err(|error| error.to_string()) });
@@ -652,8 +659,14 @@ impl Shell {
                 Err(failed) => return start_failed(&this, &marker, failed.to_string(), cx),
             };
             let _ = this.update_in(cx, |shell, window, cx| {
-                shell.adopt_started(started, path, resume, window, cx);
                 shell.starting.remove(&marker);
+                if shell.closes_of(&key) == closes {
+                    shell.adopt_started(started, path, resume, window, cx);
+                } else {
+                    // Its workspace was closed meanwhile: it does not bring
+                    // the workspace back.
+                    shell.stop_agents(vec![started.op_tx.clone()], Some(key), cx);
+                }
             });
         })
         .detach();
@@ -854,7 +867,12 @@ impl Shell {
             Act::OpenWorkspace => self.choose_workspace(window, cx),
             Act::SearchSessions => self.focus_search(window, cx),
             Act::Switch(n) => self.switch_nth(usize::from(n), window, cx),
-            // A close that asked is answered by the key that asked again.
+            // A close that asked is answered by the key that asked again; the
+            // workspace's own key, with a session's ask up, asks about the
+            // workspace instead.
+            Act::CloseWorkspace if self.asks_about_a_session() => {
+                self.widen_close_to_workspace(window, cx);
+            }
             Act::CloseTop | Act::CloseSession | Act::CloseWorkspace if self.asking.is_some() => {
                 self.answer_close(true, window, cx);
             }

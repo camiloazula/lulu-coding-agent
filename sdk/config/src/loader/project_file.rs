@@ -38,11 +38,17 @@ impl ProjectFile {
     /// (or the only one found is a user-global file, which is never a
     /// project's), an error when the file cannot be read or parsed.
     pub fn find(folder: &Path) -> Result<Option<Self>, ConfigError> {
-        let Some(path) = find_project_config(folder) else {
-            return Ok(None);
-        };
-        let doc = parse_file(&path)?;
-        Ok(Some(Self { path, doc }))
+        find_project_config(folder)
+            .map(|path| Self::read(&path))
+            .transpose()
+    }
+
+    /// The project config file at `path`, parsed.
+    pub fn read(path: &Path) -> Result<Self, ConfigError> {
+        Ok(Self {
+            path: path.to_path_buf(),
+            doc: parse_file(path)?,
+        })
     }
 
     /// The file.
@@ -52,11 +58,12 @@ impl ProjectFile {
     }
 
     /// `global` with this file merged over it, as the loader merges the
-    /// working directory's: refused when the result has a provider with no
+    /// working directory's (the loader calls this): refused when the result has a provider with no
     /// protocol, and a provider whose route the file moves loses its key.
     pub fn over(&self, global: &Config) -> Result<Config, ConfigError> {
         let mut merged = merge(global.clone(), self.doc.clone());
         super::check_protocols(&self.path, &merged)?;
+        // A project that moves where a provider sends its key does not get the key.
         key_route::withhold_keys(global, &mut merged, &self.path);
         Ok(merged)
     }

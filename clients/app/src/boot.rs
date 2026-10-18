@@ -125,7 +125,19 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
         let mut global = agent::config::load_global_config();
         // The project config of the workspace itself, not of the folder the
         // process happens to run in (the Finder starts an app in `/`).
-        let mut cfg = agent::project_config::read_folder(&folder, &global).config;
+        let read = agent::project_config::read_folder(&folder, &global);
+        // The `api_key:` lines to say are the user's file's and the
+        // workspace's own, not the working directory's.
+        let mut ignored: Vec<_> = agent::config::ignored_api_keys()
+            .into_iter()
+            .filter(|file| file.global)
+            .collect();
+        ignored.extend(
+            read.file
+                .as_ref()
+                .and_then(|file| file.ignored(&global, &read.config).api_keys),
+        );
+        let mut cfg = read.config;
         if first_start {
             // The first start gets the default providers, as the TUI's does;
             // the TUI is what writes them to the file.
@@ -137,7 +149,7 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
             }
         }
         let telemetry = agent::telemetry::init(&cfg, &logs);
-        (cfg, global, agent::config::ignored_api_keys(), telemetry)
+        (cfg, global, ignored, telemetry)
     })
     .await?;
     let telemetry = telemetry.map_err(|error| anyhow::anyhow!("logging: {error}"))?;

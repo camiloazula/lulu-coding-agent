@@ -96,8 +96,34 @@ type Mcps = Vec<(PathBuf, Arc<capability_mcp::McpCapability>)>;
 /// capability it owns alone.
 struct Running {
     op_tx: mpsc::Sender<AgentOp>,
+    /// The folder it works in, resolved.
+    key: PathBuf,
     task: AgentTask,
     memory: Arc<capability_memory::MemoryCapability>,
+}
+
+/// The agents, and the folders an agent is being started in: one lock for
+/// both, so that a folder is never forgotten between a start's beginning and
+/// its agent's registering.
+#[derive(Default)]
+struct Registry {
+    agents: Vec<Running>,
+    starting: Vec<PathBuf>,
+}
+
+/// A start in a folder, counted until it ends.
+struct Starting {
+    registry: Arc<Mutex<Registry>>,
+    key: PathBuf,
+}
+
+impl Drop for Starting {
+    fn drop(&mut self) {
+        let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(at) = registry.starting.iter().position(|key| *key == self.key) {
+            registry.starting.remove(at);
+        }
+    }
 }
 
 /// What starts another agent: the instances every agent shares, the config
@@ -115,9 +141,14 @@ pub struct Fleet {
     /// The folder the app started in, resolved: its project config is the
     /// merged document's.
     first: PathBuf,
-    agents: Arc<Mutex<Vec<Running>>>,
-    /// The folders whose project notices were given already.
+    registry: Arc<Mutex<Registry>>,
+    /// The folders whose project notices were given already, for as long as
+    /// their workspace stays open.
     told: Arc<Mutex<HashSet<PathBuf>>>,
+    /// Held for reading by every close while it runs, so that quitting waits
+    /// for the closes in progress (each saves a cancelled turn and releases
+    /// claims).
+    closes: Arc<tokio::sync::RwLock<()>>,
 }
 
 impl std::fmt::Debug for Fleet {
@@ -145,9 +176,11 @@ impl Fleet {
             browser,
             saver,
             storage,
+            // The first folder's notices came with the start (`boot`).
+            told: Arc::new(Mutex::new(HashSet::from([first.clone()]))),
             first,
-            agents: Arc::new(Mutex::new(Vec::new())),
-            told: Arc::new(Mutex::new(HashSet::new())),
+            registry: Arc::new(Mutex::new(Registry::default())),
+            closes: Arc::new(tokio::sync::RwLock::new(())),
         }
     }
 
@@ -164,16 +197,23 @@ impl Fleet {
     }
 
     /// The config an agent working in `workspace` (`key` resolved) starts
-    /// from, and the notices for what the folder's project config may not set.
-    /// The first folder's was read at boot; any other's is read now, off the
-    /// window's thread, over the user's own file, and its notices are given
-    /// once, naming the file as the folder was reached.
+    /// from, and the notices for what the folder's project config may not set,
+    /// when the folder has not been told them since it was opened. The first
+    /// folder's config was read at boot and is the saver's merged one; any
+    /// other's is read now, off the window's thread, over the user's own file.
+    /// The notices name the file as the folder was reached.
     async fn config_for(
         &self,
         key: &std::path::Path,
         workspace: &std::path::Path,
     ) -> anyhow::Result<(Config, Vec<String>)> {
-        if key == self.first {
+        let told = self
+            .told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(key);
+        let first = key == self.first;
+        if first && told {
             return Ok((self.saver.config_in(key), Vec::new()));
         }
         let (folder, global) = (workspace.to_path_buf(), self.saver.global());
@@ -181,14 +221,23 @@ impl Fleet {
             agent::project_config::read_folder(&folder, &global)
         })
         .await?;
-        self.saver.set_project(key.to_path_buf(), read.file);
-        let first_time = self
-            .told
+        if !first {
+            self.saver.set_project(key.to_path_buf(), read.file);
+        }
+        let notices = if told { Vec::new() } else { read.notices };
+        Ok((self.saver.config_in(key), notices))
+    }
+
+    fn begin(&self, key: &std::path::Path) -> Starting {
+        self.registry
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(key.to_path_buf());
-        let notices = if first_time { read.notices } else { Vec::new() };
-        Ok((self.saver.config_in(key), notices))
+            .starting
+            .push(key.to_path_buf());
+        Starting {
+            registry: Arc::clone(&self.registry),
+            key: key.to_path_buf(),
+        }
     }
 
     /// Build an agent that works in `workspace` and start it. Call on the
@@ -198,6 +247,9 @@ impl Fleet {
         let io = lulu_sdk::capabilities::io::LocalIo::with_workspace(vec![workspace.clone()])
             .map_err(|error| anyhow::anyhow!("{}: {error}", workspace.display()))?;
         let key = crate::directory::resolve(&workspace);
+        // Counted until this ends, so closing the workspace meanwhile does not
+        // forget what this agent is about to use.
+        let _starting = self.begin(&key);
         let (config, notices) = self.config_for(&key, &workspace).await?;
         let memory = Arc::new(capability_memory::MemoryCapability::in_storage(
             &self.storage,
@@ -239,12 +291,19 @@ impl Fleet {
         let catalog = Catalog::of(&bundle);
         let code = bundle.code_intelligence();
         let (op_tx, events, task) = Agent::new(bundle).start();
-        self.saver.add_agent(op_tx.clone(), key);
-        self.agents
+        self.saver.add_agent(op_tx.clone(), key.clone());
+        // Told only now that it started: a start that fails says it again.
+        self.told
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .insert(key.clone());
+        self.registry
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .agents
             .push(Running {
                 op_tx: op_tx.clone(),
+                key,
                 task,
                 memory,
             });
@@ -269,12 +328,15 @@ impl Fleet {
     /// released. The session itself stays the memory capability's, saved
     /// as it was.
     pub async fn close(&self, op_tx: &mpsc::Sender<AgentOp>) {
+        // Quitting waits for this to end (`shutdown`).
+        let _closing = self.closes.read().await;
         let running = {
-            let mut agents = self.agents.lock().unwrap_or_else(PoisonError::into_inner);
-            agents
+            let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+            registry
+                .agents
                 .iter()
                 .position(|known| known.op_tx.same_channel(op_tx))
-                .map(|at| agents.remove(at))
+                .map(|at| registry.agents.remove(at))
         };
         self.saver.remove_agent(op_tx);
         let Some(Running { task, memory, .. }) = running else {
@@ -302,20 +364,28 @@ impl Fleet {
         }
     }
 
-    /// The workspace `key` (resolved) is closed and has no agent left: its
-    /// project config is forgotten, and so is its MCP capability, whose
-    /// servers are stopped, unless it is the first folder's (the Settings
-    /// window drives that one).
+    /// The workspace `key` (resolved) is closed: when it has no agent running
+    /// or being started (it may have been opened again while its sessions were
+    /// settling), its project config is forgotten, it will be told its notices
+    /// again when it is reopened, and its MCP capability is forgotten and its
+    /// servers stopped, unless it is the first folder's (the Settings window
+    /// drives that one).
     pub async fn forget_folder(&self, key: &std::path::Path) {
-        self.saver.forget_folder(key);
-        self.told
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(key);
-        if key == self.first {
-            return;
-        }
         let mcp = {
+            let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+            if registry.agents.iter().any(|running| running.key == key)
+                || registry.starting.iter().any(|starting| starting == key)
+            {
+                return;
+            }
+            self.saver.forget_folder(key);
+            self.told
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(key);
+            if key == self.first {
+                return;
+            }
             let mut mcps = self.mcps.lock().unwrap_or_else(PoisonError::into_inner);
             mcps.iter()
                 .position(|(known, _)| known == key)
@@ -334,9 +404,10 @@ impl Fleet {
     /// How many agents are running: started and not closed.
     #[must_use]
     pub fn running(&self) -> usize {
-        self.agents
+        self.registry
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .agents
             .len()
     }
 
@@ -349,8 +420,16 @@ impl Fleet {
     /// [`SHUTDOWN_LIMIT`] at most each; past it the loop is stopped where it
     /// is.
     pub async fn shutdown(&self) {
-        let agents: Vec<Running> =
-            std::mem::take(&mut *self.agents.lock().unwrap_or_else(PoisonError::into_inner));
+        // A close in progress saves its cancelled turn and releases its claims
+        // first (it is bounded: a turn settles in five seconds at most).
+        let _ = tokio::time::timeout(SETTLE_LIMIT + SHUTDOWN_LIMIT, self.closes.write()).await;
+        let agents: Vec<Running> = std::mem::take(
+            &mut self
+                .registry
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .agents,
+        );
         for running in &agents {
             running.task.request_shutdown();
         }
@@ -630,9 +709,17 @@ mod tests {
         );
         assert!(third.notices.is_empty());
 
-        let forgetting = (fleet.clone(), crate::directory::resolve(&b));
+        // Closing the workspace closes its sessions, then forgets it.
+        let forgetting = (
+            fleet.clone(),
+            crate::directory::resolve(&b),
+            [second.op_tx, again.op_tx],
+        );
         bridge
             .block_on_for(limit, async move {
+                for op_tx in &forgetting.2 {
+                    forgetting.0.close(op_tx).await;
+                }
                 forgetting.0.forget_folder(&forgetting.1).await;
             })
             .unwrap();
@@ -648,6 +735,107 @@ mod tests {
         );
         let renewed = start(b);
         assert_eq!(renewed.notices.len(), 1, "told again when it is reopened");
+        let all = fleet.clone();
+        bridge
+            .block_on_for(limit, async move { all.shutdown().await })
+            .unwrap();
+    }
+
+    /// A workspace closed while an agent still runs in its folder (it was
+    /// opened again while its sessions settled) loses nothing the agent uses;
+    /// once none runs, the folder is forgotten, and the launch folder, whose
+    /// notices came with the app's start, is told them again when reopened.
+    #[test]
+    fn a_folder_is_forgotten_only_when_no_agent_is_left_in_it() {
+        let bridge = crate::bridge::Bridge::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let storage = StorageDirs::at(dir.path());
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        for folder in [&a, &b] {
+            std::fs::create_dir_all(folder.join(".lulu")).unwrap();
+            std::fs::write(
+                folder.join(".lulu/config.yaml"),
+                "model: {provider: openai, id: project-model}\n\
+                 telemetry: {endpoint: 'http://example.test'}\n",
+            )
+            .unwrap();
+        }
+        let config = config_at(dir.path());
+        let saver = Arc::new(Saver::new(
+            config.clone(),
+            config,
+            agent::config_writer::ConfigWriter::new(dir.path().join("saved.yaml")),
+        ));
+        let fleet = Fleet::new(
+            Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
+            capability_mcp::register(),
+            capability_browser::register(),
+            Arc::clone(&saver),
+            storage,
+            &a,
+        );
+        let limit = Duration::from_mins(2);
+        let start = |folder: &std::path::Path| {
+            let (fleet, folder) = (fleet.clone(), folder.to_path_buf());
+            bridge
+                .block_on_for(limit, async move { fleet.start(folder).await })
+                .unwrap()
+                .unwrap()
+        };
+        let forget = |folder: &std::path::Path| {
+            let (fleet, key) = (fleet.clone(), crate::directory::resolve(folder));
+            bridge
+                .block_on_for(limit, async move { fleet.forget_folder(&key).await })
+                .unwrap();
+        };
+        let key_b = crate::directory::resolve(&b);
+        let model_in_b = || {
+            saver
+                .config_in(&key_b)
+                .model
+                .as_ref()
+                .map(ToString::to_string)
+        };
+
+        let one = start(&b);
+        assert_eq!(one.notices.len(), 1);
+        let mcp = fleet.mcp_for(&key_b);
+        forget(&b);
+        assert_eq!(
+            model_in_b().as_deref(),
+            Some("openai:project-model"),
+            "an agent runs there: its config stays"
+        );
+        assert!(
+            Arc::ptr_eq(&mcp, &fleet.mcp_for(&key_b)),
+            "and so do its MCP servers"
+        );
+        assert!(start(&b).notices.is_empty(), "still told");
+        let closing = (fleet.clone(), one.op_tx);
+        bridge
+            .block_on_for(limit, async move { closing.0.close(&closing.1).await })
+            .unwrap();
+        forget(&b);
+        assert_eq!(
+            model_in_b().as_deref(),
+            Some("openai:project-model"),
+            "one agent is still there"
+        );
+
+        // The launch folder: told at the app's start, told again once its
+        // workspace was closed with nothing running in it.
+        let first = start(&a);
+        assert!(first.notices.is_empty(), "boot gave them");
+        let closing = (fleet.clone(), first.op_tx);
+        bridge
+            .block_on_for(limit, async move { closing.0.close(&closing.1).await })
+            .unwrap();
+        forget(&a);
+        assert_eq!(
+            start(&a).notices.len(),
+            1,
+            "a reopened launch folder is told"
+        );
         let all = fleet.clone();
         bridge
             .block_on_for(limit, async move { all.shutdown().await })
