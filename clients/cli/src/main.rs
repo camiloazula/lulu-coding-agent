@@ -2501,6 +2501,13 @@ mod cli_tests {
                 value: "high".to_string(),
             },
             AgentEvent::SessionCleared,
+            AgentEvent::WorkingSetChanged {
+                session_id: "s".to_string(),
+                change: agent::capabilities_core::ChangeEvent {
+                    path: "a.rs".to_string(),
+                    file: None,
+                },
+            },
             AgentEvent::ApprovalRequest {
                 approval_id: 7,
                 tool_name: "bash".to_string(),
@@ -2552,12 +2559,13 @@ mod cli_tests {
                 AgentEvent::SessionSaved { .. } => "SessionSaved",
                 AgentEvent::SessionSettingChanged { .. } => "SessionSettingChanged",
                 AgentEvent::SessionCleared => "SessionCleared",
+                AgentEvent::WorkingSetChanged { .. } => "WorkingSetChanged",
                 AgentEvent::ApprovalRequest { .. } => "ApprovalRequest",
             })
             .collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 23, "one of each variant");
+        assert_eq!(names.len(), 24, "one of each variant");
 
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(events.len());

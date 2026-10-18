@@ -210,6 +210,8 @@ where
             answer_without_reasoning,
             None,
         );
+        // A revert since the last answer goes at the end of this request; it
+        // is forgotten once the model has answered (`process_iteration`).
         if let Some(ctx) = &request_context {
             let mut system_suffix = String::new();
             {
@@ -218,6 +220,9 @@ where
                     system_suffix: &mut system_suffix,
                     tool_defs: &mut req_tools,
                 };
+                if let Some(note) = crate::revert_note::pending(&ctx.session_state) {
+                    edit.append_tail_context(&note);
+                }
                 self.capabilities.before_request(ctx, &mut edit).await;
             }
             if !system_suffix.is_empty() {

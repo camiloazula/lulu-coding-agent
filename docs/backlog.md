@@ -612,16 +612,6 @@ badge and its notifications are written against the Metal path.
   re-bless, since that row is below the reference's fold.) *Where:*
   `keymap.rs`, then `-- bless`. *Done when:* the three rows read like any built
   key and the Help references are re-blessed.
-- **A revert is not told to the model, and the pane polls.** The model's next
-  `edit` or `write` builds on content that is no longer there; and nothing
-  signals that the record changed, so the app asks `AgentOp::WorkingSet`
-  (which re-reads and re-diffs each file, up to 4 MiB) each time it needs it. A
-  first-read base also makes a revert discard an editor change made between
-  the session's `read` and its first write, and the revert's question offers
-  "allow for this session". *From:* #459 (PR #465), #460 (PR #474). *Where:*
-  `capabilities/io/src/changes.rs`, `AgentBundle::revert_change`. *Done when:*
-  a revert adds a note to the next request, a change signal replaces the poll,
-  and the pane says what a revert will discard before it asks.
 - **Some SDK notice words still name terminal keys.** `ctrl+e to add one` in
   the model list and `/provider` in the key notices are the TUI's own, tested
   strings, shown as they are. *From:* #453 (PR #466). *Where:* `agent::model_ops`,

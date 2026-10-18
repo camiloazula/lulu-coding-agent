@@ -109,6 +109,16 @@ where
             .consume_stream(request, think_limit, &state.continued_text, &span, tx)
             .await;
         state.record_usage(&stream.usage_delta);
+        // The model answered the request: what it carried of a revert has been
+        // told. A stream that failed, was cancelled or was cut to ask again
+        // leaves the note for the next request.
+        if stream.result.is_ok() && stream.thinking_cut.is_none() && stream.repeat_cut.is_none() {
+            if let Some(ctx) =
+                self.hook_ctx(deps, state.iteration, &state.total_usage, &state.run_id)
+            {
+                crate::revert_note::delivered(&ctx.session_state);
+            }
+        }
         // What the server reported of the request, and only that: the
         // estimate folded below is not a report and must not teach the ratio.
         let reported = stream.usage_delta.input_tokens;

@@ -20,6 +20,7 @@ use approval::{ApprovalSenders, InlineApprovalProvider};
 
 mod approval;
 mod busy;
+mod change_watch;
 mod compaction;
 mod events;
 mod ops;
@@ -167,6 +168,9 @@ pub struct Agent {
     /// cancellation can still join the entire turn boundary.
     active_turn_completion: Option<tokio::sync::oneshot::Receiver<()>>,
     active_turn_cleanup: Option<capabilities_core::AsyncCleanupTracker>,
+    /// The tasks forwarding a session's record changes to the frontend
+    /// (`AgentOp::WatchChanges`), by session id.
+    change_watchers: HashMap<String, tokio::task::JoinHandle<()>>,
 }
 
 impl Agent {
@@ -191,6 +195,7 @@ impl Agent {
             pending_candidate: None,
             active_turn_completion: None,
             active_turn_cleanup: None,
+            change_watchers: HashMap::new(),
         }
     }
 
@@ -733,6 +738,10 @@ impl Agent {
                     reply,
                 } => {
                     let _ = reply.send(self.bundle.file_sides(&session_id, &path).await);
+                }
+
+                AgentOp::WatchChanges { session_id } => {
+                    self.watch_changes(&session_id, &event_tx).await;
                 }
 
                 AgentOp::RevertChange {

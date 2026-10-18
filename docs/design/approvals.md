@@ -16,6 +16,9 @@ run waits.
     or interpreter), a subcommand or not, then plain flags only (`cargo test`,
     `ls`).
   - The skills' trust prompt keeps its own rule: the skill, kept by `skills`.
+  - A frontend's revert (`revert`, see [Sessions](sessions.md)) has none:
+    each puts back a different file, so every one is asked and the question
+    offers allow once and deny only.
 - A deny is never kept. The TUI and ACP also stop the turn.
 
 ## A frontend's shell run

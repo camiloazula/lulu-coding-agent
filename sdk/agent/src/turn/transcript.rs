@@ -589,7 +589,8 @@ impl Transcript {
             | AgentEvent::SlashCommandsUpdated { .. }
             | AgentEvent::SessionSaved { .. }
             | AgentEvent::SessionCleared
-            | AgentEvent::SessionSettingChanged { .. } => {}
+            | AgentEvent::SessionSettingChanged { .. }
+            | AgentEvent::WorkingSetChanged { .. } => {}
         }
         applied
     }

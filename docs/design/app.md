@@ -352,7 +352,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.8 | Assistant text | Markdown in Inter 14 px; inline code on `accent_soft`; fenced code in `surface` with syntax colours; paths are links; the footer under it | `TextView::markdown` |
 | 9.9 | Notice | `→ ` and one line in muted | own row |
 | 9.10 | Problem states | A block: glyph and bold title in its colour, the cause, then buttons: Resume / Start over / Try another model…; Try again / Compact the conversation / Cap the context window…; the first is primary. `enter` on an empty composer is still the first button | own block, own button (`cards/button.rs`) |
-| 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter. A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card; the notification is own too (`views/toast.rs`) and, with the window behind, gpui's system one |
+| 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter (a revert's question has two, Allow once and Deny: no rule covers a revert, so it never offers to allow it for the session). A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card; the notification is own too (`views/toast.rs`) and, with the window behind, gpui's system one |
 | 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, anchored above the composer; a title row with scope and `⌘S` where a save applies; a filter; rows in groups; a detail line (the focused row's, else the sheet's note, as the TUI's: `/effort` shows its note, `/status` the Warnings note); a keys row. A **window** for Settings and Help (§10): sections on the left, content on the right, fields that save as you leave them. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch beside its word | own popover shell (`views/popover.rs`) over a `popover::Sheet` model; Settings and Help are windows with `TitleBar`, own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input` |
 | 9.13 | Palette | An overlay over a scrim, 640 px, 120 px from the top; filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings window on its section: the rows are `Section › Row` over §10's twelve sections, named by `sections::Section`, the one list the window's navigation reads too. The filter is `Command`'s own (a search icon and a placeholder), not the first design's `⌘K` label | `Command` (`filterable(false)`, the TUI's rules), a bordered key cap of its own (`views/keycap.rs`) |
 | 9.14 | File picker | A popover on the shell of §9.12, hung from the composer's box, opened by `@` (`@` starting a word is not required, as in the TUI: the caret in an `@…` fragment is enough). Titled `Files` with `in ~/…`, the workspace (the window's home folder, fixed to `/Users/you` while its clock is held still, so the board reads the same on every machine); no filter row and no detail line, because the text is the filter. Its rows are the TUI's (`agent::file_picker`, which the TUI calls too, its goldens unchanged): a path with the folder it sits in muted and the typed part bold, a folder ending in `/` with `folder` on the right, the workspace's files from the SDK's one walk (`workspace_fs::walk_nofollow`: six folders deep, 5,000 entries, hidden files and build folders left out), read off the window's thread each time a mention starts, so a file made a moment ago is found. It never takes the keyboard: typing goes on in the composer and narrows the list, and `↑↓`, `tab`, `enter` and `esc` are read ahead of the editor while it shows. `tab` inserts the focused row as an `@path` mention, `enter` inserts it and a space (`shift+enter` and `⌘⏎` are not a choice); as in the TUI a file chosen with `tab` is still a mention, so the picker goes on listing it until the text moves on; a folder is written with its `/` and the picker goes into it, listing at most 20 rows as a query does; a path's spaces, backslashes and a leading `~` are written escaped as a dropped file's are (`agent::file_picker::mention`, `attach::escape`), so the model reads the file and the composer colours it whole. When and how the picker opens, narrows and closes is one state in the SDK (`agent::file_picker::Picker`) that the TUI drives too. `esc` closes it, the text stays and typing opens it again (the ladder's first rung, `agent::ladder`'s surface, above a running turn's stop); a click on a row inserts it and keeps typing. A popover, the palette, the inspector or a question hides it. Help lists its keys under File picker | `popover::shell` over `agent::file_picker::Picker` and `views::files` |
@@ -546,6 +546,12 @@ card, and how they differ from the first design:
   after a problem (`agent::present::Problem::ways`) are the SDK's, and the
   terminal calls the same code with its goldens unchanged. The window adds
   the buttons, the keys and who has the keyboard (`views/transcript/cards*`).
+- **A revert's question has two choices.** The pane's revert (and any revert
+  the agent asks) is a call named `revert` that no session rule covers
+  (`SessionRule::for_call`), so the card offers Allow once (`y`) and Deny (`n`)
+  and no `Allow … for this session` (`a`): each revert puts back a different
+  file, and allowing one must not allow the next. The pane says what the
+  revert will discard before it asks (§14), so the card is the second look.
 - **The question card has the keyboard while it is up and nothing is open
   over it**: `y`, `a`, `n`, `↑↓`, `enter`, and `esc` is the safe choice, a
   deny, which stops the turn. The palette and a tray popover are open
@@ -1038,8 +1044,20 @@ Where the pane differs from the first design, and why:
   content is in the TUI's detail view, which now lists a running step too and
   follows it by its call id (a parallel call that settles ahead of it does not
   move the view); ACP does not send it.
-- **Changes** reads the io capability's record (`AgentOp::WorkingSet`,
-  `FileSides`): `M`/`A`/`D` in `warn`/`ok`/`err`, the path, `+N −M` (`+N` for
+- **Changes** reads the io capability's record once (`AgentOp::WorkingSet`, when
+  the window learns its session and when the tab opens, which also catches an
+  editor's change since) and then keeps its list by what the agent tells
+  (`AgentOp::WatchChanges`, `AgentEvent::WorkingSetChanged`: one per write or
+  revert, the row the file now makes or none), not by asking again after a
+  turn, a revert or a commit. The record hears only of its tools' writes, so a
+  turn that ran `bash` (`git checkout`, a formatter) is followed by one more
+  cold read, and the footer's count and the rows are the disk's again. The tool
+  write itself does not wait for the comparison: the file is read and compared a
+  moment later, once for a burst of writes. A change heard while a read is out is told again
+  over it; a change to the chosen file reads its diff again (`FileSides`) when
+  the tab is on show. A session boundary ends the watch (`/clear`, a loaded
+  session), so the window follows again once it knows its session. Rows:
+  `M`/`A`/`D` in `warn`/`ok`/`err`, the path, `+N −M` (`+N` for
   a file the session created), the first file chosen, `↑↓` to choose. The diff
   is the whole file against its base. A change you make in the editor, or a
   file `bash` writes, is not in it. After a commit the files stay listed: the
@@ -1047,7 +1065,20 @@ Where the pane differs from the first design, and why:
 - **Revert file asks in place.** Pressing it replaces the buttons with the
   question (`Put src/x.rs back to what the session first saw?`, or `Remove` for
   a file the session created) and Revert file / Cancel; `enter` and `esc` do the
-  same. It is `AgentOp::RevertChange`: a write of the session's, gated and
+  same. Under the question, in `warn`, it says what the revert will discard that
+  the session did not write, when there is any: the base is the file as the
+  session first saw it, so a revert also drops an editor's change made between
+  the session's read and its first write (`This also discards a change made
+  outside the session, between its read of the file and its first write.`), or
+  after its last write (`… since its last write.`), or both. The io record
+  finds the first by comparing what the session read with what was on disk at
+  its first write, and the second by comparing what the session last left with
+  the disk now (`FileSides::outside`); the pane reads the file's sides again
+  when it asks, so the words are as of then. The revert is told to the model
+  with its next request, until the model has answered one that carries it
+  (`present::reverted`; sessions.md). A revert clears the first of the two
+  (it puts the base back), so a later write and revert warn only of what is
+  still there. It is `AgentOp::RevertChange`: a write of the session's, gated and
   recorded. Its step, `✓ Revert src/x.rs`, is added to the transcript as the
   revert starts and settles, like your own `!cmd` in the TUI, so it is not saved
   with the conversation. When the gate asks (default mode) the question carries
@@ -1094,7 +1125,10 @@ Where the pane differs from the first design, and why:
   kept for it covers the model's `bash` too), and the transcript shows a `Run`
   step with the command in full in the pane. Only the files checked are
   committed, whatever else is staged.
-- Tests: `tests/screenshots/boards.rs` draws the Working board's pane
+- Tests: `tests/changes.rs` gives the window a stand-in agent that counts the
+  ops it is sent: the list is read once, the changes the agent tells move the
+  rows with no further `WorkingSet`, and a change heard while the read is out
+  is not lost. `tests/screenshots/boards.rs` draws the Working board's pane
   (`app-working-pane-dark.png`) and the Done board's (`app-done-pane-dark.png`,
   `-light.png`, and the commit dialog), and `review.rs` runs the real agent: a
   fake model writes three files, a revert removes the one the session

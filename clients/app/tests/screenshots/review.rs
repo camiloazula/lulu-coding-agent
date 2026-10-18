@@ -315,6 +315,20 @@ pub(crate) fn then_review_the_changes(
         Some("Revert b.txt".to_string()),
         "the question carries the id of the step the pane added"
     );
+    // Each revert puts back a different file, so the question offers no
+    // "allow for this session": the two choices only.
+    assert_eq!(
+        cx.update(|cx| ws
+            .read(cx)
+            .conversation
+            .question
+            .as_ref()
+            .map(agent::question::Prompt::choices)),
+        Some(vec![
+            agent::question::Choice::AllowOnce,
+            agent::question::Choice::Deny
+        ]),
+    );
     assert!(
         workspace.join("b.txt").exists(),
         "nothing runs before it is answered"

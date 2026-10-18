@@ -80,7 +80,8 @@ pub use tool_response::{is_error_result, ToolCode, ToolResponse};
 pub use turn_frozen::TurnFrozen;
 pub use turn_markers::TURN_MARKER_TAGS;
 pub use working_set::{
-    ChangeKind, ChangedFile, FileSides, RevertPlan, WorkingSet, WorkingSetError,
+    ChangeEvent, ChangeKind, ChangedFile, FileSides, Outside, RevertPlan, WorkingSet,
+    WorkingSetError, REVERT_CALL,
 };
 
 #[cfg(test)]

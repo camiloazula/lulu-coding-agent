@@ -139,14 +139,40 @@ made in an editor is not claimed.
   changed paths with kind and line counts) and `AgentOp::FileSides` (a file's
   base and current content) are answered at once, even mid-turn;
   `AgentOp::RevertChange` waits for a running turn to settle, so a tool still
-  writing the file cannot undo it.
+  writing the file cannot undo it. `AgentOp::WatchChanges` asks to hear of each
+  change to the record from then on, as `AgentEvent::WorkingSetChanged` (the
+  row the file now makes, or none when it no longer differs): a frontend reads
+  the list once and keeps it by these, so it never asks again to learn what
+  moved. The record works nothing out for a session nobody watches, and for one that is
+  watched it reads and compares a changed file a moment after the write (a burst
+  of writes to one file is compared once), off the tool's path. A file a `bash`
+  run changes is not announced (the shell is opaque): a frontend that wants it
+  right reads the list again after a turn that ran `bash`. A session
+  boundary ends the watch (the record goes with the session's state); the
+  frontend asks again.
 - A revert is a write of the session's. `AgentBundle::revert_change` (the only
   way to one: the SDK hands out no ungated handle) asks the permission gate
   for a call named `revert` that says `restore` (with the content) or
   `remove` (a file the session created), over the session's approval route.
   It fails safe: no gate that allows it, or a channel that defers, writes
-  nothing. A session rule the user keeps for it covers reverts only, never the
-  model's `write`. The record keeps the revert like any other write.
+  nothing. No session rule covers a revert (`SessionRule::for_call` gives it
+  none): each puts back a different file, so every one is asked, and its
+  question offers allow once and deny only. The record keeps the revert like
+  any other write.
+- **The model is told.** The base is what the session first saw, so a revert
+  also drops an editor's change made between the session's read and its first
+  write (the record notes it, `FileSides::outside`, with a change made after
+  its last write, found by comparing what the session last left with the disk;
+  a revert clears the first, since it puts the base back),
+  and the model's next `edit` could build on content that is gone. The bundle
+  writes the revert down in the session's state, and the next request carries
+  one line per revert at its tail (`agent::present::reverted`, `removed`: the
+  file's name, and that its content is as the session first saw it, or that it
+  was removed). The note stays until the model has answered a request that
+  carried it: a stream that failed, was cancelled or was cut to ask again, a
+  `/retry` and a compaction leave it for the next request, and it goes once
+  after. It goes in every frontend's request, since the revert is
+  the SDK's.
 - A frontend can also run one shell command through the same shell the `bash`
   tool uses (the review pane's commit): `AgentOp::RunShell` waits for a running
   turn to settle like a revert, and `AgentBundle::run_shell` gates it as a

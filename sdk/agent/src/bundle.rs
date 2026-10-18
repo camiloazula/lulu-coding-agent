@@ -33,9 +33,6 @@ pub enum RevertError {
     Failed(#[from] WorkingSetError),
 }
 
-/// The name the permission gate sees for a revert (not a tool the model has).
-const REVERT_CALL: &str = "revert";
-
 /// Why [`AgentBundle::run_shell`] did not run a command.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ShellError {
@@ -202,6 +199,21 @@ impl AgentBundle {
         }
     }
 
+    /// The changes `session_id`'s record goes through from now on, each as the
+    /// row it makes (`AgentOp::WatchChanges` forwards them as events). `None`
+    /// when no loaded capability keeps a record.
+    pub async fn watch_working_set(
+        &self,
+        session_id: &str,
+    ) -> Option<tokio::sync::mpsc::UnboundedReceiver<capabilities_core::ChangeEvent>> {
+        let working_set = self.working_set()?;
+        Some(
+            working_set
+                .subscribe(&self.session_context(session_id))
+                .await,
+        )
+    }
+
     /// One tracked file of `session_id` as the session first saw it and as it
     /// is now.
     ///
@@ -253,7 +265,7 @@ impl AgentBundle {
         match self
             .runner
             .capability_set()
-            .gate(&ctx, REVERT_CALL, false, &mut args)
+            .gate(&ctx, capabilities_core::REVERT_CALL, false, &mut args)
             .await
         {
             crate::runtime::GateOutcome::Allowed => {}
@@ -261,6 +273,9 @@ impl AgentBundle {
             crate::runtime::GateOutcome::Deferred => return Err(RevertError::Deferred),
         }
         working_set.revert(&ctx, path).await?;
+        // The model is told with its next request: its next edit must not
+        // build on content that is gone.
+        crate::revert_note::note(&ctx.session_state, &plan.path, plan.remove);
         Ok(())
     }
 

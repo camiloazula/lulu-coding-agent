@@ -167,7 +167,7 @@ async fn a_revert_asks_over_the_approval_route_and_is_recorded() {
                 "the question names the frontend's step"
             );
             assert_eq!(args["action"], "restore");
-            assert_eq!(session_rule.as_deref(), Some("revert"));
+            assert_eq!(session_rule, None, "a revert is asked every time");
             Some(approval_id)
         }
         _ => None,
@@ -236,4 +236,280 @@ async fn a_revert_asks_over_the_approval_route_and_is_recorded() {
     assert!(changes.await.unwrap().is_empty());
     task.request_shutdown();
     task.await.unwrap();
+}
+
+/// A model that answers with fixed text and keeps every request it was sent.
+/// While `fail_next` is set, the next stream fails (and the flag is cleared).
+struct Recording {
+    requests: Arc<Mutex<Vec<model::CompletionRequest>>>,
+    fail_next: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// A maintainer that says it folded the conversation and touches nothing.
+struct Folds;
+
+#[async_trait::async_trait]
+impl capabilities_core::HistoryMaintainer for Folds {
+    async fn maintain(
+        &self,
+        _ctx: &capabilities_core::HistoryMaintenanceContext,
+    ) -> capabilities_core::HistoryMaintenanceOutcome {
+        capabilities_core::HistoryMaintenanceOutcome::Replaced {
+            before: 4,
+            after: 2,
+        }
+    }
+}
+
+struct FoldsCap;
+
+impl capabilities_core::Capability for FoldsCap {
+    fn name(&self) -> &'static str {
+        "test-folds"
+    }
+
+    fn history_maintainer(&self) -> Option<Arc<dyn capabilities_core::HistoryMaintainer>> {
+        Some(Arc::new(Folds))
+    }
+}
+
+#[async_trait::async_trait]
+impl model::Model for Recording {
+    #[allow(clippy::unnecessary_literal_bound)]
+    fn name(&self) -> &str {
+        "recording-test-model"
+    }
+
+    fn limits(&self) -> model::ModelLimits {
+        model::ModelLimits::with_window(32_768, model::LimitSource::Engine)
+    }
+
+    async fn complete(
+        &self,
+        req: model::CompletionRequest,
+    ) -> Result<model::CompletionResponse, model::ModelError> {
+        self.requests.lock().unwrap().push(req);
+        Ok(model::CompletionResponse {
+            message: Message::assistant_text("ok"),
+            usage: model::Usage::default(),
+            stop_reason: model::StopReason::EndTurn,
+        })
+    }
+
+    fn stream(&self, req: model::CompletionRequest) -> model::BoxStream {
+        self.requests.lock().unwrap().push(req);
+        if self
+            .fail_next
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            return Box::pin(futures::stream::iter(vec![Err(
+                model::ModelError::ServerOutOfMemory {
+                    status: 507,
+                    message: "no room".to_string(),
+                },
+            )]));
+        }
+        Box::pin(futures::stream::iter(vec![
+            Ok(model::StreamEvent::TextDelta("ok".to_string())),
+            Ok(model::StreamEvent::Done {
+                usage: model::Usage::default(),
+                stop: Some(model::StopReason::EndTurn),
+            }),
+        ]))
+    }
+}
+
+/// The text of a request that is not history: the system message and what
+/// capabilities and the run loop added to the last user message.
+fn request_text(request: &model::CompletionRequest) -> String {
+    request
+        .messages
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            model::Part::Text { content } => Some(content.to_string()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Revert `path` and allow the question it asks, once.
+async fn revert_allowed(
+    op_tx: &mpsc::Sender<AgentOp>,
+    events: &mut mpsc::Receiver<AgentEvent>,
+    path: &str,
+) {
+    let (reply, done) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::RevertChange {
+            session_id: "s".into(),
+            path: path.into(),
+            call_id: "revert-1".into(),
+            reply,
+        })
+        .await
+        .unwrap();
+    let approval_id = loop {
+        if let AgentEvent::ApprovalRequest { approval_id, .. } =
+            events.recv().await.expect("the agent is running")
+        {
+            break approval_id;
+        }
+    };
+    op_tx
+        .send(AgentOp::ApprovalResponse {
+            approval_id,
+            answer: ApprovalAnswer::AllowOnce,
+        })
+        .await
+        .unwrap();
+    done.await.unwrap().unwrap();
+}
+
+/// Send `text` as a turn of the session and wait for it to settle.
+async fn chat(op_tx: &mpsc::Sender<AgentOp>, events: &mut mpsc::Receiver<AgentEvent>, text: &str) {
+    op_tx
+        .send(AgentOp::Chat {
+            session_id: "s".into(),
+            text: text.into(),
+            images: Vec::new(),
+        })
+        .await
+        .unwrap();
+    while !matches!(events.recv().await, Some(AgentEvent::TurnIdle)) {}
+}
+
+/// A revert is told to the model with the request that follows it, until the
+/// model has answered one: the
+/// file's name and that its content is as the session first saw it, so the
+/// next edit does not build on content that is gone. A file the session
+/// created is told as removed.
+#[tokio::test]
+async fn the_request_after_a_revert_carries_a_note_once() {
+    let workspace = Workspace::new();
+    std::fs::write(workspace.dir.path().join("a.txt"), "base\n").unwrap();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let fail_next = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let agent = test_agent_with_model_and_capabilities(
+        Arc::new(Recording {
+            requests: requests.clone(),
+            fail_next: fail_next.clone(),
+        }),
+        vec![workspace.dir.path().to_path_buf()],
+        vec![
+            Arc::new(workspace.io.clone()),
+            capability_permission::register(),
+            Arc::new(FoldsCap),
+            Arc::new(capability_memory::MemoryCapability::with_file_backend(
+                workspace.dir.path().join(".sessions"),
+            )),
+        ],
+    );
+    let bundle = agent.bundle.clone();
+    let (op_tx, mut events, task) = agent.start();
+    assert!(matches!(
+        events.recv().await,
+        Some(AgentEvent::ContextUsage { .. })
+    ));
+    let ctx = bundle.session_context("s");
+    workspace
+        .tool(
+            &ctx,
+            "write",
+            json!({"path": "a.txt", "content": "edited\n"}),
+        )
+        .await;
+    workspace
+        .tool(&ctx, "write", json!({"path": "b.txt", "content": "new\n"}))
+        .await;
+
+    revert_allowed(&op_tx, &mut events, "a.txt").await;
+    revert_allowed(&op_tx, &mut events, "b.txt").await;
+    assert!(
+        requests.lock().unwrap().is_empty(),
+        "a revert makes no request"
+    );
+
+    // The first request gets no answer (the stream fails), and the
+    // conversation is compacted before the next: neither costs the note.
+    fail_next.store(true, std::sync::atomic::Ordering::SeqCst);
+    chat(&op_tx, &mut events, "go on").await;
+    let (reply, folded) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::Compact {
+            session_id: "s".into(),
+            reply,
+        })
+        .await
+        .unwrap();
+    assert_eq!(folded.await.unwrap(), Ok((4, 2)));
+    chat(&op_tx, &mut events, "try again").await;
+    chat(&op_tx, &mut events, "and again").await;
+    task.request_shutdown();
+    task.await.unwrap();
+
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    let failed = request_text(&requests[0]);
+    assert!(
+        failed.contains(&crate::present::reverted("a.txt")),
+        "{failed}"
+    );
+    let first = request_text(&requests[1]);
+    assert!(
+        first.contains(&crate::present::reverted("a.txt")),
+        "{first}"
+    );
+    assert!(first.contains(&crate::present::removed("b.txt")), "{first}");
+    assert!(
+        first.contains("first saw") && first.contains("a.txt"),
+        "the note names the file and says it is as the session first saw it"
+    );
+    let second = request_text(&requests[2]);
+    assert!(
+        !second.contains("first saw"),
+        "the note goes once, with the request the model answered: {second}"
+    );
+}
+
+/// A watcher hears each write as an event of its session, mid-turn or not,
+/// and one watch per session: asking again replaces it.
+#[tokio::test]
+async fn a_watch_forwards_each_change_to_the_record_as_an_event() {
+    let workspace = Workspace::new();
+    std::fs::write(workspace.dir.path().join("a.txt"), "base\n").unwrap();
+    let mut agent = workspace.agent();
+    let ctx = agent.bundle.session_context("s");
+    let (event_tx, mut events) = mpsc::channel(8);
+
+    for _ in 0..2 {
+        let disposition = agent
+            .handle_busy_op(
+                AgentOp::WatchChanges {
+                    session_id: "s".into(),
+                },
+                &event_tx,
+            )
+            .await;
+        assert!(matches!(disposition, BusyDisposition::Handled));
+    }
+    workspace
+        .tool(
+            &ctx,
+            "write",
+            json!({"path": "a.txt", "content": "edited\n"}),
+        )
+        .await;
+
+    let Some(AgentEvent::WorkingSetChanged { session_id, change }) = events.recv().await else {
+        panic!("the write is told");
+    };
+    assert_eq!((session_id.as_str(), change.path.as_str()), ("s", "a.txt"));
+    assert_eq!(
+        change.file.map(|file| (file.added, file.removed)),
+        Some((1, 1))
+    );
+    // The second watch replaced the first: one event for one write.
+    assert!(events.try_recv().is_err());
 }

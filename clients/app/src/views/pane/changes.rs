@@ -172,6 +172,11 @@ fn actions(
     };
     if let Some(path) = &ws.pane.asking {
         let created = kind == Some(ChangeKind::Added);
+        let discards = ws
+            .pane
+            .compared
+            .as_ref()
+            .and_then(|compared| crate::review::discards(compared.outside));
         let words = if created {
             format!("Remove {path}? The session created it.")
         } else {
@@ -183,6 +188,13 @@ fn actions(
             .gap(px(10.))
             .pt(px(12.))
             .child(div().text_color(t.text).child(words))
+            .children(discards.map(|words| {
+                div()
+                    .id("revert-discards")
+                    .test_support()
+                    .text_color(t.warn)
+                    .child(words)
+            }))
             .child(
                 h_flex()
                     .gap(px(8.))

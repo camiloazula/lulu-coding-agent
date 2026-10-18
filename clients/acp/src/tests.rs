@@ -1679,6 +1679,13 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
             value: "high".into(),
         },
         AgentEvent::SessionCleared,
+        AgentEvent::WorkingSetChanged {
+            session_id: "s".into(),
+            change: agent::capabilities_core::ChangeEvent {
+                path: "a.rs".into(),
+                file: None,
+            },
+        },
         AgentEvent::ApprovalRequest {
             approval_id: 1,
             tool_name: "bash".into(),
@@ -1713,6 +1720,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 AgentEvent::SessionSaved { .. } => "SessionSaved",
                 AgentEvent::SessionSettingChanged { .. } => "SessionSettingChanged",
                 AgentEvent::SessionCleared => "SessionCleared",
+                AgentEvent::WorkingSetChanged { .. } => "WorkingSetChanged",
                 AgentEvent::ApprovalRequest { .. } => "ApprovalRequest",
             };
             (name, event)

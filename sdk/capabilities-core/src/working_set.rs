@@ -10,6 +10,7 @@
 use std::fmt;
 
 use async_trait::async_trait;
+use tokio::sync::mpsc;
 
 use crate::CapabilityContext;
 
@@ -63,6 +64,32 @@ pub struct ChangedFile {
     pub writes: u32,
 }
 
+/// The name a revert goes through the permission gate under: a call named
+/// `revert`, so a rule the user keeps for it never covers the model's own
+/// writes. No rule can cover it (`SessionRule::for_call`): each revert is
+/// asked, since each puts back a different file.
+pub const REVERT_CALL: &str = "revert";
+
+/// What a revert would discard that the session's tools did not write: a
+/// change made outside the session, such as an editor's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Outside {
+    /// The file differs from what the session last left in it: it changed
+    /// after the session's last write.
+    pub since_last_write: bool,
+    /// The file differed from what the session read when it first wrote it:
+    /// the base is the file as read, so the revert drops that change too.
+    pub before_first_write: bool,
+}
+
+impl Outside {
+    /// Whether a revert would discard a change the session did not make.
+    #[must_use]
+    pub fn any(self) -> bool {
+        self.since_last_write || self.before_first_write
+    }
+}
+
 /// A file as the session first saw it, and as it is now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileSides {
@@ -71,6 +98,19 @@ pub struct FileSides {
     pub base: Option<Vec<u8>>,
     /// The content on disk now; `None` when the file does not exist.
     pub current: Option<Vec<u8>>,
+    /// What a revert would discard that is not the session's.
+    pub outside: Outside,
+}
+
+/// A change to the record of one session: the file `path` (as
+/// [`ChangedFile::path`] spells it) was written, put back or dropped from the
+/// record. `file` is how it differs from its base now, `None` when it no
+/// longer does. A frontend that subscribed ([`WorkingSet::subscribe`]) keeps its
+/// list from these and asks for the whole list once, to start from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangeEvent {
+    pub path: String,
+    pub file: Option<ChangedFile>,
 }
 
 /// What a revert of one file would do, for the permission gate to judge
@@ -153,4 +193,10 @@ pub trait WorkingSet: Send + Sync + 'static {
     /// ask: the SDK's `AgentBundle::revert_change` is the one caller, after
     /// the permission gate.
     async fn revert(&self, ctx: &CapabilityContext, path: &str) -> Result<(), WorkingSetError>;
+
+    /// A stream of the changes the record of `ctx`'s session goes through
+    /// from now on, one per write, revert or dropped path. It ends when the
+    /// record does (a session boundary). Nothing is worked out for a record
+    /// nobody subscribed to.
+    async fn subscribe(&self, ctx: &CapabilityContext) -> mpsc::UnboundedReceiver<ChangeEvent>;
 }

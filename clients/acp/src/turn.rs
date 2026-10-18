@@ -461,6 +461,7 @@ impl AcpState {
                 | AgentEvent::SlashCommandsUpdated { .. }
                 | AgentEvent::SessionSaved { .. }
                 | AgentEvent::SessionSettingChanged { .. }
+                | AgentEvent::WorkingSetChanged { .. }
                 | AgentEvent::SessionCleared => {}
             }
         }
@@ -1062,6 +1063,8 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         AgentEvent::SessionSaved { .. } | AgentEvent::SessionCleared => false,
         // The router answers these itself, turn or no turn.
         AgentEvent::SlashCommandsUpdated { .. } | AgentEvent::SessionSettingChanged { .. } => false,
+        // A frontend's own list (the app's Changes tab); ACP sends no such thing.
+        AgentEvent::WorkingSetChanged { .. } => false,
     }
 }
 

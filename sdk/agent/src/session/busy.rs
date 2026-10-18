@@ -179,6 +179,10 @@ impl Agent {
             } => {
                 let _ = reply.send(self.bundle.file_sides(&session_id, &path).await);
             }
+            AgentOp::WatchChanges { session_id } => {
+                // Reads nothing and writes nothing: it only starts a task.
+                self.watch_changes(&session_id, event_tx).await;
+            }
             AgentOp::SlashCommands { session_id, reply } => {
                 // Read-only: capabilities are fixed for the in-flight work, so
                 // the list is safe to answer inline (like ContextReport).
