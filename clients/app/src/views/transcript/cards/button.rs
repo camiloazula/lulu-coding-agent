@@ -10,7 +10,7 @@ use gpui_kit::{
 use crate::theme::Tokens;
 
 /// A button saying `label`. `primary` is the one to press.
-pub(super) fn pill(
+pub(in crate::views) fn pill(
     id: impl Into<ElementId>,
     label: &'static str,
     primary: bool,

@@ -70,6 +70,9 @@ pub struct Saver {
     /// runs whole whether or not the window that started it is open, and a
     /// window opened meanwhile sees it here: no second job overlaps the first.
     keying: Mutex<Option<ProviderName>>,
+    /// The channel of every agent running (one per open session): a saved
+    /// config is handed to all of them, not only the one in front.
+    agents: Mutex<Vec<tokio::sync::mpsc::Sender<agent::AgentOp>>>,
 }
 
 struct Docs {
@@ -94,7 +97,31 @@ impl Saver {
                 global: Arc::new(global),
             }),
             keying: Mutex::new(None),
+            agents: Mutex::new(Vec::new()),
         }
+    }
+
+    /// An agent started: a saved config reaches it too.
+    pub fn add_agent(&self, op_tx: tokio::sync::mpsc::Sender<agent::AgentOp>) {
+        let mut agents = self.agents.lock().unwrap_or_else(PoisonError::into_inner);
+        agents.retain(|known| !known.is_closed());
+        if !agents.iter().any(|known| known.same_channel(&op_tx)) {
+            agents.push(op_tx);
+        }
+    }
+
+    /// The agents running, other than the one on `op_tx`.
+    pub fn other_agents(
+        &self,
+        op_tx: &tokio::sync::mpsc::Sender<agent::AgentOp>,
+    ) -> Vec<tokio::sync::mpsc::Sender<agent::AgentOp>> {
+        self.agents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|known| !known.is_closed() && !known.same_channel(op_tx))
+            .cloned()
+            .collect()
     }
 
     /// Claim the keyring for `provider`'s key write: false when another write

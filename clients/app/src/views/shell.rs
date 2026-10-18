@@ -1,0 +1,1070 @@
+//! The window over several sessions (`app.md` §13): the sidebar, the session
+//! in front, the notifications of the others, and what is kept between
+//! launches.
+//!
+//! Each open session is a [`Workspace`] of its own with an agent of its own
+//! ([`Fleet`]), so what runs in one runs on while another is in front, and
+//! switching loses nothing: the queue, the pane, the composer's text, the
+//! facts and a question are all that session's. A session is still the memory
+//! capability's. The shell lists its saved ones, opens one by starting an
+//! agent in its folder and putting its turns back, and adds nothing to what is
+//! saved.
+//!
+//! Nothing here answers a question for you. A question in a session that is
+//! not in front is announced (a card in the window, or the system's
+//! notification when the window is behind); only a press on Allow once or Deny
+//! answers it, and only the very question the notification was about.
+
+mod announce;
+mod search;
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use agent::capabilities_core::{SessionMemory, SessionMeta};
+use gpui_kit::component::input::InputState;
+use gpui_kit::{
+    div, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, PathPromptOptions, Render, Styled as _, Subscription, Task,
+    TestSupportExt as _, WeakEntity, Window,
+};
+
+use super::{sidebar, toast, Link, Workspace};
+use crate::bridge::Bridge;
+use crate::clock::Clock;
+use crate::directory::{self, Group, Open, State};
+use crate::fleet::{Fleet, Started};
+use crate::keymap::{self, Act, Do};
+use crate::notify::{self, Action, Notice, Poster};
+use crate::sessions::{self, SessionRow};
+use crate::settings::Saver;
+use crate::starters;
+use crate::theme::tokens;
+use crate::window_state::WindowState;
+
+/// How long the search waits after a keystroke before it reads transcripts.
+const SEARCH_PAUSE: Duration = Duration::from_millis(150);
+/// How often the sidebar reads each workspace's branch again.
+const BRANCH_EVERY: Duration = Duration::from_secs(5);
+/// How long a finished turn's card stays up.
+const FINISHED_FOR: Duration = Duration::from_secs(8);
+/// How long the window waits after a change before it keeps its state.
+const KEEP_AFTER: Duration = Duration::from_millis(400);
+/// The most results the search lists.
+const RESULTS: usize = 20;
+
+/// What starts agents and reads sessions: absent in a window of scripted
+/// sessions (a test's).
+#[derive(Clone)]
+pub struct Env {
+    pub fleet: Fleet,
+    pub bridge: Bridge,
+    pub memory: Arc<dyn SessionMemory>,
+    pub saver: Arc<Saver>,
+    /// Where the window's state is kept between launches; `None` keeps none.
+    pub state_path: Option<PathBuf>,
+}
+
+/// What of a session the shell watches, to see it change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Glance {
+    state: State,
+    id: Option<String>,
+    title: String,
+    question: Option<u64>,
+    /// The pane's width, to the pixel: the window keeps it.
+    pane: i32,
+    /// How many times it was saved.
+    saves: u32,
+}
+
+/// A session open in the window.
+struct Slot {
+    /// Stays with the session as the others come and go; notifications name
+    /// it.
+    key: u64,
+    ws: Entity<Workspace>,
+    /// The workspace group it is listed under.
+    path: PathBuf,
+    last: Glance,
+    _watch: Subscription,
+}
+
+/// A card in the window announcing a session that is not in front.
+pub(super) struct Toast {
+    pub notice: Notice,
+}
+
+/// A match of the search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Hit {
+    pub id: String,
+    pub title: String,
+    pub cwd: PathBuf,
+    /// The words around the match in the transcript; none for a title.
+    pub quote: Option<String>,
+    pub when: String,
+}
+
+/// The sidebar's search.
+pub(super) struct Search {
+    pub input: Entity<InputState>,
+    /// The filter as typed.
+    pub query: String,
+    /// The newest sessions of every workspace, for matching titles.
+    all: Vec<SessionMeta>,
+    /// Transcript matches for [`Self::query`].
+    found: Vec<Hit>,
+    waiting: Option<Task<()>>,
+}
+
+/// How a session is opened: by id, and perhaps at a turn that holds `find`.
+#[derive(Debug, Clone)]
+struct Resume {
+    id: String,
+    find: Option<String>,
+}
+
+/// The window's root view.
+pub struct Shell {
+    env: Option<Env>,
+    groups: Vec<Group>,
+    open: Vec<Slot>,
+    front: usize,
+    next_key: u64,
+    poster: Box<dyn Poster>,
+    /// System notifications up, by tag.
+    posted: HashSet<String>,
+    toasts: Vec<Toast>,
+    kept: WindowState,
+    size: Option<(f32, f32)>,
+    sidebar_hidden: bool,
+    pub(super) search: Search,
+    clock: Clock,
+    /// The window is in front.
+    active: bool,
+    /// The front session's composer takes the keyboard at the next frame.
+    refocus: bool,
+    keeping: Option<Task<()>>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Shell {
+    /// The window over nothing yet: sessions are adopted as they start.
+    pub fn new(
+        env: Option<Env>,
+        kept: WindowState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search sessions"));
+        let mut subscriptions = vec![
+            cx.subscribe_in(&input, window, Self::on_search_input),
+            cx.observe_window_activation(window, |shell, window, cx| {
+                shell.activation(window.is_window_active(), cx);
+            }),
+            cx.observe_window_bounds(window, |shell, window, cx| {
+                let size = window.bounds().size;
+                shell.size = Some((size.width.as_f32(), size.height.as_f32()));
+                shell.keep_soon(cx);
+            }),
+        ];
+        let weak = cx.weak_entity();
+        let handle = window.window_handle();
+        cx.on_system_notification_response(move |response, app| {
+            let Some((session, kind)) = notify::parse_tag(&response.tag) else {
+                return;
+            };
+            let Some(action) = Action::of_response(response.action_id.as_deref()) else {
+                return;
+            };
+            let weak = weak.clone();
+            let _ = handle.update(app, move |_, window, app| {
+                let _ = weak.update(app, |shell, cx| {
+                    shell.respond(session, kind, action, window, cx);
+                });
+            });
+        });
+        subscriptions.shrink_to_fit();
+        let groups = kept
+            .workspaces
+            .iter()
+            .filter(|path| path.is_dir())
+            .cloned()
+            .map(Group::new)
+            .collect();
+        let mut this = Self {
+            sidebar_hidden: kept.sidebar_hidden,
+            size: kept.size,
+            env,
+            groups,
+            open: Vec::new(),
+            front: 0,
+            next_key: 1,
+            poster: Box::new(notify::System),
+            posted: HashSet::new(),
+            toasts: Vec::new(),
+            kept,
+            search: Search {
+                input,
+                query: String::new(),
+                all: Vec::new(),
+                found: Vec::new(),
+                waiting: None,
+            },
+            clock: Clock::default(),
+            active: window.is_window_active(),
+            refocus: false,
+            keeping: None,
+            _subscriptions: subscriptions,
+        };
+        this.watch_branches(cx);
+        this
+    }
+
+    /// A window over one scripted session, listed under its folder with the
+    /// saved sessions it was given ([`Workspace::set_sessions`]).
+    pub fn scripted(
+        workspace: Entity<Workspace>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut this = Self::new(None, WindowState::default(), window, cx);
+        let (path, rows) = workspace.read_with(cx, |ws, _| {
+            (ws.folder().to_path_buf(), ws.scripted_rows().to_vec())
+        });
+        this.group_at(&path).saved = rows;
+        this.adopt(workspace, path, window, cx);
+        this
+    }
+
+    /// A window over one scripted session, as an entity: what a test opens.
+    pub fn over(workspace: Entity<Workspace>, window: &mut Window, cx: &mut App) -> Entity<Self> {
+        cx.new(|cx| Self::scripted(workspace, window, cx))
+    }
+
+    /// List `path` as a workspace with these saved sessions and this branch;
+    /// for a scripted window, whose sidebar is not read from the memory
+    /// capability.
+    pub fn set_saved(&mut self, path: &Path, rows: Vec<SessionRow>, branch: Option<String>) {
+        let group = self.group_at(path);
+        group.saved = rows;
+        group.branch = branch;
+    }
+
+    /// Hold the clocks still, so a render reads the same on every run.
+    pub fn hold_clock_still(&mut self) {
+        self.clock = Clock::Still;
+    }
+
+    /// Show notifications through `poster` instead of the system (a test's).
+    pub fn set_poster(&mut self, poster: Box<dyn Poster>) {
+        self.poster = poster;
+    }
+
+    /// Say the window is, or is not, in front; for a scripted window (a
+    /// headless one reports what it likes).
+    pub fn set_active(&mut self, active: bool, cx: &mut Context<Self>) {
+        self.activation(active, cx);
+    }
+
+    // -- what is open ---------------------------------------------------
+
+    /// The session in front.
+    #[must_use]
+    pub fn front(&self) -> Option<&Entity<Workspace>> {
+        self.open.get(self.front).map(|slot| &slot.ws)
+    }
+
+    /// How many sessions are open.
+    #[must_use]
+    pub fn open_count(&self) -> usize {
+        self.open.len()
+    }
+
+    /// The open session at `at`, in the order they were opened.
+    #[must_use]
+    pub fn session(&self, at: usize) -> Option<&Entity<Workspace>> {
+        self.open.get(at).map(|slot| &slot.ws)
+    }
+
+    /// Which open session is in front.
+    #[must_use]
+    pub fn front_index(&self) -> usize {
+        self.front
+    }
+
+    /// The workspaces in the sidebar.
+    #[must_use]
+    pub fn groups(&self) -> &[Group] {
+        &self.groups
+    }
+
+    /// The cards announcing sessions that are not in front.
+    #[must_use]
+    pub fn announced(&self) -> Vec<&Notice> {
+        self.toasts.iter().map(|toast| &toast.notice).collect()
+    }
+
+    /// `⌘B` hid the sidebar.
+    #[must_use]
+    pub fn sidebar_hidden(&self) -> bool {
+        self.sidebar_hidden
+    }
+
+    pub(super) fn toasts(&self) -> &[Toast] {
+        &self.toasts
+    }
+
+    /// The state of every open session, for the badge and the sidebar.
+    fn opens(&self, cx: &App) -> Vec<Open> {
+        self.open
+            .iter()
+            .enumerate()
+            .map(|(slot, open)| {
+                let ws = open.ws.read(cx);
+                Open {
+                    slot,
+                    id: ws.current.clone(),
+                    title: ws.title(),
+                    state: ws.state(),
+                }
+            })
+            .collect()
+    }
+
+    /// The sidebar's rows, workspace by workspace, in the order `⌘1…9`
+    /// counts them.
+    pub(super) fn rows(&self, cx: &App) -> Vec<(usize, Vec<directory::Entry>)> {
+        let opens = self.opens(cx);
+        self.groups
+            .iter()
+            .enumerate()
+            .map(|(at, group)| {
+                let here: Vec<Open> = opens
+                    .iter()
+                    .filter(|open| {
+                        self.open.get(open.slot).is_some_and(|slot| {
+                            directory::position(&self.groups, &slot.path) == Some(at)
+                        })
+                    })
+                    .cloned()
+                    .collect();
+                (
+                    at,
+                    directory::entries(&group.saved, &here, Some(self.front)),
+                )
+            })
+            .collect()
+    }
+
+    /// What the session `id` is doing or when it was last used, for Pick up.
+    #[must_use]
+    pub fn meta_of(&self, id: &str, cx: &App) -> Option<String> {
+        self.rows(cx)
+            .into_iter()
+            .flat_map(|(_, rows)| rows)
+            .find(|row| row.id.as_deref() == Some(id))
+            .map(|row| row.meta)
+    }
+
+    fn slot_of_key(&self, key: u64) -> Option<usize> {
+        self.open.iter().position(|slot| slot.key == key)
+    }
+
+    fn slot_of_id(&self, id: &str, cx: &App) -> Option<usize> {
+        self.open
+            .iter()
+            .position(|slot| slot.ws.read(cx).current.as_deref() == Some(id))
+    }
+
+    fn group_at(&mut self, path: &Path) -> &mut Group {
+        let at = directory::position(&self.groups, path).unwrap_or_else(|| {
+            self.groups.push(Group::new(path.to_path_buf()));
+            self.groups.len() - 1
+        });
+        &mut self.groups[at]
+    }
+
+    fn glance(ws: &Workspace) -> Glance {
+        Glance {
+            state: ws.state(),
+            id: ws.current.clone(),
+            title: ws.title(),
+            question: ws.conversation.question.as_ref().map(|q| q.approval_id),
+            pane: ws.pane_width().round() as i32,
+            saves: ws.saves,
+        }
+    }
+
+    // -- opening sessions -----------------------------------------------
+
+    /// Take `ws` as an open session, listed under `path`, and bring it to the
+    /// front.
+    pub fn adopt(
+        &mut self,
+        ws: Entity<Workspace>,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        self.group_at(&path);
+        let key = self.next_key;
+        self.next_key += 1;
+        let weak = cx.weak_entity();
+        let pane = self.kept.pane_width;
+        if let Some(link) = ws.read(cx).link() {
+            link.saver.add_agent(link.op_tx.clone());
+        }
+        ws.update(cx, |ws, cx| {
+            ws.shell = Some(weak);
+            if let Some(width) = pane {
+                ws.set_pane_width(width, cx);
+            }
+        });
+        let last = Self::glance(ws.read(cx));
+        let watch = cx.observe(&ws, move |shell, _, cx| shell.changed(key, cx));
+        self.open.push(Slot {
+            key,
+            ws,
+            path,
+            last,
+            _watch: watch,
+        });
+        let at = self.open.len() - 1;
+        self.switch_to(at, window, cx);
+        self.refresh_groups(cx);
+        self.keep_soon(cx);
+        at
+    }
+
+    /// Take the session the app starts with: adopted, and given its starters.
+    pub fn adopt_first(
+        &mut self,
+        ws: Entity<Workspace>,
+        path: PathBuf,
+        code: Option<Arc<dyn agent::capabilities_core::CodeIntelligence>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.adopt(ws.clone(), path.clone(), window, cx);
+        self.gather_starters(&ws, path, code, cx);
+    }
+
+    /// Bring the open session `at` to the front.
+    pub fn switch_to(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if at >= self.open.len() {
+            return;
+        }
+        self.front = at;
+        self.refocus = true;
+        self.sync_looking(cx);
+        // What was saved while this session was behind: its tray follows.
+        if let Some(env) = &self.env {
+            let config = env.saver.config();
+            self.open[at].ws.update(cx, |ws, cx| {
+                ws.facts.set_config(config);
+                cx.notify();
+            });
+        }
+        let key = self.open[at].key;
+        self.withdraw(key, cx);
+        if let Some(link) = self.open[at].ws.read(cx).link().cloned() {
+            let weak = self.open[at].ws.downgrade();
+            super::settings::register(&link, weak, cx);
+        }
+        let _ = window;
+        cx.notify();
+    }
+
+    /// Everything about the session `key` that was announced is taken back:
+    /// the person is looking at it.
+    fn withdraw(&mut self, key: u64, cx: &mut Context<Self>) {
+        let before = self.toasts.len();
+        self.toasts.retain(|toast| toast.notice.session != key);
+        let tags: Vec<String> = self
+            .posted
+            .iter()
+            .filter(|tag| notify::parse_tag(tag).is_some_and(|(session, _)| session == key))
+            .cloned()
+            .collect();
+        for tag in tags {
+            self.poster.dismiss(&tag, cx);
+            self.posted.remove(&tag);
+        }
+        if before != self.toasts.len() {
+            cx.notify();
+        }
+    }
+
+    fn sync_looking(&mut self, cx: &mut Context<Self>) {
+        for (at, slot) in self.open.iter().enumerate() {
+            let looking = at == self.front && self.active;
+            slot.ws.update(cx, |ws, cx| ws.set_looking(looking, cx));
+        }
+    }
+
+    /// A session in the folder `path`, new: the one already there and empty
+    /// if there is one, else a fresh agent.
+    pub fn new_session(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let empty = self.open.iter().position(|slot| {
+            directory::position(&self.groups, &slot.path)
+                == directory::position(&self.groups, &path)
+                && slot.ws.read(cx).is_empty()
+                && slot.ws.read(cx).current.is_none()
+        });
+        if let Some(at) = empty {
+            self.switch_to(at, window, cx);
+            return;
+        }
+        self.group_at(&path);
+        self.start(path, None, window, cx);
+    }
+
+    /// Open the session `id`: in front if it is open, else on an agent
+    /// started in its folder, with its turns put back. `find` brings the
+    /// turn that holds it into view.
+    pub fn open_session(
+        &mut self,
+        id: &str,
+        find: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(at) = self.slot_of_id(id, cx) {
+            self.switch_to(at, window, cx);
+            if let Some(find) = find {
+                self.reveal(at, &find, cx);
+            }
+            return;
+        }
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        let id = id.to_string();
+        // The folder it was saved in: a listed session says so; one found
+        // by search may be in a workspace not listed yet.
+        let known = self
+            .groups
+            .iter()
+            .find(|group| group.saved.iter().any(|row| row.id == id))
+            .map(|group| group.path.clone());
+        if let Some(path) = known {
+            self.start(path, Some(Resume { id, find }), window, cx);
+            return;
+        }
+        let memory = Arc::clone(&env.memory);
+        let wanted = id.clone();
+        let meta = env
+            .bridge
+            .run(async move { memory.session_meta(&wanted).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Some(meta)) = meta.await else {
+                return;
+            };
+            let _ = this.update_in(cx, |shell, window, cx| {
+                let path = PathBuf::from(&meta.cwd);
+                shell.group_at(&path);
+                shell.start(path, Some(Resume { id, find }), window, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Start an agent in `path` and adopt it as a session, resuming one if
+    /// asked.
+    fn start(
+        &mut self,
+        path: PathBuf,
+        resume: Option<Resume>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(env) = self.env.clone() else {
+            self.say(
+                "Sessions start with the app's agents; this window has none.",
+                cx,
+            );
+            return;
+        };
+        let fleet = env.fleet.clone();
+        let folder = path.clone();
+        let started = env
+            .bridge
+            .run(async move { fleet.start(folder).await.map_err(|error| error.to_string()) });
+        cx.spawn_in(window, async move |this, cx| {
+            let started = match started.await {
+                Ok(Ok(started)) => started,
+                Ok(Err(why)) => return fail(&this, why, cx),
+                Err(failed) => return fail(&this, failed.to_string(), cx),
+            };
+            let _ = this.update_in(cx, |shell, window, cx| {
+                shell.adopt_started(started, path, resume, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Make the session of an agent just started, and give it what it opens
+    /// with.
+    fn adopt_started(
+        &mut self,
+        started: Started,
+        path: PathBuf,
+        resume: Option<Resume>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<Workspace>> {
+        let env = self.env.clone()?;
+        let Started {
+            op_tx,
+            events,
+            workspace,
+            facts,
+            code,
+            ..
+        } = started;
+        let events = env.bridge.forward(events, |event| event);
+        let link = Link {
+            bridge: env.bridge.clone(),
+            op_tx,
+            memory: Arc::clone(&env.memory),
+            saver: Arc::clone(&env.saver),
+        };
+        let clock = self.clock;
+        let ws = cx.new(|cx| {
+            let mut ws = Workspace::new(Some(link), Some(events), facts, workspace, window, cx);
+            if clock == Clock::Still {
+                ws.hold_clock_still();
+            }
+            ws
+        });
+        self.adopt(ws.clone(), path.clone(), window, cx);
+        match resume {
+            Some(resume) => self.load(&ws, resume, cx),
+            None => self.gather_starters(&ws, path, code, cx),
+        }
+        Some(ws)
+    }
+
+    /// Put the saved turns of `resume.id` into `ws`, and bring the one with
+    /// `resume.find` into view.
+    fn load(&mut self, ws: &Entity<Workspace>, resume: Resume, cx: &mut Context<Self>) {
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        let memory = Arc::clone(&env.memory);
+        let wanted = resume.id.clone();
+        let loaded = env.bridge.run(async move {
+            memory
+                .load_transcript(&wanted)
+                .await
+                .map_err(|e| e.to_string())
+        });
+        let ws = ws.downgrade();
+        cx.spawn(async move |_, cx| {
+            let messages = match loaded.await {
+                Ok(Ok(messages)) => messages,
+                Ok(Err(why)) => return fail_in(&ws, why, cx),
+                Err(failed) => return fail_in(&ws, failed.to_string(), cx),
+            };
+            let turn = resume
+                .find
+                .as_deref()
+                .and_then(|find| turn_holding(&messages, find));
+            let _ = ws.update(cx, |ws, cx| {
+                ws.resume_saved(resume.id, &messages, cx);
+                if let Some(turn) = turn {
+                    ws.transcript.reveal_turn(turn);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Read what the empty session of `ws` offers, off the window's thread.
+    fn gather_starters(
+        &mut self,
+        ws: &Entity<Workspace>,
+        path: PathBuf,
+        code: Option<Arc<dyn agent::capabilities_core::CodeIntelligence>>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        let memory = Arc::clone(&env.memory);
+        let saved = directory::position(&self.groups, &path)
+            .map(|at| self.groups[at].saved.clone())
+            .unwrap_or_default();
+        let gathered = env.bridge.run(starters::gather(path, saved, memory, code));
+        let ws = ws.downgrade();
+        cx.spawn(async move |_, cx| {
+            if let Ok(starters) = gathered.await {
+                let _ = ws.update(cx, |ws, cx| ws.set_starters(starters, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Bring turn `find` of the session at `at` into view.
+    fn reveal(&mut self, at: usize, find: &str, cx: &mut Context<Self>) {
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        let (Some(id), find) = (self.open[at].ws.read(cx).current.clone(), find.to_string()) else {
+            return;
+        };
+        let memory = Arc::clone(&env.memory);
+        let loaded = env
+            .bridge
+            .run(async move { memory.load_transcript(&id).await.ok() });
+        let ws = self.open[at].ws.downgrade();
+        cx.spawn(async move |_, cx| {
+            if let Ok(Some(messages)) = loaded.await {
+                if let Some(turn) = turn_holding(&messages, &find) {
+                    let _ = ws.update(cx, |ws, cx| {
+                        ws.transcript.reveal_turn(turn);
+                        cx.notify();
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Open another folder as a workspace (`⌘O`), through the platform's
+    /// chooser.
+    pub fn choose_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Open".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = chosen.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update_in(cx, |shell, window, cx| {
+                shell.open_workspace(path, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Add `path` to the sidebar and put a session in it in front.
+    pub fn open_workspace(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.group_at(&path);
+        self.refresh_groups(cx);
+        let there = self.open.iter().position(|slot| {
+            directory::position(&self.groups, &slot.path)
+                == directory::position(&self.groups, &path)
+        });
+        match there {
+            Some(at) => self.switch_to(at, window, cx),
+            None => self.new_session(path, window, cx),
+        }
+        self.keep_soon(cx);
+    }
+
+    fn say(&mut self, text: &str, cx: &mut Context<Self>) {
+        if let Some(front) = self.front().cloned() {
+            front.update(cx, |ws, cx| ws.notice(text.to_string(), cx));
+        }
+    }
+
+    // -- the acts -------------------------------------------------------
+
+    /// Do what a key, a menu item, the palette or a button asked for.
+    pub fn run(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+        match act {
+            Act::NewSession => {
+                let path = self
+                    .front()
+                    .map(|ws| ws.read(cx).folder().to_path_buf())
+                    .or_else(|| self.groups.first().map(|group| group.path.clone()));
+                match path {
+                    Some(path) => self.new_session(path, window, cx),
+                    None => self.choose_workspace(window, cx),
+                }
+            }
+            Act::OpenWorkspace => self.choose_workspace(window, cx),
+            Act::SearchSessions => self.focus_search(window, cx),
+            Act::Switch(n) => self.switch_nth(usize::from(n), window, cx),
+            Act::ToggleSidebar => {
+                self.sidebar_hidden = !self.sidebar_hidden;
+                self.keep_soon(cx);
+                cx.notify();
+            }
+            other => {
+                if let Some(front) = self.front().cloned() {
+                    front.update(cx, |ws, cx| ws.run(other, window, cx));
+                }
+            }
+        }
+    }
+
+    /// `⌘1…9`: the session in the sidebar's `n`th place, opened if it is
+    /// only saved.
+    fn switch_nth(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(entry) = self
+            .rows(cx)
+            .into_iter()
+            .flat_map(|(_, rows)| rows)
+            .nth(n.saturating_sub(1))
+        else {
+            return;
+        };
+        match (entry.slot, entry.id) {
+            (Some(at), _) => self.switch_to(at, window, cx),
+            (None, Some(id)) => self.open_session(&id, None, window, cx),
+            (None, None) => {}
+        }
+    }
+
+    fn on_do(&mut self, action: &Do, window: &mut Window, cx: &mut Context<Self>) {
+        self.run(action.0, window, cx);
+    }
+
+    // -- the sidebar's lists --------------------------------------------
+
+    /// Read each workspace's saved sessions and branch again, off the
+    /// window's thread.
+    pub fn refresh_groups(&mut self, cx: &mut Context<Self>) {
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        for group in &self.groups {
+            let (memory, path) = (Arc::clone(&env.memory), group.path.clone());
+            let wanted = path.clone();
+            let listed = env.bridge.run(async move {
+                sessions::workspace_sessions(|n| memory.list_sessions(n), &wanted).await
+            });
+            let clock = self.clock;
+            cx.spawn(async move |this, cx| {
+                let Ok(listed) = listed.await else {
+                    return;
+                };
+                let rows = sessions::rows(listed, clock.now_utc());
+                let _ = this.update(cx, |shell, cx| {
+                    if let Some(at) = directory::position(&shell.groups, &path) {
+                        shell.groups[at].saved = rows;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+        self.refresh_branches(cx);
+    }
+
+    /// Read each workspace's branch as the workspace-context capability does.
+    fn refresh_branches(&mut self, cx: &mut Context<Self>) {
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        for group in &self.groups {
+            let path = group.path.clone();
+            let wanted = path.clone();
+            let read = env.bridge.run(async move {
+                lulu_sdk::capabilities::workspace_context::git_branch(&wanted).await
+            });
+            cx.spawn(async move |this, cx| {
+                let Ok(branch) = read.await else {
+                    return;
+                };
+                let _ = this.update(cx, |shell, cx| {
+                    if let Some(at) = directory::position(&shell.groups, &path) {
+                        if shell.groups[at].branch != branch {
+                            shell.groups[at].branch = branch;
+                            cx.notify();
+                        }
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// Keep the branches live while the app runs.
+    fn watch_branches(&mut self, cx: &mut Context<Self>) {
+        if self.env.is_none() {
+            return;
+        }
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(BRANCH_EVERY).await;
+            let more = this.update(cx, |shell, cx| {
+                if shell.active {
+                    shell.refresh_branches(cx);
+                }
+            });
+            if more.is_err() {
+                break;
+            }
+        })
+        .detach();
+    }
+
+    // -- what is kept between launches ------------------------------------
+
+    /// Keep the window's state a moment from now (changes come in bursts).
+    fn keep_soon(&mut self, cx: &mut Context<Self>) {
+        if self
+            .env
+            .as_ref()
+            .and_then(|env| env.state_path.as_ref())
+            .is_none()
+        {
+            return;
+        }
+        self.keeping = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(KEEP_AFTER).await;
+            let _ = this.update(cx, Shell::keep_now);
+        }));
+    }
+
+    /// Write the window's state: its size, the pane's width, the sidebar, and
+    /// the workspaces.
+    pub fn keep_now(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.env.as_ref().and_then(|env| env.state_path.clone()) else {
+            return;
+        };
+        let pane_width = self
+            .front()
+            .map(|ws| ws.read(cx).pane_width())
+            .or(self.kept.pane_width);
+        let state = WindowState {
+            size: self.size,
+            pane_width,
+            sidebar_hidden: self.sidebar_hidden,
+            workspaces: self.groups.iter().map(|group| group.path.clone()).collect(),
+        };
+        if state != self.kept {
+            if let Err(error) = state.save(&path) {
+                tracing::warn!(path = %path.display(), %error, "the app's state was not kept");
+            }
+            self.kept = state;
+        }
+    }
+
+    /// The pane's width when the window was last left.
+    #[must_use]
+    pub fn kept_pane_width(&self) -> Option<f32> {
+        self.kept.pane_width
+    }
+}
+
+/// A session's name for a list: its title, else `New session`.
+fn title_of(meta: &SessionMeta) -> String {
+    meta.title
+        .clone()
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or_else(|| "New session".to_string())
+}
+
+/// The turn of a saved transcript that holds `find` (any case), counting your
+/// messages: the first whose message or answer does.
+fn turn_holding(messages: &[agent::model::Message], find: &str) -> Option<usize> {
+    let find = find.to_lowercase();
+    crate::conversation::saved_turns(messages)
+        .iter()
+        .position(|(said, answer)| {
+            said.to_lowercase().contains(&find) || answer.to_lowercase().contains(&find)
+        })
+}
+
+/// Say, in the session in front, why something did not open.
+fn fail(this: &WeakEntity<Shell>, why: String, cx: &mut gpui_kit::AsyncApp) {
+    let _ = this.update(cx, |shell, cx| shell.say(&why, cx));
+}
+
+fn fail_in(ws: &WeakEntity<Workspace>, why: String, cx: &mut gpui_kit::AsyncApp) {
+    let _ = ws.update(cx, |ws, cx| ws.notice(why, cx));
+}
+
+impl Render for Shell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = *tokens(cx);
+        let refocus = std::mem::take(&mut self.refocus);
+        if let Some(front) = self.front().cloned() {
+            // What Pick up says of its session, read here because the session
+            // cannot read the others while it draws.
+            let pick = front
+                .read(cx)
+                .starters
+                .pick_up
+                .as_ref()
+                .map(|pick| pick.id.clone());
+            let meta = pick.and_then(|id| self.meta_of(&id, cx));
+            front.update(cx, |ws, cx| {
+                ws.pick_up_meta = meta;
+                if refocus {
+                    ws.composer_takes_keyboard(window, cx);
+                }
+            });
+        }
+        let sidebar = (!self.sidebar_hidden).then(|| sidebar::render(self, window, cx));
+        let gutter = self
+            .sidebar_hidden
+            .then(|| sidebar::gutter(self, cx).into_any_element());
+        let front = self.front().cloned();
+        gpui_kit::component::h_flex()
+            .id("shell")
+            .test_support()
+            .key_context(keymap::WORKSPACE)
+            .relative()
+            .size_full()
+            .bg(t.bg)
+            .text_color(t.text)
+            .on_action(cx.listener(Self::on_do))
+            .children(sidebar)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .children(front)
+                    .children(gutter),
+            )
+            .children(toast::render(self, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use agent::model::Message;
+
+    use super::*;
+
+    #[test]
+    fn a_search_opens_at_the_first_turn_whose_words_or_answer_hold_it() {
+        let messages = [
+            Message::user("what does the bridge do?"),
+            Message::assistant_text("It hands calls to the runtime."),
+            Message::user("and the Events?"),
+            Message::assistant_text("They come back over a channel."),
+            Message::user("thanks"),
+            Message::assistant_text("Anything else about the channel?"),
+        ];
+        assert_eq!(turn_holding(&messages, "bridge"), Some(0));
+        assert_eq!(
+            turn_holding(&messages, "EVENTS"),
+            Some(1),
+            "any case, in what you said"
+        );
+        assert_eq!(
+            turn_holding(&messages, "channel"),
+            Some(1),
+            "the first of two"
+        );
+        assert_eq!(turn_holding(&messages, "nowhere"), None);
+    }
+}

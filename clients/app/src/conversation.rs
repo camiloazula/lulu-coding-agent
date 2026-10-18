@@ -40,6 +40,12 @@ pub struct Conversation {
     ended: bool,
     /// The conversation has a turn for a block to belong to.
     has_turn: bool,
+    /// What you said to begin the first turn: the session's name until it is
+    /// saved under one.
+    first_message: Option<String>,
+    /// The last turn ended in a problem (a stop, an early end, a failure),
+    /// read once when the turn ended.
+    stopped: bool,
     clock: Clock,
     /// The instant a still clock reads, for every turn and event.
     still_at: Option<Instant>,
@@ -117,9 +123,36 @@ impl Conversation {
             .collect()
     }
 
+    /// Whether the conversation has any turn, which costs nothing to ask.
+    #[must_use]
+    pub fn has_turns(&self) -> bool {
+        self.has_turn
+    }
+
+    /// The first line of what you said to begin the conversation.
+    #[must_use]
+    pub fn first_message(&self) -> Option<&str> {
+        self.first_message.as_deref()
+    }
+
+    /// The last turn ended in a problem: `stopped early` in the sidebar.
+    #[must_use]
+    pub fn stopped(&self) -> bool {
+        self.stopped
+    }
+
+    /// Remember the words that began the conversation.
+    fn remember_first(&mut self, said: &str) {
+        if self.first_message.is_none() {
+            self.first_message = said.lines().next().map(str::to_string);
+        }
+    }
+
     /// A new turn for `prompt`, running.
     pub fn begin(&mut self, prompt: String) {
         self.leave_question();
+        self.stopped = false;
+        self.remember_first(&prompt);
         self.has_turn = true;
         let now = self.now();
         self.transcript.begin_at(
@@ -137,6 +170,29 @@ impl Conversation {
         self.has_turn = true;
         let now = self.now();
         self.transcript.begin_at(None, now);
+    }
+
+    /// Put a saved session's turns into the conversation, settled: each is
+    /// what you said and the answer it was saved with (a session saves each
+    /// turn as that pair and nothing between: `sessions.md`). Nothing runs.
+    pub fn replay(&mut self, turns: impl IntoIterator<Item = (String, String)>) {
+        for (message, answer) in turns {
+            self.has_turn = true;
+            self.remember_first(&message);
+            let now = self.now();
+            self.transcript.begin_at(
+                Some(UserMessage {
+                    text: message,
+                    verb_len: None,
+                }),
+                now,
+            );
+            if !answer.trim().is_empty() {
+                self.transcript.push(Block::Text { text: answer });
+            }
+            self.transcript.finish();
+            self.take_all();
+        }
     }
 
     /// Put `blocks` into the conversation, settled, in order with the rest
@@ -209,6 +265,8 @@ impl Conversation {
             AgentEvent::SessionCleared => {
                 self.transcript.clear();
                 self.has_turn = false;
+                self.first_message = None;
+                self.stopped = false;
                 self.leave_question();
                 return Effect::None;
             }
@@ -239,6 +297,23 @@ impl Conversation {
                 self.question = Some(prompt);
                 return Effect::None;
             }
+            // The agent asks before it starts a call it gates: the step the
+            // question is about starting is not the turn moving on.
+            AgentEvent::ToolStart { call_id, label, .. }
+                if self
+                    .question
+                    .as_ref()
+                    .is_some_and(|q| q.call_id.as_deref() == Some(call_id.as_str())) =>
+            {
+                if let Some(prompt) = &mut self.question {
+                    prompt.label = label.clone();
+                }
+                self.waiting = Some(
+                    format!("{} {}", label.verb, target_words(&label.target))
+                        .trim()
+                        .to_string(),
+                );
+            }
             AgentEvent::ToolStart { .. }
             | AgentEvent::ToolEnd { .. }
             | AgentEvent::TurnIdle
@@ -248,6 +323,15 @@ impl Conversation {
         let now = self.now();
         let applied = self.transcript.apply_at(event, now);
         self.take_all();
+        if matches!(event, AgentEvent::TurnIdle) {
+            // Read once, as the turn ends: asking the reducer for its turns
+            // costs the whole conversation.
+            self.stopped = self
+                .transcript
+                .turns()
+                .last()
+                .is_some_and(|turn| turn.problem.is_some());
+        }
         if applied.finished {
             self.leave_question();
             self.ended = true;
@@ -270,6 +354,49 @@ impl Conversation {
             _ => None,
         })
     }
+}
+
+/// The turns a saved transcript holds, as what you said and the answer: a
+/// user message begins one, and the assistant's text after it is its answer.
+/// Messages that are neither (the system's, a tool's) are not a turn.
+pub fn saved_turns(messages: &[agent::model::Message]) -> Vec<(String, String)> {
+    use agent::model::{Part, Role};
+
+    let text_of = |message: &agent::model::Message| {
+        message
+            .parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Text { content } => Some(content.as_ref()),
+                _ => None,
+            })
+            .collect::<Vec<&str>>()
+            .join("\n")
+    };
+    let mut turns: Vec<(String, String)> = Vec::new();
+    for message in messages {
+        match message.role {
+            Role::User => {
+                let said = text_of(message);
+                if !said.trim().is_empty() {
+                    turns.push((said, String::new()));
+                }
+            }
+            Role::Assistant => {
+                if let Some((_, answer)) = turns.last_mut() {
+                    let more = text_of(message);
+                    if !more.trim().is_empty() {
+                        if !answer.is_empty() {
+                            answer.push_str("\n\n");
+                        }
+                        answer.push_str(&more);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    turns
 }
 
 /// A step's target in words: a path as the call gave it, or the text.
@@ -399,6 +526,55 @@ mod tests {
         assert_eq!(conversation.waiting.as_deref(), Some("Read src/lib.rs"));
         conversation.apply(&AgentEvent::TurnIdle);
         assert_eq!(conversation.waiting, None);
+    }
+
+    #[test]
+    fn a_saved_session_is_replayed_as_settled_turns() {
+        use agent::model::Message;
+
+        let messages = [
+            Message::system("the prompt"),
+            Message::user("what does the bridge do?"),
+            Message::assistant_text("It hands calls to the runtime."),
+            Message::user("and events?"),
+            Message::assistant_text("They come back over a channel."),
+        ];
+        let turns = saved_turns(&messages);
+        assert_eq!(turns.len(), 2);
+        let mut conversation = Conversation::default();
+        conversation.replay(turns);
+        assert!(!conversation.running());
+        let shown = conversation.turns();
+        assert_eq!(shown.len(), 2);
+        assert_eq!(shown[0].message, Some("what does the bridge do?"));
+        assert!(shown.iter().all(|turn| turn.done));
+        assert!(shown[1].blocks.iter().any(|block| matches!(
+            block,
+            Block::Text { text } if text == "They come back over a channel."
+        )));
+    }
+
+    #[test]
+    fn a_question_asked_before_its_step_starts_survives_the_start() {
+        let mut conversation = Conversation::default();
+        conversation.begin("q".to_string());
+        // The real agent asks first, then announces the call.
+        conversation.apply(&AgentEvent::ApprovalRequest {
+            approval_id: 1,
+            tool_name: "read".to_string(),
+            args: serde_json::json!({}),
+            call_id: "c".to_string(),
+            session_rule: None,
+        });
+        conversation.apply(&step("c"));
+        assert_eq!(
+            conversation.question.as_ref().map(|q| q.approval_id),
+            Some(1)
+        );
+        assert_eq!(conversation.waiting.as_deref(), Some("Read src/lib.rs"));
+        // Another call starting means the turn moved on.
+        conversation.apply(&step("d"));
+        assert!(conversation.question.is_none());
     }
 
     #[test]

@@ -427,6 +427,28 @@ impl Store {
     }
 }
 
+/// The files a saved session's tools wrote, from its record on disk, without
+/// an agent or any file's content: `dir` is the session's `changes` folder
+/// (relative to `workspace`, as `SessionLayout::changes` gives it). Paths
+/// come back relative to `workspace`, sorted; a file the session put back is
+/// still listed, since the record keeps what the session touched. Lines the
+/// record does not trust (a path outside the workspace) are skipped, as on a
+/// resume. For a frontend's starters (`app.md` §9.16).
+#[must_use]
+pub fn recorded_paths(workspace: &Path, dir: &Path) -> Vec<PathBuf> {
+    let store = Store {
+        workspace: workspace.to_path_buf(),
+        dir: dir.to_path_buf(),
+        roots: vec![workspace.to_path_buf()],
+    };
+    store
+        .load()
+        .files
+        .into_keys()
+        .filter_map(|path| path.strip_prefix(workspace).ok().map(Path::to_path_buf))
+        .collect()
+}
+
 /// The session's record. See the module docs.
 #[derive(Default)]
 pub(crate) struct ChangeRecord {

@@ -53,6 +53,16 @@ pub async fn reload_agent(
     let agent = match op_tx {
         None => None,
         Some(op_tx) => {
+            // The other sessions' agents rebuild from it when they are next
+            // idle, never under a turn that is running (`RefreshConfig`).
+            for other in saver.other_agents(&op_tx) {
+                let _ = other
+                    .send(AgentOp::RefreshConfig {
+                        cfg: config.clone(),
+                        session_id: String::new(),
+                    })
+                    .await;
+            }
             let (reply, answer) = tokio::sync::oneshot::channel();
             let sent = op_tx
                 .send(AgentOp::ReloadConfig {

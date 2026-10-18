@@ -13,7 +13,8 @@ use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, HeadlessAppContext};
 use lulu_app::bridge::Bridge;
-use lulu_app::views::{Link, Workspace};
+use lulu_app::views::{Env, Link, Shell, Workspace};
+use lulu_app::window_state::WindowState;
 use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
@@ -46,12 +47,20 @@ fn fake_openai_recording(runtime: &tokio::runtime::Runtime) -> (String, Arc<Mute
                 if !head.starts_with("GET ") {
                     recorded.lock().unwrap().push(body.clone());
                 }
+                // A turn of the sessions test may be made to take its time, so
+                // that two of them overlap.
+                let (delay, _) = super::sessions::scripted(&body);
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
+                }
                 let (content_type, body) = if head.starts_with("GET ") {
                     let models =
                         json!({"object": "list", "data": [{"id": "fake", "object": "model"}, {"id": "fake-2", "object": "model"}]});
                     ("application/json", models.to_string())
                 } else if let Some(step) = review_step(&body) {
                     ("text/event-stream", super::review::stream(step))
+                } else if let (_, Some(custom)) = super::sessions::scripted(&body) {
+                    ("text/event-stream", custom)
                 } else {
                     ("text/event-stream", stream())
                 };
@@ -179,13 +188,14 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     let lulu_app::boot::Booted {
         op_tx,
         events,
-        task,
+        fleet,
         memory,
         workspace: folder,
         facts,
         saver,
         integrations: _,
         catalog,
+        code,
         notices,
         telemetry,
     } = booted;
@@ -205,6 +215,16 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     let snapshots = op_tx.clone();
     let ops = op_tx.clone();
     let events = bridge.forward(events, |event| event);
+    let state_path = home.path().join(lulu_app::window_state::FILE);
+    let env = Env {
+        fleet: fleet.clone(),
+        bridge: bridge.clone(),
+        memory: Arc::clone(&memory),
+        saver: Arc::clone(&saver),
+        state_path: Some(state_path.clone()),
+    };
+    let memory_handle = Arc::clone(&memory);
+    let kept_saver = Arc::clone(&saver);
     let link = Link {
         bridge: bridge.clone(),
         op_tx,
@@ -212,10 +232,12 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
         saver,
     };
     let mut entity = None;
+    let mut shell_out = None;
     let handle = cx
         .open_window(
             size(px(lulu_app::WINDOW_SIZE.0), px(lulu_app::WINDOW_SIZE.1)),
             |window, cx| {
+                let folder_path = folder.clone();
                 let ws = cx.new(|cx| {
                     let mut ws =
                         Workspace::new(Some(link), Some(events), facts, folder, window, cx);
@@ -226,11 +248,19 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
                     ws
                 });
                 entity = Some(ws.clone());
-                cx.new(|cx| Root::new(ws, window, cx))
+                let shell = cx.new(|cx| {
+                    let mut shell = Shell::new(Some(env), WindowState::default(), window, cx);
+                    shell.hold_clock_still();
+                    shell.adopt_first(ws, folder_path, code, window, cx);
+                    shell
+                });
+                shell_out = Some(shell.clone());
+                cx.new(|cx| Root::new(shell, window, cx))
             },
         )
         .unwrap();
     let ws = entity.unwrap();
+    let shell = shell_out.unwrap();
     cx.update_window(handle.into(), |_, window, cx| {
         window.render_frame(cx);
         // A setting chosen in the same breath as the message must land on the
@@ -251,7 +281,9 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
         cx.run_until_parked();
         let done = cx.update(|cx| {
             let state = ws.read(cx);
-            !state.conversation.running() && state.current.is_some() && !state.sessions.is_empty()
+            !state.conversation.running()
+                && state.current.is_some()
+                && !shell.read(cx).groups()[0].saved.is_empty()
         });
         if done {
             break;
@@ -285,14 +317,12 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
                 .any(|block| matches!(block, Block::Stats { .. })),
             "the turn's footer"
         );
+        let saved = &shell.read(cx).groups()[0].saved;
         assert_eq!(
-            state.sessions[0].title, "say hello",
+            saved[0].title, "say hello",
             "the saved session is listed under its first message"
         );
-        assert_eq!(
-            state.current.as_deref(),
-            Some(state.sessions[0].id.as_str())
-        );
+        assert_eq!(state.current.as_deref(), Some(saved[0].id.as_str()));
         // The start's notices reach the window, as the TUI shows them.
         assert!(
             state
@@ -350,9 +380,19 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
 
     super::review::then_review_the_changes(&mut cx, handle.into(), &ws, &workspace);
 
+    super::sessions::then_two_workspaces(
+        &mut cx,
+        handle.into(),
+        &shell,
+        &memory_handle,
+        &bridge,
+        &kept_saver,
+        &state_path,
+    );
+
     bridge
-        .block_on_for(DEADLINE, lulu_app::boot::shutdown(task))
-        .expect("the agent stops");
+        .block_on_for(DEADLINE, async move { fleet.shutdown().await })
+        .expect("the agents stop");
     drop(telemetry);
 }
 

@@ -733,7 +733,8 @@ pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
                 )
             });
             entity = Some(workspace.clone());
-            cx.new(|cx| Root::new(workspace, window, cx))
+            let shell = lulu_app::views::Shell::over(workspace, window, cx);
+            cx.new(|cx| Root::new(shell, window, cx))
         })
         .unwrap();
     let workspace = entity.unwrap();

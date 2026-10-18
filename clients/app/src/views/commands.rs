@@ -9,7 +9,9 @@ use std::time::Duration;
 use agent::capabilities_core::{CommandScope, SessionMeta, SlashOutcome, SEARCH_SCOPE};
 use agent::commands::Builtin;
 use agent::AgentOp;
-use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, KeyDownEvent, Window};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, Focusable as _, KeyDownEvent, WeakEntity, Window,
+};
 
 use super::palette::{Palette, PaletteEvent};
 use super::{help, settings, Which, Workspace};
@@ -55,12 +57,6 @@ impl Workspace {
     #[must_use]
     pub fn open_popover_kind(&self) -> Option<Which> {
         self.composer.open_kind()
-    }
-
-    /// Whether `⌘B` hid the sidebar.
-    #[must_use]
-    pub fn sidebar_hidden(&self) -> bool {
-        self.sidebar_hidden
     }
 
     /// Give the palette the saved sessions of every workspace; for a
@@ -232,7 +228,7 @@ impl Workspace {
                             cx,
                         );
                     }
-                    Target::Session(_) => self.unavailable(&row.label, cx),
+                    Target::Session(id) => self.open_in_shell(id, window, cx),
                 }
             }
         }
@@ -349,7 +345,7 @@ impl Workspace {
     }
 
     /// Do what a key, a menu item, the palette or a button asked for.
-    fn run(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::views) fn run(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         match act {
             Act::Palette => self.open_palette(Scope::Everything, window, cx),
             Act::Command(Builtin::Keys) => help::open(HelpSection::Keys, cx),
@@ -376,10 +372,14 @@ impl Workspace {
             Act::Command(Builtin::Compact) => self.compact_now(cx),
             // `⇧⇥`: the composer's own path, whoever asked.
             Act::CycleMode => self.cycle_mode(cx),
-            Act::ToggleSidebar => {
-                self.sidebar_hidden = !self.sidebar_hidden;
-                cx.notify();
-            }
+            // The window's own: the sessions, the workspaces, the sidebar.
+            Act::NewSession
+            | Act::OpenWorkspace
+            | Act::SearchSessions
+            | Act::Switch(_)
+            | Act::ToggleSidebar => self.ask_shell(act, window, cx),
+            // The sidebar's search is how the app finds a session to resume.
+            Act::Command(Builtin::Resume) => self.ask_shell(Act::SearchSessions, window, cx),
             // The palette, then the popover, then the pane, then the window
             // (§6).
             Act::CloseTop if self.palette.is_some() => self.close_palette(window, cx),
@@ -394,6 +394,35 @@ impl Workspace {
             // there, and says so until that part is (`Act::built`).
             other => self.unavailable(&other.name(), cx),
         }
+    }
+
+    /// Ask the window this session is one of to do `act`, once this update is
+    /// over (it updates the sessions, this one among them).
+    fn ask_shell(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(shell) = self.shell.as_ref().and_then(WeakEntity::upgrade) else {
+            self.unavailable(&act.name(), cx);
+            return;
+        };
+        window.defer(cx, move |window, cx| {
+            shell.update(cx, |shell, cx| shell.run(act, window, cx));
+        });
+    }
+
+    /// Open the saved session `id` in the window, in front.
+    pub(in crate::views) fn open_in_shell(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(shell) = self.shell.as_ref().and_then(WeakEntity::upgrade) else {
+            self.unavailable("Sessions", cx);
+            return;
+        };
+        let id = id.to_string();
+        window.defer(cx, move |window, cx| {
+            shell.update(cx, |shell, cx| shell.open_session(&id, None, window, cx));
+        });
     }
 
     /// Say, once, that `what` is not built yet.

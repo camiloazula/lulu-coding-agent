@@ -42,8 +42,13 @@ use crate::keymap::{self, Act};
 use crate::review::ChangeRow;
 use crate::theme::{tokens, Tokens};
 
-/// The pane's width beside the transcript (§7).
+/// The pane's width beside the transcript (§7), until the person drags its
+/// edge; the width they leave it at is kept between launches.
 pub const WIDTH: f32 = 480.;
+/// The least and the most the pane may be dragged to, and the room the
+/// transcript keeps beside it.
+pub const WIDTH_RANGE: (f32, f32) = (320., 760.);
+const TRANSCRIPT_LEAST: f32 = 360.;
 /// Under this width the pane replaces the transcript (§7).
 pub const REPLACES_BELOW: f32 = 1280.;
 /// A row of content text: the pane's line height.
@@ -124,6 +129,10 @@ pub struct Pane {
     busy: bool,
     /// Steps the window added itself, for their ids.
     runs: u32,
+    /// How wide it is beside the transcript.
+    width: f32,
+    /// The edge is being dragged.
+    resizing: bool,
 }
 
 impl Pane {
@@ -145,6 +154,8 @@ impl Pane {
             commit: None,
             busy: false,
             runs: 0,
+            width: WIDTH,
+            resizing: false,
         }
     }
 
@@ -179,6 +190,50 @@ impl Workspace {
     /// cancel it (`AgentOp::Cancel` answers it `Denied`, nothing runs).
     pub(in crate::views) fn pane_run_waits(&self) -> bool {
         self.pane.busy && self.conversation.waiting.is_some()
+    }
+
+    /// How wide the pane is beside the transcript.
+    #[must_use]
+    pub fn pane_width(&self) -> f32 {
+        self.pane.width
+    }
+
+    /// Set the pane's width, within what it may be.
+    pub fn set_pane_width(&mut self, width: f32, cx: &mut Context<Self>) {
+        let width = width.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1);
+        if (self.pane.width - width).abs() > 0.5 {
+            self.pane.width = width;
+            cx.notify();
+        }
+    }
+
+    /// The pointer moved while the pane's edge is held: the pane is as wide
+    /// as the window is from the pointer to its right edge, leaving the
+    /// transcript room.
+    pub(super) fn drag_pane_edge(
+        &mut self,
+        event: &gpui_kit::MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.pane.resizing {
+            return;
+        }
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.pane.resizing = false;
+            return;
+        }
+        let viewport = window.viewport_size().width.as_f32();
+        let room = viewport - super::sidebar::WIDTH - TRANSCRIPT_LEAST;
+        self.set_pane_width((viewport - event.position.x.as_f32()).min(room), cx);
+    }
+
+    /// The pointer was let go: the edge is dropped.
+    pub(super) fn drop_pane_edge(&mut self, cx: &mut Context<Self>) {
+        if self.pane.resizing {
+            self.pane.resizing = false;
+            cx.notify();
+        }
     }
 
     /// Whether the pane is open.
@@ -532,12 +587,32 @@ pub(super) fn render(
                 }
             }),
         )
-        .when(beside, |pane| pane.w(px(WIDTH)).flex_none())
+        .relative()
+        .when(beside, |pane| pane.w(px(ws.pane.width)).flex_none())
         .when(!beside, |pane| pane.flex_1().min_w_0())
         .h_full()
         .bg(t.sunk)
         .when(beside, |pane| pane.border_l_1().border_color(t.line))
         .text_size(px(13.))
+        .children(beside.then(|| {
+            // The edge: held and dragged, it sets the pane's width.
+            div()
+                .id("pane-edge")
+                .test_support()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(px(-3.))
+                .w(px(6.))
+                .cursor_col_resize()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|ws, _, _, cx| {
+                        ws.pane.resizing = true;
+                        cx.stop_propagation();
+                    }),
+                )
+        }))
         .child(tabs(ws.pane.tab, step_count, change_count, &t, cx))
         .child(body)
         .child(widgets::keys_row(&keys, &t))

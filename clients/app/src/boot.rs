@@ -5,30 +5,30 @@
 //! registry from `lulu_sdk::capabilities`, the keys and their notices from
 //! `agent::boot_keys`. The home is `LULU_HOME` or `~/.lulu`, keys come from
 //! the OS keyring under the home's service (`LULU_KEYRING=memory` or
-//! `unavailable` as in the TUI), and nothing here writes a config file.
+//! `unavailable` as in the TUI), and nothing here writes a config file. The
+//! agents themselves are started by the [`Fleet`], the first one here and the
+//! others as sessions open (`app.md` §13).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use agent::boot_keys::KeySource;
-use agent::capabilities_core::{Capability, SessionMemory};
-use agent::{Agent, AgentEvent, AgentOp, AgentTask, Config, StorageDirs};
+use agent::capabilities_core::{Capability, CodeIntelligence, SessionMemory};
+use agent::{AgentEvent, AgentOp, Config, StorageDirs};
 use tokio::sync::mpsc;
 
 use crate::catalog::Catalog;
 use crate::facts::Facts;
+use crate::fleet::{Fleet, Started};
 use crate::settings::Saver;
 use crate::views::settings::Integrations;
-
-/// How long the agent gets to tear down when the window closes.
-const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
 
 /// A started agent, and what the window shows about it.
 pub struct Booted {
     pub op_tx: mpsc::Sender<AgentOp>,
     pub events: mpsc::Receiver<AgentEvent>,
-    pub task: AgentTask,
+    /// What starts the agents of the other sessions, and stops them all.
+    pub fleet: Fleet,
     /// The memory capability's sessions: the sidebar lists them.
     pub memory: Arc<dyn SessionMemory>,
     /// The folder the agent works in.
@@ -41,6 +41,9 @@ pub struct Booted {
     pub integrations: Integrations,
     /// The skills and tools the palette and Help list.
     pub catalog: Catalog,
+    /// What the workspace's code capability says, for the empty session's
+    /// starters.
+    pub code: Option<Arc<dyn CodeIntelligence>>,
     /// One-time notices from the start (an ignored `api_key:` line, a key a
     /// project config may not use, what a project config was refused), as
     /// the TUI shows them.
@@ -82,10 +85,17 @@ pub fn key_source() -> KeySource {
     )
 }
 
-/// Build the agent and start it, with keys from [`key_source`]. Call on the
-/// bridge's runtime: the agent spawns its loop there.
-pub async fn boot() -> anyhow::Result<Booted> {
-    boot_with(key_source()).await
+/// Build the agent and start it in `workspace`, with keys from
+/// [`key_source`]. Call on the bridge's runtime: the agent spawns its loop
+/// there.
+pub async fn boot(workspace: PathBuf) -> anyhow::Result<Booted> {
+    boot_in(key_source(), workspace).await
+}
+
+/// [`boot`] with provider keys from `keys` and the folder the process runs in
+/// as the workspace.
+pub async fn boot_with(keys: KeySource) -> anyhow::Result<Booted> {
+    boot_in(keys, std::env::current_dir()?).await
 }
 
 /// [`boot`] with provider keys from `keys`: a test hands it a source in
@@ -94,7 +104,7 @@ pub async fn boot() -> anyhow::Result<Booted> {
 /// factories are read on threads of their own; the keys are fetched as the
 /// TUI fetches them (`agent::boot_keys::prepare_off_thread`), with the same
 /// one-time notices.
-pub async fn boot_with(keys: KeySource) -> anyhow::Result<Booted> {
+pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Booted> {
     let credentials = keys.run_store();
     let storage = StorageDirs::lulu_home();
     let memory_capability = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
@@ -103,9 +113,9 @@ pub async fn boot_with(keys: KeySource) -> anyhow::Result<Booted> {
         [memory_capability.clone(), mcp.clone(), browser.clone()];
     let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
     let integrations = Integrations {
-        registry: Arc::clone(&registry),
-        mcp,
-        browser,
+        registry,
+        mcp: mcp.clone(),
+        browser: browser.clone(),
     };
 
     let logs = storage.logs();
@@ -135,50 +145,34 @@ pub async fn boot_with(keys: KeySource) -> anyhow::Result<Booted> {
     notices.extend(project_notices(cfg.clone(), global.clone()).await?);
     let mut writer = agent::config_writer::ConfigWriter::new(agent::config::user_config_path());
     writer.set_credentials(credentials);
-    let saver = Arc::new(Saver::new(cfg.clone(), global, writer));
+    let saver = Arc::new(Saver::new(cfg, global, writer));
 
-    let (reply, built) = tokio::sync::oneshot::channel();
-    let options = agent::BuildAgentOptions {
-        config: Some(cfg),
-        registry: Some(registry),
-        storage: Some(storage),
-        ..agent::BuildAgentOptions::default()
-    };
-    std::thread::Builder::new()
-        .name("lulu-app-boot".to_string())
-        .spawn(move || {
-            let _ = reply.send(agent::panics::catch(|| agent::build_agent(options)));
-        })?;
-    let bundle = built
-        .await?
-        .map_err(|payload| {
-            anyhow::anyhow!(
-                "building the agent panicked: {}",
-                crate::bridge::panic_message(payload.as_ref())
-            )
-        })?
-        .map_err(|error| anyhow::anyhow!("cannot build the agent: {error}"))?;
-    let workspace = bundle
-        .workspace_dirs()
-        .first()
-        .cloned()
-        .map_or_else(std::env::current_dir, Ok)?;
-    let memory = bundle
-        .session_memory()
-        .unwrap_or_else(|| memory_capability.handle());
-    let facts = Facts::new((*bundle.config).clone(), bundle.model.clone());
-    let catalog = Catalog::of(&bundle);
-    let (op_tx, events, task) = Agent::new(bundle).start();
+    let fleet = Fleet::new(
+        memory_capability.clone(),
+        mcp,
+        browser,
+        saver.clone(),
+        storage,
+    );
+    let Started {
+        op_tx,
+        events,
+        workspace,
+        facts,
+        catalog,
+        code,
+    } = fleet.start(workspace).await?;
     Ok(Booted {
         op_tx,
         events,
-        task,
-        memory,
+        memory: fleet.sessions(),
+        fleet,
         workspace,
         facts,
         saver,
         integrations,
         catalog,
+        code,
         notices: notices.iter().map(|notice| shown(notice)).collect(),
         telemetry,
     })
@@ -212,15 +206,4 @@ async fn project_notices(cfg: Config, global: Config) -> anyhow::Result<Vec<Stri
 /// disk, so control characters are dropped before it is drawn.
 fn shown(notice: &str) -> String {
     notice.chars().filter(|c| !c.is_control()).collect()
-}
-
-/// Ask the agent to tear down and wait for it, for [`SHUTDOWN_LIMIT`] at
-/// most; past it the loop is stopped where it is.
-pub async fn shutdown(task: AgentTask) {
-    task.request_shutdown();
-    let abort = task.abort_handle();
-    if tokio::time::timeout(SHUTDOWN_LIMIT, task).await.is_err() {
-        tracing::warn!("the agent did not stop in time; stopping it");
-        abort.abort();
-    }
 }
