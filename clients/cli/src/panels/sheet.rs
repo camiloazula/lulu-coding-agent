@@ -68,10 +68,8 @@ impl Scope {
     pub(crate) fn words(&self, home: &str) -> String {
         match self {
             Scope::Session => "applies to this session".to_string(),
-            Scope::Saved => format!("saved to {home}/config.yaml"),
-            Scope::SavedWithKeys => {
-                format!("saved to {home}/config.yaml · API keys in the OS keyring")
-            }
+            Scope::Saved => agent::present::saved_scope(home, false),
+            Scope::SavedWithKeys => agent::present::saved_scope(home, true),
             Scope::Sessions => format!("saved in {home}/sessions"),
             Scope::ReadOnly => "read-only".to_string(),
             Scope::Folder(folder) => format!("in {folder}"),
@@ -98,15 +96,6 @@ pub(crate) enum RowKind {
     Action { destructive: bool },
     /// `locked`; no key, and the cursor skips it.
     Locked,
-}
-
-/// A row an owner declares once: its id and its label together, so no
-/// table of labels runs beside the ids.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct RowId {
-    /// What the owner knows the row by; events name it.
-    pub(crate) id: &'static str,
-    pub(crate) label: &'static str,
 }
 
 /// One row of a sheet.

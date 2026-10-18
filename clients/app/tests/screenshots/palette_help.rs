@@ -411,13 +411,13 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
 
     // A command whose part of the app is not built says so in the
     // transcript's notices, once.
-    composer(&mut cx, handle, &ws, "/settings");
+    composer(&mut cx, handle, &ws, "/resume");
     press(&mut cx, handle, "enter");
     cx.update(|cx| {
         assert!(ws
             .read(cx)
             .notices
-            .contains(&"/settings is not available yet".to_string()));
+            .contains(&"/resume is not available yet".to_string()));
     });
     composer(&mut cx, handle, &ws, "");
 

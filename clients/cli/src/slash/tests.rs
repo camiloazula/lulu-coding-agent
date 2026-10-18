@@ -81,7 +81,7 @@ fn no_command_names_one_provider_of_a_slot() {
     }
     let mut members = Vec::new();
     for (slot, names) in slots.iter().filter(|(_, names)| names.len() > 1) {
-        let (listed, _) = panels::capabilities::slot_members(&cfg, &registry, slot);
+        let (listed, _) = agent::capability_rows::slot_members(&cfg, &registry, slot);
         for name in names {
             members.push((*name).to_string());
             members.push(name.trim_start_matches(slot).trim_matches('-').to_string());

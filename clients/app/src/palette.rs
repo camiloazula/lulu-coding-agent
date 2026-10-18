@@ -19,6 +19,7 @@ use agent::capabilities_core::SessionMeta;
 use crate::catalog::Catalog;
 use crate::keymap;
 use crate::menus;
+use crate::sections::Section;
 
 /// How many sessions an empty query lists.
 pub const RECENT_SESSIONS: usize = 5;
@@ -227,22 +228,22 @@ struct Setting {
 
 /// The Settings group: a row for each of `app.md` §10's twelve sections,
 /// with the value it holds where the tray knows it. The Settings window
-/// (#462) replaces this list with its own section type.
+/// reads its section names from `crate::sections`.
 const SETTINGS: [Setting; 12] = [
     Setting {
-        section: "Providers",
+        section: Section::Providers.name(),
         row: "Providers",
         description: "The providers lulu talks to: add, edit or remove one",
         value: |_| String::new(),
     },
     Setting {
-        section: "Defaults",
+        section: Section::Defaults.name(),
         row: "Model",
         description: "The model new sessions use",
         value: |values| values.model.clone(),
     },
     Setting {
-        section: "Effort and thinking",
+        section: Section::Effort.name(),
         row: "Reasoning",
         description: "The reasoning effort, and thinking on or off",
         value: |values| {
@@ -254,55 +255,55 @@ const SETTINGS: [Setting; 12] = [
         },
     },
     Setting {
-        section: "Permissions",
+        section: Section::Permissions.name(),
         row: "Mode",
         description: "What lulu asks before a write or a command",
         value: |values| values.mode.clone(),
     },
     Setting {
-        section: "Profiles",
+        section: Section::Profiles.name(),
         row: "Profile",
         description: "Which convention files lulu reads",
         value: |values| values.profile.clone(),
     },
     Setting {
-        section: "Capabilities",
+        section: Section::Capabilities.name(),
         row: "Capabilities",
         description: "Turn capabilities on or off",
         value: |_| String::new(),
     },
     Setting {
-        section: "MCP servers",
+        section: Section::Mcp.name(),
         row: "Servers",
         description: "Servers whose tools lulu may call",
         value: |_| String::new(),
     },
     Setting {
-        section: "Web search",
+        section: Section::WebSearch.name(),
         row: "Provider",
         description: "The provider it uses and each one's key",
         value: |_| String::new(),
     },
     Setting {
-        section: "Browser",
+        section: Section::Browser.name(),
         row: "Browser",
         description: "Headless, window size, Chrome path",
         value: |_| String::new(),
     },
     Setting {
-        section: "Editor and notifications",
+        section: Section::Editor.name(),
         row: "Editor",
         description: "Where a path opens, and what the system is told",
         value: |_| String::new(),
     },
     Setting {
-        section: "Appearance",
+        section: Section::Appearance.name(),
         row: "Theme",
         description: "Dark, light, or follow the system",
         value: |_| String::new(),
     },
     Setting {
-        section: "Logs and telemetry",
+        section: Section::Logs.name(),
         row: "Files",
         description: "The daily log files and span export",
         value: |_| String::new(),

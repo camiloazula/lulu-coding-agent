@@ -276,7 +276,7 @@ pub(super) async fn dispatch_panel_action(
             if app.turn.is_streaming {
                 sys_msg(
                     app,
-                    "Finish or cancel the current turn before restarting the browser.",
+                    agent::present::finish_turn_first("restarting the browser"),
                 );
                 return;
             }
@@ -289,7 +289,7 @@ pub(super) async fn dispatch_panel_action(
                     .restart()
                     .await
                     .map(|()| "Browser restarted.".to_string())
-                    .map_err(|error| format!("Browser restart failed: {error}"));
+                    .map_err(|error| agent::settings_fields::browser::restart_failed(&error));
                 let _ = local_tx.send(operation_result_block(result));
             });
             sys_msg(app, "Browser restart requested.");
@@ -298,7 +298,7 @@ pub(super) async fn dispatch_panel_action(
             if app.turn.is_streaming {
                 sys_msg(
                     app,
-                    "Finish or cancel the current turn before stopping the browser.",
+                    agent::present::finish_turn_first("stopping the browser"),
                 );
                 return;
             }
@@ -306,7 +306,9 @@ pub(super) async fn dispatch_panel_action(
             let browser = app.settings.capabilities.browser.clone();
             tokio::spawn(async move {
                 browser.stop().await;
-                let _ = local_tx.send(operation_result_block(Ok("Browser stopped.".to_string())));
+                let _ = local_tx.send(operation_result_block(Ok(
+                    agent::settings_fields::browser::STOPPED.to_string(),
+                )));
             });
             sys_msg(app, "Browser stop requested.");
         }
@@ -380,7 +382,7 @@ pub(super) async fn dispatch_panel_action(
             if app.turn.is_streaming {
                 sys_msg(
                     app,
-                    "Finish or cancel the current turn before disconnecting MCP servers.",
+                    agent::present::finish_turn_first("disconnecting MCP servers"),
                 );
                 return;
             }
@@ -390,8 +392,8 @@ pub(super) async fn dispatch_panel_action(
                 let result = mcp
                     .disconnect_all()
                     .await
-                    .map(|()| "MCP sessions disconnected.".to_string())
-                    .map_err(|error| format!("MCP disconnect failed: {error}"));
+                    .map(|()| agent::mcp_config::DISCONNECTED.to_string())
+                    .map_err(|error| agent::mcp_config::disconnect_failed(&error));
                 let _ = local_tx.send(operation_result_block(result));
             });
             sys_msg(app, "MCP disconnect requested.");
@@ -403,7 +405,7 @@ fn start_mcp_reload_or_warn(app: &mut App, pending_tx: &PendingReplySender) {
     if app.turn.is_streaming {
         sys_msg(
             app,
-            "Finish or cancel the current turn before reloading MCP servers.",
+            agent::present::finish_turn_first("reloading MCP servers"),
         );
     } else {
         let _ = pending_reply::start_mcp_reload(app, pending_tx);

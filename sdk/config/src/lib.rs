@@ -15,8 +15,8 @@ pub use loader::{
 };
 pub use loader::{project_telemetry, IgnoredProjectTelemetry};
 pub use schema::{
-    api_key_env_var, is_key_variable_name, Config, DiffPalette, LoggerSettings, Profile,
-    TelemetrySettings, ThemeChoice, UiSettings, AGENT_DEFAULT_TEMPERATURE, DEFAULT_EFFORT,
+    api_key_env_var, is_key_variable_name, AppSettings, Config, DiffPalette, LoggerSettings,
+    Profile, TelemetrySettings, ThemeChoice, UiSettings, AGENT_DEFAULT_TEMPERATURE, DEFAULT_EFFORT,
     DEFAULT_PROFILE, DEFAULT_THINKING, SECRET_ENV_VARS,
 };
 pub use secure_storage::FileStamp;

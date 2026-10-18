@@ -7,29 +7,30 @@
 //! - Capabilities that share a slot (the web search providers) are one
 //!   toggle that turns the slot on or off. Which one it uses, and each
 //!   one's settings, live in one section of the integrations page
-//!   ([`slot_members`], [`CapabilitiesSheet::settings_of`]).
+//!   ([`agent::capability_rows::slot_members`],
+//!   [`CapabilitiesSheet::settings_of`]).
 //!
-//! A change rebuilds the agent (`ReloadConfig`) so it applies from the next
-//! turn, never in the middle of one.
+//! The rows and the changes are the SDK's (`agent::capability_rows`), the
+//! same the app's window uses. A change rebuilds the agent (`ReloadConfig`)
+//! so it applies from the next turn, never in the middle of one.
 
 use std::sync::Arc;
 
-use agent::capabilities_core::CapabilitySettingKind;
+use agent::capability_rows::{
+    self, build_rows, cap_id, find_capability, members_of, setting_fields, slot_id, slot_on,
+    CapabilityNode, GroupState, Row as Node, SettingField, SettingFieldKind, CAPABILITY, SETTING,
+    SLOT, SLOT_DESCRIPTION,
+};
+use agent::config_writer::ConfigWriter;
 use agent::Config;
 use agent::Registry;
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
 use crate::format::Unset;
-use agent::config_writer::ConfigWriter;
-
-mod view_model;
 
 #[cfg(test)]
-use agent::capabilities_core::{
-    capability_statuses_from, Capability, CapabilityGroup, CapabilityKind,
-};
-use view_model::{build_rows, CapabilityNode, GroupState, Row as Node};
+use agent::capabilities_core::{capability_statuses_from, Capability, CapabilityKind};
 
 /// What a sub-screen is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,10 +76,7 @@ impl CapabilitiesSheet {
     }
 
     fn find(&self, id: &str) -> Option<&CapabilityNode> {
-        self.nodes.iter().find_map(|node| match node {
-            Node::Capability { cap, .. } if cap.id == id => Some(cap),
-            _ => None,
-        })
+        find_capability(&self.nodes, id)
     }
 
     fn open(&mut self, opened: Opened) {
@@ -117,219 +115,21 @@ impl CapabilitiesSheet {
         }
     }
 
-    /// Apply `change` to the config, save it, and show the result.
-    fn change(
-        &mut self,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-        change: impl Fn(&mut Config),
-    ) -> PanelAction {
-        agent::config_writer::apply_config_change(cfg, global_cfg, writer, change);
+    /// Show the result of a change the SDK made, when it made one: the agent
+    /// reloads.
+    fn changed(&mut self, changed: bool, cfg: &Config) -> PanelAction {
+        if !changed {
+            return PanelAction::None;
+        }
         self.rebuild(cfg);
         PanelAction::ReloadConfig
     }
-
-    /// `enter` on a capability: turn it on or off. A capability that holds
-    /// a slot, or is turned on, takes the slot.
-    fn toggle(
-        &mut self,
-        id: &str,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        let Some(cap) = self.find(id).filter(|cap| !cap.locked).cloned() else {
-            return PanelAction::None;
-        };
-        self.change(cfg, global_cfg, writer, |c| {
-            let enabled = !cap.enabled;
-            if enabled || cap.selected {
-                if let Some(slot) = cap.slot {
-                    c.set_capability_slot(slot.to_string(), cap.id.clone());
-                }
-            }
-            c.capabilities.entry(cap.id.clone()).or_default().enabled = enabled;
-        })
-    }
-
-    /// `enter` on a slot: while one of its members holds it, turn every
-    /// member off; otherwise turn every member on, and the one chosen
-    /// takes it again.
-    fn toggle_slot(
-        &mut self,
-        slot: &str,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        let Some((children, state)) = self.nodes.iter().find_map(|node| match node {
-            Node::Group {
-                slot: id,
-                children,
-                state,
-                ..
-            } if *id == slot => Some((children.clone(), *state)),
-            _ => None,
-        }) else {
-            return PanelAction::None;
-        };
-        if state == GroupState::Locked {
-            return PanelAction::None;
-        }
-        let enable = !slot_on(&children);
-        self.change(cfg, global_cfg, writer, |c| {
-            for cap in children.iter().filter(|cap| !cap.locked) {
-                c.capabilities.entry(cap.id.clone()).or_default().enabled = enable;
-            }
-        })
-    }
-
-    /// A setting's new value, from the field editor (`text`) or a toggle
-    /// (`None`: the other boolean).
-    fn set(
-        &mut self,
-        row: &str,
-        text: Option<&str>,
-        cfg: &mut Arc<Config>,
-        global_cfg: &mut Arc<Config>,
-        writer: &ConfigWriter,
-    ) -> PanelAction {
-        let Some((id, key)) = setting_of(row) else {
-            return PanelAction::None;
-        };
-        let Some(setting) = self
-            .find(id)
-            .and_then(|cap| cap.settings.iter().find(|setting| setting.key() == key))
-            .copied()
-        else {
-            return PanelAction::None;
-        };
-        let input = match text {
-            Some(text) => text.to_string(),
-            None => (!boolean_value(cfg, id, setting)).to_string(),
-        };
-        let value = setting.normalize_input(&input);
-        let id = id.to_string();
-        self.change(cfg, global_cfg, writer, |c| match &value {
-            Some(value) => c.set_capability_config_value(&id, setting.key(), value.clone()),
-            None => c.remove_capability_config(&id, setting.key()),
-        })
-    }
-}
-
-/// Whether a slot is on: one of its members holds it.
-fn slot_on(members: &[CapabilityNode]) -> bool {
-    members.iter().any(|cap| cap.selected)
-}
-
-/// Whether a provider needs an API key, and whether it has one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum KeyState {
-    NotNeeded,
-    Set,
-    NotSet,
-}
-
-impl KeyState {
-    /// The §8 words for it: `no key needed`, `••••••••  set`, `not set`.
-    pub(crate) fn words(self) -> String {
-        match self {
-            KeyState::NotNeeded => Unset::NoKeyNeeded,
-            KeyState::Set => Unset::Secret,
-            KeyState::NotSet => Unset::NotSet,
-        }
-        .render()
-    }
-}
-
-/// A member of a slot, as the integrations page lists it (a web search
-/// provider).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Member {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    pub(crate) description: String,
-    /// The one the slot uses: the member holding it, or, while the slot is
-    /// off, the one that holds it when it is turned on.
-    pub(crate) chosen: bool,
-    /// Its secret setting (the API key), if it has one.
-    pub(crate) key: KeyState,
-    /// Whether it has settings for `ctrl+e` to open.
-    pub(crate) has_settings: bool,
-}
-
-/// The members of `slot` the registry holds, as the Capabilities tab sorts
-/// them, and whether the slot is on. A provider the registry gains is
-/// listed with no change here.
-pub(crate) fn slot_members(cfg: &Config, registry: &Registry, slot: &str) -> (Vec<Member>, bool) {
-    let caps = members_of(&build_rows(cfg, registry), slot);
-    let on = slot_on(&caps);
-    let chosen = if on {
-        caps.iter()
-            .find(|cap| cap.selected)
-            .map(|cap| cap.id.clone())
-    } else {
-        // Off, the slot holds none: the one it would hold with every
-        // member on is the one turning it on brings back.
-        let mut every_on = cfg.clone();
-        for cap in &caps {
-            every_on
-                .capabilities
-                .entry(cap.id.clone())
-                .or_default()
-                .enabled = true;
-        }
-        members_of(&build_rows(&every_on, registry), slot)
-            .into_iter()
-            .find(|cap| cap.selected)
-            .map(|cap| cap.id)
-    };
-    let members = caps
-        .into_iter()
-        .map(|cap| {
-            let key = cap
-                .settings
-                .iter()
-                .zip(&cap.values)
-                .find(|(setting, _)| setting.sensitive())
-                .map_or(KeyState::NotNeeded, |(_, stored)| {
-                    if stored.is_some() {
-                        KeyState::Set
-                    } else {
-                        KeyState::NotSet
-                    }
-                });
-            Member {
-                chosen: chosen.as_deref() == Some(cap.id.as_str()),
-                has_settings: !cap.settings.is_empty(),
-                id: cap.id,
-                name: cap.name,
-                description: cap.description,
-                key,
-            }
-        })
-        .collect();
-    (members, on)
-}
-
-/// The capabilities of `slot` among `nodes`: a group's members, or the one
-/// capability of a slot without alternatives.
-fn members_of(nodes: &[Node], slot: &str) -> Vec<CapabilityNode> {
-    nodes
-        .iter()
-        .flat_map(|node| match node {
-            Node::Group { children, .. } => children.clone(),
-            Node::Capability { level: 0, cap } => vec![cap.clone()],
-            Node::Capability { .. } => Vec::new(),
-        })
-        .filter(|cap| cap.slot == Some(slot))
-        .collect()
 }
 
 /// The settings of every member of `slot`, as the palette lists them
-/// (§9.13): each under its member's name (`Exa › API key`), so the name
-/// finds them, its id the one [`CapabilitiesSheet::settings_of`] focuses.
+/// (§9.13): each under its member's name (`Exa › API key`), so the
+/// name finds them, its id the one [`CapabilitiesSheet::settings_of`]
+/// focuses.
 pub(crate) fn slot_settings_rows(cfg: &Config, registry: &Registry, slot: &str) -> Vec<Row> {
     let trail = crate::glyph::Glyph::Focus.as_str();
     members_of(&build_rows(cfg, registry), slot)
@@ -342,32 +142,6 @@ pub(crate) fn slot_settings_rows(cfg: &Config, registry: &Registry, slot: &str) 
         })
         .collect()
 }
-
-/// The capability a setting row's id names, and the setting's key.
-pub(crate) fn setting_of(row: &str) -> Option<(&str, &str)> {
-    row.strip_prefix(SETTING)?.split_once('/')
-}
-
-/// Row ids: a capability, a setting, a slot's switch.
-const CAPABILITY: &str = "cap:";
-const SETTING: &str = "set:";
-const SLOT: &str = "slot:";
-
-fn cap_id(id: &str) -> String {
-    format!("{CAPABILITY}{id}")
-}
-
-fn setting_id(id: &str, key: &str) -> String {
-    format!("{SETTING}{id}/{key}")
-}
-
-fn slot_id(slot: &str) -> String {
-    format!("{SLOT}{slot}")
-}
-
-/// What a slot's one switch says it is: its members are its backends, one
-/// at a time, chosen on the integrations page.
-const SLOT_DESCRIPTION: &str = "One backend at a time, chosen in Integrations";
 
 /// The list, under each capability's group (§9.12, the settings mockup): a
 /// slot is a toggle, `on` while one of its members holds it; a capability
@@ -430,37 +204,30 @@ fn toggle_row(cap: &CapabilityNode) -> Row {
 /// A capability's settings under its name: a value, a secret (never held
 /// here, only whether it is set), or a boolean toggle.
 fn settings_rows(cap: &CapabilityNode) -> Vec<Row> {
-    cap.settings
-        .iter()
-        .zip(&cap.values)
-        .map(|(setting, stored)| {
-            let id = setting_id(&cap.id, setting.key());
-            let label = crate::format::label(setting.label());
-            let row = if setting.kind() == CapabilitySettingKind::Boolean {
-                let on = stored.as_deref().map_or_else(
-                    || setting.default().display() == "true",
-                    |value| value == "true",
-                );
-                Row::toggle(&id, &label, on)
-            } else if setting.sensitive() {
-                let unset = if stored.is_some() {
-                    Unset::Secret
-                } else {
-                    Unset::NotSet
-                };
-                Row::value(&id, &label, None, unset).secret()
-            } else {
-                let default = setting.default().display();
-                Row::value(
-                    &id,
-                    &label,
-                    stored.as_deref(),
-                    Unset::Default(Some(&default)),
-                )
-            };
-            row.in_group(&format!("{} settings", cap.name))
-        })
+    setting_fields(cap)
+        .into_iter()
+        .map(|field| setting_row(field).in_group(&format!("{} settings", cap.name)))
         .collect()
+}
+
+/// A setting's row.
+fn setting_row(field: SettingField) -> Row {
+    let SettingField {
+        id, label, kind, ..
+    } = field;
+    match kind {
+        SettingFieldKind::Boolean { on } => Row::toggle(&id, &label, on),
+        SettingFieldKind::Secret { set } => {
+            let unset = if set { Unset::Secret } else { Unset::NotSet };
+            Row::value(&id, &label, None, unset).secret()
+        }
+        SettingFieldKind::Text { stored, default } => Row::value(
+            &id,
+            &label,
+            stored.as_deref(),
+            Unset::Default(Some(&default)),
+        ),
+    }
 }
 
 /// A slot member's settings on its own sub-screen, under its title: no
@@ -470,20 +237,6 @@ fn provider_settings_rows(cap: &CapabilityNode) -> Vec<Row> {
         .into_iter()
         .map(|row| Row { group: None, ..row })
         .collect()
-}
-
-/// The boolean setting's value now, its default when unset.
-fn boolean_value(
-    cfg: &Config,
-    id: &str,
-    setting: agent::capabilities_core::CapabilitySetting,
-) -> bool {
-    cfg.capability_config_value(id, setting.key())
-        .and_then(|value| setting.value_text(value))
-        .map_or_else(
-            || setting.default().display() == "true",
-            |value| value == "true",
-        )
 }
 
 impl SheetOwner for CapabilitiesSheet {
@@ -505,35 +258,41 @@ impl SheetOwner for CapabilitiesSheet {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        match event {
-            SheetEvent::Close => PanelAction::Close,
+        let changed = match event {
+            SheetEvent::Close => return PanelAction::Close,
             SheetEvent::Back => {
                 self.sub = None;
-                PanelAction::None
+                return PanelAction::None;
             }
             SheetEvent::Open(row) => {
                 if let Some(id) = row.strip_prefix(CAPABILITY) {
                     self.open(Opened::Capability(id.to_string()));
                 }
-                PanelAction::None
+                return PanelAction::None;
             }
             SheetEvent::Toggle(row) if row.starts_with(SETTING) => {
-                self.set(&row, None, cfg, global_cfg, writer)
+                capability_rows::set_setting(&self.nodes, &row, None, cfg, global_cfg, writer)
             }
             SheetEvent::Toggle(row) => {
                 if let Some(slot) = row.strip_prefix(SLOT) {
-                    self.toggle_slot(slot, cfg, global_cfg, writer)
+                    capability_rows::toggle_slot(&self.nodes, slot, cfg, global_cfg, writer)
                 } else if let Some(id) = row.strip_prefix(CAPABILITY) {
-                    self.toggle(id, cfg, global_cfg, writer)
+                    capability_rows::toggle_capability(&self.nodes, id, cfg, global_cfg, writer)
                 } else {
-                    PanelAction::None
+                    false
                 }
             }
-            SheetEvent::Save { row, value } => {
-                self.set(&row, Some(&value), cfg, global_cfg, writer)
-            }
-            _ => PanelAction::None,
-        }
+            SheetEvent::Save { row, value } => capability_rows::set_setting(
+                &self.nodes,
+                &row,
+                Some(&value),
+                cfg,
+                global_cfg,
+                writer,
+            ),
+            _ => false,
+        };
+        self.changed(changed, cfg)
     }
 }
 

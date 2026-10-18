@@ -153,7 +153,7 @@ fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
                 .hover(move |link| link.text_color(t.text))
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
-                    open_in_editor(&workspace, &path);
+                    open_in_editor(&workspace, &path, cx);
                 })
                 .child(words)
                 .into_any_element()
@@ -180,7 +180,7 @@ fn hover_actions(p: &Paint, ix: usize, group: &SharedString, path: &str) -> AnyE
             &t,
             move |_, _, cx| {
                 cx.stop_propagation();
-                open_in_editor(&workspace, &open_path);
+                open_in_editor(&workspace, &open_path, cx);
             },
         ))
         .child(icon_button(

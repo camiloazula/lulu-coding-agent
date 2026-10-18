@@ -2,70 +2,55 @@
 //! OpenTelemetry span export, under a `Telemetry` group.
 //!
 //! Two switches (export, and capturing payloads) and two values: the OTLP
-//! endpoint and the experiment id (sent as the `x-mlflow-experiment-id`
-//! header; `MLflow`'s OTLP endpoint replies 403 without it). Unlike the
-//! logger there is no level: span export is all or nothing. Changes are
-//! saved to the Lulu home's `config.yaml` and applied at once
-//! (`agent::telemetry::apply_telemetry`, `agent::providers::set_trace_payloads`).
+//! endpoint and the experiment id. Changes are saved to the Lulu home's
+//! `config.yaml` and applied at once. The rows, their words and the changes
+//! are `agent::settings_fields::logs`'s, the same the app's window uses.
 
 use std::sync::Arc;
 
+use agent::settings_fields::logs::{
+    self, telemetry_fields, EXPERIMENT_NOTE, PAYLOADS_DESCRIPTION, TELEMETRY_ENABLED,
+    TELEMETRY_ENDPOINT, TELEMETRY_EXPERIMENT, TELEMETRY_GROUP, TELEMETRY_NOTE, TELEMETRY_PAYLOADS,
+};
 use agent::Config;
 
-use super::sheet::{Row, RowId, SheetEvent};
+use super::sheet::{Row, SheetEvent};
 use crate::format::Unset;
 use agent::config_writer::ConfigWriter;
 
-/// The rows, each its id and label, in order; `/telemetry` opens on the
-/// first.
-pub(crate) const ENABLED: RowId = RowId {
-    id: "telemetry",
-    label: "Export spans",
-};
-const PAYLOADS: RowId = RowId {
-    id: "telemetry-payloads",
-    label: "Capture payloads",
-};
-const ENDPOINT: RowId = RowId {
-    id: "telemetry-endpoint",
-    label: "Endpoint",
-};
-const EXPERIMENT: RowId = RowId {
-    id: "telemetry-experiment",
-    label: "Experiment ID",
-};
-
-/// The group the rows sit under.
-const GROUP: &str = "Telemetry";
-
-/// What every row without its own says.
-const NOTE: &str = "Spans go to an OTLP endpoint; changes apply at once.";
-
 pub(super) fn rows(cfg: &Config) -> Vec<Row> {
-    let t = &cfg.telemetry;
-    let text = |value: &str| Some(value.to_string()).filter(|value| !value.is_empty());
+    let fields = telemetry_fields(cfg);
     vec![
-        Row::toggle(ENABLED.id, ENABLED.label, t.enabled()).detail(NOTE),
-        Row::toggle(PAYLOADS.id, PAYLOADS.label, t.capture_payloads())
-            .describe("Prompts and replies in the spans")
-            .detail(NOTE),
+        Row::toggle(
+            TELEMETRY_ENABLED.id,
+            TELEMETRY_ENABLED.label,
+            fields.enabled,
+        )
+        .detail(TELEMETRY_NOTE),
+        Row::toggle(
+            TELEMETRY_PAYLOADS.id,
+            TELEMETRY_PAYLOADS.label,
+            fields.capture_payloads,
+        )
+        .describe(PAYLOADS_DESCRIPTION)
+        .detail(TELEMETRY_NOTE),
         Row::value(
-            ENDPOINT.id,
-            ENDPOINT.label,
-            text(t.endpoint()).as_deref(),
+            TELEMETRY_ENDPOINT.id,
+            TELEMETRY_ENDPOINT.label,
+            fields.endpoint.as_deref(),
             Unset::NotSet,
         )
-        .detail(NOTE),
+        .detail(TELEMETRY_NOTE),
         Row::value(
-            EXPERIMENT.id,
-            EXPERIMENT.label,
-            text(t.experiment_id()).as_deref(),
+            TELEMETRY_EXPERIMENT.id,
+            TELEMETRY_EXPERIMENT.label,
+            fields.experiment_id.as_deref(),
             Unset::NotSet,
         )
-        .detail("MLflow's OTLP endpoint needs it (the x-mlflow-experiment-id header)."),
+        .detail(EXPERIMENT_NOTE),
     ]
     .into_iter()
-    .map(|row| row.in_group(GROUP))
+    .map(|row| row.in_group(TELEMETRY_GROUP))
     .collect()
 }
 
@@ -78,39 +63,17 @@ pub(super) fn answer(
     writer: &ConfigWriter,
 ) -> bool {
     match event {
-        SheetEvent::Toggle(row) if row == ENABLED.id => {
-            agent::config_writer::apply_config_change_with(
-                cfg,
-                global_cfg,
-                writer,
-                |c| c.telemetry.enabled = Some(!c.telemetry.enabled()),
-                |c| agent::telemetry::apply_telemetry(&c.telemetry),
-            );
+        SheetEvent::Toggle(row) if row == TELEMETRY_ENABLED.id => {
+            logs::toggle_telemetry_enabled(cfg, global_cfg, writer);
         }
-        SheetEvent::Toggle(row) if row == PAYLOADS.id => {
-            agent::config_writer::apply_config_change_with(
-                cfg,
-                global_cfg,
-                writer,
-                |c| c.telemetry.capture_payloads = Some(!c.telemetry.capture_payloads()),
-                |c| agent::providers::set_trace_payloads(c.telemetry.capture_payloads()),
-            );
+        SheetEvent::Toggle(row) if row == TELEMETRY_PAYLOADS.id => {
+            logs::toggle_capture_payloads(cfg, global_cfg, writer);
         }
-        SheetEvent::Save { row, value } if row == ENDPOINT.id || row == EXPERIMENT.id => {
-            let value = value.trim().to_string();
-            agent::config_writer::apply_config_change_with(
-                cfg,
-                global_cfg,
-                writer,
-                |c| {
-                    if row == ENDPOINT.id {
-                        c.telemetry.endpoint = Some(value.clone());
-                    } else {
-                        c.telemetry.experiment_id = Some(value.clone());
-                    }
-                },
-                |c| agent::telemetry::apply_telemetry(&c.telemetry),
-            );
+        SheetEvent::Save { row, value } if row == TELEMETRY_ENDPOINT.id => {
+            logs::set_endpoint(value, cfg, global_cfg, writer);
+        }
+        SheetEvent::Save { row, value } if row == TELEMETRY_EXPERIMENT.id => {
+            logs::set_experiment_id(value, cfg, global_cfg, writer);
         }
         _ => return false,
     }

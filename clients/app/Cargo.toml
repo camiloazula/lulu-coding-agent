@@ -62,4 +62,7 @@ capability-permission = { path = "../../capabilities/permission" }
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
+# The doubles a window's tests need: a keyring in memory, a writer aimed at a
+# throwaway file.
+agent = { path = "../../sdk/agent", features = ["test-support"] }
 tempfile = "3"

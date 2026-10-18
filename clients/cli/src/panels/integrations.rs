@@ -18,20 +18,18 @@ use std::sync::Arc;
 
 use agent::{Config, Registry};
 
-use super::capabilities::{setting_of, slot_members, slot_settings_rows, Member};
+use super::capabilities::slot_settings_rows;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::{BrowserSheet, CapabilitiesSheet, McpSheet, PanelAction};
+use agent::capability_rows::{
+    choose_member, setting_of, slot_members, web_search_note, Member, WEB_SEARCH, WEB_SEARCH_GROUP,
+};
 use agent::config_writer::ConfigWriter;
 
 /// The rows' ids: `/mcp` and `/browser` open on theirs. A provider's row is
 /// its capability's id.
 pub(crate) const MCP: &str = "mcp";
 pub(crate) const BROWSER: &str = "browser";
-/// The slot whose providers the web search section lists, and what
-/// `/websearch` asks to focus: the provider chosen.
-pub(crate) const WEB_SEARCH: &str = "web-search";
-/// The web search section's heading.
-const WEB_SEARCH_GROUP: &str = "Web search";
 
 /// The integration whose sheet is open over the page.
 #[derive(Debug)]
@@ -166,17 +164,11 @@ impl IntegrationsSheet {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let (members, on) = slot_members(cfg, &self.registry, WEB_SEARCH);
-        if !members.iter().any(|member| member.id == id) {
-            return PanelAction::None;
+        if choose_member(WEB_SEARCH, id, &self.registry, cfg, global_cfg, writer) {
+            PanelAction::ReloadConfig
+        } else {
+            PanelAction::None
         }
-        agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| {
-            c.set_capability_slot(WEB_SEARCH, id);
-            if on {
-                c.capabilities.entry(id.to_string()).or_default().enabled = true;
-            }
-        });
-        PanelAction::ReloadConfig
     }
 
     /// `esc` in the open integration: back one level inside it, or to this
@@ -233,11 +225,7 @@ fn provider_row(member: &Member, on: bool) -> Row {
     } else {
         row
     };
-    row.detail(if on {
-        "Web search uses one provider at a time, from the next turn."
-    } else {
-        "Web search is off: the Capabilities tab turns it on."
-    })
+    row.detail(web_search_note(on))
 }
 
 impl SheetOwner for IntegrationsSheet {

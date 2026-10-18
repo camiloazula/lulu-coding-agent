@@ -1,0 +1,338 @@
+//! Settings › Editor and notifications, Appearance, and Logs and telemetry
+//! (`app.md` §10): the app's own preferences, saved under `app.*` and `ui.*`
+//! in the Lulu home's config through the config writer, and where the logs go
+//! with the telemetry export (the SDK's `settings_fields::logs`, the words of
+//! the terminal's Logs tab). A project's config can set none of the `app.*`
+//! preferences (`sdk/config`'s merge drops them).
+
+use agent::config::ThemeChoice;
+use agent::settings_fields::logs;
+use gpui_kit::component::h_flex;
+use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
+
+use super::kit::{self, Kind, Tone};
+use super::SettingsWindow;
+use crate::theme::Tokens;
+
+/// The themes the window offers, each with what it does.
+const THEMES: [(ThemeChoice, &str, &str); 3] = [
+    (
+        ThemeChoice::Auto,
+        "auto",
+        "Follow the system's light or dark",
+    ),
+    (ThemeChoice::Dark, "dark", "Always dark"),
+    (ThemeChoice::Light, "light", "Always light"),
+];
+
+/// Why an editor name is refused, or the name to save (`None`: the default
+/// text editor).
+///
+/// # Errors
+///
+/// A name that would be read as an option of `open`, or holds a control
+/// character.
+fn check_editor(text: &str) -> Result<Option<String>, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if text.starts_with('-') || text.chars().any(char::is_control) {
+        return Err(
+            "Editor: the name of an application (Zed, Visual Studio Code) or the path of its bundle."
+                .to_string(),
+        );
+    }
+    Ok(Some(text.to_string()))
+}
+
+impl SettingsWindow {
+    pub(super) fn save_app_field(&mut self, field: &str, text: &str, cx: &mut Context<Self>) {
+        let saver = self.backend.saver.clone();
+        match field {
+            "editor" => match check_editor(text) {
+                Ok(editor) => {
+                    saver.change(move |cfg| cfg.app.editor.clone_from(&editor));
+                    self.written(Some("Paths open in the editor you chose.".to_string()), cx);
+                }
+                Err(words) => self.say(Tone::Err, words, cx),
+            },
+            "endpoint" => {
+                saver
+                    .with_docs(|cfg, global, writer| logs::set_endpoint(text, cfg, global, writer));
+                self.written(None, cx);
+            }
+            "experiment" => {
+                saver.with_docs(|cfg, global, writer| {
+                    logs::set_experiment_id(text, cfg, global, writer);
+                });
+                self.written(None, cx);
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn editor_page(
+        &mut self,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let app = self.backend.saver.config().app;
+        let editor = self.field(
+            "a.editor",
+            app.editor().unwrap_or_default(),
+            "default text editor",
+            false,
+            window,
+            cx,
+        );
+        let body = vec![
+            kit::note(
+                "editor-note",
+                "Where a path in the transcript opens, and what the system is told while the window is not in front.",
+                Tone::Muted,
+                t,
+            ),
+            kit::field(
+                "editor-editor",
+                "Editor",
+                kit::input_box(&editor, "Editor"),
+                Some((
+                    "The name of an application (Zed, Visual Studio Code) or the path of its bundle; empty opens the default text editor.".to_string(),
+                    Tone::Hint,
+                )),
+                t,
+            ),
+            kit::field(
+                "editor-notifications",
+                "Notifications",
+                kit::switch(
+                    "editor-notifications-switch",
+                    app.notifications(),
+                    "Notifications",
+                    t,
+                    SettingsWindow::on_switch(cx, |settings, on, cx| {
+                        settings.backend.saver.change(move |cfg| cfg.app.notifications = Some(on));
+                        settings.written(None, cx);
+                    }),
+                ),
+                Some((
+                    "A finished turn or a waiting question posts a notification while the window is not in front.".to_string(),
+                    Tone::Hint,
+                )),
+                t,
+            ),
+            kit::field(
+                "editor-sound",
+                "Sound",
+                kit::switch(
+                    "editor-sound-switch",
+                    app.sound(),
+                    "Sound",
+                    t,
+                    SettingsWindow::on_switch(cx, |settings, on, cx| {
+                        settings.backend.saver.change(move |cfg| cfg.app.sound = Some(on));
+                        settings.written(None, cx);
+                    }),
+                ),
+                Some(("Off unless you turn it on.".to_string(), Tone::Hint)),
+                t,
+            ),
+        ];
+        kit::page("editor", crate::sections::Section::Editor.name(), body)
+    }
+
+    pub(super) fn appearance_page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+        let current = self.backend.saver.config().ui.theme.unwrap_or_default();
+        let mut body = vec![kit::heading("Theme", t).into_any_element()];
+        for (at, (choice, word, description)) in THEMES.into_iter().enumerate() {
+            body.push(kit::choice(
+                ("theme", at),
+                word,
+                description,
+                choice == current,
+                t,
+                cx.listener(move |settings, _, window, cx| {
+                    settings
+                        .backend
+                        .saver
+                        .change(move |cfg| cfg.ui.theme = Some(choice));
+                    let system_dark = !matches!(
+                        window.appearance(),
+                        gpui_kit::WindowAppearance::Light
+                            | gpui_kit::WindowAppearance::VibrantLight
+                    );
+                    crate::theme::set_dark(
+                        crate::settings::dark_for(choice, system_dark),
+                        Some(window),
+                        cx,
+                    );
+                    cx.refresh_windows();
+                    settings.written(None, cx);
+                }),
+            ));
+        }
+        kit::page(
+            "appearance",
+            crate::sections::Section::Appearance.name(),
+            body,
+        )
+    }
+
+    pub(super) fn logs_page(
+        &mut self,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let config = self.backend.saver.config();
+        let telemetry = logs::telemetry_fields(&config);
+        let endpoint = self.field(
+            "a.endpoint",
+            telemetry.endpoint.as_deref().unwrap_or_default(),
+            "not set",
+            false,
+            window,
+            cx,
+        );
+        let experiment = self.field(
+            "a.experiment",
+            telemetry.experiment_id.as_deref().unwrap_or_default(),
+            "not set",
+            false,
+            window,
+            cx,
+        );
+        let folder = agent::StorageDirs::lulu_home().logs();
+        let shown = format!("{}/logs", self.backend.home);
+        let mut body = vec![
+            kit::note("logs-note", logs::NOTE, Tone::Muted, t),
+            kit::field(
+                "logs-logging",
+                logs::LOGGING.label,
+                kit::switch(
+                    "logs-logging-switch",
+                    config.logger.enabled(),
+                    logs::LOGGING.label,
+                    t,
+                    SettingsWindow::on_switch(cx, |settings, _, cx| {
+                        settings.backend.saver.with_docs(|cfg, global, writer| {
+                            logs::toggle_logging(cfg, global, writer);
+                        });
+                        settings.written(None, cx);
+                    }),
+                ),
+                Some((logs::logging_description(&self.backend.home), Tone::Hint)),
+                t,
+            ),
+            kit::field(
+                "logs-folder",
+                "Log files",
+                h_flex()
+                    .gap(gpui_kit::px(10.))
+                    .items_center()
+                    .child(kit::note("logs-folder-path", shown, Tone::Text, t))
+                    .child(kit::button(
+                        "logs-reveal",
+                        "Show in Finder",
+                        Kind::Plain,
+                        t,
+                        move |_, _, _| {
+                            let _ = std::process::Command::new("open").arg(&folder).spawn();
+                        },
+                    )),
+                None,
+                t,
+            ),
+            kit::heading(logs::LEVEL_GROUP, t).into_any_element(),
+        ];
+        for (at, level) in logs::level_options(&config).into_iter().enumerate() {
+            let name = level.name;
+            body.push(kit::choice(
+                ("log-level", at),
+                name,
+                level.description,
+                level.chosen,
+                t,
+                cx.listener(move |settings, _, _, cx| {
+                    settings.backend.saver.with_docs(|cfg, global, writer| {
+                        logs::set_level(name, cfg, global, writer);
+                    });
+                    settings.written(None, cx);
+                }),
+            ));
+        }
+        body.push(kit::heading(logs::TELEMETRY_GROUP, t).into_any_element());
+        body.push(kit::note(
+            "telemetry-note",
+            logs::TELEMETRY_NOTE,
+            Tone::Muted,
+            t,
+        ));
+        body.push(kit::field(
+            "telemetry-enabled",
+            logs::TELEMETRY_ENABLED.label,
+            kit::switch(
+                "telemetry-enabled-switch",
+                telemetry.enabled,
+                logs::TELEMETRY_ENABLED.label,
+                t,
+                SettingsWindow::on_switch(cx, |settings, _, cx| {
+                    settings.backend.saver.with_docs(|cfg, global, writer| {
+                        logs::toggle_telemetry_enabled(cfg, global, writer);
+                    });
+                    settings.written(None, cx);
+                }),
+            ),
+            None,
+            t,
+        ));
+        body.push(kit::field(
+            "telemetry-payloads",
+            logs::TELEMETRY_PAYLOADS.label,
+            kit::switch(
+                "telemetry-payloads-switch",
+                telemetry.capture_payloads,
+                logs::TELEMETRY_PAYLOADS.label,
+                t,
+                SettingsWindow::on_switch(cx, |settings, _, cx| {
+                    settings.backend.saver.with_docs(|cfg, global, writer| {
+                        logs::toggle_capture_payloads(cfg, global, writer);
+                    });
+                    settings.written(None, cx);
+                }),
+            ),
+            Some((logs::PAYLOADS_DESCRIPTION.to_string(), Tone::Hint)),
+            t,
+        ));
+        body.push(kit::field(
+            "telemetry-endpoint",
+            logs::TELEMETRY_ENDPOINT.label,
+            kit::input_box(&endpoint, "Endpoint"),
+            None,
+            t,
+        ));
+        body.push(kit::field(
+            "telemetry-experiment",
+            logs::TELEMETRY_EXPERIMENT.label,
+            kit::input_box(&experiment, "Experiment ID"),
+            Some((logs::EXPERIMENT_NOTE.to_string(), Tone::Hint)),
+            t,
+        ));
+        kit::page("logs", crate::sections::Section::Logs.name(), body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_editor_is_a_name_or_empty_and_never_an_option() {
+        assert_eq!(check_editor("  "), Ok(None));
+        assert_eq!(check_editor(" Zed "), Ok(Some("Zed".to_string())));
+        assert!(check_editor("-a").is_err());
+        assert!(check_editor("Zed\nVim").is_err());
+    }
+}

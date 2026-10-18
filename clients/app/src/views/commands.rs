@@ -12,11 +12,12 @@ use agent::AgentOp;
 use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, KeyDownEvent, Window};
 
 use super::palette::{Palette, PaletteEvent};
-use super::{help, Which, Workspace};
+use super::{help, settings, Which, Workspace};
 use crate::catalog::Catalog;
-use crate::help::Section;
+use crate::help::Section as HelpSection;
 use crate::keymap::{Act, Do};
 use crate::palette::{self as listing, Scope, SettingValues, Target};
+use crate::sections::{opens_settings, Section};
 
 /// How long the filter waits after a keystroke before it searches transcripts.
 const SEARCH_PAUSE: Duration = Duration::from_millis(150);
@@ -221,9 +222,17 @@ impl Workspace {
                         self.set_text(&format!("/{name} "), window, cx);
                     }
                     Target::Skill(name) => self.dispatch_slash(name, arg, window, cx),
-                    Target::Setting { .. } | Target::Session(_) => {
-                        self.unavailable(&row.label, cx);
+                    Target::Setting { section, .. } => {
+                        let section = Section::named(section);
+                        settings::open(
+                            settings::Show {
+                                section,
+                                provider: None,
+                            },
+                            cx,
+                        );
                     }
+                    Target::Session(_) => self.unavailable(&row.label, cx),
                 }
             }
         }
@@ -315,9 +324,18 @@ impl Workspace {
     fn run(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         match act {
             Act::Palette => self.open_palette(Scope::Everything, window, cx),
-            Act::Command(Builtin::Keys) => help::open(Section::Keys, cx),
-            Act::About => help::open(Section::About, cx),
+            Act::Command(Builtin::Keys) => help::open(HelpSection::Keys, cx),
+            Act::About => help::open(HelpSection::About, cx),
             Act::Command(Builtin::Exit) => cx.quit(),
+            Act::Command(builtin) if opens_settings(builtin) => {
+                settings::open(
+                    settings::Show {
+                        section: Section::opened_by(builtin),
+                        provider: None,
+                    },
+                    cx,
+                );
+            }
             // The tray's popovers: the same one a fact's press opens, from
             // the menu, the palette and the composer alike.
             Act::Command(builtin) if popover_of(builtin).is_some() => {
@@ -390,7 +408,7 @@ impl Workspace {
         if typed == Some("/") {
             self.open_palette(Scope::Commands, window, cx);
         } else {
-            help::open(Section::Keys, cx);
+            help::open(HelpSection::Keys, cx);
         }
         cx.stop_propagation();
     }
@@ -398,13 +416,23 @@ impl Workspace {
 
 /// What an app action does when no window of the app's with a conversation is
 /// in front (the Help window has the keyboard, or no window does): quit,
-/// open Help, close the window in front. The conversation's window handles
+/// open Help or Settings, close the window in front. The conversation's window handles
 /// the rest itself.
 pub fn on_app_action(cx: &mut App) {
     cx.on_action(|action: &Do, cx| match action.0 {
         Act::Command(Builtin::Exit) => cx.quit(),
-        Act::Command(Builtin::Keys) => help::open(Section::Keys, cx),
-        Act::About => help::open(Section::About, cx),
+        Act::Command(Builtin::Keys) => help::open(HelpSection::Keys, cx),
+        Act::About => help::open(HelpSection::About, cx),
+        Act::Command(builtin) if opens_settings(builtin) => {
+            let section = Section::opened_by(builtin);
+            settings::open(
+                settings::Show {
+                    section,
+                    provider: None,
+                },
+                cx,
+            );
+        }
         Act::CloseTop => {
             if let Some(window) = cx.active_window() {
                 let _ = window.update(cx, |_, window, _| window.remove_window());

@@ -19,6 +19,7 @@ use tokio::sync::mpsc;
 use crate::catalog::Catalog;
 use crate::facts::Facts;
 use crate::settings::Saver;
+use crate::views::settings::Integrations;
 
 /// How long the agent gets to tear down when the window closes.
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
@@ -36,6 +37,8 @@ pub struct Booted {
     pub facts: Facts,
     /// What saves a choice as the default (`⌘S` in a popover).
     pub saver: Arc<Saver>,
+    /// What the Settings window's integration pages act on.
+    pub integrations: Integrations,
     /// The skills and tools the palette and Help list.
     pub catalog: Catalog,
     /// One-time notices from the start (an ignored `api_key:` line, a key a
@@ -95,12 +98,15 @@ pub async fn boot_with(keys: KeySource) -> anyhow::Result<Booted> {
     let credentials = keys.run_store();
     let storage = StorageDirs::lulu_home();
     let memory_capability = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let shared: [Arc<dyn Capability>; 3] = [
-        memory_capability.clone(),
-        capability_mcp::register(),
-        capability_browser::register(),
-    ];
+    let (mcp, browser) = (capability_mcp::register(), capability_browser::register());
+    let shared: [Arc<dyn Capability>; 3] =
+        [memory_capability.clone(), mcp.clone(), browser.clone()];
     let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
+    let integrations = Integrations {
+        registry: Arc::clone(&registry),
+        mcp,
+        browser,
+    };
 
     let logs = storage.logs();
     let (cfg, global, ignored, telemetry) = tokio::task::spawn_blocking(move || {
@@ -171,6 +177,7 @@ pub async fn boot_with(keys: KeySource) -> anyhow::Result<Booted> {
         workspace,
         facts,
         saver,
+        integrations,
         catalog,
         notices: notices.iter().map(|notice| shown(notice)).collect(),
         telemetry,

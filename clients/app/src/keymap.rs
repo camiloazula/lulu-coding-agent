@@ -65,7 +65,7 @@ impl Act {
     }
 
     /// Whether the window does it yet. The rest are items whose part of the
-    /// app comes later (Settings, sessions, the review pane, the context
+    /// app comes later (sessions, the review pane, the context
     /// inspector): the window says so when one is asked for, and Help marks the
     /// key. The one list both read.
     #[must_use]
@@ -75,6 +75,14 @@ impl Act {
             Self::Command(builtin) => matches!(
                 builtin,
                 Builtin::Keys
+                    | Builtin::Settings
+                    | Builtin::Provider
+                    | Builtin::Capabilities
+                    | Builtin::Mcp
+                    | Builtin::Browser
+                    | Builtin::Websearch
+                    | Builtin::Logger
+                    | Builtin::Telemetry
                     | Builtin::Exit
                     | Builtin::Mode
                     | Builtin::Model

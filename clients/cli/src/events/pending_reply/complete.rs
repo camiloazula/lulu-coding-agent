@@ -156,7 +156,7 @@ async fn complete(
                 if resolved.is_some() && resolved != app.settings.model {
                     app.settings.model = resolved;
                 }
-                format!("MCP reloaded: {server_count} server(s).")
+                agent::mcp_config::reloaded_notice(server_count)
             });
         }
         PendingReplyPayload::SessionLoad {

@@ -1,0 +1,421 @@
+use super::*;
+
+struct Backend(&'static str, &'static [CapabilitySetting]);
+
+impl Capability for Backend {
+    fn name(&self) -> &'static str {
+        self.0
+    }
+
+    fn kind(&self) -> CapabilityKind {
+        CapabilityKind::Slot("web-search")
+    }
+
+    fn display_name(&self) -> &'static str {
+        match self.0 {
+            "web-search-ddg" => "DuckDuckGo",
+            "web-search-exa" => "Exa",
+            other => other,
+        }
+    }
+
+    fn group(&self) -> CapabilityGroup {
+        CapabilityGroup::Web
+    }
+
+    fn settings(&self) -> &'static [CapabilitySetting] {
+        self.1
+    }
+}
+
+struct Mandatory(&'static str);
+
+impl Capability for Mandatory {
+    fn name(&self) -> &'static str {
+        self.0
+    }
+
+    fn kind(&self) -> CapabilityKind {
+        CapabilityKind::Mandatory
+    }
+}
+
+struct Open(&'static str, &'static [CapabilitySetting]);
+
+impl Capability for Open {
+    fn name(&self) -> &'static str {
+        self.0
+    }
+
+    fn settings(&self) -> &'static [CapabilitySetting] {
+        self.1
+    }
+}
+
+const KEYED: &[CapabilitySetting] = &[
+    CapabilitySetting::text("api_key", "API key", "", true),
+    CapabilitySetting::positive_integer("max_results", "Max results per search", 10),
+];
+const KEYLESS: &[CapabilitySetting] = &[CapabilitySetting::positive_integer(
+    "max_results",
+    "Max results per search",
+    10,
+)];
+const PLAIN: &[CapabilitySetting] = &[
+    CapabilitySetting::boolean("headless", "headless", true),
+    CapabilitySetting::text("chrome", "Chrome path:", "auto-detect", false),
+];
+
+fn registry() -> Registry {
+    let registry = Registry::new();
+    registry.register(|_| Arc::new(Backend("web-search-ddg", KEYLESS)));
+    registry.register(|_| Arc::new(Backend("web-search-exa", KEYED)));
+    registry.register(|_| Arc::new(Mandatory("memory")));
+    registry.register(|_| Arc::new(Open("browser", PLAIN)));
+    registry
+}
+
+fn enabled(cfg: &Config, id: &str) -> bool {
+    cfg.capabilities.get(id).is_none_or(|entry| entry.enabled)
+}
+
+/// The tree: by group, then in registration order; a slot with alternatives
+/// is one group row followed by its members one level down.
+#[test]
+fn the_rows_are_ordered_by_group_with_a_slot_as_one_group() {
+    let rows = build_rows(&Config::default(), &registry());
+    let shape: Vec<String> = rows
+        .iter()
+        .map(|row| match row {
+            Row::Group { slot, .. } => format!("group {slot}"),
+            Row::Capability { level, cap } => format!("{level} {}", cap.id),
+        })
+        .collect();
+    let position = |what: &str| shape.iter().position(|entry| entry == what).unwrap();
+    assert!(position("group web-search") < position("1 web-search-ddg"));
+    assert_eq!(
+        position("1 web-search-ddg") + 1,
+        position("1 web-search-exa")
+    );
+    assert!(shape.contains(&"0 memory".to_string()));
+    assert!(shape.contains(&"0 browser".to_string()));
+    assert_eq!(slot_label("web-search"), "web search");
+}
+
+#[test]
+fn a_mandatory_capability_is_locked_and_a_slot_of_them_is_locked() {
+    let rows = build_rows(&Config::default(), &registry());
+    let memory = find_capability(&rows, "memory").unwrap();
+    assert!(memory.locked);
+    let Some(Row::Group { state, .. }) = rows.iter().find(|row| matches!(row, Row::Group { .. }))
+    else {
+        panic!("no group: {rows:#?}");
+    };
+    assert_eq!(*state, GroupState::Enabled);
+}
+
+#[test]
+fn a_secret_is_held_only_as_set() {
+    let mut cfg = Config::default();
+    cfg.set_capability_config_str("web-search-exa", "api_key", "sk-secret");
+    let rows = build_rows(&cfg, &registry());
+    let exa = find_capability(&rows, "web-search-exa").unwrap();
+    assert_eq!(exa.values[0].as_deref(), Some(SECRET_SET));
+    assert!(!format!("{rows:?}").contains("sk-secret"));
+}
+
+#[test]
+fn slot_members_list_every_provider_with_its_key() {
+    let (members, on) = slot_members(&Config::default(), &registry(), "web-search");
+    assert!(on);
+    let ids: Vec<&str> = members.iter().map(|member| member.id.as_str()).collect();
+    assert_eq!(ids, ["web-search-ddg", "web-search-exa"]);
+    assert!(members[0].chosen && !members[1].chosen);
+    assert_eq!(members[0].key, KeyState::NotNeeded);
+    assert_eq!(members[1].key, KeyState::NotSet);
+    assert_eq!(members[0].name, "DuckDuckGo");
+
+    let mut cfg = Config::default();
+    cfg.set_capability_config_str("web-search-exa", "api_key", "secret");
+    for id in ["web-search-ddg", "web-search-exa"] {
+        cfg.capabilities.entry(id.into()).or_default().enabled = false;
+    }
+    let (members, on) = slot_members(&cfg, &registry(), "web-search");
+    assert!(!on);
+    assert_eq!(members[1].key, KeyState::Set);
+    assert!(members[0].chosen, "the first registered comes back");
+
+    assert_eq!(KeyState::NotNeeded.words(), "no key needed");
+    assert_eq!(KeyState::Set.words(), "••••••••  set");
+    assert_eq!(KeyState::NotSet.words(), "not set");
+    assert!(slot_members(&cfg, &registry(), "io").0.is_empty());
+}
+
+#[test]
+fn row_ids_name_what_they_are_about() {
+    assert_eq!(cap_id("browser"), "cap:browser");
+    assert_eq!(slot_id("web-search"), "slot:web-search");
+    let id = setting_id("web-search-exa", "api_key");
+    assert_eq!(id, "set:web-search-exa/api_key");
+    assert_eq!(setting_of(&id), Some(("web-search-exa", "api_key")));
+    assert_eq!(setting_of("cap:browser"), None);
+}
+
+#[test]
+fn a_capability_toggles_and_a_locked_one_does_not() {
+    let writer = ConfigWriter::test_sink();
+    let mut cfg = Arc::new(Config::default());
+    let mut global = Arc::clone(&cfg);
+    let rows = build_rows(&cfg, &registry());
+
+    assert!(toggle_capability(
+        &rows,
+        "browser",
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    assert!(!enabled(&cfg, "browser"));
+    assert!(!enabled(&global, "browser"));
+    let rows = build_rows(&cfg, &registry());
+    assert!(toggle_capability(
+        &rows,
+        "browser",
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    assert!(enabled(&cfg, "browser"));
+
+    assert!(!toggle_capability(
+        &rows,
+        "memory",
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    assert!(!toggle_capability(
+        &rows,
+        "nothing",
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+}
+
+/// The slot's switch turns every member off, and on again with the one
+/// that held it.
+#[test]
+fn the_slot_toggle_turns_every_member_off_and_on() {
+    let writer = ConfigWriter::test_sink();
+    let mut cfg = Arc::new(Config::default());
+    let mut global = Arc::clone(&cfg);
+    cfg = {
+        let mut chosen = (*cfg).clone();
+        chosen.set_capability_slot("web-search", "web-search-exa");
+        Arc::new(chosen)
+    };
+    let rows = build_rows(&cfg, &registry());
+    assert!(toggle_slot(
+        &rows,
+        "web-search",
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    assert!(!enabled(&cfg, "web-search-ddg") && !enabled(&cfg, "web-search-exa"));
+    let rows = build_rows(&cfg, &registry());
+    assert!(toggle_slot(
+        &rows,
+        "web-search",
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    assert!(enabled(&cfg, "web-search-ddg") && enabled(&cfg, "web-search-exa"));
+    assert!(!toggle_slot(&rows, "io", &mut cfg, &mut global, &writer));
+}
+
+#[test]
+fn a_setting_is_saved_normalized_or_reset() {
+    let writer = ConfigWriter::test_sink();
+    let mut cfg = Arc::new(Config::default());
+    let mut global = Arc::clone(&cfg);
+    let rows = build_rows(&cfg, &registry());
+    let id = setting_id("web-search-ddg", "max_results");
+
+    assert!(set_setting(
+        &rows,
+        &id,
+        Some(" 15 "),
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    assert_eq!(
+        cfg.capability_config_value("web-search-ddg", "max_results"),
+        Some(&serde_json::json!(15))
+    );
+    assert!(set_setting(
+        &rows,
+        &id,
+        Some("0"),
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    assert_eq!(
+        cfg.capability_config_value("web-search-ddg", "max_results"),
+        None
+    );
+    assert!(!set_setting(
+        &rows,
+        "set:web-search-ddg/nope",
+        Some("1"),
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    assert!(!set_setting(
+        &rows,
+        "cap:browser",
+        None,
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+}
+
+/// A boolean with no text flips to the other value, its default when unset.
+#[test]
+fn a_boolean_setting_flips() {
+    let writer = ConfigWriter::test_sink();
+    let mut cfg = Arc::new(Config::default());
+    let mut global = Arc::clone(&cfg);
+    let rows = build_rows(&cfg, &registry());
+    let id = setting_id("browser", "headless");
+    let headless = |cfg: &Config| {
+        cfg.capability_config_value("browser", "headless")
+            .map(ToString::to_string)
+    };
+    assert!(set_setting(
+        &rows,
+        &id,
+        None,
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    assert_eq!(headless(&cfg).as_deref(), Some("false"));
+    assert!(set_setting(
+        &rows,
+        &id,
+        None,
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    assert_eq!(headless(&cfg).as_deref(), Some("true"));
+}
+
+/// The fields of a capability's settings: a switch with its default, a
+/// secret that is only set or not, a value with its default; the label in
+/// sentence case.
+#[test]
+fn the_setting_fields_describe_each_setting() {
+    let mut cfg = Config::default();
+    let rows = build_rows(&cfg, &registry());
+    let fields = setting_fields(find_capability(&rows, "browser").unwrap());
+    assert_eq!(fields[0].id, "set:browser/headless");
+    assert_eq!(fields[0].key, "headless");
+    assert_eq!(fields[0].label, "Headless");
+    assert_eq!(fields[0].kind, SettingFieldKind::Boolean { on: true });
+    assert_eq!(fields[1].label, "Chrome path");
+    assert_eq!(
+        fields[1].kind,
+        SettingFieldKind::Text {
+            stored: None,
+            default: "auto-detect".to_string()
+        }
+    );
+
+    cfg.set_capability_config_str("browser", "headless", "false");
+    cfg.set_capability_config_str("browser", "chrome", "/usr/bin/chrome");
+    cfg.set_capability_config_str("web-search-exa", "api_key", "sk-secret");
+    let rows = build_rows(&cfg, &registry());
+    let fields = setting_fields(find_capability(&rows, "browser").unwrap());
+    assert_eq!(fields[0].kind, SettingFieldKind::Boolean { on: false });
+    assert_eq!(
+        fields[1].kind,
+        SettingFieldKind::Text {
+            stored: Some("/usr/bin/chrome".to_string()),
+            default: "auto-detect".to_string()
+        }
+    );
+    let exa = setting_fields(find_capability(&rows, "web-search-exa").unwrap());
+    assert_eq!(exa[0].kind, SettingFieldKind::Secret { set: true });
+    assert!(!format!("{exa:?}").contains("sk-secret"));
+    let ddg = setting_fields(find_capability(&rows, "web-search-ddg").unwrap());
+    assert_eq!(ddg.len(), 1);
+    assert_eq!(ddg[0].label, "Max results per search");
+}
+
+#[test]
+fn choosing_a_member_takes_the_slot_and_turns_it_on_only_while_the_slot_is_on() {
+    let registry = registry();
+    let writer = ConfigWriter::test_sink();
+    // The slot is on: the member chosen takes it and is turned on.
+    let mut cfg = Arc::new(Config::default());
+    let mut global = Arc::clone(&cfg);
+    assert!(choose_member(
+        WEB_SEARCH,
+        "web-search-exa",
+        &registry,
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    assert_eq!(
+        cfg.capability_slots.get(WEB_SEARCH).map(String::as_str),
+        Some("web-search-exa")
+    );
+    let (members, on) = slot_members(&cfg, &registry, WEB_SEARCH);
+    assert!(on);
+    assert!(members
+        .iter()
+        .any(|member| member.chosen && member.id == "web-search-exa"));
+    // A name that is no member of the slot changes nothing.
+    assert!(!choose_member(
+        WEB_SEARCH,
+        "memory",
+        &registry,
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    // The slot is off: the member is chosen and stays off.
+    let mut off = Config::default();
+    for id in ["web-search-ddg", "web-search-exa"] {
+        off.capabilities.entry(id.to_string()).or_default().enabled = false;
+    }
+    let (mut cfg, mut global) = (Arc::new(off.clone()), Arc::new(off));
+    assert!(choose_member(
+        WEB_SEARCH,
+        "web-search-exa",
+        &registry,
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    assert!(!enabled(&cfg, "web-search-exa"));
+    assert_eq!(
+        cfg.capability_slots.get(WEB_SEARCH).map(String::as_str),
+        Some("web-search-exa")
+    );
+}
+
+#[test]
+fn the_web_search_note_says_where_to_turn_it_on() {
+    assert!(web_search_note(true).contains("one provider at a time"));
+    assert!(web_search_note(false).contains("Capabilities"));
+}

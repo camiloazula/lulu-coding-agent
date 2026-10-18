@@ -8,7 +8,8 @@ folded turns, steps, diffs, Markdown, the live line, the queue, a virtual
 list; the Working and Done boards have headless screenshot tests. The
 composer, its attachments, the tray and the four popovers are built (#455,
 "As built" under §9.12), and the context inspector from the meter (#456, "As built" below it). The keymap, the menu bar, the palette and the Help window
-are built (#461, §6, §9.13, §10). Everything else here is design
+are built (#461, §6, §9.13, §10). The Settings window is built (#462, "As built"
+under §9.12). Everything else here is design
 (2026-10-17, revised the same day on the rethink below). The work is epic
 #449, milestone "Lulu app", tickets #451 to #464. The mockups are the canvas "Lulu app design"
 (https://claude.ai/artifact/B4TSmDY9zxQPLZtNjDZiby), eleven boards, dark
@@ -294,7 +295,7 @@ gpui-component widget behind it (gpui-kit 0.6.1 → gpui-component 0.6.1).
 | 9.10 | Problem states | A block: glyph and bold title in its colour, the cause, then buttons: Resume / Start over / Try another model…; Try again / Compact the conversation / Cap the context window…; the first is primary. `enter` on an empty composer is still the first button | own block, `Button` |
 | 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter. A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card, `Button` ghost; `Notification` |
 | 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, anchored above the composer; a title row with scope and `⌘S` where a save applies; a filter; rows in groups; a detail line; a keys row. A **window** for Settings and Help (§10): sections on the left, content on the right, fields that save as you leave them. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch beside its word | `Popover` + `List`; `Settings`/`SettingGroup`/`SettingItem`; `Switch`, `Input`, `Select`, `Button` |
-| 9.13 | Palette | An overlay over a scrim, 640 px, 120 px from the top; filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A setting or a session chosen says it is not available until the Settings window and the sessions arrive; the Settings rows are `Section › Row` over §10's twelve sections, one list (`palette::SETTINGS`) the Settings window replaces with its own section type. The filter is `Command`'s own (a search icon and a placeholder), not the board's `⌘K` label | `Command` (`filterable(false)`, the TUI's rules), `Kbd` drawn as a bordered key |
+| 9.13 | Palette | An overlay over a scrim, 640 px, 120 px from the top; filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen says it is not available until the sessions arrive; a setting opens the Settings window on its section: the rows are `Section › Row` over §10's twelve sections, named by `sections::Section`, the one list the window's navigation reads too. The filter is `Command`'s own (a search icon and a placeholder), not the board's `⌘K` label | `Command` (`filterable(false)`, the TUI's rules), `Kbd` drawn as a bordered key |
 | 9.14 | File picker | A popover anchored to the composer, same rows as the TUI; dropping a file does the same without it | `Popover` + `List` |
 | 9.15 | Detail view | The review pane's Steps tab (§14) | `Dock` panel |
 | 9.16 | Welcome | None. An empty session shows the composer in the middle of the centre column, 760 px wide at most, with its tray; under it **Pick up**, the last session as a starter (`Resume … · running · 4 steps in`), and **Or begin with**, three starters drawn from the workspace (the files changed since the last session, the gates, a symbol); one click sends them. The composer moves to the bottom when the first message goes. No mark, version, tagline or path: those are the app icon and About (§10); the workspace is the sidebar | own |
@@ -352,9 +353,8 @@ and why:
   The lists are fetched live and read again while one loads. The model in use is the one the session runs,
   not the saved default. The row of a provider that lists no model says why, in
   the reason alone (no terminal keys), and links to Providers, a Settings
-  section (#462): until the window exists the tray says keys are entered with
-  `/provider` in the terminal UI and are kept in the OS keyring, never in the
-  config file.
+  section, which opens on that provider (#462): keys are entered there and are
+  kept in the OS keyring, never in the config file.
 - **Commands**: `/model`, `/mode`, `/effort`, `/thinking` and `/profile` open
   their popover (their arguments are not read yet); every other command, and
   `!cmd`, says it is not in the app yet until the palette (#461) and the shell
@@ -392,6 +392,84 @@ departs from the board, and why:
   the composer's own margin), shares the shell of §9.12 and has no filter.
   `esc` closes it, `enter` is Compact now, and the meter, focusing the text or
   opening a fact's popover close it.
+
+### As built (#462)
+
+The Settings window (`clients/app/src/views/settings/`, its sections and
+commands in `sections.rs`) departs from the board, and adds, as follows.
+
+- **Everything the TUI's sheets reach is the SDK's.** The provider form's rows
+  are `agent::provider_form` (the key field with every reason a key is not
+  used, the variable, the engine and protocol pickers, and `Form`, the model
+  both clients drive), the key rules and the key write are
+  `agent::provider_ops` (`KeyJob`, run on a thread of its own: the key field
+  says `saving…` and nothing else changes until the keyring answers, as in the
+  TUI), capabilities are `agent::capability_rows`, the MCP form is
+  `agent::mcp_config`, the browser's and the logs' fields are
+  `agent::settings_fields`, effort, mode and profile are `agent::choices` and
+  `agent::commands::plan`. Moving them out of `clients/cli` changed no golden
+  screen. So the words are the TUI's, where the board's sketch differs: the
+  list says `no API key` where the board says `no key needed`, and a key the
+  keyring holds for another address says `key not used (entered for another
+  address)` in the list and `not set` in the field, with the reason under it.
+  A project config that moves a provider's address shows `key not used
+  (project config)` and the same `Not used in this project: …` note as the
+  TUI.
+- **Providers** is a 300 px list (name over its key words, `err` when the key
+  is not used, `+ Add provider`, `saved to ~/.lulu/config.yaml · API keys in
+  the OS keyring`) and the form of the chosen provider. A text field saves
+  when it is left (`enter` or the focus moving away) if it changed; a refusal
+  puts the saved value back and says why on the status line under the page; the
+  key field is masked and empty again once saved. The two pickers (Protocol,
+  Engine) open inline under their field instead of in a drop-down. A new
+  provider holds its fields until `Create provider`. `Delete provider…` asks
+  on the button row, with what the deletion does not undo (`Still resolves:
+  cloud default, no saved key.`), and says `<name> comes from this project's
+  config; remove it there.` instead for a provider only the project declares.
+  Test connection answers on its own line next to the button.
+- **Defaults** is the saved default model: one list of every provider's
+  models (read live as the model popover reads them), the one chosen marked;
+  a provider that lists none says why and has `Fix in Providers`. **Effort and
+  thinking**, **Permissions** and **Profiles** choose the saved defaults, with
+  the TUI's rows (the effort is for the default model's provider); the tray's
+  popovers choose for the session in front of you. A saved default rebuilds the
+  agent from the config, as the TUI's `ReloadConfig` does.
+- **Capabilities** are switches, in the capability's own groups (`Core`,
+  `Context`, `Tools`, `Search and web`), each with its own name and
+  description; a capability that cannot be turned off says `locked`; one with
+  settings has a `Settings` button that shows them under its row. Web search
+  is one switch there; **Web search** chooses the provider and holds each
+  one's settings (the key is masked and never read back). **MCP servers** is a
+  list (transport, trust and how each is doing) and the server's form, with
+  the TUI's fields, notices and delete question; a change is written and then
+  MCP reads the servers again. **Browser** has the headless switch, the window
+  size, the Chrome path, and Start/Restart and Stop; what must not change
+  under a running turn says `Finish or cancel the current turn before …`.
+- **Editor and notifications**, **Appearance** and **Logs and telemetry** keep
+  the app's own preferences in the Lulu home's config through the config
+  writer: `app.editor`, `app.notifications`, `app.sound` (a new `app:` section
+  in `sdk/config`; a project's config cannot set it, the merge drops it, since
+  `app.editor` names the program a path opens in) and `ui.theme`. The editor
+  is an application's name or its bundle's path (`open -a`), empty is the
+  default text editor (`open -t`), and one that starts with `-` is refused;
+  the transcript's links read it at once. The theme is applied to every window
+  as it is chosen and read at start (`auto` follows the system as it is at
+  start). Notifications and sound are saved; the code that posts a
+  notification reads them when it exists (§6). Logs and telemetry are the TUI's
+  Logs tab: the switch, the level, the telemetry fields, applied at once, and
+  the folder the daily files go to with `Show in Finder`.
+- **The window**: one at a time (opening it again brings it forward and shows
+  the section asked for); `⌘,`, the menu item, the sidebar's Settings, the
+  palette's Settings rows (`Section › Row`, from `sections::Section`) and the
+  eight commands open it (`/settings` on the section last shown, Providers at
+  first); the model popover's `Providers…` link and the row of a provider that
+  lists no model open Providers on that provider. Its size is kept while the
+  app runs (not between launches), `⌘W` closes it, and `esc` does not (a field
+  has the keyboard).
+- **Departures from the TUI that stay the window's**: a text field saves on
+  leaving, not on `enter` alone; two edits cannot overlap a key write (`Still
+  waiting for API key save; nothing was changed.`); there is no `Still waiting
+  for config reload`: each save sends its own reload, in order.
 
 ## 10. Commands, Settings and Help
 
@@ -442,7 +520,7 @@ dark:
 | Context inspector (`app-context-dark.png`, `-light.png`, `app-context-limits.png`) | The meter at 82% pressed; the stacked bar and its legend, what compacting would free, Compact now; Engine and limits… opened |
 | States | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray (the composer part is `app-composer-attachments.png`) |
 | Palette | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
-| Settings window | 1040 × 720: the sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
+| Settings window (`app-settings-providers-dark.png`, `-light.png`, and one still of each other section) | 1040 × 720: the sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
 | Help window | 1040 × 720: the sections, Keys by context with the key first on each row |
 | Light | Done in the light tokens, with the diff inline |
 
@@ -450,7 +528,11 @@ Working and Done have theirs (#454: `target/screenshots/app-working-dark.png`,
 `app-done-dark.png`, and `app-done-light-diff.png` for the Light board's diff
 inline); Palette and Help have theirs (#461: `tests/screenshots/palette_help.rs`;
 dark and light for the palette, the Keys, tools and About sections for
-Help); the others get theirs with their tickets. Each board gets a headless
+Help); Settings has its own (#462: `tests/screenshots/settings.rs`, run alone
+with `cargo test -p lulu-app --test screenshots -- settings`: the board dark and
+light, a still of every section, a key saved in the window that the next start
+finds, a project that moves an address, the eight commands, the theme and the
+editor); the others get theirs with their tickets. Each board gets a headless
 screenshot test on Coco's pattern (`tests/screenshots.rs`, macOS, `harness = false`), compared the
 way the TUI's goldens are.
 

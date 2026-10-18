@@ -39,6 +39,12 @@ impl Bridge {
         })
     }
 
+    /// Enter the runtime: what starts a task of its own (a connection test)
+    /// needs a running tokio runtime, and this gives the calling thread one.
+    pub fn enter(&self) -> tokio::runtime::EnterGuard<'_> {
+        self.runtime.enter()
+    }
+
     /// Run `fut` on the tokio runtime; the returned future resolves on
     /// whichever executor awaits it. A panic in `fut` is caught, logged and
     /// handed back as [`Failed::Panicked`] with its message.

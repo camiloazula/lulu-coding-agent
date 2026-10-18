@@ -1,4 +1,5 @@
-use agent::capabilities_core::CapabilitySetting;
+use agent::capabilities_core::{CapabilityGroup, CapabilitySetting};
+use agent::capability_rows::{setting_of, slot_members, KeyState};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;

@@ -159,6 +159,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
         workspace: folder,
         facts,
         saver,
+        integrations: _,
         catalog,
         notices,
         telemetry,

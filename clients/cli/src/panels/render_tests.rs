@@ -37,7 +37,8 @@ fn inside(row: &str) -> String {
 /// Settings › Logs on its telemetry rows, as `/telemetry` opens it.
 fn telemetry_sheet(cfg: &Config) -> LogsSheet {
     let mut logs = LogsSheet::new(cfg);
-    logs.sheet_mut().set_focus(super::telemetry::ENABLED.id);
+    logs.sheet_mut()
+        .set_focus(agent::settings_fields::logs::TELEMETRY_ENABLED.id);
     logs
 }
 

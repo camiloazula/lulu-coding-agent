@@ -2039,7 +2039,7 @@ fn the_form_shows_a_set_variable_as_the_key_in_use() {
     cfg.providers.get_mut(&name("Groq")).unwrap().api_key_env = Some("GROQ_KEY".to_string());
     let set = |var: &str| (var == "GROQ_KEY").then(|| "sk-from-the-variable".to_string());
     let unset = |_: &str| None;
-    let key_kind = |cfg: &Config, env: form::EnvReader| {
+    let key_kind = |cfg: &Config, env: agent::provider_form::EnvReader| {
         form::rows_for_in(&name("Groq"), cfg, env)
             .into_iter()
             .find(|row| row.id == "api-key")

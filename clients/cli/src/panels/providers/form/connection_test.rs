@@ -4,9 +4,9 @@
 //! [`agent::provider_ops::connection_test`], the same for every frontend.
 
 use agent::config::Config;
-use agent::provider_ops::connection_test::{Request, Standing, ASKING, TESTING};
+use agent::provider_ops::connection_test::{Standing, ASKING, TESTING};
 
-use super::{Mode, ProviderForm, TEST_CONNECTION};
+use super::{ProviderForm, TEST_CONNECTION};
 use crate::panels::sheet::Row;
 use crate::panels::PanelAction;
 
@@ -17,7 +17,7 @@ impl ProviderForm {
         let Some(row) = rows.iter_mut().find(|row| row.id == TEST_CONNECTION) else {
             return;
         };
-        match self.test.standing() {
+        match self.model.test.standing() {
             Standing::Idle => {}
             Standing::Asking => {
                 row.aside = TESTING.to_string();
@@ -33,20 +33,7 @@ impl ProviderForm {
     /// `enter` on `Test connection`: start a test, unless one runs. A form
     /// that cannot say yet where to ask says what is missing.
     pub(super) fn run_test(&mut self, cfg: &Config) -> PanelAction {
-        if self.test.running() {
-            return PanelAction::None;
-        }
-        let request = match &self.mode {
-            Mode::New(draft) => Request::for_draft(draft, cfg),
-            Mode::Edit(provider) => Request::for_provider(provider, cfg),
-        };
-        match request {
-            Ok(request) => {
-                self.test.begin(request);
-                PanelAction::None
-            }
-            Err(words) => PanelAction::Message(words),
-        }
+        self.model.run_test(cfg).into()
     }
 }
 
@@ -55,7 +42,7 @@ impl ProviderForm {
     /// The form with its test standing as a golden screen draws it: waiting
     /// (`None`), or answered with `words`, `reachable` or not.
     pub(crate) fn with_test_standing_at(mut self, answer: Option<(&str, bool)>) -> Self {
-        self.test = agent::provider_ops::connection_test::Test::standing_at(answer.map(
+        self.model.test = agent::provider_ops::connection_test::Test::standing_at(answer.map(
             |(words, reachable)| agent::provider_ops::connection_test::Outcome {
                 words: words.to_string(),
                 reachable,

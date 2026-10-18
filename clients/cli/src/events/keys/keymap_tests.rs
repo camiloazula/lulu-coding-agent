@@ -650,7 +650,7 @@ fn integration_app(id: &str, keys: &[KeyCode]) -> App {
 fn telemetry() -> ActivePanel {
     let mut logs = LogsSheet::new(&agent::Config::default());
     crate::panels::sheet::SheetOwner::sheet_mut(&mut logs)
-        .set_focus(crate::panels::telemetry::ENABLED.id);
+        .set_focus(agent::settings_fields::logs::TELEMETRY_ENABLED.id);
     ActivePanel::settings(logs)
 }
 

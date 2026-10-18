@@ -1,0 +1,780 @@
+//! The Settings window board (`app.md` §11), headless: Providers, with Groq's
+//! form open, a key that is not used and Test connection answered. Renders to
+//! `target/screenshots/` and asserts what the board shows is there.
+
+#![allow(
+    clippy::panic,
+    reason = "a test that waited in vain says what it waited for"
+)]
+
+use std::path::Path;
+use std::sync::Arc;
+
+use agent::config::schema::ProviderConfig;
+use agent::config_writer::ConfigWriter;
+use agent::credentials::{KeyRefusal, MemoryStore, SecretString};
+use agent::model::{Engine, EngineChoice};
+use agent::provider_ops::connection_test::{Outcome, Test};
+use agent::{BackendProtocol, Config, ProviderName};
+use gpui_kit::component::Root;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
+use lulu_app::bridge::Bridge;
+use lulu_app::sections::Section;
+use lulu_app::settings::Saver;
+use lulu_app::views::settings::{Backend, SettingsWindow, Show};
+
+pub(crate) fn name(who: &str) -> ProviderName {
+    ProviderName::new(who).unwrap()
+}
+
+/// The providers of the board: a local Ollama and an `openai` on the machine
+/// (no key needed), Groq with a key the keyring holds for another address,
+/// and `anthropic` with its key set.
+pub(crate) fn board_config() -> Config {
+    let mut cfg = Config::default();
+    let section = |url: &str, engine: Option<Engine>| ProviderConfig {
+        protocol: Some(BackendProtocol::OpenAi),
+        base_url: Some(url.to_string()),
+        engine: engine.map(EngineChoice::Named),
+        ..Default::default()
+    };
+    cfg.add_provider(
+        name("Local Ollama"),
+        section("http://127.0.0.1:11434/v1", Some(Engine::Ollama)),
+    );
+    cfg.add_provider(name("openai"), section("http://127.0.0.1:8080/v1", None));
+    let mut groq = section("https://api.groq.com/openai/v1", None);
+    groq.has_keyring_secret = true;
+    cfg.add_provider(name("Groq"), groq);
+    cfg.refused_keys
+        .insert(name("Groq"), KeyRefusal::OtherAddress);
+    cfg.add_provider(
+        name("anthropic"),
+        ProviderConfig {
+            protocol: Some(BackendProtocol::Anthropic),
+            ..Default::default()
+        },
+    );
+    cfg.set_resolved_key(
+        &name("anthropic"),
+        Some(SecretString::from("sk-ant-for-a-test")),
+    );
+    cfg
+}
+
+/// A window over a saver on `cfg`, writing to a file of `dir`, with no agent
+/// behind it.
+pub(crate) fn backend(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
+    backend_keeping(cfg, dir, Arc::new(MemoryStore::new()))
+}
+
+/// [`backend`] with the keyring `store` the test also holds.
+pub(crate) fn backend_keeping(
+    cfg: &Config,
+    dir: &Path,
+    store: Arc<MemoryStore>,
+) -> (Backend, Arc<Saver>) {
+    let mut writer = ConfigWriter::new(dir.join("config.yaml"));
+    writer.set_credentials(store);
+    let saver = Arc::new(Saver::new(cfg.clone(), cfg.clone(), writer));
+    let backend = Backend {
+        saver: saver.clone(),
+        bridge: Bridge::new().unwrap(),
+        op_tx: None,
+        integrations: None,
+        workspace: None,
+        home: "~/.lulu".to_string(),
+    };
+    (backend, saver)
+}
+
+pub(crate) fn open_settings(
+    cx: &mut HeadlessAppContext,
+    backend: Backend,
+    show: Show,
+) -> (WindowHandle<Root>, Entity<SettingsWindow>) {
+    let mut entity = None;
+    let handle = cx
+        .open_window(
+            size(
+                px(lulu_app::views::settings::SIZE.0),
+                px(lulu_app::views::settings::SIZE.1),
+            ),
+            |window, cx| {
+                let section = show.section.unwrap_or(Section::Providers);
+                let settings =
+                    cx.new(|cx| SettingsWindow::new(backend, section, &show, window, cx));
+                entity = Some(settings.clone());
+                cx.new(|cx| Root::new(settings, window, cx))
+            },
+        )
+        .unwrap();
+    (handle, entity.unwrap())
+}
+
+fn frame(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+    cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+        .unwrap();
+}
+
+fn save(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, out: &Path, name: &str) {
+    frame(cx, handle);
+    frame(cx, handle);
+    let image = cx
+        .capture_screenshot(handle.into())
+        .expect("Metal rendering");
+    let path = out.join(format!("{name}.png"));
+    image.save(&path).unwrap();
+    eprintln!("wrote {}", path.display());
+}
+
+/// The Settings window board: Providers, Groq's form, its key not used, Test
+/// connection answered.
+pub(crate) fn providers(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, _) = backend(&board_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::provider(name("Groq")));
+    cx.update(|cx| {
+        settings.update(cx, |settings, cx| {
+            settings.set_test(
+                Test::standing_at(Some(Outcome {
+                    words: "reachable · 12 models".to_string(),
+                    reachable: true,
+                })),
+                cx,
+            );
+        });
+    });
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        for part in [
+            "settings",
+            "settings-sections",
+            "providers",
+            "providers-list",
+            "provider-form",
+            "provider-test",
+            "provider-test-answer",
+            "provider-delete",
+        ] {
+            assert!(window.try_find(part).is_some(), "{part} is drawn");
+        }
+        for at in 0..4_usize {
+            assert!(
+                window.try_find(("provider", at)).is_some(),
+                "provider {at} is listed"
+            );
+        }
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let settings = settings.read(cx);
+        assert_eq!(settings.section(), Section::Providers);
+    });
+    save(
+        &mut cx,
+        handle,
+        out,
+        if dark {
+            "app-settings-providers-dark"
+        } else {
+            "app-settings-providers-light"
+        },
+    );
+}
+
+/// Run the loop and look every 20 ms until `done`, for at most ten seconds.
+fn wait_until(
+    cx: &mut HeadlessAppContext,
+    what: &str,
+    mut done: impl FnMut(&mut HeadlessAppContext) -> bool,
+) {
+    for _ in 0..500 {
+        cx.run_until_parked();
+        if done(cx) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("waited ten seconds for {what}");
+}
+
+fn press(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
+    cx.update_window(handle.into(), |_, window, cx| window.press(key, cx))
+        .unwrap();
+}
+
+/// Type `text` into the box `id` and leave it with `enter`.
+fn type_into(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsWindow>,
+    id: &str,
+    text: &str,
+) {
+    frame(cx, handle);
+    let input = cx
+        .update(|cx| settings.read(cx).input_of(id))
+        .unwrap_or_else(|| panic!("{id} is drawn"));
+    cx.update_window(handle.into(), |_, window, cx| {
+        input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+            state.focus(window, cx);
+        });
+        window.input(text, cx);
+        window.press("enter", cx);
+    })
+    .unwrap();
+}
+
+/// A key saved in the window goes to the OS keyring on a thread of its own,
+/// bound to the address, never to the file; it is the key the next start (the
+/// terminal UI's) finds.
+pub(crate) fn a_key_saved_in_the_window_is_the_key_the_tui_finds(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let groq = name("Groq");
+    let address = "https://api.groq.com/openai/v1";
+    let mut cfg = Config::default();
+    cfg.add_provider(
+        groq.clone(),
+        ProviderConfig {
+            protocol: Some(BackendProtocol::OpenAi),
+            base_url: Some(address.to_string()),
+            ..Default::default()
+        },
+    );
+    let store = Arc::new(MemoryStore::new());
+    let (backend, saver) = backend_keeping(&cfg, dir.path(), store.clone());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::provider(groq.clone()));
+    type_into(&mut cx, handle, &settings, "p.key", "sk-groq-typed");
+    wait_until(&mut cx, "the key to be written", |cx| {
+        cx.update(|cx| !settings.read(cx).saving_key())
+            && agent::credentials::read_provider_key(store.as_ref(), &groq)
+                .is_ok_and(|entry| entry.is_some())
+    });
+    // The entry holds the key with the address it was entered for.
+    let entry = agent::credentials::read_provider_key(store.as_ref(), &groq)
+        .unwrap()
+        .expect("an entry")
+        .expect("in the format lulu writes");
+    assert_eq!(
+        agent::credentials::ExposeSecret::expose_secret(entry.key()),
+        "sk-groq-typed"
+    );
+    assert!(agent::credentials::same_key_address(
+        entry.address(),
+        &agent::credentials::key_address(&saver.config(), &groq).unwrap()
+    ));
+    // The file records only that a key is in the keyring.
+    wait_until(&mut cx, "the config to be written", |_| {
+        saver.flush().is_ok()
+            && std::fs::read_to_string(dir.path().join("config.yaml"))
+                .is_ok_and(|file| file.contains("has_keyring_secret"))
+    });
+    let file = std::fs::read_to_string(dir.path().join("config.yaml")).unwrap();
+    assert!(!file.contains("sk-groq-typed"), "{file}");
+    // A fresh start fetches it from the keyring, as the terminal UI does.
+    let mut global = saver.global();
+    global.resolved_keys.clear();
+    let mut merged = global.clone();
+    let outcome = agent::credentials::hydrate_pair(&mut merged, &mut global, store.as_ref());
+    assert!(outcome.is_complete(), "{outcome:?}");
+    assert_eq!(
+        merged
+            .api_key(&groq)
+            .map(|key| agent::credentials::ExposeSecret::expose_secret(&key).to_string()),
+        Some("sk-groq-typed".to_string()),
+        "the key the TUI finds"
+    );
+    // The form says so in the key field, and the field is empty again.
+    frame(&mut cx, handle);
+    cx.update(|cx| {
+        assert!(!settings.read(cx).saving_key());
+        let input = settings.read(cx).input_of("p.key").unwrap();
+        assert_eq!(
+            input.read(cx).value().to_string(),
+            "",
+            "a key is never shown"
+        );
+    });
+}
+
+/// A project config that moves a provider's address leaves its key unused,
+/// and the window says it in the words the terminal UI's list and form use.
+pub(crate) fn a_project_that_moves_the_address_shows_the_same_words(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let groq = name("Groq");
+    let mut cfg = Config::default();
+    let mut section = ProviderConfig {
+        protocol: Some(BackendProtocol::OpenAi),
+        base_url: Some("https://project.example/v1".to_string()),
+        has_keyring_secret: true,
+        ..Default::default()
+    };
+    section.key_withheld = Some(agent::config::schema::WithheldKey {
+        file: std::path::PathBuf::from("/work/repo/.lulu/config.yaml"),
+        changed: vec!["base_url"],
+        had_key: true,
+    });
+    cfg.add_provider(groq.clone(), section);
+    cfg.set_resolved_key(&groq, Some(SecretString::from("sk-withheld")));
+    let words = agent::present::provider_key_words(&cfg, &groq);
+    assert_eq!(words, "key not used (project config)");
+    let (backend, _) = backend(&cfg, dir.path());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::provider(groq));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        let row = window.find(("provider", 0usize));
+        assert_eq!(
+            row.value().map(ToString::to_string).as_deref(),
+            Some(words.as_str())
+        );
+        assert!(window.try_find("provider-key").is_some());
+    })
+    .unwrap();
+    // The key field's note is the TUI's detail line: nothing is sent here.
+    let note = cx
+        .update_window(handle.into(), |_, window, _| {
+            window
+                .find((gpui_kit::ElementId::from("provider-key"), "note"))
+                .label()
+                .map(ToString::to_string)
+        })
+        .unwrap()
+        .expect("the note says why");
+    assert!(note.starts_with("Not used in this project: "), "{note}");
+    assert!(note.contains("changes the base_url"), "{note}");
+    let _ = settings;
+}
+
+/// Every section is a page of its own, reached from the list on the left; the
+/// window keeps the one last shown.
+pub(crate) fn every_section_has_its_page(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, _) = backend(&board_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::default());
+    let pages = [
+        (Section::Providers, "providers"),
+        (Section::Defaults, "defaults"),
+        (Section::Effort, "effort"),
+        (Section::Permissions, "permissions"),
+        (Section::Profiles, "profiles"),
+        (Section::Capabilities, "capabilities"),
+        (Section::Mcp, "mcp"),
+        (Section::WebSearch, "web-search"),
+        (Section::Browser, "browser"),
+        (Section::Editor, "editor"),
+        (Section::Appearance, "appearance"),
+        (Section::Logs, "logs"),
+    ];
+    for (section, page) in pages {
+        frame(&mut cx, handle);
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.click(("settings-section", section as usize), cx);
+        })
+        .unwrap();
+        frame(&mut cx, handle);
+        cx.update_window(handle.into(), |_, window, _| {
+            assert!(window.try_find(page).is_some(), "{page} is drawn");
+        })
+        .unwrap();
+        cx.update(|cx| assert_eq!(settings.read(cx).section(), section));
+    }
+}
+
+/// Delete asks, saying what it does not undo, before anything is removed.
+pub(crate) fn delete_asks_first(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = backend(&board_config(), dir.path());
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::provider(name("openai")));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("provider-delete", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(window.try_find("provider-delete-ask").is_some(), "it asks");
+    })
+    .unwrap();
+    assert!(
+        saver.config().providers.contains_key(&name("openai")),
+        "nothing is removed yet"
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("provider-delete-keep", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(window.try_find("provider-delete-ask").is_none(), "kept");
+    })
+    .unwrap();
+    assert!(saver.config().providers.contains_key(&name("openai")));
+}
+
+/// The theme chosen is saved under `ui.theme` and applied at once; the editor
+/// and the switches under `app.*`.
+pub(crate) fn appearance_and_editor_are_saved(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = backend(&board_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Appearance));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("theme", 2usize), cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    assert_eq!(
+        saver.config().ui.theme,
+        Some(agent::config::ThemeChoice::Light)
+    );
+    cx.update(|cx| {
+        assert_eq!(
+            lulu_app::theme::tokens(cx).bg,
+            lulu_app::theme::Tokens::light().bg,
+            "the window is light at once"
+        );
+        lulu_app::theme::set_dark(true, None, cx);
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("settings-section", Section::Editor as usize), cx);
+    })
+    .unwrap();
+    type_into(&mut cx, handle, &settings, "a.editor", "Zed");
+    frame(&mut cx, handle);
+    assert_eq!(saver.config().app.editor(), Some("Zed"));
+    cx.update(|cx| {
+        assert_eq!(
+            lulu_app::settings::Editor::current(cx).as_deref(),
+            Some("Zed")
+        );
+    });
+    // A name that would be read as an option is refused and nothing is saved.
+    type_into(&mut cx, handle, &settings, "a.editor", "-a");
+    frame(&mut cx, handle);
+    assert_eq!(saver.config().app.editor(), Some("Zed"));
+    cx.update(|cx| {
+        let (tone, _) = settings.read(cx).status().cloned().expect("it says why");
+        assert_eq!(tone, lulu_app::views::settings::kit::Tone::Err);
+    });
+    saver.change(|cfg| cfg.app.editor = None);
+}
+
+/// Every board of this window, in one go (`cargo test -p lulu-app --test
+/// screenshots -- settings`).
+pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
+    providers(context(), out, true);
+    providers(context(), out, false);
+    a_key_saved_in_the_window_is_the_key_the_tui_finds(context());
+    a_project_that_moves_the_address_shows_the_same_words(context());
+    every_section_has_its_page(context());
+    delete_asks_first(context());
+    a_key_job_finishes_when_its_window_closes(context());
+    pressing_create_saves_the_field_being_typed(context());
+    appearance_and_editor_are_saved(context());
+    the_other_sections(context(), out);
+    commands_open_their_section(context());
+}
+
+/// The other eleven sections, drawn dark, for review: each is a page with its
+/// own id, over a registry the way the app starts it.
+/// A keyring whose writes wait at a gate until the test lets them through, so
+/// a test can do things while a key is being written.
+struct Gated {
+    inner: MemoryStore,
+    open: Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+}
+
+impl agent::credentials::CredentialStore for Gated {
+    fn get(
+        &self,
+        account: &str,
+    ) -> Result<Option<SecretString>, agent::credentials::CredentialError> {
+        self.inner.get(account)
+    }
+
+    fn set(
+        &self,
+        account: &str,
+        secret: &SecretString,
+    ) -> Result<(), agent::credentials::CredentialError> {
+        let (lock, wake) = &*self.open;
+        let mut open = lock.lock().unwrap();
+        while !*open {
+            open = wake.wait(open).unwrap();
+        }
+        drop(open);
+        self.inner.set(account, secret)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), agent::credentials::CredentialError> {
+        self.inner.delete(account)
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+fn groq_without_key() -> Config {
+    let mut cfg = Config::default();
+    cfg.add_provider(
+        name("Groq"),
+        ProviderConfig {
+            protocol: Some(BackendProtocol::OpenAi),
+            base_url: Some("https://api.groq.com/openai/v1".to_string()),
+            ..Default::default()
+        },
+    );
+    cfg
+}
+
+/// The placeholder of the box `id`, as the window shows it now.
+fn placeholder_of(
+    cx: &mut HeadlessAppContext,
+    settings: &Entity<SettingsWindow>,
+    id: &str,
+) -> String {
+    cx.update(|cx| {
+        settings
+            .read(cx)
+            .placeholder_of(id)
+            .expect("the box is drawn")
+    })
+}
+
+/// A key job runs whole when its window closes: the keyring's entry and the
+/// file's mark both land, a window opened meanwhile sees the busy state, and
+/// the key field says `saving…`, then `•••••••• set`.
+pub(crate) fn a_key_job_finishes_when_its_window_closes(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let groq = name("Groq");
+    let gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+    let store = Arc::new(Gated {
+        inner: MemoryStore::new(),
+        open: Arc::clone(&gate),
+    });
+    let cfg = groq_without_key();
+    let mut writer = ConfigWriter::new(dir.path().join("config.yaml"));
+    writer.set_credentials(store.clone());
+    let saver = Arc::new(Saver::new(cfg.clone(), cfg.clone(), writer));
+    let (mut backend, _) = backend(&cfg, dir.path());
+    backend.saver = saver.clone();
+    let (handle, settings) = open_settings(&mut cx, backend.clone(), Show::provider(groq.clone()));
+    assert_eq!(placeholder_of(&mut cx, &settings, "p.key"), "not set");
+    type_into(&mut cx, handle, &settings, "p.key", "sk-closed-window");
+    wait_until(&mut cx, "the write to start", |_| {
+        saver.key_busy().is_some()
+    });
+    frame(&mut cx, handle);
+    assert_eq!(placeholder_of(&mut cx, &settings, "p.key"), "saving…");
+    // The window closes while the keyring has not answered.
+    cx.update_window(handle.into(), |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+    // A window opened meanwhile sees it, and starts nothing over it.
+    let (reopened_handle, reopened) = open_settings(&mut cx, backend, Show::provider(groq.clone()));
+    cx.update(|cx| assert!(reopened.read(cx).saving_key()));
+    frame(&mut cx, reopened_handle);
+    assert_eq!(placeholder_of(&mut cx, &reopened, "p.key"), "saving…");
+    // The keyring answers: the job ends whole with no window of its own.
+    {
+        let (lock, wake) = &*gate;
+        *lock.lock().unwrap() = true;
+        wake.notify_all();
+    }
+    wait_until(&mut cx, "the job to end", |_| saver.key_busy().is_none());
+    assert!(
+        saver.global().providers[&groq].has_keyring_secret,
+        "the file's mark followed the entry"
+    );
+    assert!(agent::credentials::read_provider_key(store.as_ref(), &groq)
+        .unwrap()
+        .is_some());
+    frame(&mut cx, reopened_handle);
+    assert_eq!(
+        placeholder_of(&mut cx, &reopened, "p.key"),
+        agent::present::Unset::Secret.render()
+    );
+}
+
+/// What was typed last is saved by pressing a button, with no `enter`: Create
+/// provider sees the key just typed.
+pub(crate) fn pressing_create_saves_the_field_being_typed(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(MemoryStore::new());
+    let (backend, saver) = backend_keeping(&Config::default(), dir.path(), store.clone());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::default());
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("providers-add", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    for (id, text) in [
+        ("p.name", "Work"),
+        ("p.url", "http://127.0.0.1:9/v1"),
+        ("p.key", "sk-typed-last"),
+    ] {
+        let input = cx
+            .update(|cx| settings.read(cx).input_of(id))
+            .expect("drawn");
+        cx.update_window(handle.into(), |_, window, cx| {
+            input.update(cx, |state, cx| {
+                state.set_value("", window, cx);
+                state.focus(window, cx);
+            });
+            window.input(text, cx);
+        })
+        .unwrap();
+        frame(&mut cx, handle);
+    }
+    // No `enter` on the last one: the press of the button leaves it.
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("provider-create", cx);
+    })
+    .unwrap();
+    wait_until(&mut cx, "the provider to be created with its key", |_| {
+        saver.key_busy().is_none() && saver.config().providers.contains_key(&name("Work"))
+    });
+    let entry = agent::credentials::read_provider_key(store.as_ref(), &name("Work"))
+        .unwrap()
+        .expect("the key was kept");
+    assert!(entry.is_ok());
+}
+
+pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path) {
+    use agent::capabilities_core::Capability;
+    use agent::model_ops::{ModelList, ModelListState};
+    let dir = tempfile::tempdir().unwrap();
+    let storage = agent::StorageDirs::at(dir.path());
+    let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
+    let (mcp, browser) = (capability_mcp::register(), capability_browser::register());
+    let shared: [Arc<dyn Capability>; 3] = [memory, mcp.clone(), browser.clone()];
+    let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
+    let mut cfg = board_config();
+    cfg.model = Some("Local Ollama:qwen3-coder".parse().unwrap());
+    let (mut backend, saver) = backend(&cfg, dir.path());
+    backend.integrations = Some(lulu_app::views::settings::Integrations {
+        registry,
+        mcp,
+        browser,
+    });
+    saver.with_docs(|cfg, global, writer| {
+        agent::mcp_config::add_server(cfg, global, writer, agent::mcp_config::STDIO);
+        agent::mcp_config::add_server(cfg, global, writer, agent::mcp_config::HTTP);
+    });
+    let (handle, settings) = open_settings(&mut cx, backend, Show::default());
+    cx.update(|cx| {
+        settings.update(cx, |settings, cx| {
+            let lists = ["Local Ollama", "Groq"]
+                .into_iter()
+                .map(|provider| ModelList {
+                    provider: name(provider),
+                    state: Arc::new(std::sync::Mutex::new(if provider == "Groq" {
+                        ModelListState::Error("401 Unauthorized".to_string())
+                    } else {
+                        ModelListState::Loaded(vec![
+                            "qwen3-coder".to_string(),
+                            "llama3.2".to_string(),
+                        ])
+                    })),
+                    fetch: None,
+                })
+                .collect();
+            settings.set_model_lists(lists, cx);
+        });
+    });
+    for section in Section::ALL.into_iter().skip(1) {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.click(("settings-section", section as usize), cx);
+        })
+        .unwrap();
+        let file = section.name().to_lowercase().replace(' ', "-");
+        save(&mut cx, handle, out, &format!("app-settings-{file}-dark"));
+    }
+}
+
+/// Each slash command that opens a section opens it, through the one
+/// dispatcher, in one window; a palette row of Settings does too.
+pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
+    use lulu_app::facts::Facts;
+    use lulu_app::views::{settings, Link, Workspace};
+    let dir = tempfile::tempdir().unwrap();
+    let storage = agent::StorageDirs::at(dir.path());
+    let memory = capability_memory::MemoryCapability::in_storage(&storage).handle();
+    let (backend, saver) = backend(&board_config(), dir.path());
+    let (op_tx, _ops) = tokio::sync::mpsc::channel(8);
+    let link = Link {
+        bridge: backend.bridge,
+        op_tx,
+        memory,
+        saver,
+    };
+    cx.update(lulu_app::keymap::bind);
+    let mut entity = None;
+    let handle = cx
+        .open_window(size(px(1280.), px(820.)), |window, cx| {
+            let workspace = cx.new(|cx| {
+                Workspace::new(
+                    Some(link),
+                    None,
+                    Facts::new(board_config(), None),
+                    dir.path().to_path_buf(),
+                    window,
+                    cx,
+                )
+            });
+            entity = Some(workspace.clone());
+            cx.new(|cx| Root::new(workspace, window, cx))
+        })
+        .unwrap();
+    let workspace = entity.unwrap();
+    let windows = |cx: &mut HeadlessAppContext| cx.update(|cx| cx.windows().len());
+    let before = windows(&mut cx);
+    for (line, section) in [
+        ("/provider", Section::Providers),
+        ("/capabilities", Section::Capabilities),
+        ("/mcp", Section::Mcp),
+        ("/browser", Section::Browser),
+        ("/websearch", Section::WebSearch),
+        ("/logger", Section::Logs),
+        ("/telemetry", Section::Logs),
+        ("/settings", Section::Logs),
+    ] {
+        cx.update_window(handle.into(), |_, window, cx| {
+            workspace.update(cx, |ws, cx| ws.set_composer_text(line, window, cx));
+        })
+        .unwrap();
+        press(&mut cx, handle, "enter");
+        cx.update(|cx| {
+            let open = settings::current(cx).unwrap_or_else(|| panic!("{line} opens Settings"));
+            assert_eq!(open.read(cx).section(), section, "{line}");
+        });
+        assert_eq!(windows(&mut cx), before + 1, "{line}: one Settings window");
+    }
+    // A row of the palette's Settings group opens its section as well.
+    cx.update_window(handle.into(), |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.set_composer_text("", window, cx));
+    })
+    .unwrap();
+    press(&mut cx, handle, "cmd-k");
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.input("Appearance", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    press(&mut cx, handle, "enter");
+    cx.update(|cx| {
+        let open = settings::current(cx).expect("still open");
+        assert_eq!(open.read(cx).section(), Section::Appearance);
+    });
+}

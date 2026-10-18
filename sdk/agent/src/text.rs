@@ -68,6 +68,19 @@ pub fn path_text(path: &std::path::Path) -> String {
     capabilities_core::mark_hostile(&path.display().to_string()).into_owned()
 }
 
+/// A label in the one style the design spec (§8) allows: sentence case, words
+/// apart, no trailing colon. `context_window` and `Max results:` become
+/// `Context window` and `Max results`; an acronym keeps its capitals (`MCP
+/// server`).
+#[must_use]
+pub fn label(text: &str) -> String {
+    let words = text.trim().trim_end_matches(':').replace('_', " ");
+    let mut chars = words.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,5 +97,14 @@ mod tests {
         assert_eq!(display_width(&truncate_start_to_width("ab你好cd", 6)), 5);
         assert_eq!(truncate_start_to_width("abcdef", 1), "…");
         assert_eq!(truncate_start_to_width("abcdef", 0), "");
+    }
+
+    #[test]
+    fn labels_are_sentence_case_without_colons_or_snake_case() {
+        assert_eq!(label("context_window"), "Context window");
+        assert_eq!(label("Max results per search:"), "Max results per search");
+        assert_eq!(label("top_p"), "Top p");
+        assert_eq!(label("Experiment ID"), "Experiment ID");
+        assert_eq!(label(""), "");
     }
 }

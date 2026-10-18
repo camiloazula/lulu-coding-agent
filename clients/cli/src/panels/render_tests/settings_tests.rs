@@ -208,7 +208,7 @@ fn the_web_search_section_lists_each_provider_with_its_key() {
         with_theme(theme, || {
             let mut cfg = Config::default();
             cfg.set_capability_config_str("web-search-exa", "api_key", "exa-key");
-            let panel = integrations(&cfg, crate::panels::integrations::WEB_SEARCH);
+            let panel = integrations(&cfg, agent::capability_rows::WEB_SEARCH);
             let (buffer, rows) = drawn(&panel);
             assert!(
                 rows[1].starts_with(" Settings   saved to ~/.lulu/config.yaml"),
