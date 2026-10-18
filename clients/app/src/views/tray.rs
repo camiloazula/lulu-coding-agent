@@ -72,10 +72,12 @@ pub(super) fn render(
         .rounded(px(4.))
         .cursor_pointer()
         .hover(|style| style.bg(t.raised))
+        .when(ws.inspector_open(), |meter| meter.bg(t.raised))
         .tooltip(|window, cx| {
             gpui_kit::component::tooltip::Tooltip::new(Act::Command(Builtin::Context).name())
                 .build(window, cx)
         })
+        .on_click(cx.listener(|ws, _, window, cx| ws.toggle_inspector(window, cx)))
         .child(
             div()
                 .w(px(METER.0))

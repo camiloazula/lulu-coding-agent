@@ -123,6 +123,31 @@ pub enum HistoryMaintenanceOutcome {
     Failed(String),
 }
 
+/// What compacting the conversation now would do, estimated before it is
+/// done (the context inspector says it beside the meter): how much of the
+/// conversation would be folded into a summary and how large the summary
+/// would be. The numbers are [`model::estimate`]'s, so they are counted
+/// as the rest of the request is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CompactionEstimate {
+    /// The messages the pass would fold into the summary.
+    pub folded_messages: usize,
+    /// The turns among them: the user's own messages, not a tool result.
+    pub folded_turns: usize,
+    /// The size of the folded messages.
+    pub folded_tokens: usize,
+    /// The size the summary and its framing would be, at most.
+    pub summary_tokens: usize,
+}
+
+impl CompactionEstimate {
+    /// What the pass would free: the folded messages less the summary.
+    #[must_use]
+    pub const fn freed_tokens(&self) -> usize {
+        self.folded_tokens.saturating_sub(self.summary_tokens)
+    }
+}
+
 /// A durable history-maintenance strategy contributed by a capability. Owns all
 /// compaction policy — the auto-threshold, whether a result is acceptable, the
 /// wording of a failure, and no-op behavior — and the read-modify-write against
@@ -141,4 +166,12 @@ pub trait HistoryMaintainer: Send + Sync {
     /// on cancel or shutdown, so an implementation must never leave a partly
     /// written transcript: save once, with the store's atomic replace.
     async fn maintain(&self, ctx: &HistoryMaintenanceContext) -> HistoryMaintenanceOutcome;
+
+    /// What a manual pass over `messages` would fold and free, before it is
+    /// run: `None` when the strategy would leave them as they are (too short
+    /// to fold), or cannot say. Reads the messages only; asks no model.
+    fn estimate(&self, messages: &[model::Message]) -> Option<CompactionEstimate> {
+        let _ = messages;
+        None
+    }
 }

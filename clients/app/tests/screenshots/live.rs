@@ -177,6 +177,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
             .collect::<Vec<_>>()
     );
     let snapshots = op_tx.clone();
+    let ops = op_tx.clone();
     let events = bridge.forward(events, |event| event);
     let link = Link {
         bridge: bridge.clone(),
@@ -319,6 +320,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     );
 
     then_choose_a_model_and_send_a_png(&mut cx, handle.into(), &ws, &workspace, &requests);
+    super::inspector::compact_now(&mut cx, handle.into(), &ws, &bridge, &ops);
 
     bridge
         .block_on_for(DEADLINE, lulu_app::boot::shutdown(task))

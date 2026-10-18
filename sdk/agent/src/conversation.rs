@@ -519,12 +519,18 @@ impl AgentBundle {
     }
 
     async fn breakdown_for(&self, session_id: &str, history: &[Message]) -> ContextBreakdown {
-        let (messages, tools) = self.preview_next_request(session_id, history).await;
+        let (messages, tools, suffix) = self.preview_next_request(session_id, history).await;
         let breakdown = build_breakdown_from_request(
             &messages,
             &tools,
             self.context_window(),
             capabilities_core::budget::effective_plan(self.runner.model().as_ref()),
+            &suffix,
+        )
+        .with_saved(
+            history,
+            self.history_maintainer()
+                .and_then(|maintainer| maintainer.estimate(history)),
         );
         // No session (the startup gauge asks for `""`): nothing has been
         // reported yet, and `session_context("")` would keep a state forever.
@@ -544,11 +550,11 @@ impl AgentBundle {
         &self,
         session_id: &str,
         history: &[Message],
-    ) -> (Vec<Message>, Vec<ToolDef>) {
+    ) -> (Vec<Message>, Vec<ToolDef>, String) {
         let mut ctx: CapabilityContext = self.detached_context(session_id, "context-preview");
         ctx.step = 1;
         ctx.dry_run = true;
-        self.runner.preview_request(&ctx, history).await
+        self.runner.preview_request_parts(&ctx, history).await
     }
 
     /// Prepare one history-maintenance pass over `session_id` for `trigger`.
@@ -588,12 +594,13 @@ impl AgentBundle {
             warn!(session.id = session_id, %error, "could not read the conversation for the context estimate");
             Vec::new()
         });
-        let (messages, tools) = self.preview_next_request(session_id, &history).await;
+        let (messages, tools, suffix) = self.preview_next_request(session_id, &history).await;
         let estimate = build_breakdown_from_request(
             &messages,
             &tools,
             self.context_window(),
             capabilities_core::budget::effective_plan(self.runner.model().as_ref()),
+            &suffix,
         );
         if session_id.is_empty() {
             return estimate.used_tokens;

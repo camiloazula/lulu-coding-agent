@@ -325,6 +325,9 @@ impl Workspace {
                     self.open_popover(which, window, cx);
                 }
             }
+            // The meter's inspector, and the compaction it offers.
+            Act::Command(Builtin::Context) => self.open_inspector(window, cx),
+            Act::Command(Builtin::Compact) => self.compact_now(cx),
             // `⇧⇥`: the composer's own path, whoever asked.
             Act::CycleMode => self.cycle_mode(cx),
             Act::ToggleSidebar => {
@@ -334,6 +337,7 @@ impl Workspace {
             // The palette, then the popover, then the pane, then the window
             // (§6); the pane closes first once it exists.
             Act::CloseTop if self.palette.is_some() => self.close_palette(window, cx),
+            Act::CloseTop if self.inspector_open() => self.close_inspector(window, cx),
             Act::CloseTop if self.composer.open.is_some() => self.close_popover(window, cx),
             Act::CloseTop => window.remove_window(),
             // Each of the rest is a later part of the app's (the tray's
@@ -349,7 +353,7 @@ impl Workspace {
     }
 
     /// Show one line of notice above the conversation, once.
-    fn notice(&mut self, text: String, cx: &mut Context<Self>) {
+    pub(super) fn notice(&mut self, text: String, cx: &mut Context<Self>) {
         if self.notices.last() != Some(&text) {
             self.notices.push(text);
         }

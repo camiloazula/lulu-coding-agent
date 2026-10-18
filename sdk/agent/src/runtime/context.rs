@@ -60,6 +60,18 @@ where
         ctx: &CapabilityContext,
         history: &[Message],
     ) -> (Vec<Message>, Vec<ToolDef>) {
+        let (messages, tools, _) = self.preview_request_parts(ctx, history).await;
+        (messages, tools)
+    }
+
+    /// [`Self::preview_request`], and the part of its system prompt the
+    /// capabilities added to the base prompt (the workspace context and the
+    /// skills), so a report can say how much of the system prompt is theirs.
+    pub async fn preview_request_parts(
+        &self,
+        ctx: &CapabilityContext,
+        history: &[Message],
+    ) -> (Vec<Message>, Vec<ToolDef>, String) {
         let mut messages = request_messages(&self.system_prompt, history, &[]);
         let mut tools = self.tool_defs();
         let mut system_suffix = String::new();
@@ -74,7 +86,7 @@ where
         if !system_suffix.is_empty() {
             fold_system_suffix(&mut messages, &system_suffix);
         }
-        (messages, tools)
+        (messages, tools, system_suffix)
     }
 
     /// The run id the caller chose on its capability context, if any. A

@@ -35,7 +35,7 @@ use gpui_kit::{
 
 use futures::FutureExt as _;
 
-use super::{popover, tray, Link, Workspace};
+use super::{inspector, popover, tray, Link, Workspace};
 use crate::composer::{self, Attached, Held, HeldPaste, Submission};
 use crate::popover::{Answer, Sheet};
 use crate::popovers;
@@ -639,6 +639,7 @@ impl Workspace {
 
     /// Open `which`'s popover over the composer; it has the keyboard.
     pub fn open_popover(&mut self, which: Which, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_inspector_keeping_focus(cx);
         let sheet = match which {
             Which::Mode => popovers::mode(self.facts.mode()),
             Which::Profile => {
@@ -674,6 +675,7 @@ impl Workspace {
 
     /// Close the popover when the text already has the keyboard.
     fn close_popover_keeping_focus(&mut self, cx: &mut Context<Self>) {
+        self.close_inspector_keeping_focus(cx);
         if self.composer.open.take().is_some() {
             cx.notify();
         }
@@ -1142,6 +1144,7 @@ pub(super) fn render(
         .collect();
     let pastes = ws.composer.held.pastes_in(&text);
     let popover = popover::render(ws, cx);
+    let inspector = inspector::render(ws, cx);
 
     v_flex().px(px(16.)).pb(px(16.)).pt(px(4.)).child(
         v_flex()
@@ -1162,6 +1165,7 @@ pub(super) fn render(
                 ws.attach_paths(paths.paths(), window, cx);
             }))
             .children(popover)
+            .children(inspector)
             .when(!images.is_empty() || !pastes.is_empty(), |el| {
                 el.child(attachments(&images, &pastes, &t, cx))
             })

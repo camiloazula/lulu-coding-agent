@@ -45,7 +45,7 @@ pub use context::{AsyncCleanupTracker, CapabilityContext};
 pub use defaults::materialize_defaults;
 pub use external_content::{mark_external_content, EXTERNAL_CONTENT_NOTICE};
 pub use history_maintenance::{
-    HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
+    CompactionEstimate, HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
     HistoryMaintenanceTrigger,
 };
 pub use hooks::{

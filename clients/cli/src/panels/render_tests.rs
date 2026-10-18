@@ -357,6 +357,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         used_tokens: 50_000,
         segments: Vec::new(),
         plan: agent::capabilities_core::budget::WindowPlan::new(100_000),
+        detail: agent::ContextDetail::default(),
     };
     // The question card: an edit's approval with its diff, and a
     // confirmation.

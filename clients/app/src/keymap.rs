@@ -81,6 +81,8 @@ impl Act {
                     | Builtin::Effort
                     | Builtin::Thinking
                     | Builtin::Profile
+                    | Builtin::Context
+                    | Builtin::Compact
             ),
             Self::CycleMode => true,
             Self::NewSession

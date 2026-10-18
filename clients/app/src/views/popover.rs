@@ -23,40 +23,62 @@ const WIDTH: f32 = 540.;
 /// The most the list shows before it scrolls.
 const LIST_HEIGHT: f32 = 340.;
 
+/// The side of the composer's box a popover hangs from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Side {
+    /// Level with its left edge: the tray's facts.
+    Left,
+    /// Level with its right edge: the meter's inspector.
+    Right,
+}
+
+/// The shell every popover shares (`app.md` §9.12): above the composer's box
+/// on `side`, `surface` with a `hint` border (it has the keyboard), rounded,
+/// shadowed, `width` wide. The caller adds its key context, its focus and
+/// its rows.
+pub(super) fn shell(
+    id: &'static str,
+    width: f32,
+    side: Side,
+    t: &Tokens,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let hung = v_flex().id(id).absolute();
+    match side {
+        Side::Left => hung.left(px(0.)),
+        Side::Right => hung.right(px(0.)),
+    }
+    .bottom(relative(1.))
+    .mb(px(8.))
+    .w(px(width))
+    .bg(t.surface)
+    .border_1()
+    .border_color(t.hint)
+    .rounded(px(10.))
+    .shadow(vec![BoxShadow {
+        color: t.shadow(),
+        offset: gpui_kit::point(px(0.), px(20.)),
+        blur_radius: px(60.),
+        spread_radius: px(0.),
+        inset: false,
+    }])
+    .overflow_hidden()
+    .occlude()
+    .text_size(px(13.))
+}
+
 /// The popover over the composer, if one is open.
 pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let open = ws.composer.open.as_ref()?;
     let t = *tokens(cx);
     let sheet = &open.sheet;
     Some(
-        v_flex()
-            .id("popover")
+        shell("popover", WIDTH, Side::Left, &t)
             .test_support()
             .key_context("Popover")
             .track_focus(&open.focus)
             .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
                 ws.popover_key(event, window, cx);
             }))
-            // Above the composer's box, level with its left edge.
-            .absolute()
-            .left(px(0.))
-            .bottom(relative(1.))
-            .mb(px(8.))
-            .w(px(WIDTH))
-            .bg(t.surface)
-            .border_1()
-            .border_color(t.hint)
-            .rounded(px(10.))
-            .shadow(vec![BoxShadow {
-                color: t.shadow(),
-                offset: gpui_kit::point(px(0.), px(20.)),
-                blur_radius: px(60.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-            .overflow_hidden()
-            .occlude()
-            .text_size(px(13.))
             .child(title_row(sheet, &t, cx))
             .child(filter_row(sheet, &t, cx))
             .child(list(open, &t, cx))

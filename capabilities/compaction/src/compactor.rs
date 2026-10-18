@@ -16,7 +16,8 @@
 
 use std::sync::Arc;
 
-use model::{CompletionRequest, Message, Model};
+use capabilities_core::CompactionEstimate;
+use model::{CompletionRequest, Message, Model, Part, Role};
 use tracing::{warn, Instrument};
 
 use crate::compact::compact as mechanical_compact;
@@ -50,6 +51,19 @@ const LLM_TOOL_RESULT_CAP: usize = 1200;
 /// model doesn't get cut off mid-summary.
 const SUMMARY_MAX_TOKENS: u32 = 2000;
 
+/// What the summary says to the model in place of the head of the
+/// conversation, as a user message.
+const SUMMARY_PROMPT: &str =
+    "Here is a summary of the conversation so far. Please continue from where we left off.";
+
+/// What opens the summary the model wrote, as an assistant message.
+const SUMMARY_HEADING: &str = "## Conversation Summary\n\n";
+
+/// The most words the prompt asks the summary to run to, and the bytes a word
+/// of prose takes: the size an estimate gives a summary not yet written.
+const SUMMARY_WORDS_AT_MOST: usize = 400;
+const SUMMARY_BYTES_PER_WORD: usize = 6;
+
 const SUMMARY_SYSTEM: &str = "\
 You are a conversation compactor for a coding agent. Your job is to read a long \
 transcript and produce a concise prose summary that a fresh agent could pick up \
@@ -68,6 +82,46 @@ JSON.\
 ";
 
 impl LlmSummaryCompactor {
+    /// What [`Self::compact`] would fold of `messages` and how large the
+    /// summary would be, without calling the model: the same split (the last
+    /// [`crate::compact::TAIL_KEEP`] messages stay, a tool result is never
+    /// parted from its call), and a summary at the top of the length the
+    /// prompt asks for. `None` when it would leave `messages` alone.
+    pub(crate) fn estimate(&self, messages: &[Message]) -> Option<CompactionEstimate> {
+        if messages.len() < LLM_MIN_MESSAGES {
+            return None;
+        }
+        let split = messages.len().saturating_sub(crate::compact::TAIL_KEEP);
+        let split = crate::compact::split_keeping_tool_pairs(messages, split);
+        let head = &messages[..split];
+        if head.is_empty() {
+            return None;
+        }
+        let folded_tokens = model::estimate::history_tokens(head);
+        let summary = vec![
+            Message::user(SUMMARY_PROMPT.to_string()),
+            Message::assistant_text(format!(
+                "{SUMMARY_HEADING}{}",
+                "x".repeat(SUMMARY_WORDS_AT_MOST * SUMMARY_BYTES_PER_WORD)
+            )),
+        ];
+        Some(CompactionEstimate {
+            folded_messages: head.len(),
+            folded_turns: head
+                .iter()
+                .filter(|message| {
+                    message.role == Role::User
+                        && !message
+                            .parts
+                            .iter()
+                            .any(|part| matches!(part, Part::ToolResult { .. }))
+                })
+                .count(),
+            folded_tokens,
+            summary_tokens: model::estimate::history_tokens(&summary).min(folded_tokens),
+        })
+    }
+
     /// Summarize `messages` using `model`, returning a shorter conversation or
     /// the input unchanged (too short to summarize, or the summary wouldn't
     /// shrink it). Never returns an empty conversation. Its caller
@@ -138,14 +192,10 @@ impl LlmSummaryCompactor {
         // Build the result in the same envelope the mechanical compactor uses:
         // a synthetic `user → assistant_text` pair carrying the summary,
         // followed by the tail verbatim.
-        let summary_prompt =
-            "Here is a summary of the conversation so far. Please continue from where we left off."
-                .to_string();
-
         let mut result = Vec::with_capacity(2 + tail.len());
-        result.push(Message::user(summary_prompt));
+        result.push(Message::user(SUMMARY_PROMPT.to_string()));
         result.push(Message::assistant_text(format!(
-            "## Conversation Summary\n\n{summary}"
+            "{SUMMARY_HEADING}{summary}"
         )));
         result.extend_from_slice(tail);
 

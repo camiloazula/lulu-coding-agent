@@ -10,6 +10,9 @@
 #![allow(linker_messages, reason = "ld notes the size of GPUI's unwind table")]
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/inspector.rs"]
+mod inspector;
+#[cfg(target_os = "macos")]
 #[path = "screenshots/live.rs"]
 mod live;
 #[cfg(target_os = "macos")]
@@ -26,7 +29,7 @@ mod composer;
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::{boards, composer, live, palette_help};
+    use super::{boards, composer, inspector, live, palette_help};
     use std::path::PathBuf;
 
     use agent::{AgentEvent, ToolLabel};
@@ -262,6 +265,9 @@ mod macos {
         palette_help::palette(context(), &out_dir(), false);
         palette_help::keys(context());
         palette_help::help(context(), &out_dir());
+        inspector::board(context(), &out_dir(), true, "app-context-dark");
+        inspector::board(context(), &out_dir(), false, "app-context-light");
+        inspector::limits_and_command(context(), &out_dir());
         live::turn(context(), out_dir());
         boards::working(context(), &out_dir());
         boards::done_board(context(), &out_dir(), true, false);

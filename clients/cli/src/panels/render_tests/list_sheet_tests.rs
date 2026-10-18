@@ -189,6 +189,7 @@ fn the_context_sheet_shows_the_window_and_its_parts() {
             tokens: 40_000,
         }],
         plan: agent::capabilities_core::budget::WindowPlan::new(100_000),
+        detail: agent::ContextDetail::default(),
     };
     let sheet = ContextSheet::new("openai:gpt".to_string(), &breakdown);
     let (_, rows) = inner(&sheet);

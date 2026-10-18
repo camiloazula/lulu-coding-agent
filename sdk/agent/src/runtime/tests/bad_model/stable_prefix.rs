@@ -219,6 +219,7 @@ async fn the_context_report_counts_the_workspace_block_as_system_prompt() {
             tools,
             0,
             capabilities_core::budget::WindowPlan::new(0),
+            "",
         )
         .segments
         .iter()

@@ -7,6 +7,7 @@ mod composer;
 pub use commands::on_app_action;
 pub use composer::Which;
 pub mod help;
+mod inspector;
 mod keycap;
 pub mod palette;
 mod popover;
@@ -81,6 +82,8 @@ pub struct Workspace {
     /// The palette over the window, while it is open.
     palette: Option<Entity<Palette>>,
     palette_events: Option<Subscription>,
+    /// The context inspector over the composer, while it is open.
+    inspector: Option<inspector::Open>,
     /// The saved sessions of every workspace, for the palette's Sessions
     /// group: read when the palette opens and again when a session is saved.
     all_sessions: Vec<SessionMeta>,
@@ -136,6 +139,7 @@ impl Workspace {
             composer,
             palette: None,
             palette_events: None,
+            inspector: None,
             all_sessions: Vec::new(),
             search: None,
             sidebar_hidden: false,
@@ -168,6 +172,7 @@ impl Workspace {
     pub fn apply_events(&mut self, events: Vec<AgentEvent>, cx: &mut Context<Self>) {
         let mut saved = false;
         let mut idle = false;
+        let mut refresh_inspector = false;
         for event in &events {
             match event {
                 AgentEvent::SessionSettingChanged {
@@ -184,7 +189,10 @@ impl Workspace {
                 AgentEvent::ContextUsage {
                     used_tokens,
                     window_tokens,
-                } => self.facts.context_usage(*used_tokens, *window_tokens),
+                } => {
+                    self.facts.context_usage(*used_tokens, *window_tokens);
+                    refresh_inspector = true;
+                }
                 AgentEvent::SessionCleared => {
                     self.facts.reset_settings();
                     self.files_changed = 0;
@@ -205,6 +213,12 @@ impl Workspace {
         }
         if idle {
             self.refresh_files_changed(cx);
+        }
+        // The meter moved: the inspector reads again the figures it explains,
+        // once no turn is running (a report is over the saved conversation,
+        // which holds a running turn only after it settles).
+        if (refresh_inspector || idle) && self.inspector.is_some() && !self.conversation.running() {
+            self.fetch_context_report(cx);
         }
         // The turn that just ended frees what was written behind it.
         self.send_next_queued(cx);

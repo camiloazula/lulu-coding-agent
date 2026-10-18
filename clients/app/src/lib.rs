@@ -18,6 +18,7 @@ pub mod composer;
 pub mod conversation;
 pub mod facts;
 pub mod help;
+pub mod inspector;
 pub mod keymap;
 pub mod menus;
 pub mod palette;

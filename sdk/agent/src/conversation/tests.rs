@@ -40,6 +40,7 @@ impl model::Model for TextModel {
             &req.tools,
             0,
             capabilities_core::budget::WindowPlan::new(0),
+            "",
         )
         .used_tokens;
         Some((estimate as f64 * factor).ceil() as usize)
@@ -708,4 +709,93 @@ async fn the_bundles_contexts_carry_the_models_engine_profile() {
         assert_eq!(ctx.context_window(), 4_096);
         assert_eq!(ctx.engine_profile, text_model_profile());
     }
+}
+
+/// A capability that adds workspace context to every request and a
+/// maintainer that estimates one fold: what the context inspector reads.
+struct Inspected;
+
+#[async_trait::async_trait]
+impl HistoryMaintainer for Inspected {
+    async fn maintain(&self, _ctx: &HistoryMaintenanceContext) -> HistoryMaintenanceOutcome {
+        HistoryMaintenanceOutcome::Unchanged
+    }
+
+    fn estimate(&self, messages: &[Message]) -> Option<capabilities_core::CompactionEstimate> {
+        Some(capabilities_core::CompactionEstimate {
+            folded_messages: messages.len(),
+            folded_turns: 1,
+            folded_tokens: 1_000,
+            summary_tokens: 250,
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl Capability for Inspected {
+    fn name(&self) -> &'static str {
+        "test-inspected"
+    }
+
+    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
+        Some(Arc::new(Inspected))
+    }
+
+    async fn before_request(
+        &self,
+        _ctx: &CapabilityContext,
+        edit: &mut capabilities_core::RequestEdit<'_>,
+    ) {
+        edit.append_system_context(&"workspace and skills ".repeat(30));
+    }
+}
+
+/// The breakdown says what its segments are made of, from the same request,
+/// over a conversation the way a session writes it (each turn recorded and
+/// saved): the workspace context a capability adds is part of the system
+/// prompt, the turns are counted, and the figures add up.
+#[tokio::test]
+async fn the_breakdown_divides_its_segments_without_counting_twice() {
+    let fixture = fixture("an answer", 32_768, vec![Arc::new(Inspected)]);
+    let session = "20261018-inspect";
+    for question in ["first question", "second question", "third question"] {
+        let settled = settle(&fixture.bundle, session, question).await;
+        let record = fixture.bundle.record_turn(settled).await;
+        assert_eq!(
+            fixture.bundle.save_turn(record).await,
+            Some(Ok(session.to_string()))
+        );
+    }
+
+    let breakdown = fixture.bundle.context_breakdown(session).await;
+    let detail = breakdown.detail;
+    assert_eq!(detail.turns, 3, "the user's messages");
+    assert!(detail.workspace_tokens > 150, "{detail:?}");
+    assert!(detail.workspace_tokens < breakdown.segment_tokens(crate::SYSTEM_SEGMENT));
+    assert_eq!(
+        breakdown.used_tokens,
+        breakdown.segment_tokens(crate::HISTORY_SEGMENT)
+            + breakdown.segment_tokens(crate::TOOLS_SEGMENT)
+            + breakdown.segment_tokens(crate::SYSTEM_SEGMENT),
+        "the parts are inside the segments, never beside them"
+    );
+    assert_eq!(
+        detail.compaction.map(|fold| fold.folded_tokens),
+        Some(1_000)
+    );
+}
+
+/// A conversation with no maintainer has nothing to estimate for compaction.
+#[tokio::test]
+async fn without_a_maintainer_the_breakdown_estimates_no_compaction() {
+    let fixture = fixture("", 32_768, Vec::new());
+    let session = "20261018-plain";
+    fixture
+        .store
+        .save_transcript(session, &[Message::user("hello")], "m", ".")
+        .await
+        .unwrap();
+    let breakdown = fixture.bundle.context_breakdown(session).await;
+    assert_eq!(breakdown.detail.compaction, None);
+    assert_eq!(breakdown.detail.workspace_tokens, 0);
 }

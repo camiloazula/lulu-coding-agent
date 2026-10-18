@@ -11,7 +11,15 @@
 //! [`ContextBreakdown::to_markdown`].
 
 use capabilities_core::budget::WindowPlan;
-use model::{estimate, Message, Role, ToolDef};
+use capabilities_core::CompactionEstimate;
+use model::{estimate, Message, Part, Role, ToolDef};
+
+/// The label of the conversation segment.
+pub const HISTORY_SEGMENT: &str = "Carried history";
+/// The label of the tool schemas segment.
+pub const TOOLS_SEGMENT: &str = "Tool schemas";
+/// The label of the system prompt segment.
+pub const SYSTEM_SEGMENT: &str = "System prompt";
 
 /// One row of the breakdown — a named consumer and its estimated token cost.
 #[derive(Debug, Clone)]
@@ -32,6 +40,27 @@ pub struct ContextBreakdown {
     /// What each part of a request may take, beside the window
     /// ([`crate::present::plan_rows`]).
     pub plan: WindowPlan,
+    /// What the segments are made of, and what could be done about it: the
+    /// context inspector's figures, taken from the same request (never a second
+    /// count).
+    pub detail: ContextDetail,
+}
+
+/// What a [`ContextBreakdown`] says beyond its segments (the context inspector's
+/// figures), from the same request. `workspace_tokens` is a share of the
+/// system prompt segment, so no token is counted twice; the server's counts
+/// correct it with the segments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ContextDetail {
+    /// What capabilities add to the system prompt of every request: the
+    /// workspace (its date, folder and branch, the project guide it names,
+    /// not inlines) and the skills. A part of the "System prompt" segment.
+    pub workspace_tokens: usize,
+    /// The turns in the carried history: the user's own messages.
+    pub turns: usize,
+    /// What compacting now would fold and free, where a compaction capability
+    /// is loaded and the conversation is long enough to fold.
+    pub compaction: Option<CompactionEstimate>,
 }
 
 /// Assemble the breakdown from a request working copy after the same
@@ -42,6 +71,7 @@ pub(crate) fn build_breakdown_from_request(
     tool_defs: &[ToolDef],
     window_tokens: usize,
     plan: WindowPlan,
+    system_suffix: &str,
 ) -> ContextBreakdown {
     let (system_messages, carried_messages) = match messages.first() {
         Some(first) if first.role == Role::System => messages.split_at(1),
@@ -52,18 +82,23 @@ pub(crate) fn build_breakdown_from_request(
     let tools_tokens = estimate::tooldefs_tokens(tool_defs);
     let system_tokens = estimate::history_tokens(system_messages);
     let used_tokens = messages_tokens + tools_tokens + system_tokens;
+    let detail = ContextDetail {
+        workspace_tokens: estimate::text_tokens(system_suffix).min(system_tokens),
+        turns: 0,
+        compaction: None,
+    };
 
     let segments = vec![
         ContextSegment {
-            label: "Carried history".into(),
+            label: HISTORY_SEGMENT.into(),
             tokens: messages_tokens,
         },
         ContextSegment {
-            label: "Tool schemas".into(),
+            label: TOOLS_SEGMENT.into(),
             tokens: tools_tokens,
         },
         ContextSegment {
-            label: "System prompt".into(),
+            label: SYSTEM_SEGMENT.into(),
             tokens: system_tokens,
         },
     ];
@@ -73,10 +108,21 @@ pub(crate) fn build_breakdown_from_request(
         used_tokens,
         segments,
         plan,
+        detail,
     }
 }
 
 impl ContextBreakdown {
+    /// The tokens of the segment `label` ([`HISTORY_SEGMENT`],
+    /// [`TOOLS_SEGMENT`], [`SYSTEM_SEGMENT`]); `0` for a label it has none of.
+    #[must_use]
+    pub fn segment_tokens(&self, label: &str) -> usize {
+        self.segments
+            .iter()
+            .find(|segment| segment.label == label)
+            .map_or(0, |segment| segment.tokens)
+    }
+
     /// The breakdown corrected by what the server last reported for `model`
     /// ([`capabilities_core::budget::RequestCount`]), segment by segment, so
     /// the gauge, `/context` and the compaction trigger read real tokens once
@@ -93,6 +139,34 @@ impl ContextBreakdown {
             segment.tokens = count.count(model, segment.tokens);
         }
         self.used_tokens = self.segments.iter().map(|segment| segment.tokens).sum();
+        let detail = &mut self.detail;
+        detail.workspace_tokens = count.count(model, detail.workspace_tokens);
+        if let Some(compaction) = &mut detail.compaction {
+            compaction.folded_tokens = count.count(model, compaction.folded_tokens);
+            compaction.summary_tokens = count.count(model, compaction.summary_tokens);
+        }
+        self
+    }
+
+    /// The breakdown with what is known of the saved conversation `history`:
+    /// its turns (the user's own messages, which the request's own context
+    /// blocks do not add to), and `compaction`, what compacting it would do.
+    pub(crate) fn with_saved(
+        mut self,
+        history: &[Message],
+        compaction: Option<CompactionEstimate>,
+    ) -> Self {
+        self.detail.turns = history
+            .iter()
+            .filter(|message| {
+                message.role == Role::User
+                    && !message
+                        .parts
+                        .iter()
+                        .any(|part| matches!(part, Part::ToolResult { .. }))
+            })
+            .count();
+        self.detail.compaction = compaction;
         self
     }
 
@@ -163,6 +237,7 @@ mod tests {
                 },
             ],
             plan: WindowPlan::new(32_768),
+            detail: ContextDetail::default(),
         };
         let count = capabilities_core::budget::RequestCount::default();
         assert_eq!(breakdown().counted(&count, "m").used_tokens, 1_500);
@@ -189,6 +264,7 @@ mod tests {
             used_tokens: 1_000,
             segments: Vec::new(),
             plan,
+            detail: ContextDetail::default(),
         }
         .to_markdown();
         assert!(text.contains("| Plan | May take |"), "{text}");
@@ -208,6 +284,7 @@ mod tests {
             used_tokens: 4_371,
             segments: Vec::new(),
             plan: WindowPlan::new(0),
+            detail: ContextDetail::default(),
         }
         .to_markdown();
 

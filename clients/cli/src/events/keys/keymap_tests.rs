@@ -918,6 +918,7 @@ fn states() -> Vec<Setup> {
                 used_tokens: 0,
                 segments: Vec::new(),
                 plan: agent::capabilities_core::budget::WindowPlan::new(0),
+                detail: agent::ContextDetail::default(),
             };
             let panel = ContextSheet::new("test".to_string(), &breakdown);
             with_panel(ActivePanel::Context(panel), &[])
