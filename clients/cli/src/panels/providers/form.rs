@@ -12,6 +12,7 @@ use std::sync::Arc;
 use agent::config::{BackendProtocol, Config, ProviderName};
 use agent::config_writer::ConfigWriter;
 use agent::model::{Engine, EngineChoice};
+use agent::present::Frontend;
 use agent::provider_form::{
     self, engine_words, process_env, protocol_detail, protocol_words, EnvReader, Form, FormView,
     KeyField, KeyValue, AUTO, BASE_URL_DETAIL, CREATE_DETAIL, NAME_DETAIL, NAME_DETAIL_NEW,
@@ -295,7 +296,7 @@ impl ProviderForm {
                 }
             }
             (None, SheetEvent::Run(row)) if row == DELETE => {
-                let (effect, outcome) = self.model.delete(cfg, global_cfg, writer);
+                let (effect, outcome) = self.model.delete(cfg, global_cfg, writer, Frontend::Tui);
                 Answer {
                     action: effect.into(),
                     outcome: outcome.into(),

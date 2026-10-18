@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use config::{BackendProtocol, Config, ProviderName};
 
-use crate::present::{Unset, FACT_SEPARATOR};
+use crate::present::{Frontend, Unset, FACT_SEPARATOR};
 use crate::provider_ops::strict_tools;
 
 pub mod settings;
@@ -43,6 +43,8 @@ pub struct ModelList {
     pub provider: ProviderName,
     pub state: Arc<Mutex<ModelListState>>,
     pub fetch: Option<tokio::task::JoinHandle<()>>,
+    /// Whose words the failure of the fetch is written in.
+    pub words: Frontend,
 }
 
 impl Drop for ModelList {
@@ -54,14 +56,16 @@ impl Drop for ModelList {
 }
 
 impl ModelList {
-    /// Start `provider`'s fetch (it needs a running tokio runtime).
-    pub fn start(provider: ProviderName, cfg: &Config) -> Self {
+    /// Start `provider`'s fetch (it needs a running tokio runtime); a failure
+    /// is worded for `words`.
+    pub fn start(provider: ProviderName, cfg: &Config, words: Frontend) -> Self {
         let state = Arc::new(Mutex::new(ModelListState::Loading));
-        let fetch = spawn_models_fetch(Arc::clone(&state), &provider, cfg);
+        let fetch = spawn_models_fetch(Arc::clone(&state), &provider, cfg, words);
         Self {
             provider,
             state,
             fetch,
+            words,
         }
     }
 
@@ -72,18 +76,20 @@ impl ModelList {
             old.abort();
         }
         *self.state.lock().unwrap_or_else(PoisonError::into_inner) = ModelListState::Loading;
-        self.fetch = spawn_models_fetch(Arc::clone(&self.state), &self.provider, cfg);
+        self.fetch = spawn_models_fetch(Arc::clone(&self.state), &self.provider, cfg, self.words);
     }
 }
 
 /// Keep `lists` as `cfg` has the providers: one deleted or renamed elsewhere
 /// goes, one the config gained starts its fetch, and they stay in name order.
-pub fn sync_lists(lists: &mut Vec<ModelList>, cfg: &Config) {
+/// `words` is the frontend's, for the lists it starts; one already there keeps
+/// the words it began with.
+pub fn sync_lists(lists: &mut Vec<ModelList>, cfg: &Config, words: Frontend) {
     let names = cfg.provider_names();
     lists.retain(|list| names.contains(&list.provider));
     for name in names {
         if !lists.iter().any(|list| list.provider == name) {
-            lists.push(ModelList::start(name, cfg));
+            lists.push(ModelList::start(name, cfg, words));
         }
     }
     lists.sort_by(|a, b| a.provider.cmp(&b.provider));
@@ -109,24 +115,6 @@ pub fn provider_note(provider: &ProviderName, cfg: &Config) -> String {
     format!("Provider  {}", facts.join(FACT_SEPARATOR))
 }
 
-/// What a provider with no key says in its model list when nothing explains it
-/// further: the TUI offers `ctrl+e`, the app its Providers section.
-pub const NO_API_KEY: &str = "No API key: ctrl+e to add one.";
-
-/// The words of a failed model list for a frontend with its own way to enter
-/// a key: a key the list was not asked with says its reason alone, without the
-/// TUI's `ctrl+e`; any other failure says what it said.
-#[must_use]
-pub fn list_error_words(message: &str) -> String {
-    if message == NO_API_KEY {
-        return "No API key.".to_string();
-    }
-    crate::present::KeyNotUsed::ALL
-        .into_iter()
-        .find(|reason| reason.line() == message)
-        .map_or_else(|| message.to_string(), |reason| reason.reason().to_string())
-}
-
 /// Spawn the live model-list fetch for one provider, writing bare model names
 /// into `state`. Returns `None` (and sets the error) when the official cloud
 /// has no API key, so the fetch never starts; a custom `base_url` may be
@@ -135,8 +123,9 @@ pub fn spawn_models_fetch(
     state: Arc<Mutex<ModelListState>>,
     provider: &ProviderName,
     cfg: &Config,
+    words: Frontend,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    spawn_models_fetch_within(state, provider, cfg, MODEL_LIST_TIMEOUT)
+    spawn_models_fetch_within(state, provider, cfg, words, MODEL_LIST_TIMEOUT)
 }
 
 /// [`spawn_models_fetch`] with an explicit deadline, so a test can exercise the
@@ -145,17 +134,18 @@ pub fn spawn_models_fetch_within(
     state: Arc<Mutex<ModelListState>>,
     provider: &ProviderName,
     cfg: &Config,
+    words: Frontend,
     timeout: Duration,
 ) -> Option<tokio::task::JoinHandle<()>> {
     if providers::resolver::api_key_missing(provider, cfg) {
-        let words = if cfg.keyring_unavailable() {
+        let message = if cfg.keyring_unavailable() {
             cfg.keyring_unavailable_note(provider)
         } else if let Some(unused) = crate::present::KeyNotUsed::of(cfg, provider) {
-            unused.line().to_string()
+            unused.line(words)
         } else {
-            NO_API_KEY.to_string()
+            words.no_api_key().to_string()
         };
-        *state.lock().unwrap_or_else(PoisonError::into_inner) = ModelListState::Error(words);
+        *state.lock().unwrap_or_else(PoisonError::into_inner) = ModelListState::Error(message);
         return None;
     }
     let cfg = cfg.clone();
@@ -171,23 +161,4 @@ pub fn spawn_models_fetch_within(
             *guard = next;
         }
     }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A frontend with its own way to enter a key says the reason alone.
-    #[test]
-    fn a_failed_list_says_its_reason_without_the_tuis_keys() {
-        assert_eq!(list_error_words(NO_API_KEY), "No API key.");
-        for reason in crate::present::KeyNotUsed::ALL {
-            assert_eq!(list_error_words(reason.line()), reason.reason());
-        }
-        assert_eq!(
-            list_error_words("connection refused"),
-            "connection refused",
-            "any other failure says what it said"
-        );
-    }
 }

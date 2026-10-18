@@ -1294,11 +1294,11 @@ impl KeyNotUsed {
                 "A project config changed where its key goes; set the address in your own config."
             }
             Self::OtherAddress => {
-                "The saved key was entered for another address; enter it again in /model."
+                "The saved key was entered for another address; enter it again in /provider."
             }
-            Self::Unreadable => "The saved key could not be read; enter it again in /model.",
+            Self::Unreadable => "The saved key could not be read; enter it again in /provider.",
             Self::NewerLulu => {
-                "A newer lulu wrote the saved key; update lulu, or enter it again in /model."
+                "A newer lulu wrote the saved key; update lulu, or enter it again in /provider."
             }
         }
     }
@@ -1311,8 +1311,7 @@ impl KeyNotUsed {
         Self::NewerLulu,
     ];
 
-    /// What [`Self::line`] says without the keys that act on it: the reason
-    /// alone, for a frontend with its own way to enter the key.
+    /// The reason alone, which every frontend's sentence starts with.
     #[must_use]
     pub const fn reason(self) -> &'static str {
         match self {
@@ -1323,25 +1322,86 @@ impl KeyNotUsed {
         }
     }
 
-    /// The sentence the Model tab gives in place of "No API key", for a provider
-    /// whose model list is not asked for.
+    /// What `frontend` adds after [`Self::reason`] to say how to act on it: the
+    /// terminal's key, or nothing where the row beside the words (the app's
+    /// `fix in Providers` link) is the action.
     #[must_use]
-    pub const fn line(self) -> &'static str {
-        match self {
-            Self::ProjectConfig => {
-                "No API key used: a project config changed where its key goes. ctrl+e for details."
-            }
-            Self::OtherAddress => {
-                "No API key used: the saved key was entered for another address. ctrl+e to enter it again."
-            }
-            Self::Unreadable => {
-                "No API key used: the saved key could not be read. ctrl+e to enter it again."
-            }
-            Self::NewerLulu => {
-                "No API key used: the saved key was written by a newer lulu. Update lulu first."
-            }
+    pub const fn pointer(self, frontend: Frontend) -> &'static str {
+        match (frontend, self) {
+            (Frontend::Tui, Self::ProjectConfig) => " ctrl+e for details.",
+            (Frontend::Tui, Self::OtherAddress | Self::Unreadable) => " ctrl+e to enter it again.",
+            (Frontend::Tui, Self::NewerLulu) => " Update lulu first.",
+            (Frontend::App, Self::NewerLulu) => " Update lulu first.",
+            (Frontend::App, _) => "",
         }
     }
+
+    /// The sentence the Model tab or popover gives in place of "No API key",
+    /// for a provider whose model list is not asked for, in `frontend`'s words.
+    #[must_use]
+    pub fn line(self, frontend: Frontend) -> String {
+        format!("{}{}", self.reason(), self.pointer(frontend))
+    }
+}
+
+/// Which frontend's words a notice or a line is written in, where an action
+/// has a name of its own in each: a key in the terminal, a link or a window in
+/// the app. The SDK writes the sentence once and the table here says the action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Frontend {
+    /// The terminal UI: actions are keys (`ctrl+e`).
+    Tui,
+    /// The desktop app: actions are rows, links and windows beside the words.
+    App,
+}
+
+impl Frontend {
+    /// Every frontend, in a stable order, for the tests that walk the tables.
+    pub const ALL: [Self; 2] = [Self::Tui, Self::App];
+
+    /// What a provider with no key says in its model list when nothing explains
+    /// it further.
+    #[must_use]
+    pub const fn no_api_key(self) -> &'static str {
+        match self {
+            Self::Tui => "No API key: ctrl+e to add one.",
+            Self::App => "No API key.",
+        }
+    }
+
+    /// Where to pick another model once the one in use is gone.
+    #[must_use]
+    pub const fn model_place(self) -> &'static str {
+        match self {
+            Self::Tui => "the Model tab",
+            Self::App => "the Model popover",
+        }
+    }
+
+    /// What turns web search on, in a sentence that starts with it.
+    #[must_use]
+    pub const fn capabilities_place(self) -> &'static str {
+        match self {
+            Self::Tui => "the Capabilities tab",
+            Self::App => "Settings \u{203a} Capabilities",
+        }
+    }
+}
+
+/// Whether `words` name a terminal key: a chord (`ctrl+e`) or a key by its name
+/// (`esc`, `tab`), as a word of its own. The tests that walk a word
+/// table for the app use it.
+#[cfg(test)]
+pub(crate) fn names_a_terminal_key(words: &str) -> bool {
+    words.split_whitespace().any(|word| {
+        let word = word
+            .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '+')
+            .to_lowercase();
+        ["ctrl+", "shift+", "alt+", "cmd+"]
+            .iter()
+            .any(|chord| word.starts_with(chord))
+            || ["esc", "tab"].contains(&word.as_str())
+    })
 }
 
 /// Whether a provider has a key to use, as every frontend says it.

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use agent::model_ops::{ModelList, ModelListState};
+use agent::present::Frontend;
 use agent::ProviderName;
 use capability_permission::Mode;
 use gpui_kit::component::Root;
@@ -77,6 +78,7 @@ fn list(provider: &str, state: ModelListState) -> ModelList {
         provider: ProviderName::new(provider).unwrap(),
         state: Arc::new(Mutex::new(state)),
         fetch: None,
+        words: Frontend::App,
     }
 }
 
@@ -176,7 +178,7 @@ pub(crate) fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, 
                     list(
                         "groq",
                         ModelListState::Error(
-                            agent::present::KeyNotUsed::OtherAddress.line().to_string(),
+                            agent::present::KeyNotUsed::OtherAddress.line(Frontend::App),
                         ),
                     ),
                     loaded("anthropic", &["claude-sonnet-5-5", "claude-opus-5-5"]),

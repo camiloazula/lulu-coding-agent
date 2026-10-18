@@ -114,7 +114,17 @@ down, which is the proof it moved rather than changed.
   question and its card; and the order `esc`, and `enter` on an empty composer,
   take. A client draws the card and binds the keys.
 - **Words** (`agent::present`, `agent::text`): every sentence, title, footer and
-  notice a client says.
+  notice a client says. Where an action has a name of its own in each
+  frontend (a key in the terminal, a link beside the words in the app), the
+  sentence is written once and `present::Frontend` says the action or the
+  place: the model list and the key lines (`KeyNotUsed::line`,
+  `Frontend::no_api_key`) take the frontend that asks, the TUI's `ctrl+e` and
+  the app's nothing but `Update lulu first.`, since its `fix in Providers` row
+  is the action; `model_place` and `capabilities_place` name the TUI's tab or
+  the app's popover and Settings section, and the delete-provider and
+  web-search notes take them. A slash command that does the same in both
+  (`/provider`, which enters a key) is the one word in the notices; `/model` is
+  not, so no notice sends someone there for a key.
 
 A change to any of these is a change in the SDK with its test there, and the
 clients' goldens or references stay as they are unless what is drawn changes.

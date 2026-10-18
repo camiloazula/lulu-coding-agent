@@ -30,6 +30,7 @@ use model::{Engine, EngineChoice};
 
 use crate::config_writer::{apply_config_change, ConfigWriter, FlushError};
 use crate::credentials::{bound_key, key_address, same_key_address, ExposeSecret, SecretString};
+use crate::present::Frontend;
 use crate::text::path_text;
 
 pub mod connection_test;
@@ -233,19 +234,20 @@ pub fn delete_provider(
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
+    words: Frontend,
 ) -> (Effect, bool) {
     let Some(section) = global_cfg.providers.get(provider) else {
         return (Effect::Say(not_yours_words(provider)), false);
     };
     if section.has_keyring_secret {
         return (
-            Effect::WriteKey(Box::new(KeyJob::remove(provider.clone()))),
+            Effect::WriteKey(Box::new(KeyJob::remove(provider.clone(), words))),
             false,
         );
     }
     match commit_deletion(provider, cfg, global_cfg, writer) {
         Ok(cleared_model) => (
-            Effect::ReloadWith(deleted_words(provider, cleared_model, false)),
+            Effect::ReloadWith(deleted_words(provider, cleared_model, false, words)),
             true,
         ),
         // The write may still land: nothing is put back.

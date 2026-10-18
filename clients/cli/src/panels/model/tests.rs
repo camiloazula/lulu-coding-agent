@@ -11,6 +11,7 @@ use agent::config::BackendProtocol;
 use agent::credentials::ExposeSecret;
 use agent::model::{Engine, EngineChoice};
 use agent::model_ops::{spawn_models_fetch, spawn_models_fetch_within};
+use agent::present::Frontend;
 use std::sync::Mutex;
 
 fn sheet(cfg: &Config) -> ModelSheet {
@@ -741,7 +742,13 @@ fn a_list_that_is_loading_or_failed_says_so() {
     assert_eq!(sheet.sheet().title(), "openai");
 
     let state = Arc::new(Mutex::new(ModelListState::Loading));
-    assert!(spawn_models_fetch(Arc::clone(&state), &ProviderName::openai(), &cfg).is_none());
+    assert!(spawn_models_fetch(
+        Arc::clone(&state),
+        &ProviderName::openai(),
+        &cfg,
+        Frontend::Tui
+    )
+    .is_none());
     assert!(matches!(
         &*state.lock().unwrap(),
         ModelListState::Error(message) if message == "No API key: ctrl+e to add one."
@@ -781,6 +788,7 @@ async fn a_stalled_endpoint_becomes_a_timeout_error_not_a_permanent_loading_row(
         Arc::clone(&state),
         &ProviderName::openai(),
         &cfg,
+        Frontend::Tui,
         std::time::Duration::from_millis(120),
     )
     .expect("an api key is configured, so the fetch starts");
@@ -870,7 +878,7 @@ async fn a_keyless_custom_endpoint_is_asked_for_its_models() {
         assert!(cfg.api_key(&provider).is_none());
 
         let state = Arc::new(Mutex::new(ModelListState::Loading));
-        let handle = spawn_models_fetch(Arc::clone(&state), &provider, &cfg)
+        let handle = spawn_models_fetch(Arc::clone(&state), &provider, &cfg, Frontend::Tui)
             .expect("a keyless custom endpoint starts the fetch");
         handle.await.expect("fetch task completes");
 
@@ -1361,6 +1369,7 @@ async fn named_providers_are_groups_and_choosing_one_swaps_the_model() {
         Arc::clone(&state),
         &ProviderName::new("Local Ollama").unwrap(),
         &cfg,
+        Frontend::Tui,
     );
     assert!(fetch.is_some(), "a keyless local provider is asked");
     if let Some(fetch) = fetch {
@@ -1371,7 +1380,7 @@ async fn named_providers_are_groups_and_choosing_one_swaps_the_model() {
 /// The words of the list for `provider` when the fetch does not start.
 fn not_asked(provider: &ProviderName, cfg: &Config) -> String {
     let state = Arc::new(Mutex::new(ModelListState::Loading));
-    assert!(spawn_models_fetch(Arc::clone(&state), provider, cfg).is_none());
+    assert!(spawn_models_fetch(Arc::clone(&state), provider, cfg, Frontend::Tui).is_none());
     let words = match &*state.lock().unwrap() {
         ModelListState::Error(message) => message.clone(),
         other => panic!("not an error: {other:?}"),

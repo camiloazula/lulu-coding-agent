@@ -445,8 +445,8 @@ How they are built, where it differs from the first design, and why:
   sheet saves on `enter`; the app follows that design and the other popovers.
   The lists are fetched live and read again while one loads. The model in use is the one the session runs,
   not the saved default. The row of a provider that lists no model says why, in
-  the reason alone (no terminal keys), and links to Providers, a Settings
-  section, which opens on that provider (#462): keys are entered there and are
+  the reason alone (`present::Frontend::App`'s words: no terminal key), and
+  links to Providers, a Settings section, which opens on that provider (#462): keys are entered there and are
   kept in the OS keyring, never in the config file.
 - **Commands**: `/model`, `/mode`, `/effort`, `/thinking` and `/profile` open
   their popover (their arguments are not read yet); `/context` and `/compact`
@@ -520,6 +520,8 @@ The window (`clients/app/src/views/settings/`, its sections and commands in
   on the button row, with what the deletion does not undo (`Still resolves:
   cloud default, no saved key.`), and says `<name> comes from this project's
   config; remove it there.` instead for a provider only the project declares.
+  Deleting the provider that served the model in use says `pick another in the
+  Model popover` where the TUI says `the Model tab` (`present::Frontend`).
   Test connection answers on its own line next to the button.
 - **Defaults** is the saved default model: one list of every provider's
   models (read live as the model popover reads them), the one chosen marked;
@@ -532,8 +534,9 @@ The window (`clients/app/src/views/settings/`, its sections and commands in
   `Context`, `Tools`, `Search and web`), each with its own name and
   description; a capability that cannot be turned off says `locked`; one with
   settings has a `Settings` button that shows them under its row. Web search
-  is one switch there; **Web search** chooses the provider and holds each
-  one's settings (the key is masked and never read back). **MCP servers** is a
+  is one switch there (its note, while it is off, says `Settings › Capabilities
+  turns it on` where the TUI says `the Capabilities tab`); **Web search**
+  chooses the provider and holds each one's settings (the key is masked and never read back). **MCP servers** is a
   list (transport, trust and how each is doing) and the server's form, with
   the TUI's fields, notices and delete question; a change is written and then
   MCP reads the servers again. **Browser** has the headless switch, the window
@@ -673,10 +676,9 @@ command with key, alias and description, filterable), What each tool does
 `Catalog`), About (the mark, the version, the tagline `agent::present::TAGLINE`, and under them the app's third-party notices, `THIRD-PARTY-NOTICES-lulu-app.md` embedded at build time, as a list that scrolls).
 One window at a time: opening it again brings it forward. It takes `esc`
 (clear the filter, then close) and the filter has the keyboard, so letters
-narrow the list; a section starts unfiltered. A key
-whose widget is not built yet is marked `not built yet` in Keys
-(`Binding::pending`); every command is built, so the window has no "not
-available yet" notice for one, and a command with no arm in
+narrow the list; a section starts unfiltered. Every key and every command is
+built, so Keys marks no row and the window has no "not available yet" notice
+for a command, and a command with no arm in
 `Workspace::run_builtin` does not compile. The Help menu, the
 sidebar's Help item and `?` on an empty composer open it too (`?` is typed
 anywhere else). The list scrolls; the first design's `… 9 more` is that scroll. A skill runs

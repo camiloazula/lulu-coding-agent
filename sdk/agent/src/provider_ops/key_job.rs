@@ -33,6 +33,7 @@ use config::schema::ProviderConfig;
 use config::{Config, ProviderName};
 
 use crate::config_writer::ConfigWriter;
+use crate::present::Frontend;
 
 mod removal;
 mod rename;
@@ -88,7 +89,7 @@ enum Then {
     Renamed { from: ProviderName },
     /// A provider with a saved key is deleted: the keyring has removed the
     /// entry; the section is written out now.
-    Delete,
+    Delete(Frontend),
     /// A step that must be taken back: the keyring is put as it was, then the
     /// first words are said, or the second when that fails too.
     Undo(String, String),
@@ -305,11 +306,11 @@ impl KeyJob {
 
     /// Delete `provider`, which has a saved key: remove its entry, then its
     /// section.
-    pub fn remove(provider: ProviderName) -> Self {
+    pub fn remove(provider: ProviderName, words: Frontend) -> Self {
         Self {
             provider,
             op: Op::Remove,
-            then: Then::Delete,
+            then: Then::Delete(words),
         }
     }
 
@@ -321,7 +322,7 @@ impl KeyJob {
     /// holds the loop's pending slot.
     pub fn not_started(&self) -> &'static str {
         match self.then {
-            Then::Repoint { .. } | Then::Rename { .. } | Then::Delete => "nothing was changed.",
+            Then::Repoint { .. } | Then::Rename { .. } | Then::Delete(_) => "nothing was changed.",
             _ => "the API key was not saved.",
         }
     }
@@ -348,7 +349,9 @@ impl KeyJob {
                 rename::after_copy(provider, new, result, cfg, global_cfg, writer)
             }
             Then::Renamed { from } => rename::after_cleanup(from, provider, &result),
-            Then::Delete => removal::after_removal(provider, result, cfg, global_cfg, writer),
+            Then::Delete(words) => {
+                removal::after_removal(provider, words, result, cfg, global_cfg, writer)
+            }
             Then::Undo(done, failed) => {
                 // Taken back, or not: the words say which.
                 let undone = !matches!(result, Err(_) | Ok(KeyAnswer::Dropped(Dropped::KeyLost)));

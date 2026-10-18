@@ -654,6 +654,7 @@ pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: b
     }
     use agent::capabilities_core::Capability;
     use agent::model_ops::{ModelList, ModelListState};
+    use agent::present::Frontend;
     let dir = tempfile::tempdir().unwrap();
     let storage = agent::StorageDirs::at(dir.path());
     let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
@@ -688,6 +689,7 @@ pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: b
                         ])
                     })),
                     fetch: None,
+                    words: Frontend::App,
                 })
                 .collect();
             settings.set_model_lists(lists, cx);

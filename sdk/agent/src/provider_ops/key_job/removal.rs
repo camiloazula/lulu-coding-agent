@@ -16,6 +16,7 @@ use config::{Config, ProviderName, Removal};
 
 use super::{Finished, KeyAnswer, KeyJob, Next, Op, Settled, Then};
 use crate::config_writer::{ConfigWriter, FlushError};
+use crate::present::Frontend;
 
 /// Said when the keyring could not be reached for a removal.
 const KEY_MAY_REMAIN: &str =
@@ -90,6 +91,7 @@ pub(super) fn put_back(
 /// The keyring answered the removal for the deletion of `provider`.
 pub(super) fn after_removal(
     provider: ProviderName,
+    words: Frontend,
     answer: Result<KeyAnswer, CredentialError>,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
@@ -131,7 +133,12 @@ pub(super) fn after_removal(
                 deleted: true,
                 ..Settled::new(provider.clone(), false, false)
             },
-            next: Next::Reload(Some(deleted_words(&provider, cleared_model, remains))),
+            next: Next::Reload(Some(deleted_words(
+                &provider,
+                cleared_model,
+                remains,
+                words,
+            ))),
         },
         Err(error) => {
             // The file still has the provider, marked as having a key: put the
@@ -236,12 +243,19 @@ pub(crate) fn commit_deletion(
 }
 
 /// What is said when `provider` is gone.
-pub(crate) fn deleted_words(provider: &ProviderName, cleared_model: bool, remains: bool) -> String {
+pub(crate) fn deleted_words(
+    provider: &ProviderName,
+    cleared_model: bool,
+    remains: bool,
+    words: Frontend,
+) -> String {
     let mut message = format!("Deleted provider {provider}.");
     if cleared_model {
         // No model selected is the state a fresh install starts in; the
         // agent is rebuilt into it.
-        message.push_str(" It served the model in use: pick another in the Model tab.");
+        message.push_str(" It served the model in use: pick another in ");
+        message.push_str(words.model_place());
+        message.push('.');
     }
     if remains {
         message.push_str(KEY_MAY_REMAIN);

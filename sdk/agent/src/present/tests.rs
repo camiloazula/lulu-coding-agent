@@ -756,18 +756,72 @@ fn a_saved_timestamp_reads_as_an_age() {
     assert_eq!(since("not a time", now), None);
 }
 
-/// The reason alone is what the sentence starts with: a frontend with its own
-/// way to enter the key says the reason and leaves out the TUI's keys.
+/// Both frontends' words, walked: every sentence starts with the reason, the
+/// TUI's are exactly the words its screens were blessed with, and the app's
+/// name no terminal key.
 #[test]
-fn a_key_not_used_has_its_reason_without_the_keys() {
-    for reason in super::KeyNotUsed::ALL {
+fn a_key_not_used_has_its_words_for_each_frontend() {
+    use super::{names_a_terminal_key, Frontend, KeyNotUsed};
+    let reasons = [
+        (
+            KeyNotUsed::ProjectConfig,
+            "No API key used: a project config changed where its key goes. ctrl+e for details.",
+            "No API key used: a project config changed where its key goes.",
+        ),
+        (
+            KeyNotUsed::OtherAddress,
+            "No API key used: the saved key was entered for another address. ctrl+e to enter it again.",
+            "No API key used: the saved key was entered for another address.",
+        ),
+        (
+            KeyNotUsed::Unreadable,
+            "No API key used: the saved key could not be read. ctrl+e to enter it again.",
+            "No API key used: the saved key could not be read.",
+        ),
+        (
+            KeyNotUsed::NewerLulu,
+            "No API key used: the saved key was written by a newer lulu. Update lulu first.",
+            "No API key used: the saved key was written by a newer lulu. Update lulu first.",
+        ),
+    ];
+    // A reason added to `ALL` needs its words here, for both frontends.
+    assert_eq!(reasons.len(), KeyNotUsed::ALL.len());
+    for (reason, tui, app) in reasons {
+        assert!(KeyNotUsed::ALL.contains(&reason), "{reason:?}");
+        assert!(reason.line(Frontend::Tui).starts_with(reason.reason()));
+        assert!(!names_a_terminal_key(reason.reason()), "{reason:?}");
+        assert_eq!(reason.line(Frontend::Tui), tui, "{reason:?}");
+        assert_eq!(reason.line(Frontend::App), app, "{reason:?}");
         assert!(
-            reason.line().starts_with(reason.reason()),
-            "{reason:?}: {} / {}",
-            reason.line(),
-            reason.reason()
+            !names_a_terminal_key(&reason.line(Frontend::App)),
+            "{reason:?}"
         );
-        assert!(!reason.reason().contains("ctrl+"), "{reason:?}");
+    }
+    assert_eq!(Frontend::Tui.no_api_key(), "No API key: ctrl+e to add one.");
+    assert_eq!(Frontend::App.no_api_key(), "No API key.");
+}
+
+/// The places a notice sends someone to: the TUI's tabs, and the app's popover
+/// and Settings section. The TUI's words are the ones its tests pin.
+#[test]
+fn a_place_has_its_name_in_each_frontend() {
+    use super::{names_a_terminal_key, Frontend};
+    assert_eq!(Frontend::Tui.model_place(), "the Model tab");
+    assert_eq!(Frontend::App.model_place(), "the Model popover");
+    assert_eq!(Frontend::Tui.capabilities_place(), "the Capabilities tab");
+    assert_eq!(
+        Frontend::App.capabilities_place(),
+        "Settings \u{203a} Capabilities"
+    );
+    // A tab is a place, not a key, but the app has none: its words name neither.
+    for words in [
+        Frontend::App.model_place(),
+        Frontend::App.capabilities_place(),
+    ] {
+        assert!(
+            !names_a_terminal_key(words) && !words.contains("tab"),
+            "{words}"
+        );
     }
 }
 

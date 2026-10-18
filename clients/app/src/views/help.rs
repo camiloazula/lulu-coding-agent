@@ -229,13 +229,12 @@ fn key_rows(query: &str, t: &Tokens) -> Vec<AnyElement> {
     for (context, keys) in help::key_groups(query) {
         rows.push(heading(context.name(), t).into_any_element());
         for (at, binding) in keys.into_iter().enumerate() {
-            let pending = if binding.built() { "" } else { "not built yet" };
             rows.push(row(
                 (context.name(), at),
                 Some(&binding.label()),
                 binding.word(),
                 binding.detail,
-                pending,
+                "",
                 t,
             ));
         }

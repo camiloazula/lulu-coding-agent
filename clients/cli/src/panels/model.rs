@@ -25,6 +25,7 @@ use super::PanelAction;
 use agent::config::{Config, ModelRef, ProviderName};
 use agent::config_writer::ConfigWriter;
 use agent::model_ops::{provider_note, sync_lists, ModelList, ModelListState};
+use agent::present::Frontend;
 
 mod settings;
 
@@ -61,7 +62,7 @@ impl ModelSheet {
         let providers = cfg
             .provider_names()
             .into_iter()
-            .map(|provider| ModelList::start(provider, cfg))
+            .map(|provider| ModelList::start(provider, cfg, Frontend::Tui))
             .collect();
         Self::with_providers(providers, cfg)
     }
@@ -84,6 +85,7 @@ impl ModelSheet {
                     provider,
                     state: Arc::new(std::sync::Mutex::new(ModelListState::Loaded(loaded))),
                     fetch: None,
+                    words: Frontend::Tui,
                 }
             })
             .collect();
@@ -102,6 +104,7 @@ impl ModelSheet {
                     Arc::clone(&entry.state),
                     &entry.provider,
                     cfg,
+                    Frontend::Tui,
                 );
                 assert!(none.is_none(), "an unasked list spawns no fetch");
             }
@@ -122,6 +125,7 @@ impl ModelSheet {
                 provider,
                 state: Arc::new(std::sync::Mutex::new(ModelListState::Loading)),
                 fetch: None,
+                words: Frontend::Tui,
             })
             .collect();
         Self::with_providers(providers, cfg)
@@ -316,7 +320,7 @@ impl ModelSheet {
     /// Keep the providers listed as `cfg` has them: one deleted or renamed
     /// elsewhere goes, one the config gained starts its model-list fetch.
     fn sync_providers(&mut self, cfg: &Config) {
-        sync_lists(&mut self.providers, cfg);
+        sync_lists(&mut self.providers, cfg, Frontend::Tui);
     }
 
     /// Restart one provider's model-list fetch after its details changed: a

@@ -17,7 +17,7 @@ use model::{Engine, EngineChoice};
 
 use crate::config_writer::ConfigWriter;
 use crate::credentials::{provider_account, KeyRefusal, SecretString};
-use crate::present::Unset;
+use crate::present::{Frontend, Unset};
 use crate::provider_ops::connection_test::{Request, Test};
 use crate::provider_ops::{self, Created, Effect, NameCheck, NewProvider, Settled};
 use crate::text::path_text;
@@ -817,12 +817,14 @@ impl Form {
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
+        words: Frontend,
     ) -> (Effect, Outcome) {
         let Mode::Edit(provider) = &self.mode else {
             return (Effect::Nothing, Outcome::Stay);
         };
         let provider = provider.clone();
-        let (effect, deleted) = provider_ops::delete_provider(&provider, cfg, global_cfg, writer);
+        let (effect, deleted) =
+            provider_ops::delete_provider(&provider, cfg, global_cfg, writer, words);
         (
             self.started(effect),
             if deleted {
