@@ -7,9 +7,9 @@
 //! and footer); `views::transcript` only draws its `turns()`. It holds no
 //! GPUI type, so its tests run without a window.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use agent::turn::{Block, Transcript, TurnView, UserMessage};
+use agent::turn::{Block, Live, Transcript, TurnView, UserMessage};
 use agent::AgentEvent;
 
 use crate::clock::Clock;
@@ -44,6 +44,53 @@ impl Conversation {
     /// The instant an event happens at, as the clock reads it.
     fn now(&self) -> Instant {
         self.still_at.unwrap_or_else(Instant::now)
+    }
+
+    /// Let `by` pass on a still clock, so a scripted session gives its steps
+    /// and its turn the times a screenshot reads (`31ms`, `14s`). The wall
+    /// clock passes by itself and ignores this.
+    pub fn advance(&mut self, by: Duration) {
+        if let Some(at) = &mut self.still_at {
+            *at += by;
+        }
+    }
+
+    /// What the turn does now: its phase, the time it began and the tokens
+    /// it has streamed.
+    pub fn live(&self) -> &Live {
+        &self.transcript.live
+    }
+
+    /// How long the running turn has run, as the clock reads it.
+    pub fn turn_elapsed_ms(&self) -> Option<u64> {
+        let began = self.transcript.live.began.filter(|_| self.running())?;
+        Some(
+            u64::try_from(self.now().saturating_duration_since(began).as_millis())
+                .unwrap_or(u64::MAX),
+        )
+    }
+
+    /// How long the live line's word has been the same, as the clock reads
+    /// it: the glint sweeps from the moment the word changes.
+    pub fn phase_ms(&self) -> u64 {
+        u64::try_from(
+            self.now()
+                .saturating_duration_since(self.transcript.live.phase_at)
+                .as_millis(),
+        )
+        .unwrap_or(u64::MAX)
+    }
+
+    /// Every step that has started and not ended, with how long it has run.
+    pub fn running_calls(&self) -> Vec<(String, u64)> {
+        let now = self.now();
+        self.transcript
+            .started_calls()
+            .map(|(call_id, started)| {
+                let ms = now.saturating_duration_since(started.at).as_millis();
+                (call_id.clone(), u64::try_from(ms).unwrap_or(u64::MAX))
+            })
+            .collect()
     }
 
     /// A new turn for `prompt`, running.
@@ -259,7 +306,7 @@ mod tests {
         let mut conversation = Conversation::default();
         conversation.set_clock(Clock::Still);
         conversation.begin("q".to_string());
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(5));
         conversation.apply(&AgentEvent::Done {
             input_tokens: 10,
             output_tokens: 2,

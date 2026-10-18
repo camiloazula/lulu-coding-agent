@@ -24,33 +24,20 @@ use std::path::Path;
 
 use agent::capabilities_core::ToolIdentity;
 use agent::present::{self, FileChange};
+use agent::turn::diff::{self as plan, first_n_lines, DiffPlan, Extent, Item, Sign};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
 };
-use similar::ChangeTag;
 
-use crate::format;
 use crate::markdown::highlighter::highlight_per_line_for_path;
 use crate::theme::theme;
 use crate::turn::render::{LEFT_GUTTER, RIGHT_MARGIN};
 use crate::turn::step::Verb;
 use crate::turn::ToolStatus;
 
-mod hunks;
-mod scope;
-mod words;
+mod emphasis;
 
-use hunks::{first_n_lines, Row};
-
-/// Unchanged rows kept on each side of a change (the diffs mockup's one).
-const CONTEXT_LINES: usize = 1;
-/// … and in the detail view's whole diff (a unified diff's three).
-const WHOLE_CONTEXT_LINES: usize = 3;
-/// A diff shows at most this many rows (hunk headers included) …
-const FOLD_AFTER: usize = 12;
-/// … and a new file its first this many.
-const NEW_FILE_ROWS: usize = 3;
 /// Cells between the gutter and the line number.
 const INDENT: usize = 2;
 /// The line number's cells, right-aligned (more for a longer number).
@@ -71,46 +58,24 @@ pub(crate) struct Diff {
     pub(crate) rows: Vec<Line<'static>>,
 }
 
+impl Diff {
+    fn of(plan: &DiffPlan, rows: Vec<Line<'static>>) -> Self {
+        Self {
+            verb: if plan.created {
+                Verb::Create
+            } else {
+                Verb::Edit
+            },
+            added: plan.added,
+            removed: plan.removed,
+            rows,
+        }
+    }
+}
+
 /// Whether a step is drawn as a diff (it is then a block of its own).
 pub(crate) fn shows_diff(name: &str, status: ToolStatus, result: Option<&str>) -> bool {
     result.is_some_and(|result| capture(name, status, result).is_some())
-}
-
-/// How much of a diff is drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Extent {
-    /// Under its step (§9.7): folded after 12 rows, a new file after 3; the
-    /// fold row names `ctrl+o`, which shows the rest.
-    Step,
-    /// The question card's preview (§9.11): folded after this many rows,
-    /// with no key (the card has the keyboard).
-    Preview(usize),
-    /// The detail view (§9.15): every row, with more context.
-    Whole,
-}
-
-impl Extent {
-    const fn context(self) -> usize {
-        match self {
-            Self::Step | Self::Preview(_) => CONTEXT_LINES,
-            Self::Whole => WHOLE_CONTEXT_LINES,
-        }
-    }
-
-    const fn fold_after(self) -> usize {
-        match self {
-            Self::Step => FOLD_AFTER,
-            Self::Preview(rows) => rows,
-            Self::Whole => usize::MAX,
-        }
-    }
-
-    const fn new_file_rows(self) -> usize {
-        match self {
-            Self::Step | Self::Preview(_) => NEW_FILE_ROWS,
-            Self::Whole => usize::MAX,
-        }
-    }
 }
 
 /// The diff of a settled edit or write step, or `None` when the step is not
@@ -165,170 +130,53 @@ fn capture(name: &str, status: ToolStatus, result: &str) -> Option<FileChange> {
     present::file_change(ToolIdentity::parse(name)?, result)
 }
 
-// ── A changed file ─────────────────────────────────────────────────────
+// ── The plan, drawn ────────────────────────────────────────────────────
 
-/// One row the diff draws.
-enum Item {
-    Header(std::ops::Range<usize>),
-    Code(usize),
-}
-
-fn edit_diff(path: &str, before: &str, after: &str, width: usize, extent: Extent) -> Diff {
-    let rows = hunks::rows(before, after);
-    let (added, removed) = hunks::counts(&rows);
-    let hunks = hunks::hunks(&rows, extent.context());
-
-    let mut plan = Vec::new();
-    for hunk in &hunks {
-        if hunk_lines(&rows, hunk.clone()).0 != 1 {
-            plan.push(Item::Header(hunk.clone()));
-        }
-        plan.extend(hunk.clone().map(Item::Code));
-    }
-    let hidden = hidden_lines(&mut plan, extent.fold_after());
-
-    let drawn: std::collections::HashSet<usize> = plan
-        .iter()
-        .filter_map(|item| match item {
-            Item::Code(at) => Some(*at),
-            Item::Header(_) => None,
-        })
-        .collect();
-
-    // Highlight only through the last line drawn.
-    let before_end = drawn.iter().filter_map(|at| rows[*at].old).max();
-    let after_end = drawn.iter().filter_map(|at| rows[*at].new).max();
+/// A step's plan (`agent::turn::diff`) drawn in cells: the rows with their
+/// syntax colours, the fold's row last.
+fn draw(path: &str, before: Option<&str>, after: &str, width: usize, extent: Extent) -> Diff {
+    let plan = plan::plan(before, after, extent);
     let p = Path::new(path);
-    let before_hl = highlight_per_line_for_path(first_n_lines(before, before_end.unwrap_or(0)), p);
-    let after_hl = highlight_per_line_for_path(first_n_lines(after, after_end.unwrap_or(0)), p);
-
-    // Word emphasis for the changed pairs drawn.
-    let mut emphasis = std::collections::HashMap::new();
-    for hunk in &hunks {
-        let pairs = hunks::pairs(&rows, hunk.clone());
-        for (old, new) in pairs
-            .into_iter()
-            .filter(|(old, new)| drawn.contains(old) || drawn.contains(new))
-        {
-            let (removed, added) = words::changed(&rows[old].text, &rows[new].text);
-            emphasis.insert(old, removed);
-            emphasis.insert(new, added);
-        }
-    }
-
-    let layout = Layout::new(width, rows.iter().filter_map(Row::number).max());
-    let after_lines: Vec<&str> = after.lines().collect();
+    // Highlight only through the last line drawn.
+    let before_hl = before
+        .and_then(|before| highlight_per_line_for_path(first_n_lines(before, plan.old_end), p));
+    let after_hl = highlight_per_line_for_path(first_n_lines(after, plan.new_end), p);
+    let layout = Layout::new(width, plan.largest_number);
     let mut lines: Vec<Line<'static>> = plan
+        .items
         .iter()
         .map(|item| match item {
-            Item::Header(hunk) => header(&rows, hunk.clone(), &after_lines, &layout),
-            Item::Code(at) => {
-                let row = &rows[*at];
-                let (change, highlighted, line) = match row.tag {
-                    ChangeTag::Insert => (Change::Added, &after_hl, row.new),
-                    ChangeTag::Delete => (Change::Removed, &before_hl, row.old),
-                    ChangeTag::Equal => (Change::Context, &after_hl, row.new),
+            Item::Header(words) => layout.note(Span::styled(
+                format!("⋯ {words}"),
+                Style::default().fg(theme().hint),
+            )),
+            Item::Line(line) => {
+                let (change, highlighted, number) = match line.sign {
+                    Sign::Added => (Change::Added, &after_hl, line.new),
+                    Sign::Removed => (Change::Removed, &before_hl, line.old),
+                    Sign::Context => (Change::Context, &after_hl, line.new),
                 };
                 let code = highlighted
                     .as_ref()
-                    .and_then(|lines| lines.get(line?.checked_sub(1)?))
+                    .and_then(|lines| lines.get(number?.checked_sub(1)?))
                     .cloned();
-                let code = code_spans(code, &row.text);
-                let words = emphasis.get(at).map_or(&[][..], Vec::as_slice);
-                layout.row(row.number(), change, code, words)
+                let code = code_spans(code, &line.text);
+                layout.row(Some(line.number()), change, code, &line.words)
             }
         })
         .collect();
-    if hidden > 0 {
-        lines.push(layout.more(hidden, extent));
+    if let Some(words) = plan.more_words() {
+        lines.push(layout.more(words, extent));
     }
-    Diff {
-        verb: Verb::Edit,
-        added,
-        removed,
-        rows: lines,
-    }
+    Diff::of(&plan, lines)
 }
 
-/// Cut `plan` to `fold_after` rows, never ending on a header with none of
-/// its rows under it; the code rows cut off.
-fn hidden_lines(plan: &mut Vec<Item>, fold_after: usize) -> usize {
-    if plan.len() <= fold_after {
-        return 0;
-    }
-    let cut = plan.split_off(fold_after);
-    while matches!(plan.last(), Some(Item::Header(_))) {
-        plan.pop();
-    }
-    cut.iter()
-        .filter(|item| matches!(item, Item::Code(_)))
-        .count()
+fn edit_diff(path: &str, before: &str, after: &str, width: usize, extent: Extent) -> Diff {
+    draw(path, Some(before), after, width, extent)
 }
-
-/// The first and last line of a hunk, in the new text (the old text's for a
-/// hunk that is all removals).
-fn hunk_lines(rows: &[Row], hunk: std::ops::Range<usize>) -> (usize, usize) {
-    let rows = &rows[hunk];
-    let numbers: Vec<usize> = if rows.iter().any(|row| row.new.is_some()) {
-        rows.iter().filter_map(|row| row.new).collect()
-    } else {
-        rows.iter().filter_map(|row| row.old).collect()
-    };
-    (
-        numbers.first().copied().unwrap_or(1),
-        numbers.last().copied().unwrap_or(1),
-    )
-}
-
-/// `⋯ fn client · lines 38–43`, in the code column.
-fn header(
-    rows: &[Row],
-    hunk: std::ops::Range<usize>,
-    after_lines: &[&str],
-    layout: &Layout,
-) -> Line<'static> {
-    let (first, last) = hunk_lines(rows, hunk.clone());
-    let at = rows[hunk]
-        .iter()
-        .find_map(|row| row.new)
-        .map(|line| line - 1);
-    let mut facts = Vec::new();
-    facts.extend(at.and_then(|at| scope::enclosing(after_lines, at)));
-    facts.push(if first == last {
-        format!("line {first}")
-    } else {
-        format!("lines {first}–{last}")
-    });
-    let text = format!("⋯ {}", facts.join(format::FACT_SEPARATOR));
-    layout.note(Span::styled(text, Style::default().fg(theme().hint)))
-}
-
-// ── A new file ─────────────────────────────────────────────────────────
 
 fn new_file(path: &str, after: &str, width: usize, extent: Extent) -> Diff {
-    let total = after.lines().count();
-    let shown = total.min(extent.new_file_rows());
-    let highlighted = highlight_per_line_for_path(first_n_lines(after, shown), Path::new(path))
-        .unwrap_or_default();
-    let layout = Layout::new(width, Some(shown));
-    let mut rows: Vec<Line<'static>> = after
-        .lines()
-        .take(shown)
-        .enumerate()
-        .map(|(at, text)| {
-            let code = code_spans(highlighted.get(at).cloned(), text);
-            layout.row(Some(at + 1), Change::Added, code, &[])
-        })
-        .collect();
-    if total > shown {
-        rows.push(layout.more(total - shown, extent));
-    }
-    Diff {
-        verb: Verb::Create,
-        added: total,
-        removed: 0,
-        rows,
-    }
+    draw(path, None, after, width, extent)
 }
 
 // ── Rows ───────────────────────────────────────────────────────────────
@@ -403,7 +251,7 @@ impl Layout {
             ),
         };
         let code = match word {
-            Some(word) => words::emphasize(code, words, word),
+            Some(word) => emphasis::emphasize(code, words, word),
             None => code,
         };
         let number = number.map_or_else(String::new, |n| n.to_string());
@@ -453,12 +301,8 @@ impl Layout {
     /// `… 21 more lines  ctrl+o expand`: what the fold hides, and under a
     /// step the hint of the detail view that shows them (§9.7), as a hint
     /// row draws it.
-    fn more(&self, lines: usize, extent: Extent) -> Line<'static> {
-        let noun = if lines == 1 { "line" } else { "lines" };
-        let mut row = self.note(Span::styled(
-            format!("… {lines} more {noun}"),
-            Style::default().fg(theme().hint),
-        ));
+    fn more(&self, words: String, extent: Extent) -> Line<'static> {
+        let mut row = self.note(Span::styled(words, Style::default().fg(theme().hint)));
         if extent == Extent::Step {
             row.spans.push(Span::raw("  "));
             row.spans

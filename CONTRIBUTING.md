@@ -33,7 +33,7 @@ fails.
 | `just deny` | the dependency gates in `deny.toml`: permissive licences only, crates.io only, no RustSec advisories |
 | `just coverage` | line coverage of every package but the desktop app, against the floor in the `justfile` (`--fail-under-lines`, mirrored in `.github/workflows/coverage.yml`); raise both as coverage lands, never lower them to pass |
 | `just clippy-app` | the clippy gate on the desktop app (`clients/app`), zero warnings |
-| `just test-app` | the desktop app's tests: its unit tests and the headless screenshot test (macOS), which renders a scripted turn and a live one against a loopback fake model into `target/screenshots/` |
+| `just test-app` | the desktop app's tests: its unit tests and the headless screenshot test (macOS), which renders the Working and Done boards from scripted sessions, a scripted turn and a live one against a loopback fake model into `target/screenshots/`, and scrolls a 2,000-step session |
 
 Run `cargo lint` on its own first: a lint error is cheaper to find before the
 long test build than after it.

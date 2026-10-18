@@ -1,0 +1,299 @@
+//! The reducer's turns, kept as the transcript draws them: owned, and
+//! shared by block, so a frame after one more event copies only what the
+//! event changed.
+//!
+//! `Transcript::turns` borrows the reducer for one call and costs the whole
+//! conversation each time it runs (a turn's summary counts every edit's
+//! lines). The list asks for a few rows at a time, many times a second, so
+//! it reads this snapshot instead and refreshes it once per batch of
+//! events. A finished turn never changes again and is not read twice.
+
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+use agent::turn::{steps, Block, ToolStatus, TurnView};
+
+/// One block, and what it was when it was taken: if the stamp is the same
+/// the next time, the block is the same.
+#[derive(Debug, Clone)]
+pub(super) struct Entry {
+    pub block: Arc<Block>,
+    pub stamp: u64,
+}
+
+/// One turn, as the app lists it (`agent::turn::TurnView`, owned).
+#[derive(Debug, Clone)]
+pub(super) struct FrameTurn {
+    /// What the person said; `None` for a turn nobody asked for.
+    pub message: Option<String>,
+    /// The turn's blocks, the person's message first.
+    pub blocks: Vec<Entry>,
+    pub done: bool,
+    pub steps: usize,
+    pub added: usize,
+    pub removed: usize,
+    pub elapsed_ms: Option<u64>,
+    /// The turn ended in a stop, an early end or a failure.
+    pub problem: bool,
+    /// The answer's first sentence, or the problem's title.
+    pub summary: String,
+    /// How many blocks the reducer held for the turn, and the stamp of the
+    /// last one when the frame last read it: a done turn that still holds
+    /// the same is not read again; one that was given another (a command's
+    /// output lands in the turn before it) is.
+    pub raw_len: usize,
+    pub last_stamp: u64,
+}
+
+/// The conversation's turns, oldest first.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Frame {
+    pub turns: Vec<FrameTurn>,
+}
+
+impl Frame {
+    /// Bring the frame up to `turns`. A turn that was done, still is and
+    /// holds the blocks it held has not changed; any other is compared block
+    /// by block.
+    pub(super) fn sync(&mut self, turns: &[TurnView<'_>]) {
+        self.turns.truncate(turns.len());
+        for (at, view) in turns.iter().enumerate() {
+            match self.turns.get_mut(at) {
+                Some(kept) if kept.done && view.done && kept.holds(view) => {}
+                Some(kept) => kept.refresh(view),
+                None => self.turns.push(FrameTurn::of(view)),
+            }
+        }
+    }
+}
+
+impl FrameTurn {
+    fn of(view: &TurnView<'_>) -> Self {
+        let mut turn = Self {
+            message: None,
+            blocks: Vec::new(),
+            done: false,
+            steps: 0,
+            added: 0,
+            removed: 0,
+            elapsed_ms: None,
+            problem: false,
+            summary: String::new(),
+            raw_len: 0,
+            last_stamp: 0,
+        };
+        turn.refresh(view);
+        turn
+    }
+
+    /// The reducer's blocks for this turn are the ones the frame read.
+    fn holds(&self, view: &TurnView<'_>) -> bool {
+        self.raw_len == view.blocks.len()
+            && view.blocks.last().map_or(0, |last| stamp(last)) == self.last_stamp
+    }
+
+    fn refresh(&mut self, view: &TurnView<'_>) {
+        self.raw_len = view.blocks.len();
+        self.last_stamp = view.blocks.last().map_or(0, |last| stamp(last));
+        self.message = view.message.map(ToString::to_string);
+        self.done = view.done;
+        self.steps = view.steps;
+        self.added = view.added;
+        self.removed = view.removed;
+        self.elapsed_ms = view.elapsed_ms;
+        self.problem = view.problem.is_some();
+        self.summary.clone_from(&view.summary);
+        let old = std::mem::take(&mut self.blocks);
+        let blocks = &view.blocks;
+        let mut entries: Vec<Entry> = Vec::with_capacity(blocks.len());
+        // Reuse what the last frame held at this place if it is the same.
+        let take = |at: usize, stamp: u64, make: &dyn Fn() -> Block| match old.get(at) {
+            Some(kept) if kept.stamp == stamp => kept.clone(),
+            _ => Entry {
+                block: Arc::new(make()),
+                stamp,
+            },
+        };
+        // Three or more settled reads (or searches) in a row are one block:
+        // this window redraws what it drew, so it folds the whole turn at
+        // once, by the places the reducer's rule gives (`steps::fold_spans`).
+        let spans = steps::fold_spans(blocks);
+        let mut at = 0;
+        let mut spans = spans.into_iter().peekable();
+        while at < blocks.len() {
+            if let Some(span) = spans.next_if(|span| span.start == at) {
+                let mut hasher = DefaultHasher::new();
+                5u8.hash(&mut hasher);
+                blocks[span.clone()]
+                    .iter()
+                    .for_each(|member| stamp(member).hash(&mut hasher));
+                let entry = take(entries.len(), hasher.finish(), &|| Block::Steps {
+                    steps: blocks[span.clone()]
+                        .iter()
+                        .map(|member| (*member).clone())
+                        .collect(),
+                });
+                entries.push(entry);
+                at = span.end;
+                continue;
+            }
+            let block = blocks[at];
+            let entry = take(entries.len(), stamp(block), &|| block.clone());
+            entries.push(entry);
+            at += 1;
+        }
+        self.blocks = entries;
+    }
+}
+
+/// A fingerprint of a block: what can change in it while a turn runs. A
+/// streamed text is told by its length and its end (it only grows); a step
+/// by its state and the size of its result.
+pub(super) fn stamp(block: &Block) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    match block {
+        Block::UserBar { text, .. } => (0u8, text).hash(&mut hasher),
+        Block::Thinking { text, elapsed_ms } => (1u8, text.len(), elapsed_ms).hash(&mut hasher),
+        Block::Text { text } => (2u8, text.len(), end_of(text)).hash(&mut hasher),
+        Block::RejectedDraft { text, reason, .. } => (3u8, text.len(), reason).hash(&mut hasher),
+        Block::ToolCall {
+            call_id,
+            status,
+            result,
+            elapsed_ms,
+            ..
+        } => (
+            4u8,
+            call_id,
+            matches!(status, ToolStatus::Running),
+            matches!(status, ToolStatus::Error),
+            result.as_ref().map(String::len),
+            elapsed_ms,
+        )
+            .hash(&mut hasher),
+        Block::Steps { steps } => {
+            5u8.hash(&mut hasher);
+            for step in steps {
+                stamp(step).hash(&mut hasher);
+            }
+        }
+        Block::Stats {
+            in_tok,
+            out_tok,
+            elapsed_ms,
+        } => (6u8, in_tok, out_tok, elapsed_ms).hash(&mut hasher),
+        Block::Cancelled { elapsed_ms } => (7u8, elapsed_ms).hash(&mut hasher),
+        Block::Incomplete { ending } => (8u8, format!("{ending:?}")).hash(&mut hasher),
+        Block::Failed { failure, message } => {
+            (9u8, format!("{failure:?}"), message).hash(&mut hasher);
+        }
+        Block::AgentGone => 10u8.hash(&mut hasher),
+        Block::System { text } => (11u8, text).hash(&mut hasher),
+        Block::Error { text } => (12u8, text).hash(&mut hasher),
+    }
+    hasher.finish()
+}
+
+/// The last bytes of a text, cut on a char boundary.
+fn end_of(text: &str) -> &str {
+    let mut from = text.len().saturating_sub(24);
+    while !text.is_char_boundary(from) {
+        from += 1;
+    }
+    &text[from..]
+}
+
+#[cfg(test)]
+mod tests {
+    use agent::AgentEvent;
+
+    use super::*;
+    use crate::conversation::Conversation;
+
+    fn text(data: &str) -> AgentEvent {
+        AgentEvent::TextDelta {
+            data: data.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_frame_after_an_event_shares_every_block_the_event_left_alone() {
+        let mut conversation = Conversation::default();
+        conversation.begin("q".to_string());
+        conversation.apply(&text("One"));
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        let first = frame.turns[0].blocks[0].block.clone();
+        conversation.apply(&text(" two"));
+        frame.sync(&conversation.turns());
+        assert!(
+            Arc::ptr_eq(&first, &frame.turns[0].blocks[0].block),
+            "the message was not copied again"
+        );
+        assert!(matches!(
+            &*frame.turns[0].blocks[1].block,
+            Block::Text { text } if text == "One two"
+        ));
+    }
+
+    #[test]
+    fn a_done_turn_is_not_read_again_and_the_frame_follows_a_clear() {
+        let mut conversation = Conversation::default();
+        conversation.begin("q".to_string());
+        conversation.apply(&text("Done."));
+        conversation.apply(&AgentEvent::Done {
+            input_tokens: 1,
+            output_tokens: 1,
+        });
+        conversation.apply(&AgentEvent::TurnIdle);
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        assert!(frame.turns[0].done);
+        assert_eq!(frame.turns[0].summary, "Done.");
+        conversation.apply(&AgentEvent::SessionCleared);
+        frame.sync(&conversation.turns());
+        assert!(frame.turns.is_empty());
+    }
+
+    #[test]
+    fn a_block_that_lands_in_a_turn_that_is_over_is_read() {
+        let mut conversation = Conversation::default();
+        conversation.begin("q".to_string());
+        conversation.apply(&text("Done."));
+        conversation.apply(&AgentEvent::Done {
+            input_tokens: 1,
+            output_tokens: 1,
+        });
+        conversation.apply(&AgentEvent::TurnIdle);
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        let before = frame.turns[0].blocks.len();
+        // An error that arrives after the turn went idle belongs to it.
+        conversation.apply(&AgentEvent::Error {
+            message: "late".to_string(),
+            source: agent::AgentErrorSource::Run,
+        });
+        frame.sync(&conversation.turns());
+        assert!(
+            frame.turns[0].blocks.len() > before,
+            "the late block is drawn"
+        );
+    }
+
+    #[test]
+    fn a_streamed_text_changes_its_stamp_and_a_settled_one_does_not() {
+        let a = Block::Text {
+            text: "ab".to_string(),
+        };
+        let b = Block::Text {
+            text: "abc".to_string(),
+        };
+        assert_ne!(stamp(&a), stamp(&b));
+        assert_eq!(stamp(&b), stamp(&b.clone()));
+        let multibyte = Block::Text {
+            text: "é".repeat(40),
+        };
+        let _ = stamp(&multibyte);
+    }
+}

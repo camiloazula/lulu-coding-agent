@@ -94,6 +94,16 @@ pub fn duration(ms: u64) -> String {
     format!("{}m {:02}s", secs / 60, secs % 60)
 }
 
+/// A counter that ticks once a second, such as the live line's: `0s`, `14s`,
+/// `2m 05s`. It never drops to milliseconds, so the first second reads `0s`.
+#[must_use]
+pub fn whole_seconds(secs: u64) -> String {
+    if secs == 0 {
+        return "0s".to_string();
+    }
+    duration(secs.saturating_mul(1_000))
+}
+
 /// How long ago something happened, `secs` seconds back: `just now`, `5m
 /// ago`, `2h ago`, `yesterday`, `3 days ago`. Rounds down.
 #[must_use]

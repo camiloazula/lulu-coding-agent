@@ -7,8 +7,15 @@
 
 use std::borrow::Cow;
 
+use std::sync::Arc;
+
+use gpui_kit::component::highlighter::HighlightTheme;
+use gpui_kit::component::text::TextViewStyle;
 use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeRegistry};
-use gpui_kit::{px, rgb, App, Global, Hsla, Rgba, SharedString, Window};
+use gpui_kit::{
+    px, rems, rgb, App, Global, HighlightStyle, Hsla, Rgba, SharedString, StyleRefinement,
+    Styled as _, Window,
+};
 use serde_json::json;
 
 /// The design's colour tokens for one mode (`app.md` §4).
@@ -162,6 +169,42 @@ pub fn tokens(cx: &App) -> &Tokens {
 /// The monospace family in force (Geist Mono, embedded).
 pub fn mono(cx: &App) -> SharedString {
     cx.theme().mono_font_family.clone()
+}
+
+/// The interface face in force (Inter, embedded).
+pub fn sans(cx: &App) -> SharedString {
+    cx.theme().font_family.clone()
+}
+
+/// The syntax colours in force (`syn_*`, §4): what a diff and a fenced block
+/// are coloured by.
+pub fn highlight_theme(cx: &App) -> Arc<HighlightTheme> {
+    cx.theme().highlight_theme.clone()
+}
+
+/// How an answer's Markdown looks (§9.8): inline code on `accent_soft`,
+/// fenced code in `surface` with the syntax colours of the tokens.
+pub fn text_view_style(cx: &App) -> TextViewStyle {
+    let t = tokens(cx);
+    let code_block = StyleRefinement::default()
+        .bg(t.surface)
+        .border_1()
+        .border_color(t.line)
+        .rounded(px(4.))
+        .font_family(mono(cx))
+        .text_size(px(12.5));
+    TextViewStyle {
+        highlight_theme: highlight_theme(cx),
+        is_dark: t.dark,
+        ..TextViewStyle::default()
+    }
+    .paragraph_gap(rems(0.65))
+    .code_block(code_block)
+    .inline_code(HighlightStyle {
+        color: Some(t.accent),
+        background_color: Some(t.accent_soft),
+        ..HighlightStyle::default()
+    })
 }
 
 fn hex(color: Hsla) -> String {

@@ -127,32 +127,43 @@ pub fn fold(steps: Vec<Block>) -> Vec<Block> {
     }
 }
 
+/// Where the runs of settled reads (or searches, never both in one run) that
+/// fold lie in `blocks`: each span is [`FOLD_AT`] or more in a row. The rule
+/// of [`fold_runs`], for a frontend that wants the places, not copies.
+#[must_use]
+pub fn fold_spans(blocks: &[&Block]) -> Vec<std::ops::Range<usize>> {
+    let mut spans = Vec::new();
+    let mut at = 0;
+    while at < blocks.len() {
+        let Some(verb) = fold_verb(blocks[at]) else {
+            at += 1;
+            continue;
+        };
+        let mut end = at + 1;
+        while end < blocks.len() && fold_verb(blocks[end]) == Some(verb) {
+            end += 1;
+        }
+        if end - at >= FOLD_AT {
+            spans.push(at..end);
+        }
+        at = end;
+    }
+    spans
+}
+
 /// `blocks` with every run of settled reads (or searches, never both in one
 /// run) folded as [`fold`] says: the whole-transcript form of the rule, for a
 /// frontend that draws a finished turn rather than a stream.
 #[must_use]
 pub fn fold_runs(blocks: &[Block]) -> Vec<Block> {
+    let refs: Vec<&Block> = blocks.iter().collect();
     let mut out = Vec::new();
-    let mut run: Vec<Block> = Vec::new();
-    let mut run_verb = None;
-    for block in blocks {
-        match fold_verb(block) {
-            Some(verb) if run_verb.is_none_or(|held| held == verb) => {
-                run_verb = Some(verb);
-                run.push(block.clone());
-            }
-            Some(verb) => {
-                out.extend(fold(std::mem::take(&mut run)));
-                run_verb = Some(verb);
-                run.push(block.clone());
-            }
-            None => {
-                out.extend(fold(std::mem::take(&mut run)));
-                run_verb = None;
-                out.push(block.clone());
-            }
-        }
+    let mut at = 0;
+    for span in fold_spans(&refs) {
+        out.extend(blocks[at..span.start].iter().cloned());
+        out.extend(fold(blocks[span.clone()].to_vec()));
+        at = span.end;
     }
-    out.extend(fold(run));
+    out.extend(blocks[at..].iter().cloned());
     out
 }

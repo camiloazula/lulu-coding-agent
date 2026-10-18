@@ -101,6 +101,56 @@ fn a_done_turn_summarises_its_answer_steps_and_changes() {
     assert!(first.elapsed_ms.is_some());
 }
 
+/// A settled edit's lines are read once, not on every call: the answer is
+/// the same however often the turns are asked for, and a new conversation
+/// forgets them.
+#[test]
+fn the_lines_an_edit_changed_are_the_same_every_time_they_are_asked() {
+    let mut turn = idle();
+    ask(&mut turn, "rename it");
+    for event in edit("a.rs", "one\n", "2\nthree\n") {
+        turn.apply(&event);
+    }
+    end(&mut turn);
+    for _ in 0..3 {
+        let [first] = turn.turns().try_into().expect("one turn");
+        assert_eq!((first.added, first.removed), (2, 1));
+    }
+    turn.clear();
+    assert!(turn.turns().is_empty());
+    ask(&mut turn, "again");
+    for event in edit("a.rs", "one\n", "one\n") {
+        turn.apply(&event);
+    }
+    end(&mut turn);
+    let [again] = turn.turns().try_into().expect("one turn");
+    assert_eq!(
+        (again.added, again.removed),
+        (0, 0),
+        "a new conversation does not read the old call's lines"
+    );
+}
+
+/// An engine that numbers its calls from the start in each turn must not make
+/// the second turn's edit read as the first one's.
+#[test]
+fn the_same_call_id_in_two_turns_counts_each_turns_own_lines() {
+    let mut turn = idle();
+    ask(&mut turn, "first");
+    for event in edit("a.rs", "one\n", "two\nthree\n") {
+        turn.apply(&event);
+    }
+    end(&mut turn);
+    ask(&mut turn, "second");
+    for event in edit("b.rs", "x\ny\nz\n", "x\n") {
+        turn.apply(&event);
+    }
+    end(&mut turn);
+    let [first, second]: [_; 2] = turn.turns().try_into().expect("two turns");
+    assert_eq!((first.added, first.removed), (2, 1));
+    assert_eq!((second.added, second.removed), (0, 2));
+}
+
 /// Folded reads are counted as the steps they are.
 #[test]
 fn steps_folded_into_a_block_still_count() {

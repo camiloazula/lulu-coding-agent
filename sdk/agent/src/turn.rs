@@ -21,6 +21,7 @@
 //! [`Transcript::pending`] and [`Transcript::taken`] are the hand-over.
 
 mod block;
+pub mod diff;
 mod draft;
 mod fold;
 mod phase;

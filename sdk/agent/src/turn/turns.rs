@@ -77,9 +77,11 @@ impl Transcript {
                     .map_or(stream.len(), |next| at(next.start));
                 let blocks = stream[at(mark.start).min(end)..end].to_vec();
                 view(
+                    turn,
                     mark.message.as_deref(),
                     blocks,
                     mark.ended.map(|ended| elapsed_ms(mark.began, ended)),
+                    &self.line_counts,
                 )
             })
             .collect()
@@ -90,11 +92,18 @@ fn elapsed_ms(began: Instant, ended: Instant) -> u64 {
     u64::try_from(ended.saturating_duration_since(began).as_millis()).unwrap_or(u64::MAX)
 }
 
-fn view<'a>(message: Option<&'a str>, blocks: Vec<&'a Block>, took: Option<u64>) -> TurnView<'a> {
+fn view<'a>(
+    turn: usize,
+    message: Option<&'a str>,
+    blocks: Vec<&'a Block>,
+    took: Option<u64>,
+    counts: &super::transcript::LineCounts,
+) -> TurnView<'a> {
     let mut steps = 0;
     let (mut added, mut removed) = (0, 0);
     let mut count = |step: &Block| {
         if let Block::ToolCall {
+            call_id,
             name,
             status,
             result,
@@ -102,11 +111,26 @@ fn view<'a>(message: Option<&'a str>, blocks: Vec<&'a Block>, took: Option<u64>)
         } = step
         {
             steps += 1;
-            let change = ToolIdentity::parse(name)
-                .filter(|_| *status == ToolStatus::Done)
-                .zip(result.as_deref())
-                .and_then(|(tool, result)| present::file_change(tool, result));
-            if let Some((a, r)) = change.map(|change| change.line_changes()) {
+            if *status != ToolStatus::Done {
+                return;
+            }
+            let Some((tool, result)) = ToolIdentity::parse(name).zip(result.as_deref()) else {
+                return;
+            };
+            // A settled step never changes: read its file once.
+            let key = (turn, call_id.clone());
+            let known = counts
+                .lock()
+                .ok()
+                .and_then(|counts| counts.get(&key).copied());
+            let lines = known.unwrap_or_else(|| {
+                let lines = present::file_change(tool, result).map(|change| change.line_changes());
+                if let Ok(mut counts) = counts.lock() {
+                    counts.insert(key, lines);
+                }
+                lines
+            });
+            if let Some((a, r)) = lines {
                 added += a;
                 removed += r;
             }

@@ -8,7 +8,7 @@
 use std::path::Path;
 
 pub(crate) use agent::present::{
-    duration, footer, since, tokens, Unset, FACT_SEPARATOR, SECRET_MASK,
+    duration, footer, since, tokens, whole_seconds, Unset, FACT_SEPARATOR, SECRET_MASK,
 };
 
 /// The content column's margin (§7): content starts this far in, and
@@ -18,15 +18,6 @@ pub(crate) const GUTTER: &str = "  ";
 
 /// Between key hints on a hint row: `↑↓ move  ·  esc close`.
 pub(crate) const HINT_SEPARATOR: &str = "  ·  ";
-
-/// A counter that ticks once a second, such as the live line's: `0s`, `14s`,
-/// `2m 05s`. It never drops to milliseconds, so the first second reads `0s`.
-pub(crate) fn whole_seconds(secs: u64) -> String {
-    if secs == 0 {
-        return "0s".to_string();
-    }
-    duration(secs.saturating_mul(1_000))
-}
 
 /// A path as a row shows it: relative to `workspace` when inside it, then
 /// shortened from the left to `max_width` cells, keeping whole trailing

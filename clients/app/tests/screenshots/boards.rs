@@ -1,0 +1,621 @@
+//! The Working and Done boards of `docs/design/app-mockups/`, rendered
+//! headlessly from scripted sessions with the clock held still (a step takes
+//! the time the script lets pass), written to `target/screenshots/` and
+//! asserted on their key elements; and the 2,000-step session the list has
+//! to scroll at the frame rate.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use agent::{AgentEvent, ToolLabel};
+use gpui_kit::component::Root;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
+use lulu_app::facts::Facts;
+use lulu_app::sessions::SessionRow;
+use lulu_app::views::Workspace;
+use serde_json::json;
+
+/// A step of a script: what the agent sends, or time passing.
+pub(crate) enum Beat {
+    Events(Vec<AgentEvent>),
+    Wait(Duration),
+}
+
+pub(crate) fn wait(ms: u64) -> Beat {
+    Beat::Wait(Duration::from_millis(ms))
+}
+
+pub(crate) fn text(data: &str) -> AgentEvent {
+    AgentEvent::TextDelta {
+        data: data.to_string(),
+    }
+}
+
+pub(crate) fn thought(data: &str) -> AgentEvent {
+    AgentEvent::ThinkingDelta {
+        data: data.to_string(),
+    }
+}
+
+fn start(id: &str, name: &str, verb: &str, target: agent::model::LabelTarget) -> AgentEvent {
+    AgentEvent::ToolStart {
+        name: name.to_string(),
+        label: ToolLabel {
+            verb: verb.to_string(),
+            target,
+        },
+        args: json!({}),
+        call_id: id.to_string(),
+    }
+}
+
+pub(crate) fn read(id: &str, path: &str) -> AgentEvent {
+    start(
+        id,
+        "read",
+        "Read",
+        agent::model::LabelTarget::Path(path.to_string()),
+    )
+}
+
+pub(crate) fn edit(id: &str, path: &str) -> AgentEvent {
+    start(
+        id,
+        "edit",
+        "Edit",
+        agent::model::LabelTarget::Path(path.to_string()),
+    )
+}
+
+pub(crate) fn run(id: &str, command: &str) -> AgentEvent {
+    start(
+        id,
+        "bash",
+        "Run",
+        agent::model::LabelTarget::Text(command.to_string()),
+    )
+}
+
+pub(crate) fn read_end(id: &str, lines: u64) -> AgentEvent {
+    AgentEvent::ToolEnd {
+        call_id: id.to_string(),
+        result: json!({"code": "ok", "data": {"lines": lines}}).to_string(),
+    }
+}
+
+pub(crate) fn edit_end(id: &str, path: &str, before: &str, after: &str) -> AgentEvent {
+    AgentEvent::ToolEnd {
+        call_id: id.to_string(),
+        result: json!({"code": "ok", "data": {"path": path, "before": before, "after": after}})
+            .to_string(),
+    }
+}
+
+pub(crate) fn run_end(id: &str) -> AgentEvent {
+    AgentEvent::ToolEnd {
+        call_id: id.to_string(),
+        result: json!({"code": "ok", "data": {"exit": 0, "output": "test result: ok"}}).to_string(),
+    }
+}
+
+pub(crate) fn done(input: u32, output: u32) -> Vec<AgentEvent> {
+    vec![
+        AgentEvent::Done {
+            input_tokens: input,
+            output_tokens: output,
+        },
+        AgentEvent::TurnIdle,
+    ]
+}
+
+const KEYS_BEFORE: &str = "pub fn keys_row_for(card: &ShellCard) -> Line {\n    // One verb per key, as every hint row (§6.3).\n    let _ = card;\n    let save = hint(\"enter\", \"save\");\n    let skip = hint(\"esc\", \"leave out\");\n    keys_row(&[save, skip])\n}\n";
+const KEYS_AFTER: &str = "pub fn keys_row_for(card: &ShellCard) -> Line {\n    // One verb per key, as every hint row (§6.3).\n    let _ = card;\n    let save = hint(\"enter\", \"save\");\n    let skip = hint(\"esc\", \"skip\");\n    keys_row(&[save, skip])\n}\n";
+
+/// A whole turn that is already over, as the first two of the boards.
+fn earlier_turns() -> Vec<(&'static str, Vec<Beat>)> {
+    vec![
+        (
+            "map the TUI's shell card code",
+            vec![
+                Beat::Events(vec![read("a1", "clients/cli/src/tui/shell.rs")]),
+                wait(30),
+                Beat::Events(vec![read_end("a1", 212)]),
+                Beat::Events(vec![read("a2", "clients/cli/src/app/shell.rs")]),
+                wait(40),
+                Beat::Events(vec![read_end("a2", 96)]),
+                Beat::Events(vec![read("a3", "clients/cli/src/tui/keys_row.rs")]),
+                wait(30),
+                Beat::Events(vec![read_end("a3", 41)]),
+                wait(8_000),
+                Beat::Events(vec![text(
+                    "The card lives in tui/shell.rs with its state in app/shell.rs; the keys row is built in keys_row.",
+                )]),
+                Beat::Events(done(2_100, 180)),
+            ],
+        ),
+        (
+            "why does esc say leave out?",
+            vec![
+                Beat::Events(vec![read("b1", "clients/cli/src/tui/keys_row.rs")]),
+                wait(25),
+                Beat::Events(vec![read_end("b1", 41)]),
+                Beat::Events(vec![read("b2", "docs/design/tui.md")]),
+                wait(25),
+                Beat::Events(vec![read_end("b2", 900)]),
+                wait(5_350),
+                Beat::Events(vec![text(
+                    "The verb was chosen before the one-verb rule; the hint row, the keys sheet and the golden all read it from one place.",
+                )]),
+                Beat::Events(done(3_000, 210)),
+            ],
+        ),
+    ]
+}
+
+const PROMPT: &str = "the shell card should say @clients/cli/src/tui/shell.rs esc skip, not esc leave out. one verb per key, like every hint row";
+
+/// The third turn up to and including its two edits.
+fn third_turn_to_the_run() -> Vec<Beat> {
+    vec![
+        Beat::Events(vec![thought("The card says leave out where the rule says skip. ")]),
+        wait(3_000),
+        Beat::Events(vec![read("c1", "clients/cli/src/tui/shell.rs")]),
+        wait(10),
+        Beat::Events(vec![read_end("c1", 212)]),
+        Beat::Events(vec![read("c2", "clients/cli/src/tui/keys_row.rs")]),
+        wait(10),
+        Beat::Events(vec![read_end("c2", 41)]),
+        Beat::Events(vec![read("c3", "docs/design/tui.md")]),
+        wait(11),
+        Beat::Events(vec![read_end("c3", 900)]),
+        Beat::Events(vec![edit("c4", "clients/cli/src/tui/shell.rs")]),
+        wait(12),
+        Beat::Events(vec![edit_end(
+            "c4",
+            "clients/cli/src/tui/shell.rs",
+            KEYS_BEFORE,
+            KEYS_AFTER,
+        )]),
+        Beat::Events(vec![edit("c5", "clients/cli/src/tui/tests.rs")]),
+        wait(9),
+        Beat::Events(vec![edit_end(
+            "c5",
+            "clients/cli/src/tui/tests.rs",
+            "assert_eq!(row, \"enter save · esc leave out\");\nassert_eq!(again, \"enter save · esc leave out\");\n",
+            "assert_eq!(row, \"enter save · esc skip\");\nassert_eq!(again, \"enter save · esc skip\");\n",
+        )]),
+    ]
+}
+
+fn sessions() -> Vec<SessionRow> {
+    [
+        "Shell card says esc skip",
+        "Chips take syn_* colours",
+        "Long paste as a chip",
+    ]
+    .iter()
+    .zip(["now", "yesterday", "2d ago"])
+    .enumerate()
+    .map(|(at, (title, when))| SessionRow {
+        id: format!("s-{at}"),
+        title: (*title).to_string(),
+        when: when.to_string(),
+    })
+    .collect()
+}
+
+/// A folder named as the board's workspace, holding the file the answer
+/// names so that it becomes a link.
+pub(crate) fn repo() -> PathBuf {
+    let dir = std::env::temp_dir()
+        .join("lulu-boards")
+        .join("lulu-coding-agent");
+    let file = dir.join("clients/cli/src/tui/mod.rs");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "").unwrap();
+    dir
+}
+
+/// Play `beats` into the workspace, one render between each so the list
+/// has laid out what is there.
+fn play(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    ws: &Entity<Workspace>,
+    beats: Vec<Beat>,
+) {
+    for beat in beats {
+        cx.update(|cx| {
+            ws.update(cx, |ws, cx| match beat {
+                Beat::Events(events) => ws.apply_events(events, cx),
+                Beat::Wait(by) => ws.advance_clock(by),
+            });
+        });
+        cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+            .unwrap();
+    }
+}
+
+/// Open the window on a still clock with the board's sidebar.
+fn open(cx: &mut HeadlessAppContext, ws_out: &mut Option<Entity<Workspace>>) -> WindowHandle<Root> {
+    let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
+    let facts = Facts::new(agent::Config::default(), Some(model));
+    cx.open_window(size(px(1100.), px(900.)), |window, cx| {
+        let workspace = cx.new(|cx| {
+            let mut ws = Workspace::new(None, None, facts, repo(), window, cx);
+            ws.hold_clock_still();
+            ws.set_sessions(sessions(), Some("s-0".to_string()));
+            ws
+        });
+        *ws_out = Some(workspace.clone());
+        cx.new(|cx| Root::new(workspace, window, cx))
+    })
+    .unwrap()
+}
+
+fn capture(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, out: &Path, name: &str) {
+    let image = cx
+        .capture_screenshot(handle.into())
+        .expect("Metal rendering");
+    let path = out.join(format!("{name}.png"));
+    image.save(&path).unwrap();
+    eprintln!("wrote {}", path.display());
+}
+
+/// Play the first two turns and the third's `rest`, in front of the board's
+/// sidebar.
+fn session(
+    cx: &mut HeadlessAppContext,
+    rest: Vec<Beat>,
+) -> (WindowHandle<Root>, Entity<Workspace>) {
+    let mut ws = None;
+    let handle = open(cx, &mut ws);
+    let ws = ws.unwrap();
+    for (prompt, beats) in earlier_turns() {
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
+        play(cx, handle, &ws, beats);
+    }
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(PROMPT, cx)));
+    play(cx, handle, &ws, rest);
+    (handle, ws)
+}
+
+fn has(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) -> bool {
+    let id = id.into();
+    cx.update_window(handle.into(), |_, window, _| window.try_find(id).is_some())
+        .unwrap()
+}
+
+/// The `value` (meta words) of the element `id`.
+fn value_of(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) -> String {
+    let id = id.into();
+    cx.update_window(handle.into(), |_, window, _| {
+        window
+            .try_find(id)
+            .and_then(|found| found.value().map(ToString::to_string))
+            .unwrap_or_default()
+    })
+    .unwrap()
+}
+
+/// Which row index (the second part of the `(name, ix)` id) a row of kind
+/// `name` has: the n-th one found.
+fn rows_of(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    name: &'static str,
+    count: usize,
+) -> Vec<usize> {
+    cx.update_window(handle.into(), |_, window, _| {
+        (0..count)
+            .filter(|ix| window.try_find((name, *ix)).is_some())
+            .collect()
+    })
+    .unwrap()
+}
+
+/// The Working board: two folded turns, the third open with its thought, its
+/// three reads folded, two edits and a `Run` still going, the live line with
+/// its Stop button and a queued message.
+pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path) {
+    let mut beats = third_turn_to_the_run();
+    beats.push(Beat::Events(vec![
+        run("c6", "cargo test -p lulu shell_card"),
+        AgentEvent::UsageUpdate {
+            input_tokens: 6_100,
+            output_tokens: 3_100,
+        },
+    ]));
+    beats.push(wait(14_000));
+    // A draw after the wait, which no event came with.
+    let (handle, ws) = session(&mut cx, beats);
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.queue_message("then update @docs/design/tui.md §9.18".to_string(), cx);
+        });
+    });
+    cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+        .unwrap();
+
+    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let folded = rows_of(&mut cx, handle, "folded", count);
+    assert_eq!(folded.len(), 2, "two folded turns: {folded:?}");
+    assert_eq!(
+        value_of(&mut cx, handle, ("folded", folded[0])),
+        "3 steps · 8.1s",
+        "a folded turn says its steps and its time"
+    );
+    assert_eq!(
+        value_of(&mut cx, handle, ("folded", folded[1])),
+        "2 steps · 5.4s"
+    );
+    let steps = rows_of(&mut cx, handle, "step", count);
+    assert_eq!(steps.len(), 3, "two edits and the run: {steps:?}");
+    assert_eq!(
+        value_of(&mut cx, handle, ("step", steps[2])),
+        "running 14s · output in the pane"
+    );
+    assert_eq!(
+        value_of(&mut cx, handle, ("step", steps[0])),
+        "+1 −1 · 12ms"
+    );
+    assert_eq!(
+        rows_of(&mut cx, handle, "fold", count).len(),
+        1,
+        "three reads fold"
+    );
+    assert_eq!(rows_of(&mut cx, handle, "thought", count).len(), 1);
+    assert!(has(&mut cx, handle, "liveline"), "the live line");
+    assert!(has(&mut cx, handle, "stop"), "Stop");
+    assert!(
+        has(&mut cx, handle, ("queued", 0usize)),
+        "the queued message"
+    );
+    assert!(has(&mut cx, handle, ("edit-queued", 0usize)));
+    assert!(has(&mut cx, handle, ("remove-queued", 0usize)));
+    assert!(
+        !has(&mut cx, handle, ("footer", 0usize)),
+        "no footer while it runs"
+    );
+    let began = Instant::now();
+    for _ in 0..5 {
+        cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+            .unwrap();
+    }
+    eprintln!("a frame of the Working board: {:?}", began.elapsed() / 5);
+    capture(&mut cx, handle, out, "app-working-dark");
+    clicks(&mut cx, handle, &ws, count, &folded);
+}
+
+/// What a click does on the Working board: a folded turn unfolds into its
+/// steps and folds again from its message, the three reads open into three,
+/// an edit shows its diff, a queued message edits or goes.
+fn clicks(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    ws: &Entity<Workspace>,
+    count: usize,
+    folded: &[usize],
+) {
+    let click = |cx: &mut HeadlessAppContext, id: gpui_kit::ElementId| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.click(id, cx);
+            window.render_frame(cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+    };
+    let rows = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).transcript.row_count());
+    let before = rows(cx);
+    click(cx, ("folded", folded[0]).into());
+    assert!(rows(cx) > before, "the turn unfolded into its blocks");
+    assert!(
+        has(cx, handle, ("user", 0usize)),
+        "its message, behind the bar"
+    );
+    assert_eq!(rows_of(cx, handle, "folded", before + 20).len(), 1);
+    click(cx, ("user", 0usize).into());
+    assert_eq!(rows(cx), before, "a click on its message folds it again");
+
+    let fold = rows_of(cx, handle, "fold", count)[0];
+    click(cx, ("fold", fold).into());
+    assert_eq!(
+        cx.update_window(handle.into(), |_, window, _| window
+            .try_find(("fold", fold))
+            .and_then(|found| found.expanded()))
+            .unwrap(),
+        Some(true),
+        "the reads are open"
+    );
+    assert_eq!(rows(cx), before + 3, "three reads, each a row");
+    click(cx, ("fold", fold).into());
+    assert_eq!(rows(cx), before);
+
+    let edit = rows_of(cx, handle, "step", count + 3)[0];
+    assert!(!has(cx, handle, ("diff", edit)));
+    click(cx, ("step", edit).into());
+    assert!(has(cx, handle, ("diff", edit)), "the edit shows its diff");
+    click(cx, ("step", edit).into());
+    assert!(!has(cx, handle, ("diff", edit)));
+
+    click(cx, ("remove-queued", 0usize).into());
+    assert!(
+        !has(cx, handle, ("queued", 0usize)),
+        "the queued message is gone"
+    );
+    assert_eq!(cx.update(|cx| ws.read(cx).queue.len()), 0);
+}
+
+/// The answer, the Done board's.
+fn answer_beats() -> Vec<Beat> {
+    vec![
+        wait(300),
+        Beat::Events(vec![run("c6", "cargo test -p lulu shell_card")]),
+        wait(18_200),
+        Beat::Events(vec![run_end("c6")]),
+        Beat::Events(vec![
+            text("The card's keys row now reads `enter save · esc skip`. The change is in one place, the keys row builder in `clients/cli/src/tui/mod.rs`, so the hint row, the keys sheet and the golden all follow it.\n\n"),
+            text("- The wording test in `tui/tests.rs` pins the new verb and would fail on a hand-written row.\n"),
+            text("- The esc ladder is untouched: rung 4 still leaves the runs out before the aside card closes.\n\n"),
+            text("Both tests pass. The golden `states.txt` changed by two cells, which is the card's keys row and nothing else."),
+        ]),
+        wait(3_250),
+        Beat::Events(done(6_100, 412)),
+    ]
+}
+
+/// The Done board: the finished turn, its footer saying `2 files changed`.
+pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, diff_inline: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let mut beats = third_turn_to_the_run();
+    beats.extend(answer_beats());
+    let (handle, ws) = session(&mut cx, beats);
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.set_files_changed(2);
+            if diff_inline {
+                ws.transcript.show_diff(2, "c4");
+            }
+            cx.notify();
+        });
+    });
+    cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    assert_eq!(rows_of(&mut cx, handle, "folded", count).len(), 2);
+    assert_eq!(
+        rows_of(&mut cx, handle, "step", count).len(),
+        3,
+        "two edits and the run"
+    );
+    assert_eq!(rows_of(&mut cx, handle, "answer", count).len(), 1);
+    let footers = rows_of(&mut cx, handle, "footer", count);
+    assert_eq!(footers.len(), 1, "the footer");
+    assert!(!has(&mut cx, handle, "liveline"), "the turn is over");
+    assert!(!has(&mut cx, handle, "stop"));
+    assert!(has(&mut cx, handle, "files-changed"), "2 files changed");
+    assert_eq!(
+        rows_of(&mut cx, handle, "diff", count).len(),
+        usize::from(diff_inline)
+    );
+    let name = match (dark, diff_inline) {
+        (true, _) => "app-done-dark",
+        (false, _) => "app-done-light-diff",
+    };
+    capture(&mut cx, handle, out, name);
+}
+
+/// Two thousand steps in one turn: the list holds them as rows, draws the
+/// few in view, and a frame costs about the same at the top, the middle and
+/// the end. What it measures is written to stderr.
+pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path) {
+    let mut ws = None;
+    let handle = open(&mut cx, &mut ws);
+    let ws = ws.unwrap();
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("run the whole suite", cx)));
+    let build = Instant::now();
+    for chunk in 0..40 {
+        let mut events = Vec::new();
+        for n in 0..50 {
+            let id = format!("s{chunk}-{n}");
+            let at = chunk * 50 + n;
+            match at % 4 {
+                0 => {
+                    events.push(edit(&id, &format!("src/module_{}.rs", at / 4)));
+                    events.push(edit_end(
+                        &id,
+                        &format!("src/module_{}.rs", at / 4),
+                        &"let a = 1;\n".repeat(120),
+                        &"let a = 2;\n".repeat(120),
+                    ));
+                }
+                1 => {
+                    events.push(run(&id, &format!("cargo test module_{at}")));
+                    events.push(run_end(&id));
+                }
+                _ => {
+                    events.push(read(&id, &format!("src/module_{}.rs", at / 4)));
+                    events.push(read_end(&id, 120));
+                    // A read between two others would fold; keep them apart.
+                }
+            }
+        }
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(events, cx)));
+    }
+    eprintln!("2000 steps applied in {:?}", build.elapsed());
+    let frame = |cx: &mut HeadlessAppContext| {
+        let began = Instant::now();
+        cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        began.elapsed()
+    };
+    let _ = frame(&mut cx);
+    // What one more streamed word of the answer costs at the end of 2000
+    // steps, all of it: the event applied, the reducer's turns read, the
+    // frame and the plan made (`sync`, which runs in the frame) and the list
+    // drawn.
+    let mut event_worst = Duration::ZERO;
+    let mut event_total = Duration::ZERO;
+    for word in 0..10 {
+        let began = Instant::now();
+        cx.update(|cx| {
+            ws.update(cx, |ws, cx| {
+                ws.apply_events(vec![text(&format!("word{word} "))], cx);
+            });
+        });
+        let _ = frame(&mut cx);
+        let spent = began.elapsed();
+        event_worst = event_worst.max(spent);
+        event_total += spent;
+    }
+    eprintln!(
+        "one streamed event, applied and drawn: mean {:?}, worst {event_worst:?}",
+        event_total / 10
+    );
+    let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
+    let rows = cx.update(|cx| ws.read(cx).transcript.row_count());
+    eprintln!("{rows} rows");
+    assert!(rows >= 1_500, "the steps are rows: {rows}");
+    let mut worst = Duration::ZERO;
+    let mut total = Duration::ZERO;
+    let mut frames = 0u32;
+    for position in [0usize, rows / 4, rows / 2, 3 * rows / 4, rows - 1] {
+        cx.update(|cx| {
+            list.update(cx, |list, cx| {
+                list.scroll_to_item(position, cx);
+            });
+        });
+        // A few frames at each place: the first measures rows that were not
+        // in view.
+        for _ in 0..4 {
+            let spent = frame(&mut cx);
+            worst = worst.max(spent);
+            total += spent;
+            frames += 1;
+        }
+    }
+    eprintln!(
+        "{frames} frames at five places in 2000 steps: mean {:?}, worst {worst:?}",
+        total / frames
+    );
+    assert!(
+        worst < Duration::from_millis(100),
+        "a frame in a long session stays well inside a second: {worst:?}"
+    );
+    capture(&mut cx, handle, out, "app-2000-steps");
+}

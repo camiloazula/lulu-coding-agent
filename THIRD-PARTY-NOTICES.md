@@ -37,8 +37,8 @@ fails when this file no longer matches.
 | as-raw-xcb-connection | 1.0.1 | MIT OR Apache-2.0 |
 | ash | 0.38.0+1.3.281 | MIT OR Apache-2.0 |
 | ashpd | 0.13.13 | MIT |
-| ast-grep-core | 0.45.3 | MIT |
-| ast-grep-language | 0.45.3 | MIT |
+| ast-grep-core | 0.44.1 | MIT |
+| ast-grep-language | 0.44.1 | MIT |
 | async-broadcast | 0.7.2 | MIT OR Apache-2.0 |
 | async-channel | 2.5.0 | Apache-2.0 OR MIT |
 | async-compression | 0.4.48 | MIT OR Apache-2.0 |
@@ -67,9 +67,8 @@ fails when this file no longer matches.
 | base64 | 0.22.1 | MIT OR Apache-2.0 |
 | base64 | 0.23.1 | MIT OR Apache-2.0 |
 | bit-set | 0.9.1 | Apache-2.0 OR MIT |
-| bit-set | 0.11.1 | Apache-2.0 OR MIT |
+| bit-set | 0.10.0 | Apache-2.0 OR MIT |
 | bit-vec | 0.9.1 | Apache-2.0 OR MIT |
-| bit-vec | 0.10.1 | Apache-2.0 OR MIT |
 | bit_field | 0.10.3 | Apache-2.0 OR MIT |
 | bitflags | 1.3.2 | MIT OR Apache-2.0 |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |
@@ -625,19 +624,24 @@ fails when this file no longer matches.
 | tracing-opentelemetry | 0.34.0 | MIT |
 | tracing-serde | 0.2.0 | MIT |
 | tracing-subscriber | 0.3.23 | MIT |
-| tree-sitter | 0.27.0 | MIT |
+| tree-sitter | 0.26.13 | MIT |
+| tree-sitter-bash | 0.23.3 | MIT |
 | tree-sitter-bash | 0.25.1 | MIT |
 | tree-sitter-c | 0.24.2 | MIT |
 | tree-sitter-c-sharp | 0.23.5 | MIT |
 | tree-sitter-cpp | 0.23.4 | MIT |
+| tree-sitter-css | 0.23.2 | MIT |
 | tree-sitter-css | 0.25.0 | MIT |
 | tree-sitter-dart | 0.2.0 | MIT |
+| tree-sitter-diff | 0.1.0 | MIT |
 | tree-sitter-elixir | 0.3.5 | Apache-2.0 |
+| tree-sitter-go | 0.23.4 | MIT |
 | tree-sitter-go | 0.25.0 | MIT |
 | tree-sitter-haskell | 0.23.1 | MIT |
 | tree-sitter-hcl | 1.1.0 | Apache-2.0 |
 | tree-sitter-html | 0.23.2 | MIT |
 | tree-sitter-java | 0.23.5 | MIT |
+| tree-sitter-javascript | 0.23.1 | MIT |
 | tree-sitter-javascript | 0.25.0 | MIT |
 | tree-sitter-json | 0.24.8 | MIT |
 | tree-sitter-kotlin-sg | 0.4.1 | MIT |
@@ -646,12 +650,14 @@ fails when this file no longer matches.
 | tree-sitter-md | 0.5.3 | MIT |
 | tree-sitter-nix | 0.3.0 | MIT |
 | tree-sitter-php | 0.24.2 | MIT |
+| tree-sitter-python | 0.23.6 | MIT |
 | tree-sitter-python | 0.25.0 | MIT |
 | tree-sitter-ruby | 0.23.1 | MIT |
 | tree-sitter-rust | 0.24.2 | MIT |
 | tree-sitter-scala | 0.26.2 | MIT |
 | tree-sitter-solidity | 1.2.13 | MIT |
 | tree-sitter-swift | 0.7.3 | MIT |
+| tree-sitter-toml-ng | 0.7.0 | MIT |
 | tree-sitter-typescript | 0.23.2 | MIT |
 | tree-sitter-yaml | 0.7.2 | MIT |
 | triomphe | 0.1.17 | MIT OR Apache-2.0 |
@@ -8325,8 +8331,6 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- bit-set 0.11.1
-- bit-vec 0.10.1
 - bit-vec 0.9.1
 
 ```text
@@ -8657,6 +8661,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
+- bit-set 0.10.0
 - bit-set 0.9.1
 
 ```text
@@ -10629,8 +10634,8 @@ Used by:
 - accesskit_consumer 0.38.0
 - accesskit_macos 0.26.3
 - accesskit_unix 0.22.1
-- ast-grep-core 0.45.3
-- ast-grep-language 0.45.3
+- ast-grep-core 0.44.1
+- ast-grep-language 0.44.1
 - async-stream-impl 0.3.6
 - async-stream 0.3.6
 - block2 0.6.2
@@ -10683,14 +10688,21 @@ Used by:
 - seahash 4.1.0
 - svg_fmt 0.4.5
 - taffy 0.13.0
+- tree-sitter-bash 0.23.3
 - tree-sitter-cpp 0.23.4
+- tree-sitter-css 0.23.2
+- tree-sitter-diff 0.1.0
+- tree-sitter-go 0.23.4
 - tree-sitter-haskell 0.23.1
 - tree-sitter-html 0.23.2
 - tree-sitter-java 0.23.5
+- tree-sitter-javascript 0.23.1
 - tree-sitter-json 0.24.8
 - tree-sitter-lua 0.5.0
 - tree-sitter-md 0.5.3
+- tree-sitter-python 0.23.6
 - tree-sitter-ruby 0.23.1
+- tree-sitter-toml-ng 0.7.0
 - tree-sitter-typescript 0.23.2
 - xim-ctext 0.3.0
 - xim-parser 0.2.2
@@ -12482,7 +12494,7 @@ Used by:
 - tree-sitter-css 0.25.0
 - tree-sitter-language 0.1.8
 - tree-sitter-scala 0.26.2
-- tree-sitter 0.27.0
+- tree-sitter 0.26.13
 
 ```text
 The MIT License (MIT)

@@ -1,10 +1,12 @@
 # The app design ("calm desktop")
 
 Status: the foundation is built (#451): `clients/app`, one window with the
-sidebar listing this workspace's sessions, the transcript with your message
-and the streamed answer as Markdown, steps, notices and problems, and the
-composer with its tray and the send/stop button; the tokens of §4 in
-`theme.rs`; one headless screenshot test. Everything else here is design
+sidebar listing this workspace's sessions, the composer with its tray and the
+send/stop button, the tokens of §4 in `theme.rs`. The transcript is built
+(#454, §9.4 to §9.9 and §15 say how it departs from the boards, and why):
+folded turns, steps, diffs, Markdown, the live line, the queue, a virtual
+list; the Working and Done boards have headless screenshot tests.
+Everything else here is design
 (2026-10-17, revised the same day on the rethink below). The work is epic
 #449, milestone "Lulu app", tickets #451 to #464. The mockups are the canvas "Lulu app design"
 (https://claude.ai/artifact/B4TSmDY9zxQPLZtNjDZiby), eleven boards, dark
@@ -326,8 +328,10 @@ dark:
 | Help window | 1040 × 720: the sections, Keys by context with the key first on each row |
 | Light | Done in the light tokens, with the diff inline |
 
-When the app is built each board gets a headless screenshot test on Coco's
-pattern (`tests/screenshots.rs`, macOS, `harness = false`), compared the
+Working and Done have theirs (#454: `target/screenshots/app-working-dark.png`,
+`app-done-dark.png`, and `app-done-light-diff.png` for the Light board's diff
+inline); the others get theirs with their tickets. Each board gets a headless
+screenshot test on Coco's pattern (`tests/screenshots.rs`, macOS, `harness = false`), compared the
 way the TUI's goldens are.
 
 ## 12. What the window adds, and what it does not
@@ -386,3 +390,91 @@ the turn's words, and the files checked; the commit runs through the shell
 backend and shows as a `Run` step). The Steps tab is the TUI's detail view:
 the step row and `step N of M`, the whole content, search, copy, `←→`
 between steps; a running command's output streams here.
+
+## 15. The transcript as built (#454)
+
+Where the built transcript departs from the boards, and what it adds:
+
+- **Rows, not turns.** The list (`MessageScroller`, gpui-component's virtual
+  list that follows its tail and offers a jump button) holds one row per
+  folded turn, per block of an open turn and per step, so a session of two
+  thousand steps costs the rows in view. `plan.rs` says which rows exist and
+  how much space sits above each (18 px between turns, 12 inside a turn, 6
+  between steps); after an event only the rows that changed are measured
+  again. The reducer's turns are read once per batch of events into a frame
+  that shares every block the batch left alone (`frame.rs`), because
+  `Transcript::turns` costs the whole conversation per call; a turn that is
+  done is read again only if the reducer gave it another block (a command's
+  output lands in the turn before it), and a new conversation resets the
+  list.
+- **Folding.** A done turn that is not the last and ended well folds to `▸`,
+  your words cut to 36% of the width behind the `accent` bar, the answer's
+  first sentence in muted, `N steps · +A −D · time`. A click unfolds it; its
+  message then carries a `▾` in the gutter that folds it again. The last turn
+  and a turn with a problem never fold. Three or more settled reads or
+  searches in a row are one row, at the places `agent::turn::steps::fold_spans`
+  gives (the one rule `fold_runs` also follows); the fold row is `✓ Read 3
+  files ▸ 31ms` and a click opens the members one level in.
+- **Steps.** The meta is `present`'s: `+1 −1 · 12ms` for an edit (`+12` for a
+  new file, which has nothing removed), `112 lines · 12ms`, `running 14s ·
+  output in the pane` for a `Run`, in whole seconds as the TUI's live line
+  counts them (`present::whole_seconds`). A `write` over a file that was
+  there says `Edit`, as the TUI's row does. A settled `Run` shows its time
+  only, not the board's `41 lines · 18.2s`: no size is defined for a run that
+  worked. A failure's reasons sit under the row behind a 2 px `line` rule.
+  Hover shows open in editor and copy on a row whose target is a path; the
+  path itself is a link. A click on a step opens it in the pane once the pane
+  exists (#456); until then a click on an edit shows its diff under it.
+- **Links open files, never programs.** A path comes from the model (a step's
+  target, a code span in its answer), so a link opens only a regular file
+  inside the workspace, resolved without following links
+  (`capabilities_core::workspace_fs`), as text: `open -t`, the default text
+  editor, until Settings names one (#461). A folder, an application bundle, a
+  path outside the workspace or a link does not open. An answer's `lulu-file:`
+  link is followed only if the app itself made it from a code span that names
+  such a file; one the model wrote is not.
+- **Diffs** (§9.7) are drawn under their edit when the person asks for
+  them (chevron or click), closed by default: the Done board shows them
+  closed, the Light board open, and the app does both. What the rows are is
+  `agent::turn::diff`'s plan, the TUI's own, drawn in both: one row of
+  context, a hunk headed by the definition it sits in (`⋯ fn keys · lines
+  2–4`) unless it starts the file, a fold after twelve rows that says `… 21
+  more lines` (code rows, never a header), a new file's first three rows;
+  clicking the fold shows the whole diff with the three rows of context of a
+  unified diff, as the TUI's detail view does. Syntax colours are
+  gpui-component's tree-sitter highlighter over the file as the call saw it
+  and as it left it, for the grammars `Cargo.toml` enables (Rust, Bash,
+  Python, JavaScript, TypeScript, TSX, Go, C, C++, Java, CSS, HTML, TOML,
+  diff; JSON always); any other file is drawn in `text`. A diff is drawn
+  again in the theme in force. Enabling the grammars holds `capability-io`'s
+  ast-grep at 0.44, which shares tree-sitter 0.26 with gpui-component (the
+  `links` key allows one tree-sitter in the lockfile).
+- **Answer** (§9.8). Inline code is on `accent_soft` in `accent`, in the
+  interface face: the library's inline-code style takes a colour and a
+  background but no font. A code span that names an existing file of the
+  workspace (`path` or `path:line`) is a link; fenced code is on `surface`
+  with the syntax colours. The links are made once, when an answer's text
+  changes, never while drawing.
+- **Footer.** `24.8s · 6.1k in · 412 out`, and on the last turn
+  ` · N files changed` from the io capability's record (`AgentOp::WorkingSet`,
+  asked when a turn ends). It is the session's count, so earlier turns do not
+  carry it. It links to the Changes tab when the pane exists (#456).
+- **Reasoning** (§9.5). `◇ Thought for 3s ▸`; a click reads all of it inline
+  (the pane's Steps tab takes over with #456); live, `◇ Thinking…` and the
+  last three rows.
+- **Live area.** Under the list while a turn runs: the ring, the word for what
+  the turn does (`agent::turn::Phase`) with the light crossing it, the time in
+  whole seconds and the tokens, and Stop. The light starts at the first
+  letter each time the word changes and stops while a question waits. Messages
+  queued behind the turn are rows under it with edit (the text goes back to
+  the composer, ahead of what is typed) and remove. `Workspace::queue_message`
+  holds one; sending the queue when the turn ends is the composer's (#455).
+- **Nothing animates on a frame callback.** The ring, the light and the
+  clocks move with one 80 ms tick of the window (as the TUI's), which runs
+  only while a turn does: a library animation asks for a frame at the
+  display's rate and draws the whole window each time.
+- **Scripted sessions.** A window on a held clock does not tick, and
+  `Workspace::advance_clock` lets a script give its steps the times a board
+  reads, so the screenshots are the same on every run. The tests assert on
+  the rows by id, on their `aria` label, value and expanded state, and on what
+  a click does.

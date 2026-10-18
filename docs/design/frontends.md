@@ -65,9 +65,13 @@ How each client takes the blocks is its own, and is not a rule:
   its segment ends (`Transcript::release`, `take_final`): the draft goes to the
   thought stream (ACP) or is dropped with a notice on stderr (one-shot), and
   the narration of an incomplete turn likewise (`take_narration`);
-- the app draws `Transcript::turns()`, folding a finished turn with
-  `steps::fold_runs`. `turns()` is for a client that keeps what it takes
-  (`mark_taken`); one that takes blocks away for good reads the stream.
+- the app draws `Transcript::turns()`, folding a run of reads at the places
+  `steps::fold_spans` gives (the rule `steps::fold_runs` applies to a whole
+  turn). `turns()` is for a client that keeps what it takes (`mark_taken`);
+  one that takes blocks away for good reads the stream;
+- the TUI and the app draw the same diff under an edit: `agent::turn::diff`
+  holds its rows, its hunk headers and the definition they name, its fold and
+  the words that changed; each frontend colours and lays it out.
 
 ## Harnesses to extend before mocking a neighbour
 
