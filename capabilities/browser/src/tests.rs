@@ -119,7 +119,9 @@ async fn shutdown_blocks_detached_restart_from_relaunching_chrome() {
     assert!(capability.is_accepting_work());
     let session = capability.session_page(&ctx);
     assert!(matches!(
-        capability.get_page_for_epoch(true, old_epoch, &session).await,
+        capability
+            .get_page_for_epoch(true, old_epoch, &session)
+            .await,
         Err(BrowserError::LifecycleChanged)
     ));
 }
@@ -168,9 +170,12 @@ async fn a_reset_in_one_session_does_not_interrupt_a_call_in_another() {
     drop(first_state);
     // Bounded, so a reset that waits for the held launch fails the test
     // instead of hanging it.
-    tokio::time::timeout(std::time::Duration::from_secs(5), capability.reset_session())
-        .await
-        .expect("the reset ends while the other session's call is in flight");
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        capability.reset_session(),
+    )
+    .await
+    .expect("the reset ends while the other session's call is in flight");
 
     assert!(capability.is_accepting_work(), "admission stayed open");
     assert_eq!(
