@@ -200,11 +200,13 @@ file picker, a tray popover, the pane's top layer (the commit dialog, the revert
 search) or the pane, then the session in front (the window, when it is the
 only one and has said nothing), in that order, `⇧⌘W` the workspace of the
 session in front with its sessions. The windows of their own have a short
-ladder of theirs: in Settings `esc` leaves the field that has the keyboard
-(saving it, as any leaving does) and the next `esc` closes the window, so with
-no field being edited the first one closes it; a choice or a menu that is
-open takes its own `esc` before either, and `⌘W` closes the window at once,
-saving a field mid-edit. In Help `esc` clears the filter and then closes
+ladder of theirs: in Settings `esc` closes the Protocol or Engine list that is
+open, then answers an open delete question (Keep), then leaves the field that
+has the keyboard (saving it, as any leaving does), and then closes the window,
+so with none of those open the first one closes it; a widget with an `esc` of its own
+takes it first. `⌘W` closes the
+window at once, saving a field mid-edit. A size kept for Settings opens no
+smaller than its least and no larger than the screen. In Help `esc` clears the filter and then closes
 (§10). Keys are spelled the way the menu
 bar spells them (`⇧⌘F`, `⇧⌘O`): one spelling, derived from the stroke.
 
@@ -523,8 +525,8 @@ The window (`clients/app/src/views/settings/`, its sections and commands in
   first); the model popover's `Providers…` link and the row of a provider that
   lists no model open Providers on that provider. Its size is kept between
   launches (`app-state.json`, with the pane's), `⌘W` closes it, and `esc`
-  does too once no field is being edited: with a field in hand the first
-  `esc` leaves it, saving what was typed, and the next closes the window (§6).
+  does too, after what is open in it: a list, a delete question, a field in
+  hand (§6).
 - **Departures from the TUI that stay the window's**: a text field saves on
   leaving, not on `enter` alone; two edits cannot overlap a key write (`Still
   waiting for API key save; nothing was changed.`); there is no `Still waiting

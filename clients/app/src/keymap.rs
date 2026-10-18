@@ -538,9 +538,10 @@ pub fn bind(cx: &mut App) {
         gpui_kit::component::input::Escape,
         Some(HELP),
     )]);
-    // And in Settings: a field that is being edited is left first, then the
-    // window closes. A choice or a menu that is open takes its own `esc`
-    // before this one, being deeper.
+    // And in Settings: an open list or delete question goes first, then a
+    // field that is being edited is left, then the window closes (the
+    // window's `escape`). A widget with its own `esc` takes it before this
+    // one, being deeper.
     cx.bind_keys([KeyBinding::new(
         "escape",
         gpui_kit::component::input::Escape,

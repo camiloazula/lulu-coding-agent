@@ -27,7 +27,7 @@ pub struct WindowState {
     #[serde(default)]
     pub pane_open: bool,
     /// The tab the pane was on.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_tab")]
     pub pane_tab: Tab,
     /// The Settings window's size in pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -38,6 +38,13 @@ pub struct WindowState {
     /// The workspaces in the sidebar, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workspaces: Vec<PathBuf>,
+}
+
+/// A tab this build does not know (a later build's, a hand edit) is the
+/// first one: the rest of the file is kept.
+fn lenient_tab<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Tab, D::Error> {
+    let name = String::deserialize(deserializer)?;
+    Ok(serde_json::from_value(serde_json::Value::String(name)).unwrap_or_default())
 }
 
 impl WindowState {
@@ -109,6 +116,22 @@ mod tests {
         state.save(&path).unwrap();
         assert_eq!(WindowState::load(&path), state);
         assert!(!dir.path().join("app-state.json.tmp").exists());
+    }
+
+    #[test]
+    fn a_tab_this_build_does_not_know_costs_only_the_tab() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(
+            &path,
+            r#"{"size":[1200.0,800.0],"pane_open":true,"pane_tab":"files","workspaces":["/a"]}"#,
+        )
+        .unwrap();
+        let state = WindowState::load(&path);
+        assert_eq!(state.pane_tab, Tab::Steps);
+        assert!(state.pane_open);
+        assert_eq!(state.size, Some((1200., 800.)));
+        assert_eq!(state.workspaces, [PathBuf::from("/a")]);
     }
 
     #[test]

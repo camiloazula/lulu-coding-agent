@@ -236,10 +236,25 @@ fn remembered(cx: &App) -> Remembered {
         })
 }
 
+/// `kept` as the window may open: not under its least, and not larger than
+/// the screen it opens on (a size kept on a larger display).
+fn fitted(kept: (f32, f32), screen: Option<(f32, f32)>) -> (f32, f32) {
+    let (mut width, mut height) = (kept.0.max(MIN_SIZE.0), kept.1.max(MIN_SIZE.1));
+    if let Some((room_w, room_h)) = screen {
+        width = width.min(room_w.max(MIN_SIZE.0));
+        height = height.min(room_h.max(MIN_SIZE.1));
+    }
+    (width, height)
+}
+
 /// The window's options: the transparent title bar the rest of the app
 /// uses, at the size it had, or Settings' first.
 fn options(cx: &App) -> WindowOptions {
-    let (width, height) = remembered(cx).size.unwrap_or(SIZE);
+    let screen = cx.primary_display().map(|display| {
+        let size = display.bounds().size;
+        (f32::from(size.width), f32::from(size.height))
+    });
+    let (width, height) = fitted(remembered(cx).size.unwrap_or(SIZE), screen);
     WindowOptions {
         window_bounds: Some(gpui_kit::WindowBounds::Windowed(Bounds::centered(
             None,
@@ -330,6 +345,9 @@ pub struct SettingsWindow {
     section: Section,
     backend: Backend,
     fields: HashMap<String, Field>,
+    /// The fields the last draw put on the page: one that has the keyboard
+    /// and is not among them is gone, and the keyboard goes back to the window.
+    drawn: HashSet<String>,
     /// Fields to show the config's value in at the next draw, whatever they
     /// hold (a refusal puts the saved value back; a key typed is cleared).
     force: HashSet<String>,
@@ -363,6 +381,7 @@ impl SettingsWindow {
             section,
             backend,
             fields: HashMap::new(),
+            drawn: HashSet::new(),
             force: HashSet::new(),
             providers: providers::State::default(),
             models: model_pages::State::default(),
@@ -411,7 +430,10 @@ impl SettingsWindow {
         self.backend.saver.key_busy().is_some()
     }
 
-    fn go(&mut self, section: Section, _window: &mut Window, cx: &mut Context<Self>) {
+    fn go(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+        // A field of the page being left may have the keyboard; it is not drawn
+        // on the next page, and `esc` must still be the window's.
+        window.focus(&self.focus, cx);
         if self.section != section {
             self.status = None;
         }
@@ -463,6 +485,7 @@ impl SettingsWindow {
         cx: &mut Context<Self>,
     ) -> Entity<InputState> {
         let forced = self.force.remove(id);
+        self.drawn.insert(id.to_string());
         if let Some(field) = self.fields.get_mut(id) {
             let typed = field.state.read(cx).value().to_string();
             if forced || (field.shown != value && typed == field.shown) {
@@ -727,6 +750,7 @@ impl SettingsWindow {
 impl Render for SettingsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
+        self.drawn.clear();
         let content = match self.section {
             Section::Providers => self.providers_page(&t, window, cx),
             Section::Defaults => self.defaults_page(&t, window, cx),
@@ -741,6 +765,7 @@ impl Render for SettingsWindow {
             Section::Appearance => self.appearance_page(&t, cx),
             Section::Logs => self.logs_page(&t, window, cx),
         };
+        self.release_gone_fields(window, cx);
         let nav = self.nav(&t, cx);
         let status = self.status_line(&t);
         v_flex()
@@ -858,17 +883,37 @@ impl SettingsWindow {
         self.leave_dirty(Some(at), window, cx);
     }
 
-    /// `esc`, the window's ladder (§6): a field that has the keyboard is
-    /// left first, saved as any leaving saves it, and the next `esc` closes
-    /// the window. A choice or a menu that is open has taken its own `esc`
-    /// before this.
+    /// `esc`, the window's ladder (§6): an open list, then an open delete
+    /// question, then a field that has the keyboard (left, and saved as any
+    /// leaving saves it), then the window. A widget with an `esc` of its own
+    /// has taken it before this.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editing(window, cx) {
+        // The Protocol and Engine lists and the delete questions are drawn
+        // by the window, with no keyboard of their own: they go first.
+        if self.providers.menu.take().is_some() {
+            cx.notify();
+        } else if self.providers.asking_delete || self.integrations.asking_delete {
+            self.providers.asking_delete = false;
+            self.integrations.asking_delete = false;
+            cx.notify();
+        } else if self.editing(window, cx) {
             self.leave_for_close(window, cx);
             window.focus(&self.focus, cx);
             cx.notify();
         } else {
             self.close(window, cx);
+        }
+    }
+
+    /// A field that has the keyboard and was not drawn this time (its page
+    /// is gone) gives it back to the window, so `esc` is the window's.
+    fn release_gone_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let gone = self.fields.iter().any(|(id, field)| {
+            !self.drawn.contains(id)
+                && gpui_kit::Focusable::focus_handle(&field.state, cx).is_focused(window)
+        });
+        if gone {
+            window.focus(&self.focus, cx);
         }
     }
 
@@ -924,5 +969,26 @@ impl SettingsWindow {
     #[must_use]
     pub fn placeholder_of(&self, id: &str) -> Option<String> {
         self.fields.get(id).map(|field| field.placeholder.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kept_size_is_fitted_to_the_least_and_to_the_screen() {
+        assert_eq!(fitted((1100., 760.), None), (1100., 760.));
+        assert_eq!(fitted((300., 200.), None), MIN_SIZE, "not under its least");
+        assert_eq!(
+            fitted((2400., 1500.), Some((1440., 900.))),
+            (1440., 900.),
+            "not larger than the screen"
+        );
+        assert_eq!(
+            fitted((1100., 760.), Some((800., 500.))),
+            MIN_SIZE,
+            "a screen under the least still gets the least"
+        );
     }
 }
