@@ -4,7 +4,8 @@ Status: describes `clients/acp` as the ACP parity roadmap left it
 (finished 2026-10-02, PRs #123–#131). A change to what ACP sends changes
 this file with it.
 
-The TUI is the source of truth for every lulu UI (`tui.md`, "the spec").
+The TUI is the source of truth for what a terminal or an editor shows (`tui.md`,
+"the spec"); the app has its own spec, [app.md](app.md).
 ACP (`clients/acp`, what an editor such as Zed talks to) shows the same turn
 through the Agent Client Protocol's `session/update` notifications: user,
 agent and thought chunks, tool calls and their updates, permission requests

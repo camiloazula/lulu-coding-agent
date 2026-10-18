@@ -2,11 +2,14 @@
 
 ## Every frontend shows a turn the same way
 
-There are four frontends: the TUI, ACP, one-shot mode and the app. They do not
-each apply the rules of a turn: they all feed the same `AgentEvent`s to one
+There are four frontends: the TUI (`clients/cli`), ACP (`clients/acp`),
+one-shot mode (`lulu -1`, in `clients/cli`) and the app (`clients/app`). They do
+not each apply the rules of a turn: they all feed the same `AgentEvent`s to one
 reducer, `agent::turn::Transcript` (`sdk/agent/src/turn`), and draw or send
 what it holds. A block (`agent::turn::Block`) has no colour, glyph, width or
-key in it, and the words it says come from `agent::present`.
+key in it, and the words it says come from `agent::present`. The reducer is
+the one place a turn's rules live: a client never decides one of its own, and
+a rule it wants changed is changed there (below).
 
 **The rules live once, in the reducer, with their tests there:**
 
@@ -77,6 +80,95 @@ How each client takes the blocks is its own, and is not a rule:
   stepping, the search (`Search`, `occurrences`) and the text `y` copies; each
   frontend draws the content and searches the rows it draws.
 
+## What a client builds on, and does not own
+
+What two frontends would otherwise each write lives in `sdk/agent`, so a
+client keeps only how a thing looks and which key reaches it. The TUI and the
+app call all of it, and the TUI's goldens did not change when each part moved
+down, which is the proof it moved rather than changed.
+[architecture.md](architecture.md) lists the modules; the behaviour is:
+
+- **The turn** (`agent::turn`): the reducer above, the diff model under an edit
+  (`turn::diff`) and the detail view's behaviour (`turn::detail`).
+- **Typed text** (`agent::typed`, `agent::paste`, `agent::choices`): which
+  characters of a line are a command, a path, an image chip or a held paste;
+  what a long paste is swapped for when sent; the effort groups and their
+  locked rows; `agent::commands::fuzzy`, the palette's matching.
+- **Providers, keys and settings** (`agent::provider_ops`, `provider_form`,
+  `model_ops`, `config_writer`, `boot_keys`, `capability_rows`, `mcp_config`,
+  `settings_fields`, `commands::plan`): creating, renaming, re-pointing and
+  deleting a provider, a key saved off the event loop and bound to an address,
+  the form's fields and their words, the model lists, the writer of the user's
+  config. A frontend gets an `Effect` back and carries it out.
+- **The registry** (`lulu_sdk::capabilities::registry`): the capabilities in the
+  one order every frontend registers them.
+- **The question, the shell, the aside and the esc ladder** (`agent::question`,
+  `agent::shell`, `agent::aside`, `agent::ladder`): the choices of an approval
+  and what a deny settles (`Prompt::settle`); a `!cmd` run, whether its output
+  is saved or skipped and the parts that go with the next message; the side
+  question and its card; and the order `esc`, and `enter` on an empty composer,
+  take. A client draws the card and binds the keys.
+- **Words** (`agent::present`, `agent::text`): every sentence, title, footer and
+  notice a client says.
+
+A change to any of these is a change in the SDK with its test there, and the
+clients' goldens or references stay as they are unless what is drawn changes.
+
+### The record of a session's writes
+
+The io capability records every file a session's `write` and `edit` changed,
+with the content the session first saw ([sessions.md](sessions.md), "The
+working set"). A frontend reaches it by ops, never by reading the file system:
+`AgentOp::WorkingSet` and `FileSides`, and `RevertChange` and `RunShell`, which
+are gated as a write and a `bash` call and fail safe. Where it is shown:
+
+- the TUI, ACP and one-shot say it in `/status`, as a `changed files` row
+  (`none`, or `3 (2 modified, 1 added)`), counted from the record alone;
+- the app has no `/status` yet ([backlog](../backlog.md)). Its last turn's
+  footer shows `N files changed`, and the review pane's Changes tab lists the
+  files, with the diff against what the session first saw, Revert and Commit.
+  Both come from `AgentOp::WorkingSet`, which reads the disk: how many recorded
+  files differ from their base now. `/status` counts the record alone, with no
+  file read, so the two can differ once `bash` or an editor has touched a
+  recorded file.
+
+Revert, Commit and the Changes tab are the app's alone: only a window has a
+place to show a diff and ask. A `bash` run that writes files, and a change made
+outside the session's tools, are not in the record, in any frontend.
+
+## What ACP and one-shot do not show, and why
+
+Both hold the answer back until its segment ends (a draft may still be
+rejected and neither can take a chunk back), and neither has a screen of its
+own, so some of what the TUI and the app draw is not theirs to show:
+
+- **Steps and the footer, in one-shot.** It prints the answer and nothing
+  of how it was reached. (ACP sends both.)
+- **The live line, the meter and the tray.** An editor draws its own working
+  state, and `ContextUsage` is not sent over ACP; one-shot prints the answer
+  on stdout and the notices on stderr, so a script reads the answer alone.
+- **A folded turn, the review pane, popovers, the palette, Settings and Help.**
+  They are drawn views. An editor has its own folding, diff review, command
+  list and settings; the setting commands answer as a table, read-only where
+  the TUI has a sheet ([acp.md](acp.md), §10), and a setting is changed with a
+  command or in the Lulu home's `config.yaml`.
+- **Revert, Commit and the shell and aside cards.** They need a window to ask
+  in. ACP runs `!cmd` in the editor's terminal and answers `/aside` as one
+  message.
+- **Several sessions at once, notifications and the dock badge.** An editor
+  hosts its own sessions and notifications; one-shot is one run.
+- **The question card.** ACP asks over `session/request_permission`, with the
+  card's choices in its words; one-shot never asks: a gated call the permission
+  mode (`--permission-mode`) does not allow is denied.
+- **Queued messages and the esc ladder.** An editor sends one prompt at a time
+  and cancels with `session/cancel`; one-shot has one prompt.
+
+What each does show comes through the same blocks, in `agent::present`'s
+words. ACP shows the steps (as tool calls, with their diffs), the footer (as the
+turn's last thought), the notices and the problems. One-shot shows less: the
+answer on stdout, and on stderr the notices, a rejected draft and the problem of
+an incomplete turn; it prints no steps and no footer.
+
 ## Harnesses to extend before mocking a neighbour
 
 - The ACP server is tested over the wire
@@ -89,11 +181,24 @@ How each client takes the blocks is its own, and is not a rule:
   `Frame::for_test`).
 - The turn reducer is tested without a client: events in, blocks out
   (`sdk/agent/src/turn/tests`).
+- The app is tested by its **screenshot tests** (`clients/app/tests/screenshots.rs`
+  and `tests/screenshots/`; `harness = false`, macOS only, run by `just
+  test-app`). A scripted session on a held clock is rendered headlessly, dark
+  and light, and compared with a reference in `docs/design/app-screens/`
+  (`golden.rs`; `-- bless` writes the ones that changed). The same files assert
+  on rows by id, their `aria` label and value, and what a click or a key does
+  (`boards`, `cards`, `composer`, `inspector`, `palette_help`, `review`,
+  `sessions`, `settings`, `theme`). `live.rs` runs the real agent on the
+  bridge against a loopback fake model: a turn, two workspaces at once, a
+  question answered from another session's card, a session found by search.
+  [app.md](app.md) §11 lists the boards.
 
-## The TUI spec
+## The specs
 
 The TUI follows [tui.md](tui.md), which names where colours, glyphs, formats and
 keys come from. Panels are `panels/sheet` sheets that never read keys, edit,
 scroll or set the cursor. Changing what the TUI draws updates `tui.md` and its
-goldens (`render_tests/screens_tests.rs`). Changing what ACP sends updates
-[acp.md](acp.md).
+goldens (`render_tests/screens_tests.rs`). The app follows [app.md](app.md):
+changing what it draws updates `app.md` and its references in the same PR, and
+it depends on `sdk/` and `capabilities/` only, never on `clients/cli` (the
+architecture test). Changing what ACP sends updates [acp.md](acp.md).

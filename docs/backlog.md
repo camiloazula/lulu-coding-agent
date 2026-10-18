@@ -9,7 +9,7 @@ Each item says where it came from, why it was left, where it lives, and how
 to know it is fixed. `GUIDELINES.md` and the design docs (`docs/design/`)
 remain the authority for how the code works today.
 
-Last updated 2026-10-18, after the review pane (#460); before it, 2026-10-11, after the bash timeout ticket (#397); before it, 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
+Last updated 2026-10-18, after the Lulu app (epic #449, closed by #464); before it, the review pane (#460); before it, 2026-10-11, after the bash timeout ticket (#397); before it, 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
 
 ## 1. Ready to build
 
@@ -301,6 +301,13 @@ nothing. Re-add each piece to its file in the release PR.
 - **CONTRIBUTING, release steps:** a version bump pull request, a tag that is
   never moved, release notes on GitHub, and a Homebrew formula bump (already
   stated there as the plan).
+- **Packaging the desktop app.** `cargo run -p lulu-app` is the only way to
+  start it: there is no app bundle, no icon file, no signing or notarization,
+  and no `[profile.release]` tuning (a clean release build is 107 MB, 91 MB
+  stripped; Coco's thin LTO and `strip` would shrink it). A bundle is also what
+  lets the system deliver notifications (below). Each release archive ships
+  `THIRD-PARTY-NOTICES-lulu-app.md` beside `LICENSE-MIT` and `LICENSE-APACHE`
+  (CONTRIBUTING). *From:* #451 (PR #468), #458 (PR #477), #469 (PR #480).
 
 ## Not planned at all
 
@@ -546,7 +553,7 @@ command once the larger `timeout` and the advice are in front of it.
   *Where:* a run with the cache on, or a CUDA build. *Done when:* `cached_tokens` and
   a whole-prompt count are recorded from a repeated request.
 
-## Left by the review pane (#460)
+## Left by the review pane (#460, PR #474)
 
 - **A command's output does not stream into the pane.** `capability-io`'s
   `bash` returns its output when the command ends and no agent event carries a
@@ -572,7 +579,7 @@ command once the larger `timeout` and the advice are in front of it.
   ends (`AgentOp` already waits for it), with a step that never joins the
   turn's own.
 
-## Left by sessions and workspaces (#458)
+## Left by sessions and workspaces (#458, PR #477)
 
 - **A session or a workspace cannot be closed.** Each open session keeps its
   agent until the app quits. *Where:* `Shell` (`views/shell.rs`) and
@@ -592,3 +599,111 @@ command once the larger `timeout` and the advice are in front of it.
 - **The sidebar's ring does not turn**, and a search match is not marked in its
   quote. *Where:* `views/sidebar.rs`. *Done when:* the ring turns on the window's
   tick and the matched words are in `accent_soft`.
+
+## Left by the Lulu app (epic #449)
+
+What the app's tickets left that is not in the two lists above (the review
+pane's and the sessions'). The app is macOS first; its screenshots, its dock
+badge and its notifications are written against the Metal path.
+
+- **Linux and Windows builds.** GPUI's Metal path is the mature one and the
+  design assumed macOS. The app's `open`, `afplay` and dock-tile calls are
+  macOS's, the screenshot tests run on macOS only, and `deny.toml` audits the
+  two Apple targets and `x86_64-unknown-linux-gnu`, not Windows. *From:* epic
+  #449, #451 (PR #468), #458 (PR #477). *Where:* `clients/app`, `deny.toml`'s
+  `[graph]`, `THIRD-PARTY-NOTICES-lulu-app.md` (the union of the three
+  audited platforms). *Done when:* `just clippy-app` and `just test-app` pass on
+  Linux (the boards compared, or a Linux set of references) and on Windows, and
+  the opener, the sound and the badge have a platform each.
+- **Re-check the zbus advisories on 2026-11-18.** `deny.toml` ignores
+  RUSTSEC-2026-0370 (`zvariant`), -0371 (`zbus_names`) and -0372
+  (`zvariant_derive`): unmaintained, merged into zbus 6, reached through
+  `secret-service` and `zbus-secret-service-keyring-store` (on zbus 5) from
+  `credential-store` on Linux. *From:* #478 (PR #479). *Done when:* either
+  crate releases on zbus 6 (bump it, drop the three ignores), or the date has
+  come and the ignores are renewed with a reason.
+- **The commit message has no draft** and **a command's output does not
+  stream** are under the review pane (#460) above; **closing a session or a
+  workspace** and **system notifications in an app bundle** are under the
+  sessions (#458).
+- **Images in the transcript are chips.** A pasted or dropped image is a
+  thumbnail in the composer, and `[Image #N]` in the sent message; the
+  transcript shows the words, not the picture. *From:* epic #449, #455 (PR
+  #472). *Where:* `views/transcript/turn.rs` and the saved message's image
+  parts. *Done when:* a sent image shows as a thumbnail in its turn, in a
+  saved session too.
+- **The `@` file picker is not in the app.** `@` types an `@`, Help marks it
+  `not built yet`, and a dropped file becomes an `@path` mention. *From:* #455
+  (PR #472). *Where:* the composer and a popover on the shell of
+  `views/popover.rs`, with the TUI's rows. *Done when:* `@` opens the picker
+  with the TUI's rows and a chosen file lands as a mention.
+- **`/status`, `/clear`, `/copy` and `/skills` say they are not available.**
+  The sidebar's Skills item is the same. The record of a session's writes is
+  shown in the app by a footer and the Changes tab, not in a `/status` row
+  (`frontends.md`). *From:* #461 (PR #470), #455 (PR #472). *Where:*
+  `Act::built` in `keymap.rs` and `Workspace::run`. *Done when:* each opens a
+  view or does its work, with the SDK's words (`agent::status_report`,
+  `present`), and Help stops marking them.
+- **Help marks keys the app has as `not built yet`.** `!`, `y a n` and `esc` in
+  the question's context were built by #457 (PR #475) after #461 (PR #470) set
+  `.pending()` on them in `BINDINGS`, and the Help reference shows the marks.
+  (The Window › Close row's words and `Act::CloseTop`'s comment named only the
+  palette and the window; they now name the real order, which needs no
+  re-bless, since that row is below the reference's fold.) *Where:*
+  `keymap.rs`, then `-- bless`. *Done when:* the three rows read like any built
+  key and the Help references are re-blessed.
+- **Settings: `esc` does not close it, and its size is kept only while the app
+  runs.** A field has the keyboard, so `esc` leaves a field and `⌘W` closes the
+  window; the size is not in `app-state.json`. *From:* #462 (PR #476). *Where:*
+  `views/settings/mod.rs`, `window_state.rs`. *Done when:* `esc` closes it when
+  no field is being edited and the size comes back on the next launch.
+- **A revert is not told to the model, and the pane polls.** The model's next
+  `edit` or `write` builds on content that is no longer there; and nothing
+  signals that the record changed, so the app asks `AgentOp::WorkingSet`
+  (which re-reads and re-diffs each file, up to 4 MiB) each time it needs it. A
+  first-read base also makes a revert discard an editor change made between
+  the session's `read` and its first write, and the revert's question offers
+  "allow for this session". *From:* #459 (PR #465), #460 (PR #474). *Where:*
+  `capabilities/io/src/changes.rs`, `AgentBundle::revert_change`. *Done when:*
+  a revert adds a note to the next request, a change signal replaces the poll,
+  and the pane says what a revert will discard before it asks.
+- **Some SDK notice words still name terminal keys.** `ctrl+e to add one` in
+  the model list and `/provider` in the key notices are the TUI's own, tested
+  strings, shown as they are. *From:* #453 (PR #466). *Where:* `agent::model_ops`,
+  `agent::boot_keys`. *Done when:* the words take the frontend's name for the
+  action, with the TUI's goldens unchanged.
+- **gpui and gpui-kit are held back by two pins.** `gpui-kit =0.6.1` and
+  `gpui-component-macros =0.6.1` (0.6.6 does not compile with it), and the
+  `tree-sitter` feature that colours diffs holds `capability-io`'s ast-grep at
+  0.44 (tree-sitter 0.26) instead of 0.45. `TextView` also draws an inline code
+  span in a wrapped paragraph wrongly (the word before it on a phantom line);
+  the app styles inline code but does not work around the layout. *From:* #451
+  (PR #468), #454 (PR #471). *Where:* the workspace manifest's comments.
+  *Done when:* a gpui-kit release agrees with ast-grep on tree-sitter, the pins
+  can float, and the inline-code paragraph renders in a board.
+- **Not tested: the system appearance observer, and a typed message in a real
+  window.** gpui has no way to raise the appearance event in a headless window
+  (`follow_system` and `choose` are tested directly), the live-turn still is
+  dark only because it chooses the Lulu home once per process, and the first
+  turn typed by a person into the opened window was not done: the turn ran
+  headless through the same window code against oMLX. *From:* #463 (PR #481),
+  #451 (PR #468). *Done when:* a person has opened `just run-app` on a local
+  provider, typed a turn, dropped a file, answered a question from the other
+  session's notification and seen the badge.
+- **A session opened from disk shows its turns as saved, without steps.** A
+  session saves each turn as your message and its final answer only
+  ([sessions.md](design/sessions.md)), so a replayed turn has no steps, thoughts
+  or diffs, and its Changes come from the io record, not the transcript. *From:*
+  #458 (PR #477). *Where:* `conversation.rs` (the replay) and what a session
+  saves. *Done when:* a session saves what a turn did, or the app says a
+  replayed turn is the saved words only.
+- **The sidebar does not collapse to glyphs under 1180 px.** The first design
+  drew it; the window can be 1100 px wide and keeps its 260 px sidebar (`⌘B`
+  hides it). *From:* #451 (PR #468), #458 (PR #477). *Where:* `views/shell.rs`,
+  `views/sidebar.rs`. *Done when:* a window under 1180 px shows the sidebar as
+  its state icons, or the design drops the collapse.
+- **Not built in the sidebar:** reordering, an unread count per workspace and
+  a branch for a worktree (`.git` is a file there, which the workspace-context
+  capability does not read either). *From:* #458 (PR #477). *Where:*
+  `views/sidebar.rs`, `capability_workspace_context::git_branch`.
+

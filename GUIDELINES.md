@@ -32,7 +32,9 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
 
 - **Add a feature as a capability, not as an agent edit.**
   [Architecture](docs/design/architecture.md)
-- **Layers only point one way**, and a test enforces it.
+- **Layers only point one way**, and a test enforces it. The app depends on
+  `sdk/` and `capabilities/` only, never on `clients/cli`, and the gates never
+  build it: its recipes are its own.
   [Architecture](docs/design/architecture.md)
 - **The SDK picks no location**: a client chooses where files live.
   [Architecture](docs/design/architecture.md)
@@ -66,6 +68,9 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
   [Weak-model guards](docs/design/weak-model-guards.md)
 - **Every frontend shows a turn the same way**: the rules of a turn live once,
   in `agent::turn`, and a change is one PR there plus a drawing test per client.
+  What two frontends would each write (typed text, provider and key
+  operations, the question, shell and aside behaviour, the esc ladder) lives in
+  the SDK too; a client keeps how a thing looks and which key reaches it.
   [Frontends](docs/design/frontends.md)
 - **The system prompt states each fact once**, and a request keeps its start.
   [System prompt](docs/design/system-prompt.md)
@@ -80,6 +85,13 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
   [Architecture](docs/design/architecture.md)
 - **All workspace file traversal goes through
   `capabilities_core::workspace_fs`.** [Architecture](docs/design/architecture.md)
+- **Dependencies are permissive, and the notices travel with the binary.**
+  A crate must carry a licence on the allow list in `deny.toml` (MIT, Apache-2.0,
+  BSD and MPL-2.0, a file-level copyleft that asks for attribution only, among
+  them); no GPL, AGPL, LGPL or source-available licence, and `just deny` fails
+  on one. A dependency change regenerates the notices files
+  (`just notices`), and `just notices-check` fails when they are stale.
+  [Architecture](docs/design/architecture.md)
 - **Do not re-enable the disabled clippy lints**, and gate a deliberate panic
   behind `#[allow(..., reason = "...")]`.
   [Architecture](docs/design/architecture.md)

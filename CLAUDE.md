@@ -4,14 +4,14 @@
 
 1. `lulu` is a local, offline-first coding agent: a Rust Cargo workspace in `clients/`, `sdk/` and `capabilities/`.
 2. `model` is the provider-agnostic model interface; `providers` holds the `anthropic` and `openai` HTTP backends.
-3. `agent` drives turns: `session` (ops in, events out), `conversation`, `bundle`, and `runtime` (the run loop).
+3. `agent` drives turns: `session` (ops in, events out), `conversation`, `bundle`, and `runtime` (the run loop); `turn` is the one reducer every frontend shows a turn through, and what two frontends share (typed text, provider and key operations, the question, shell and aside behaviour) lives in `agent`, never in a client.
 4. Features are capabilities (`capability-*` crates implementing `Capability` from `capabilities-core`); reasoning effort and the profile are SDK settings.
 5. `capabilities-core` also holds the context budget (`WindowPlan`) and the shedding of old tool output.
 6. `capability-memory` owns sessions: ids, transcripts, and every session path on disk.
 7. `capability-compaction` compacts a long conversation in memory's store as it nears the context window.
 8. `capability-permission` gates tool calls; `capability-io` is the local file system and shell backend.
 9. `capability-workspace-context` adds the date, working directory and git branch to each request, and names the profile's guide file (this one) without inlining it.
-10. `cli` is the `lulu` terminal UI and registers every capability; `acp` serves editors over the Agent Client Protocol.
+10. `cli` is the `lulu` terminal UI, `acp` serves editors over the Agent Client Protocol, and `app` is the desktop window (GPUI) on `sdk/` and `capabilities/` only; the gates never build `app`, which has its own (`just clippy-app`, `test-app`).
 
 ## Before you change code
 

@@ -17,11 +17,16 @@ The Cargo workspace has three folders:
 `clients/cli/tests/architecture.rs` enforces the layers:
 
 - A client uses only `agent` (it re-exports the rest) and `lulu-sdk` from
-  `sdk/`; an example agent that builds on `lulu-sdk` uses nothing else.
+  `sdk/`, and may use `capabilities/` for the instances it holds itself (the
+  app holds memory, mcp, browser and permission); an example agent that builds
+  on `lulu-sdk` uses nothing else.
 - `sdk/` uses only `sdk/`, bar `lulu-sdk`.
 - Capabilities never use `agent` or `providers`.
-- Only `lulu` uses a client (`acp`).
+- Only `lulu` uses a client (`acp`); the app uses none.
 - Nothing in `sdk/` implements `Capability`.
+- The gates never build the app (see "Gates and the app" below): only
+  `lulu-app` reaches GPUI, the `justfile` names packages with `-p` and never
+  `--workspace`, and no gate recipe runs an app recipe.
 
 The seam to understand first is **agent -> capabilities**.
 
@@ -51,29 +56,52 @@ The seam to understand first is **agent -> capabilities**.
     `Runner::resume` continues a deferred run.
 
   Beside the layers sit the operations every frontend shares, with no screen
-  in them, so the terminal and the app consume one copy:
+  in them, so the terminal and the app consume one copy (a client keeps how a
+  thing looks and which key reaches it, and nothing else;
+  [frontends.md](frontends.md)):
+  - `turn` - the turn reducer, `Transcript`: `AgentEvent`s in, blocks and
+    turns out, with the diff model (`turn::diff`) and the detail view's
+    behaviour (`turn::detail`). The one place a turn's rules live.
+  - `typed` and `paste` - which characters of a line are a command, a path, an
+    image chip or a held paste, and what a long paste becomes when sent;
+    `choices` - the effort groups and their locked rows.
+  - `question`, `shell`, `aside` and `ladder` - an approval's choices and what
+    a deny settles; a `!cmd` run and what saving it sends; the side question
+    and its card; the order `esc` takes.
   - `config_writer` - the serialized writer of the user's `config.yaml` and
     `apply_config_change` (clone, save, swap). It picks no location: the
     client passes the path.
   - `provider_ops` - create, rename, re-point and delete a provider, save its
     key (a `KeyJob` runs the keyring off the event loop, with its undo), the
     address-bound key rule, and the connection test. Each answers with an
-    `Effect` the frontend carries out.
+    `Effect` the frontend carries out. `provider_form` is the form's fields
+    and words (`Form`), the model both clients drive.
   - `model_ops` - the live model list of each provider and the sampling
     settings of the model in use.
   - `boot_keys` - the keyring at boot and the notices about keys.
+  - `capability_rows`, `mcp_config` and `settings_fields` - the rows of the
+    capabilities, MCP and browser/logging settings, shared by the TUI's sheets
+    and the app's Settings window.
   - `commands::plan` - what a typed `/effort`, `/thinking`, `/profile` or
     `/resume` asks (`/mode` needs the permission capability, which the SDK
-    does not use).
+    does not use); `commands::fuzzy` - the palette's matching.
+  - `present` and `text` - every sentence a client says, and the width and
+    label helpers they share.
 - `sessions` - `capability-memory`'s transcript file backend; nothing else may
   use it.
 - `capabilities-core` - the `Capability` trait, lifecycle hooks, `Slot`
   exclusivity, `CapabilityContext`, `LiveSetting`, and the `Registry` (per
-  agent, never global). It must not depend on `agent`.
+  agent, never global). It must not depend on `agent`. A frontend reaches a
+  capability's own state through traits here, never through the capability:
+  `Shell` (a command through the shell backend, gated as `bash`) and the
+  working set (what `io` records, below).
 - `capability-*` - the pluggable features:
   - `permission` (`Slot("approval")`, the gate authority).
   - `io` (`Slot("io")`: the local file system and shell backend, and the
-    ast-grep/ripgrep `search` module).
+    ast-grep/ripgrep `search` module). It also records, per session, the files
+    its `write` and `edit` changed, with the content the session first saw
+    (`changes.rs`; [sessions.md](sessions.md)), so a frontend can list, diff and
+    revert them.
   - `code` (a thin repo_map/ast_search surface over `io`).
   - `browser`, `web-fetch`, `vision`, `skills`, `mcp`, `tool-search`.
   - `web-search-*` (`Slot("web-search")`, picked in `/websearch`).
@@ -91,10 +119,25 @@ The seam to understand first is **agent -> capabilities**.
   for editors. Both drive `agent::Agent`.
 - `app` - the `lulu-app` desktop window, on GPUI through `gpui-kit` (pinned
   exactly in the workspace manifest, used by no other crate). It builds on
-  `agent` and `lulu-sdk`'s registry as the TUI does, never on `cli`:
-  `bridge.rs` runs the agent on a tokio runtime of its own and hands calls and
-  events across; `theme.rs` is the one place a colour is named. Only its own
-  `just` recipes build it ([app.md](app.md), [CONTRIBUTING.md](../../CONTRIBUTING.md)).
+  `agent`, `lulu-sdk`'s registry and the four capability crates whose
+  instances it holds, as the TUI does, never on `cli`. What it owns is the
+  window and nothing a rule decides:
+  - `bridge.rs` runs agents on a tokio runtime of its own and hands calls and
+    events across; `boot.rs` boots through the SDK as the TUI does.
+  - `fleet.rs` is one `Agent` per open session, so two sessions in two
+    workspaces run at once; `views/shell.rs` is the window's root (the sidebar
+    and the session in front, each a `Workspace` entity), with `directory.rs`,
+    `notify.rs`, `starters.rs` and `window_state.rs` (`app-state.json`) behind it.
+  - `theme.rs` is the one place a colour is named and `icons.rs` the one place
+    an icon is; `keymap.rs` is the one table of keys, read by the menu bar
+    (`menus.rs`), the palette and Help.
+  - `views/` draws: the transcript (over `agent::turn`), the composer and tray
+    and their popovers, the question, shell and aside cards, the context
+    inspector, the review pane (Steps and Changes), the Settings window, the
+    palette and Help.
+  - Tests: unit tests, and the screenshot tests of `tests/screenshots/` whose
+    references are `docs/design/app-screens/` ([app.md](app.md) §11).
+  Only its own `just` recipes build it.
 - `examples/http-host` - a stateless host (a turn per `POST /turn` in a fresh
   `AgentBundle::stateless_context`).
 - `lulu-sdk` - the one crate an agent here depends on (see
@@ -110,6 +153,39 @@ The seam to understand first is **agent -> capabilities**.
 - `tool-macro` - the `#[tool]` proc macro.
 - `telemetry` - private daily logs and opt-in raw model streams, pruned after
   `logger.retention_days`, and optional OTLP -> MLflow tracing.
+
+## Gates and the app
+
+GPUI takes minutes and a Mac to compile, so the TUI and ACP gates never pay
+for it. The `justfile` names packages with `-p` and never builds the whole
+workspace: `core` lists every package but `lulu-app`, `just verify`, `msrv`,
+`coverage` and `debt` run on it, and the `cargo lint` alias leaves the app out.
+The app has its own recipes, `just clippy-app`, `test-app`, `run-app`; a change
+to the app runs those too, and so does a change under `sdk/` or `capabilities/`
+(the app builds on both). `clients/cli/tests/architecture.rs` fails when a new
+crate is missing from `core`, a recipe says `--workspace` or `--all`, a gate
+recipe names the app, or any other member reaches a GPUI crate in the resolved
+graph. `just deny` and `just notices-check` read the whole graph, the app's
+included, without building it. [CONTRIBUTING.md](../../CONTRIBUTING.md) lists
+the gates.
+
+## Dependencies and licences
+
+`deny.toml` is the policy, and `just deny` enforces it over the whole graph,
+the app's included: crates come from crates.io only; the licence must be on the
+allow list in `deny.toml` (permissive ones such as MIT, Apache-2.0, BSD, ISC and
+Zlib, and MPL-2.0); no GPL, AGPL, LGPL or source-available licence; no web view (the app is drawn by GPUI,
+never a web engine) and no OpenSSL; every RustSec advisory fails, bar the ones
+`deny.toml` ignores, each with a reason and a re-check date or the event that
+reopens it (the three zbus notices: 2026-11-18, or a release on zbus 6). MPL-2.0 is allowed
+because its larger-work clause lets lulu keep its own licence for a program that
+links an MPL crate unmodified (the app's GPUI tree has cbindgen, a build tool,
+and `option-ext`); what it asks is attribution. That is the notices files:
+`THIRD-PARTY-NOTICES-lulu.md` and `THIRD-PARTY-NOTICES-lulu-app.md`, one per
+shipped binary, generated by `just notices` (cargo-about, `about.toml`,
+`about.hbs`) from `Cargo.lock`, and checked by `just notices-check`. A change to
+`Cargo.lock` that adds, removes or bumps a crate runs `just notices` in the same
+PR. The app shows its file in Help › About.
 
 ## Rules that shape the layout
 

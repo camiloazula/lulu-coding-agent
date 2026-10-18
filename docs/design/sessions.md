@@ -97,7 +97,9 @@ made in an editor is not claimed.
   not match its digest, is dropped.
 - The working-set provider is a singleton resource (a second one fails
   assembly, as a second session memory does).
-- `/status` shows a `changed files` row in every frontend: `none`, or the
+- `/status` shows a `changed files` row in the TUI, over ACP and in one-shot
+  (the app has no `/status` yet; it shows the count in a turn's footer and the
+  files in the review pane): `none`, or the
   count with its kinds (`3 (2 modified, 1 added)`). It is counted from the
   record alone, with no file read, because `/status` is answered mid-turn: a
   file changed after the session's last write (by `bash` or an editor) is not
