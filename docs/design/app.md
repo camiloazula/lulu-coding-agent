@@ -752,6 +752,9 @@ renders the twenty boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
+folder is emptied each time the board asks for it, so what an earlier run or
+another fixture left there cannot show, and a run holds an exclusive lock on
+`/tmp/lulu-boards/.lock` from start to end, so two runs take turns. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 

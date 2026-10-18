@@ -354,6 +354,8 @@ mod macos {
     }
 
     pub(crate) fn run() {
+        // One run at a time on the boards' fixed folder; held to the end.
+        let _turn = golden::lock();
         // `cargo test -p lulu-app --test screenshots -- bless`: render the
         // boards again and write the references that changed.
         if std::env::args().nth(1).as_deref() == Some("bless") {

@@ -223,13 +223,21 @@ pub(crate) fn sessions() -> Vec<SessionRow> {
 }
 
 /// A folder named as the board's workspace, holding the file the answer
-/// names so that it becomes a link.
+/// names so that it becomes a link, and nothing else: whatever was in the
+/// folder is gone. A board asks for it once, before it writes into it; what
+/// builds a window over it takes the path on (see [`repo_dir`]).
 pub(crate) fn repo() -> PathBuf {
-    let dir = super::golden::scratch().join("lulu-coding-agent");
+    let dir = super::golden::emptied(&repo_dir());
     let file = dir.join("clients/cli/src/tui/mod.rs");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "").unwrap();
     dir
+}
+
+/// Where [`repo`] builds the board's workspace, for what is handed a board's
+/// folder after the board made it and must not empty it again.
+pub(crate) fn repo_dir() -> PathBuf {
+    super::golden::scratch().join("lulu-coding-agent")
 }
 
 /// Play `beats` into the workspace, one render between each so the list
@@ -256,13 +264,14 @@ pub(crate) fn play(
 pub(crate) fn open(
     cx: &mut HeadlessAppContext,
     width: f32,
+    folder: PathBuf,
     ws_out: &mut Option<Entity<Workspace>>,
 ) -> WindowHandle<Root> {
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
     let facts = Facts::new(agent::Config::default(), Some(model));
     cx.open_window(size(px(width), px(900.)), |window, cx| {
         let workspace = cx.new(|cx| {
-            let mut ws = Workspace::new(None, None, facts, repo(), window, cx);
+            let mut ws = Workspace::new(None, None, facts, folder, window, cx);
             ws.hold_clock_still();
             ws.set_sessions(sessions(), Some("s-0".to_string()));
             ws
@@ -292,7 +301,16 @@ pub(crate) fn session(
     cx: &mut HeadlessAppContext,
     rest: Vec<Beat>,
 ) -> (WindowHandle<Root>, Entity<Workspace>) {
-    session_at(cx, 1100., rest, &[])
+    session_at(cx, 1100., repo(), rest, &[])
+}
+
+/// [`session`] over a workspace folder the board made itself with [`repo`].
+pub(crate) fn session_in(
+    cx: &mut HeadlessAppContext,
+    folder: PathBuf,
+    rest: Vec<Beat>,
+) -> (WindowHandle<Root>, Entity<Workspace>) {
+    session_at(cx, 1100., folder, rest, &[])
 }
 
 /// The words of the third turn when a PNG was dropped on it.
@@ -324,7 +342,7 @@ pub(crate) fn session_with_image(
     cx: &mut HeadlessAppContext,
     rest: Vec<Beat>,
 ) -> (WindowHandle<Root>, Entity<Workspace>) {
-    session_at(cx, 1100., rest, &[card_png()])
+    session_at(cx, 1100., repo(), rest, &[card_png()])
 }
 
 /// [`session`] in a window `width` px wide (the pane sits beside the
@@ -332,11 +350,12 @@ pub(crate) fn session_with_image(
 fn session_at(
     cx: &mut HeadlessAppContext,
     width: f32,
+    folder: PathBuf,
     rest: Vec<Beat>,
     images: &[agent::model::Part],
 ) -> (WindowHandle<Root>, Entity<Workspace>) {
     let mut ws = None;
-    let handle = open(cx, width, &mut ws);
+    let handle = open(cx, width, folder, &mut ws);
     let ws = ws.unwrap();
     for (prompt, beats) in earlier_turns() {
         cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
@@ -714,7 +733,7 @@ fn the_image_opens_in_the_pane(
 /// `/resume`, from the image part the transcript holds.
 pub(crate) fn an_image_shows_after_resume(mut cx: HeadlessAppContext) {
     let mut ws = None;
-    let handle = open(&mut cx, 1100., &mut ws);
+    let handle = open(&mut cx, 1100., repo(), &mut ws);
     let ws = ws.unwrap();
     let saved = [
         agent::model::Message::user_with_images("what is in [Image #1]?", vec![card_png()]),
@@ -746,7 +765,7 @@ pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path, dark: b
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let mut ws = None;
-    let handle = open(&mut cx, 1100., &mut ws);
+    let handle = open(&mut cx, 1100., repo(), &mut ws);
     let ws = ws.unwrap();
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("run the whole suite", cx)));
     let build = Instant::now();
@@ -916,7 +935,7 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "c6",
         "\nrunning 3 tests\ntest tui::shell::tests::shell_card_keys_row ... ok\ntest tui::shell::tests::shell_card_title ... ok\n",
     )]));
-    let (handle, ws) = session_at(&mut cx, 1440., beats, &[]);
+    let (handle, ws) = session_at(&mut cx, 1440., repo(), beats, &[]);
     render_twice(&mut cx, handle);
     assert!(!has(&mut cx, handle, "pane"), "closed until asked");
 
@@ -1059,7 +1078,7 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     }
     let mut beats = third_turn_to_the_run();
     beats.extend(answer_beats());
-    let (handle, ws) = session_at(&mut cx, 1440., beats, &[]);
+    let (handle, ws) = session_at(&mut cx, 1440., repo(), beats, &[]);
     cx.update_window(handle.into(), |_, window, cx| {
         ws.update(cx, |ws, cx| {
             ws.set_changes(
@@ -1217,7 +1236,7 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 pub(crate) fn narrow_pane(mut cx: HeadlessAppContext) {
     let mut beats = third_turn_to_the_run();
     beats.extend(answer_beats());
-    let (handle, ws) = session_at(&mut cx, 1100., beats, &[]);
+    let (handle, ws) = session_at(&mut cx, 1100., repo(), beats, &[]);
     render_twice(&mut cx, handle);
     assert!(has(&mut cx, handle, "transcript"));
     cx.update_window(handle.into(), |_, window, cx| {

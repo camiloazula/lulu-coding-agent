@@ -43,11 +43,15 @@ pub(crate) enum Seen {
     },
 }
 
-/// A folder named `name` in the boards' temporary directory.
+/// An empty folder named `name` in the boards' temporary directory.
 pub(crate) fn folder(name: &str) -> PathBuf {
-    let dir = super::golden::scratch().join(name);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    super::golden::emptied(&super::golden::scratch().join(name))
+}
+
+/// Where [`folder`] makes the folder `name`, for what is handed a folder the
+/// scenario made and must not empty it again.
+pub(crate) fn folder_dir(name: &str) -> PathBuf {
+    super::golden::scratch().join(name)
 }
 
 fn facts() -> Facts {
@@ -178,7 +182,8 @@ pub(crate) fn rig(
 ) -> Rig {
     let recorder = Recorder::default();
     let record = Rc::clone(&recorder.0);
-    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    // The scenario made these two before it asked for the window.
+    let (lulu, coco) = (super::boards::repo_dir(), folder_dir("coco-mcp-inspector"));
     let mut out = None;
     let handle = cx
         .open_window(size(px(width), px(900.)), |window, cx| {
@@ -318,14 +323,21 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let layout = memory.layout("s-run").expect("a layout");
     let changes = lulu.join(&layout.changes);
     std::fs::create_dir_all(&changes).unwrap();
-    let lines: Vec<String> = [
+    // The record counts the files that are on disk, so the board makes them.
+    let changed = [
         "clients/cli/src/tui/shell.rs",
         "clients/cli/src/tui/tests.rs",
         "docs/design/tui.md",
-    ]
-    .iter()
-    .map(|file| json!({"op": "begin", "path": lulu.join(file), "base": null}).to_string())
-    .collect();
+    ];
+    for file in changed {
+        let path = lulu.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "changed\n").unwrap();
+    }
+    let lines: Vec<String> = changed
+        .iter()
+        .map(|file| json!({"op": "begin", "path": lulu.join(file), "base": null}).to_string())
+        .collect();
     std::fs::write(changes.join("index.jsonl"), lines.join("\n") + "\n").unwrap();
 
     let saver = Arc::new(Saver::new(
@@ -514,10 +526,11 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let file = super::boards::repo().join(SHELL_RS);
+    let lulu = super::boards::repo();
+    let file = lulu.join(SHELL_RS);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, super::boards::KEYS_BEFORE).unwrap();
-    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    let coco = folder("coco-mcp-inspector");
     let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
         let here = session(window, cx, &lulu, Some("s-run"), None);
         let there = session(window, cx, &coco, Some("s-bridge"), None);

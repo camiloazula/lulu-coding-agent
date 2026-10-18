@@ -235,3 +235,47 @@ fn every_board_is_there() {
 pub(crate) fn scratch() -> PathBuf {
     PathBuf::from("/tmp/lulu-boards")
 }
+
+/// `dir`, made again and empty. A fixture a board draws is built from nothing
+/// each time it is asked for, so what an earlier run, another run's `.git/HEAD`
+/// or another fixture of this run left in the folder cannot show in a board.
+pub(crate) fn emptied(dir: &Path) -> PathBuf {
+    if let Err(error) = std::fs::remove_dir_all(dir) {
+        assert_eq!(
+            error.kind(),
+            std::io::ErrorKind::NotFound,
+            "empty {}: {error}",
+            dir.display()
+        );
+    }
+    std::fs::create_dir_all(dir).unwrap();
+    dir.to_path_buf()
+}
+
+/// Take turns with any other run of the boards on this machine: the exclusive
+/// advisory lock on a file in [`scratch`], held until the returned file is
+/// dropped (or the process ends, which releases it even if it was killed).
+/// `scratch` is one folder for every run, so two runs would otherwise rebuild
+/// each other's fixtures under the boards being drawn.
+pub(crate) fn lock() -> std::fs::File {
+    std::fs::create_dir_all(scratch()).unwrap();
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(scratch().join(".lock"))
+        .unwrap();
+    file.try_lock()
+        .or_else(|why| match why {
+            std::fs::TryLockError::WouldBlock => {
+                eprintln!(
+                    "screenshots: another run holds {}; waiting for it",
+                    scratch().display()
+                );
+                file.lock()
+            }
+            std::fs::TryLockError::Error(error) => Err(error),
+        })
+        .unwrap();
+    file
+}

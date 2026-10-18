@@ -23,8 +23,8 @@ use lulu_app::views::{Link, Workspace};
 use serde_json::json;
 
 use super::boards::{
-    capture, edit, has, open, play, read, read_end, repo, rows_of, session, text, value_of, wait,
-    Beat, KEYS_BEFORE,
+    capture, edit, has, open, play, read, read_end, repo, rows_of, session_in, text, value_of,
+    wait, Beat, KEYS_BEFORE,
 };
 
 /// The file the Approval board's edit is about, relative to the workspace.
@@ -151,10 +151,11 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let file = repo().join(SHELL_RS);
+    let lulu = repo();
+    let file = lulu.join(SHELL_RS);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, KEYS_BEFORE).unwrap();
-    let (handle, ws) = session(&mut cx, beats_to_the_question());
+    let (handle, ws) = session_in(&mut cx, lulu, beats_to_the_question());
     render(&mut cx, handle);
 
     assert_eq!(
@@ -385,10 +386,11 @@ impl Linked {
 /// by focus and by `esc`; a denied edit settles with `Denied by you` through
 /// the reducer, and the stop follows the deny.
 fn answers_reach_the_agent(mut cx: HeadlessAppContext) {
-    let file = repo().join(SHELL_RS);
+    let lulu = repo();
+    let file = lulu.join(SHELL_RS);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, KEYS_BEFORE).unwrap();
-    let agent = linked(&mut cx, repo());
+    let agent = linked(&mut cx, lulu);
     agent.begin(&mut cx, "fix the card");
     agent.apply(&mut cx, vec![edit("e1", SHELL_RS), approval(1, "e1")]);
     assert!(has(&mut cx, agent.handle, "question"));
@@ -1110,7 +1112,7 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let mut entity = None;
-    let handle = open(&mut cx, 1100., &mut entity);
+    let handle = open(&mut cx, 1100., repo(), &mut entity);
     let ws = entity.unwrap();
     cx.update(|cx| {
         ws.update(cx, |ws, cx| {

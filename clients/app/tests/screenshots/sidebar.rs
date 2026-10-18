@@ -401,7 +401,6 @@ fn worktree(name: &str, branch: &str) -> PathBuf {
         format!("{}\n", dir.join(".git").display()),
     )
     .unwrap();
-    let _ = std::fs::remove_dir_all(dir.join(".git"));
     std::fs::write(dir.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
     dir
 }
@@ -409,7 +408,6 @@ fn worktree(name: &str, branch: &str) -> PathBuf {
 /// A repository on `branch`.
 fn repository(name: &str, branch: &str) -> PathBuf {
     let dir = folder(name);
-    let _ = std::fs::remove_file(dir.join(".git"));
     std::fs::create_dir_all(dir.join(".git")).unwrap();
     std::fs::write(dir.join(".git/HEAD"), format!("ref: refs/heads/{branch}\n")).unwrap();
     dir

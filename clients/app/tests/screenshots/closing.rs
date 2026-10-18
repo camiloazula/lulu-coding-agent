@@ -22,11 +22,10 @@ use super::sessions::{
 
 /// A lulu workspace and a coco workspace, one session in each, the one at
 /// `front` in front.
-fn two_workspaces(cx: &mut HeadlessAppContext, front: usize) -> Rig {
-    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+fn two_workspaces(cx: &mut HeadlessAppContext, front: usize, lulu: &Path, coco: &Path) -> Rig {
     rig(cx, 1440., front, true, None, |window, cx| {
-        let here = session(window, cx, &lulu, Some("s-run"), None);
-        let there = session(window, cx, &coco, Some("s-bridge"), None);
+        let here = session(window, cx, lulu, Some("s-run"), None);
+        let there = session(window, cx, coco, Some("s-bridge"), None);
         vec![here, there]
     })
 }
@@ -50,10 +49,11 @@ pub(crate) fn ask_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let file = super::boards::repo().join(super::cards::SHELL_RS);
+    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    let file = lulu.join(super::cards::SHELL_RS);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, super::boards::KEYS_BEFORE).unwrap();
-    let rig = two_workspaces(&mut cx, 1);
+    let rig = two_workspaces(&mut cx, 1, &lulu, &coco);
     rig.begin(&mut cx, 1, "refactor the bridge");
     rig.play(
         &mut cx,
