@@ -476,6 +476,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     for dark in [true, false] {
         the_other_sections(context(), out, dark);
     }
+    esc_leaves_a_field_then_closes_the_window(context());
     commands_open_their_section(context());
 }
 
@@ -784,4 +785,130 @@ pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
         let open = settings::current(cx).expect("still open");
         assert_eq!(open.read(cx).section(), Section::Appearance);
     });
+}
+
+/// `esc` in Settings (§6): a field being edited is left first, and saved as
+/// any leaving saves it; the next `esc` closes the window. With no field being
+/// edited, the first `esc` closes it.
+pub(crate) fn esc_leaves_a_field_then_closes_the_window(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (first, saver) = backend(&board_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, first.clone(), Show::section(Section::Editor));
+    let open = |cx: &mut HeadlessAppContext| cx.update_window(handle.into(), |_, _, _| ()).is_ok();
+    frame(&mut cx, handle);
+    let input = cx
+        .update(|cx| settings.read(cx).input_of("a.editor"))
+        .expect("drawn");
+    cx.update_window(handle.into(), |_, window, cx| {
+        input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+            state.focus(window, cx);
+        });
+        window.input("Zed", cx);
+    })
+    .unwrap();
+    let editing = |cx: &mut HeadlessAppContext| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            settings.read(cx).editing(window, cx)
+        })
+        .unwrap()
+    };
+    assert!(editing(&mut cx), "the field has the keyboard");
+    press(&mut cx, handle, "escape");
+    frame(&mut cx, handle);
+    assert!(open(&mut cx), "the first esc leaves the field");
+    assert!(!editing(&mut cx), "the field let go of the keyboard");
+    assert_eq!(
+        saver.config().app.editor(),
+        Some("Zed"),
+        "and saved what was typed"
+    );
+    press(&mut cx, handle, "escape");
+    assert!(!open(&mut cx), "the next esc closes the window");
+
+    // With nothing being edited the first `esc` closes it.
+    let (handle, _) = open_settings(&mut cx, first, Show::section(Section::Appearance));
+    frame(&mut cx, handle);
+    press(&mut cx, handle, "escape");
+    assert!(
+        cx.update_window(handle.into(), |_, _, _| ()).is_err(),
+        "esc closes a window with no field being edited"
+    );
+
+    // The window's own lists and questions go before the window: the Protocol
+    // list, then a delete question.
+    let dir = tempfile::tempdir().unwrap();
+    let (second, saver) = backend(&board_config(), dir.path());
+    let (handle, _) = open_settings(&mut cx, second, Show::provider(name("openai")));
+    let open = |cx: &mut HeadlessAppContext| cx.update_window(handle.into(), |_, _, _| ()).is_ok();
+    let found = |cx: &mut HeadlessAppContext, id: &'static str| {
+        cx.update_window(handle.into(), |_, window, _| window.try_find(id).is_some())
+            .unwrap()
+    };
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("provider-protocol", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    assert!(
+        cx.update_window(handle.into(), |_, window, _| {
+            window.try_find(("protocol-choice", 0usize)).is_some()
+        })
+        .unwrap(),
+        "the list is open"
+    );
+    press(&mut cx, handle, "escape");
+    frame(&mut cx, handle);
+    assert!(open(&mut cx), "esc closes the list, not the window");
+    assert!(
+        cx.update_window(handle.into(), |_, window, _| {
+            window.try_find(("protocol-choice", 0usize)).is_none()
+        })
+        .unwrap(),
+        "the list is closed"
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("provider-delete", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    assert!(found(&mut cx, "provider-delete-ask"), "it asks");
+    press(&mut cx, handle, "escape");
+    frame(&mut cx, handle);
+    assert!(open(&mut cx), "esc answers the question, not the window");
+    assert!(!found(&mut cx, "provider-delete-ask"), "kept");
+    assert!(saver.config().providers.contains_key(&name("openai")));
+    press(&mut cx, handle, "escape");
+    assert!(!open(&mut cx), "and then it closes");
+
+    // A field left by clicking another section does not keep the keyboard: the
+    // first `esc` closes the window.
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, _) = backend(&board_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Editor));
+    frame(&mut cx, handle);
+    let input = cx
+        .update(|cx| settings.read(cx).input_of("a.editor"))
+        .expect("drawn");
+    cx.update_window(handle.into(), |_, window, cx| {
+        input.update(cx, |state, cx| state.focus(window, cx));
+        window.click(("settings-section", Section::Appearance as usize), cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert!(
+            !settings.read(cx).editing(window, cx),
+            "no field is in hand"
+        );
+    })
+    .unwrap();
+    press(&mut cx, handle, "escape");
+    assert!(
+        cx.update_window(handle.into(), |_, _, _| ()).is_err(),
+        "esc closes it after a section was chosen from a field"
+    );
 }

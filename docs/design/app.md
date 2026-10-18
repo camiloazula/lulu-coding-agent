@@ -199,7 +199,15 @@ switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
 file picker, a tray popover, the pane's top layer (the commit dialog, the revert question, its
 search) or the pane, then the session in front (the window, when it is the
 only one and has said nothing), in that order, `⇧⌘W` the workspace of the
-session in front with its sessions. Keys are spelled the way the menu
+session in front with its sessions. The windows of their own have a short
+ladder of theirs: in Settings `esc` closes the Protocol or Engine list that is
+open, then answers an open delete question (Keep), then leaves the field that
+has the keyboard (saving it, as any leaving does), and then closes the window,
+so with none of those open the first one closes it; a widget with an `esc` of its own
+takes it first. `⌘W` closes the
+window at once, saving a field mid-edit. A size kept for Settings opens no
+smaller than its least and no larger than the screen. In Help `esc` clears the filter and then closes
+(§10). Keys are spelled the way the menu
 bar spells them (`⇧⌘F`, `⇧⌘O`): one spelling, derived from the stroke.
 
 There is no hint row under the composer. A window is discoverable in three
@@ -242,7 +250,10 @@ actions (open in editor, copy); every one of them has a key too.
 window is not in front posts a notification with the session's name and,
 for a question, its title and Allow once / Deny; the dock badge counts
 sessions waiting on you. Window size, the pane's width and the sidebar's
-state are kept between launches. Sound is off by default.
+state are kept between launches, and so are whether the pane was open and on
+which tab (of the session in front when the app was left; it comes back on the
+first session of the next launch) and the Settings window's size. Sound is off
+by default.
 
 ## 7. Layout
 
@@ -302,7 +313,10 @@ state are kept between launches. Sound is off by default.
   apply.
 - **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): two
   tabs, Steps and Changes (§14), the counts beside them; a close button;
-  a footer row of its keys.
+  a footer row of its keys. Its width, whether it is open and its tab are kept
+  between launches (`app-state.json`); it comes back as it was left on the
+  first session of the next launch, with the keyboard still in the
+  composer.
 
 Widths: the window is 1100 px wide at least (and 640 high). The sidebar is
 260 px, or hidden with `⌘B`; the first design's collapse of the sidebar to its
@@ -509,9 +523,10 @@ The window (`clients/app/src/views/settings/`, its sections and commands in
   palette's Settings rows (`Section › Row`, from `sections::Section`) and the
   eight commands open it (`/settings` on the section last shown, Providers at
   first); the model popover's `Providers…` link and the row of a provider that
-  lists no model open Providers on that provider. Its size is kept while the
-  app runs (not between launches), `⌘W` closes it, and `esc` does not (a field
-  has the keyboard).
+  lists no model open Providers on that provider. Its size is kept between
+  launches (`app-state.json`, with the pane's), `⌘W` closes it, and `esc`
+  does too, after what is open in it: a list, a delete question, a field in
+  hand (§6).
 - **Departures from the TUI that stay the window's**: a text field saves on
   leaving, not on `enter` alone; two edits cannot overlap a key write (`Still
   waiting for API key save; nothing was changed.`); there is no `Still waiting
@@ -928,9 +943,13 @@ Where several sessions and workspaces differ from the first design, and why:
   `verify`, `check`, `ci`, `test`, `lint` in the justfile). One click sends the
   message, which the words of the starter and the model's prompt both say.
 - **Kept between launches** (`window_state.rs`): the window's size, the review
-  pane's width (its left edge is dragged, 320 to 760 px), whether the sidebar
-  is shown and the workspaces, in `app-state.json` in the Lulu home, written
-  off the window's thread 400 ms after a change. Nothing of a session is in it.
+  pane's width (its left edge is dragged, 320 to 760 px), whether it is open
+  and its tab (the front session's; the first session of the next launch gets
+  them back, a session opened later starts closed), the Settings window's size
+  (`views::settings` remembers it while the app runs; the shell watches that
+  and writes it), whether the sidebar is shown and the workspaces, in
+  `app-state.json` in the Lulu home, written off the window's thread 400 ms
+  after a change. Nothing of a session is in it.
 - **Not built**: reordering, an unread count per workspace, and a branch for a
   worktree (`.git` is a file there, which the workspace-context capability does
   not read either).
@@ -978,7 +997,7 @@ Where the pane differs from the first design, and why:
   has nothing to drag. The pane is a 480 px column on the right (`sunk`, a
   1 px `line` on its left) that the window lays out beside the transcript, or
   in its place under 1280 px (`pane::REPLACES_BELOW`); the composer stays
-  under either. Its width is 480 px until its left edge is dragged (320 to 760 px; #458) and is kept between launches.
+  under either. Its width is 480 px until its left edge is dragged (320 to 760 px; #458); its width, whether it is open and its tab are kept between launches (#489).
 - **Opening.** `⇧⌘O` toggles it on the tab it was on (Steps the first time),
   a click on a step row, a thought or a rejected draft opens that step, the turn footer's `N
   files changed` opens Changes, and `/expand` typed in the composer opens the

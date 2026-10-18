@@ -23,7 +23,10 @@ impl Shell {
         if now == before {
             return;
         }
-        if now.pane != before.pane {
+        if now.pane != before.pane
+            || now.pane_open != before.pane_open
+            || now.pane_tab != before.pane_tab
+        {
             self.keep_soon(cx);
         }
         if now.id != before.id || now.title != before.title || now.saves != before.saves {

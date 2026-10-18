@@ -32,7 +32,7 @@ use gpui_kit::{
     TestSupportExt as _, WeakEntity, Window,
 };
 
-use super::{sidebar, toast, Link, Workspace};
+use super::{settings, sidebar, toast, Link, Tab, Workspace};
 use crate::bridge::Bridge;
 use crate::clock::Clock;
 use crate::directory::{self, Group, Open, State};
@@ -77,6 +77,9 @@ struct Glance {
     question: Option<u64>,
     /// The pane's width, to the pixel: the window keeps it.
     pane: i32,
+    /// Whether the pane is open and on which tab: kept too.
+    pane_open: bool,
+    pane_tab: Tab,
     /// How many times it was saved.
     saves: u32,
 }
@@ -164,6 +167,8 @@ pub struct Shell {
     /// The listener for the ask's keys, up while the ask is.
     asking_keys: Option<Subscription>,
     kept: WindowState,
+    /// The pane as the last launch left it, for the first session adopted.
+    pane_to_restore: Option<(bool, Tab)>,
     size: Option<(f32, f32)>,
     sidebar_hidden: bool,
     pub(super) search: Search,
@@ -195,12 +200,18 @@ impl Shell {
                 shell.size = Some((size.width.as_f32(), size.height.as_f32()));
                 shell.keep_soon(cx);
             }),
+            // The Settings window's size, which the window itself keeps while
+            // the app runs, is kept between launches here.
+            cx.observe_global::<settings::Remembered>(Self::keep_soon),
             // What this launch posted does not outlive it.
             cx.on_app_quit(|shell, cx| {
                 shell.dismiss_all(cx);
                 async {}
             }),
         ];
+        if let Some(size) = kept.settings_size {
+            settings::keep_size(size, cx);
+        }
         let weak = cx.weak_entity();
         let handle = window.window_handle();
         cx.on_system_notification_response(move |response, app| {
@@ -240,6 +251,7 @@ impl Shell {
             closed: HashMap::new(),
             asking: None,
             asking_keys: None,
+            pane_to_restore: Some((kept.pane_open, kept.pane_tab)),
             kept,
             search: Search {
                 input,
@@ -436,6 +448,8 @@ impl Shell {
             title: ws.title(),
             question: ws.conversation.question.as_ref().map(|q| q.approval_id),
             pane: ws.pane_width().round() as i32,
+            pane_open: ws.pane_open(),
+            pane_tab: ws.pane_tab(),
             saves: ws.saves,
         }
     }
@@ -456,10 +470,16 @@ impl Shell {
         self.next_key += 1;
         let weak = cx.weak_entity();
         let pane = self.kept.pane_width;
+        // The first session of a launch gets the pane as it was left; those
+        // that come later start with it closed.
+        let restore = self.pane_to_restore.take();
         ws.update(cx, |ws, cx| {
             ws.shell = Some(weak);
             if let Some(width) = pane {
                 ws.set_pane_width(width, cx);
+            }
+            if let Some((open, tab)) = restore {
+                ws.restore_pane(open, tab, cx);
             }
         });
         let last = Self::glance(ws.read(cx));
@@ -497,6 +517,7 @@ impl Shell {
             return;
         }
         self.front = at;
+        self.keep_soon(cx);
         self.refocus = true;
         self.sync_looking(cx);
         // What was saved while this session was behind: its tray follows.
@@ -513,7 +534,7 @@ impl Shell {
         self.announce_waiting(cx);
         if let Some(link) = self.open[at].ws.read(cx).link().cloned() {
             let weak = self.open[at].ws.downgrade();
-            super::settings::register(&link, weak, cx);
+            settings::register(&link, weak, cx);
         }
         let _ = window;
         cx.notify();
@@ -1061,13 +1082,17 @@ impl Shell {
         let Some(path) = self.env.as_ref().and_then(|env| env.state_path.clone()) else {
             return;
         };
-        let pane_width = self
-            .front()
-            .map(|ws| ws.read(cx).pane_width())
-            .or(self.kept.pane_width);
+        let front = self.front().map(|ws| ws.read(cx));
+        let pane_width = front.map(Workspace::pane_width).or(self.kept.pane_width);
+        let (pane_open, pane_tab) = front.map_or((self.kept.pane_open, self.kept.pane_tab), |ws| {
+            (ws.pane_open(), ws.pane_tab())
+        });
         let state = WindowState {
             size: self.size,
             pane_width,
+            pane_open,
+            pane_tab,
+            settings_size: settings::kept_size(cx).or(self.kept.settings_size),
             sidebar_hidden: self.sidebar_hidden,
             workspaces: self.groups.iter().map(|group| group.path.clone()).collect(),
         };

@@ -28,7 +28,7 @@ pub(super) struct State {
     /// The MCP server whose form is open.
     server: Option<String>,
     /// Delete was pressed on that server and is waiting to be confirmed.
-    asking_delete: bool,
+    pub(super) asking_delete: bool,
     /// The capability whose settings are shown under its row.
     expanded: Option<String>,
 }
