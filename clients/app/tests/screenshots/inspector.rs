@@ -76,6 +76,7 @@ fn window(
                         id: "s-1".to_string(),
                         title: "Shell card says esc skip".to_string(),
                         when: "now".to_string(),
+                        age: lulu_app::sessions::Age::Today,
                     }],
                     Some("s-1".to_string()),
                 );

@@ -19,7 +19,7 @@ use gpui_kit::{px, size, App, AppContext as _, Entity, HeadlessAppContext, Windo
 use lulu_app::bridge::Bridge;
 use lulu_app::facts::Facts;
 use lulu_app::notify::{Kind, Record, Recorder};
-use lulu_app::sessions::SessionRow;
+use lulu_app::sessions::{Age, SessionRow};
 use lulu_app::settings::Saver;
 use lulu_app::views::{Env, Link, Shell, Workspace};
 use lulu_app::window_state::WindowState;
@@ -59,12 +59,29 @@ fn facts() -> Facts {
     Facts::new(agent::Config::default(), Some(model))
 }
 
+/// The group of days a scripted row's words stand for: `yesterday`, `2d
+/// ago`, and the hours and minutes of today.
+pub(crate) fn age_of(when: &str) -> Age {
+    match when.trim() {
+        "yesterday" => Age::Yesterday,
+        words => match words
+            .strip_suffix("d ago")
+            .and_then(|days| days.parse::<u32>().ok())
+        {
+            Some(days) if days <= 7 => Age::Week,
+            Some(_) => Age::Older,
+            None => Age::Today,
+        },
+    }
+}
+
 pub(crate) fn saved(list: &[(&str, &str, &str)]) -> Vec<SessionRow> {
     list.iter()
         .map(|(id, title, when)| SessionRow {
             id: (*id).to_string(),
             title: (*title).to_string(),
             when: (*when).to_string(),
+            age: age_of(when),
         })
         .collect()
 }

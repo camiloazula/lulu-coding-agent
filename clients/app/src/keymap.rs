@@ -349,6 +349,18 @@ pub const BINDINGS: &[Binding] = &[
         "Its sessions close with it; a turn or a question waiting asks first",
     )
     .chords(&[chord("cmd-shift-w", Act::CloseWorkspace)]),
+    Binding::new(
+        Sessions,
+        "enter",
+        "Rename session",
+        "On a row in the sidebar; /title takes the words in the composer",
+    ),
+    Binding::new(
+        Sessions,
+        "⌘⌫",
+        "Delete session",
+        "On a row in the sidebar; it asks first, and never while a turn runs",
+    ),
     Binding::new(ReviewPane, "← →", "Previous or next step", ""),
     Binding::new(ReviewPane, "↑ ↓", "Scroll", "Steps: a step's whole content"),
     Binding::new(

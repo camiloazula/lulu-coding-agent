@@ -12,6 +12,8 @@
 //!   spills, artifacts, and the events journal. Every other crate takes those
 //!   paths from the [`SessionMemory`](capabilities_core::SessionMemory)
 //!   resource this capability contributes;
+//! - **titles**: the name a session list shows, its first message until
+//!   `SessionMemory::set_title` names it, kept with the transcript;
 //! - **recall**: before every request it re-surfaces the session's spilled
 //!   outputs and its observed task state, and it offers the `history_lookup`
 //!   tool over the events journal;

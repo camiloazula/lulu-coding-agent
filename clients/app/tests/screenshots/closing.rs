@@ -69,7 +69,7 @@ pub(crate) fn ask_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert_eq!(
         asked(&mut cx, &rig),
         Some((
-            "Close “refactor the bridge”?".to_string(),
+            "Close “Refactor the bridge”?".to_string(),
             "A turn is running; closing stops it.".to_string()
         ))
     );
@@ -144,7 +144,7 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     // `⏎` (the composer's own key: it never closes) and the button.
     press(&mut cx, rig.handle, "cmd-w");
     let (title, body) = asked(&mut cx, &rig).expect("a running turn asks first");
-    assert_eq!(title, "Close “refactor the bridge”?");
+    assert_eq!(title, "Close “Refactor the bridge”?");
     assert_eq!(
         body,
         "A turn is running; closing stops it. It also drops 1 queued message and the draft."
@@ -201,13 +201,21 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
             .update(cx, |shell, cx| shell.switch_to(0, window, cx));
     })
     .unwrap();
-    // Its `×` shows on hover, and a click on it asks for exactly this.
-    assert!(has(&mut cx, rig.handle, ("session-close", 4_usize)));
+    // Its row's menu, on a right click, offers Close above Delete…, and
+    // Close on an idle session closes at once.
     cx.update_window(rig.handle.into(), |_, window, cx| {
-        rig.shell
-            .update(cx, |shell, cx| shell.close_session(1, window, cx));
+        window.right_click(("session", 3_usize), cx);
+        window.render_frame(cx);
     })
     .unwrap();
+    let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+    let close = words.iter().position(|word| *word == "Close");
+    assert!(
+        close.is_some() && words.last() == Some(&"Delete…"),
+        "{words:?}"
+    );
+    click(&mut cx, rig.handle, ("menu-item", close.unwrap()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
     assert_eq!(asked(&mut cx, &rig), None, "an idle session does not ask");
     assert_eq!(open_count(&mut cx, &rig), 1);
     cx.update(|cx| {

@@ -17,12 +17,41 @@ resource and its `SessionLayout`. Never build a `.lulu/sessions` path by hand.
   `logger.retention_days`.
 - A frontend never deletes the session it is talking to while a turn runs (the
   turn's save would bring it back). Deleting it when idle moves the frontend to
-  a fresh session id.
+  a fresh session id. The app's sidebar refuses the same way: Delete… on a
+  session whose turn runs or waits says so (`present::session_in_use`), and on
+  any other asks once (Delete / Keep, `present::delete_session`) and stops the
+  session's agent before the memory capability deletes it, so its last save
+  cannot bring it back.
 - A frontend owns which session it is talking to and names it on every op.
   Neither the session layer nor the bundle keeps a "current" session.
 - The session layer's headless `/clear` deletes the named session (a frontend
   like ACP keeps its id across a clear). The TUI's `/clear` instead starts a new
   id and keeps the old session.
+
+## A session has a title
+
+`SessionMeta::title` is what a session list calls the session. It is the first
+line of the first user message, trimmed, as it always was (the context lulu
+appends to a prompt is cut off; at most `TITLE_MAX_CHARS`, 80, with a `…`),
+until the session is named: `SessionMemory::set_title(id, words)` stores
+`tidy_title(words)` (whitespace folded to single spaces, cut at 80) with the
+session, and the list says that from then on. Words with nothing in them take
+the name back, so the session is called its first message again. Naming a
+session needs a saved one (`MemoryError::NotFound` for an id with no
+transcript, which a frontend says as "send a message first").
+
+- **Where it is kept.** The file backend writes the name to `<id>.title` beside
+  the transcript (`<id>.json`), with the same owner-only mode. A save of the
+  conversation (every turn, and a compaction) rewrites the transcript alone, so
+  the name survives them and a reload of the store; naming rewrites no history
+  and leaves the transcript's modified time alone, so it does not move the
+  session in the list (which ranks by last save). Deleting or pruning the
+  session removes its name with it.
+- **Who sets it.** `/title <words>` in every frontend (`agent::title::set`:
+  the TUI, ACP and the app's composer say its outcome in the same words), and
+  the app's sidebar, whose Rename edits the title in the row and saves it
+  through the same function. The TUI's `/resume` list, ACP's `/resume list`
+  and the app's sidebar and palette show the title.
 
 ## The agent is a pure appender of turn history
 

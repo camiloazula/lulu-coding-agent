@@ -443,6 +443,57 @@ async fn fresh_backend_resumes_by_id_with_no_in_process_state() {
     ));
 }
 
+/// The title defaults to the first message, a name given to it survives the
+/// turn saves that follow and a fresh backend on the same folder, and goes
+/// with the session.
+#[tokio::test]
+async fn a_session_keeps_the_title_it_was_given_across_saves_and_reloads() {
+    let home = tempfile::TempDir::new().unwrap();
+    let first = FileMemory::at(home.path().to_path_buf());
+    let id = first.reserve_session_id(Path::new("/w")).await.unwrap();
+    assert!(matches!(
+        first.set_title(&id, "too early").await,
+        Err(capabilities_core::MemoryError::NotFound(_))
+    ));
+    first
+        .save_transcript(&id, &[Message::user("fix the bridge")], "m", "/w")
+        .await
+        .unwrap();
+    assert_eq!(
+        first.session_meta(&id).await.unwrap().title.as_deref(),
+        Some("fix the bridge")
+    );
+
+    first.set_title(&id, "Bridge rewrite").await.unwrap();
+    first
+        .save_transcript(
+            &id,
+            &[
+                Message::user("fix the bridge"),
+                Message::assistant_text("ok"),
+            ],
+            "m",
+            "/w",
+        )
+        .await
+        .unwrap();
+    let reloaded = FileMemory::at(home.path().to_path_buf());
+    assert_eq!(
+        reloaded.list_sessions(10).await[0].title.as_deref(),
+        Some("Bridge rewrite")
+    );
+
+    reloaded.set_title(&id, "").await.unwrap();
+    assert_eq!(
+        reloaded.session_meta(&id).await.unwrap().title.as_deref(),
+        Some("fix the bridge"),
+        "no words take the name back"
+    );
+    reloaded.set_title(&id, "Again").await.unwrap();
+    assert!(reloaded.delete_session(&id).await.unwrap());
+    assert!(!home.path().join(format!("{id}.title")).exists());
+}
+
 #[tokio::test]
 async fn delete_removes_transcript_and_workspace_tree() {
     let home = tempfile::TempDir::new().unwrap();

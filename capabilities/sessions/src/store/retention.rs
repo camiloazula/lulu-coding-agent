@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use super::{is_valid_session_id, RemovedTranscript, SessionLocation};
+use super::{is_valid_session_id, title_file_path_in, RemovedTranscript, SessionLocation};
 
 /// Last-modified time of a directory entry, or the epoch when it can't be
 /// read — used to rank sessions by recency (most recent first).
@@ -33,6 +33,13 @@ pub(super) async fn delete_session_record(
         .map(|location| location.cwd);
 
     tokio::fs::remove_file(path).await?;
+    // The name given to it goes with it; one that was never given is no error.
+    if let Some(named) = path
+        .parent()
+        .and_then(|dir| title_file_path_in(dir, expected_id).ok())
+    {
+        let _ = tokio::fs::remove_file(named).await;
+    }
     Ok(RemovedTranscript {
         id: expected_id.to_string(),
         cwd,

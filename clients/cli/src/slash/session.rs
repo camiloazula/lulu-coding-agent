@@ -1,4 +1,4 @@
-//! `/resume`, `/clear`, `/copy`, `/retry`.
+//! `/resume`, `/clear`, `/copy`, `/retry`, `/title`.
 
 use agent::commands::plan;
 use agent::AgentOp;
@@ -22,6 +22,18 @@ pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
             agent::present::CLEARED_AGENT_GONE
         },
     );
+}
+
+/// `/title <words>`: name this session; the list `/resume` opens shows the
+/// name from then on. The words and the outcome are the SDK's
+/// (`agent::title`).
+pub(crate) async fn title(app: &mut App, arg: &str) {
+    let memory = std::sync::Arc::clone(&app.settings.capabilities.memory);
+    let session_id = app.session_id.clone();
+    match agent::title::set(memory.as_ref(), session_id.as_deref(), arg).await {
+        Ok(said) => sys_msg(app, said),
+        Err(why) => error_msg(app, why),
+    }
 }
 
 /// `/retry`: ask the agent to run the conversation's last question again
@@ -160,10 +172,7 @@ pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>,
         return;
     }
     if active && app.session_in_use() {
-        sys_msg(
-            app,
-            format!("Session {session_id} is in use; finish or cancel the turn first."),
-        );
+        sys_msg(app, agent::present::session_in_use(session_id));
         return;
     }
     let result = app
@@ -194,7 +203,7 @@ pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>,
             };
             outcome(app, ok, message);
         }
-        Ok(true) => sys_msg(app, format!("Session deleted: {session_id}")),
+        Ok(true) => sys_msg(app, agent::present::session_deleted(session_id)),
         Ok(false) => sys_msg(app, format!("Session not found: {session_id}")),
         Err(e) => error_msg(app, format!("Delete failed: {e}")),
     }

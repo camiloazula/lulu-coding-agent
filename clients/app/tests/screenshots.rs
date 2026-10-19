@@ -178,11 +178,13 @@ mod macos {
                                     id: "s-2".to_string(),
                                     title: "how does the bridge hand calls over?".to_string(),
                                     when: "just now".to_string(),
+                                    age: lulu_app::sessions::Age::Today,
                                 },
                                 SessionRow {
                                     id: "s-1".to_string(),
                                     title: "map the shell card code".to_string(),
                                     when: "yesterday".to_string(),
+                                    age: lulu_app::sessions::Age::Yesterday,
                                 },
                             ],
                             Some("s-2".to_string()),
@@ -355,6 +357,9 @@ mod macos {
         sidebar::the_rail(context());
         sidebar::the_ring_turns(context());
         sidebar::the_centre_column_has_the_rails_width(context());
+        sidebar::the_panel_toggles(context());
+        sidebar::the_list_shows_the_newest_eight_and_all_on_request(context());
+        sidebar::renaming_and_deleting(context());
     }
 
     pub(crate) fn run() {

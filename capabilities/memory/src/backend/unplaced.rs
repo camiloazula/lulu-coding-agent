@@ -44,6 +44,10 @@ impl SessionMemory for UnplacedMemory {
         Vec::new()
     }
 
+    async fn set_title(&self, _session_id: &str, _title: &str) -> Result<(), MemoryError> {
+        Err(no_storage())
+    }
+
     async fn load_transcript(&self, _session_id: &str) -> Result<Vec<Message>, MemoryError> {
         Err(no_storage())
     }

@@ -218,6 +218,7 @@ pub(crate) fn sessions() -> Vec<SessionRow> {
         id: format!("s-{at}"),
         title: (*title).to_string(),
         when: when.to_string(),
+        age: super::sessions::age_of(when),
     })
     .collect()
 }

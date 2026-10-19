@@ -190,6 +190,10 @@ impl SessionMemory for MemoryHandle {
         self.backend().session_meta(session_id).await
     }
 
+    async fn set_title(&self, session_id: &str, title: &str) -> Result<(), MemoryError> {
+        self.backend().set_title(session_id, title).await
+    }
+
     async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
         self.backend().load_transcript(session_id).await
     }

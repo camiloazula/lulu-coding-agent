@@ -159,17 +159,19 @@ pub enum Chrome {
     NewSession,
     /// The sidebar's toggle.
     Sidebar,
+    /// The review pane's toggle.
+    PaneToggle,
     /// Close the pane.
     ClosePane,
     /// Remove an attachment.
     Remove,
-    /// Edit a queued message.
+    /// Edit a queued message, rename a session.
     Edit,
     /// Remove a queued message.
     Dismiss,
     /// Open a path in the editor.
     OpenInEditor,
-    /// Copy a path.
+    /// Copy a path or a session's id.
     Copy,
     /// A pasted text's thumbnail.
     File,
@@ -181,14 +183,23 @@ pub enum Chrome {
     Send,
     /// The stop button's square.
     Stop,
+    /// A row's menu.
+    More,
+    /// Delete a session.
+    Delete,
+    /// Reveal a folder.
+    Folder,
+    /// List fewer sessions.
+    Fewer,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 19] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
+        Self::PaneToggle,
         Self::ClosePane,
         Self::Remove,
         Self::Edit,
@@ -200,6 +211,10 @@ impl Chrome {
         Self::Begin,
         Self::Send,
         Self::Stop,
+        Self::More,
+        Self::Delete,
+        Self::Folder,
+        Self::Fewer,
     ];
 
     /// The shape of this control's icon.
@@ -209,6 +224,7 @@ impl Chrome {
             Self::Search => IconName::Search,
             Self::NewSession => IconName::Plus,
             Self::Sidebar => IconName::PanelLeft,
+            Self::PaneToggle => IconName::PanelRight,
             Self::ClosePane | Self::Dismiss | Self::Remove => IconName::X,
             Self::Edit => IconName::Pencil,
             Self::OpenInEditor => IconName::ExternalLink,
@@ -218,6 +234,10 @@ impl Chrome {
             Self::Begin => IconName::ArrowRight,
             Self::Send => IconName::ArrowUp,
             Self::Stop => IconName::Square,
+            Self::More => IconName::Ellipsis,
+            Self::Delete => IconName::Trash,
+            Self::Folder => IconName::Folder,
+            Self::Fewer => IconName::ChevronUp,
         }
     }
 

@@ -92,6 +92,18 @@ impl AcpState {
                 }
                 return Ok(StopReason::EndTurn);
             }
+            Some(Builtin::Title) => {
+                // The words and the outcome are the SDK's; the thread's
+                // conversation is the session named.
+                let text = match agent::title::set(self.memory.as_ref(), Some(&conversation), &arg)
+                    .await
+                {
+                    Ok(said) => said,
+                    Err(why) => command_failure(why),
+                };
+                self.emit_agent_text(cx, sid, text)?;
+                return Ok(StopReason::EndTurn);
+            }
             Some(Builtin::Resume) => {
                 let (text, reset) = match self.resume_command(&arg).await {
                     Resume::Done(text, reset) => (text, reset),

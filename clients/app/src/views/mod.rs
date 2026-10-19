@@ -594,7 +594,7 @@ impl Render for Workspace {
         // column with its starters, and moves it down with the first
         // message (§9.16); a pane or a question needs the usual layout.
         let empty = empty::applies(self);
-        let centre = if empty {
+        let column = if empty {
             empty::render(self, window, cx).into_any_element()
         } else {
             div()
@@ -612,6 +612,34 @@ impl Render for Workspace {
                 .child(composer::render(self, window, cx))
                 .into_any_element()
         };
+        // The pane's toggle sits in the corner of the column, unless the pane
+        // takes the column's place and has its own close.
+        let label = if self.pane_open() {
+            "Hide review pane"
+        } else {
+            "Show review pane"
+        };
+        let toggle = (!replaces).then(|| {
+            div()
+                .absolute()
+                .top(gpui_kit::px(10.))
+                .right(gpui_kit::px(12.))
+                .child(sidebar::panel_toggle(
+                    "pane-toggle",
+                    crate::icons::Chrome::PaneToggle,
+                    label,
+                    keymap::Act::ReviewPane,
+                    &t,
+                ))
+        });
+        let centre = div()
+            .relative()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(column)
+            .children(toggle);
         h_flex()
             .id("workspace")
             .test_support()

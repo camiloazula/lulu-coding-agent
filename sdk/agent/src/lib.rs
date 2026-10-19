@@ -135,6 +135,7 @@ pub mod status_report;
 pub mod stream_filter;
 pub mod system_prompt;
 pub mod text;
+pub mod title;
 pub mod tool_offload;
 pub mod turn;
 pub mod typed;

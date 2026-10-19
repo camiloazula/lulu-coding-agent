@@ -184,9 +184,17 @@ window, that each icon is 14 px wide and high.
   whenever a question waits (a running turn's, or the pane's own run).
 - **Controls that are not a meaning of the TUI** are `Chrome`, each with a
   shape no glyph uses, painted by the control: a search field's magnifier,
-  the sidebar's plus and toggle, open in editor, copy, edit, remove, close, a
-  pasted text's file, **Resume** on Pick up (a play triangle, `accent`) and a
-  starter's arrow (`accent`). The tick in a checked box is 10 px.
+  the sidebar's plus, the two panel toggles (a rectangle with a left rule for
+  the sidebar, with a right rule for the review pane, `hint`), open in editor,
+  copy (a path, or a session's id), edit (a queued message, and a session's
+  **Rename**: the one pencil), remove, close, a pasted text's file, **Resume**
+  on Pick up (a play triangle, `accent`), a starter's arrow (`accent`), and the
+  session row's own (#517): `…` (its menu), a trash can (Delete…, `err`), a
+  folder (Reveal folder) and an up chevron (`Show fewer`; `Show all` is the
+  down chevron of the unfolded glyph). They are stroke icons like the rest
+  (`Chrome::More`, `Delete`, `Folder`, `PaneToggle`, `Fewer`; Trash and Folder
+  are added in `assets.rs`).
+  The tick in a checked box is 10 px.
 
 The sidebar uses the same icons for a session's state. Every icon-only
 button (new session, close the pane, edit or remove a queued message, open
@@ -286,21 +294,56 @@ by default.
   window controls, as Finder and the Claude app do; the transcript starts
   at the top. The workspace and its branch are the sidebar's group header,
   live; what the next request carries is in the context inspector; a
-  session's title is its highlighted row. With the sidebar hidden (`⌘B`) the window
-  controls sit over the transcript's top-left gutter with the sidebar
-  toggle beside them, and the current session's title and workspace in
-  muted after it, so the folder is never out of sight (built, #458).
+  session's title is its highlighted row. The sidebar's toggle (24 px, `hint`,
+  `raised` under the pointer, a tooltip that names the key: `Hide sidebar  ⌘B`)
+  is at the right of its top row, beside the window controls, always; with the
+  sidebar hidden (`⌘B`) the window controls sit over the transcript's top-left
+  gutter with the same toggle beside them (`Show sidebar  ⌘B`), and the current
+  session's title and workspace in muted after it, so the folder is never out of
+  sight (built, #458, #517). The review pane has its toggle at the top right of
+  the transcript's column, drawn the same way (`Show review pane  ⇧⌘O`, `Hide
+  review pane  ⇧⌘O` while it is open; not while the pane takes the column's
+  place under 1280 px, where it has its own close); both press what their keys
+  press.
 - **Sidebar** (260 px, `sunk`, `⌘B` hides it): a search field over every
   session's title and transcript (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
   then each open workspace as a group, its name and branch and a
-  new-session button, its sessions under it with a state glyph (§5) and
-  when it was last used or what it is doing (`running`, `waiting on you`,
-  `stopped early`); the current session carries the `accent` bar. At the
-  bottom: Open workspace…, Settings, Skills, Help.
+  new-session button, its sessions under it. **Open sessions first, always
+  shown, then the saved ones** (#517): the saved sessions that are not open sit
+  under the headings TODAY, YESTERDAY, LAST 7 DAYS and OLDER (`hint`, 11 px,
+  semibold, as the palette's groups; by calendar day in the person's time zone,
+  `sessions::Age`), the newest eight of them, then a `Show all (N)` row with a
+  chevron that lists the rest and says `Show fewer` (the choice is kept per
+  workspace in `app-state.json`, `show_all`; search reaches every session either
+  way). At the bottom: Open workspace…, Settings, Skills, Help.
+  - **One row.** An open or a saved session is drawn the same: a state glyph
+    (§5), its title (what it was named, else its first message) and, at the
+    right, its meta: when it was last used or what it is doing (`running`,
+    `waiting on you`, `stopped early`); the current session carries the `accent`
+    bar. The row is 30 px and never changes height. Under the pointer, or with
+    the keyboard on the row, the meta is **replaced** (not covered) by two 22 px
+    icon buttons in its column, a pencil (Rename) and `…` (More). The menu, on
+    `…` and on a right click, is a `surface` sheet with a `line` border, 8 px
+    radius, 180 px wide at least: Rename (`enter`), Reveal folder, Copy session
+    id, a separator, then Close for an open session (it stops the agent; the row
+    stays as a saved one) and Delete… in `err`. A session not saved yet has Reveal
+    folder and Close only, and no pencil. `↑` `↓` `⏎` and `esc` work in it; a press
+    elsewhere closes it.
+  - **Rename** edits the title in the row: it becomes a field with an `accent`
+    border, `⏎` saves it through `/title`'s own code (`agent::title::set`),
+    `esc` leaves it, and the keyboard goes back to the row. **Delete…** asks
+    once on the card of the window's (the Close ask's), with the TUI's words,
+    `Delete session <id>?` over the title, Delete and Keep, and only its button
+    deletes (`⏎`, `esc` and the close keys keep); it is refused with a notice while
+    a turn of the session runs or waits (`sessions.md`), and an open session is
+    stopped before it is deleted. On a focused row `⏎` renames and `⌘⌫` asks to
+    delete.
   - **Arranged by drag.** A workspace is dragged by its header to another
-    place in the list, a session by its row to another place in its workspace
-    (in front of the row it is dropped on; on its workspace's header it goes
-    first; on the gap after its last row it goes last); a session dropped on another workspace's row stays where it was.
+    place in the list, a session by its row to another place in its group (the
+    open sessions, or one group of days: in front of the row it is dropped on;
+    on its workspace's header it goes first of its group; on the gap after its
+    last row it goes last); a session dropped on another workspace's row, or
+    in another group, stays where it was.
     The order of the workspaces is the list the window keeps (`workspaces`),
     that of the sessions the ids you left them in (`order`, in
     `app-state.json`): a session started since, or never moved, is listed
@@ -319,7 +362,9 @@ by default.
     searches; the rail has no field), each workspace as its initial (the unread
     count a small `accent` badge at its corner), under it one icon per session
     in its state's token (a dot where it has none), the current one `raised`
-    with the `accent` bar, and at the foot the toggle that hides it. A row
+    with the `accent` bar (the open sessions only: the saved ones are the
+    sidebar's, and the palette's Sessions group searches them), and at the foot
+    the toggle that hides it (the window controls fill its top row). A row
     keeps its title and words as its label and value, so a screen reader reads
     the rail as it reads the sidebar. `⌘B` hides the rail as it hides the
     sidebar. The rail does not drag or close; the keys and the menu do.
@@ -686,11 +731,15 @@ sidebar's Help item and `?` on an empty composer open it too (`?` is typed
 anywhere else). The list scrolls; the first design's `… 9 more` is that scroll. A skill runs
 from the palette's Skills group or as `/name`.
 
-`/status`, `/skills`, `/clear` and `/copy` do what the terminal does with
+`/status`, `/skills`, `/clear`, `/copy` and `/title` do what the terminal does with
 them, reached through the SDK and the one dispatcher
 (`Workspace::run_builtin`, `views/sheets.rs`), from the composer, the palette,
 the menu bar and, for Skills, the sidebar's item:
 
+- **`/title <words>`** names the session the sidebar lists (#517): the
+  words and the notice are `agent::title::set`'s, as the TUI's and an editor's
+  (`Session titled: <name>`); with nothing saved yet it says to send a message
+  first. The sidebar's Rename is the same call.
 - **`/status`** opens a read-only popover (§9.12, "read only") of `agent::status_report`'s rows, the groups of the terminal's
   sheet in its order (Workspace, Model, Limits, OpenAI, Capabilities, Checks,
   then Warnings), each fact a labelled row: `changed files` is among the
@@ -782,7 +831,7 @@ Twenty-two boards, forty-four references (each board is `app-<name>-dark.png` an
 | Done, with the pane | `app-done-pane-dark.png`, `app-done-pane-light.png` | 1440 × 900 | The footer's `2 files changed` opened on the Changes tab: two files, the first one's diff against its base, Open in editor, Revert file and Commit 2 files… (§14) |
 | Approval | `app-approval-dark.png`, `app-approval-light.png` | 1100 × 900 | The question card with its three buttons and `why am I asked?`, the step saying `waiting on you`, the composer disabled with the grey Stop |
 | Approval, two workspaces | `app-approval-sessions-dark.png`, `app-approval-sessions-light.png` | 1440 × 900 | The sidebar marking this session and another workspace's as waiting, and that session's question as a notification with Allow once / Deny / Open session |
-| Close ask | `app-close-ask-dark.png`, `app-close-ask-light.png` | 1440 × 900 | `⌘W` pressed on a session whose turn runs: the card over the top of the window asking `Close “refactor the bridge”?`, with Close session, Keep open and the keys `⌘W` closes and `⏎` or `esc` keeps (§13) |
+| Close ask | `app-close-ask-dark.png`, `app-close-ask-light.png` | 1440 × 900 | `⌘W` pressed on a session whose turn runs: the card over the top of the window asking `Close “Refactor the bridge”?`, with Close session, Keep open and the keys `⌘W` closes and `⏎` or `esc` keeps (§13) |
 | Model popover | `app-model-popover-dark.png`, `app-model-popover-light.png` | 1440 × 900 | The tray's model pressed; the picker over the composer with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
 | Context inspector | `app-context-dark.png`, `app-context-light.png` | 1440 × 900 | The meter at 82% pressed; the stacked bar and its legend, what compacting would free, Compact now |
 | Context inspector, limits | `app-context-limits-dark.png`, `app-context-limits-light.png` | 1440 × 900 | The same with Engine and limits… opened: `/model`'s read-only rows inside the popover |
@@ -791,8 +840,8 @@ Twenty-two boards, forty-four references (each board is `app-<name>-dark.png` an
 | Settings window | `app-settings-providers-dark.png`, `app-settings-providers-light.png` | 1040 × 720 | The sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
 | Help window | `app-help-dark.png`, `app-help-light.png` | 1040 × 720 | The sections, Keys by context with the key first on each row |
 | File picker | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@tui` typed in a message: the picker over the composer listing the names that start with it first, a folder among them, the rest with the typed part bold and their folder muted, and the keys on its last row |
-| Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), an unread count on each workspace's header (2 and 2), and the sessions arranged by drag (§7) |
-| Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | The same window under 1180 px: the rail of state icons, the workspaces as their initials with an unread badge, a dot for a session with nothing to say (§7) |
+| Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, §7): three open sessions above the saved ones (the one in front, one running, one being renamed in its row), the saved ones under TODAY, YESTERDAY and LAST 7 DAYS and `Show all (42)`, the second workspace with its waiting session and OLDER; a row under the pointer with its pencil and `…` and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
+| Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, the workspaces as their initials with an unread badge (2 and 2), a dot for a session with nothing to say, the sessions arranged by drag (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
@@ -889,8 +938,8 @@ Where several sessions and workspaces differ from the first design, and why:
   is the new agent's from the moment it is adopted, before its turns are read.
 - **Closing a session or a workspace** (`views/shell/closing.rs`,
   `Fleet::close`). `⌘W` (once the palette, the inspector, a popover and the
-  pane have nothing open), the `×` that shows on a session's row when it is
-  hovered, or File › Close closes a session; `⇧⌘W`, the `×` on a workspace's
+  pane have nothing open), Close in a session's row menu (`…` or a right click,
+  #517), or File › Close closes a session; `⇧⌘W`, the `×` on a workspace's
   header or File › Close workspace closes a workspace and every session open in
   it. A turn running or a question waiting asks first, on a card of the window's
   (the Close ask board: `⌘W` again or its button closes; `⏎`, which is the
@@ -957,6 +1006,21 @@ Where several sessions and workspaces differ from the first design, and why:
   session in front with the window in front); else when it was last used. A
   session not saved yet is the first row of its workspace, named by its first
   message.
+- **A session's row** (`views/shell/rows.rs`, `views/sidebar.rs`, #517) is the
+  same for an open session and a saved one. Its menu is a `Shell` state (the
+  row it is for, where it opens, the item the keyboard is on) drawn over the
+  window; its keys are taken while it is up. Rename is a field in the row
+  (`InputState`), saved with `agent::title::set` over the memory capability
+  (the row says it at once, the lists are read again after) and left with `esc`
+  or by leaving the field; the keyboard goes back to the row, each of which has
+  a focus handle (kept by session id), so `⏎` on it renames and `⌘⌫` asks to
+  delete. Delete asks on the Close ask's card (`Closing::Delete`), refuses with
+  `present::session_in_use` while the session's turn runs or waits, stops an
+  open session's agent first, and then calls `delete_session`; a close key
+  never answers it. The pointer on a row is `Shell::hovered_row`, not a hover
+  style: the actions replace the meta by being drawn instead of it. A key that
+  reaches the window from a sidebar row (`⌘W`) is handed to the session after
+  the window's update ends.
 - **`⌘1…9`** is the nth row of the sidebar in its order across workspaces, and
   opens the session if it is only saved. **`⌘N`** is a session in the workspace
   of the one in front (the empty one already there if there is one). **`⌘O`**
@@ -1017,7 +1081,10 @@ Where several sessions and workspaces differ from the first design, and why:
   after a change, and the order you dragged the sessions into (`order`:
   session ids, at most 500; the sessions' content is the memory capability's and
   none of it is in the file).
-- **The sidebar** (`views/sidebar.rs`) is arranged by drag, counts unread
+- **The sidebar** (`views/sidebar.rs`) lists a workspace's open sessions then
+  its saved ones under their days (`directory::listing`; the newest eight unless
+  `Group::show_all`), has the row's menu, rename and delete (§13) and the
+  panel toggles, is arranged by drag, counts unread
   turns, names a worktree's branch, compacts to a rail under 1180 px
   (`Shell::compact`, read from the window each time it is drawn) and marks a
   search's words (§7). `views/shell/arranging.rs` holds the moves
@@ -1053,7 +1120,11 @@ Where several sessions and workspaces differ from the first design, and why:
   and, on real memory, a worktree's branch, real drags of a session and of a
   workspace, and what `app-state.json` keeps of them and the next launch
   lists; `directory.rs`, `sessions.rs` and `window_state.rs` test the pure
-  parts.
+  parts. The Sidebar board is the design board (#517); the same file walks
+  Rename (`⏎` on a focused row, the menu's item, `esc`), Delete… (asks, `esc`
+  and `⌘W` keep, the button deletes, a running turn refuses), Close above
+  Delete…, `Show all`, the rail's open-sessions-only list and both toggles, on
+  real memory where a name or a delete must reach it.
 
 ## 14. Review
 

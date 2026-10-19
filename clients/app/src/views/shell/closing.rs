@@ -1,4 +1,5 @@
-//! Closing a session or a workspace (`app.md` §13).
+//! Closing a session or a workspace, and the question before a session is
+//! deleted (`app.md` §13).
 //!
 //! A session closes from `⌘W` (once the palette, the inspector, a popover and
 //! the pane have nothing open), the `×` on its row, or the menu; a workspace
@@ -10,7 +11,9 @@
 //! A turn running or a question waiting asks first, on a card of the window's
 //! (not a dialog): the close happens on `⌘W` again or its button, and `⏎`,
 //! `esc` or Keep open leave everything as it was. Nothing answers a waiting
-//! question for you: closing stops the turn it belonged to.
+//! question for you: closing stops the turn it belonged to. Deleting a
+//! saved session asks on the same card, in the TUI's words (Delete / Keep),
+//! and only its button deletes: no key closes it.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -40,6 +43,8 @@ pub(super) enum Closing {
     Session(u64),
     /// The workspace of this folder (resolved).
     Workspace(PathBuf),
+    /// Delete the saved session with this id.
+    Delete(String),
 }
 
 /// A close waiting for your word.
@@ -50,6 +55,8 @@ pub(super) struct Ask {
     pub body: String,
     /// What the button that closes says.
     pub yes: &'static str,
+    /// What the button that keeps says.
+    pub no: &'static str,
 }
 
 /// Why a session in `state` cannot just be closed, if it cannot.
@@ -151,6 +158,13 @@ impl Shell {
         self.closed.get(key).copied().unwrap_or(0)
     }
 
+    /// Whether the ask up is about deleting a session.
+    pub(super) fn asks_to_delete(&self) -> bool {
+        self.asking
+            .as_ref()
+            .is_some_and(|ask| matches!(ask.what, Closing::Delete(_)))
+    }
+
     /// Whether the ask up is about one session.
     pub(super) fn asks_about_a_session(&self) -> bool {
         self.asking
@@ -184,13 +198,14 @@ impl Shell {
             return;
         };
         let ws = slot.ws.read(cx);
-        let title = ws.title();
+        let title = self.title_of_slot(at, cx);
         let body = format!("{why}{}", Losses::of(ws, cx).words(true));
         let ask = Ask {
             what: Closing::Session(key),
             title: format!("Close “{title}”?"),
             body,
             yes: "Close session",
+            no: "Keep open",
         };
         self.put_up(ask, window, cx);
     }
@@ -215,15 +230,27 @@ impl Shell {
         let Some(at) = self.slot_of_key(key) else {
             return;
         };
+        let stops = self.leave_session(at, window, cx);
+        self.stop_agents(stops, None, cx);
+    }
+
+    /// Take the open session `at` out of the window; the agent to stop comes
+    /// back, for the caller to stop (and to do what must wait until it has).
+    pub(super) fn leave_session(
+        &mut self,
+        at: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<tokio::sync::mpsc::Sender<agent::AgentOp>> {
         let group = self.open[at].group;
         let path = self.groups[group].path.clone();
         let stops = self.take_slots(&[at], window, cx);
-        self.stop_agents(stops, None, cx);
         // The window is never left with no session while it has a workspace.
         if self.open.is_empty() {
             self.start_empty_in(path, window, cx);
         }
         self.after_close(cx);
+        stops
     }
 
     // -- a workspace -------------------------------------------------------
@@ -279,6 +306,7 @@ impl Shell {
             title: format!("Close {name}?"),
             body,
             yes: "Close workspace",
+            no: "Keep open",
         };
         self.put_up(ask, window, cx);
     }
@@ -341,6 +369,7 @@ impl Shell {
         match ask.what {
             Closing::Session(key) => self.drop_session(key, window, cx),
             Closing::Workspace(path) => self.drop_workspace(&path, window, cx),
+            Closing::Delete(id) => self.delete_now(&id, window, cx),
         }
     }
 
@@ -348,7 +377,7 @@ impl Shell {
     /// typed past the card never closes anything. The field and the composer
     /// have these keys for themselves, so they are taken before they get
     /// there, while the ask is up and only then.
-    fn put_up(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn put_up(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
         let (this, own) = (cx.weak_entity(), window.window_handle());
         self.asking_keys = Some(cx.intercept_keystrokes(move |event, window, cx| {
             let key = &event.keystroke;
@@ -492,7 +521,10 @@ fn card(
     no: gpui_kit::Entity<Shell>,
 ) -> impl IntoElement {
     let paint = Glyph::Waiting.paint(t);
-    let close_key = crate::keymap::for_act(Act::CloseTop).map(crate::keymap::Binding::label);
+    // A delete has no key of its own: only its button deletes.
+    let close_key = (!matches!(ask.what, Closing::Delete(_)))
+        .then(|| crate::keymap::for_act(Act::CloseTop).map(crate::keymap::Binding::label))
+        .flatten();
     v_flex()
         .id("close-ask")
         .test_support()
@@ -542,7 +574,7 @@ fn card(
                         yes.update(app, |shell, cx| shell.answer_close(true, window, cx));
                     }
                 }))
-                .child(pill("close-ask-no", "Keep open", false, t, {
+                .child(pill("close-ask-no", ask.no, false, t, {
                     move |_, window, app| {
                         no.update(app, |shell, cx| shell.answer_close(false, window, cx));
                     }
@@ -554,8 +586,13 @@ fn card(
                         .items_center()
                         .text_size(px(11.))
                         .text_color(t.hint)
-                        .children(close_key.map(|key| keycap(key, t, false)))
-                        .child("closes")
+                        .children(close_key.map(|key| {
+                            h_flex()
+                                .gap(px(6.))
+                                .items_center()
+                                .child(keycap(key, t, false))
+                                .child("closes")
+                        }))
                         .child(keycap("⏎", t, false))
                         .child("or")
                         .child(keycap("esc", t, false))
