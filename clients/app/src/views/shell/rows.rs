@@ -53,6 +53,10 @@ pub(in crate::views) enum Item {
     /// Stop an open session's agent; the session stays saved.
     Close,
     Delete,
+    /// A workspace header's menu: a session in the workspace.
+    NewSession,
+    /// A workspace header's menu: close the workspace and its sessions.
+    CloseWorkspace,
 }
 
 impl Item {
@@ -64,6 +68,8 @@ impl Item {
             Self::CopyId => "Copy session id",
             Self::Close => "Close",
             Self::Delete => "Delete…",
+            Self::NewSession => "New session",
+            Self::CloseWorkspace => "Close workspace",
         }
     }
 
@@ -72,8 +78,9 @@ impl Item {
             Self::Rename => Chrome::Edit,
             Self::Reveal => Chrome::Folder,
             Self::CopyId => Chrome::Copy,
-            Self::Close => Chrome::Remove,
+            Self::Close | Self::CloseWorkspace => Chrome::Remove,
             Self::Delete => Chrome::Delete,
+            Self::NewSession => Chrome::NewSession,
         }
     }
 
@@ -85,7 +92,7 @@ impl Item {
     /// The items after the separator: what ends a session's place in the
     /// window or on disk.
     const fn ends(self) -> bool {
-        matches!(self, Self::Close | Self::Delete)
+        matches!(self, Self::Close | Self::Delete | Self::CloseWorkspace)
     }
 }
 
@@ -94,6 +101,8 @@ impl Item {
 pub(in crate::views) struct Target {
     /// The workspace it is listed under.
     group: usize,
+    /// The target is the workspace's header, not a session's row.
+    workspace: bool,
     /// The id it is saved under; none until its first message is saved.
     id: Option<String>,
     /// Which open session it is (its key), when it is open.
@@ -148,6 +157,11 @@ pub(in crate::views) fn row_key(entry: &Entry) -> String {
         .unwrap_or_else(|| format!("open-{}", entry.slot.unwrap_or_default()))
 }
 
+/// The key a workspace header's handle and bounds are kept under.
+pub(in crate::views) fn group_key(at: usize) -> String {
+    format!("group-{at}")
+}
+
 /// A key of the open menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
@@ -161,6 +175,9 @@ enum Step {
 /// closed and nothing more, since there is no session on disk to name,
 /// copy or delete yet.
 fn items(target: &Target) -> Vec<Item> {
+    if target.workspace {
+        return vec![Item::NewSession, Item::Reveal, Item::CloseWorkspace];
+    }
     let mut out = Vec::new();
     if target.id.is_some() {
         out.extend([Item::Rename, Item::Reveal, Item::CopyId]);
@@ -207,6 +224,7 @@ impl Shell {
     fn target_of(&self, group: usize, entry: &Entry) -> Target {
         Target {
             group,
+            workspace: false,
             id: entry.id.clone(),
             key: entry
                 .slot
@@ -220,6 +238,7 @@ impl Shell {
     pub(in crate::views) fn menu_is_for(&self, entry: &Entry) -> bool {
         self.menu
             .as_ref()
+            .filter(|menu| !menu.target.workspace)
             .is_some_and(|menu| match &menu.target.id {
                 Some(id) => entry.id.as_ref() == Some(id),
                 None => {
@@ -231,6 +250,35 @@ impl Shell {
                                 .map(|slot| slot.key)
                 }
             })
+    }
+
+    /// Whether the open menu is the one of the workspace at `at`.
+    pub(in crate::views) fn menu_is_for_group(&self, at: usize) -> bool {
+        self.menu
+            .as_ref()
+            .is_some_and(|menu| menu.target.workspace && menu.target.group == at)
+    }
+
+    /// Open the menu of the workspace at `group`: at the pointer when
+    /// `pointer` is given, else hung from its header's `…`.
+    pub fn open_group_menu(
+        &mut self,
+        group: usize,
+        pointer: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(found) = self.groups.get(group) else {
+            return;
+        };
+        let target = Target {
+            group,
+            workspace: true,
+            id: None,
+            key: None,
+            title: found.name(),
+        };
+        self.show_menu(target, group_key(group), pointer, window, cx);
     }
 
     /// Open the menu of `entry`: at the pointer when `pointer` is given (a
@@ -245,16 +293,36 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let target = self.target_of(group, entry);
+        self.show_menu(target, row_key(entry), pointer, window, cx);
+    }
+
+    /// Show the menu of `target`, hung from the bounds recorded for `key`
+    /// unless a pointer says where.
+    fn show_menu(
+        &mut self,
+        target: Target,
+        key: String,
+        pointer: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let height = menu_height(&target);
         let bounds = window.bounds().size;
         let at = pointer.unwrap_or_else(|| {
             self.row_bounds
                 .borrow()
-                .get(&row_key(entry))
+                .get(&key)
                 .map_or(point(px(EDGE), px(EDGE)), |row| {
                     // The 22 px button ends 4 px inside the row's right edge and
-                    // is centred in its 30 px: the sheet starts 4 px under it.
-                    point(row.right() - px(BUTTON_EDGE + WIDTH), row.top() + px(30.))
+                    // is centred in it: the sheet starts under the row.
+                    // A workspace header's `…` has the new-session button
+                    // (24 px and a gap of 8) after it.
+                    let inset = if key.starts_with("group-") {
+                        BUTTON_EDGE + 32.
+                    } else {
+                        BUTTON_EDGE
+                    };
+                    point(row.right() - px(inset + WIDTH), row.bottom())
                 })
         });
         let at = point(
@@ -355,6 +423,16 @@ impl Shell {
                 }
             }
             (Item::Delete, Some(id)) => self.delete_session(id, window, cx),
+            (Item::NewSession, _) => {
+                if let Some(path) = self
+                    .groups
+                    .get(target.group)
+                    .map(|group| group.path.clone())
+                {
+                    self.new_session(path, window, cx);
+                }
+            }
+            (Item::CloseWorkspace, _) => self.close_workspace(target.group, window, cx),
             _ => {}
         }
     }
@@ -566,10 +644,13 @@ impl Shell {
     /// A handle for each row drawn, and the keyboard to the one that asked
     /// for it (after a rename); read before the sidebar draws.
     pub(super) fn sync_row_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Each workspace's header, then its rows, in the order they are drawn.
         let keys: Vec<String> = self
             .listings(cx)
             .iter()
-            .flat_map(|(_, listing)| listing.rows().map(row_key))
+            .flat_map(|(at, listing)| {
+                std::iter::once(group_key(*at)).chain(listing.rows().map(row_key))
+            })
             .collect();
         self.row_focus.retain(|key, _| keys.contains(key));
         self.row_order.clone_from(&keys);
@@ -773,6 +854,7 @@ mod tests {
     fn target(id: Option<&str>, key: Option<u64>) -> Target {
         Target {
             group: 0,
+            workspace: false,
             id: id.map(str::to_string),
             key,
             title: "A session".to_string(),

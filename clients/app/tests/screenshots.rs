@@ -350,6 +350,7 @@ mod macos {
         sidebar::boards(context(), out, dark, false);
         sidebar::boards(context(), out, dark, true);
         sidebar::arranging_and_searching(context(), out, dark);
+        sidebar::workspace_board(context(), out, dark);
     }
 
     /// The sidebar's flows that draw no board.
@@ -358,6 +359,8 @@ mod macos {
         sidebar::the_ring_turns(context());
         sidebar::the_centre_column_has_the_rails_width(context());
         sidebar::the_panel_toggles(context());
+        sidebar::the_strip_is_the_windows_handle(context());
+        sidebar::the_workspace_header_swaps_its_branch_for_a_menu(context());
         sidebar::the_list_shows_the_newest_eight_and_all_on_request(context());
         sidebar::renaming_and_deleting(context());
         sidebar::renaming_from_the_keyboard(context());

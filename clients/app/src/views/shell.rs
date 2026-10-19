@@ -21,7 +21,7 @@ mod closing;
 mod rows;
 mod search;
 
-pub(super) use rows::{layer as menu_layer, row_key, Renaming};
+pub(super) use rows::{group_key, layer as menu_layer, row_key, Renaming};
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -38,7 +38,7 @@ use gpui_kit::{
     Subscription, Task, TestSupportExt as _, WeakEntity, Window,
 };
 
-use super::{settings, sidebar, toast, Link, Tab, Workspace};
+use super::{settings, sidebar, strip, toast, Link, Tab, Workspace};
 use crate::bridge::Bridge;
 use crate::clock::Clock;
 use crate::directory::{self, Group, Open, State};
@@ -207,6 +207,10 @@ pub struct Shell {
     row_focus: HashMap<String, rows::RowFocus>,
     /// The row that takes the keyboard at the next frame.
     focus_row: Option<String>,
+    /// The strip is pressed: a move now drags the window.
+    strip_pressed: bool,
+    /// How many double clicks on the strip asked the window to zoom.
+    zoomed: u32,
     /// The rows drawn, in order, by their keys: what `↑` and `↓` move along.
     row_order: Vec<String>,
     /// Where each row was last laid out, by the row's key: the menu hangs from
@@ -294,6 +298,8 @@ impl Shell {
             renaming: None,
             row_focus: HashMap::new(),
             focus_row: None,
+            strip_pressed: false,
+            zoomed: 0,
             row_order: Vec::new(),
             row_bounds: Rc::default(),
             hovered_row: None,
@@ -412,6 +418,36 @@ impl Shell {
     #[must_use]
     pub fn announced(&self) -> Vec<&Notice> {
         self.toasts.iter().map(|toast| &toast.notice).collect()
+    }
+
+    /// The strip is pressed (`true`) or let go: while it is, a move drags the
+    /// window.
+    pub(super) fn press_strip(&mut self, pressed: bool) {
+        self.strip_pressed = pressed;
+    }
+
+    /// The pointer moves over the strip: with it pressed, the window follows.
+    pub(super) fn drag_strip(&mut self, window: &mut Window) {
+        if std::mem::take(&mut self.strip_pressed) {
+            window.start_window_move();
+        }
+    }
+
+    /// A double click on the strip: the window zooms (or minimizes, as the
+    /// system's setting for the title bar says).
+    pub(super) fn zoom(&mut self, window: &mut Window) {
+        self.zoomed += 1;
+        if cfg!(target_os = "macos") {
+            window.titlebar_double_click();
+        } else {
+            window.zoom_window();
+        }
+    }
+
+    /// How many double clicks on the strip asked the window to zoom.
+    #[must_use]
+    pub fn zoom_requests(&self) -> u32 {
+        self.zoomed
     }
 
     /// `⌘B` hid the sidebar.
@@ -1362,9 +1398,7 @@ impl Render for Shell {
         }
         self.sync_row_focus(window, cx);
         let sidebar = (!self.sidebar_hidden).then(|| sidebar::render(self, window, cx));
-        let gutter = self
-            .sidebar_hidden
-            .then(|| sidebar::gutter(self, cx).into_any_element());
+        let strip = strip::render(self, cx);
         let front = self.front().cloned();
         gpui_kit::component::h_flex()
             .id("shell")
@@ -1377,21 +1411,29 @@ impl Render for Shell {
             .on_action(cx.listener(Self::on_do))
             .children(sidebar)
             .child(
-                div()
-                    .relative()
+                // The strip over the session in front.
+                gpui_kit::component::v_flex()
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(match front {
-                        // Cached: a notice to the shell (a ring turning in the
-                        // sidebar) draws the sidebar, not the session in front
-                        // again; the session draws itself when it is notified.
-                        Some(front) => front
-                            .cached(StyleRefinement::default().size_full())
-                            .into_any_element(),
-                        None => nothing_open(&t).into_any_element(),
-                    })
-                    .children(gutter),
+                    .child(strip)
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .child(match front {
+                                // Cached: a notice to the shell (a ring turning
+                                // in the sidebar) draws the sidebar, not the
+                                // session in front again; the session draws
+                                // itself when it is notified.
+                                Some(front) => front
+                                    .cached(StyleRefinement::default().size_full())
+                                    .into_any_element(),
+                                None => nothing_open(&t).into_any_element(),
+                            }),
+                    ),
             )
             .children(toast::render(self, cx))
             .children(closing::render(self, cx))

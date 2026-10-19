@@ -291,12 +291,18 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
 
     // Idle: no ask. The last workspace takes the window's sessions with it,
     // and the window says there is nothing open.
-    assert!(has(&mut cx, rig.handle, ("close-workspace", 0_usize)));
+    // Its header's menu closes it: Close workspace after New session and
+    // Reveal folder.
     cx.update_window(rig.handle.into(), |_, window, cx| {
-        rig.shell
-            .update(cx, |shell, cx| shell.close_workspace(0, window, cx));
+        window.right_click(("group", 0_usize), cx);
+        window.render_frame(cx);
     })
     .unwrap();
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        ["New session", "Reveal folder", "Close workspace"]
+    );
+    click(&mut cx, rig.handle, ("menu-item", 2_usize));
     render(&mut cx, rig.handle);
     assert_eq!(asked(&mut cx, &rig), None);
     cx.update(|cx| {

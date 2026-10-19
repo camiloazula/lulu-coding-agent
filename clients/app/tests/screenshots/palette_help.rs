@@ -241,7 +241,9 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         assert!(window.try_find("scrim").is_some(), "the scrim");
         let panel = window.find("palette-panel").bounds();
         assert_eq!(panel.size.width, px(lulu_app::views::palette::WIDTH));
-        assert_eq!(panel.origin.y, px(lulu_app::views::palette::TOP));
+        // Over the session, under the window's strip (34 px, like the
+        // sidebar's title row).
+        assert_eq!(panel.origin.y, px(lulu_app::views::palette::TOP + 34.));
     })
     .unwrap();
     // Empty, it lists every group: the commands, the settings, the skills,

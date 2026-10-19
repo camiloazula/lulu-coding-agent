@@ -1074,7 +1074,9 @@ fn real_rig_at(cx: &mut HeadlessAppContext, memory: &Memory, width: f32) -> Rig 
 /// `↓` moves down the rows: `downs` of them.
 fn tab_to_row(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, downs: usize) {
     press(cx, handle, "cmd-shift-f");
+    // The first stop is the workspace's header, the next the first row.
     press(cx, handle, "tab");
+    press(cx, handle, "down");
     for _ in 0..downs {
         press(cx, handle, "down");
     }
@@ -1620,4 +1622,152 @@ pub(crate) fn an_open_session_not_in_the_list_yet_can_be_renamed(mut cx: Headles
     assert!(has(&mut cx, handle, ("session-rename", 0_usize)));
     press(&mut cx, handle, "escape");
     assert!(!has(&mut cx, handle, ("session-rename", 0_usize)));
+}
+
+/// The strip over the centre column: there at every width, with the pane's
+/// toggle; a double click on it asks the window to zoom and a click on the
+/// toggle does not; with the sidebar hidden it holds the gutter's parts.
+pub(crate) fn the_strip_is_the_windows_handle(mut cx: HeadlessAppContext) {
+    let lulu = super::boards::repo();
+    for width in [1440., 1100.] {
+        let rig = rig(&mut cx, width, 0, true, None, |window, cx| {
+            vec![session(window, cx, &lulu, Some("s-1"), None)]
+        });
+        let handle = rig.handle;
+        assert!(has(&mut cx, handle, "strip"), "at {width}");
+        assert!(has(&mut cx, handle, "pane-toggle"));
+        let strip = bounds_of(&mut cx, handle, "strip");
+        assert!((strip.size.height.as_f32() - 34.).abs() < f32::EPSILON);
+        assert!(
+            bounds_of(&mut cx, handle, "pane-toggle").bottom() <= strip.bottom(),
+            "the toggle is in the strip, not over the transcript"
+        );
+        assert_eq!(cx.update(|cx| rig.shell.read(cx).zoom_requests()), 0);
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.double_click("strip", cx);
+        })
+        .unwrap();
+        assert_eq!(
+            cx.update(|cx| rig.shell.read(cx).zoom_requests()),
+            1,
+            "a double click on the strip zooms the window"
+        );
+        // The transcript starts under the strip.
+        rig.begin(&mut cx, 0, "a message");
+        let transcript = bounds_of(&mut cx, handle, "transcript");
+        assert!(transcript.top() >= strip.bottom());
+        click(&mut cx, handle, "pane-toggle");
+        assert_eq!(
+            cx.update(|cx| rig.shell.read(cx).zoom_requests()),
+            1,
+            "the toggle's click is not the strip's"
+        );
+
+        // Hidden sidebar: the gutter's parts are in the strip.
+        press(&mut cx, handle, "cmd-b");
+        assert!(has(&mut cx, handle, "gutter-title"));
+        assert!(has(&mut cx, handle, "show-sidebar"));
+        assert!(bounds_of(&mut cx, handle, "show-sidebar").top() >= strip.top());
+    }
+}
+
+/// A workspace's header: under the pointer the branch gives way to `…` (no
+/// × over it), its menu is New session, Reveal folder and Close workspace, and
+/// the keyboard reaches it first (`⇥`), with `⌘.` opening the menu.
+pub(crate) fn the_workspace_header_swaps_its_branch_for_a_menu(mut cx: HeadlessAppContext) {
+    let lulu = super::boards::repo();
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![session(window, cx, &lulu, Some("s-run"), None)]
+    });
+    let handle = rig.handle;
+    assert!(has(&mut cx, handle, ("branch", 0_usize)));
+    assert!(!has(&mut cx, handle, ("group-more", 0_usize)));
+    assert!(!has(&mut cx, handle, ("close-workspace", 0_usize)));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.hover(("group", 0_usize), cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert!(has(&mut cx, handle, ("group-more", 0_usize)));
+    assert!(
+        !has(&mut cx, handle, ("branch", 0_usize)),
+        "replaced, not covered"
+    );
+
+    // The keyboard: `⇥` from the search field lands on the header.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.hover(("session", 0_usize), cx);
+    })
+    .unwrap();
+    press(&mut cx, handle, "cmd-shift-f");
+    press(&mut cx, handle, "tab");
+    assert!(has(&mut cx, handle, ("group-more", 0_usize)));
+    press(&mut cx, handle, "cmd-.");
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        ["New session", "Reveal folder", "Close workspace"]
+    );
+    let (header, sheet) = (
+        bounds_of(&mut cx, handle, ("group", 0_usize)),
+        bounds_of(&mut cx, handle, "row-menu"),
+    );
+    assert!(sheet.top() >= header.bottom() - px(1.));
+    press(&mut cx, handle, "escape");
+    assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    // `↓` goes on to the first row.
+    press(&mut cx, handle, "down");
+    assert!(has(&mut cx, handle, ("session-more", 0_usize)));
+}
+
+/// The board of the workspace header: the pointer on the second workspace's
+/// header, its branch replaced by `…` and its menu open.
+pub(crate) fn workspace_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![
+            session(window, cx, &lulu, Some("s-md"), None),
+            session(window, cx, &coco, Some("s-bridge"), None),
+        ]
+    });
+    cx.update(|cx| {
+        rig.shell.update(cx, |shell, _| {
+            shell.set_saved(&lulu, design_rows(), Some("main".to_string()));
+            shell.set_saved(
+                &coco,
+                saved(&[
+                    ("s-bridge", "Refactor the bridge", "1h ago"),
+                    ("s-c1", "What is this project about?", "24d ago"),
+                ]),
+                Some("bridge-rewrite".to_string()),
+            );
+        });
+    });
+    let handle = rig.handle;
+    render(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.hover(("group", 1_usize), cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.shell
+            .update(cx, |shell, cx| shell.open_group_menu(1, None, window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert!(has(&mut cx, handle, ("group-more", 1_usize)));
+    assert!(!has(&mut cx, handle, ("branch", 1_usize)));
+    assert!(
+        has(&mut cx, handle, ("branch", 0_usize)),
+        "the other keeps its"
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-sidebar-workspace", dark),
+    );
 }
