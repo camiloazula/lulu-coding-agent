@@ -36,7 +36,7 @@ use gpui_kit::{
 
 use futures::FutureExt as _;
 
-use super::{files, inspector, popover, settings, tray, Link, Workspace, COLUMN_MARGIN};
+use super::{popover, settings, tray, Link, Workspace, COLUMN_MARGIN};
 use crate::composer::{self, Attached, Held, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
 use crate::pictures::Picture;
@@ -1251,9 +1251,6 @@ pub(super) fn render(
         .cloned()
         .collect();
     let pastes = ws.composer.held.pastes_in(&text);
-    let popover = popover::render(ws, cx);
-    let picker = files::render(ws, cx);
-    let inspector = inspector::render(ws, cx);
 
     v_flex().px(px(COLUMN_MARGIN)).pb(px(16.)).pt(px(4.)).child(
         v_flex()
@@ -1273,9 +1270,6 @@ pub(super) fn render(
             .on_drop(cx.listener(|ws, paths: &ExternalPaths, window, cx| {
                 ws.attach_paths(paths.paths(), window, cx);
             }))
-            .children(popover)
-            .children(picker)
-            .children(inspector)
             .when(!images.is_empty() || !pastes.is_empty(), |el| {
                 el.child(attachments(&images, &pastes, &t, cx))
             })

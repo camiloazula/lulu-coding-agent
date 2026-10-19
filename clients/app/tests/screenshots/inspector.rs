@@ -196,13 +196,15 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &s
     });
     save(&mut cx, handle, out, name);
 
-    // The meter again, or `esc`, takes it away; the composer has the keyboard.
+    // A press on the scrim, or `esc`, takes it away; the composer has the
+    // keyboard. (The panel is centred, so it may cover the meter.)
     cx.update_window(handle, |_, window, cx| {
-        window.click("meter", cx);
+        // The scrim's middle is under the panel: press its corner.
+        window.click_at("inspector-scrim", gpui_kit::point(px(10.), px(10.)), cx);
         window.render_frame(cx);
         assert!(
             window.try_find("inspector").is_none(),
-            "the meter closes it"
+            "a press outside closes it"
         );
     })
     .unwrap();

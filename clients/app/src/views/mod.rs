@@ -631,6 +631,11 @@ impl Render for Workspace {
             .child(centre)
             .children(beside.then(|| pane::render(self, window, cx, true)))
             .children(pane::commit::render(self, cx))
+            // One overlay at a time, centred over the session (§9.12); the
+            // palette is above them all.
+            .children(popover::render(self, cx))
+            .children(files::render(self, cx))
+            .children(inspector::render(self, cx))
             .children(self.palette.clone())
     }
 }

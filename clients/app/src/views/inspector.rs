@@ -18,7 +18,7 @@ use gpui_kit::{
     Styled as _, TestSupportExt as _, Window,
 };
 
-use super::popover::{shell, Side};
+use super::popover::{overlay, shell};
 use super::{Link, Workspace};
 use crate::inspector::{Inspector, Part};
 use crate::theme::{mono, tokens, Tokens};
@@ -292,7 +292,7 @@ fn sentence(why: &str) -> String {
     agent::present::sentence(why)
 }
 
-/// The inspector over the composer, if it is open.
+/// The inspector over the session, if it is open.
 pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let open = ws.inspector.as_ref()?;
     let t = *tokens(cx);
@@ -303,6 +303,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
     let title = h_flex()
         .id("inspector-title")
         .test_support()
+        .flex_none()
         .px(px(14.))
         .py(px(10.))
         .gap(px(10.))
@@ -346,6 +347,8 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         .pt(px(12.))
         .pb(px(8.))
         .max_h(px(BODY_HEIGHT))
+        .flex_shrink(1.)
+        .min_h_0()
         .overflow_y_scroll()
         .child(match &open.state {
             State::Reading => note("reading the context…", &t).into_any_element(),
@@ -358,19 +361,22 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
             }
         });
 
-    Some(
-        shell("inspector", WIDTH, Side::Right, &t)
-            .test_support()
-            .key_context("Inspector")
-            .track_focus(&open.focus)
-            .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-                ws.inspector_key(event, window, cx);
-            }))
-            .child(title)
-            .child(body)
-            .child(foot(ready, open, &t, cx))
-            .into_any_element(),
-    )
+    let panel = shell("inspector", WIDTH, &t)
+        .test_support()
+        .key_context("Inspector")
+        .track_focus(&open.focus)
+        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
+            ws.inspector_key(event, window, cx);
+        }))
+        .child(title)
+        .child(body)
+        .child(foot(ready, open, &t, cx));
+    Some(overlay(
+        "inspector",
+        panel,
+        &t,
+        cx.listener(|ws, _, window, cx| ws.close_inspector(window, cx)),
+    ))
 }
 
 fn note(words: &'static str, t: &Tokens) -> impl IntoElement {
@@ -543,6 +549,7 @@ fn foot(
     h_flex()
         .id("inspector-foot")
         .test_support()
+        .flex_none()
         .px(px(14.))
         .py(px(10.))
         .gap(px(8.))
