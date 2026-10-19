@@ -206,20 +206,11 @@ pub(crate) fn third_turn_to_the_run() -> Vec<Beat> {
 }
 
 pub(crate) fn sessions() -> Vec<SessionRow> {
-    [
-        "Shell card says esc skip",
-        "Chips take syn_* colours",
-        "Long paste as a chip",
-    ]
-    .iter()
-    .zip(["now", "yesterday", "2d ago"])
-    .enumerate()
-    .map(|(at, (title, when))| SessionRow {
-        id: format!("s-{at}"),
-        title: (*title).to_string(),
-        when: when.to_string(),
-    })
-    .collect()
+    super::sessions::saved(&[
+        ("s-0", "Shell card says esc skip", "now"),
+        ("s-1", "Chips take syn_* colours", "yesterday"),
+        ("s-2", "Long paste as a chip", "2d ago"),
+    ])
 }
 
 /// A folder named as the board's workspace, holding the file the answer

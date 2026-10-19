@@ -217,6 +217,13 @@ impl SessionMemory for FileMemory {
         self.store.meta(session_id).await
     }
 
+    async fn set_title(&self, session_id: &str, title: &str) -> Result<(), MemoryError> {
+        self.store
+            .set_title(session_id, title)
+            .await
+            .map_err(backend_error)
+    }
+
     async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
         self.store.load(session_id).await.map_err(backend_error)
     }

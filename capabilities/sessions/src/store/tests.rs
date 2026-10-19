@@ -235,6 +235,131 @@ async fn meta_reads_the_one_session_asked_for() {
 }
 
 #[tokio::test]
+async fn a_session_is_called_its_first_message_until_it_is_named() {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    store
+        .save(&[Message::user("fix the bridge")], "m", "/w", "one", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.meta("one").await.unwrap().title.as_deref(),
+        Some("fix the bridge"),
+        "nothing named it: what it was"
+    );
+
+    store
+        .set_title("one", "  The   bridge\nrewrite ")
+        .await
+        .unwrap();
+    assert_eq!(
+        store.meta("one").await.unwrap().title.as_deref(),
+        Some("The bridge rewrite")
+    );
+    assert_eq!(
+        store.list(10).await[0].title.as_deref(),
+        Some("The bridge rewrite")
+    );
+
+    // A save of the conversation (every turn does one) keeps the name, also
+    // for a store opened again on the same directory.
+    store
+        .save(
+            &[
+                Message::user("fix the bridge"),
+                Message::assistant_text("ok"),
+            ],
+            "m",
+            "/w",
+            "one",
+            None,
+        )
+        .await
+        .unwrap();
+    let reopened = SessionStore::new(sessions.path().to_path_buf());
+    assert_eq!(
+        reopened.meta("one").await.unwrap().title.as_deref(),
+        Some("The bridge rewrite")
+    );
+
+    // Words with nothing in them take the name back.
+    reopened.set_title("one", "   ").await.unwrap();
+    assert_eq!(
+        reopened.meta("one").await.unwrap().title.as_deref(),
+        Some("fix the bridge")
+    );
+    reopened.set_title("one", "   ").await.unwrap();
+}
+
+#[tokio::test]
+async fn naming_a_session_leaves_its_place_in_the_list_and_needs_a_saved_one() {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    store
+        .save(&[Message::user("first")], "m", "/w", "older", None)
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    store
+        .save(&[Message::user("second")], "m", "/w", "newer", None)
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    store.set_title("older", "renamed").await.unwrap();
+
+    let listed = store.list(10).await;
+    assert_eq!(
+        listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+        ["newer", "older"],
+        "naming is not using"
+    );
+    assert!(matches!(
+        store.set_title("gone", "x").await.unwrap_err(),
+        SessionError::NotFound(_)
+    ));
+    assert!(matches!(
+        store.set_title("../older", "x").await.unwrap_err(),
+        SessionError::NotFound(_) | SessionError::InvalidId(_)
+    ));
+}
+
+#[tokio::test]
+async fn a_name_goes_with_its_session() {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    store
+        .save(&[Message::user("hi")], "m", "/w", "gone", None)
+        .await
+        .unwrap();
+    store.set_title("gone", "named").await.unwrap();
+    assert!(sessions.path().join("gone.title").exists());
+    store.delete("gone").await.unwrap();
+    assert!(!sessions.path().join("gone.title").exists());
+}
+
+#[tokio::test]
+async fn a_name_left_without_its_session_goes_at_the_next_prune_and_is_never_read() {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    store
+        .save(&[Message::user("kept")], "m", "/w", "kept", None)
+        .await
+        .unwrap();
+    store.set_title("kept", "Kept name").await.unwrap();
+    let stray = sessions.path().join("gone.title");
+    tokio::fs::write(&stray, "Stray").await.unwrap();
+    assert!(
+        store.meta("gone").await.is_none(),
+        "a stray name is no session"
+    );
+    assert_eq!(store.list(10).await.len(), 1);
+
+    store.prune().await;
+    assert!(!stray.exists());
+    assert!(sessions.path().join("kept.title").exists());
+}
+
+#[tokio::test]
 async fn delete_reports_the_recorded_workspace_and_removes_only_the_transcript() {
     let records = tempfile::TempDir::new().unwrap();
     let store = SessionStore::new(records.path().to_path_buf());

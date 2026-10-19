@@ -69,6 +69,7 @@ pub(crate) enum BuiltinHandler {
     Status,
     Telemetry,
     Thinking,
+    Title,
     Websearch,
 }
 
@@ -102,6 +103,7 @@ impl BuiltinCommand {
             Builtin::Status => (BuiltinHandler::Status, None),
             Builtin::Telemetry => (BuiltinHandler::Telemetry, None),
             Builtin::Thinking => (BuiltinHandler::Thinking, None),
+            Builtin::Title => (BuiltinHandler::Title, None),
             Builtin::Websearch => (BuiltinHandler::Websearch, None),
         };
         Self {

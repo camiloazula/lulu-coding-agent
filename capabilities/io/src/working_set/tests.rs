@@ -29,6 +29,9 @@ impl SessionMemory for Layouts {
     async fn list_sessions(&self, _limit: usize) -> Vec<capabilities_core::SessionMeta> {
         Vec::new()
     }
+    async fn set_title(&self, _session_id: &str, _title: &str) -> Result<(), MemoryError> {
+        Ok(())
+    }
     async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
         Err(MemoryError::NotFound(session_id.into()))
     }

@@ -9,6 +9,28 @@ use std::time::Instant;
 /// board that shows one reads the same on every machine.
 pub const STILL_HOME: &str = "/Users/you";
 
+/// The time zone a day is read in: the person's, or UTC for a window on a
+/// held clock, so a board's days are the same on every machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zone {
+    /// The person's own, with the offset in force on the day asked about (a
+    /// session saved before a change of clocks is in its own day).
+    Local,
+    /// Universal time.
+    Utc,
+}
+
+impl Zone {
+    /// The calendar day `moment` falls on in this zone.
+    #[must_use]
+    pub fn day(self, moment: chrono::DateTime<chrono::Utc>) -> chrono::NaiveDate {
+        match self {
+            Self::Local => moment.with_timezone(&chrono::Local).date_naive(),
+            Self::Utc => moment.date_naive(),
+        }
+    }
+}
+
 /// Where the window's time comes from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Clock {
@@ -36,6 +58,15 @@ impl Clock {
         match self {
             Self::Wall => std::env::home_dir(),
             Self::Still => Some(std::path::PathBuf::from(STILL_HOME)),
+        }
+    }
+
+    /// The zone days are read in: the person's, or UTC while held still.
+    #[must_use]
+    pub const fn zone(self) -> Zone {
+        match self {
+            Self::Wall => Zone::Local,
+            Self::Still => Zone::Utc,
         }
     }
 

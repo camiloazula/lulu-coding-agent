@@ -726,3 +726,20 @@ badge and its notifications are written against the Metal path.
   steps the journal still holds, treats a line as untrusted (it is
   workspace-writable and trimmed to 400 lines), and says what it could not keep.
 
+
+## Left by sessions in the sidebar (#517)
+
+- **`Show all (N)` counts what the sidebar reads, not what is stored.** A
+  workspace's saved sessions are read fifty at a time (`sessions::LIST_LIMIT`,
+  which asks the store for four times as many each round until fifty are of the
+  folder), so `N` stops at 50 where the store keeps up to 500. Search and the
+  palette still reach every session.
+- **The row's menu and rename have no live check by a person.** The headless
+  suite drives them (`tests/screenshots/sidebar.rs`); the macOS key handling of
+  a focused row (`⏎`, `⌘⌫`), the tooltip's delay and Reveal folder (Finder) are
+  for a look in `just run-app`.
+- **The sidebar's toggle in the native title bar** may lose its click to the
+  window-drag area on macOS (the bar moves the window on a press); the
+  headless test clicks it, a person must.
+- **Leaving the rename field cancels it** (only `⏎` saves). Saving on blur is
+  a one-line change in `Shell::on_rename_input` if people expect it.

@@ -150,6 +150,7 @@ async fn dispatch_builtin(
         BuiltinHandler::Status => status::status(app, op_tx).await,
         BuiltinHandler::Telemetry => info::telemetry(app),
         BuiltinHandler::Thinking => permissions::thinking(app, op_tx, arg).await,
+        BuiltinHandler::Title => session::title(app, arg).await,
         BuiltinHandler::Websearch => info::websearch(app),
     }
     SlashAction::Continue

@@ -1,7 +1,8 @@
 //! What the app keeps between launches (`app.md` §6): the window's size, the
 //! review pane's width, whether it was open and on which tab, the Settings
 //! window's size, whether the sidebar is shown, the workspaces that were open,
-//! and the order the sessions were dragged into. A small JSON file in the Lulu
+//! the ones that listed all their saved sessions, and the order the sessions
+//! were dragged into. A small JSON file in the Lulu
 //! home, written by the app and nothing else: the sessions themselves are the
 //! memory capability's and are not in it.
 
@@ -38,6 +39,10 @@ pub struct WindowState {
     /// The workspaces in the sidebar, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workspaces: Vec<PathBuf>,
+    /// The workspaces whose `Show all` was chosen: they list every saved
+    /// session, not the newest few.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub show_all: Vec<PathBuf>,
     /// The sessions you arranged by dragging, in the order you left them
     /// (session ids; the sidebar lists the ones not in it newest first, above
     /// these).
@@ -117,6 +122,7 @@ mod tests {
             settings_size: Some((1100., 760.)),
             sidebar_hidden: true,
             workspaces: vec![PathBuf::from("/a"), PathBuf::from("/b")],
+            show_all: vec![PathBuf::from("/b")],
             order: vec!["s-2".to_string(), "s-1".to_string()],
         };
         state.save(&path).unwrap();
@@ -167,5 +173,9 @@ mod tests {
         assert!(state.sidebar_hidden);
         assert_eq!(state.workspaces, [PathBuf::from("/a")]);
         assert!(state.order.is_empty(), "a file from before has no order");
+        assert!(
+            state.show_all.is_empty(),
+            "a file from before lists the newest few of every workspace"
+        );
     }
 }

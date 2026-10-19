@@ -18,19 +18,24 @@
 mod announce;
 mod arranging;
 mod closing;
+mod rows;
 mod search;
 
+pub(super) use rows::{layer as menu_layer, row_key, Renaming};
+
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use agent::capabilities_core::{SessionMemory, SessionMeta};
 use gpui_kit::component::input::InputState;
 use gpui_kit::{
-    div, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, StyleRefinement, Styled as _, Subscription,
-    Task, TestSupportExt as _, WeakEntity, Window,
+    div, App, AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, PathPromptOptions, Pixels, Render, StyleRefinement, Styled as _,
+    Subscription, Task, TestSupportExt as _, WeakEntity, Window,
 };
 
 use super::{settings, sidebar, toast, Link, Tab, Workspace};
@@ -191,6 +196,26 @@ pub struct Shell {
     compact: bool,
     /// The sessions you arranged, in order (see [`directory::arrange`]).
     order: Vec<String>,
+    /// The menu of a session's row, while it is open (see [`rows`]).
+    menu: Option<rows::Menu>,
+    /// The listener for the menu's keys, up while the menu is.
+    menu_keys: Option<Subscription>,
+    /// The title being edited in its row.
+    renaming: Option<Renaming>,
+    /// What a row's keys act on: a handle for each row, by its session's id
+    /// (`open-n` for an open session that is not saved).
+    row_focus: HashMap<String, rows::RowFocus>,
+    /// The row that takes the keyboard at the next frame.
+    focus_row: Option<String>,
+    /// The rows drawn, in order, by their keys: what `↑` and `↓` move along.
+    row_order: Vec<String>,
+    /// Where each row was last laid out, by the row's key: the menu hangs from
+    /// its `…` button, which is at the row's right. Written while the sidebar
+    /// is drawn.
+    row_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
+    /// The row the pointer is on (its key, as [`row_key`] says): its meta
+    /// gives way to its actions.
+    hovered_row: Option<String>,
     pub(super) search: Search,
     clock: Clock,
     /// The window is in front.
@@ -254,12 +279,24 @@ impl Shell {
             .iter()
             .filter(|path| path.is_dir())
             .cloned()
-            .map(Group::new)
+            .map(|path| {
+                let mut group = Group::new(path);
+                group.show_all = kept.show_all.contains(&group.path);
+                group
+            })
             .collect();
         let mut this = Self {
             sidebar_hidden: kept.sidebar_hidden,
             compact: false,
             order: kept.order.clone(),
+            menu: None,
+            menu_keys: None,
+            renaming: None,
+            row_focus: HashMap::new(),
+            focus_row: None,
+            row_order: Vec::new(),
+            row_bounds: Rc::default(),
+            hovered_row: None,
             size: kept.size,
             env,
             groups,
@@ -397,7 +434,7 @@ impl Shell {
                 Open {
                     slot,
                     id: ws.current.clone(),
-                    title: ws.title(),
+                    title: self.title_of_slot(slot, cx),
                     state: ws.state(),
                     ring: ws.ring(),
                     unread: ws.unread(),
@@ -406,9 +443,22 @@ impl Shell {
             .collect()
     }
 
-    /// The sidebar's rows, workspace by workspace, in the order `⌘1…9`
-    /// counts them.
-    pub(super) fn rows(&self, cx: &App) -> Vec<(usize, Vec<directory::Entry>)> {
+    /// What the open session `at` is called: the name its saved session was
+    /// given, else its first message.
+    pub(super) fn title_of_slot(&self, at: usize, cx: &App) -> String {
+        let Some(slot) = self.open.get(at) else {
+            return String::new();
+        };
+        let ws = slot.ws.read(cx);
+        ws.current
+            .as_deref()
+            .and_then(|id| self.title_of_saved(id))
+            .unwrap_or_else(|| ws.title())
+    }
+
+    /// What the sidebar lists, workspace by workspace: each one's open
+    /// sessions, then its saved ones in groups of days (`app.md` §7).
+    pub(super) fn listings(&self, cx: &App) -> Vec<(usize, directory::Listing)> {
         let opens = self.opens(cx);
         self.groups
             .iter()
@@ -425,23 +475,68 @@ impl Shell {
                     .collect();
                 (
                     at,
-                    directory::arrange(
-                        directory::entries(&group.saved, &here, Some(self.front)),
+                    directory::listing(
+                        &group.saved,
+                        &here,
+                        Some(self.front),
                         &self.order,
+                        group.show_all,
                     ),
                 )
             })
             .collect()
     }
 
-    /// What the session `id` is doing or when it was last used, for Pick up.
+    /// The rows the sidebar draws, workspace by workspace, in the order
+    /// `⌘1…9` counts them: what is on screen, so the rail's are the open
+    /// sessions only.
+    pub(super) fn rows(&self, cx: &App) -> Vec<(usize, Vec<directory::Entry>)> {
+        let rail = self.compact && !self.sidebar_hidden;
+        self.listings(cx)
+            .into_iter()
+            .map(|(at, listing)| {
+                let rows = if rail {
+                    listing.open
+                } else {
+                    listing.rows().cloned().collect()
+                };
+                (at, rows)
+            })
+            .collect()
+    }
+
+    /// What the session `id` is doing or when it was last used, for Pick up:
+    /// listed or not (it may be one of the saved sessions the list does not
+    /// show yet).
     #[must_use]
     pub fn meta_of(&self, id: &str, cx: &App) -> Option<String> {
-        self.rows(cx)
-            .into_iter()
-            .flat_map(|(_, rows)| rows)
-            .find(|row| row.id.as_deref() == Some(id))
-            .map(|row| row.meta)
+        let opens = self.opens(cx);
+        self.groups.iter().enumerate().find_map(|(at, group)| {
+            let here: Vec<Open> = opens
+                .iter()
+                .filter(|open| {
+                    self.open
+                        .get(open.slot)
+                        .is_some_and(|slot| slot.group == at)
+                })
+                .cloned()
+                .collect();
+            directory::entries(&group.saved, &here, Some(self.front))
+                .into_iter()
+                .find(|row| row.id.as_deref() == Some(id))
+                .map(|row| row.meta)
+        })
+    }
+
+    /// `Show all (N)` or `Show fewer`: the workspace at `at` lists every saved
+    /// session, or the newest few. Kept between launches.
+    pub fn toggle_show_all(&mut self, at: usize, cx: &mut Context<Self>) {
+        let Some(group) = self.groups.get_mut(at) else {
+            return;
+        };
+        group.show_all = !group.show_all;
+        self.keep_soon(cx);
+        cx.notify();
     }
 
     fn slot_of_key(&self, key: u64) -> Option<usize> {
@@ -925,8 +1020,24 @@ impl Shell {
             Act::CloseWorkspace if self.asks_about_a_session() => {
                 self.widen_close_to_workspace(window, cx);
             }
+            // A question about deleting is answered by its button alone: a
+            // close key keeps the session.
+            Act::CloseTop | Act::CloseSession | Act::CloseWorkspace if self.asks_to_delete() => {
+                self.answer_close(false, window, cx);
+            }
             Act::CloseTop | Act::CloseSession | Act::CloseWorkspace if self.asking.is_some() => {
                 self.answer_close(true, window, cx);
+            }
+            Act::CloseTop if self.menu.is_some() => self.close_menu(cx),
+            // With the keyboard on a sidebar row the session does not hear
+            // the key: it takes it once this update is over (it asks the
+            // window whether a close waits, which this update holds).
+            Act::CloseTop => {
+                if let Some(front) = self.front().cloned() {
+                    window.defer(cx, move |window, cx| {
+                        front.update(cx, |ws, cx| ws.run(Act::CloseTop, window, cx));
+                    });
+                }
             }
             Act::CloseSession => self.close_front_session(window, cx),
             Act::CloseWorkspace => self.close_front_workspace(window, cx),
@@ -984,7 +1095,7 @@ impl Shell {
                 let Ok(listed) = listed.await else {
                     return;
                 };
-                let rows = sessions::rows(listed, clock.now_utc());
+                let rows = sessions::rows(listed, clock.now_utc(), clock.zone());
                 let _ = this.update(cx, |shell, cx| {
                     if let Some(at) = directory::position(&shell.groups, &path) {
                         shell.groups[at].saved = rows;
@@ -1126,6 +1237,12 @@ impl Shell {
             settings_size: settings::kept_size(cx).or(self.kept.settings_size),
             sidebar_hidden: self.sidebar_hidden,
             workspaces: self.groups.iter().map(|group| group.path.clone()).collect(),
+            show_all: self
+                .groups
+                .iter()
+                .filter(|group| group.show_all)
+                .map(|group| group.path.clone())
+                .collect(),
             order: self.order.clone(),
         };
         if state != self.kept {
@@ -1243,6 +1360,7 @@ impl Render for Shell {
                 }
             });
         }
+        self.sync_row_focus(window, cx);
         let sidebar = (!self.sidebar_hidden).then(|| sidebar::render(self, window, cx));
         let gutter = self
             .sidebar_hidden
@@ -1277,6 +1395,7 @@ impl Render for Shell {
             )
             .children(toast::render(self, cx))
             .children(closing::render(self, cx))
+            .children(menu_layer(self, cx))
     }
 }
 

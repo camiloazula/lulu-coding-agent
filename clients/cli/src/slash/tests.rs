@@ -770,6 +770,101 @@ async fn session_subcommands_accept_tabs_and_newlines() {
     ));
 }
 
+/// `/title <words>` names the session the TUI is in: the list `/resume`
+/// opens says the words, and the notice is the SDK's.
+#[tokio::test]
+async fn title_names_the_session_the_list_then_shows() {
+    use agent::capabilities_core::SessionMemory as _;
+    let home = tempfile::TempDir::new().unwrap();
+    let memory = Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
+    memory
+        .save_transcript(
+            "session-1",
+            &[agent::Message::user("fix the bridge")],
+            "m",
+            "/w",
+        )
+        .await
+        .unwrap();
+    let mut app = App::new_with_runtime_capabilities(
+        Some(agent::ModelRef::new(
+            agent::ProviderName::openai(),
+            "test-model",
+        )),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
+        Some("session-1".to_string()),
+        vec![],
+        Arc::from([]),
+        crate::app::CapabilityHandles::new(
+            capability_browser::register(),
+            capability_mcp::register(),
+            memory.clone(),
+            Arc::default(),
+        ),
+    );
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/title  Bridge   rewrite").await;
+
+    assert_eq!(
+        memory
+            .session_meta("session-1")
+            .await
+            .unwrap()
+            .title
+            .as_deref(),
+        Some("Bridge rewrite")
+    );
+    assert!(matches!(
+        app.conversation.transcript.pending_blocks.as_slice(),
+        [TurnBlock::System { text }] if text == "Session titled: Bridge rewrite"
+    ));
+    assert!(op_rx.try_recv().is_err(), "the agent is not asked");
+
+    app.conversation.transcript.pending_blocks.clear();
+    handle_slash(&mut app, &op_tx, &pending_tx, "/title").await;
+    assert!(matches!(
+        app.conversation.transcript.pending_blocks.as_slice(),
+        [TurnBlock::Error { text }] if text == agent::present::TITLE_USAGE
+    ));
+    assert_eq!(
+        memory
+            .session_meta("session-1")
+            .await
+            .unwrap()
+            .title
+            .as_deref(),
+        Some("Bridge rewrite")
+    );
+}
+
+/// Before the first message is saved there is nothing to name, and the
+/// notice says what to do.
+#[tokio::test]
+async fn title_before_anything_is_saved_says_to_send_a_message() {
+    let mut app = App::new(
+        Some(agent::ModelRef::new(
+            agent::ProviderName::openai(),
+            "test-model",
+        )),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
+        None,
+        vec![],
+    );
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/title A name").await;
+
+    assert!(matches!(
+        app.conversation.transcript.pending_blocks.as_slice(),
+        [TurnBlock::Error { text }] if text == agent::present::TITLE_NOTHING_SAVED
+    ));
+}
+
 #[tokio::test]
 async fn session_subcommands_are_case_insensitive_like_acp() {
     let home = tempfile::TempDir::new().unwrap();

@@ -91,6 +91,8 @@ pub enum Builtin {
     Telemetry,
     /// `/thinking`: Settings › Effort, thinking on or off.
     Thinking,
+    /// `/title`: name this session.
+    Title,
     /// `/websearch`: Settings › Integrations, the web search section.
     Websearch,
 }
@@ -155,7 +157,7 @@ impl Entry {
 
 impl Builtin {
     /// Every builtin once, in the order a list shows them (alphabetical).
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Aside,
         Self::Browser,
         Self::Capabilities,
@@ -180,6 +182,7 @@ impl Builtin {
         Self::Status,
         Self::Telemetry,
         Self::Thinking,
+        Self::Title,
         Self::Websearch,
     ];
 
@@ -259,6 +262,11 @@ impl Builtin {
                 "Turn thinking on or off for this session; the effort is kept (Effort tab)",
             )
             .usage("on | off [--save]"),
+            // The name a session list shows instead of its first message;
+            // saved with the session (`SessionMemory::set_title`).
+            Self::Title => Entry::new("title", "Name this session in the session list")
+                .usage("words | --clear")
+                .keywords(&["rename", "name"]),
             Self::Websearch => Entry::new(
                 "websearch",
                 "Web search: the provider it uses and each one's key (Integrations tab)",

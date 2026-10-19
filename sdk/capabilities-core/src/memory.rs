@@ -30,8 +30,30 @@ pub struct SessionMeta {
     pub cwd: String,
     /// How many user turns the transcript holds.
     pub turns: usize,
-    /// The first line of the first user message, for a list row.
+    /// What a list row calls the session: the title it was given
+    /// ([`SessionMemory::set_title`]), else the first line of the first user
+    /// message.
     pub title: Option<String>,
+}
+
+/// The most characters a session's title keeps; more is cut and marked with
+/// `…`.
+pub const TITLE_MAX_CHARS: usize = 80;
+
+/// `words` as a session's title: whitespace folded to single spaces, cut at
+/// [`TITLE_MAX_CHARS`] with `…`. `None` when nothing is left, which is how a
+/// title is taken back.
+#[must_use]
+pub fn tidy_title(words: &str) -> Option<String> {
+    let folded = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    if folded.is_empty() {
+        return None;
+    }
+    let mut title: String = folded.chars().take(TITLE_MAX_CHARS).collect();
+    if folded.chars().count() > TITLE_MAX_CHARS {
+        title.push('…');
+    }
+    Some(title)
 }
 
 /// How many of the newest sessions [`SessionMemory::search_transcripts`]
@@ -306,6 +328,14 @@ pub trait SessionMemory: Send + Sync + 'static {
             .find(|meta| meta.id == session_id)
     }
 
+    /// Name the saved session `session_id`: [`tidy_title`] of `title` is what
+    /// [`SessionMeta::title`] says from then on, across saves and reloads.
+    /// Words with nothing in them take the name back, so the session is called
+    /// what its first message says again. Naming leaves the session's place
+    /// in the list (when it was last saved) as it was.
+    /// [`MemoryError::NotFound`] when no transcript is saved under the id.
+    async fn set_title(&self, session_id: &str, title: &str) -> Result<(), MemoryError>;
+
     /// The durable transcript saved under `session_id`.
     async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError>;
 
@@ -487,6 +517,21 @@ hands",
     }
 
     #[test]
+    fn a_title_is_one_line_cut_to_fit_and_nothing_takes_it_back() {
+        assert_eq!(
+            tidy_title("  fix   the\nbridge \t now ").as_deref(),
+            Some("fix the bridge now")
+        );
+        assert_eq!(tidy_title(" \n\t "), None);
+        let long = "word ".repeat(40);
+        let cut = tidy_title(&long).unwrap();
+        assert_eq!(cut.chars().count(), TITLE_MAX_CHARS + 1);
+        assert!(cut.ends_with('…'));
+        let exact = "x".repeat(TITLE_MAX_CHARS);
+        assert_eq!(tidy_title(&exact).as_deref(), Some(exact.as_str()));
+    }
+
+    #[test]
     fn memory_errors_render_for_people() {
         assert_eq!(
             MemoryError::NotFound("x".into()).to_string(),
@@ -520,6 +565,10 @@ hands",
 
         async fn list_sessions(&self, limit: usize) -> Vec<SessionMeta> {
             self.0.iter().take(limit).cloned().collect()
+        }
+
+        async fn set_title(&self, _session_id: &str, _title: &str) -> Result<(), MemoryError> {
+            Err(MemoryError::Backend("lists only".into()))
         }
 
         async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {

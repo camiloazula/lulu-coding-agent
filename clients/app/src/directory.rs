@@ -4,11 +4,13 @@
 //!
 //! A session is the memory capability's; the rows here are its saved ones
 //! (newest first, [`SessionRow`]) joined with the sessions the app has open,
-//! each of which is an agent with a state of its own.
+//! each of which is an agent with a state of its own. A workspace lists its
+//! open sessions first, then the newest saved ones under the headings of
+//! [`Age`] ([`listing`]).
 
 use std::path::{Path, PathBuf};
 
-use crate::sessions::SessionRow;
+use crate::sessions::{Age, SessionRow};
 
 /// What a session is doing, from its agent's state (`app.md` §5, §13).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +61,9 @@ pub struct Group {
     pub branch: Option<String>,
     /// Its saved sessions, newest first.
     pub saved: Vec<SessionRow>,
+    /// Show all (`Show all (N)`) was chosen: every saved session is listed,
+    /// not the newest [`SAVED_SHOWN`]. Kept between launches.
+    pub show_all: bool,
 }
 
 impl Group {
@@ -69,6 +74,7 @@ impl Group {
             path,
             branch: None,
             saved: Vec::new(),
+            show_all: false,
         }
     }
 
@@ -114,6 +120,8 @@ pub struct Entry {
     pub ring: u32,
     /// The session in front.
     pub current: bool,
+    /// The group of days it was last used in; an unsaved session is today's.
+    pub age: Age,
 }
 
 /// The rows of one workspace: the open sessions that are not saved yet first
@@ -144,6 +152,7 @@ pub fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec
             state: open.state,
             ring: open.ring,
             current: front == Some(open.slot),
+            age: Age::Today,
         });
     let listed = saved.iter().map(|row| {
         let open = is_open(row);
@@ -158,9 +167,95 @@ pub fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec
             state,
             ring: open.map_or(0, |open| open.ring),
             current: open.is_some_and(|open| front == Some(open.slot)),
+            age: row.age,
         }
     });
     unsaved.chain(listed).collect()
+}
+
+/// How many saved sessions a workspace lists before `Show all`.
+pub const SAVED_SHOWN: usize = 8;
+
+/// A group of saved sessions under its heading.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Span {
+    pub age: Age,
+    pub entries: Vec<Entry>,
+}
+
+/// What one workspace lists (`app.md` §7): its open sessions first, always,
+/// then its saved sessions that are not open under the headings of [`Age`],
+/// the newest [`SAVED_SHOWN`] of them unless all were asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Listing {
+    pub open: Vec<Entry>,
+    pub saved: Vec<Span>,
+    /// How many saved sessions the workspace has that are not open: what
+    /// `Show all (N)` counts.
+    pub total: usize,
+    /// All of them are listed (not only the newest few).
+    pub all: bool,
+}
+
+impl Listing {
+    /// Whether the list has more saved sessions than it starts with: the
+    /// row that shows the rest, or fewer, is there.
+    #[must_use]
+    pub const fn can_widen(&self) -> bool {
+        self.total > SAVED_SHOWN
+    }
+
+    /// Every row in the order it is drawn.
+    pub fn rows(&self) -> impl Iterator<Item = &Entry> {
+        self.open
+            .iter()
+            .chain(self.saved.iter().flat_map(|group| group.entries.iter()))
+    }
+}
+
+/// The listing of one workspace: `saved` newest first, `open` its open
+/// sessions, `order` what you arranged by dragging. The newest saved
+/// sessions are chosen by when they were used, not by the order you left
+/// them in; the order holds inside the open sessions and inside each group of
+/// days.
+#[must_use]
+pub fn listing(
+    saved: &[SessionRow],
+    open: &[Open],
+    front: Option<usize>,
+    order: &[String],
+    all: bool,
+) -> Listing {
+    let (open_rows, saved_rows): (Vec<Entry>, Vec<Entry>) = entries(saved, open, front)
+        .into_iter()
+        .partition(|entry| entry.slot.is_some());
+    let total = saved_rows.len();
+    let shown = if all { total } else { total.min(SAVED_SHOWN) };
+    let mut groups: Vec<Span> = Age::ALL
+        .into_iter()
+        .map(|age| Span {
+            age,
+            entries: Vec::new(),
+        })
+        .collect();
+    for entry in saved_rows.into_iter().take(shown) {
+        if let Some(group) = groups.iter_mut().find(|group| group.age == entry.age) {
+            group.entries.push(entry);
+        }
+    }
+    Listing {
+        open: arrange(open_rows, order),
+        saved: groups
+            .into_iter()
+            .filter(|group| !group.entries.is_empty())
+            .map(|group| Span {
+                age: group.age,
+                entries: arrange(group.entries, order),
+            })
+            .collect(),
+        total,
+        all,
+    }
 }
 
 /// The most ids the sidebar keeps an order for.
@@ -254,6 +349,7 @@ mod tests {
             id: id.to_string(),
             title: title.to_string(),
             when: when.to_string(),
+            age: Age::Today,
         }
     }
 

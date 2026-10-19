@@ -1084,6 +1084,57 @@ pub fn delete_session(id: &str) -> String {
     format!("Delete session {id}")
 }
 
+/// A session cannot be deleted while a turn of it runs: its save would bring
+/// it back (`docs/design/sessions.md`).
+#[must_use]
+pub fn session_in_use(id: &str) -> String {
+    format!("Session {id} is in use; finish or cancel the turn first.")
+}
+
+/// A delete named a session that is not saved.
+#[must_use]
+pub fn session_not_found(id: &str) -> String {
+    format!("Session not found: {id}")
+}
+
+/// The memory capability could not delete a session, for `why`.
+#[must_use]
+pub fn session_delete_failed(why: &str) -> String {
+    format!("Delete failed: {why}")
+}
+
+/// `Session deleted: 3fa2c1`.
+#[must_use]
+pub fn session_deleted(id: &str) -> String {
+    format!("Session deleted: {id}")
+}
+
+/// The answer to `/title` with no words.
+pub const TITLE_USAGE: &str = "Usage: /title <words>, or /title --clear for the first message";
+
+/// The flag that takes a title back, so the session is called its first
+/// message again.
+pub const TITLE_CLEAR_FLAG: &str = "--clear";
+
+/// `/title --clear`: the session is called its first message again.
+pub const TITLE_CLEARED: &str = "Session title cleared; it is called its first message again.";
+
+/// `/title` before the first message is saved: there is no session to name.
+pub const TITLE_NOTHING_SAVED: &str =
+    "Nothing is saved yet to title; send a message first, then name the session.";
+
+/// The answer to `/title`: `Session titled: Bridge rewrite`.
+#[must_use]
+pub fn title_set(title: &str) -> String {
+    format!("Session titled: {title}")
+}
+
+/// `/title` could not name the session, for `why`.
+#[must_use]
+pub fn title_failed(why: &str) -> String {
+    format!("Could not title the session: {why}")
+}
+
 /// A count of tokens in full, its thousands grouped: `262,144`. A limit is
 /// shown exactly, since it is compared with the engine's own settings.
 #[must_use]

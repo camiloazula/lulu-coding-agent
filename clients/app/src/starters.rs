@@ -187,7 +187,7 @@ pub async fn gather(
     code: Option<Arc<dyn CodeIntelligence>>,
 ) -> Starters {
     let listed = crate::sessions::workspace_sessions(|n| memory.list_sessions(n), &workspace).await;
-    let saved = crate::sessions::rows(listed, chrono::Utc::now());
+    let saved = crate::sessions::rows(listed, chrono::Utc::now(), crate::clock::Zone::Local);
     let last = saved.first().cloned();
     let pick_up = last.as_ref().map(|row| PickUp {
         id: row.id.clone(),

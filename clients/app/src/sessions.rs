@@ -1,24 +1,80 @@
 //! The sidebar's sessions (`app.md` §7): this workspace's saved sessions,
-//! newest first, read-only for now, from the memory capability that owns
-//! them. The app adds nothing to what is saved.
+//! newest first, from the memory capability that owns them, each with the
+//! group of days it falls in. The app adds nothing to what is saved.
 
 use std::future::Future;
 use std::path::Path;
 
 use agent::capabilities_core::SessionMeta;
 
+use crate::clock::Zone;
+
 /// How many of this workspace's sessions the sidebar lists.
 pub const LIST_LIMIT: usize = 50;
+
+/// The group of days a saved session was last used in (`app.md` §7): the
+/// sidebar lists a workspace's saved sessions under these headings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Age {
+    /// The same calendar day as now.
+    Today,
+    /// The day before.
+    Yesterday,
+    /// Two to seven days before.
+    Week,
+    /// Longer ago.
+    Older,
+}
+
+impl Age {
+    /// Every group, newest first: the order the sidebar lists them in.
+    pub const ALL: [Self; 4] = [Self::Today, Self::Yesterday, Self::Week, Self::Older];
+
+    /// The heading above the group.
+    #[must_use]
+    pub const fn heading(self) -> &'static str {
+        match self {
+            Self::Today => "TODAY",
+            Self::Yesterday => "YESTERDAY",
+            Self::Week => "LAST 7 DAYS",
+            Self::Older => "OLDER",
+        }
+    }
+
+    /// The group `then` falls in as of `now`, by calendar day in `zone` (a
+    /// session used at 23:50 is yesterday's at 00:10, whatever the hours
+    /// between). A time ahead of `now` is today's.
+    #[must_use]
+    pub fn of(
+        then: chrono::DateTime<chrono::Utc>,
+        now: chrono::DateTime<chrono::Utc>,
+        zone: Zone,
+    ) -> Self {
+        match zone
+            .day(now)
+            .signed_duration_since(zone.day(then))
+            .num_days()
+        {
+            ..=0 => Self::Today,
+            1 => Self::Yesterday,
+            2..=7 => Self::Week,
+            _ => Self::Older,
+        }
+    }
+}
 
 /// One row of the sidebar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRow {
     pub id: String,
-    /// The first line of its first message, or `New session` when it has
-    /// none yet.
+    /// What it is called: the name it was given (`/title`, the sidebar's
+    /// Rename), else the first line of its first message, or `New session`
+    /// when it has none yet.
     pub title: String,
     /// When it was last used: `2h ago`.
     pub when: String,
+    /// The group of days it falls in.
+    pub age: Age,
 }
 
 /// This workspace's saved sessions, newest first, [`LIST_LIMIT`] at most.
@@ -53,11 +109,17 @@ where
     }
 }
 
-/// The sidebar's rows for `sessions`, as of `now`.
-pub fn rows(sessions: Vec<SessionMeta>, now: chrono::DateTime<chrono::Utc>) -> Vec<SessionRow> {
+/// The sidebar's rows for `sessions`, as of `now`, their days read in `zone`.
+pub fn rows(
+    sessions: Vec<SessionMeta>,
+    now: chrono::DateTime<chrono::Utc>,
+    zone: Zone,
+) -> Vec<SessionRow> {
     sessions
         .into_iter()
         .map(|meta| SessionRow {
+            age: chrono::DateTime::parse_from_rfc3339(&meta.timestamp)
+                .map_or(Age::Older, |then| Age::of(then.to_utc(), now, zone)),
             title: meta
                 .title
                 .filter(|title| !title.trim().is_empty())
@@ -117,19 +179,45 @@ mod tests {
             here.path(),
         ));
         assert_eq!(
-            rows(listed, now),
+            rows(listed, now, Zone::Utc),
             [
                 SessionRow {
                     id: "a".to_string(),
                     title: "map the shell card".to_string(),
                     when: "2h ago".to_string(),
+                    age: Age::Today,
                 },
                 SessionRow {
                     id: "c".to_string(),
                     title: "New session".to_string(),
                     when: "yesterday".to_string(),
+                    age: Age::Yesterday,
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn a_session_falls_in_the_group_of_its_calendar_day_in_the_persons_zone() {
+        let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap().to_utc();
+        let utc = Zone::Utc;
+        let now = at("2026-10-19T00:10:00Z");
+        for (then, age) in [
+            ("2026-10-19T00:05:00Z", Age::Today),
+            ("2026-10-18T23:50:00Z", Age::Yesterday),
+            ("2026-10-17T12:00:00Z", Age::Week),
+            ("2026-10-12T12:00:00Z", Age::Week),
+            ("2026-10-11T12:00:00Z", Age::Older),
+            ("2026-10-19T09:00:00Z", Age::Today),
+        ] {
+            assert_eq!(Age::of(at(then), now, utc), age, "{then}");
+        }
+        // Ten minutes apart across midnight: two days.
+        let (then, now) = (at("2026-10-18T23:55:00Z"), at("2026-10-19T00:05:00Z"));
+        assert_eq!(Age::of(then, now, Zone::Utc), Age::Yesterday);
+        assert_eq!(
+            Age::ALL.map(Age::heading),
+            ["TODAY", "YESTERDAY", "LAST 7 DAYS", "OLDER"]
         );
     }
 

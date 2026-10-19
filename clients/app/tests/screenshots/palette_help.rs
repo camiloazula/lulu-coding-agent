@@ -109,11 +109,13 @@ fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspa
                                 id: "s-0".to_string(),
                                 title: "Shell card says esc skip".to_string(),
                                 when: "now".to_string(),
+                                age: lulu_app::sessions::Age::Today,
                             },
                             SessionRow {
                                 id: "s-1".to_string(),
                                 title: "Chips take syn_* colours".to_string(),
                                 when: "yesterday".to_string(),
+                                age: lulu_app::sessions::Age::Yesterday,
                             },
                         ],
                         Some("s-0".to_string()),

@@ -3156,6 +3156,42 @@ async fn effort_and_profile_take_save() {
     assert!(saved.contains("      openai: high\n"), "{saved}");
 }
 
+/// `/title <words>` names the thread's saved conversation, in the SDK's
+/// words; before anything is saved it says to send a message first.
+#[tokio::test]
+async fn title_names_the_threads_saved_conversation() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/title too early").await?;
+        harness
+            .store
+            .save_transcript(
+                RESERVED_ID,
+                &[Message::user("fix the bridge")],
+                "openai:alpha",
+                &harness.dir.0.to_string_lossy(),
+            )
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        prompt(&cx, &sid, "/title  Bridge   rewrite").await?;
+        prompt(&cx, &sid, "/title").await?;
+        Ok(())
+    })
+    .await;
+    let titled = harness.store.session_meta(RESERVED_ID).await.unwrap();
+    assert_eq!(titled.title.as_deref(), Some("Bridge rewrite"));
+    let client = harness.client.lock().unwrap();
+    let said = agent_messages(&client);
+    assert_eq!(
+        said,
+        [
+            format!("✗ {}", agent::present::TITLE_NOTHING_SAVED),
+            "Session titled: Bridge rewrite".to_string(),
+            format!("✗ {}", agent::present::TITLE_USAGE),
+        ]
+    );
+}
+
 /// `/resume delete <id>` asks first (§9.11): a permission request titled
 /// `Delete session <id>?` with `Delete` and `Keep`; only `Delete` deletes,
 /// and a question closed unanswered keeps the session, over the wire.

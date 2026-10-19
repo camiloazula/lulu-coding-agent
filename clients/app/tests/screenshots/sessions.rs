@@ -59,14 +59,53 @@ fn facts() -> Facts {
     Facts::new(agent::Config::default(), Some(model))
 }
 
+/// The moment the boards' saved sessions are read at: the clock a held
+/// window would show, so the days and the words below do not move.
+pub(crate) fn board_now() -> chrono::DateTime<chrono::Utc> {
+    chrono::DateTime::parse_from_rfc3339("2026-10-19T12:00:00Z")
+        .unwrap()
+        .to_utc()
+}
+
+/// How long before [`board_now`] a scripted row's words say it was used:
+/// `now`, `5m ago`, `2h ago`, `yesterday` and `3d ago`.
+fn ago(when: &str) -> chrono::Duration {
+    let when = when.trim();
+    if when == "yesterday" {
+        return chrono::Duration::hours(26);
+    }
+    let figure = |suffix: &str| {
+        when.strip_suffix(suffix)
+            .and_then(|figure| figure.parse::<i64>().ok())
+    };
+    if let Some(minutes) = figure("m ago") {
+        chrono::Duration::minutes(minutes)
+    } else if let Some(hours) = figure("h ago") {
+        chrono::Duration::hours(hours)
+    } else if let Some(days) = figure("d ago") {
+        chrono::Duration::days(days)
+    } else {
+        chrono::Duration::zero()
+    }
+}
+
+/// Saved sessions as the memory capability lists them (an id, a title and a
+/// time saved) read by the app's own code ([`lulu_app::sessions::rows`]): the
+/// words and the group of days come from the timestamp, as in the window.
 pub(crate) fn saved(list: &[(&str, &str, &str)]) -> Vec<SessionRow> {
-    list.iter()
-        .map(|(id, title, when)| SessionRow {
+    let now = board_now();
+    let metas = list
+        .iter()
+        .map(|(id, title, when)| agent::capabilities_core::SessionMeta {
             id: (*id).to_string(),
-            title: (*title).to_string(),
-            when: (*when).to_string(),
+            timestamp: (now - ago(when)).to_rfc3339(),
+            model: String::new(),
+            cwd: String::new(),
+            turns: 1,
+            title: Some((*title).to_string()),
         })
-        .collect()
+        .collect();
+    lulu_app::sessions::rows(metas, now, lulu_app::clock::Zone::Utc)
 }
 
 /// A scripted session in `path`, saved as `id`, on a still clock.
@@ -674,7 +713,7 @@ pub(crate) fn states_and_switching(mut cx: HeadlessAppContext) {
     assert_eq!(rows[0].1, "now", "an empty session has nothing to say");
     assert_eq!(rows[1].1, "running");
     assert_eq!(rows[2].1, "stopped early", "{rows:?}");
-    assert_eq!(rows[3].1, "2d ago");
+    assert_eq!(rows[3].1, "2 days ago");
     assert_eq!(rows[4].1, "waiting on you");
     assert_eq!(rows[5].1, "done", "{rows:?}");
     // The one in front is marked.
@@ -716,7 +755,7 @@ pub(crate) fn states_and_switching(mut cx: HeadlessAppContext) {
     assert_eq!(rig.front(&mut cx), 3);
     assert_eq!(
         rig.row(&mut cx, 5).1,
-        "3d ago",
+        "3 days ago",
         "looked at, it says when it was used again"
     );
     // `⌘1` is back where the text and the pane were left.

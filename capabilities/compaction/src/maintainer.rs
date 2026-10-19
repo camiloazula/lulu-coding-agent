@@ -220,6 +220,10 @@ mod tests {
             Vec::new()
         }
 
+        async fn set_title(&self, _session_id: &str, _title: &str) -> Result<(), MemoryError> {
+            Ok(())
+        }
+
         async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
             self.accesses.fetch_add(1, Ordering::SeqCst);
             self.transcripts

@@ -21,6 +21,8 @@ gpui_kit::assets::icon_assets!(
         CirclePause,
         Play,
         ArrowRight,
+        Trash,
+        Folder,
     ]
 );
 
@@ -69,6 +71,10 @@ mod tests {
             "icons/arrow-right.svg",
             "icons/sparkles.svg",
             "icons/corner-down-right.svg",
+            "icons/trash.svg",
+            "icons/folder.svg",
+            "icons/ellipsis.svg",
+            "icons/panel-right.svg",
         ] {
             let svg = AppAssets.load(path).unwrap();
             assert!(svg.is_some_and(|svg| svg.starts_with(b"<svg")), "{path}");

@@ -1,34 +1,41 @@
 //! The sidebar (`app.md` §7): 260 px of `sunk` running to the window's top
-//! edge, the window controls in its top row, a search over every session's
-//! title and transcript, then each open workspace as a group (its name, its
-//! branch and a new-session button) with its sessions under it, each with the
-//! state its agent is in, and at the foot Open workspace…, Settings, Skills
-//! and Help. The current session carries the `accent` bar.
+//! edge, the window controls in its top row with the sidebar's toggle at its
+//! right, a search over every session's title and transcript, then each open
+//! workspace as a group (its name, its branch and a new-session button): its
+//! open sessions first, each with the state its agent is in, then its saved
+//! sessions under TODAY, YESTERDAY, LAST 7 DAYS and OLDER, the newest eight
+//! and a `Show all (N)` row. At the foot Open workspace…, Settings, Skills and
+//! Help. The current session carries the `accent` bar.
 //!
-//! Drag a workspace by its header, or a session by its row, to arrange them
-//! (kept between launches); a workspace's header counts the turns that
-//! finished since you last looked at it. Under 1180 px the window shows the
-//! sidebar as a rail of state icons ([`rail`]); `⌘B` hides it as well.
+//! A row is a glyph, a title and, at the right, its meta (when it was used,
+//! or what it is doing); under the pointer, or with the keyboard on it, the
+//! meta gives way to a pencil (Rename) and `…` (its menu, also on a right
+//! click). Drag a workspace by its header, or a session by its row, to arrange
+//! them within their group (kept between launches); a workspace's header
+//! counts the turns that finished since you last looked at it. Under 1180 px
+//! the window shows the open sessions as a rail of state icons ([`rail`]);
+//! `⌘B` hides it as well.
 //!
 //! With the sidebar hidden (`⌘B`) the window controls sit over the
 //! transcript's top-left gutter with the toggle beside them and the current
 //! session's title and workspace in muted after it, so the folder is never
 //! out of sight ([`gutter`]).
 
-use gpui_kit::component::input::Input;
+use gpui_kit::component::input::{Escape, IndentInline, Input, MoveDown};
 use gpui_kit::component::{h_flex, v_flex, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, AppContext as _, Context, FontWeight, HighlightStyle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, TestSupportExt as _, Window,
+    div, px, AnyElement, AppContext as _, ClickEvent, Context, FontWeight, HighlightStyle,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledText, TestSupportExt as _, Window,
 };
 
 use agent::commands::Builtin;
 
 use super::keycap::keycap;
 use super::shell::{Hit, Shell};
-use crate::directory::{Entry, State};
+use crate::directory::{Entry, Listing, Span, State};
 use crate::icons::{self, Chrome, Glyph};
 use crate::keymap::{self, Act, Do};
 use crate::theme::{mono, tokens, Tokens};
@@ -45,8 +52,13 @@ pub(super) const RAIL_WIDTH: f32 = 72.;
 enum Drag {
     /// The workspace at this place.
     Workspace(usize),
-    /// A saved session, of the workspace at `group`.
-    Session { group: usize, id: String },
+    /// A saved session, of the workspace at `group`, in the group of days
+    /// `span` (none for an open one): it moves within its own.
+    Session {
+        group: usize,
+        id: String,
+        span: Option<crate::sessions::Age>,
+    },
 }
 
 /// What follows the pointer while something is dragged: its name.
@@ -71,7 +83,7 @@ impl Render for Ghost {
 }
 
 /// The sidebar.
-pub(super) fn render(shell: &Shell, _window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let t = *tokens(cx);
     if shell.compact() {
         return rail(shell, &t, cx).into_any_element();
@@ -80,7 +92,7 @@ pub(super) fn render(shell: &Shell, _window: &mut Window, cx: &mut Context<Shell
     let body = if searching {
         results(shell, &t, cx)
     } else {
-        groups(shell, &t, cx)
+        groups(shell, window, &t, cx)
     };
     v_flex()
         .id("sidebar")
@@ -91,10 +103,18 @@ pub(super) fn render(shell: &Shell, _window: &mut Window, cx: &mut Context<Shell
         .bg(t.sunk)
         .border_r_1()
         .border_color(t.line)
-        // The window controls sit in the sidebar's top row; the row moves
-        // the window.
-        .child(TitleBar::new().bg(t.sunk).border_b_0())
-        .child(search_field(shell, &t))
+        // The window controls sit in the sidebar's top row, the sidebar's
+        // toggle at its right; the row moves the window.
+        .child(
+            TitleBar::new().bg(t.sunk).border_b_0().child(
+                h_flex()
+                    .w_full()
+                    .justify_end()
+                    .pr(px(10.))
+                    .child(toggle_sidebar("sidebar-toggle", false, &t)),
+            ),
+        )
+        .child(search_field(shell, &t, cx))
         .child(
             v_flex()
                 .id("sessions")
@@ -111,7 +131,7 @@ pub(super) fn render(shell: &Shell, _window: &mut Window, cx: &mut Context<Shell
 
 /// The search: a field in the shape of the board's, with its key at the
 /// right.
-fn search_field(shell: &Shell, t: &Tokens) -> impl IntoElement {
+fn search_field(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     h_flex()
         .id("search")
         .test_support()
@@ -127,6 +147,16 @@ fn search_field(shell: &Shell, t: &Tokens) -> impl IntoElement {
         .rounded(px(4.))
         .bg(t.bg)
         .text_size(px(12.))
+        // `⇥` and `↓` go on to the rows below: the field's own actions for
+        // them (indent, move down) are taken before it does.
+        .capture_action(cx.listener(|shell, _: &IndentInline, window, cx| {
+            shell.enter_rows(window, cx);
+            cx.stop_propagation();
+        }))
+        .capture_action(cx.listener(|shell, _: &MoveDown, window, cx| {
+            shell.enter_rows(window, cx);
+            cx.stop_propagation();
+        }))
         .child(Chrome::Search.painted(t.hint))
         .child(
             div().flex_1().min_w_0().child(
@@ -148,21 +178,86 @@ fn search_field(shell: &Shell, t: &Tokens) -> impl IntoElement {
 }
 
 /// The workspaces and their sessions.
-fn groups(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement> {
-    let rows = shell.rows(cx);
+fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement> {
     let mut out = Vec::new();
     let mut number = 0_usize;
-    for (at, entries) in rows {
+    for (at, listing) in shell.listings(cx) {
         let group = &shell.groups()[at];
         let unread = shell.unread_in(at, cx);
         out.push(header(at, group, unread, t, cx).into_any_element());
-        for entry in entries {
-            out.push(session(at, number, entry, t, cx).into_any_element());
+        for entry in &listing.open {
+            let place = Place {
+                group: at,
+                number,
+                span: None,
+            };
+            out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
             number += 1;
+        }
+        for span in &listing.saved {
+            out.push(heading(at, span, t).into_any_element());
+            for entry in &span.entries {
+                let place = Place {
+                    group: at,
+                    number,
+                    span: Some(span.age),
+                };
+                out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
+                number += 1;
+            }
+        }
+        if listing.can_widen() {
+            out.push(show_all(at, &listing, t, cx).into_any_element());
         }
         out.push(end_of(at, t, cx).into_any_element());
     }
     out
+}
+
+/// The heading above a group of days: `TODAY`, `YESTERDAY`, `LAST 7 DAYS`,
+/// `OLDER`, in `hint` as the palette's groups are.
+fn heading(at: usize, span: &Span, t: &Tokens) -> impl IntoElement {
+    div()
+        .id(("span", at * 4 + span.age as usize))
+        .test_support()
+        .aria_label(span.age.heading())
+        .px(px(12.))
+        .pt(px(10.))
+        .pb(px(2.))
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(t.hint)
+        .child(span.age.heading())
+}
+
+/// The row that lists the rest of a workspace's saved sessions, or fewer
+/// again.
+fn show_all(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    let words: SharedString = if listing.all {
+        "Show fewer".into()
+    } else {
+        format!("Show all ({})", listing.total).into()
+    };
+    h_flex()
+        .id(("show-all", at))
+        .test_support()
+        .aria_label(words.clone())
+        .h(px(28.))
+        .pl(px(37.))
+        .pr(px(8.))
+        .gap(px(8.))
+        .items_center()
+        .rounded(px(4.))
+        .cursor_pointer()
+        .text_size(px(12.5))
+        .text_color(muted)
+        .hover(move |row| row.bg(raised).text_color(text))
+        // Folded while it lists the newest few, unfolded once it lists all
+        // (§5: the turn's chevrons).
+        .child(Glyph::fold(listing.all).element(t))
+        .child(words)
+        .on_click(cx.listener(move |shell, _, _, cx| shell.toggle_show_all(at, cx)))
 }
 
 /// The gap after a workspace's last row: a session dropped here goes last in
@@ -176,7 +271,10 @@ fn end_of(group: usize, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement
         .rounded(px(2.))
         .drag_over::<Drag>(move |gap, _, _, _| gap.bg(raised))
         .on_drop(cx.listener(move |shell, drag: &Drag, _, cx| {
-            if let Drag::Session { group: from, id } = drag {
+            if let Drag::Session {
+                group: from, id, ..
+            } = drag
+            {
                 if *from == group {
                     shell.move_session(group, id, None, cx);
                 }
@@ -214,7 +312,7 @@ fn header(
         .drag_over::<Drag>(move |header, _, _, _| header.bg(raised))
         .on_drop(cx.listener(move |shell, drag: &Drag, _, cx| match drag {
             Drag::Workspace(from) => shell.move_workspace(*from, at, cx),
-            Drag::Session { group, id } if *group == at => {
+            Drag::Session { group, id, .. } if *group == at => {
                 shell.move_session_first(at, id, cx);
             }
             Drag::Session { .. } => {}
@@ -336,25 +434,72 @@ fn state_icon(state: State, ring: u32, t: &Tokens) -> Option<AnyElement> {
     }
 }
 
-/// One session's row, in the workspace at `group`. A saved one is dragged to
-/// another place in its workspace; dropped on a row, it goes in front of it,
-/// and on the gap after the last ([`end_of`]), last.
-fn session(
+/// Where a row is drawn: its workspace, its number in the sidebar (ids and
+/// `⌘1…9` count by it), and the group of days it is under (none for an open
+/// session, which sits above them).
+#[derive(Clone, Copy)]
+struct Place {
     group: usize,
     number: usize,
+    span: Option<crate::sessions::Age>,
+}
+
+/// One session's row, in the workspace at `place.group`: its state's glyph,
+/// its title and, at the right, its meta; under the pointer or with the
+/// keyboard on it the meta gives way to the pencil and `…` (the row keeps its
+/// height), and while it is renamed the title is a field. A saved one is
+/// dragged to another place in its group of days; dropped on a row, it goes in
+/// front of it, and on the gap after the last ([`end_of`]), last.
+fn session(
+    place: Place,
     entry: Entry,
+    shell: &Shell,
+    window: &Window,
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
+    let Place {
+        group,
+        number,
+        span,
+    } = place;
     let (slot, id) = (entry.slot, entry.id.clone());
     let waiting = entry.state == State::Waiting;
-    let row: SharedString = format!("session-row-{number}").into();
-    let close_label: SharedString = format!("Close {}", entry.title).into();
-    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    let raised = t.raised;
+    let key = super::shell::row_key(&entry);
+    let renaming = shell
+        .renaming()
+        .is_some_and(|renaming| id.as_deref() == Some(renaming.id()));
+    let handle = shell.row_handle(&key).cloned();
+    let acts_shown = handle
+        .as_ref()
+        .is_some_and(|handle| handle.is_focused(window))
+        || shell.is_hovered(&key)
+        || shell.menu_is_for(&entry);
+    let menu_here = shell.menu_is_for(&entry);
+    let title = if renaming {
+        shell
+            .renaming()
+            .map(|renaming| rename_field(number, renaming, t, cx).into_any_element())
+    } else {
+        None
+    }
+    .unwrap_or_else(|| {
+        div()
+            .id(("session-title", number))
+            .test_support()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_size(px(13.))
+            .text_color(if entry.current { t.text } else { t.muted })
+            .child(SharedString::from(entry.title.clone()))
+            .into_any_element()
+    });
+    let menu_entry = entry.clone();
     h_flex()
         .id(("session", number))
         .test_support()
-        .group(row.clone())
         .relative()
         .aria_label(SharedString::from(entry.title.clone()))
         .aria_value(SharedString::from(entry.meta.clone()))
@@ -365,27 +510,92 @@ fn session(
         .rounded(px(4.))
         .cursor_pointer()
         // The current row is `raised` alone (§5: no glyph for focus).
-        .when(entry.current, |el| el.bg(t.raised))
-        .hover({
-            let raised = t.raised;
-            move |row| row.bg(raised)
+        .when(entry.current || menu_here, |el| el.bg(t.raised))
+        .hover(move |row| row.bg(raised))
+        .on_hover(cx.listener({
+            let key = key.clone();
+            move |shell, on: &bool, _, cx| shell.hover_row(&key, *on, cx)
+        }))
+        .when_some(handle, |row, handle| {
+            row.track_focus(&handle)
+                .tab_stop(true)
+                .on_key_down(cx.listener({
+                    let (key, entry) = (key.clone(), entry.clone());
+                    move |shell, event: &KeyDownEvent, window, cx| {
+                        // The field has its own keys.
+                        if shell.renaming().is_some() {
+                            return;
+                        }
+                        let stroke = &event.keystroke;
+                        let id = entry.id.as_deref();
+                        let plain = !stroke.modifiers.modified();
+                        match (stroke.key.as_str(), stroke.modifiers.platform, plain) {
+                            ("up", _, true) => shell.move_row_focus(&key, -1, window, cx),
+                            ("down", _, true) => shell.move_row_focus(&key, 1, window, cx),
+                            ("escape", _, true) => shell.leave_rows(cx),
+                            // `⏎` and space open it: the click GPUI makes of them.
+                            ("f2", _, true) => {
+                                if let Some(id) = id {
+                                    shell.rename_session(id, window, cx);
+                                }
+                            }
+                            ("backspace" | "delete", true, _) => {
+                                if let Some(id) = id {
+                                    shell.delete_session(id, window, cx);
+                                }
+                            }
+                            // The context-menu key, `⇧F10` and `⌘.`.
+                            ("menu" | "f10", _, _) | (".", true, _) => {
+                                shell.open_menu(group, &entry, None, window, cx);
+                            }
+                            _ => return,
+                        }
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }
+                }))
         })
-        .when_some(id.clone(), |row, id| {
+        .when_some(id.clone().filter(|_| !renaming), |row, id| {
             let (ghost, target) = (SharedString::from(entry.title.clone()), id.clone());
-            row.on_drag(Drag::Session { group, id }, move |_, _, _, cx| {
+            row.on_drag(Drag::Session { group, id, span }, move |_, _, _, cx| {
                 cx.new(|_| Ghost {
                     label: ghost.clone(),
                 })
             })
             .drag_over::<Drag>(move |row, _, _, _| row.bg(raised))
             .on_drop(cx.listener(move |shell, drag: &Drag, _, cx| {
-                if let Drag::Session { group: from, id } = drag {
-                    if *from == group {
+                if let Drag::Session {
+                    group: from,
+                    id,
+                    span: from_span,
+                } = drag
+                {
+                    if *from == group && *from_span == span {
                         shell.move_session(group, id, Some(&target), cx);
                     }
                 }
             }))
         })
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |shell, event: &MouseDownEvent, window, cx| {
+                shell.open_menu(group, &menu_entry, Some(event.position), window, cx);
+            }),
+        )
+        // Where the row is laid out, for its menu to hang from.
+        .child(
+            gpui_kit::canvas(
+                {
+                    let (bounds, key) = (shell.row_bounds(), key);
+                    move |row, _, _| {
+                        bounds.borrow_mut().insert(key, row);
+                    }
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
         .child(
             div()
                 .w(px(3.))
@@ -401,15 +611,7 @@ fn session(
                 .flex_none()
                 .children(state_icon(entry.state, entry.ring, t)),
         )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(px(13.))
-                .text_color(if entry.current { t.text } else { t.muted })
-                .child(entry.title),
-        )
+        .child(title)
         .child(
             div()
                 .id(("session-meta", number))
@@ -417,43 +619,143 @@ fn session(
                 .flex_none()
                 .text_size(px(11.))
                 .text_color(if waiting { t.warn } else { t.hint })
-                .child(SharedString::from(entry.meta)),
+                .child(SharedString::from(entry.meta.clone()))
+                .when(renaming || acts_shown, gpui_kit::Styled::hidden),
         )
-        // An open session closes from its row; a saved one has nothing to
-        // close.
-        .children(slot.map(|at| {
-            div()
-                .id(("session-close", number))
-                .test_support()
-                .flex()
-                .items_center()
-                .justify_center()
-                // Over the time, at the row's right, so the row reads the
-                // same until it is hovered.
-                .absolute()
-                .right(px(4.))
-                .top(px(5.))
-                .size(px(20.))
-                .rounded(px(4.))
-                .cursor_pointer()
-                .text_color(muted)
-                .bg(t.raised)
-                .invisible()
-                .group_hover(row, gpui_kit::Styled::visible)
-                .hover(move |button| button.bg(raised).text_color(text))
-                .aria_label(close_label)
-                .child(Chrome::Remove.icon())
-                .on_click(cx.listener(move |shell, _, window, cx| {
-                    cx.stop_propagation();
-                    shell.close_session(at, window, cx);
-                }))
-        }))
-        .on_click(
-            cx.listener(move |shell, _, window, cx| match (slot, id.clone()) {
+        .child(actions(
+            place,
+            &entry,
+            Look {
+                shown: acts_shown,
+                menu_here,
+                renaming,
+            },
+            t,
+            cx,
+        ))
+        .on_click(cx.listener(move |shell, event: &ClickEvent, window, cx| {
+            if event.is_right_click()
+                || shell
+                    .renaming()
+                    .is_some_and(|r| id.as_deref() == Some(r.id()))
+            {
+                return;
+            }
+            match (slot, id.clone()) {
                 (Some(at), _) => shell.switch_to(at, window, cx),
                 (None, Some(id)) => shell.open_session(&id, None, window, cx),
                 (None, None) => {}
-            }),
+            }
+        }))
+}
+
+/// The title as a field in its row, with an `accent` border: `⏎` saves it,
+/// `esc` leaves it as it was.
+fn rename_field(
+    number: usize,
+    renaming: &super::shell::Renaming,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    div()
+        .id(("session-rename", number))
+        .test_support()
+        .flex_1()
+        .min_w_0()
+        .h(px(24.))
+        .px(px(6.))
+        .flex()
+        .items_center()
+        .border_1()
+        .border_color(t.accent)
+        .rounded(px(4.))
+        .bg(t.bg)
+        .text_size(px(13.))
+        .text_color(t.text)
+        .aria_label("Session title")
+        .on_action(cx.listener(|shell, _: &Escape, window, cx| {
+            shell.finish_rename(false, window, cx);
+        }))
+        .child(
+            div().w_full().child(
+                Input::new(&renaming.input)
+                    .appearance(false)
+                    .bordered(false)
+                    .aria_label("Session title"),
+            ),
+        )
+}
+
+/// How a row's actions are drawn: shown (the pointer or the keyboard is on the
+/// row, or its menu is open), whether its menu is the open one, and whether
+/// its title is being edited (no actions then).
+#[derive(Clone, Copy)]
+struct Look {
+    shown: bool,
+    menu_here: bool,
+    renaming: bool,
+}
+
+/// The pencil and `…` that replace a row's meta under the pointer or with
+/// the keyboard on it: the same column, two 22 px buttons. An unsaved
+/// session has no name to edit, so it has `…` alone.
+fn actions(
+    place: Place,
+    entry: &Entry,
+    look: Look,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let Place { group, number, .. } = place;
+    let Look {
+        shown,
+        menu_here,
+        renaming,
+    } = look;
+    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    let button = move |id: &'static str, chrome: Chrome, label: &'static str, on: bool| {
+        div()
+            .id((id, number))
+            .test_support()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(22.))
+            .rounded(px(4.))
+            .cursor_pointer()
+            .text_color(if on { text } else { muted })
+            .when(on, |button| button.bg(raised))
+            .hover(move |button| button.bg(raised).text_color(text))
+            .aria_label(label)
+            .child(chrome.icon())
+    };
+    let id = entry.id.clone();
+    let menu_entry = entry.clone();
+    h_flex()
+        .id(("session-actions", number))
+        .test_support()
+        .hidden()
+        .flex_none()
+        .gap(px(2.))
+        // Over the right padding, as the board's: the buttons' column ends
+        // where the meta's did.
+        .mr(px(-4.))
+        .when(shown && !renaming, gpui_kit::Styled::flex)
+        .children(id.map(|id| {
+            button("session-rename-button", Chrome::Edit, "Rename", false).on_click(cx.listener(
+                move |shell, _, window, cx| {
+                    cx.stop_propagation();
+                    shell.rename_session(&id, window, cx);
+                },
+            ))
+        }))
+        .child(
+            button("session-more", Chrome::More, "More", menu_here).on_click(cx.listener(
+                move |shell, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    shell.open_menu(group, &menu_entry, None, window, cx);
+                },
+            )),
         )
 }
 
@@ -562,14 +864,15 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
 /// hides it. A session with nothing to say is a dot; the current one carries
 /// the `accent` bar and `raised`, as in the full sidebar.
 fn rail(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
-    let rows = shell.rows(cx);
     let mut body: Vec<AnyElement> = Vec::new();
     let mut number = 0_usize;
-    for (at, entries) in rows {
+    // The open sessions alone: the saved ones are the sidebar's, and the
+    // palette's Sessions group searches them.
+    for (at, listing) in shell.listings(cx) {
         let group = &shell.groups()[at];
         let unread = shell.unread_in(at, cx);
         body.push(rail_group(at, group, unread, t).into_any_element());
-        for entry in entries {
+        for entry in listing.open {
             body.push(rail_session(number, entry, t, cx).into_any_element());
             number += 1;
         }
@@ -800,6 +1103,51 @@ fn nav(t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
         }))
 }
 
+/// A 24 px toggle of a panel in the window's corner: a `hint` icon, `raised`
+/// under the pointer, a tooltip that names the key; a press asks for what
+/// the key asks for.
+pub(super) fn panel_toggle(
+    id: &'static str,
+    chrome: Chrome,
+    label: &'static str,
+    act: Act,
+    t: &Tokens,
+) -> impl IntoElement {
+    let tip = keymap::tip(label, act);
+    let (raised, text) = (t.raised, t.text);
+    div()
+        .id(id)
+        .test_support()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(24.))
+        .rounded(px(4.))
+        .cursor_pointer()
+        .text_color(t.hint)
+        .hover(move |button| button.bg(raised).text_color(text))
+        .aria_label(label)
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+        })
+        .child(chrome.icon())
+        .on_click(move |_, window, cx| {
+            window.dispatch_action(Box::new(Do(act)), cx);
+        })
+}
+
+/// The sidebar's toggle (`⌘B`): in the sidebar's top row, beside the window
+/// controls, and, once it is hidden, in the gutter where they stay.
+fn toggle_sidebar(id: &'static str, hidden: bool, t: &Tokens) -> impl IntoElement {
+    let words = if hidden {
+        "Show sidebar"
+    } else {
+        "Hide sidebar"
+    };
+    panel_toggle(id, Chrome::Sidebar, words, Act::ToggleSidebar, t)
+}
+
 /// With the sidebar hidden: the toggle, and the session's title and
 /// workspace in muted, over the transcript's top-left gutter, after the
 /// window controls.
@@ -814,10 +1162,9 @@ pub(super) fn gutter(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            (ws.title(), folder)
+            (shell.title_of_slot(shell.front_index(), cx), folder)
         })
         .unwrap_or_default();
-    let (raised, muted, text) = (t.raised, t.muted, t.text);
     h_flex()
         .id("gutter")
         .test_support()
@@ -829,24 +1176,7 @@ pub(super) fn gutter(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
         .items_center()
         // After the native window controls.
         .pl(px(80.))
-        .child(
-            div()
-                .id("show-sidebar")
-                .test_support()
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(24.))
-                .rounded(px(4.))
-                .cursor_pointer()
-                .text_color(muted)
-                .hover(move |button| button.bg(raised).text_color(text))
-                .aria_label("Show the sidebar")
-                .child(Chrome::Sidebar.icon())
-                .on_click(cx.listener(|_, _, window, cx| {
-                    window.dispatch_action(Box::new(Do(Act::ToggleSidebar)), cx);
-                })),
-        )
+        .child(toggle_sidebar("show-sidebar", true, &t))
         .child(
             div()
                 .id("gutter-title")

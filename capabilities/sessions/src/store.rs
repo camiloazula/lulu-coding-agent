@@ -1,4 +1,4 @@
-use capabilities_core::SessionMeta;
+use capabilities_core::{tidy_title, SessionMeta};
 use chrono::Utc;
 use model::{normalize_messages_default, Message};
 use serde::{Deserialize, Serialize};
@@ -88,9 +88,10 @@ struct PartHead {
 }
 
 /// What a session is about, from its first user message: the first line,
-/// without the context lulu appends to a prompt, cut to fit a list row.
+/// without the context lulu appends to a prompt, cut to fit a list row. What
+/// a session was named ([`SessionStore::set_title`]) wins over it.
 fn session_title(messages: &[RoleTag]) -> Option<String> {
-    const MAX_CHARS: usize = 80;
+    const MAX_CHARS: usize = capabilities_core::TITLE_MAX_CHARS;
     let text = messages
         .iter()
         .find(|m| m.role == "user")?
@@ -219,6 +220,35 @@ impl SessionStore {
         list_sessions_in(&self.dir, limit).await
     }
 
+    /// Name the session `session_id` (see
+    /// [`capabilities_core::SessionMemory::set_title`]). The name is a file of
+    /// its own beside the transcript, so naming a session neither rewrites its
+    /// history nor moves it in the list, and a save never loses it; deleting
+    /// or pruning the session removes it.
+    pub async fn set_title(&self, session_id: &str, title: &str) -> Result<(), SessionError> {
+        if !self.contains(session_id) {
+            return Err(SessionError::NotFound(session_id.to_string()));
+        }
+        let path = title_file_path_in(&self.dir, session_id)?;
+        match tidy_title(title) {
+            Some(title) => {
+                write_atomic(path.clone(), title, None).await?;
+                // A delete or a prune between the check and the write took the
+                // session: a name must not outlive it.
+                if !self.contains(session_id) {
+                    let _ = tokio::fs::remove_file(&path).await;
+                    return Err(SessionError::NotFound(session_id.to_string()));
+                }
+            }
+            None => match tokio::fs::remove_file(&path).await {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            },
+        }
+        Ok(())
+    }
+
     /// What the transcript saved under `session_id` says about it, reading
     /// that one file. `None` when none is saved or it cannot be read.
     pub async fn meta(&self, session_id: &str) -> Option<SessionMeta> {
@@ -319,6 +349,15 @@ fn session_file_path_in(dir: &Path, session_id: &str) -> Result<PathBuf, Session
         return Err(SessionError::InvalidId(session_id.to_string()));
     }
     Ok(dir.join(format!("{session_id}.json")))
+}
+
+/// The file holding the name given to a session, `<id>.title` beside its
+/// transcript.
+pub(super) fn title_file_path_in(dir: &Path, session_id: &str) -> Result<PathBuf, SessionError> {
+    if !is_valid_session_id(session_id) {
+        return Err(SessionError::InvalidId(session_id.to_string()));
+    }
+    Ok(dir.join(format!("{session_id}.title")))
 }
 
 #[cfg(test)]
@@ -459,7 +498,18 @@ async fn read_session_meta(path: &Path) -> Option<SessionMeta> {
     let content = tokio::fs::read_to_string(path).await.ok()?;
     let file = serde_json::from_str::<SessionHeader>(&content).ok()?;
     let turns = file.messages.iter().filter(|m| m.role == "user").count();
-    let title = session_title(&file.messages);
+    let named = path
+        .parent()
+        .zip(path.file_stem().and_then(|stem| stem.to_str()))
+        .and_then(|(dir, stem)| title_file_path_in(dir, stem).ok());
+    let given = match named {
+        Some(named) => tokio::fs::read_to_string(named).await.ok(),
+        None => None,
+    };
+    let title = given
+        .as_deref()
+        .and_then(tidy_title)
+        .or_else(|| session_title(&file.messages));
     Some(SessionMeta {
         id: file.id,
         timestamp: file.timestamp,

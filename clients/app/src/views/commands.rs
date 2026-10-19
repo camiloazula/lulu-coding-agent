@@ -257,6 +257,7 @@ impl Workspace {
         match builtin {
             Builtin::Aside => self.aside_command(arg, cx),
             Builtin::Skills => self.open_skills(arg, window, cx),
+            Builtin::Title => self.title_command(arg, cx),
             _ => self.run(Act::Command(builtin), window, cx),
         }
     }
@@ -269,6 +270,36 @@ impl Workspace {
             Some((shown, asked)) => self.ask_aside(&shown, asked, cx),
             None => self.notice(agent::present::ASIDE_NEEDS_QUESTION.to_string(), cx),
         }
+    }
+
+    /// `/title <words>`: name the session, as the TUI's and an editor's do
+    /// (`agent::title`); the sidebar lists it under the name once it is
+    /// saved.
+    fn title_command(&mut self, arg: &str, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else {
+            self.unavailable("/title", cx);
+            return;
+        };
+        let (id, words) = (self.current.clone(), arg.to_string());
+        let memory = Arc::clone(&link.memory);
+        let named = link
+            .bridge
+            .run(async move { agent::title::set(memory.as_ref(), id.as_deref(), &words).await });
+        cx.spawn(async move |this, cx| {
+            let Ok(said) = named.await else {
+                return;
+            };
+            let _ = this.update(cx, |ws, cx| {
+                let named = said.is_ok();
+                ws.notice(said.unwrap_or_else(|why| why), cx);
+                if named {
+                    // The sidebar lists the session again, under its name.
+                    ws.saves += 1;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// `/retry`: only between turns; the agent runs it after the turn that
@@ -399,6 +430,8 @@ impl Workspace {
             // first says it needs a question, the second runs.
             Builtin::Aside => self.aside_command("", cx),
             Builtin::Retry => self.retry_command(cx),
+            // A name takes words: with none the notice says so.
+            Builtin::Title => self.title_command("", cx),
             // The sidebar's search is how the app finds a session to resume.
             Builtin::Resume => self.ask_shell(Act::SearchSessions, window, cx),
             // The terminal's name for the review pane: typed, it opens it on

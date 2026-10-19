@@ -1,0 +1,832 @@
+//! A session's row in the sidebar (`app.md` §7, §13): the menu that opens on
+//! its `…` and on a right click, its title edited in place, and the delete
+//! that asks first.
+//!
+//! The row is the memory capability's session, open or only saved. Rename
+//! goes through `/title`'s own code (`agent::title`), so the TUI and an
+//! editor read the same name; Delete asks once, with the TUI's words
+//! (`agent::present::delete_session`, Delete / Keep), and is refused while a
+//! turn of the session runs, because its save would bring it back
+//! (`docs/design/sessions.md`). Close stops the agent of an open session and
+//! leaves it saved; it is not delete.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use agent::capabilities_core::tidy_title;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    div, point, px, AnyElement, AppContext as _, Bounds, BoxShadow, ClipboardItem, Context, Entity,
+    FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
+    Window,
+};
+
+use super::closing::{Ask, Closing};
+use super::Shell;
+use crate::directory::{Entry, State};
+use crate::icons::Chrome;
+use crate::theme::{tokens, Tokens};
+use crate::views::keycap::keycap;
+
+/// The menu's width.
+const WIDTH: f32 = 180.;
+/// One item's height, the separator's, and the sheet's padding.
+const ITEM: f32 = 28.;
+const SEPARATOR: f32 = 11.;
+const PADDING: f32 = 5.;
+/// How far the `…` button's right edge is inside its row's.
+const BUTTON_EDGE: f32 = 4.;
+/// The room the window keeps at its edges.
+const EDGE: f32 = 8.;
+
+/// What the menu offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::views) enum Item {
+    Rename,
+    Reveal,
+    CopyId,
+    /// Stop an open session's agent; the session stays saved.
+    Close,
+    Delete,
+}
+
+impl Item {
+    /// The words on the item.
+    pub(in crate::views) const fn words(self) -> &'static str {
+        match self {
+            Self::Rename => "Rename",
+            Self::Reveal => "Reveal folder",
+            Self::CopyId => "Copy session id",
+            Self::Close => "Close",
+            Self::Delete => "Delete…",
+        }
+    }
+
+    const fn chrome(self) -> Chrome {
+        match self {
+            Self::Rename => Chrome::Edit,
+            Self::Reveal => Chrome::Folder,
+            Self::CopyId => Chrome::Copy,
+            Self::Close => Chrome::Remove,
+            Self::Delete => Chrome::Delete,
+        }
+    }
+
+    /// Destructive, so `err`; it is the only one that is.
+    const fn danger(self) -> bool {
+        matches!(self, Self::Delete)
+    }
+
+    /// The items after the separator: what ends a session's place in the
+    /// window or on disk.
+    const fn ends(self) -> bool {
+        matches!(self, Self::Close | Self::Delete)
+    }
+}
+
+/// The row a menu is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::views) struct Target {
+    /// The workspace it is listed under.
+    group: usize,
+    /// The id it is saved under; none until its first message is saved.
+    id: Option<String>,
+    /// Which open session it is (its key), when it is open.
+    key: Option<u64>,
+    pub(in crate::views) title: String,
+}
+
+/// The menu while it is open.
+pub(in crate::views) struct Menu {
+    target: Target,
+    /// Where its top-left corner is, in the window.
+    at: Point<Pixels>,
+    /// The item the keyboard is on.
+    cur: usize,
+}
+
+/// A title being edited in its row.
+pub(in crate::views) struct Renaming {
+    id: String,
+    /// What the row said when the edit began: an edit that ends as it began
+    /// saves nothing (so the first-message default is never frozen as a name).
+    original: String,
+    pub(in crate::views) input: Entity<InputState>,
+    /// The field has had the keyboard: losing it after that leaves the edit
+    /// (before that it is only not drawn yet).
+    focused: bool,
+    _events: Subscription,
+}
+
+impl Renaming {
+    pub(in crate::views) fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+/// The handle a row's keys act on (`⏎` opens it, `F2` renames, `⌘⌫` asks to
+/// delete, `⌘.` opens its menu, `↑` `↓` move between rows),
+/// and the listeners that draw the row again when it gains or loses the
+/// keyboard, which swaps its meta for its actions.
+pub(in crate::views) struct RowFocus {
+    pub(in crate::views) handle: FocusHandle,
+    _in: Subscription,
+    _out: Subscription,
+}
+
+/// The key a row's handle is kept under: its session's id, or `open-n` for an
+/// open session that is not saved yet.
+pub(in crate::views) fn row_key(entry: &Entry) -> String {
+    entry
+        .id
+        .clone()
+        .unwrap_or_else(|| format!("open-{}", entry.slot.unwrap_or_default()))
+}
+
+/// A key of the open menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Up,
+    Down,
+    Choose,
+    Leave,
+}
+
+/// The items offered for `target`: an unsaved session can be revealed and
+/// closed and nothing more, since there is no session on disk to name,
+/// copy or delete yet.
+fn items(target: &Target) -> Vec<Item> {
+    let mut out = Vec::new();
+    if target.id.is_some() {
+        out.extend([Item::Rename, Item::Reveal, Item::CopyId]);
+    } else {
+        out.push(Item::Reveal);
+    }
+    if target.key.is_some() {
+        out.push(Item::Close);
+    }
+    if target.id.is_some() {
+        out.push(Item::Delete);
+    }
+    out
+}
+
+impl Shell {
+    /// Where the rows are laid out, for the sidebar to write.
+    pub(in crate::views) fn row_bounds(&self) -> Rc<RefCell<HashMap<String, Bounds<Pixels>>>> {
+        Rc::clone(&self.row_bounds)
+    }
+
+    /// The title being edited, while one is.
+    pub(in crate::views) fn renaming(&self) -> Option<&Renaming> {
+        self.renaming.as_ref()
+    }
+
+    /// Whether the menu is open.
+    #[must_use]
+    pub fn is_menu_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    /// The items of the open menu, in order.
+    #[must_use]
+    pub fn menu_words(&self) -> Vec<&'static str> {
+        self.menu
+            .as_ref()
+            .map(|menu| items(&menu.target).into_iter().map(Item::words).collect())
+            .unwrap_or_default()
+    }
+
+    /// The row `entry`, listed under the workspace at `group`, as a menu's
+    /// target.
+    fn target_of(&self, group: usize, entry: &Entry) -> Target {
+        Target {
+            group,
+            id: entry.id.clone(),
+            key: entry
+                .slot
+                .and_then(|at| self.open.get(at))
+                .map(|slot| slot.key),
+            title: entry.title.clone(),
+        }
+    }
+
+    /// Whether the open menu is the one of `entry`'s row.
+    pub(in crate::views) fn menu_is_for(&self, entry: &Entry) -> bool {
+        self.menu
+            .as_ref()
+            .is_some_and(|menu| match &menu.target.id {
+                Some(id) => entry.id.as_ref() == Some(id),
+                None => {
+                    entry.id.is_none()
+                        && menu.target.key
+                            == entry
+                                .slot
+                                .and_then(|at| self.open.get(at))
+                                .map(|slot| slot.key)
+                }
+            })
+    }
+
+    /// Open the menu of `entry`: at the pointer when `pointer` is given (a
+    /// right click), else hung from the row's `…` button, its right edge on the
+    /// button's (it covers the row's meta, which the button replaced).
+    pub(in crate::views) fn open_menu(
+        &mut self,
+        group: usize,
+        entry: &Entry,
+        pointer: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = self.target_of(group, entry);
+        let height = menu_height(&target);
+        let bounds = window.bounds().size;
+        let at = pointer.unwrap_or_else(|| {
+            self.row_bounds
+                .borrow()
+                .get(&row_key(entry))
+                .map_or(point(px(EDGE), px(EDGE)), |row| {
+                    // The 22 px button ends 4 px inside the row's right edge and
+                    // is centred in its 30 px: the sheet starts 4 px under it.
+                    point(row.right() - px(BUTTON_EDGE + WIDTH), row.top() + px(30.))
+                })
+        });
+        let at = point(
+            at.x.min(bounds.width - px(WIDTH + EDGE)).max(px(EDGE)),
+            at.y.min(bounds.height - px(height + EDGE)).max(px(EDGE)),
+        );
+        let (this, own) = (cx.weak_entity(), window.window_handle());
+        self.menu_keys = Some(cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            if window.window_handle() != own || key.modifiers.modified() {
+                return;
+            }
+            let step = match key.key.as_str() {
+                "escape" => Step::Leave,
+                "up" => Step::Up,
+                "down" => Step::Down,
+                "enter" => Step::Choose,
+                _ => return,
+            };
+            let _ = this.update(cx, |shell, cx| shell.menu_key(step, window, cx));
+            cx.stop_propagation();
+        }));
+        self.menu = Some(Menu { target, at, cur: 0 });
+        cx.notify();
+    }
+
+    /// Open the menu of the saved or open session `id`, hung from its row's
+    /// `…` button: what the keyboard asks for, and a test.
+    pub fn open_menu_of(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let found = self.listings(cx).into_iter().find_map(|(group, listing)| {
+            listing
+                .rows()
+                .find(|entry| entry.id.as_deref() == Some(id))
+                .cloned()
+                .map(|entry| (group, entry))
+        });
+        if let Some((group, entry)) = found {
+            self.open_menu(group, &entry, None, window, cx);
+        }
+    }
+
+    /// Close the menu.
+    pub fn close_menu(&mut self, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
+            self.menu_keys = None;
+            cx.notify();
+        }
+    }
+
+    fn menu_key(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.menu.as_mut() else {
+            return;
+        };
+        let count = items(&menu.target).len().max(1);
+        match step {
+            Step::Up => menu.cur = (menu.cur + count - 1) % count,
+            Step::Down => menu.cur = (menu.cur + 1) % count,
+            Step::Choose => {
+                let chosen = items(&menu.target).get(menu.cur).copied();
+                if let Some(item) = chosen {
+                    self.choose(item, window, cx);
+                }
+                return;
+            }
+            Step::Leave => {
+                self.close_menu(cx);
+                return;
+            }
+        }
+        cx.notify();
+    }
+
+    /// Do what `item` of the open menu says.
+    pub(in crate::views) fn choose(
+        &mut self,
+        item: Item,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = self.menu.as_ref().map(|menu| menu.target.clone()) else {
+            return;
+        };
+        self.close_menu(cx);
+        match (item, target.id.as_deref()) {
+            (Item::Rename, Some(id)) => self.rename_session(id, window, cx),
+            (Item::Reveal, _) => {
+                if let Some(group) = self.groups.get(target.group) {
+                    cx.reveal_path(&group.path);
+                }
+            }
+            (Item::CopyId, Some(id)) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(id.to_string()));
+                self.say("Copied the session id.", cx);
+            }
+            (Item::Close, _) => {
+                if let Some(at) = target.key.and_then(|key| self.slot_of_key(key)) {
+                    self.close_session(at, window, cx);
+                }
+            }
+            (Item::Delete, Some(id)) => self.delete_session(id, window, cx),
+            _ => {}
+        }
+    }
+
+    // -- rename --------------------------------------------------------------
+
+    /// Edit the title of the saved session `id` in its row: the title becomes
+    /// a field, `⏎` saves it as `/title` would, `esc` leaves it as it was.
+    pub fn rename_session(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // A session whose first save has landed but is not in the list yet is
+        // still called what its open row says.
+        let Some(title) = self.title_of_saved(id).or_else(|| {
+            let at = self.slot_of_id(id, cx)?;
+            Some(self.title_of_slot(at, cx))
+        }) else {
+            return;
+        };
+        self.renaming = None;
+        let original = title.clone();
+        let input = cx.new(|cx| InputState::new(window, cx));
+        input.update(cx, |state, cx| {
+            state.set_value(title, window, cx);
+            state.select_all(window, cx);
+            state.focus(window, cx);
+        });
+        let events = cx.subscribe_in(&input, window, Self::on_rename_input);
+        self.renaming = Some(Renaming {
+            id: id.to_string(),
+            original,
+            input,
+            focused: false,
+            _events: events,
+        });
+        cx.notify();
+    }
+
+    fn on_rename_input(
+        &mut self,
+        _: &Entity<InputState>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            InputEvent::PressEnter { .. } => self.finish_rename(true, window, cx),
+            InputEvent::Focus => {
+                if let Some(renaming) = self.renaming.as_mut() {
+                    renaming.focused = true;
+                }
+            }
+            InputEvent::Blur => {
+                if self
+                    .renaming
+                    .as_ref()
+                    .is_some_and(|renaming| renaming.focused)
+                {
+                    self.finish_rename(false, window, cx);
+                }
+            }
+            InputEvent::Change => {}
+        }
+    }
+
+    /// Leave the edit: save the words when `save`, and give the keyboard back
+    /// to the row.
+    pub fn finish_rename(&mut self, save: bool, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(renaming) = self.renaming.take() else {
+            return;
+        };
+        self.focus_row = Some(renaming.id.clone());
+        if save {
+            let words = renaming.input.read(cx).value().to_string();
+            match tidy_title(&words) {
+                // As it began: nothing to save.
+                Some(title) if title == renaming.original => {}
+                Some(_) => self.save_title(&renaming.id, &words, cx),
+                // Emptied: the session is called its first message again.
+                None => self.save_title(&renaming.id, agent::present::TITLE_CLEAR_FLAG, cx),
+            }
+        }
+        cx.notify();
+    }
+
+    /// Name the saved session `id` what `words` say, through the SDK's
+    /// `/title`; the row says it at once and the lists are read again after.
+    pub fn save_title(&mut self, id: &str, words: &str, cx: &mut Context<Self>) {
+        // A name shows at once; taking it back shows when the list is read.
+        if let Some(title) = tidy_title(words).filter(|_| {
+            !words
+                .trim()
+                .eq_ignore_ascii_case(agent::present::TITLE_CLEAR_FLAG)
+        }) {
+            for group in &mut self.groups {
+                for row in group.saved.iter_mut().filter(|row| row.id == id) {
+                    row.title.clone_from(&title);
+                }
+            }
+        }
+        cx.notify();
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        let (memory, id, words) = (Arc::clone(&env.memory), id.to_string(), words.to_string());
+        let named = env
+            .bridge
+            .run(async move { agent::title::set(memory.as_ref(), Some(&id), &words).await });
+        cx.spawn(async move |this, cx| {
+            let said = named.await;
+            let _ = this.update(cx, |shell, cx| {
+                match said {
+                    Ok(Err(why)) => shell.say(&why, cx),
+                    // Taken back: said, since no row shows a change at once.
+                    Ok(Ok(said)) if said == agent::present::TITLE_CLEARED => shell.say(&said, cx),
+                    _ => {}
+                }
+                shell.refresh_groups(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// The name of the saved session `id`: what its row says.
+    pub(super) fn title_of_saved(&self, id: &str) -> Option<String> {
+        self.groups
+            .iter()
+            .flat_map(|group| group.saved.iter())
+            .find(|row| row.id == id)
+            .map(|row| row.title.clone())
+    }
+
+    // -- delete ----------------------------------------------------------------
+
+    /// Delete the saved session `id` after one question, in the TUI's words
+    /// (Delete / Keep): refused, with a notice, while a turn of it runs.
+    pub fn delete_session(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session_in_use(id, cx) {
+            self.say(&agent::present::session_in_use(id), cx);
+            return;
+        }
+        let detail = self.title_of_saved(id).unwrap_or_default();
+        let ask = Ask {
+            what: Closing::Delete(id.to_string()),
+            title: format!("{}?", agent::present::delete_session(id)),
+            body: detail,
+            yes: "Delete",
+            no: "Keep",
+        };
+        self.put_up(ask, window, cx);
+    }
+
+    /// Whether a turn of the open session saved as `id` runs or waits on you:
+    /// its save would bring a deleted session back.
+    fn session_in_use(&self, id: &str, cx: &gpui_kit::App) -> bool {
+        self.slot_of_id(id, cx).is_some_and(|at| {
+            matches!(
+                self.open[at].ws.read(cx).state(),
+                State::Running | State::Waiting
+            )
+        })
+    }
+
+    /// The answer was Delete: stop the session's agent if it is open (so
+    /// that its last save is done), then delete it through the memory
+    /// capability.
+    pub(super) fn delete_now(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // The turn may have started while the question was up.
+        if self.session_in_use(id, cx) {
+            self.say(&agent::present::session_in_use(id), cx);
+            return;
+        }
+        if self
+            .renaming
+            .as_ref()
+            .is_some_and(|renaming| renaming.id == id)
+        {
+            self.renaming = None;
+        }
+        let stops = match self.slot_of_id(id, cx) {
+            Some(at) => self.leave_session(at, window, cx),
+            None => Vec::new(),
+        };
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        let (fleet, memory, wanted) = (env.fleet.clone(), Arc::clone(&env.memory), id.to_string());
+        // The agent is stopped (its last save done) before the session goes,
+        // or that save would bring it back; the SDK says what came of it.
+        let deleted = env.bridge.run(async move {
+            for op_tx in stops {
+                fleet.close(&op_tx).await;
+            }
+            agent::sessions::delete(memory.as_ref(), &wanted, false).await
+        });
+        cx.spawn(async move |this, cx| {
+            let said = match deleted.await {
+                Ok(outcome) => outcome.words().to_string(),
+                Err(failed) => agent::present::session_delete_failed(&failed.to_string()),
+            };
+            let _ = this.update(cx, |shell, cx| {
+                shell.say(&said, cx);
+                shell.refresh_groups(cx);
+            });
+        })
+        .detach();
+    }
+
+    // -- the row's keyboard ------------------------------------------------------
+
+    /// A handle for each row drawn, and the keyboard to the one that asked
+    /// for it (after a rename); read before the sidebar draws.
+    pub(super) fn sync_row_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let keys: Vec<String> = self
+            .listings(cx)
+            .iter()
+            .flat_map(|(_, listing)| listing.rows().map(row_key))
+            .collect();
+        self.row_focus.retain(|key, _| keys.contains(key));
+        self.row_order.clone_from(&keys);
+        for key in keys {
+            if self.row_focus.contains_key(&key) {
+                continue;
+            }
+            let handle = cx.focus_handle();
+            let focus = RowFocus {
+                _in: cx.on_focus_in(&handle, window, |_, _, cx| cx.notify()),
+                _out: cx.on_focus_out(&handle, window, |_, _, _, cx| cx.notify()),
+                handle,
+            };
+            self.row_focus.insert(key, focus);
+        }
+        if let Some(key) = self.focus_row.take() {
+            if let Some(focus) = self.row_focus.get(&key) {
+                window.focus(&focus.handle, cx);
+            }
+        }
+    }
+
+    /// The keyboard moves from the row `key` to the one `by` places after it
+    /// (before, when negative), among the rows drawn.
+    pub(in crate::views) fn move_row_focus(
+        &mut self,
+        key: &str,
+        by: isize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(at) = self.row_order.iter().position(|row| row == key) else {
+            return;
+        };
+        // Before the first row is the search field; after the last, the
+        // composer.
+        if at == 0 && by < 0 {
+            self.search
+                .input
+                .update(cx, |state, cx| state.focus(window, cx));
+            return;
+        }
+        if at + 1 == self.row_order.len() && by > 0 {
+            self.leave_rows(cx);
+            return;
+        }
+        let to = at
+            .saturating_add_signed(by)
+            .min(self.row_order.len().saturating_sub(1));
+        if let Some(focus) = self
+            .row_order
+            .get(to)
+            .and_then(|row| self.row_focus.get(row))
+        {
+            window.focus(&focus.handle, cx);
+        }
+    }
+
+    /// The keyboard goes from the search field to the first row (`⇥` or `↓`).
+    pub(in crate::views) fn enter_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(focus) = self
+            .row_order
+            .first()
+            .and_then(|row| self.row_focus.get(row))
+        {
+            window.focus(&focus.handle, cx);
+        }
+    }
+
+    /// The keyboard goes back to the session's composer.
+    pub(in crate::views) fn leave_rows(&mut self, cx: &mut Context<Self>) {
+        self.refocus = true;
+        cx.notify();
+    }
+
+    /// The pointer is on the row `key`, or has left it.
+    pub(in crate::views) fn hover_row(&mut self, key: &str, on: bool, cx: &mut Context<Self>) {
+        let was = self.hovered_row.as_deref() == Some(key);
+        if on && !was {
+            self.hovered_row = Some(key.to_string());
+            cx.notify();
+        } else if !on && was {
+            self.hovered_row = None;
+            cx.notify();
+        }
+    }
+
+    /// Whether the pointer is on the row `key`.
+    pub(in crate::views) fn is_hovered(&self, key: &str) -> bool {
+        self.hovered_row.as_deref() == Some(key)
+    }
+
+    /// The keyboard goes to the row of the saved session `id` at the next
+    /// frame: its `enter` renames it, `⌘⌫` asks to delete it.
+    pub fn focus_session_row(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.focus_row = Some(id.to_string());
+        cx.notify();
+    }
+
+    /// The handle of the row `key`, once it has been drawn.
+    pub(in crate::views) fn row_handle(&self, key: &str) -> Option<&FocusHandle> {
+        self.row_focus.get(key).map(|focus| &focus.handle)
+    }
+}
+
+/// The menu's height: its items, the separator, the padding both sides.
+fn menu_height(target: &Target) -> f32 {
+    let list = items(target);
+    let separator = list.iter().any(|item| item.ends()) && list.iter().any(|item| !item.ends());
+    PADDING * 2. + ITEM * list.len() as f32 + if separator { SEPARATOR } else { 0. }
+}
+
+/// The menu over the window: a sheet at the point it was asked at.
+pub(in crate::views) fn layer(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let menu = shell.menu.as_ref()?;
+    let t = *tokens(cx);
+    let list = items(&menu.target);
+    let cur = menu.cur;
+    let mut sheet = v_flex()
+        .id("row-menu")
+        .test_support()
+        .absolute()
+        .left(menu.at.x)
+        .top(menu.at.y)
+        .w(px(WIDTH))
+        .p(px(PADDING))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(t.line)
+        .bg(t.surface)
+        .shadow(vec![BoxShadow {
+            color: t.shadow,
+            offset: point(px(0.), px(10.)),
+            blur_radius: px(30.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+        .occlude()
+        .text_size(px(13.));
+    for (at, item) in list.iter().copied().enumerate() {
+        if item.ends() && at > 0 && !list[at - 1].ends() {
+            sheet = sheet.child(
+                div()
+                    .h(px(1.))
+                    .mx(px(4.))
+                    .my(px(5.))
+                    .bg(t.line)
+                    .into_any_element(),
+            );
+        }
+        sheet = sheet.child(menu_item(at, item, at == cur, &t, cx));
+    }
+    // A press anywhere else closes it (and goes on to what it pressed).
+    Some(
+        sheet
+            .on_mouse_down_out(cx.listener(|shell, _, _, cx| shell.close_menu(cx)))
+            .into_any_element(),
+    )
+}
+
+fn menu_item(
+    at: usize,
+    item: Item,
+    current: bool,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let (raised, err, muted, text) = (t.raised, t.err, t.muted, t.text);
+    let paint = if item.danger() { err } else { text };
+    h_flex()
+        .id(("menu-item", at))
+        .test_support()
+        .aria_label(SharedString::from(item.words()))
+        .h(px(ITEM))
+        .px(px(9.))
+        .gap(px(9.))
+        .items_center()
+        .rounded(px(5.))
+        .cursor_pointer()
+        .text_color(paint)
+        .when(current, |row| row.bg(raised))
+        .hover(move |row| row.bg(raised))
+        .child(
+            item.chrome()
+                .painted(if item.danger() { err } else { muted }),
+        )
+        .child(div().flex_1().child(item.words()))
+        .when(item == Item::Rename, |row| {
+            row.child(keycap("F2", t, false))
+        })
+        .on_click(cx.listener(move |shell, _, window, cx| {
+            cx.stop_propagation();
+            shell.choose(item, window, cx);
+        }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn target(id: Option<&str>, key: Option<u64>) -> Target {
+        Target {
+            group: 0,
+            id: id.map(str::to_string),
+            key,
+            title: "A session".to_string(),
+        }
+    }
+
+    #[test]
+    fn a_saved_session_offers_the_board_s_items_and_an_open_one_a_close_above_delete() {
+        assert_eq!(
+            items(&target(Some("s-1"), None)),
+            [Item::Rename, Item::Reveal, Item::CopyId, Item::Delete]
+        );
+        assert_eq!(
+            items(&target(Some("s-1"), Some(3))),
+            [
+                Item::Rename,
+                Item::Reveal,
+                Item::CopyId,
+                Item::Close,
+                Item::Delete
+            ]
+        );
+    }
+
+    #[test]
+    fn a_session_not_saved_yet_can_only_be_revealed_and_closed() {
+        assert_eq!(
+            items(&target(None, Some(1))),
+            [Item::Reveal, Item::Close],
+            "there is nothing on disk to name, copy or delete"
+        );
+    }
+
+    #[test]
+    fn only_delete_is_in_err() {
+        let danger: Vec<_> = [
+            Item::Rename,
+            Item::Reveal,
+            Item::CopyId,
+            Item::Close,
+            Item::Delete,
+        ]
+        .into_iter()
+        .filter(|item| item.danger())
+        .collect();
+        assert_eq!(danger, [Item::Delete]);
+        assert_eq!(Item::Delete.words(), "Delete…");
+    }
+
+    #[test]
+    fn the_menu_is_as_tall_as_its_items_and_one_separator() {
+        let saved = menu_height(&target(Some("s"), None));
+        assert!((saved - (10. + 4. * 28. + 11.)).abs() < f32::EPSILON);
+        let unsaved = menu_height(&target(None, Some(1)));
+        assert!((unsaved - (10. + 2. * 28. + 11.)).abs() < f32::EPSILON);
+    }
+}

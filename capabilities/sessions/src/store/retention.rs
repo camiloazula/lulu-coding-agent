@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use super::{is_valid_session_id, RemovedTranscript, SessionLocation};
+use super::{is_valid_session_id, title_file_path_in, RemovedTranscript, SessionLocation};
 
 /// Last-modified time of a directory entry, or the epoch when it can't be
 /// read — used to rank sessions by recency (most recent first).
@@ -33,6 +33,13 @@ pub(super) async fn delete_session_record(
         .map(|location| location.cwd);
 
     tokio::fs::remove_file(path).await?;
+    // The name given to it goes with it; one that was never given is no error.
+    if let Some(named) = path
+        .parent()
+        .and_then(|dir| title_file_path_in(dir, expected_id).ok())
+    {
+        let _ = tokio::fs::remove_file(named).await;
+    }
     Ok(RemovedTranscript {
         id: expected_id.to_string(),
         cwd,
@@ -102,13 +109,29 @@ pub(super) async fn prune_sessions(dir: &Path) -> Vec<RemovedTranscript> {
         return Vec::new();
     };
     let mut count = 0usize;
+    let mut transcripts = std::collections::HashSet::new();
+    let mut names = Vec::new();
     while let Ok(Some(entry)) = entries.next_entry().await {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.ends_with(".json") {
+        if let Some(id) = name.strip_suffix(".json") {
             count += 1;
+            transcripts.insert(id.to_string());
+        } else if name.ends_with(".title") {
+            names.push(entry.path());
         } else if is_reservation_sidecar(&name) {
             remove_if_stale_reservation(&entry).await;
+        }
+    }
+    // A name given to a session whose transcript is gone (a delete raced the
+    // naming) goes too: it never outlives its session.
+    for path in names {
+        let orphan = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_some_and(|id| !transcripts.contains(id));
+        if orphan {
+            let _ = tokio::fs::remove_file(path).await;
         }
     }
     if count <= MAX_SESSIONS {
