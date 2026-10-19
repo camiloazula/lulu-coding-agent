@@ -100,9 +100,13 @@ pub(super) struct Composer {
     decorations: TextDecorationCollection,
     held: Held,
     pub(super) open: Option<Open>,
-    /// The @ file picker: what it lists, narrowed by the text.
-    pub(super) files: agent::file_picker::Picker,
-    pub(super) files_scroll: ScrollHandle,
+    /// The `@` file dialog, while it is open, and the workspace's files it
+    /// lists from.
+    pub(super) dialog: Option<super::files::Dialog>,
+    pub(super) file_index: Option<std::sync::Arc<Vec<agent::file_picker::FileEntry>>>,
+    /// Where the `@` is of the mention `esc` closed the dialog for: it stays
+    /// closed until the caret leaves that mention.
+    pub(super) dismissed: Option<usize>,
     /// Words the tray shows for a moment, and which saying they are.
     say: Option<(String, u64)>,
     said: u64,
@@ -151,8 +155,9 @@ impl Composer {
             decorations,
             held: Held::default(),
             open: None,
-            files: agent::file_picker::Picker::default(),
-            files_scroll: ScrollHandle::new(),
+            dialog: None,
+            file_index: None,
+            dismissed: None,
             say: None,
             said: 0,
             esc_armed: None,
@@ -639,7 +644,7 @@ impl Workspace {
                 } else if self.inspector_open() {
                     self.close_inspector(window, cx);
                 } else if self.files_open() {
-                    self.close_files(cx);
+                    self.close_files(window, cx);
                 } else {
                     self.close_popover(window, cx);
                 }
@@ -711,6 +716,7 @@ impl Workspace {
     /// Open `which`'s popover over the session; it has the keyboard.
     pub fn open_popover(&mut self, which: Which, window: &mut Window, cx: &mut Context<Self>) {
         self.close_inspector_keeping_focus(cx);
+        self.drop_files();
         let sheet = match which {
             Which::Mode => popovers::mode(self.facts.mode()),
             Which::Profile => {
@@ -750,6 +756,9 @@ impl Workspace {
     /// Close the popover when the text already has the keyboard.
     pub(super) fn close_popover_keeping_focus(&mut self, cx: &mut Context<Self>) {
         self.close_inspector_keeping_focus(cx);
+        if self.drop_files() {
+            cx.notify();
+        }
         if self.composer.open.take().is_some() {
             cx.notify();
         }
@@ -1223,6 +1232,7 @@ pub(super) fn render(
     sync_editor(ws, waiting, window, cx);
     // The caret may have moved without the text changing.
     ws.follow_files(cx);
+    ws.focus_files(window, cx);
 
     let text = ws.composer.text(cx);
     let columns =
@@ -1277,15 +1287,10 @@ pub(super) fn render(
                             // The keys the composer owns, ahead of the editor's.
                             // `enter` sends: stopped here, so the editor never takes it for a
                             // newline; `shift+enter` is the editor's own.
-                            //
-                            // While the `@` picker shows, `enter` and `tab` insert its focused
-                            // row and `↑↓` move over its rows (§9.14).
                             .capture_action(cx.listener(|ws, action: &Enter, window, cx| {
-                                // `shift+enter` and `⌘⏎` are not a choice: the editor's own.
+                                // `shift+enter` and `⌘⏎` are the editor's own.
                                 if !action.shift && !action.secondary {
-                                    if !ws.choose_mention(true, window, cx) {
-                                        ws.send(window, cx);
-                                    }
+                                    ws.send(window, cx);
                                     cx.stop_propagation();
                                 }
                             }))
@@ -1300,12 +1305,12 @@ pub(super) fn render(
                                 }
                             }))
                             .capture_action(cx.listener(|ws, _: &MoveUp, window, cx| {
-                                if ws.files_move(-1, cx) || ws.walk_history(true, window, cx) {
+                                if ws.walk_history(true, window, cx) {
                                     cx.stop_propagation();
                                 }
                             }))
                             .capture_action(cx.listener(|ws, _: &MoveDown, window, cx| {
-                                if ws.files_move(1, cx) || ws.walk_history(false, window, cx) {
+                                if ws.walk_history(false, window, cx) {
                                     cx.stop_propagation();
                                 }
                             }))
@@ -1313,9 +1318,8 @@ pub(super) fn render(
                                 ws.cycle_mode(cx);
                                 cx.stop_propagation();
                             }))
-                            .capture_action(cx.listener(|ws, _: &IndentInline, window, cx| {
+                            .capture_action(cx.listener(|_, _: &IndentInline, _, cx| {
                                 // `tab` indents nothing in a message.
-                                ws.choose_mention(false, window, cx);
                                 cx.stop_propagation();
                             }))
                             .child(

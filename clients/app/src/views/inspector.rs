@@ -100,6 +100,7 @@ impl Workspace {
     /// the keyboard, and reads the report again from the agent.
     pub fn open_inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_popover(window, cx);
+        self.drop_files();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         self.inspector = Some(Open {

@@ -416,19 +416,15 @@ pub const BINDINGS: &[Binding] = &[
     ),
     Binding::new(Popover, "esc", "Close", ""),
     Binding::new(Files, "↑ ↓", "Move", ""),
-    Binding::new(Files, "⇥", "Insert", "The focused file; a folder opens"),
+    Binding::new(Files, "space", "Select", "Any number of files, in the order chosen"),
+    Binding::new(Files, "← →", "Up or into a folder", ""),
     Binding::new(
         Files,
         "enter",
-        "Insert and keep typing",
-        "The focused file and a space after it",
+        "Insert",
+        "Every file selected as an @path, or the focused one",
     ),
-    Binding::new(
-        Files,
-        "esc",
-        "Close",
-        "The text stays; typing opens it again",
-    ),
+    Binding::new(Files, "esc", "Close", "The text stays as it was"),
     Binding::new(
         Window,
         "",
@@ -655,7 +651,7 @@ mod tests {
         assert_eq!(keyed.len(), 4);
     }
 
-    /// `@` opens the file picker, whose own keys Help lists under File picker.
+    /// `@` opens the file dialog, whose own keys Help lists under File picker.
     #[test]
     fn the_file_pickers_keys_are_in_the_keymap() {
         let keys: Vec<String> = BINDINGS
@@ -663,7 +659,7 @@ mod tests {
             .filter(|binding| binding.context == Files)
             .map(Binding::label)
             .collect();
-        assert_eq!(keys, ["↑ ↓", "⇥", "enter", "esc"]);
+        assert_eq!(keys, ["↑ ↓", "space", "← →", "enter", "esc"]);
     }
 
     #[test]

@@ -1,6 +1,6 @@
-//! The `@` file picker (`app.md` §9.14), headless: its board over the
-//! composer, the keys that drive it (`↑↓`, `tab`, `enter`, `esc`), a chosen
-//! file as an escaped `@path` mention, and, against the real agent, that the
+//! The `@` file dialog (`app.md` §9.14), headless: its board over the
+//! session, the keys that drive it (`↑↓`, `space`, `←→`, `enter`, `esc`), the
+//! files chosen as escaped `@path` mentions, and, against the real agent, that the
 //! model is sent what the mention names.
 
 use std::path::Path;
@@ -83,16 +83,24 @@ fn open(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> bool {
     cx.update(|cx| ws.read(cx).files_open())
 }
 
-/// The Files board: `@tui` typed in a message, the picker over the composer
-/// listing the names that start with it first, a folder among them, the rest with the matched part bold and the
-/// folder each sits in muted, the keys on its last row.
+/// The Files board: `@tui` typed in a message, the dialog over the session
+/// with `tui` in its own filter, the names that start with it first, a folder
+/// among them, the rest with the matched part bold and the folder each sits
+/// in muted, two rows selected and the count and keys in its footer.
 pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let (handle, ws) = picker_window(&mut cx, dark);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.input("where is the picker drawn? @tui", cx);
         window.render_frame(cx);
-        for part in ["files", "files-title", "files-list", "files-foot"] {
+        for part in [
+            "files",
+            "files-title",
+            "files-filter",
+            "files-list",
+            "files-foot",
+            "files-count",
+        ] {
             assert!(window.try_find(part).is_some(), "{part} is drawn");
         }
         for path in [
@@ -108,18 +116,25 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             );
         }
         assert!(window.try_find("popover").is_none(), "it is not a popover");
+        // The first and the third row, selected.
+        window.press("space", cx);
+        window.press("down", cx);
+        window.press("down", cx);
+        window.press("space", cx);
+        window.press("up", cx);
+        window.render_frame(cx);
     })
     .unwrap();
-    let listed = rows(&mut cx, &ws);
-    assert!(
-        listed.contains(&"clients/cli/src/tui/".to_string()),
-        "the folder ends in /: {listed:?}"
+    assert_eq!(
+        files_filter(&mut cx, &ws),
+        "tui",
+        "typed after the @, in the dialog"
     );
-    assert!(listed.contains(&"docs/design/tui.md".to_string()));
+    assert_eq!(picked(&mut cx, &ws).len(), 2);
     assert_eq!(
         draft(&mut cx, &ws),
-        "where is the picker drawn? @tui",
-        "typing landed in the composer"
+        "where is the picker drawn? @",
+        "the keys went to the dialog, not the composer"
     );
     save(
         &mut cx,
@@ -129,17 +144,39 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
-/// `↑↓` move over the rows, `tab` inserts the focused one against the caret,
-/// `enter` inserts it and a space, a folder goes in and keeps the picker open,
-/// `esc` closes it with the text kept and typing opens it again.
-pub(crate) fn keys(mut cx: HeadlessAppContext) {
-    let (handle, ws) = picker_window(&mut cx, true);
+fn files_filter(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> String {
+    cx.update(|cx| ws.read(cx).files_filter())
+}
+
+fn picked(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Vec<String> {
+    cx.update(|cx| ws.read(cx).files_picked())
+}
+
+fn press(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle, keys: &[&str]) {
     cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        window.input("@", cx);
+        for key in keys {
+            window.press(key, cx);
+        }
         window.render_frame(cx);
     })
     .unwrap();
+}
+
+fn type_in(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle, text: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        window.input(text, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+/// `@` opens the dialog with the keyboard: its own filter narrows the list
+/// and the composer's text does not change; `→` goes into a folder and `←`
+/// up; `enter` on a file writes it with a space after; `esc` closes it with
+/// the text as it was and it stays closed for that mention.
+pub(crate) fn keys(mut cx: HeadlessAppContext) {
+    let (handle, ws) = picker_window(&mut cx, true);
+    type_in(&mut cx, handle, "@");
     assert!(open(&mut cx, &ws), "@ opens it");
     assert_eq!(
         rows(&mut cx, &ws),
@@ -155,116 +192,98 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
         "the top level, folders first"
     );
 
-    // A folder: `tab` writes it with a slash and the picker goes into it.
-    cx.update_window(handle, |_, window, cx| {
-        window.press("tab", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    assert_eq!(draft(&mut cx, &ws), "@clients/");
+    // `→` goes into the focused folder, `↓` moves, `→` again goes in.
+    press(&mut cx, handle, &["right"]);
+    assert_eq!(files_filter(&mut cx, &ws), "clients/");
     assert_eq!(rows(&mut cx, &ws), ["clients/app/", "clients/cli/"]);
+    press(&mut cx, handle, &["down", "right"]);
+    assert_eq!(files_filter(&mut cx, &ws), "clients/cli/");
+    // `←` goes up, one folder at a time.
+    press(&mut cx, handle, &["left"]);
+    assert_eq!(files_filter(&mut cx, &ws), "clients/");
+    press(&mut cx, handle, &["left"]);
+    assert_eq!(files_filter(&mut cx, &ws), "");
+    assert_eq!(draft(&mut cx, &ws), "@", "the composer was not typed in");
 
-    // `↓` moves the focus, `enter` takes that row.
-    cx.update_window(handle, |_, window, cx| {
-        window.press("down", cx);
-        window.press("enter", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    assert_eq!(draft(&mut cx, &ws), "@clients/cli/");
-    assert!(open(&mut cx, &ws), "a folder keeps it open");
-    // A file: `enter` adds a space and closes it; the text is not sent.
-    cx.update_window(handle, |_, window, cx| {
-        window.input("src/tui.", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
+    // Typing is the dialog's filter; `enter` on a file writes it and a space.
+    type_in(&mut cx, handle, "clients/cli/src/tui.");
     assert_eq!(rows(&mut cx, &ws), ["clients/cli/src/tui.rs"]);
-    cx.update_window(handle, |_, window, cx| {
-        window.press("enter", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
+    press(&mut cx, handle, &["backspace", "."]);
+    press(&mut cx, handle, &["enter"]);
     assert_eq!(draft(&mut cx, &ws), "@clients/cli/src/tui.rs ");
-    assert!(!open(&mut cx, &ws), "a file closes it");
+    assert!(!open(&mut cx, &ws), "inserting closes it");
     cx.update(|cx| assert!(ws.read(cx).conversation.turns().is_empty(), "nothing sent"));
 
-    // `esc` closes it, the text stays; the first press does not arm the clear.
+    // `esc` closes it, the text stays, and typing on in the same mention does
+    // not open it again; a new `@` does.
+    type_in(&mut cx, handle, "and @READ");
+    assert!(open(&mut cx, &ws), "a new @ opens it");
+    assert_eq!(
+        files_filter(&mut cx, &ws),
+        "READ",
+        "typed after the @, in the dialog"
+    );
+    press(&mut cx, handle, &["escape"]);
+    assert!(!open(&mut cx, &ws), "esc closed it");
+    assert_eq!(draft(&mut cx, &ws), "@clients/cli/src/tui.rs and @");
+    type_in(&mut cx, handle, "x");
+    assert!(!open(&mut cx, &ws), "the same mention stays closed");
+    assert_eq!(draft(&mut cx, &ws), "@clients/cli/src/tui.rs and @x");
+    // An `@` inside a word is an address, not a mention.
+    type_in(&mut cx, handle, " me@");
+    assert!(!open(&mut cx, &ws), "me@ is not a mention");
+}
+
+/// `space` selects any number of files and folders; `enter` writes them all,
+/// in the order they were chosen, in place of the `@`, and the text after it
+/// stays. A click on a row selects it too.
+pub(crate) fn several(mut cx: HeadlessAppContext) {
+    let (handle, ws) = picker_window(&mut cx, true);
+    type_in(&mut cx, handle, "compare @READ");
+    // `README.md` first, then `Cargo.toml` by a click, then a folder.
+    press(&mut cx, handle, &["space"]);
     cx.update_window(handle, |_, window, cx| {
-        window.input("and @READ", cx);
+        window.press("backspace", cx);
+        window.press("backspace", cx);
+        window.press("backspace", cx);
+        window.press("backspace", cx);
+        window.click("files-row-Cargo.toml", cx);
         window.render_frame(cx);
     })
     .unwrap();
-    assert_eq!(rows(&mut cx, &ws), ["README.md"]);
+    press(
+        &mut cx,
+        handle,
+        &["up", "up", "up", "up", "up", "up", "right"],
+    );
+    assert_eq!(files_filter(&mut cx, &ws), "clients/");
+    press(&mut cx, handle, &["space"]);
+    assert_eq!(
+        picked(&mut cx, &ws),
+        ["README.md", "Cargo.toml", "clients/app"],
+        "in the order they were chosen"
+    );
     cx.update_window(handle, |_, window, cx| {
-        window.press("escape", cx);
         window.render_frame(cx);
-        assert!(window.try_find("files").is_none(), "esc closed it");
+        assert!(window.try_find("files-count").is_some());
     })
     .unwrap();
-    assert_eq!(draft(&mut cx, &ws), "@clients/cli/src/tui.rs and @READ");
-    cx.update_window(handle, |_, window, cx| {
-        window.input("M", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    assert!(open(&mut cx, &ws), "typing opens it again");
-    cx.update_window(handle, |_, window, cx| {
-        window.press("tab", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
+    press(&mut cx, handle, &["enter"]);
     assert_eq!(
         draft(&mut cx, &ws),
-        "@clients/cli/src/tui.rs and @README.md"
+        "compare @README.md @Cargo.toml @clients/app/ ",
+        "all of them, the folder with its slash"
     );
-    // As in the TUI, a file chosen with `tab` is `@path` against the caret, still
-    // a mention, so the picker goes on listing it until the text moves on.
-    assert!(open(&mut cx, &ws), "tab on a file leaves it listed");
-    assert_eq!(rows(&mut cx, &ws), ["README.md"]);
-    cx.update_window(handle, |_, window, cx| {
-        window.input(" ", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    assert!(!open(&mut cx, &ws), "a space ends the mention");
+    assert!(!open(&mut cx, &ws));
 }
 
-/// `shift+enter` is a new line even with the picker open, as in the TUI: it
-/// is not a choice.
-pub(crate) fn shift_enter(mut cx: HeadlessAppContext) {
-    let (handle, ws) = picker_window(&mut cx, true);
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        window.input("@READ", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    assert!(open(&mut cx, &ws));
-    cx.update_window(handle, |_, window, cx| {
-        window.press("shift-enter", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    assert_eq!(draft(&mut cx, &ws), "@READ\n", "a new line, nothing chosen");
-}
-
-/// A name with a space is written `\ ` so the loader reads it; the picker
+/// A name with a space is written `\ ` so the loader reads it; the dialog
 /// finds it again by the name as it is.
 pub(crate) fn spaces(mut cx: HeadlessAppContext) {
     let (handle, ws) = picker_window(&mut cx, true);
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        window.input("@notes/pl", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
+    type_in(&mut cx, handle, "@notes/pl");
     assert_eq!(rows(&mut cx, &ws), ["notes/plan notes.md"]);
-    cx.update_window(handle, |_, window, cx| {
-        window.press("enter", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
+    press(&mut cx, handle, &["enter"]);
     assert_eq!(draft(&mut cx, &ws), "@notes/plan\\ notes.md ");
     // The agent reads this mention back to the same name.
     assert_eq!(
@@ -274,20 +293,12 @@ pub(crate) fn spaces(mut cx: HeadlessAppContext) {
 
     // A leading `~` is written `\~`, or the loader would read it as the home
     // folder.
-    cx.update_window(handle, |_, window, cx| {
-        window.input("and @~", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
+    type_in(&mut cx, handle, "and @~");
     assert_eq!(rows(&mut cx, &ws), ["~$plan.docx"]);
-    cx.update_window(handle, |_, window, cx| {
-        window.press("tab", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
+    press(&mut cx, handle, &["enter"]);
     assert_eq!(
         draft(&mut cx, &ws),
-        "@notes/plan\\ notes.md and @\\~$plan.docx"
+        "@notes/plan\\ notes.md and @\\~$plan.docx "
     );
     assert_eq!(
         agent::capabilities_core::attach::unescape("\\~$plan.docx"),
@@ -295,42 +306,35 @@ pub(crate) fn spaces(mut cx: HeadlessAppContext) {
     );
 }
 
-/// The esc ladder's rung: with the picker open `esc` closes only it, even over
+/// The esc ladder's rung: with the dialog open `esc` closes only it, even over
 /// a running turn; the next one, with nothing open, is the turn's (the rung is `agent::ladder`'s).
 pub(crate) fn the_ladder(mut cx: HeadlessAppContext) {
     let (handle, ws) = picker_window(&mut cx, true);
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("first", cx)));
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        window.input("@s", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    type_in(&mut cx, handle, "@s");
     assert!(open(&mut cx, &ws));
-    cx.update_window(handle, |_, window, cx| {
-        window.press("escape", cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    assert!(!open(&mut cx, &ws), "the picker closed first");
+    press(&mut cx, handle, &["escape"]);
+    assert!(!open(&mut cx, &ws), "the dialog closed first");
     cx.update(|cx| {
         assert!(
             ws.read(cx).conversation.running(),
             "the turn was not stopped"
         );
     });
-    assert_eq!(draft(&mut cx, &ws), "@s", "and the text stayed");
+    assert_eq!(draft(&mut cx, &ws), "@", "and the text stayed");
 }
 
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     keys(context());
+    several(context());
     spaces(context());
-    shift_enter(context());
     the_ladder(context());
 }
 
 /// Against the real agent: `@` reads the workspace through the SDK's walk, a
-/// file picked with `tab` is the `@path` the model is sent the file behind.
+/// file picked with `enter` is the `@path` the model is sent the file behind.
 pub(crate) fn then_pick_a_file_and_send(
     cx: &mut HeadlessAppContext,
     handle: gpui_kit::AnyWindowHandle,
@@ -378,9 +382,9 @@ pub(crate) fn then_pick_a_file_and_send(
         }),
     );
     cx.update_window(handle, |_, window, cx| {
-        window.press("tab", cx);
+        window.press("enter", cx);
         window.render_frame(cx);
-        window.input(" and say what it holds", cx);
+        window.input("and say what it holds", cx);
         window.render_frame(cx);
     })
     .unwrap();
