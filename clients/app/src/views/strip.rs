@@ -1,52 +1,84 @@
-//! The strip over the centre column (`app.md` §7): 36 px, the height of the
-//! sidebar's title row, so the two read as one bar across the window. It
-//! holds the review pane's toggle at the right and, while the sidebar is
-//! hidden, the sidebar's toggle after the window controls with the current
-//! session's title and workspace in muted, so the folder is never out of sight.
-//! Apart from its buttons it is the window's handle: a press and a move drag
-//! the window and a double click zooms it, as the sidebar's row does.
+//! The strip over the centre column (`app.md` §7): 34 px, the height of the
+//! sidebar's title row, so the two read as one bar across the window, with a
+//! `line` rule along its bottom edge. It says where you are and acts on it:
+//! at the left, after the window controls and the sidebar's toggle while the
+//! sidebar is hidden, the session's title (a click opens the session's menu,
+//! hung from it), the workspace's folder (a click reveals it) and its branch;
+//! at the right the changes the session's tools made (`2 files · +14 −3`, a
+//! click opens the pane on Changes) and the review pane's toggle. Apart from
+//! its buttons it is the window's handle: a press and a move drag the window
+//! and a double click zooms it, as the sidebar's row does.
 
 use gpui_kit::base::InteractiveElementExt as _;
+use gpui_kit::component::input::{Escape, Input};
 use gpui_kit::component::{h_flex, TITLE_BAR_HEIGHT};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, ClickEvent, Context, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement as _, SharedString, Styled as _, TestSupportExt as _,
-    WindowControlArea,
+    div, px, AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
+    MouseButton, MouseDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, TestSupportExt as _, WindowControlArea,
 };
 
-use super::shell::Shell;
+use super::shell::{Shell, STRIP_TITLE};
 use super::sidebar::{panel_toggle, toggle_sidebar};
-use crate::icons::Chrome;
+use crate::icons::{Chrome, Glyph};
 use crate::keymap::Act;
-use crate::theme::tokens;
+use crate::theme::{mono, tokens, Tokens};
 
 /// The room after the window's own controls (the traffic lights) when the
 /// sidebar that holds them is hidden.
 const AFTER_CONTROLS: f32 = 80.;
+
+/// A press on one of the strip's buttons is no press on the strip: it never
+/// starts a drag of the window.
+fn no_drag<E: gpui_kit::InteractiveElement>(element: E) -> E {
+    let mut element = element;
+    element
+        .interactivity()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+    element
+}
+
+/// What the session's tools changed, in words: `2 files · +14 −3`.
+fn changes_words(files: usize, added: usize, removed: usize) -> String {
+    let noun = if files == 1 { "file" } else { "files" };
+    format!("{files} {noun} · +{added} −{removed}")
+}
 
 /// The strip.
 pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let t = *tokens(cx);
     let hidden = shell.sidebar_hidden();
     let front = shell.front().cloned();
-    let (title, folder) = front
+    let title = front
         .as_ref()
-        .map(|ws| {
-            let folder = ws
-                .read(cx)
-                .folder()
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            (shell.title_of_slot(shell.front_index(), cx), folder)
-        })
+        .map(|_| shell.title_of_slot(shell.front_index(), cx))
         .unwrap_or_default();
+    let (folder, branch) = shell.front_group().map_or((String::new(), None), |group| {
+        (group.name(), group.branch.clone())
+    });
+    let folder_path = shell.front_group().map(|group| group.path.clone());
+    let front_id = front.as_ref().and_then(|ws| ws.read(cx).current.clone());
+    let editing = shell
+        .renaming()
+        .filter(|renaming| renaming.in_strip() && front_id.as_deref() == Some(renaming.id()));
     let pane_open = front.as_ref().is_some_and(|ws| ws.read(cx).pane_open());
     let pane_label = if pane_open {
         "Hide review pane"
     } else {
         "Show review pane"
+    };
+    let changes = front.as_ref().map(|ws| {
+        let rows = ws.read(cx).change_rows();
+        (
+            rows.len(),
+            rows.iter().map(|row| row.added).sum::<usize>(),
+            rows.iter().map(|row| row.removed).sum::<usize>(),
+        )
+    });
+    let title_el: AnyElement = match editing {
+        Some(renaming) => rename_field(renaming, &t, cx).into_any_element(),
+        None => title_button(&title, front.is_some(), shell, &t, cx).into_any_element(),
     };
     h_flex()
         .id("strip")
@@ -55,8 +87,11 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
         .h(TITLE_BAR_HEIGHT)
         .items_center()
         .justify_between()
+        .gap(px(12.))
         .pl(px(if hidden { AFTER_CONTROLS } else { 12. }))
         .pr(px(12.))
+        .border_b_1()
+        .border_color(t.line)
         .window_control_area(WindowControlArea::Drag)
         .on_mouse_down(
             MouseButton::Left,
@@ -78,25 +113,234 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
                 .items_center()
                 .min_w_0()
                 .when(hidden, |left| {
-                    left.child(toggle_sidebar("show-sidebar", true, &t)).child(
-                        div()
-                            .id("gutter-title")
-                            .test_support()
-                            .truncate()
-                            .text_size(px(12.))
-                            .text_color(t.muted)
-                            .child(SharedString::from(format!("{title} · {folder}"))),
-                    )
+                    left.child(toggle_sidebar("show-sidebar", true, &t))
                 })
+                .child(title_el)
+                .children(
+                    front
+                        .is_some()
+                        .then(|| folder_button(&folder, folder_path, &t, cx).into_any_element()),
+                )
+                .children(branch.map(|branch| branch_label(&branch, &t, cx).into_any_element()))
                 .test_support(),
         )
-        .children(front.map(|_| {
-            panel_toggle(
-                "pane-toggle",
-                Chrome::PaneToggle,
-                pane_label,
-                Act::ReviewPane,
-                &t,
-            )
+        .child(
+            h_flex()
+                .gap(px(8.))
+                .items_center()
+                .flex_none()
+                .children(changes.filter(|(files, _, _)| *files > 0).map(
+                    |(files, added, removed)| {
+                        changes_pill(files, added, removed, &t, cx).into_any_element()
+                    },
+                ))
+                .children(front.map(|_| {
+                    panel_toggle(
+                        "pane-toggle",
+                        Chrome::PaneToggle,
+                        pane_label,
+                        Act::ReviewPane,
+                        &t,
+                    )
+                })),
+        )
+}
+
+/// The session's title, with a chevron: a click opens its menu, hung from it.
+fn title_button(
+    title: &str,
+    open: bool,
+    shell: &Shell,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let (raised, text) = (t.raised, t.text);
+    let bounds = {
+        // Where the title is laid out, for the menu to hang from.
+        let map = shell.row_bounds();
+        gpui_kit::canvas(
+            move |title, _, _| {
+                map.borrow_mut().insert(STRIP_TITLE.to_string(), title);
+            },
+            |_, (), _, _| {},
+        )
+        // From the button's own corner, over its padding too.
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    };
+    no_drag(
+        h_flex()
+            .id("strip-title")
+            .relative()
+            .gap(px(6.))
+            .items_center()
+            .min_w_0()
+            .h(px(24.))
+            .px(px(8.))
+            .rounded(px(4.))
+            .text_size(px(13.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(text)
+            .when(open, |button| {
+                button
+                    .cursor_pointer()
+                    .hover(move |button| button.bg(raised))
+            }),
+    )
+    .child(bounds)
+    .child(
+        div()
+            .id("strip-title-text")
+            .truncate()
+            .child(SharedString::from(title.to_string())),
+    )
+    .children(open.then(|| Glyph::Unfolded.element(t)))
+    .aria_label(SharedString::from(title.to_string()))
+    .when(open, |button| {
+        button.on_click(cx.listener(|shell, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
+            shell.open_front_menu(window, cx);
         }))
+    })
+    .test_support()
+}
+
+/// The title as a field, with an `accent` border: `⏎` saves it, `esc` leaves it.
+fn rename_field(
+    renaming: &super::shell::Renaming,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    div()
+        .id("strip-rename")
+        .test_support()
+        .w(px(280.))
+        .h(px(24.))
+        .px(px(6.))
+        .flex()
+        .items_center()
+        .border_1()
+        .border_color(t.accent)
+        .rounded(px(4.))
+        .bg(t.bg)
+        .text_size(px(13.))
+        .text_color(t.text)
+        .aria_label("Session title")
+        .on_action(cx.listener(|shell, _: &Escape, window, cx| {
+            shell.finish_rename(false, window, cx);
+        }))
+        .child(
+            div().w_full().child(
+                Input::new(&renaming.input)
+                    .appearance(false)
+                    .bordered(false)
+                    .aria_label("Session title"),
+            ),
+        )
+}
+
+/// The workspace's folder, muted: a click reveals it.
+fn folder_button(
+    folder: &str,
+    path: Option<std::path::PathBuf>,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    no_drag(
+        h_flex()
+            .id("strip-folder")
+            .items_center()
+            .h(px(24.))
+            .px(px(6.))
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .text_color(muted)
+            .cursor_pointer()
+            .hover(move |button| button.bg(raised).text_color(text)),
+    )
+    .aria_label(SharedString::from(format!("Reveal {folder}")))
+    .child(SharedString::from(folder.to_string()))
+    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+        if let Some(path) = &path {
+            cx.reveal_path(path);
+        }
+    }))
+    .test_support()
+}
+
+/// The workspace's branch, in `hint`.
+fn branch_label(branch: &str, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+    h_flex()
+        .id("strip-branch")
+        .test_support()
+        .gap(px(4.))
+        .items_center()
+        .flex_none()
+        .max_w(px(180.))
+        .text_size(px(12.))
+        .text_color(t.hint)
+        .font_family(mono(cx))
+        .aria_label(SharedString::from(branch.to_string()))
+        .child(Chrome::Branch.painted(t.hint))
+        .child(
+            div()
+                .truncate()
+                .child(SharedString::from(branch.to_string())),
+        )
+}
+
+/// What the session's tools changed: a click opens the pane on Changes.
+fn changes_pill(
+    files: usize,
+    added: usize,
+    removed: usize,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    let (ok, err) = (t.ok, t.err);
+    let noun = if files == 1 { "file" } else { "files" };
+    no_drag(
+        h_flex()
+            .id("strip-changes")
+            .gap(px(6.))
+            .items_center()
+            .h(px(24.))
+            .px(px(8.))
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .text_color(muted)
+            .cursor_pointer()
+            .hover(move |button| button.bg(raised).text_color(text)),
+    )
+    .aria_label(SharedString::from(changes_words(files, added, removed)))
+    .child(SharedString::from(format!("{files} {noun}")))
+    .child(
+        div()
+            .text_color(ok)
+            .child(SharedString::from(format!("+{added}"))),
+    )
+    .child(
+        div()
+            .text_color(err)
+            .child(SharedString::from(format!("−{removed}"))),
+    )
+    .on_click(cx.listener(|shell, _: &ClickEvent, window, cx| {
+        shell.open_front_changes(window, cx);
+    }))
+    .test_support()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_changes_say_how_many_files_and_lines() {
+        assert_eq!(changes_words(1, 2, 0), "1 file · +2 −0");
+        assert_eq!(changes_words(3, 14, 3), "3 files · +14 −3");
+    }
 }

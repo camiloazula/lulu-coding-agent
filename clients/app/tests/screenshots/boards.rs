@@ -1059,7 +1059,11 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert!(!has(&mut cx, handle, "pane"));
 }
 
-fn changed(path: &str, added: usize, removed: usize) -> agent::capabilities_core::ChangedFile {
+pub(crate) fn changed(
+    path: &str,
+    added: usize,
+    removed: usize,
+) -> agent::capabilities_core::ChangedFile {
     agent::capabilities_core::ChangedFile {
         path: path.to_string(),
         kind: agent::capabilities_core::ChangeKind::Modified,

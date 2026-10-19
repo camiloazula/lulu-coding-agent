@@ -189,11 +189,13 @@ pub enum Chrome {
     Delete,
     /// Reveal a folder.
     Folder,
+    /// A git branch.
+    Branch,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
@@ -212,6 +214,7 @@ impl Chrome {
         Self::More,
         Self::Delete,
         Self::Folder,
+        Self::Branch,
     ];
 
     /// The shape of this control's icon.
@@ -234,6 +237,7 @@ impl Chrome {
             Self::More => IconName::Ellipsis,
             Self::Delete => IconName::Trash,
             Self::Folder => IconName::Folder,
+            Self::Branch => IconName::GitBranch,
         }
     }
 

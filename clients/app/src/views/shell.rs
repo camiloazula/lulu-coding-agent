@@ -21,7 +21,7 @@ mod closing;
 mod rows;
 mod search;
 
-pub(super) use rows::{group_key, layer as menu_layer, row_key, Renaming};
+pub(super) use rows::{group_key, layer as menu_layer, row_key, Renaming, STRIP_TITLE};
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -406,6 +406,21 @@ impl Shell {
     #[must_use]
     pub fn front_index(&self) -> usize {
         self.front
+    }
+
+    /// The pane of the session in front opens on its Changes tab.
+    pub(super) fn open_front_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(front) = self.front().cloned() {
+            front.update(cx, |ws, cx| ws.open_changes(window, cx));
+        }
+    }
+
+    /// The workspace the session in front is listed under.
+    #[must_use]
+    pub fn front_group(&self) -> Option<&Group> {
+        self.open
+            .get(self.front)
+            .and_then(|slot| self.groups.get(slot.group))
     }
 
     /// The workspaces in the sidebar.

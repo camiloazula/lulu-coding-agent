@@ -163,7 +163,7 @@ window, that each icon is 14 px wide and high.
 | `→` | info in a circle, `muted` | a notice |
 | `›` | none: the focused row is `raised` alone | focus |
 | `●` `◆` `▲` (modes) | a shield with a check (default), a bolt (auto), a shield with a slash (bypass), each in the mode's token | the permission mode |
-| `▸` `▾` | a chevron, right or down, `hint` | folded, unfolded |
+| `▸` `▾` | a chevron, right or down, `hint` | folded, unfolded; the down chevron also marks the strip's title as a menu (§7) |
 | `└` | a 2 px `line` rule down the left of the sub-rows | a step's output |
 | `↳` | a corner-down-right arrow, `hint` | a queued message |
 | `▰` | a bar, 56 × 6 px, `accent` fill on `line`, `warn` past the proactive mark | the context meter |
@@ -172,6 +172,7 @@ window, that each icon is 14 px wide and high.
 | none | three dots (`ellipsis`), the button's colour | a session row's menu (§7) |
 | none | a trash can (`trash`), `err` in the menu | Delete a session (§7) |
 | none | a folder (`folder`), the button's colour | Reveal a session's folder (§7) |
+| none | a git branch (`git-branch`), `hint` | the workspace's branch in the strip (§7) |
 
 - **The ring turns with the window's tick**, not with an animation of its
   own: one turn in eight ticks of 80 ms (`Workspace::tick`, as the TUI's
@@ -296,25 +297,32 @@ by default.
 
 - **No header, a strip.** The sidebar runs to the window's top edge and holds
   the window controls, as Finder and the Claude app do. Over the centre column
-  runs a **strip**, 34 px (the sidebar's title row: `TITLE_BAR_HEIGHT`), so the
-  two read as one bar across the window; the transcript, the empty session, the
-  pane and the composer start under it, and nothing scrolls behind its buttons
-  (#519). It carries no title or workspace text while the sidebar is shown: the
-  workspace and its branch are the sidebar's group header, live; what the next
-  request carries is in the context inspector; a session's title is its
-  highlighted row. It holds the review pane's toggle at its right (24 px,
-  `hint`, `raised` under the pointer, a tooltip that names the key: `Show review
-  pane  ⇧⌘O`, `Hide review pane  ⇧⌘O` while it is open) and, with the sidebar
-  hidden (`⌘B`), at its left after the window controls, the sidebar's toggle
-  (`Show sidebar  ⌘B`) and the current session's title and workspace in muted, so
-  the folder is never out of sight (built, #458, #517). Apart from its buttons
-  the strip is the window's handle: a press and a move drag the window and a
-  double click zooms it (`window.titlebar_double_click()` on macOS, which
-  follows the system's setting; `zoom_window()` elsewhere), as the sidebar's
-  row does; a press on a toggle is no press on the strip. The sidebar's own
-  toggle (`Hide sidebar  ⌘B`) is at the right of its top row, always (the native
-  title bar's drag area may take its click on macOS: a live check,
-  [backlog](../backlog.md)). Both toggles press what their keys press.
+  runs a **strip**, 34 px (the sidebar's title row: `TITLE_BAR_HEIGHT`), with a
+  `line` rule along its bottom edge, so the two read as one bar across the
+  window; the transcript, the empty session, the pane and the composer start
+  under it, and nothing scrolls behind its buttons (#519). It says where you
+  are and acts on it (#521): at the left the **session's title** with a chevron
+  (the name its sidebar row shows; a click opens the session's menu, the row's
+  `…` menu hung from the title: Rename, Reveal folder, Copy session id, Close,
+  Delete…; Rename edits the title there, in the strip, since the row may be
+  hidden or a rail) and, muted, the workspace's **folder** (a click reveals it)
+  and its **branch** with the branch icon in `hint`, mono, from the same live
+  reading as the sidebar's header; at the right, before the pane's toggle, the
+  **changes** the session's tools made, `2 files +14 −3` (the io record the
+  Changes tab lists, `+` in `ok` and `−` in `err`, hidden when nothing changed;
+  a click opens the pane on Changes). The pane's toggle is 24 px, `hint`, `raised`
+  under the pointer, with a tooltip that names the key (`Show review pane
+  ⇧⌘O`, `Hide review pane  ⇧⌘O` while it is open). With the sidebar hidden
+  (`⌘B`) the strip starts after the window controls with the sidebar's toggle
+  (`Show sidebar  ⌘B`) before the title, so the folder is never out of sight
+  (built, #458, #517). Apart from its buttons the strip is the window's handle:
+  a press and a move drag the window and a double click zooms it
+  (`window.titlebar_double_click()` on macOS, which follows the system's
+  setting; `zoom_window()` elsewhere), as the sidebar's row does; a press on a
+  button is no press on the strip. The sidebar's own toggle (`Hide sidebar  ⌘B`)
+  is at the right of its top row, always (the native title bar's drag area may
+  take its click on macOS: a live check, [backlog](../backlog.md)). Both toggles
+  press what their keys press.
 - **Sidebar** (260 px, `sunk`, `⌘B` hides it): a search field over every
   session's title and transcript (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
   then each open workspace as a group, its name and branch and a
@@ -828,7 +836,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the twenty-three boards again and writes the references that no longer match
+renders the twenty-four boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -847,7 +855,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Twenty-three boards, forty-six references (each board is `app-<name>-dark.png` and
+Twenty-four boards, forty-eight references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -871,6 +879,7 @@ Twenty-three boards, forty-six references (each board is `app-<name>-dark.png` a
 | File picker | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@tui` typed in a message: the picker over the composer listing the names that start with it first, a folder among them, the rest with the typed part bold and their folder muted, and the keys on its last row |
 | Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, §7): three open sessions above the saved ones (the one in front, one running, one being renamed in its row), the saved ones under TODAY, YESTERDAY and LAST 7 DAYS and `Show all (42)`, the second workspace with its waiting session and OLDER; a row under the pointer with its pencil and `…` and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
 | Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, and the pointer on the second workspace's header: its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Close workspace) (§7) |
+| Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule: the session's title with its menu open (Rename, Reveal folder, Copy session id, Close, Delete…), the folder and the branch, and `3 files +184 −15` before the pane's toggle (§7) |
 | Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, the workspaces as their initials with an unread badge (2 and 2), a dot for a session with nothing to say, the sessions arranged by drag (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
