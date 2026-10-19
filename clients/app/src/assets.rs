@@ -23,6 +23,7 @@ gpui_kit::assets::icon_assets!(
         ArrowRight,
         Trash,
         Folder,
+        GitBranch,
     ]
 );
 
@@ -72,6 +73,7 @@ mod tests {
             "icons/sparkles.svg",
             "icons/corner-down-right.svg",
             "icons/trash.svg",
+            "icons/git-branch.svg",
             "icons/folder.svg",
             "icons/ellipsis.svg",
             "icons/panel-right.svg",

@@ -103,6 +103,9 @@ pub(in crate::views) struct Target {
     group: usize,
     /// The target is the workspace's header, not a session's row.
     workspace: bool,
+    /// The menu is the strip's, on the title of the session in front: Rename
+    /// edits the title there, since the sidebar's row may be hidden.
+    strip: bool,
     /// The id it is saved under; none until its first message is saved.
     id: Option<String>,
     /// Which open session it is (its key), when it is open.
@@ -125,6 +128,8 @@ pub(in crate::views) struct Renaming {
     /// What the row said when the edit began: an edit that ends as it began
     /// saves nothing (so the first-message default is never frozen as a name).
     original: String,
+    /// The edit is in the strip's title, not in the sidebar's row.
+    in_strip: bool,
     pub(in crate::views) input: Entity<InputState>,
     /// The field has had the keyboard: losing it after that leaves the edit
     /// (before that it is only not drawn yet).
@@ -135,6 +140,11 @@ pub(in crate::views) struct Renaming {
 impl Renaming {
     pub(in crate::views) fn id(&self) -> &str {
         &self.id
+    }
+
+    /// Whether the field is in the strip's title.
+    pub(in crate::views) const fn in_strip(&self) -> bool {
+        self.in_strip
     }
 }
 
@@ -156,6 +166,9 @@ pub(in crate::views) fn row_key(entry: &Entry) -> String {
         .clone()
         .unwrap_or_else(|| format!("open-{}", entry.slot.unwrap_or_default()))
 }
+
+/// The key the strip's title's bounds are kept under.
+pub(in crate::views) const STRIP_TITLE: &str = "strip-title";
 
 /// The key a workspace header's handle and bounds are kept under.
 pub(in crate::views) fn group_key(at: usize) -> String {
@@ -225,6 +238,7 @@ impl Shell {
         Target {
             group,
             workspace: false,
+            strip: false,
             id: entry.id.clone(),
             key: entry
                 .slot
@@ -238,7 +252,7 @@ impl Shell {
     pub(in crate::views) fn menu_is_for(&self, entry: &Entry) -> bool {
         self.menu
             .as_ref()
-            .filter(|menu| !menu.target.workspace)
+            .filter(|menu| !menu.target.workspace && !menu.target.strip)
             .is_some_and(|menu| match &menu.target.id {
                 Some(id) => entry.id.as_ref() == Some(id),
                 None => {
@@ -250,6 +264,28 @@ impl Shell {
                                 .map(|slot| slot.key)
                 }
             })
+    }
+
+    /// Open the menu of the session in front, hung from the strip's title.
+    pub(in crate::views) fn open_front_menu(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let front = self.front;
+        let found = self.listings(cx).into_iter().find_map(|(group, listing)| {
+            listing
+                .rows()
+                .find(|entry| entry.current)
+                .cloned()
+                .map(|entry| (group, entry))
+        });
+        let Some((group, entry)) = found.filter(|_| front < self.open.len()) else {
+            return;
+        };
+        let mut target = self.target_of(group, &entry);
+        target.strip = true;
+        self.show_menu(target, STRIP_TITLE.to_string(), None, window, cx);
     }
 
     /// Whether the open menu is the one of the workspace at `at`.
@@ -274,6 +310,7 @@ impl Shell {
         let target = Target {
             group,
             workspace: true,
+            strip: false,
             id: None,
             key: None,
             title: found.name(),
@@ -315,6 +352,10 @@ impl Shell {
                 .map_or(point(px(EDGE), px(EDGE)), |row| {
                     // The 22 px button ends 4 px inside the row's right edge and
                     // is centred in it: the sheet starts under the row.
+                    // The strip's title: the sheet starts at its left.
+                    if key == STRIP_TITLE {
+                        return point(row.left(), row.bottom() + px(4.));
+                    }
                     // A workspace header's `…` has the new-session button
                     // (24 px and a gap of 8) after it.
                     let inset = if key.starts_with("group-") {
@@ -407,6 +448,9 @@ impl Shell {
         };
         self.close_menu(cx);
         match (item, target.id.as_deref()) {
+            (Item::Rename, Some(id)) if target.strip => {
+                self.rename_session_in_strip(id, window, cx);
+            }
             (Item::Rename, Some(id)) => self.rename_session(id, window, cx),
             (Item::Reveal, _) => {
                 if let Some(group) = self.groups.get(target.group) {
@@ -442,6 +486,27 @@ impl Shell {
     /// Edit the title of the saved session `id` in its row: the title becomes
     /// a field, `⏎` saves it as `/title` would, `esc` leaves it as it was.
     pub fn rename_session(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.begin_rename(id, false, window, cx);
+    }
+
+    /// [`Self::rename_session`], the field in the strip's title: asked from
+    /// the strip's menu, where the sidebar's row may be hidden.
+    pub fn rename_session_in_strip(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.begin_rename(id, true, window, cx);
+    }
+
+    fn begin_rename(
+        &mut self,
+        id: &str,
+        in_strip: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // A session whose first save has landed but is not in the list yet is
         // still called what its open row says.
         let Some(title) = self.title_of_saved(id).or_else(|| {
@@ -462,6 +527,7 @@ impl Shell {
         self.renaming = Some(Renaming {
             id: id.to_string(),
             original,
+            in_strip,
             input,
             focused: false,
             _events: events,
@@ -855,6 +921,7 @@ mod tests {
         Target {
             group: 0,
             workspace: false,
+            strip: false,
             id: id.map(str::to_string),
             key,
             title: "A session".to_string(),

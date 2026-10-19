@@ -528,7 +528,7 @@ fn session(
     let key = super::shell::row_key(&entry);
     let renaming = shell
         .renaming()
-        .is_some_and(|renaming| id.as_deref() == Some(renaming.id()));
+        .is_some_and(|renaming| id.as_deref() == Some(renaming.id()) && !renaming.in_strip());
     let handle = shell.row_handle(&key).cloned();
     let acts_shown = handle
         .as_ref()

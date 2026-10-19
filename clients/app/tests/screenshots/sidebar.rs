@@ -1665,7 +1665,7 @@ pub(crate) fn the_strip_is_the_windows_handle(mut cx: HeadlessAppContext) {
 
         // Hidden sidebar: the gutter's parts are in the strip.
         press(&mut cx, handle, "cmd-b");
-        assert!(has(&mut cx, handle, "gutter-title"));
+        assert!(has(&mut cx, handle, "strip-title"));
         assert!(has(&mut cx, handle, "show-sidebar"));
         assert!(bounds_of(&mut cx, handle, "show-sidebar").top() >= strip.top());
     }
@@ -1769,5 +1769,140 @@ pub(crate) fn workspace_board(mut cx: HeadlessAppContext, out: &Path, dark: bool
         handle,
         out,
         &super::golden::named("app-sidebar-workspace", dark),
+    );
+}
+
+/// The strip says where you are and acts on it: the session's title, the
+/// workspace's folder and branch, the changes the session's tools made, and
+/// the title's menu, whose Rename edits the title in the strip (also with the
+/// sidebar hidden).
+#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+pub(crate) fn the_strip_says_where_you_are(mut cx: HeadlessAppContext) {
+    let lulu = super::boards::repo();
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![session(window, cx, &lulu, Some("s-1"), None)]
+    });
+    let handle = rig.handle;
+    assert_eq!(
+        label_of(&mut cx, handle, "strip-title"),
+        "Chips take syn_* colours"
+    );
+    assert!(has(&mut cx, handle, "strip-folder"));
+    assert_eq!(label_of(&mut cx, handle, "strip-branch"), "main");
+    assert!(
+        !has(&mut cx, handle, "strip-changes"),
+        "nothing changed: no pill"
+    );
+    // The rule along the strip's bottom edge is its border; the strip's
+    // contents are inside it.
+    let strip = bounds_of(&mut cx, handle, "strip");
+    assert!(bounds_of(&mut cx, handle, "strip-title").bottom() <= strip.bottom());
+
+    // What the tools changed: the pill, and a click opens the pane on Changes.
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.sessions[0].update(cx, |ws, cx| {
+            ws.set_changes(
+                vec![
+                    super::boards::changed("src/a.rs", 10, 1),
+                    super::boards::changed("src/b.rs", 4, 2),
+                ],
+                cx,
+            );
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(
+        label_of(&mut cx, handle, "strip-changes"),
+        "2 files · +14 −3"
+    );
+    click(&mut cx, handle, "strip-changes");
+    assert!(cx.update(|cx| {
+        let ws = rig.sessions[0].read(cx);
+        ws.pane_open() && ws.pane_tab() == lulu_app::views::Tab::Changes
+    }));
+    click(&mut cx, handle, "pane-toggle");
+
+    // The title's menu is the session's: Rename edits it in the strip, with
+    // the sidebar hidden too.
+    press(&mut cx, handle, "cmd-b");
+    assert!(cx.update(|cx| rig.shell.read(cx).sidebar_hidden()));
+    click(&mut cx, handle, "strip-title");
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        [
+            "Rename",
+            "Reveal folder",
+            "Copy session id",
+            "Close",
+            "Delete…"
+        ]
+    );
+    let (title, sheet) = (
+        bounds_of(&mut cx, handle, "strip-title"),
+        bounds_of(&mut cx, handle, "row-menu"),
+    );
+    assert!(
+        (title.left() - sheet.left()).as_f32().abs() < 1.5,
+        "hung from it: {title:?} {sheet:?}"
+    );
+    click(&mut cx, handle, ("menu-item", 0_usize));
+    assert!(has(&mut cx, handle, "strip-rename"));
+    assert!(!has(&mut cx, handle, "strip-title"));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.input("Strip rename", cx);
+    })
+    .unwrap();
+    press(&mut cx, handle, "enter");
+    assert!(!has(&mut cx, handle, "strip-rename"));
+    assert_eq!(label_of(&mut cx, handle, "strip-title"), "Strip rename");
+    // `esc` leaves an edit as it was.
+    click(&mut cx, handle, "strip-title");
+    click(&mut cx, handle, ("menu-item", 0_usize));
+    press(&mut cx, handle, "escape");
+    assert_eq!(label_of(&mut cx, handle, "strip-title"), "Strip rename");
+    press(&mut cx, handle, "cmd-b");
+}
+
+/// The board of the strip: the session's title with its menu open, the
+/// workspace's folder and branch, and the changes the tools made.
+pub(crate) fn strip_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let lulu = super::boards::repo();
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        let ws = session(window, cx, &lulu, Some("s-md"), None);
+        ws.update(cx, |ws, cx| {
+            ws.set_changes(
+                vec![
+                    super::boards::changed("clients/app/src/views/strip.rs", 120, 6),
+                    super::boards::changed("docs/design/app.md", 24, 9),
+                    super::boards::changed("clients/app/tests/screenshots/sidebar.rs", 40, 0),
+                ],
+                cx,
+            );
+        });
+        vec![ws]
+    });
+    cx.update(|cx| {
+        rig.shell.update(cx, |shell, _| {
+            shell.set_saved(&lulu, design_rows(), Some("main".to_string()));
+        });
+    });
+    let handle = rig.handle;
+    render(&mut cx, handle);
+    click(&mut cx, handle, "strip-title");
+    assert!(cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert_eq!(
+        label_of(&mut cx, handle, "strip-changes"),
+        "3 files · +184 −15"
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-strip", dark),
     );
 }
