@@ -591,9 +591,9 @@ impl Render for Workspace {
         let t = *tokens(cx);
         let narrow = window.viewport_size().width.as_f32() < pane::REPLACES_BELOW;
         let (replaces, beside) = (self.pane_open() && narrow, self.pane_open() && !narrow);
-        // The empty session puts the composer in the middle of the centre
-        // column with its starters, and moves it down with the first
-        // message (§9.16); a pane or a question needs the usual layout.
+        // The empty session keeps the composer at the bottom, as every other
+        // state does, and shows its starters in the room above it (§9.16); a
+        // pane or a question needs the usual layout.
         let empty = empty::applies(self);
         let centre = if empty {
             empty::render(self, window, cx).into_any_element()

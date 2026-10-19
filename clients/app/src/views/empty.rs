@@ -1,9 +1,9 @@
 //! The empty session (`app.md` §9.16): no mark, no version, no tagline, no
-//! path. The composer in the middle of the centre column with its tray,
-//! 760 px wide at most, and under it **Pick up**, the last session of the
-//! workspace as one click, and **Or begin with**, up to three things to ask
-//! that the workspace suggests; one click sends them. The composer moves to the
-//! bottom when the first message goes, which is the usual layout.
+//! path. The centre column has its usual layout: the composer and its tray at
+//! the bottom, where they stay when the first message goes. Above it, in the
+//! middle of the room, **Pick up**, the last session of the workspace as one
+//! click, and **Or begin with**, up to three things to ask that the workspace
+//! suggests, 760 px wide at most; one click sends them.
 
 use gpui_kit::component::{h_flex, v_flex, Icon};
 use gpui_kit::{
@@ -44,90 +44,95 @@ pub(super) fn render(
     // before this session draws (it cannot read the other sessions from here).
     let pick_up_meta = ws.pick_up_meta.clone();
     v_flex()
-        .id("empty-session")
-        .test_support()
         .flex_1()
         .min_w_0()
         .h_full()
-        .items_center()
-        .justify_center()
-        .px(px(40.))
         .child(
             v_flex()
-                .w_full()
-                .max_w(px(WIDTH))
-                .gap(px(22.))
-                .children((!notices.is_empty()).then(|| {
+                .id("empty-session")
+                .test_support()
+                .flex_1()
+                .min_h_0()
+                .items_center()
+                .justify_center()
+                .px(px(40.))
+                .child(
                     v_flex()
-                        .gap(px(4.))
-                        .children(notices.into_iter().map(|text| {
-                            h_flex()
-                                .gap(px(8.))
-                                .text_size(px(13.))
-                                .text_color(t.muted)
-                                .child(Glyph::Notice.icon(&t))
-                                .child(text)
-                        }))
-                }))
-                .child(composer::render(ws, window, cx))
-                .children((pick_up.is_some() || !begin.is_empty()).then(|| {
-                    v_flex()
-                        .id("starters")
-                        .test_support()
-                        .gap(px(6.))
-                        .children(pick_up.map(|pick| {
-                            let id = pick.id.clone();
-                            v_flex().gap(px(6.)).child(label("PICK UP", &t)).child(
-                                starter(
-                                    "pick-up",
-                                    Chrome::Resume.painted(t.accent),
-                                    h_flex()
-                                        .gap(px(4.))
-                                        .min_w_0()
-                                        .child("Resume")
-                                        .child(
-                                            div()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .truncate()
-                                                .child(pick.title),
-                                        )
-                                        .children(pick_up_meta.map(|meta| {
-                                            div()
-                                                .flex_none()
-                                                .text_color(t.hint)
-                                                .child(format!("· {meta}"))
-                                        })),
-                                    &t,
-                                )
-                                .on_click(cx.listener(
-                                    move |ws, _, window, cx| {
-                                        ws.open_in_shell(&id, window, cx);
-                                    },
-                                )),
-                            )
-                        }))
-                        .children((!begin.is_empty()).then(|| {
+                        .w_full()
+                        .max_w(px(WIDTH))
+                        .gap(px(22.))
+                        .children((!notices.is_empty()).then(|| {
                             v_flex()
-                                .gap(px(6.))
-                                .mt(px(8.))
-                                .child(label("OR BEGIN WITH", &t))
-                                .children(begin.into_iter().enumerate().map(|(at, one)| {
-                                    let prompt = one.prompt.clone();
-                                    starter(
-                                        ("starter", at),
-                                        Chrome::Begin.painted(t.accent),
-                                        words(&one, &t, cx),
-                                        &t,
-                                    )
-                                    .on_click(cx.listener(
-                                        move |ws, _, _, cx| {
-                                            ws.start_turn(prompt.clone(), cx);
-                                        },
-                                    ))
+                                .gap(px(4.))
+                                .children(notices.into_iter().map(|text| {
+                                    h_flex()
+                                        .gap(px(8.))
+                                        .text_size(px(13.))
+                                        .text_color(t.muted)
+                                        .child(Glyph::Notice.icon(&t))
+                                        .child(text)
                                 }))
                         }))
-                })),
+                        .children((pick_up.is_some() || !begin.is_empty()).then(|| {
+                            v_flex()
+                                .id("starters")
+                                .test_support()
+                                .gap(px(6.))
+                                .children(pick_up.map(|pick| {
+                                    let id = pick.id.clone();
+                                    v_flex().gap(px(6.)).child(label("PICK UP", &t)).child(
+                                        starter(
+                                            "pick-up",
+                                            Chrome::Resume.painted(t.accent),
+                                            h_flex()
+                                                .gap(px(4.))
+                                                .min_w_0()
+                                                .child("Resume")
+                                                .child(
+                                                    div()
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .truncate()
+                                                        .child(pick.title),
+                                                )
+                                                .children(pick_up_meta.map(|meta| {
+                                                    div()
+                                                        .flex_none()
+                                                        .text_color(t.hint)
+                                                        .child(format!("· {meta}"))
+                                                })),
+                                            &t,
+                                        )
+                                        .on_click(
+                                            cx.listener(move |ws, _, window, cx| {
+                                                ws.open_in_shell(&id, window, cx);
+                                            }),
+                                        ),
+                                    )
+                                }))
+                                .children((!begin.is_empty()).then(|| {
+                                    v_flex()
+                                        .gap(px(6.))
+                                        .mt(px(8.))
+                                        .child(label("OR BEGIN WITH", &t))
+                                        .children(begin.into_iter().enumerate().map(|(at, one)| {
+                                            let prompt = one.prompt.clone();
+                                            starter(
+                                                ("starter", at),
+                                                Chrome::Begin.painted(t.accent),
+                                                words(&one, &t, cx),
+                                                &t,
+                                            )
+                                            .on_click(
+                                                cx.listener(move |ws, _, _, cx| {
+                                                    ws.start_turn(prompt.clone(), cx);
+                                                }),
+                                            )
+                                        }))
+                                }))
+                        })),
+                ),
         )
+        .child(composer::render(ws, window, cx))
 }
 
 /// A group's label: `PICK UP`.
