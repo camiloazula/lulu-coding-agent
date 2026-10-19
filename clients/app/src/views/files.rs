@@ -30,6 +30,8 @@ use agent::file_picker::{self, Completion, Follow, Pick};
 const WIDTH: f32 = 540.;
 /// The most the list shows before it scrolls.
 const LIST_HEIGHT: f32 = 340.;
+/// What the picker with a full list would like: the list, its title and keys.
+pub(super) const WANTED: f32 = LIST_HEIGHT + 100.;
 
 impl Workspace {
     /// Whether the picker shows now: it has rows, and nothing else has the
@@ -158,7 +160,11 @@ fn position_of(done: &Completion) -> Position {
 }
 
 /// The sheet over the composer, if the picker shows.
-pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+pub(super) fn render(
+    ws: &Workspace,
+    fit: super::popover::Fit,
+    cx: &mut Context<Workspace>,
+) -> Option<AnyElement> {
     if !ws.files_open() {
         return None;
     }
@@ -178,7 +184,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         })
         .collect();
     Some(
-        shell("files", WIDTH, Side::Left, &t)
+        shell("files", WIDTH, Side::Left, fit, &t)
             .test_support()
             .child(title_row(&folder, &t))
             .child(
@@ -188,6 +194,8 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
                     .px(px(14.))
                     .py(px(8.))
                     .max_h(px(LIST_HEIGHT))
+                    .flex_shrink(1.)
+                    .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&ws.composer.files_scroll)
                     .children(rows),
@@ -200,6 +208,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
 fn title_row(folder: &str, t: &Tokens) -> impl IntoElement {
     h_flex()
         .id("files-title")
+        .flex_none()
         .test_support()
         .px(px(14.))
         .py(px(10.))
@@ -304,6 +313,7 @@ fn marked(pick: &Pick, t: &Tokens) -> StyledText {
 fn foot(t: &Tokens) -> impl IntoElement {
     h_flex()
         .id("files-foot")
+        .flex_none()
         .test_support()
         .px(px(14.))
         .py(px(8.))

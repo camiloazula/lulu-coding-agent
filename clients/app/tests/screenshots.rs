@@ -409,6 +409,7 @@ mod macos {
                 files::board(context(), &out_dir(), dark);
             }
             files::run(context);
+            files::popovers_fit_the_window(context());
             golden::finish(false);
             return;
         }
@@ -473,6 +474,7 @@ mod macos {
         capture("app-turn-light", false);
         composer::run(context, out_dir());
         files::run(context);
+        files::popovers_fit_the_window(context());
         settings::run(context, &out_dir());
         kept::run(context);
         cards::run(context);

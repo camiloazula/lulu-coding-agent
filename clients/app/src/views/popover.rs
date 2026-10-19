@@ -7,9 +7,9 @@
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, relative, AnyElement, BoxShadow, Context, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _,
+    div, px, relative, AnyElement, Bounds, BoxShadow, Context, FontWeight, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Pixels, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
 };
 
 use super::composer::Open;
@@ -20,6 +20,9 @@ use crate::theme::{mono, tokens, Tokens};
 
 /// A popover's width.
 const WIDTH: f32 = 540.;
+/// What a popover with a full list would like: the list and its title, filter,
+/// detail and keys rows.
+pub(super) const WANTED: f32 = LIST_HEIGHT + 170.;
 /// The most the list shows before it scrolls.
 const LIST_HEIGHT: f32 = 340.;
 
@@ -32,23 +35,73 @@ pub(super) enum Side {
     Right,
 }
 
+/// The height of the strip over the session (`views/strip.rs`): a popover
+/// never goes up into it.
+const STRIP: f32 = 34.;
+/// What a popover keeps clear of the strip or the window's edge, besides its
+/// own 8 px gap to the composer.
+const KEEP: f32 = 8.;
+
+/// Where a popover hangs and how tall it may be: the room the composer's box
+/// leaves above it (under the strip) or below it, whichever fits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Fit {
+    /// Under the composer's box instead of above it.
+    pub below: bool,
+    /// The most it may be, in pixels; its list scrolls inside it.
+    pub max_height: f32,
+}
+
+/// The least a popover is given, so a short window still shows its title,
+/// a row and its keys.
+const LEAST: f32 = 160.;
+
+/// [`Fit`] for a popover that would like `wanted` pixels, with the composer's
+/// box at `frame` (as last drawn) in a window `window_height` high. Above it
+/// when it fits there; else on the side with more room, capped to it.
+pub(super) fn fit(frame: Option<Bounds<Pixels>>, window_height: f32, wanted: f32) -> Fit {
+    let Some(frame) = frame else {
+        return Fit {
+            below: false,
+            max_height: wanted,
+        };
+    };
+    let gap = 8. + KEEP;
+    let above = frame.top().as_f32() - STRIP - gap;
+    let below = window_height - frame.bottom().as_f32() - gap;
+    // A popover that does not fit above goes below only where that gains
+    // enough room to matter: it does not jump for a few pixels.
+    let flip = above < wanted && below > above * 1.25;
+    let room = if flip { below } else { above };
+    Fit {
+        below: flip,
+        max_height: room.min(wanted).max(LEAST),
+    }
+}
+
 /// The shell every popover shares (`app.md` §9.12): above the composer's box
-/// on `side`, `surface` with a `hint` border (it has the keyboard), rounded,
-/// shadowed, `width` wide. The caller adds its key context, its focus and
-/// its rows.
+/// (or below it, where there is no room above, `fit`) on `side`, `surface`
+/// with a `hint` border (it has the keyboard), rounded, shadowed, `width`
+/// wide and no taller than `fit` says. The caller adds its key context, its
+/// focus and its rows.
 pub(super) fn shell(
     id: &'static str,
     width: f32,
     side: Side,
+    fit: Fit,
     t: &Tokens,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let hung = v_flex().id(id).absolute();
-    match side {
+    let hung = match side {
         Side::Left => hung.left(px(0.)),
         Side::Right => hung.right(px(0.)),
+    };
+    if fit.below {
+        hung.top(relative(1.)).mt(px(8.))
+    } else {
+        hung.bottom(relative(1.)).mb(px(8.))
     }
-    .bottom(relative(1.))
-    .mb(px(8.))
+    .max_h(px(fit.max_height))
     .w(px(width))
     .bg(t.surface)
     .border_1()
@@ -67,12 +120,12 @@ pub(super) fn shell(
 }
 
 /// The popover over the composer, if one is open.
-pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+pub(super) fn render(ws: &Workspace, fit: Fit, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let open = ws.composer.open.as_ref()?;
     let t = *tokens(cx);
     let sheet = &open.sheet;
     Some(
-        shell("popover", WIDTH, Side::Left, &t)
+        shell("popover", WIDTH, Side::Left, fit, &t)
             .test_support()
             .key_context("Popover")
             .track_focus(&open.focus)
@@ -90,6 +143,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
 fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
     h_flex()
         .id("popover-title")
+        .flex_none()
         .px(px(14.))
         .py(px(10.))
         .gap(px(10.))
@@ -133,6 +187,7 @@ fn filter_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl In
     let filter = sheet.filter().to_string();
     h_flex()
         .id("popover-filter")
+        .flex_none()
         .px(px(14.))
         .pt(px(10.))
         .pb(px(4.))
@@ -202,6 +257,8 @@ fn list(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElemen
         .px(px(14.))
         .pb(px(8.))
         .max_h(px(LIST_HEIGHT))
+        .flex_shrink(1.)
+        .min_h_0()
         .overflow_y_scroll()
         .track_scroll(&open.scroll)
         .children(children)
@@ -293,6 +350,7 @@ fn save_key() -> String {
 fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
     v_flex()
         .id("popover-foot")
+        .flex_none()
         .test_support()
         .px(px(14.))
         .py(px(8.))

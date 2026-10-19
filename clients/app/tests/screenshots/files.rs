@@ -414,3 +414,94 @@ pub(crate) fn then_pick_a_file_and_send(
         "the model is sent the file the mention names: {body}"
     );
 }
+
+/// What a popover is given: inside the window and under the strip.
+fn assert_fits(
+    cx: &mut HeadlessAppContext,
+    handle: gpui_kit::AnyWindowHandle,
+    id: &'static str,
+    height: f32,
+    what: &str,
+) {
+    let bounds = cx
+        .update_window(handle, |_, window, _| window.find(id).bounds())
+        .unwrap();
+    assert!(
+        bounds.top().as_f32() >= 34. - 0.5,
+        "{what}: {id} goes up into the strip: {bounds:?}"
+    );
+    assert!(
+        bounds.bottom().as_f32() <= height + 0.5,
+        "{what}: {id} leaves the window: {bounds:?}"
+    );
+}
+
+/// The `@` picker, a tray popover and the context inspector fit the window
+/// at the sizes the app allows, in the empty session (the composer in the
+/// middle: they hang below it) and with a transcript (it is at the bottom:
+/// they hang above it, capped to the room): never over the strip and never
+/// past the window's edge.
+pub(crate) fn popovers_fit_the_window(mut cx: HeadlessAppContext) {
+    for size in [(1440., 900.), (1100., 640.)] {
+        for turn in [false, true] {
+            let what = format!("{size:?}, turn: {turn}");
+            let config = board_config();
+            let model = config.model.clone();
+            let (handle, ws) =
+                super::composer::window_sized(&mut cx, Facts::new(config, model), true, size);
+            cx.update(|cx| ws.update(cx, |ws, cx| ws.set_file_index(tree(), cx)));
+            if turn {
+                cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("a message", cx)));
+            }
+            let frame = |cx: &mut HeadlessAppContext| {
+                cx.update_window(handle, |_, window, cx| {
+                    window.render_frame(cx);
+                    window.render_frame(cx);
+                })
+                .unwrap();
+            };
+            frame(&mut cx);
+
+            // The picker.
+            cx.update_window(handle, |_, window, cx| {
+                window.input("@", cx);
+            })
+            .unwrap();
+            frame(&mut cx);
+            assert!(open(&mut cx, &ws), "{what}: the picker shows");
+            assert_fits(&mut cx, handle, "files", size.1, &what);
+            let list = cx
+                .update_window(handle, |_, window, _| window.find("files-list").bounds())
+                .unwrap();
+            assert!(list.size.height.as_f32() >= 60., "{what}: rows are shown");
+            cx.update_window(handle, |_, window, cx| {
+                window.press("escape", cx);
+                window.press("backspace", cx);
+            })
+            .unwrap();
+            frame(&mut cx);
+            assert!(!open(&mut cx, &ws), "{what}: closed");
+
+            // A tray popover: the model's.
+            cx.update_window(handle, |_, window, cx| {
+                window.click("fact-model", cx);
+            })
+            .unwrap();
+            frame(&mut cx);
+            assert_fits(&mut cx, handle, "popover", size.1, &what);
+            cx.update_window(handle, |_, window, cx| {
+                window.press("escape", cx);
+            })
+            .unwrap();
+            frame(&mut cx);
+
+            // The context inspector.
+            cx.update_window(handle, |_, window, cx| {
+                window.click("meter", cx);
+            })
+            .unwrap();
+            frame(&mut cx);
+            assert_fits(&mut cx, handle, "inspector", size.1, &what);
+        }
+    }
+}

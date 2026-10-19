@@ -30,6 +30,8 @@ const BAR: f32 = 14.;
 /// The most the body shows before it scrolls: the legend, the paragraph and
 /// the limits.
 const BODY_HEIGHT: f32 = 380.;
+/// What the inspector would like: its body, its title and its foot.
+pub(super) const WANTED: f32 = BODY_HEIGHT + 110.;
 
 /// What the popover holds while it is open.
 pub(super) struct Open {
@@ -293,7 +295,11 @@ fn sentence(why: &str) -> String {
 }
 
 /// The inspector over the composer, if it is open.
-pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+pub(super) fn render(
+    ws: &Workspace,
+    fit: super::popover::Fit,
+    cx: &mut Context<Workspace>,
+) -> Option<AnyElement> {
     let open = ws.inspector.as_ref()?;
     let t = *tokens(cx);
     let ready = match &open.state {
@@ -302,6 +308,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
     };
     let title = h_flex()
         .id("inspector-title")
+        .flex_none()
         .test_support()
         .px(px(14.))
         .py(px(10.))
@@ -346,6 +353,8 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         .pt(px(12.))
         .pb(px(8.))
         .max_h(px(BODY_HEIGHT))
+        .flex_shrink(1.)
+        .min_h_0()
         .overflow_y_scroll()
         .child(match &open.state {
             State::Reading => note("reading the context…", &t).into_any_element(),
@@ -359,7 +368,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         });
 
     Some(
-        shell("inspector", WIDTH, Side::Right, &t)
+        shell("inspector", WIDTH, Side::Right, fit, &t)
             .test_support()
             .key_context("Inspector")
             .track_focus(&open.focus)
@@ -542,6 +551,7 @@ fn foot(
     let can_compact = ready.is_some_and(|ready| ready.remedies.can_compact) && working.is_none();
     h_flex()
         .id("inspector-foot")
+        .flex_none()
         .test_support()
         .px(px(14.))
         .py(px(10.))

@@ -10,8 +10,10 @@
 //! attached, and a long paste becomes an attachment with its size, both
 //! reaching the model as the TUI's chips do ([`crate::composer::Held`]).
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use agent::config::Profile;
@@ -28,10 +30,10 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::{
-    div, img, px, App, AppContext as _, ClipboardEntry, Context, Entity, ExternalPaths,
+    div, img, px, App, AppContext as _, Bounds, ClipboardEntry, Context, Entity, ExternalPaths,
     FocusHandle, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Subscription, TestSupportExt as _, Window,
+    ParentElement as _, Pixels, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Subscription, TestSupportExt as _, Window,
 };
 
 use futures::FutureExt as _;
@@ -117,6 +119,9 @@ pub(super) struct Composer {
     recalled: Option<String>,
     /// Whether the colours were drawn in the dark tokens.
     dark: bool,
+    /// Where the composer's box was last laid out (in the window): what the
+    /// popovers above or below it fit themselves to.
+    frame: Rc<Cell<Option<Bounds<Pixels>>>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -160,6 +165,7 @@ impl Composer {
             reserving: None,
             recalled: None,
             dark: true,
+            frame: Rc::default(),
             _subscriptions: vec![events],
         }
     }
@@ -1251,9 +1257,20 @@ pub(super) fn render(
         .cloned()
         .collect();
     let pastes = ws.composer.held.pastes_in(&text);
-    let popover = popover::render(ws, cx);
-    let picker = files::render(ws, cx);
-    let inspector = inspector::render(ws, cx);
+    // Each of them fits the room the composer's box left above it, or hangs
+    // below it (§9.12).
+    let (frame, window_height) = (
+        ws.composer.frame.get(),
+        window.viewport_size().height.as_f32(),
+    );
+    let popover = popover::render(ws, popover::fit(frame, window_height, popover::WANTED), cx);
+    let picker = files::render(ws, popover::fit(frame, window_height, files::WANTED), cx);
+    let inspector = inspector::render(
+        ws,
+        popover::fit(frame, window_height, inspector::WANTED),
+        cx,
+    );
+    let remember = Rc::clone(&ws.composer.frame);
 
     v_flex().px(px(COLUMN_MARGIN)).pb(px(16.)).pt(px(4.)).child(
         v_flex()
@@ -1273,6 +1290,15 @@ pub(super) fn render(
             .on_drop(cx.listener(|ws, paths: &ExternalPaths, window, cx| {
                 ws.attach_paths(paths.paths(), window, cx);
             }))
+            // Where the box is laid out, for what hangs from it.
+            .child(
+                gpui_kit::canvas(
+                    move |bounds, _, _| remember.set(Some(bounds)),
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
             .children(popover)
             .children(picker)
             .children(inspector)

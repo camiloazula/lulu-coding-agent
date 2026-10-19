@@ -109,12 +109,22 @@ pub(crate) fn window(
     facts: Facts,
     dark: bool,
 ) -> (gpui_kit::AnyWindowHandle, Entity<Workspace>) {
+    window_sized(cx, facts, dark, (1440., 900.))
+}
+
+/// [`window`], `width` by `height` pixels.
+pub(crate) fn window_sized(
+    cx: &mut HeadlessAppContext,
+    facts: Facts,
+    dark: bool,
+    (width, height): (f32, f32),
+) -> (gpui_kit::AnyWindowHandle, Entity<Workspace>) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let mut entity = None;
     let handle = cx
-        .open_window(size(px(1440.), px(900.)), |window, cx| {
+        .open_window(size(px(width), px(height)), |window, cx| {
             let workspace = cx.new(|cx| {
                 let mut ws = Workspace::new(
                     None,
