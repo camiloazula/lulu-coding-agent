@@ -63,7 +63,7 @@ something; the app changes each:
 
 ## 3. Principles
 
-1. **One place for the eye.** No header: everything the person acts on
+1. **One place for the eye.** No header (the strip over the transcript, §7, holds toggles and nothing to read): everything the person acts on
    sits at the bottom with the hand, the composer, its tray and the cards
    above it, and the sidebar names where they are.
 2. **Detail on demand, beside the conversation.** A step is one row; a
@@ -294,28 +294,37 @@ by default.
 └───────────────┴──────────────────────────────────────────┴──────────────────┘
 ```
 
-- **No header.** The sidebar runs to the window's top edge and holds the
-  window controls, as Finder and the Claude app do; the transcript starts
-  at the top. The workspace and its branch are the sidebar's group header,
-  live; what the next request carries is in the context inspector; a
-  session's title is its highlighted row. The sidebar's toggle (24 px, `hint`,
-  `raised` under the pointer, a tooltip that names the key: `Hide sidebar  ⌘B`)
-  is at the right of its top row, beside the window controls, always (the
-  native title bar's drag area may take its click on macOS: a live check,
-  [backlog](../backlog.md)); with the
-  sidebar hidden (`⌘B`) the window controls sit over the transcript's top-left
-  gutter with the same toggle beside them (`Show sidebar  ⌘B`), and the current
-  session's title and workspace in muted after it, so the folder is never out of
-  sight (built, #458, #517). The review pane has its toggle at the top right of
-  the transcript's column, drawn the same way (`Show review pane  ⇧⌘O`, `Hide
-  review pane  ⇧⌘O` while it is open; not while the pane takes the column's
-  place under 1280 px, where it has its own close; it has the column's own
-  ground, so what scrolls up behind it is hidden by it); both press what their
-  keys press.
+- **No header, a strip.** The sidebar runs to the window's top edge and holds
+  the window controls, as Finder and the Claude app do. Over the centre column
+  runs a **strip**, 34 px (the sidebar's title row: `TITLE_BAR_HEIGHT`), so the
+  two read as one bar across the window; the transcript, the empty session, the
+  pane and the composer start under it, and nothing scrolls behind its buttons
+  (#519). It carries no title or workspace text while the sidebar is shown: the
+  workspace and its branch are the sidebar's group header, live; what the next
+  request carries is in the context inspector; a session's title is its
+  highlighted row. It holds the review pane's toggle at its right (24 px,
+  `hint`, `raised` under the pointer, a tooltip that names the key: `Show review
+  pane  ⇧⌘O`, `Hide review pane  ⇧⌘O` while it is open) and, with the sidebar
+  hidden (`⌘B`), at its left after the window controls, the sidebar's toggle
+  (`Show sidebar  ⌘B`) and the current session's title and workspace in muted, so
+  the folder is never out of sight (built, #458, #517). Apart from its buttons
+  the strip is the window's handle: a press and a move drag the window and a
+  double click zooms it (`window.titlebar_double_click()` on macOS, which
+  follows the system's setting; `zoom_window()` elsewhere), as the sidebar's
+  row does; a press on a toggle is no press on the strip. The sidebar's own
+  toggle (`Hide sidebar  ⌘B`) is at the right of its top row, always (the native
+  title bar's drag area may take its click on macOS: a live check,
+  [backlog](../backlog.md)). Both toggles press what their keys press.
 - **Sidebar** (260 px, `sunk`, `⌘B` hides it): a search field over every
   session's title and transcript (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
   then each open workspace as a group, its name and branch and a
-  new-session button, its sessions under it. **Open sessions first, always
+  new-session button, its sessions under it. A header's branch gives way, under
+  the pointer or with the keyboard on it, to `…` in the same place (nothing is
+  drawn over anything): its menu is New session, Reveal folder and, after a
+  separator, Close workspace (it asks when a turn runs or a question waits, §13;
+  the bare `×` it replaces is gone), on `…` and on a right click, and `⇥` `↑` `↓`
+  reach a header as a row, `⌘.` (the context-menu key, `⇧F10`) opening its menu.
+  **Open sessions first, always
   shown, then the saved ones** (#517): the saved sessions that are not open sit
   under the headings TODAY, YESTERDAY, LAST 7 DAYS and OLDER (`hint`, 11 px,
   semibold, as the palette's groups; by calendar day in the person's time zone,
@@ -819,7 +828,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the twenty-two boards again and writes the references that no longer match
+renders the twenty-three boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -838,7 +847,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Twenty-two boards, forty-four references (each board is `app-<name>-dark.png` and
+Twenty-three boards, forty-six references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -861,6 +870,7 @@ Twenty-two boards, forty-four references (each board is `app-<name>-dark.png` an
 | Help window | `app-help-dark.png`, `app-help-light.png` | 1040 × 720 | The sections, Keys by context with the key first on each row |
 | File picker | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@tui` typed in a message: the picker over the composer listing the names that start with it first, a folder among them, the rest with the typed part bold and their folder muted, and the keys on its last row |
 | Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, §7): three open sessions above the saved ones (the one in front, one running, one being renamed in its row), the saved ones under TODAY, YESTERDAY and LAST 7 DAYS and `Show all (42)`, the second workspace with its waiting session and OLDER; a row under the pointer with its pencil and `…` and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
+| Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, and the pointer on the second workspace's header: its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Close workspace) (§7) |
 | Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, the workspaces as their initials with an unread badge (2 and 2), a dot for a session with nothing to say, the sessions arranged by drag (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
@@ -959,8 +969,8 @@ Where several sessions and workspaces differ from the first design, and why:
 - **Closing a session or a workspace** (`views/shell/closing.rs`,
   `Fleet::close`). `⌘W` (once the palette, the inspector, a popover and the
   pane have nothing open), Close in a session's row menu (`…` or a right click,
-  #517), or File › Close closes a session; `⇧⌘W`, the `×` on a workspace's
-  header or File › Close workspace closes a workspace and every session open in
+  #517), or File › Close closes a session; `⇧⌘W`, Close workspace in a
+  workspace header's menu (#519) or File › Close workspace closes a workspace and every session open in
   it. A turn running or a question waiting asks first, on a card of the window's
   (the Close ask board: `⌘W` again or its button closes; `⏎`, which is the
   composer's own key, `esc` or Keep open leave everything as it was, so a send

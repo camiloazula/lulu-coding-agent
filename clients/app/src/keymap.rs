@@ -353,7 +353,7 @@ pub const BINDINGS: &[Binding] = &[
         Sessions,
         "⇥ ↑ ↓",
         "Move between rows",
-        "In the sidebar: ⇥ goes to its rows; ⏎ opens the one the keyboard is on, esc goes back to the composer",
+        "In the sidebar: ⇥ or ↓ from the search goes to its workspaces and rows; ⏎ opens the row the keyboard is on, esc goes back to the composer",
     ),
     Binding::new(
         Sessions,

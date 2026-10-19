@@ -738,6 +738,11 @@ badge and its notifications are written against the Metal path.
   suite drives them (`tests/screenshots/sidebar.rs`); the macOS key handling of
   a focused row (`⏎`, `⌘⌫`), the tooltip's delay and Reveal folder (Finder) are
   for a look in `just run-app`.
+- **The strip's drag and double click** (#519) cannot be checked headless:
+  the handlers are tested (a double click asks for the zoom, a toggle's press
+  is not the strip's), but that the window follows a press-and-move and that a
+  double click zooms or minimizes as the system's setting says is for a look in
+  `just run-app`.
 - **The sidebar's toggle in the native title bar** may lose its click to the
   window-drag area on macOS (the bar moves the window on a press); the
   headless test clicks it, a person must.

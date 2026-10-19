@@ -16,10 +16,10 @@
 //! the window shows the open sessions as a rail of state icons ([`rail`]);
 //! `⌘B` hides it as well.
 //!
-//! With the sidebar hidden (`⌘B`) the window controls sit over the
-//! transcript's top-left gutter with the toggle beside them and the current
-//! session's title and workspace in muted after it, so the folder is never
-//! out of sight ([`gutter`]).
+//! With the sidebar hidden (`⌘B`) the window controls sit at the left of the
+//! strip over the transcript (`views/strip.rs`) with the toggle beside them and
+//! the current session's title and workspace in muted after it, so the folder
+//! is never out of sight.
 
 use gpui_kit::component::input::{Escape, IndentInline, Input, MoveDown};
 use gpui_kit::component::{h_flex, v_flex, TitleBar};
@@ -184,7 +184,7 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
     for (at, listing) in shell.listings(cx) {
         let group = &shell.groups()[at];
         let unread = shell.unread_in(at, cx);
-        out.push(header(at, group, unread, t, cx).into_any_element());
+        out.push(header(at, group, unread, shell, window, t, cx).into_any_element());
         for entry in &listing.open {
             let place = Place {
                 group: at,
@@ -283,26 +283,37 @@ fn end_of(group: usize, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement
 }
 
 /// A workspace's header: its name, the turns finished since you looked, its
-/// branch, and the button that starts a session in it. Dragged, it moves the
-/// workspace; a session dropped on it goes first in it.
+/// branch, and the button that starts a session in it. Under the pointer, or
+/// with the keyboard on it, the branch gives way to `…` (its menu: New session,
+/// Reveal folder, Close workspace), in the same place, so nothing is drawn over
+/// anything. Dragged, it moves the workspace; a session dropped on it goes
+/// first in it.
 fn header(
     at: usize,
     group: &crate::directory::Group,
     unread: u32,
+    shell: &Shell,
+    window: &Window,
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let path = group.path.clone();
     let name = group.name();
     let label: SharedString = format!("New session in {name}").into();
+    let more_label: SharedString = format!("More for {name}").into();
     let (raised, muted, text) = (t.raised, t.muted, t.text);
-    let group_name: SharedString = format!("group-{at}").into();
-    let close_label: SharedString = format!("Close {name}").into();
     let ghost: SharedString = name.clone().into();
+    let key = super::shell::group_key(at);
+    let handle = shell.row_handle(&key).cloned();
+    let menu_here = shell.menu_is_for_group(at);
+    let shown = handle
+        .as_ref()
+        .is_some_and(|handle| handle.is_focused(window))
+        || shell.is_hovered(&key)
+        || menu_here;
     h_flex()
         .id(("group", at))
         .test_support()
-        .group(group_name.clone())
         .relative()
         .on_drag(Drag::Workspace(at), move |_, _, _, cx| {
             cx.new(|_| Ghost {
@@ -317,6 +328,44 @@ fn header(
             }
             Drag::Session { .. } => {}
         }))
+        .on_hover(cx.listener({
+            let key = key.clone();
+            move |shell, on: &bool, _, cx| shell.hover_row(&key, *on, cx)
+        }))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |shell, event: &MouseDownEvent, window, cx| {
+                shell.open_group_menu(at, Some(event.position), window, cx);
+            }),
+        )
+        .when_some(handle, |header, handle| {
+            header
+                .track_focus(&handle)
+                .tab_stop(true)
+                .on_key_down(cx.listener({
+                    let key = key.clone();
+                    move |shell, event: &KeyDownEvent, window, cx| {
+                        let stroke = &event.keystroke;
+                        let plain = !stroke.modifiers.modified();
+                        match (stroke.key.as_str(), stroke.modifiers.platform, plain) {
+                            ("up", _, true) => shell.move_row_focus(&key, -1, window, cx),
+                            ("down", _, true) => shell.move_row_focus(&key, 1, window, cx),
+                            ("tab", _, _) => {
+                                let by = if stroke.modifiers.shift { -1 } else { 1 };
+                                shell.move_row_focus(&key, by, window, cx);
+                            }
+                            ("escape", _, true) => shell.leave_rows(cx),
+                            // The context-menu key, `⇧F10` and `⌘.`.
+                            ("menu" | "f10", _, _) | (".", true, _) => {
+                                shell.open_group_menu(at, None, window, cx);
+                            }
+                            _ => return,
+                        }
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }
+                }))
+        })
         .gap(px(8.))
         .items_center()
         .pl(px(12.))
@@ -324,6 +373,20 @@ fn header(
         // The gap after the group above ([`end_of`], with the two gaps between rows) is the space between.
         .pt(px(if at == 0 { 12. } else { 0. }))
         .pb(px(4.))
+        // Where the header is laid out, for its menu to hang from.
+        .child(
+            gpui_kit::canvas(
+                {
+                    let (bounds, key) = (shell.row_bounds(), key);
+                    move |header, _, _| {
+                        bounds.borrow_mut().insert(key, header);
+                    }
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
         .child(
             div()
                 .flex_1()
@@ -335,7 +398,7 @@ fn header(
                 .child(name.to_uppercase()),
         )
         .children((unread > 0).then(|| unread_pill(at, unread, t)))
-        .children(group.branch.clone().map(|branch| {
+        .children(group.branch.clone().filter(|_| !shown).map(|branch| {
             div()
                 .id(("branch", at))
                 .test_support()
@@ -347,32 +410,28 @@ fn header(
                 .text_color(t.hint)
                 .child(branch)
         }))
-        .child(
+        // In the branch's place: the workspace's menu.
+        .children(shown.then(|| {
             div()
-                .id(("close-workspace", at))
+                .id(("group-more", at))
                 .test_support()
                 .flex()
+                .flex_none()
                 .items_center()
                 .justify_center()
-                // Over the branch, at the left of the new-session button, so
-                // the header reads the same until it is hovered.
-                .absolute()
-                .right(px(30.))
-                .size(px(24.))
+                .size(px(22.))
                 .rounded(px(4.))
                 .cursor_pointer()
-                .text_color(muted)
-                .bg(t.sunk)
-                .invisible()
-                .group_hover(group_name, gpui_kit::Styled::visible)
+                .text_color(if menu_here { text } else { muted })
+                .when(menu_here, |button| button.bg(raised))
                 .hover(move |button| button.bg(raised).text_color(text))
-                .aria_label(close_label)
-                .child(Chrome::Remove.icon())
-                .on_click(cx.listener(move |shell, _, window, cx| {
+                .aria_label(more_label)
+                .child(Chrome::More.icon())
+                .on_click(cx.listener(move |shell, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
-                    shell.close_workspace(at, window, cx);
-                })),
-        )
+                    shell.open_group_menu(at, None, window, cx);
+                }))
+        }))
         .child(
             div()
                 .id(("new-session", at))
@@ -1128,6 +1187,9 @@ pub(super) fn panel_toggle(
         .text_color(t.hint)
         .hover(move |button| button.bg(raised).text_color(text))
         .aria_label(label)
+        // A press on it is no press on the strip it sits in: it never starts
+        // a drag of the window.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .tooltip(move |window, cx| {
             gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
         })
@@ -1139,51 +1201,11 @@ pub(super) fn panel_toggle(
 
 /// The sidebar's toggle (`⌘B`): in the sidebar's top row, beside the window
 /// controls, and, once it is hidden, in the gutter where they stay.
-fn toggle_sidebar(id: &'static str, hidden: bool, t: &Tokens) -> impl IntoElement {
+pub(super) fn toggle_sidebar(id: &'static str, hidden: bool, t: &Tokens) -> impl IntoElement {
     let words = if hidden {
         "Show sidebar"
     } else {
         "Hide sidebar"
     };
     panel_toggle(id, Chrome::Sidebar, words, Act::ToggleSidebar, t)
-}
-
-/// With the sidebar hidden: the toggle, and the session's title and
-/// workspace in muted, over the transcript's top-left gutter, after the
-/// window controls.
-pub(super) fn gutter(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
-    let t = *tokens(cx);
-    let (title, folder) = shell
-        .front()
-        .map(|ws| {
-            let ws = ws.read(cx);
-            let folder = ws
-                .folder()
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            (shell.title_of_slot(shell.front_index(), cx), folder)
-        })
-        .unwrap_or_default();
-    h_flex()
-        .id("gutter")
-        .test_support()
-        .absolute()
-        .top_0()
-        .left_0()
-        .h(px(36.))
-        .gap(px(8.))
-        .items_center()
-        // After the native window controls.
-        .pl(px(80.))
-        .child(toggle_sidebar("show-sidebar", true, &t))
-        .child(
-            div()
-                .id("gutter-title")
-                .test_support()
-                .truncate()
-                .text_size(px(12.))
-                .text_color(t.muted)
-                .child(SharedString::from(format!("{title} · {folder}"))),
-        )
 }
