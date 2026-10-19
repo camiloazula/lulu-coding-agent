@@ -265,7 +265,7 @@ impl Builtin {
             // The name a session list shows instead of its first message;
             // saved with the session (`SessionMemory::set_title`).
             Self::Title => Entry::new("title", "Name this session in the session list")
-                .usage("words")
+                .usage("words | --clear")
                 .keywords(&["rename", "name"]),
             Self::Websearch => Entry::new(
                 "websearch",

@@ -10,6 +10,9 @@
 //! (`docs/design/sessions.md`). Close stops the agent of an open session and
 //! leaves it saved; it is not delete.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use agent::capabilities_core::tidy_title;
@@ -17,7 +20,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, point, px, AnyElement, AppContext as _, BoxShadow, ClipboardItem, Context, Entity,
+    div, point, px, AnyElement, AppContext as _, Bounds, BoxShadow, ClipboardItem, Context, Entity,
     FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
     Window,
@@ -36,6 +39,8 @@ const WIDTH: f32 = 180.;
 const ITEM: f32 = 28.;
 const SEPARATOR: f32 = 11.;
 const PADDING: f32 = 5.;
+/// How far the `…` button's right edge is inside its row's.
+const BUTTON_EDGE: f32 = 4.;
 /// The room the window keeps at its edges.
 const EDGE: f32 = 8.;
 
@@ -108,6 +113,9 @@ pub(in crate::views) struct Menu {
 /// A title being edited in its row.
 pub(in crate::views) struct Renaming {
     id: String,
+    /// What the row said when the edit began: an edit that ends as it began
+    /// saves nothing (so the first-message default is never frozen as a name).
+    original: String,
     pub(in crate::views) input: Entity<InputState>,
     /// The field has had the keyboard: losing it after that leaves the edit
     /// (before that it is only not drawn yet).
@@ -121,7 +129,8 @@ impl Renaming {
     }
 }
 
-/// The handle a row's keys act on (`enter` renames, `⌘⌫` asks to delete),
+/// The handle a row's keys act on (`⏎` opens it, `F2` renames, `⌘⌫` asks to
+/// delete, `⌘.` opens its menu, `↑` `↓` move between rows),
 /// and the listeners that draw the row again when it gains or loses the
 /// keyboard, which swaps its meta for its actions.
 pub(in crate::views) struct RowFocus {
@@ -168,6 +177,11 @@ fn items(target: &Target) -> Vec<Item> {
 }
 
 impl Shell {
+    /// Where the rows are laid out, for the sidebar to write.
+    pub(in crate::views) fn row_bounds(&self) -> Rc<RefCell<HashMap<String, Bounds<Pixels>>>> {
+        Rc::clone(&self.row_bounds)
+    }
+
     /// The title being edited, while one is.
     pub(in crate::views) fn renaming(&self) -> Option<&Renaming> {
         self.renaming.as_ref()
@@ -219,18 +233,30 @@ impl Shell {
             })
     }
 
-    /// Open the menu of `entry`, with its top-left corner at `at`.
+    /// Open the menu of `entry`: at the pointer when `pointer` is given (a
+    /// right click), else hung from the row's `…` button, its right edge on the
+    /// button's (it covers the row's meta, which the button replaced).
     pub(in crate::views) fn open_menu(
         &mut self,
         group: usize,
         entry: &Entry,
-        at: Point<Pixels>,
+        pointer: Option<Point<Pixels>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let target = self.target_of(group, entry);
         let height = menu_height(&target);
         let bounds = window.bounds().size;
+        let at = pointer.unwrap_or_else(|| {
+            self.row_bounds
+                .borrow()
+                .get(&row_key(entry))
+                .map_or(point(px(EDGE), px(EDGE)), |row| {
+                    // The 22 px button ends 4 px inside the row's right edge and
+                    // is centred in its 30 px: the sheet starts 4 px under it.
+                    point(row.right() - px(BUTTON_EDGE + WIDTH), row.top() + px(30.))
+                })
+        });
         let at = point(
             at.x.min(bounds.width - px(WIDTH + EDGE)).max(px(EDGE)),
             at.y.min(bounds.height - px(height + EDGE)).max(px(EDGE)),
@@ -255,15 +281,9 @@ impl Shell {
         cx.notify();
     }
 
-    /// Open the menu of the row `number` of the sidebar's current listing, at
-    /// `at`: what a test and the keyboard ask for.
-    pub fn open_menu_of(
-        &mut self,
-        id: &str,
-        at: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Open the menu of the saved or open session `id`, hung from its row's
+    /// `…` button: what the keyboard asks for, and a test.
+    pub fn open_menu_of(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let found = self.listings(cx).into_iter().find_map(|(group, listing)| {
             listing
                 .rows()
@@ -272,7 +292,7 @@ impl Shell {
                 .map(|entry| (group, entry))
         });
         if let Some((group, entry)) = found {
-            self.open_menu(group, &entry, at, window, cx);
+            self.open_menu(group, &entry, None, window, cx);
         }
     }
 
@@ -344,10 +364,16 @@ impl Shell {
     /// Edit the title of the saved session `id` in its row: the title becomes
     /// a field, `⏎` saves it as `/title` would, `esc` leaves it as it was.
     pub fn rename_session(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(title) = self.title_of_saved(id) else {
+        // A session whose first save has landed but is not in the list yet is
+        // still called what its open row says.
+        let Some(title) = self.title_of_saved(id).or_else(|| {
+            let at = self.slot_of_id(id, cx)?;
+            Some(self.title_of_slot(at, cx))
+        }) else {
             return;
         };
         self.renaming = None;
+        let original = title.clone();
         let input = cx.new(|cx| InputState::new(window, cx));
         input.update(cx, |state, cx| {
             state.set_value(title, window, cx);
@@ -357,6 +383,7 @@ impl Shell {
         let events = cx.subscribe_in(&input, window, Self::on_rename_input);
         self.renaming = Some(Renaming {
             id: id.to_string(),
+            original,
             input,
             focused: false,
             _events: events,
@@ -400,7 +427,13 @@ impl Shell {
         self.focus_row = Some(renaming.id.clone());
         if save {
             let words = renaming.input.read(cx).value().to_string();
-            self.save_title(&renaming.id, &words, cx);
+            match tidy_title(&words) {
+                // As it began: nothing to save.
+                Some(title) if title == renaming.original => {}
+                Some(_) => self.save_title(&renaming.id, &words, cx),
+                // Emptied: the session is called its first message again.
+                None => self.save_title(&renaming.id, agent::present::TITLE_CLEAR_FLAG, cx),
+            }
         }
         cx.notify();
     }
@@ -408,12 +441,16 @@ impl Shell {
     /// Name the saved session `id` what `words` say, through the SDK's
     /// `/title`; the row says it at once and the lists are read again after.
     pub fn save_title(&mut self, id: &str, words: &str, cx: &mut Context<Self>) {
-        let Some(title) = tidy_title(words) else {
-            return;
-        };
-        for group in &mut self.groups {
-            for row in group.saved.iter_mut().filter(|row| row.id == id) {
-                row.title.clone_from(&title);
+        // A name shows at once; taking it back shows when the list is read.
+        if let Some(title) = tidy_title(words).filter(|_| {
+            !words
+                .trim()
+                .eq_ignore_ascii_case(agent::present::TITLE_CLEAR_FLAG)
+        }) {
+            for group in &mut self.groups {
+                for row in group.saved.iter_mut().filter(|row| row.id == id) {
+                    row.title.clone_from(&title);
+                }
             }
         }
         cx.notify();
@@ -427,8 +464,11 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let said = named.await;
             let _ = this.update(cx, |shell, cx| {
-                if let Ok(Err(why)) = said {
-                    shell.say(&why, cx);
+                match said {
+                    Ok(Err(why)) => shell.say(&why, cx),
+                    // Taken back: said, since no row shows a change at once.
+                    Ok(Ok(said)) if said == agent::present::TITLE_CLEARED => shell.say(&said, cx),
+                    _ => {}
                 }
                 shell.refresh_groups(cx);
             });
@@ -500,19 +540,18 @@ impl Shell {
             return;
         };
         let (fleet, memory, wanted) = (env.fleet.clone(), Arc::clone(&env.memory), id.to_string());
+        // The agent is stopped (its last save done) before the session goes,
+        // or that save would bring it back; the SDK says what came of it.
         let deleted = env.bridge.run(async move {
             for op_tx in stops {
                 fleet.close(&op_tx).await;
             }
-            memory.delete_session(&wanted).await
+            agent::sessions::delete(memory.as_ref(), &wanted, false).await
         });
-        let id = id.to_string();
         cx.spawn(async move |this, cx| {
             let said = match deleted.await {
-                Ok(Ok(true)) => agent::present::session_deleted(&id),
-                Ok(Ok(false)) => format!("Session not found: {id}"),
-                Ok(Err(why)) => format!("Delete failed: {why}"),
-                Err(failed) => format!("Delete failed: {failed}"),
+                Ok(outcome) => outcome.words().to_string(),
+                Err(failed) => agent::present::session_delete_failed(&failed.to_string()),
             };
             let _ = this.update(cx, |shell, cx| {
                 shell.say(&said, cx);
@@ -533,6 +572,7 @@ impl Shell {
             .flat_map(|(_, listing)| listing.rows().map(row_key))
             .collect();
         self.row_focus.retain(|key, _| keys.contains(key));
+        self.row_order.clone_from(&keys);
         for key in keys {
             if self.row_focus.contains_key(&key) {
                 continue;
@@ -550,6 +590,59 @@ impl Shell {
                 window.focus(&focus.handle, cx);
             }
         }
+    }
+
+    /// The keyboard moves from the row `key` to the one `by` places after it
+    /// (before, when negative), among the rows drawn.
+    pub(in crate::views) fn move_row_focus(
+        &mut self,
+        key: &str,
+        by: isize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(at) = self.row_order.iter().position(|row| row == key) else {
+            return;
+        };
+        // Before the first row is the search field; after the last, the
+        // composer.
+        if at == 0 && by < 0 {
+            self.search
+                .input
+                .update(cx, |state, cx| state.focus(window, cx));
+            return;
+        }
+        if at + 1 == self.row_order.len() && by > 0 {
+            self.leave_rows(cx);
+            return;
+        }
+        let to = at
+            .saturating_add_signed(by)
+            .min(self.row_order.len().saturating_sub(1));
+        if let Some(focus) = self
+            .row_order
+            .get(to)
+            .and_then(|row| self.row_focus.get(row))
+        {
+            window.focus(&focus.handle, cx);
+        }
+    }
+
+    /// The keyboard goes from the search field to the first row (`⇥` or `↓`).
+    pub(in crate::views) fn enter_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(focus) = self
+            .row_order
+            .first()
+            .and_then(|row| self.row_focus.get(row))
+        {
+            window.focus(&focus.handle, cx);
+        }
+    }
+
+    /// The keyboard goes back to the session's composer.
+    pub(in crate::views) fn leave_rows(&mut self, cx: &mut Context<Self>) {
+        self.refocus = true;
+        cx.notify();
     }
 
     /// The pointer is on the row `key`, or has left it.
@@ -665,7 +758,7 @@ fn menu_item(
         )
         .child(div().flex_1().child(item.words()))
         .when(item == Item::Rename, |row| {
-            row.child(keycap("enter", t, false))
+            row.child(keycap("F2", t, false))
         })
         .on_click(cx.listener(move |shell, _, window, cx| {
             cx.stop_propagation();

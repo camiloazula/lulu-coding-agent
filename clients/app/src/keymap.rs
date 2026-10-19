@@ -351,9 +351,21 @@ pub const BINDINGS: &[Binding] = &[
     .chords(&[chord("cmd-shift-w", Act::CloseWorkspace)]),
     Binding::new(
         Sessions,
-        "enter",
+        "⇥ ↑ ↓",
+        "Move between rows",
+        "In the sidebar: ⇥ goes to its rows; ⏎ opens the one the keyboard is on, esc goes back to the composer",
+    ),
+    Binding::new(
+        Sessions,
+        "⌘.",
+        "Row menu",
+        "On a row in the sidebar (also the context-menu key and ⇧F10): Rename, Reveal folder, Copy session id, Close, Delete…; ↑ ↓ ⏎ esc inside it",
+    ),
+    Binding::new(
+        Sessions,
+        "F2",
         "Rename session",
-        "On a row in the sidebar; /title takes the words in the composer",
+        "On a row in the sidebar; ⏎ saves, esc leaves, an emptied field takes the name back; /title takes the words in the composer",
     ),
     Binding::new(
         Sessions,

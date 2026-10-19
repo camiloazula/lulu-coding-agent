@@ -827,7 +827,7 @@ async fn title_names_the_session_the_list_then_shows() {
     handle_slash(&mut app, &op_tx, &pending_tx, "/title").await;
     assert!(matches!(
         app.conversation.transcript.pending_blocks.as_slice(),
-        [TurnBlock::Error { text }] if text == "Usage: /title <words>"
+        [TurnBlock::Error { text }] if text == agent::present::TITLE_USAGE
     ));
     assert_eq!(
         memory

@@ -129,6 +129,7 @@ mod revert_note;
 pub mod runtime;
 pub mod session;
 pub mod session_states;
+pub mod sessions;
 pub mod settings_fields;
 pub mod shell;
 pub mod status_report;

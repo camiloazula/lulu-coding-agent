@@ -171,23 +171,16 @@ pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>,
         );
         return;
     }
-    if active && app.session_in_use() {
-        sys_msg(app, agent::present::session_in_use(session_id));
-        return;
-    }
-    let result = app
-        .settings
-        .capabilities
-        .memory
-        .delete_session(session_id)
-        .await;
-    if result.is_ok() {
+    let memory = std::sync::Arc::clone(&app.settings.capabilities.memory);
+    let in_use = active && app.session_in_use();
+    let deleted = agent::sessions::delete(memory.as_ref(), session_id, in_use).await;
+    if matches!(deleted, agent::sessions::Outcome::Deleted(_)) {
         if let ActivePanel::Session(panel) = &mut app.panel {
             panel.remove_session(session_id);
         }
     }
-    match result {
-        Ok(true) if active => {
+    match deleted {
+        agent::sessions::Outcome::Deleted(_) if active => {
             let (ok, message) = if start_new_session(app, op_tx).await {
                 (
                     true,
@@ -203,9 +196,10 @@ pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>,
             };
             outcome(app, ok, message);
         }
-        Ok(true) => sys_msg(app, agent::present::session_deleted(session_id)),
-        Ok(false) => sys_msg(app, format!("Session not found: {session_id}")),
-        Err(e) => error_msg(app, format!("Delete failed: {e}")),
+        agent::sessions::Outcome::Deleted(said) | agent::sessions::Outcome::Said(said) => {
+            sys_msg(app, said);
+        }
+        agent::sessions::Outcome::Failed(said) => error_msg(app, said),
     }
 }
 

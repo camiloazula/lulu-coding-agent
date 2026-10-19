@@ -360,6 +360,11 @@ mod macos {
         sidebar::the_panel_toggles(context());
         sidebar::the_list_shows_the_newest_eight_and_all_on_request(context());
         sidebar::renaming_and_deleting(context());
+        sidebar::renaming_from_the_keyboard(context());
+        sidebar::deleting_the_only_open_session_leaves_an_empty_one(context());
+        sidebar::the_groups_are_the_days_the_sessions_were_saved_on(context());
+        sidebar::the_rails_numbers_count_its_rows(context());
+        sidebar::an_open_session_not_in_the_list_yet_can_be_renamed(context());
     }
 
     pub(crate) fn run() {
@@ -409,6 +414,17 @@ mod macos {
             }
             sidebar_flows();
             golden::finish(false);
+            return;
+        }
+        // `-- rows`: a session's row on real memory: its keys, rename, delete,
+        // the days of the groups and the rail's numbers.
+        if std::env::args().nth(1).as_deref() == Some("rows") {
+            sidebar::renaming_from_the_keyboard(context());
+            sidebar::renaming_and_deleting(context());
+            sidebar::deleting_the_only_open_session_leaves_an_empty_one(context());
+            sidebar::the_groups_are_the_days_the_sessions_were_saved_on(context());
+            sidebar::the_rails_numbers_count_its_rows(context());
+            sidebar::an_open_session_not_in_the_list_yet_can_be_renamed(context());
             return;
         }
         // `-- markdown`: the Markdown board and the column's measure.

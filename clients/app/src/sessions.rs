@@ -7,6 +7,8 @@ use std::path::Path;
 
 use agent::capabilities_core::SessionMeta;
 
+use crate::clock::Zone;
+
 /// How many of this workspace's sessions the sidebar lists.
 pub const LIST_LIMIT: usize = 50;
 
@@ -39,22 +41,20 @@ impl Age {
         }
     }
 
-    /// The group `then` falls in as of `now`, by calendar day in the time
-    /// zone `offset` (the person's: a session used at 23:50 is yesterday's
-    /// at 00:10, whatever the hours between). A time ahead of `now` is
-    /// today's.
+    /// The group `then` falls in as of `now`, by calendar day in `zone` (a
+    /// session used at 23:50 is yesterday's at 00:10, whatever the hours
+    /// between). A time ahead of `now` is today's.
     #[must_use]
     pub fn of(
         then: chrono::DateTime<chrono::Utc>,
         now: chrono::DateTime<chrono::Utc>,
-        offset: chrono::FixedOffset,
+        zone: Zone,
     ) -> Self {
-        let days = now
-            .with_timezone(&offset)
-            .date_naive()
-            .signed_duration_since(then.with_timezone(&offset).date_naive())
-            .num_days();
-        match days {
+        match zone
+            .day(now)
+            .signed_duration_since(zone.day(then))
+            .num_days()
+        {
             ..=0 => Self::Today,
             1 => Self::Yesterday,
             2..=7 => Self::Week,
@@ -109,14 +109,17 @@ where
     }
 }
 
-/// The sidebar's rows for `sessions`, as of `now`.
-pub fn rows(sessions: Vec<SessionMeta>, now: chrono::DateTime<chrono::Utc>) -> Vec<SessionRow> {
-    let offset = *chrono::Local::now().offset();
+/// The sidebar's rows for `sessions`, as of `now`, their days read in `zone`.
+pub fn rows(
+    sessions: Vec<SessionMeta>,
+    now: chrono::DateTime<chrono::Utc>,
+    zone: Zone,
+) -> Vec<SessionRow> {
     sessions
         .into_iter()
         .map(|meta| SessionRow {
             age: chrono::DateTime::parse_from_rfc3339(&meta.timestamp)
-                .map_or(Age::Older, |then| Age::of(then.to_utc(), now, offset)),
+                .map_or(Age::Older, |then| Age::of(then.to_utc(), now, zone)),
             title: meta
                 .title
                 .filter(|title| !title.trim().is_empty())
@@ -176,7 +179,7 @@ mod tests {
             here.path(),
         ));
         assert_eq!(
-            rows(listed, now),
+            rows(listed, now, Zone::Utc),
             [
                 SessionRow {
                     id: "a".to_string(),
@@ -197,7 +200,7 @@ mod tests {
     #[test]
     fn a_session_falls_in_the_group_of_its_calendar_day_in_the_persons_zone() {
         let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap().to_utc();
-        let utc = chrono::FixedOffset::east_opt(0).unwrap();
+        let utc = Zone::Utc;
         let now = at("2026-10-19T00:10:00Z");
         for (then, age) in [
             ("2026-10-19T00:05:00Z", Age::Today),
@@ -209,12 +212,9 @@ mod tests {
         ] {
             assert_eq!(Age::of(at(then), now, utc), age, "{then}");
         }
-        // Ten minutes apart: the same day in UTC, two days where it is two
-        // hours ahead and midnight falls between them.
-        let east = chrono::FixedOffset::east_opt(2 * 3_600).unwrap();
-        let (then, now) = (at("2026-10-18T21:55:00Z"), at("2026-10-18T22:05:00Z"));
-        assert_eq!(Age::of(then, now, utc), Age::Today);
-        assert_eq!(Age::of(then, now, east), Age::Yesterday);
+        // Ten minutes apart across midnight: two days.
+        let (then, now) = (at("2026-10-18T23:55:00Z"), at("2026-10-19T00:05:00Z"));
+        assert_eq!(Age::of(then, now, Zone::Utc), Age::Yesterday);
         assert_eq!(
             Age::ALL.map(Age::heading),
             ["TODAY", "YESTERDAY", "LAST 7 DAYS", "OLDER"]

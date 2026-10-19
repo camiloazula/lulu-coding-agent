@@ -12,8 +12,9 @@ use crate::present;
 /// show; `Err` the reason it could not be done, also a notice.
 ///
 /// No words, or words with nothing in them, are a usage line and change
-/// nothing; a frontend with no session saved yet passes `None` and is told to
-/// send a message first.
+/// nothing; `--clear` takes the name back
+/// ([`present::TITLE_CLEAR_FLAG`]); a frontend with no session saved yet
+/// passes `None` and is told to send a message first.
 ///
 /// # Errors
 /// The words of [`present::TITLE_USAGE`], [`present::TITLE_NOTHING_SAVED`] or
@@ -23,12 +24,22 @@ pub async fn set(
     session_id: Option<&str>,
     words: &str,
 ) -> Result<String, String> {
-    let Some(title) = tidy_title(words) else {
+    let clearing = words.trim().eq_ignore_ascii_case(present::TITLE_CLEAR_FLAG);
+    let title = tidy_title(words);
+    if title.is_none() {
         return Err(present::TITLE_USAGE.to_string());
-    };
+    }
     let Some(session_id) = session_id else {
         return Err(present::TITLE_NOTHING_SAVED.to_string());
     };
+    if clearing {
+        return match memory.set_title(session_id, "").await {
+            Ok(()) => Ok(present::TITLE_CLEARED.to_string()),
+            Err(MemoryError::NotFound(_)) => Err(present::TITLE_NOTHING_SAVED.to_string()),
+            Err(error) => Err(present::title_failed(&error.to_string())),
+        };
+    }
+    let title = title.unwrap_or_default();
     match memory.set_title(session_id, &title).await {
         Ok(()) => Ok(present::title_set(&title)),
         Err(MemoryError::NotFound(_)) => Err(present::TITLE_NOTHING_SAVED.to_string()),
@@ -65,6 +76,22 @@ mod tests {
         assert_eq!(
             memory.session_meta(&id).await.unwrap().title.as_deref(),
             Some("Bridge rewrite")
+        );
+    }
+
+    #[tokio::test]
+    async fn clear_takes_the_name_back() {
+        let (_home, memory, id) = saved().await;
+        set(&memory, Some(&id), "Bridge rewrite").await.unwrap();
+        let said = set(&memory, Some(&id), " --CLEAR ").await;
+        assert_eq!(said, Ok(present::TITLE_CLEARED.to_string()));
+        assert_eq!(
+            memory.session_meta(&id).await.unwrap().title.as_deref(),
+            Some("fix the bridge")
+        );
+        assert_eq!(
+            set(&memory, None, "--clear").await,
+            Err(present::TITLE_NOTHING_SAVED.to_string())
         );
     }
 

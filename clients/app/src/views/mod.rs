@@ -624,6 +624,10 @@ impl Render for Workspace {
                 .absolute()
                 .top(gpui_kit::px(10.))
                 .right(gpui_kit::px(12.))
+                // On the column's own ground: what scrolls up behind it is
+                // hidden by it, not drawn through it.
+                .bg(t.bg)
+                .rounded(gpui_kit::px(4.))
                 .child(sidebar::panel_toggle(
                     "pane-toggle",
                     crate::icons::Chrome::PaneToggle,

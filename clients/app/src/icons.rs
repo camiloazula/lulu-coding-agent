@@ -189,13 +189,11 @@ pub enum Chrome {
     Delete,
     /// Reveal a folder.
     Folder,
-    /// List fewer sessions.
-    Fewer,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 18] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
@@ -214,7 +212,6 @@ impl Chrome {
         Self::More,
         Self::Delete,
         Self::Folder,
-        Self::Fewer,
     ];
 
     /// The shape of this control's icon.
@@ -237,7 +234,6 @@ impl Chrome {
             Self::More => IconName::Ellipsis,
             Self::Delete => IconName::Trash,
             Self::Folder => IconName::Folder,
-            Self::Fewer => IconName::ChevronUp,
         }
     }
 

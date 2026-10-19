@@ -1091,6 +1091,18 @@ pub fn session_in_use(id: &str) -> String {
     format!("Session {id} is in use; finish or cancel the turn first.")
 }
 
+/// A delete named a session that is not saved.
+#[must_use]
+pub fn session_not_found(id: &str) -> String {
+    format!("Session not found: {id}")
+}
+
+/// The memory capability could not delete a session, for `why`.
+#[must_use]
+pub fn session_delete_failed(why: &str) -> String {
+    format!("Delete failed: {why}")
+}
+
 /// `Session deleted: 3fa2c1`.
 #[must_use]
 pub fn session_deleted(id: &str) -> String {
@@ -1098,7 +1110,14 @@ pub fn session_deleted(id: &str) -> String {
 }
 
 /// The answer to `/title` with no words.
-pub const TITLE_USAGE: &str = "Usage: /title <words>";
+pub const TITLE_USAGE: &str = "Usage: /title <words>, or /title --clear for the first message";
+
+/// The flag that takes a title back, so the session is called its first
+/// message again.
+pub const TITLE_CLEAR_FLAG: &str = "--clear";
+
+/// `/title --clear`: the session is called its first message again.
+pub const TITLE_CLEARED: &str = "Session title cleared; it is called its first message again.";
 
 /// `/title` before the first message is saved: there is no session to name.
 pub const TITLE_NOTHING_SAVED: &str =

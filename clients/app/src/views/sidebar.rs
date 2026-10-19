@@ -21,7 +21,7 @@
 //! session's title and workspace in muted after it, so the folder is never
 //! out of sight ([`gutter`]).
 
-use gpui_kit::component::input::{Escape, Input};
+use gpui_kit::component::input::{Escape, IndentInline, Input, MoveDown};
 use gpui_kit::component::{h_flex, v_flex, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -114,7 +114,7 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
                     .child(toggle_sidebar("sidebar-toggle", false, &t)),
             ),
         )
-        .child(search_field(shell, &t))
+        .child(search_field(shell, &t, cx))
         .child(
             v_flex()
                 .id("sessions")
@@ -131,7 +131,7 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
 
 /// The search: a field in the shape of the board's, with its key at the
 /// right.
-fn search_field(shell: &Shell, t: &Tokens) -> impl IntoElement {
+fn search_field(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     h_flex()
         .id("search")
         .test_support()
@@ -147,6 +147,16 @@ fn search_field(shell: &Shell, t: &Tokens) -> impl IntoElement {
         .rounded(px(4.))
         .bg(t.bg)
         .text_size(px(12.))
+        // `⇥` and `↓` go on to the rows below: the field's own actions for
+        // them (indent, move down) are taken before it does.
+        .capture_action(cx.listener(|shell, _: &IndentInline, window, cx| {
+            shell.enter_rows(window, cx);
+            cx.stop_propagation();
+        }))
+        .capture_action(cx.listener(|shell, _: &MoveDown, window, cx| {
+            shell.enter_rows(window, cx);
+            cx.stop_propagation();
+        }))
         .child(Chrome::Search.painted(t.hint))
         .child(
             div().flex_1().min_w_0().child(
@@ -243,11 +253,9 @@ fn show_all(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -
         .text_size(px(12.5))
         .text_color(muted)
         .hover(move |row| row.bg(raised).text_color(text))
-        .child(if listing.all {
-            Chrome::Fewer.painted(t.hint).into_any_element()
-        } else {
-            Glyph::Unfolded.element(t)
-        })
+        // Folded while it lists the newest few, unfolded once it lists all
+        // (§5: the turn's chevrons).
+        .child(Glyph::fold(listing.all).element(t))
         .child(words)
         .on_click(cx.listener(move |shell, _, _, cx| shell.toggle_show_all(at, cx)))
 }
@@ -489,7 +497,6 @@ fn session(
             .into_any_element()
     });
     let menu_entry = entry.clone();
-    let key_id = id.clone();
     h_flex()
         .id(("session", number))
         .test_support()
@@ -505,33 +512,48 @@ fn session(
         // The current row is `raised` alone (§5: no glyph for focus).
         .when(entry.current || menu_here, |el| el.bg(t.raised))
         .hover(move |row| row.bg(raised))
-        .on_hover(cx.listener(move |shell, on: &bool, _, cx| shell.hover_row(&key, *on, cx)))
+        .on_hover(cx.listener({
+            let key = key.clone();
+            move |shell, on: &bool, _, cx| shell.hover_row(&key, *on, cx)
+        }))
         .when_some(handle, |row, handle| {
-            row.track_focus(&handle).on_key_down(cx.listener(
-                move |shell, event: &KeyDownEvent, window, cx| {
-                    // The field has its own keys.
-                    if shell.renaming().is_some() {
-                        return;
-                    }
-                    let key = &event.keystroke;
-                    let Some(id) = key_id.as_deref() else {
-                        return;
-                    };
-                    match key.key.as_str() {
-                        "enter" if !key.modifiers.modified() => {
-                            window.prevent_default();
-                            cx.stop_propagation();
-                            shell.rename_session(id, window, cx);
+            row.track_focus(&handle)
+                .tab_stop(true)
+                .on_key_down(cx.listener({
+                    let (key, entry) = (key.clone(), entry.clone());
+                    move |shell, event: &KeyDownEvent, window, cx| {
+                        // The field has its own keys.
+                        if shell.renaming().is_some() {
+                            return;
                         }
-                        "backspace" | "delete" if key.modifiers.platform => {
-                            window.prevent_default();
-                            cx.stop_propagation();
-                            shell.delete_session(id, window, cx);
+                        let stroke = &event.keystroke;
+                        let id = entry.id.as_deref();
+                        let plain = !stroke.modifiers.modified();
+                        match (stroke.key.as_str(), stroke.modifiers.platform, plain) {
+                            ("up", _, true) => shell.move_row_focus(&key, -1, window, cx),
+                            ("down", _, true) => shell.move_row_focus(&key, 1, window, cx),
+                            ("escape", _, true) => shell.leave_rows(cx),
+                            // `⏎` and space open it: the click GPUI makes of them.
+                            ("f2", _, true) => {
+                                if let Some(id) = id {
+                                    shell.rename_session(id, window, cx);
+                                }
+                            }
+                            ("backspace" | "delete", true, _) => {
+                                if let Some(id) = id {
+                                    shell.delete_session(id, window, cx);
+                                }
+                            }
+                            // The context-menu key, `⇧F10` and `⌘.`.
+                            ("menu" | "f10", _, _) | (".", true, _) => {
+                                shell.open_menu(group, &entry, None, window, cx);
+                            }
+                            _ => return,
                         }
-                        _ => {}
+                        window.prevent_default();
+                        cx.stop_propagation();
                     }
-                },
-            ))
+                }))
         })
         .when_some(id.clone().filter(|_| !renaming), |row, id| {
             let (ghost, target) = (SharedString::from(entry.title.clone()), id.clone());
@@ -557,8 +579,22 @@ fn session(
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |shell, event: &MouseDownEvent, window, cx| {
-                shell.open_menu(group, &menu_entry, event.position, window, cx);
+                shell.open_menu(group, &menu_entry, Some(event.position), window, cx);
             }),
+        )
+        // Where the row is laid out, for its menu to hang from.
+        .child(
+            gpui_kit::canvas(
+                {
+                    let (bounds, key) = (shell.row_bounds(), key);
+                    move |row, _, _| {
+                        bounds.borrow_mut().insert(key, row);
+                    }
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .size_full(),
         )
         .child(
             div()
@@ -587,7 +623,15 @@ fn session(
                 .when(renaming || acts_shown, gpui_kit::Styled::hidden),
         )
         .child(actions(
-            place, &entry, acts_shown, menu_here, renaming, t, cx,
+            place,
+            &entry,
+            Look {
+                shown: acts_shown,
+                menu_here,
+                renaming,
+            },
+            t,
+            cx,
         ))
         .on_click(cx.listener(move |shell, event: &ClickEvent, window, cx| {
             if event.is_right_click()
@@ -642,19 +686,32 @@ fn rename_field(
         )
 }
 
+/// How a row's actions are drawn: shown (the pointer or the keyboard is on the
+/// row, or its menu is open), whether its menu is the open one, and whether
+/// its title is being edited (no actions then).
+#[derive(Clone, Copy)]
+struct Look {
+    shown: bool,
+    menu_here: bool,
+    renaming: bool,
+}
+
 /// The pencil and `…` that replace a row's meta under the pointer or with
 /// the keyboard on it: the same column, two 22 px buttons. An unsaved
 /// session has no name to edit, so it has `…` alone.
 fn actions(
     place: Place,
     entry: &Entry,
-    shown: bool,
-    menu_here: bool,
-    renaming: bool,
+    look: Look,
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let Place { group, number, .. } = place;
+    let Look {
+        shown,
+        menu_here,
+        renaming,
+    } = look;
     let (raised, muted, text) = (t.raised, t.muted, t.text);
     let button = move |id: &'static str, chrome: Chrome, label: &'static str, on: bool| {
         div()
@@ -694,12 +751,9 @@ fn actions(
         }))
         .child(
             button("session-more", Chrome::More, "More", menu_here).on_click(cx.listener(
-                move |shell, event: &ClickEvent, window, cx| {
+                move |shell, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
-                    // Hung from the button, its right edge a little past it.
-                    let at = event.position();
-                    let at = gpui_kit::point(at.x + px(12. - 180.), at.y + px(14.));
-                    shell.open_menu(group, &menu_entry, at, window, cx);
+                    shell.open_menu(group, &menu_entry, None, window, cx);
                 },
             )),
         )

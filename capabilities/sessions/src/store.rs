@@ -232,7 +232,13 @@ impl SessionStore {
         let path = title_file_path_in(&self.dir, session_id)?;
         match tidy_title(title) {
             Some(title) => {
-                write_atomic(path, title, None).await?;
+                write_atomic(path.clone(), title, None).await?;
+                // A delete or a prune between the check and the write took the
+                // session: a name must not outlive it.
+                if !self.contains(session_id) {
+                    let _ = tokio::fs::remove_file(&path).await;
+                    return Err(SessionError::NotFound(session_id.to_string()));
+                }
             }
             None => match tokio::fs::remove_file(&path).await {
                 Ok(()) => {}

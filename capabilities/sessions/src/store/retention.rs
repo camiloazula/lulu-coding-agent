@@ -109,13 +109,29 @@ pub(super) async fn prune_sessions(dir: &Path) -> Vec<RemovedTranscript> {
         return Vec::new();
     };
     let mut count = 0usize;
+    let mut transcripts = std::collections::HashSet::new();
+    let mut names = Vec::new();
     while let Ok(Some(entry)) = entries.next_entry().await {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.ends_with(".json") {
+        if let Some(id) = name.strip_suffix(".json") {
             count += 1;
+            transcripts.insert(id.to_string());
+        } else if name.ends_with(".title") {
+            names.push(entry.path());
         } else if is_reservation_sidecar(&name) {
             remove_if_stale_reservation(&entry).await;
+        }
+    }
+    // A name given to a session whose transcript is gone (a delete raced the
+    // naming) goes too: it never outlives its session.
+    for path in names {
+        let orphan = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_some_and(|id| !transcripts.contains(id));
+        if orphan {
+            let _ = tokio::fs::remove_file(path).await;
         }
     }
     if count <= MAX_SESSIONS {

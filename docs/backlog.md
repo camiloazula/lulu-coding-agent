@@ -738,5 +738,8 @@ badge and its notifications are written against the Metal path.
   suite drives them (`tests/screenshots/sidebar.rs`); the macOS key handling of
   a focused row (`⏎`, `⌘⌫`), the tooltip's delay and Reveal folder (Finder) are
   for a look in `just run-app`.
+- **The sidebar's toggle in the native title bar** may lose its click to the
+  window-drag area on macOS (the bar moves the window on a press); the
+  headless test clicks it, a person must.
 - **Leaving the rename field cancels it** (only `⏎` saves). Saving on blur is
   a one-line change in `Shell::on_rename_input` if people expect it.

@@ -36,8 +36,10 @@ appends to a prompt is cut off; at most `TITLE_MAX_CHARS`, 80, with a `…`),
 until the session is named: `SessionMemory::set_title(id, words)` stores
 `tidy_title(words)` (whitespace folded to single spaces, cut at 80) with the
 session, and the list says that from then on. Words with nothing in them take
-the name back, so the session is called its first message again. Naming a
-session needs a saved one (`MemoryError::NotFound` for an id with no
+the name back, so the session is called its first message again: `/title
+--clear` says so in every frontend, and the app's Rename does it when its field
+is emptied (a field left as it began saves nothing, so the first-message default
+is never frozen into a name). Naming a session needs a saved one (`MemoryError::NotFound` for an id with no
 transcript, which a frontend says as "send a message first").
 
 - **Where it is kept.** The file backend writes the name to `<id>.title` beside
@@ -46,7 +48,8 @@ transcript, which a frontend says as "send a message first").
   the name survives them and a reload of the store; naming rewrites no history
   and leaves the transcript's modified time alone, so it does not move the
   session in the list (which ranks by last save). Deleting or pruning the
-  session removes its name with it.
+  session removes its name with it, and a name that a delete raced past is
+  removed by the next prune; a name with no transcript beside it is never read.
 - **Who sets it.** `/title <words>` in every frontend (`agent::title::set`:
   the TUI, ACP and the app's composer say its outcome in the same words), and
   the app's sidebar, whose Rename edits the title in the row and saves it

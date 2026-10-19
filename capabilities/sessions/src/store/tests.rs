@@ -338,6 +338,28 @@ async fn a_name_goes_with_its_session() {
 }
 
 #[tokio::test]
+async fn a_name_left_without_its_session_goes_at_the_next_prune_and_is_never_read() {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    store
+        .save(&[Message::user("kept")], "m", "/w", "kept", None)
+        .await
+        .unwrap();
+    store.set_title("kept", "Kept name").await.unwrap();
+    let stray = sessions.path().join("gone.title");
+    tokio::fs::write(&stray, "Stray").await.unwrap();
+    assert!(
+        store.meta("gone").await.is_none(),
+        "a stray name is no session"
+    );
+    assert_eq!(store.list(10).await.len(), 1);
+
+    store.prune().await;
+    assert!(!stray.exists());
+    assert!(sessions.path().join("kept.title").exists());
+}
+
+#[tokio::test]
 async fn delete_reports_the_recorded_workspace_and_removes_only_the_transcript() {
     let records = tempfile::TempDir::new().unwrap();
     let store = SessionStore::new(records.path().to_path_buf());

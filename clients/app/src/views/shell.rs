@@ -23,17 +23,19 @@ mod search;
 
 pub(super) use rows::{layer as menu_layer, row_key, Renaming};
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use agent::capabilities_core::{SessionMemory, SessionMeta};
 use gpui_kit::component::input::InputState;
 use gpui_kit::{
-    div, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, StyleRefinement, Styled as _, Subscription,
-    Task, TestSupportExt as _, WeakEntity, Window,
+    div, App, AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, PathPromptOptions, Pixels, Render, StyleRefinement, Styled as _,
+    Subscription, Task, TestSupportExt as _, WeakEntity, Window,
 };
 
 use super::{settings, sidebar, toast, Link, Tab, Workspace};
@@ -205,6 +207,12 @@ pub struct Shell {
     row_focus: HashMap<String, rows::RowFocus>,
     /// The row that takes the keyboard at the next frame.
     focus_row: Option<String>,
+    /// The rows drawn, in order, by their keys: what `↑` and `↓` move along.
+    row_order: Vec<String>,
+    /// Where each row was last laid out, by the row's key: the menu hangs from
+    /// its `…` button, which is at the row's right. Written while the sidebar
+    /// is drawn.
+    row_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     /// The row the pointer is on (its key, as [`row_key`] says): its meta
     /// gives way to its actions.
     hovered_row: Option<String>,
@@ -286,6 +294,8 @@ impl Shell {
             renaming: None,
             row_focus: HashMap::new(),
             focus_row: None,
+            row_order: Vec::new(),
+            row_bounds: Rc::default(),
             hovered_row: None,
             size: kept.size,
             env,
@@ -478,11 +488,20 @@ impl Shell {
     }
 
     /// The rows the sidebar draws, workspace by workspace, in the order
-    /// `⌘1…9` counts them.
+    /// `⌘1…9` counts them: what is on screen, so the rail's are the open
+    /// sessions only.
     pub(super) fn rows(&self, cx: &App) -> Vec<(usize, Vec<directory::Entry>)> {
+        let rail = self.compact && !self.sidebar_hidden;
         self.listings(cx)
             .into_iter()
-            .map(|(at, listing)| (at, listing.rows().cloned().collect()))
+            .map(|(at, listing)| {
+                let rows = if rail {
+                    listing.open
+                } else {
+                    listing.rows().cloned().collect()
+                };
+                (at, rows)
+            })
             .collect()
     }
 
@@ -1076,7 +1095,7 @@ impl Shell {
                 let Ok(listed) = listed.await else {
                     return;
                 };
-                let rows = sessions::rows(listed, clock.now_utc());
+                let rows = sessions::rows(listed, clock.now_utc(), clock.zone());
                 let _ = this.update(cx, |shell, cx| {
                     if let Some(at) = directory::position(&shell.groups, &path) {
                         shell.groups[at].saved = rows;

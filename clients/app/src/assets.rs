@@ -75,7 +75,6 @@ mod tests {
             "icons/folder.svg",
             "icons/ellipsis.svg",
             "icons/panel-right.svg",
-            "icons/chevron-up.svg",
         ] {
             let svg = AppAssets.load(path).unwrap();
             assert!(svg.is_some_and(|svg| svg.starts_with(b"<svg")), "{path}");

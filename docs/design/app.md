@@ -167,6 +167,11 @@ window, that each icon is 14 px wide and high.
 | `└` | a 2 px `line` rule down the left of the sub-rows | a step's output |
 | `↳` | a corner-down-right arrow, `hint` | a queued message |
 | `▰` | a bar, 56 × 6 px, `accent` fill on `line`, `warn` past the proactive mark | the context meter |
+| none | a rectangle with a rule down its left (Lucide `panel-left`), `hint` | the sidebar's toggle (§7) |
+| none | a rectangle with a rule down its right (`panel-right`), `hint` | the review pane's toggle (§7) |
+| none | three dots (`ellipsis`), the button's colour | a session row's menu (§7) |
+| none | a trash can (`trash`), `err` in the menu | Delete a session (§7) |
+| none | a folder (`folder`), the button's colour | Reveal a session's folder (§7) |
 
 - **The ring turns with the window's tick**, not with an animation of its
   own: one turn in eight ticks of 80 ms (`Workspace::tick`, as the TUI's
@@ -189,11 +194,10 @@ window, that each icon is 14 px wide and high.
   copy (a path, or a session's id), edit (a queued message, and a session's
   **Rename**: the one pencil), remove, close, a pasted text's file, **Resume**
   on Pick up (a play triangle, `accent`), a starter's arrow (`accent`), and the
-  session row's own (#517): `…` (its menu), a trash can (Delete…, `err`), a
-  folder (Reveal folder) and an up chevron (`Show fewer`; `Show all` is the
-  down chevron of the unfolded glyph). They are stroke icons like the rest
-  (`Chrome::More`, `Delete`, `Folder`, `PaneToggle`, `Fewer`; Trash and Folder
-  are added in `assets.rs`).
+  session row's own (#517; the table above): `Chrome::More`, `Delete`, `Folder`
+  and `PaneToggle` (Trash and Folder are added in `assets.rs`). `Show all` and
+  `Show fewer` use the fold's chevrons, right while the list is folded to the
+  newest few and down once it lists all, as a turn's do.
   The tick in a checked box is 10 px.
 
 The sidebar uses the same icons for a session's state. Every icon-only
@@ -296,15 +300,18 @@ by default.
   live; what the next request carries is in the context inspector; a
   session's title is its highlighted row. The sidebar's toggle (24 px, `hint`,
   `raised` under the pointer, a tooltip that names the key: `Hide sidebar  ⌘B`)
-  is at the right of its top row, beside the window controls, always; with the
+  is at the right of its top row, beside the window controls, always (the
+  native title bar's drag area may take its click on macOS: a live check,
+  [backlog](../backlog.md)); with the
   sidebar hidden (`⌘B`) the window controls sit over the transcript's top-left
   gutter with the same toggle beside them (`Show sidebar  ⌘B`), and the current
   session's title and workspace in muted after it, so the folder is never out of
   sight (built, #458, #517). The review pane has its toggle at the top right of
   the transcript's column, drawn the same way (`Show review pane  ⇧⌘O`, `Hide
   review pane  ⇧⌘O` while it is open; not while the pane takes the column's
-  place under 1280 px, where it has its own close); both press what their keys
-  press.
+  place under 1280 px, where it has its own close; it has the column's own
+  ground, so what scrolls up behind it is hidden by it); both press what their
+  keys press.
 - **Sidebar** (260 px, `sunk`, `⌘B` hides it): a search field over every
   session's title and transcript (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
   then each open workspace as a group, its name and branch and a
@@ -314,21 +321,31 @@ by default.
   semibold, as the palette's groups; by calendar day in the person's time zone,
   `sessions::Age`), the newest eight of them, then a `Show all (N)` row with a
   chevron that lists the rest and says `Show fewer` (the choice is kept per
-  workspace in `app-state.json`, `show_all`; search reaches every session either
-  way). At the bottom: Open workspace…, Settings, Skills, Help.
+  workspace in `app-state.json`, `show_all`, for the workspaces that are open: closing a
+  workspace forgets it; search reaches every session either way). At the bottom: Open workspace…, Settings, Skills, Help.
   - **One row.** An open or a saved session is drawn the same: a state glyph
     (§5), its title (what it was named, else its first message) and, at the
     right, its meta: when it was last used or what it is doing (`running`,
-    `waiting on you`, `stopped early`); the current session carries the `accent`
-    bar. The row is 30 px and never changes height. Under the pointer, or with
+    `waiting on you`, `stopped early`, `done` for a turn that ended while you
+    were not looking: the session in front is never `done`, so it shows when it
+    was last used); the current session carries the `accent` bar. The row is 30
+    px and never changes height. Under the pointer, or with
     the keyboard on the row, the meta is **replaced** (not covered) by two 22 px
     icon buttons in its column, a pencil (Rename) and `…` (More). The menu, on
     `…` and on a right click, is a `surface` sheet with a `line` border, 8 px
-    radius, 180 px wide at least: Rename (`enter`), Reveal folder, Copy session
-    id, a separator, then Close for an open session (it stops the agent; the row
-    stays as a saved one) and Delete… in `err`. A session not saved yet has Reveal
-    folder and Close only, and no pencil. `↑` `↓` `⏎` and `esc` work in it; a press
+    radius, 180 px wide at least, hung from the row's `…` (its right edge on the
+    button's, so it covers the meta the button replaced; at the pointer for a
+    right click): Rename (`F2`), Reveal folder, Copy session id, a separator,
+    then Close for an open session (it stops the agent; the row stays as a saved
+    one) and Delete… in `err`. A session not saved yet has Reveal folder and
+    Close only, and no pencil. `↑` `↓` `⏎` and `esc` work in it; a press
     elsewhere closes it.
+  - **From the keyboard.** `⇥` or `↓` from the search field goes to the first
+    row; each row is a tab stop; `↑` `↓` and `⇥` `⇧⇥` move along the rows (past the
+    last, to the composer; before the first, to the search field); `⏎` or space
+    opens the row's session, `F2` renames, `⌘⌫` asks to delete, `⌘.` (also the
+    context-menu key and `⇧F10`) opens its menu, `esc` goes back to the
+    composer; with the menu up, `esc` closes it first. Help names each.
   - **Rename** edits the title in the row: it becomes a field with an `accent`
     border, `⏎` saves it through `/title`'s own code (`agent::title::set`),
     `esc` leaves it, and the keyboard goes back to the row. **Delete…** asks
@@ -336,8 +353,10 @@ by default.
     `Delete session <id>?` over the title, Delete and Keep, and only its button
     deletes (`⏎`, `esc` and the close keys keep); it is refused with a notice while
     a turn of the session runs or waits (`sessions.md`), and an open session is
-    stopped before it is deleted. On a focused row `⏎` renames and `⌘⌫` asks to
-    delete.
+    stopped before it is deleted. The refusal, the deletion and every outcome
+    line are `agent::sessions::delete`'s, which the TUI calls too. Rename saves
+    nothing for a field left as it began, takes the name back for an emptied one
+    (`/title --clear`), and works on an open session the list has not read yet.
   - **Arranged by drag.** A workspace is dragged by its header to another
     place in the list, a session by its row to another place in its group (the
     open sessions, or one group of days: in front of the row it is dropped on;
@@ -363,8 +382,9 @@ by default.
     count a small `accent` badge at its corner), under it one icon per session
     in its state's token (a dot where it has none), the current one `raised`
     with the `accent` bar (the open sessions only: the saved ones are the
-    sidebar's, and the palette's Sessions group searches them), and at the foot
-    the toggle that hides it (the window controls fill its top row). A row
+    sidebar's, and the palette's Sessions group searches them; `⌘1…9` counts the
+    rows the rail draws), and at the foot the toggle that hides it (the window
+    controls fill its top row). A row
     keeps its title and words as its label and value, so a screen reader reads
     the rail as it reads the sidebar. `⌘B` hides the rail as it hides the
     sidebar. The rail does not drag or close; the keys and the menu do.
@@ -1013,8 +1033,11 @@ Where several sessions and workspaces differ from the first design, and why:
   (`InputState`), saved with `agent::title::set` over the memory capability
   (the row says it at once, the lists are read again after) and left with `esc`
   or by leaving the field; the keyboard goes back to the row, each of which has
-  a focus handle (kept by session id), so `⏎` on it renames and `⌘⌫` asks to
-  delete. Delete asks on the Close ask's card (`Closing::Delete`), refuses with
+  a focus handle (kept by session id) and is a tab stop (`⇥` and `↓` from the
+  search field enter them: its field's indent and move-down actions are taken
+  first), so `F2` on it renames, `⌘⌫` asks to delete and `⌘.` opens its menu,
+  which hangs from the row's `…` (the sidebar records each row's bounds while
+  it draws). Delete asks on the Close ask's card (`Closing::Delete`), refuses with
   `present::session_in_use` while the session's turn runs or waits, stops an
   open session's agent first, and then calls `delete_session`; a close key
   never answers it. The pointer on a row is `Shell::hovered_row`, not a hover
@@ -1121,10 +1144,14 @@ Where several sessions and workspaces differ from the first design, and why:
   workspace, and what `app-state.json` keeps of them and the next launch
   lists; `directory.rs`, `sessions.rs` and `window_state.rs` test the pure
   parts. The Sidebar board is the design board (#517); the same file walks
-  Rename (`⏎` on a focused row, the menu's item, `esc`), Delete… (asks, `esc`
-  and `⌘W` keep, the button deletes, a running turn refuses), Close above
-  Delete…, `Show all`, the rail's open-sessions-only list and both toggles, on
-  real memory where a name or a delete must reach it.
+  the rows from the keyboard (`⇥` from the search field, `↓`, `F2`, `⌘.`, `⌘⌫`),
+  Rename (the menu's item, `esc`, an unchanged and an emptied field), Delete…
+  (asks, `esc` and `⌘W` keep, the button deletes, a running turn refuses, an
+  idle open session is closed before it goes and the window lands on the other
+  or on an empty one), Close above Delete…, `Show all` and what the window wrote
+  of it, the days of the groups from dated transcripts, the rail's list and
+  numbers and both toggles, on real memory where a name or a delete must reach
+  it.
 
 ## 14. Review
 
