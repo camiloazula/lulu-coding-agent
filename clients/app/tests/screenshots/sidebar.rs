@@ -1485,23 +1485,18 @@ pub(crate) fn the_list_shows_the_newest_eight_and_all_on_request(mut cx: Headles
 /// and three weeks ago are listed under TODAY, YESTERDAY, LAST 7 DAYS and
 /// OLDER, in the person's zone.
 pub(crate) fn the_groups_are_the_days_the_sessions_were_saved_on(mut cx: HeadlessAppContext) {
-    use chrono::{Local, TimeZone as _};
+    use chrono::Local;
     let memory = memory();
-    // Each transcript is dated at noon of its own day (the store stamps a
-    // save with the moment it was made).
-    let noon = |days: u64| {
-        let day = Local::now().date_naive() - chrono::Days::new(days);
-        Local
-            .from_local_datetime(&day.and_hms_opt(12, 0, 0).unwrap())
-            .earliest()
-            .unwrap()
-            .to_rfc3339()
-    };
+    // Each transcript is dated a whole number of 24 hours before now, so the
+    // age it is read at is the same at any hour (a fixed noon was "12h ago"
+    // before noon, not "yesterday"). An instant, not a calendar day: the same
+    // wall time a day back can fall in a DST gap, where there is none.
+    let days_ago = |days: i64| (Local::now() - chrono::TimeDelta::days(days)).to_rfc3339();
     for (id, days) in [("w-2", 1), ("w-1", 3), ("p-1", 21)] {
         let path = memory.sessions.join(format!("{id}.json"));
         let mut file: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        file["timestamp"] = serde_json::Value::String(noon(days));
+        file["timestamp"] = serde_json::Value::String(days_ago(days));
         std::fs::write(&path, file.to_string()).unwrap();
     }
     let rig = real_rig_at(&mut cx, &memory, 1440.);

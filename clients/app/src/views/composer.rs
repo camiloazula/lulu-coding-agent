@@ -1323,8 +1323,10 @@ pub(super) fn render(
                                 ws.cycle_mode(cx);
                                 cx.stop_propagation();
                             }))
-                            .capture_action(cx.listener(|_, _: &IndentInline, _, cx| {
-                                // `tab` indents nothing in a message.
+                            .capture_action(cx.listener(|ws, _: &IndentInline, window, cx| {
+                                // `tab` indents nothing in a message: in an
+                                // empty session it goes to the starters.
+                                ws.enter_starters(window, cx);
                                 cx.stop_propagation();
                             }))
                             .child(

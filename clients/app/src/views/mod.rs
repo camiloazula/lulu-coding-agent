@@ -131,6 +131,8 @@ pub struct Workspace {
     clearing: bool,
     /// What the empty session offers (`app.md` §9.16).
     pub starters: Starters,
+    /// The keyboard's place among them.
+    room: empty::Room,
     /// What Pick up says of the session it offers: its state, else when it
     /// was last used. The window sets it before this session draws.
     pick_up_meta: Option<String>,
@@ -195,6 +197,7 @@ impl Workspace {
             saves: 0,
             clearing: false,
             starters: Starters::default(),
+            room: empty::Room::new(cx),
             pick_up_meta: None,
             scripted_rows: Vec::new(),
             _subscriptions: Vec::new(),
@@ -591,28 +594,29 @@ impl Render for Workspace {
         let t = *tokens(cx);
         let narrow = window.viewport_size().width.as_f32() < pane::REPLACES_BELOW;
         let (replaces, beside) = (self.pane_open() && narrow, self.pane_open() && !narrow);
-        // The empty session puts the composer in the middle of the centre
-        // column with its starters, and moves it down with the first
-        // message (§9.16); a pane or a question needs the usual layout.
+        // One column for every state: a room (the empty session's starters,
+        // the pane that replaces the transcript under 1280 px, or the
+        // transcript) over the composer, which never moves between them.
         let empty = empty::applies(self);
-        let centre = if empty {
-            empty::render(self, window, cx).into_any_element()
-        } else {
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                // Under 1280 px the pane takes the transcript's place.
-                .child(if replaces {
-                    pane::render(self, window, cx, false).into_any_element()
-                } else {
-                    transcript::render(self, cx).into_any_element()
-                })
-                .child(composer::render(self, window, cx))
-                .into_any_element()
-        };
+        if !empty && self.room.focused(window) {
+            // The starters went with the first message; the keyboard stays
+            // with the composer.
+            self.leave_starters(window, cx);
+        }
+        let centre = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(if empty {
+                empty::room(self, window, cx).into_any_element()
+            } else if replaces {
+                pane::render(self, window, cx, false).into_any_element()
+            } else {
+                transcript::render(self, cx).into_any_element()
+            })
+            .child(composer::render(self, window, cx));
         h_flex()
             .id("workspace")
             .test_support()

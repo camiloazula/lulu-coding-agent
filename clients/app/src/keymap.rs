@@ -284,6 +284,12 @@ pub const BINDINGS: &[Binding] = &[
     ),
     Binding::new(
         Composer,
+        "tab",
+        "Starters",
+        "In an empty session: to Pick up and the starters; ↑↓ ←→ move, enter runs one, esc or tab returns",
+    ),
+    Binding::new(
+        Composer,
         "",
         "Commands",
         "Commands, settings, skills, sessions across workspaces",
