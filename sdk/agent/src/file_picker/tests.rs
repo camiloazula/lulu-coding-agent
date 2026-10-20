@@ -5,6 +5,7 @@ fn entry(path: &str, is_dir: bool) -> FileEntry {
         rel_path: path.to_string(),
         name: path.rsplit('/').next().unwrap().to_string(),
         is_dir,
+        len: 0,
     }
 }
 

@@ -395,6 +395,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
                     rel_path: path.to_string(),
                     name: path.trim_start_matches("src/").to_string(),
                     is_dir,
+                    len: 0,
                 })
                 .collect(),
         );
@@ -821,6 +822,7 @@ fn the_file_pickers_hint_row_is_its_keymap() {
                 rel_path: path.trim_end_matches('/').to_string(),
                 name: path.to_string(),
                 is_dir: path.ends_with('/'),
+                len: 0,
             })
             .collect(),
     );
@@ -960,6 +962,7 @@ fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
                     rel_path: "src/main.rs".to_string(),
                     name: "src/main.rs".to_string(),
                     is_dir: false,
+                    len: 0,
                 }],
             );
         }),

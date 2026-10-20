@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use agent::file_picker::FileEntry;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{Entity, HeadlessAppContext, SharedString};
+use gpui_kit::{px, Entity, HeadlessAppContext, SharedString};
 use lulu_app::facts::Facts;
 use lulu_app::views::Workspace;
 
@@ -19,6 +19,12 @@ fn entry(path: &str, is_dir: bool) -> FileEntry {
         rel_path: path.to_string(),
         name: path.rsplit('/').next().unwrap_or(path).to_string(),
         is_dir,
+        // A size to read on the right of a file's row, the same on every run.
+        len: if is_dir {
+            0
+        } else {
+            1_000 + 211 * path.len() as u64
+        },
     }
 }
 
@@ -43,9 +49,12 @@ fn tree() -> Vec<FileEntry> {
     all.extend(
         [
             "clients/app/src/composer.rs",
+            "clients/cli/src/layout.rs",
+            "clients/cli/src/status.rs",
             "clients/cli/src/tui.rs",
             "clients/cli/src/tui/mod.rs",
             "clients/cli/src/tui/typed.rs",
+            "clients/cli/src/turn.rs",
             "clients/cli/src/tui/file_picker_overlay.rs",
             "docs/design/app.md",
             "docs/design/tui.md",
@@ -83,30 +92,48 @@ fn open(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> bool {
     cx.update(|cx| ws.read(cx).files_open())
 }
 
-/// The Files board: `@tui` typed in a message, the dialog over the session
-/// with `tui` in its own filter, the names that start with it first, a folder
-/// among them, the rest with the matched part bold and the folder each sits
-/// in muted, two rows selected and the count and keys in its footer.
+/// The Files board: `@clients/cli/src/tu` typed in a message, the dialog over
+/// the session shaped like the palette. The filter is first and largest, the
+/// folder it is in a muted prefix before what is typed, the names that start
+/// with it first (a folder among them), the matched letters in `accent` bold
+/// and the folder each sits in muted, `folder · N files` or a size on the
+/// right, two rows selected and the workspace, the count and the keys in the
+/// footer.
 pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let (handle, ws) = picker_window(&mut cx, dark);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.input("where is the picker drawn? @tui", cx);
+        window.input("where is the picker drawn? @clients/cli/src/tu", cx);
         window.render_frame(cx);
         for part in [
             "files",
-            "files-title",
             "files-filter",
+            "files-folder",
             "files-list",
             "files-foot",
-            "files-count",
+            "files-where",
         ] {
             assert!(window.try_find(part).is_some(), "{part} is drawn");
         }
+        assert!(
+            window.try_find("files-title").is_none(),
+            "no title row: the filter is the first thing"
+        );
+        let panel = window.find("files").bounds();
+        let filter = window.find("files-filter").bounds();
+        let list = window.find("files-list").bounds();
+        let foot = window.find("files-foot").bounds();
+        assert!(filter.top() <= panel.top() + px(2.), "the filter is first");
+        assert!(
+            filter.bottom() <= list.top() + px(1.),
+            "the list follows it"
+        );
+        assert!(list.bottom() <= foot.top() + px(1.), "the footer is last");
         for path in [
             "clients/cli/src/tui",
-            "docs/design/tui.md",
-            "clients/cli/src/tui/mod.rs",
+            "clients/cli/src/tui.rs",
+            "clients/cli/src/turn.rs",
+            "clients/cli/src/status.rs",
         ] {
             assert!(
                 window
@@ -127,7 +154,7 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     .unwrap();
     assert_eq!(
         files_filter(&mut cx, &ws),
-        "tui",
+        "clients/cli/src/tu",
         "typed after the @, in the dialog"
     );
     assert_eq!(picked(&mut cx, &ws).len(), 2);
@@ -265,7 +292,7 @@ pub(crate) fn several(mut cx: HeadlessAppContext) {
     );
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        assert!(window.try_find("files-count").is_some());
+        assert!(window.try_find("files-where").is_some());
     })
     .unwrap();
     press(&mut cx, handle, &["enter"]);

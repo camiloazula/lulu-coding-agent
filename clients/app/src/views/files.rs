@@ -1,8 +1,10 @@
 //! The `@` file dialog (`app.md` §9.14): an overlay on the shell of §9.12,
-//! centred over the session, titled `Files` with the workspace it lists from.
-//! It has a filter of its own, a checkbox column and a footer that counts what
-//! is selected. Each row is a path, the folder it sits in muted and the part
-//! the filter matched bold, a folder ending in `/` with `folder` on the right.
+//! centred over the session and shaped like the palette (§9.13): the filter
+//! first and largest, a search icon and the folder it is in as a muted prefix,
+//! then a checkbox column, and a footer with the workspace and what is
+//! selected on the left and the keys on the right. Each row is a path, the
+//! folder it sits in muted and the part the filter matched in `accent` bold,
+//! with `folder · N files` or a file's size on the right.
 //!
 //! `@` at the start of a word opens it and the keyboard is its own: what
 //! follows the `@` is the filter to begin with, `space` selects, `→` goes into
@@ -29,9 +31,9 @@ use gpui_kit::{
 
 use super::popover::{overlay, shell, Place};
 use super::Workspace;
-use crate::icons;
+use crate::icons::{self, Chrome};
 use crate::keymap::{Context as KeyContext, BINDINGS};
-use crate::theme::{mono, tokens, Tokens};
+use crate::theme::{mono, tokens, Tokens, FILTER_SIZE};
 
 /// The dialog's width.
 const WIDTH: f32 = 640.;
@@ -48,6 +50,8 @@ pub(super) struct Dialog {
     end: usize,
     filter: String,
     picks: Vec<Pick>,
+    /// What each of `picks` says on its right: `folder · 12 files` or a size.
+    values: Vec<String>,
     focus: usize,
     /// What is selected, in the order it was, with whether it is a folder.
     picked: Vec<(String, bool)>,
@@ -82,6 +86,46 @@ fn up_from(filter: &str) -> String {
     trimmed
         .rfind('/')
         .map_or_else(String::new, |at| trimmed[..=at].to_string())
+}
+
+/// The filter as the folder it names and what is typed in it: `clients/ap` is
+/// `clients/` and `ap`. The folder is drawn as a muted prefix, as a shell's
+/// prompt is, so `←` and `→` visibly move it.
+fn split_filter(filter: &str) -> (&str, &str) {
+    filter.split_at(filter.rfind('/').map_or(0, |at| at + 1))
+}
+
+/// What a row says on its right: `folder · N files` (every file below it in
+/// the index), or a file's size.
+fn value_of(entry: &FileEntry, index: &[FileEntry]) -> String {
+    if !entry.is_dir {
+        return size_of(entry.len);
+    }
+    let below = format!("{}/", entry.rel_path);
+    let files = index
+        .iter()
+        .filter(|other| !other.is_dir && other.rel_path.starts_with(&below))
+        .count();
+    format!(
+        "{} · {files} {}",
+        file_picker::FOLDER,
+        if files == 1 { "file" } else { "files" }
+    )
+}
+
+/// A size as a person reads it: `812 B`, `4.1 KB`, `2.3 MB`.
+fn size_of(len: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    if len < 1024 {
+        return format!("{len} B");
+    }
+    let mut value = len as f64;
+    let mut unit = 0;
+    while value >= 1024. && unit + 1 < UNITS.len() {
+        value /= 1024.;
+        unit += 1;
+    }
+    format!("{value:.1} {}", UNITS[unit])
 }
 
 impl Workspace {
@@ -159,6 +203,7 @@ impl Workspace {
             end: cursor,
             filter: query,
             picks: Vec::new(),
+            values: Vec::new(),
             focus: 0,
             picked: Vec::new(),
             keyboard: cx.focus_handle(),
@@ -188,12 +233,16 @@ impl Workspace {
         let Some(dialog) = self.composer.dialog.as_mut() else {
             return;
         };
-        let entries = index.map_or_else(Vec::new, |index| {
-            file_picker::query_files(&index, &dialog.filter, LIMIT)
+        let entries = index.as_ref().map_or_else(Vec::new, |index| {
+            file_picker::query_files(index, &dialog.filter, LIMIT)
         });
         dialog.picks = entries
             .iter()
             .map(|entry| file_picker::pick(entry, &dialog.filter))
+            .collect();
+        dialog.values = entries
+            .iter()
+            .map(|entry| value_of(entry, index.as_deref().map_or(&[][..], Vec::as_slice)))
             .collect();
         dialog.focus = dialog.focus.min(dialog.picks.len().saturating_sub(1));
     }
@@ -401,6 +450,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
             }
             row(
                 pick,
+                dialog.values.get(at).map_or("", String::as_str),
                 at,
                 at == dialog.focus,
                 dialog.is_picked(&pick.path),
@@ -421,25 +471,29 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
             ws.files_key(event, window, cx);
         }))
-        .child(title_row(&folder, &t))
         .child(filter_row(&dialog.filter, &t, cx))
         .child(
             v_flex()
                 .id("files-list")
                 .test_support()
-                .px(px(14.))
-                .pb(px(8.))
+                .pb(px(6.))
                 .max_h(px(LIST_HEIGHT))
                 .flex_shrink(1.)
                 .min_h_0()
                 .overflow_y_scroll()
                 .track_scroll(&dialog.scroll)
                 .when(rows.is_empty(), |list| {
-                    list.child(div().py(px(10.)).text_color(t.muted).child(empty))
+                    list.child(
+                        div()
+                            .px(px(14.))
+                            .py(px(10.))
+                            .text_color(t.muted)
+                            .child(empty),
+                    )
                 })
                 .children(rows),
         )
-        .child(foot(dialog.picked.len(), &t));
+        .child(foot(&folder, dialog.picked.len(), &t));
     Some(overlay(
         "files",
         Place::Centre,
@@ -449,62 +503,57 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
     ))
 }
 
-fn title_row(folder: &str, t: &Tokens) -> impl IntoElement {
-    h_flex()
-        .id("files-title")
-        .test_support()
-        .flex_none()
-        .px(px(14.))
-        .py(px(10.))
-        .gap(px(10.))
-        .border_b_1()
-        .border_color(t.line)
-        .child(div().font_weight(FontWeight::SEMIBOLD).child("Files"))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(px(12.))
-                .text_color(t.hint)
-                .child(format!("in {folder}")),
-        )
-}
-
-/// The filter: `filter`, the text so far and the caret, as a popover's.
+/// The filter, the first and largest thing in the dialog: a search icon in
+/// `hint`, the folder it is in as a `hint` prefix, the text typed so far, the
+/// caret, and the placeholder in `hint` while nothing is typed.
 fn filter_row(filter: &str, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
-    let caret = div().w(px(7.)).h(px(15.)).bg(t.accent);
+    let (folder, typed) = split_filter(filter);
     h_flex()
         .id("files-filter")
         .test_support()
         .flex_none()
         .px(px(14.))
-        .pt(px(10.))
-        .pb(px(4.))
+        .py(px(12.))
         .gap(px(10.))
+        .items_center()
+        .border_b_1()
+        .border_color(t.line)
         .font_family(mono(cx))
-        .text_size(px(12.5))
-        .child(div().text_color(t.hint).child("filter"))
-        .child(if filter.is_empty() {
+        .text_size(px(FILTER_SIZE))
+        .child(Chrome::Search.painted(t.hint))
+        .child(
             h_flex()
-                .gap(px(6.))
-                .child(caret)
-                .child(
-                    div()
-                        .text_color(t.hint)
-                        .child("a name, or a folder ending in /"),
-                )
-                .into_any_element()
-        } else {
-            h_flex()
-                .child(div().text_color(t.text).child(filter.to_string()))
-                .child(caret)
-                .into_any_element()
-        })
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .when(!folder.is_empty(), |line| {
+                    line.child(
+                        div()
+                            .id("files-folder")
+                            .test_support()
+                            .text_color(t.hint)
+                            .child(folder.to_string()),
+                    )
+                })
+                .when(!typed.is_empty(), |line| {
+                    line.child(div().text_color(t.text).child(typed.to_string()))
+                })
+                .child(div().mx(px(1.)).w(px(2.)).h(px(17.)).bg(t.accent))
+                .when(typed.is_empty(), |line| {
+                    line.child(
+                        div()
+                            .ml(px(8.))
+                            .text_size(px(13.))
+                            .text_color(t.hint)
+                            .child("a name, or a folder ending in /"),
+                    )
+                }),
+        )
 }
 
 fn row(
     pick: &Pick,
+    value: &str,
     at: usize,
     focused: bool,
     picked: bool,
@@ -520,14 +569,12 @@ fn row(
         }))
         .test_support()
         .aria_expanded(picked)
-        .mx(px(-12.))
-        .px(px(12.))
-        .py(px(5.))
+        .px(px(14.))
+        .py(px(7.))
         .gap(px(10.))
         .items_center()
-        .rounded(px(4.))
         .font_family(mono(cx))
-        .text_size(px(12.5))
+        .text_size(px(13.))
         .cursor_pointer()
         .hover(|style| style.bg(t.raised))
         .when(focused, |el| el.bg(t.raised))
@@ -540,7 +587,7 @@ fn row(
         }))
         .child(
             div()
-                .size(px(14.))
+                .size(px(15.))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -559,15 +606,13 @@ fn row(
                 .text_color(t.text)
                 .child(marked(pick, t)),
         )
-        .when(pick.is_dir, |el| {
-            el.child(
-                div()
-                    .flex_none()
-                    .text_size(px(12.))
-                    .text_color(t.hint)
-                    .child(file_picker::FOLDER),
-            )
-        })
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(12.))
+                .text_color(t.hint)
+                .child(value.to_string()),
+        )
         .into_any_element()
 }
 
@@ -582,7 +627,7 @@ fn marked(pick: &Pick, t: &Tokens) -> StyledText {
     let styles: Vec<Option<Hsla>> = (0..starts.len() - 1)
         .map(|at| {
             if pick.hits.contains(&at) {
-                Some(t.text)
+                Some(t.accent)
             } else if at < pick.lead {
                 Some(t.muted)
             } else {
@@ -612,47 +657,63 @@ fn marked(pick: &Pick, t: &Tokens) -> StyledText {
     StyledText::new(pick.label.clone()).with_highlights(runs)
 }
 
-/// The footer: what is selected, then the keymap's Files rows.
-fn foot(selected: usize, t: &Tokens) -> impl IntoElement {
-    v_flex()
+/// The footer: the workspace the dialog lists from and what is selected on
+/// the left (cut from the left when long), the keymap's Files rows on the
+/// right.
+fn foot(folder: &str, selected: usize, t: &Tokens) -> impl IntoElement {
+    h_flex()
         .id("files-foot")
         .test_support()
         .flex_none()
         .px(px(14.))
-        .py(px(8.))
-        .gap(px(6.))
+        .py(px(10.))
+        .gap(px(18.))
+        .items_center()
         .border_t_1()
         .border_color(t.line)
         .text_size(px(12.))
         .text_color(t.hint)
         .child(
-            div()
-                .id("files-count")
+            // The folder gives way from its left; the count is always read.
+            h_flex()
+                .id("files-where")
                 .test_support()
-                .h(px(16.))
-                .child(if selected == 0 {
-                    "none selected · enter inserts the focused file".to_string()
-                } else {
-                    format!("{selected} selected · enter inserts")
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis_start()
+                        .child(format!("in {folder}")),
+                )
+                .when(selected > 0, |line| {
+                    line.child(
+                        div()
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .child(format!(" · {selected} selected")),
+                    )
                 }),
         )
-        .child(
-            h_flex().gap(px(14.)).children(
-                BINDINGS
-                    .iter()
-                    .filter(|binding| binding.context == KeyContext::Files)
-                    .map(|binding| {
-                        h_flex()
-                            .gap(px(4.))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(t.text)
-                                    .child(binding.label()),
-                            )
-                            .child(binding.word().to_lowercase())
-                    }),
-            ),
+        .children(
+            BINDINGS
+                .iter()
+                .filter(|binding| binding.context == KeyContext::Files)
+                .map(|binding| {
+                    h_flex()
+                        .flex_none()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(11.))
+                                .text_color(t.text)
+                                .child(binding.label()),
+                        )
+                        .child(binding.word().to_lowercase())
+                }),
         )
 }
 
@@ -666,6 +727,49 @@ mod tests {
             cursor,
             reopens: false,
         }
+    }
+
+    #[test]
+    fn the_filter_splits_into_its_folder_and_what_is_typed() {
+        assert_eq!(split_filter("clients/ap"), ("clients/", "ap"));
+        assert_eq!(split_filter("clients/"), ("clients/", ""));
+        assert_eq!(split_filter("a/b/c"), ("a/b/", "c"));
+        assert_eq!(split_filter("tui"), ("", "tui"));
+        assert_eq!(split_filter(""), ("", ""));
+    }
+
+    #[test]
+    fn a_size_reads_as_a_person_would_say_it() {
+        assert_eq!(size_of(0), "0 B");
+        assert_eq!(size_of(812), "812 B");
+        assert_eq!(size_of(4198), "4.1 KB");
+        assert_eq!(size_of(3 * 1024 * 1024), "3.0 MB");
+    }
+
+    #[test]
+    fn a_folder_counts_the_files_below_it() {
+        let file = |path: &str, len| FileEntry {
+            rel_path: path.to_string(),
+            name: path.to_string(),
+            is_dir: false,
+            len,
+        };
+        let folder = |path: &str| FileEntry {
+            rel_path: path.to_string(),
+            name: path.to_string(),
+            is_dir: true,
+            len: 0,
+        };
+        let index = [
+            folder("app"),
+            folder("app/src"),
+            file("app/a.rs", 1),
+            file("app/src/b.rs", 1),
+            file("apple.rs", 1),
+        ];
+        assert_eq!(value_of(&index[0], &index), "folder · 2 files");
+        assert_eq!(value_of(&index[1], &index), "folder · 1 file");
+        assert_eq!(value_of(&index[4], &index), "1 B");
     }
 
     #[test]

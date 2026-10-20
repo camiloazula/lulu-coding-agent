@@ -347,6 +347,7 @@ fn the_hint_row_is_there_only_while_the_input_has_the_keyboard() {
             rel_path: "src/main.rs".into(),
             name: "main.rs".into(),
             is_dir: false,
+            len: 0,
         }],
     );
     assert_eq!(hints(&app), 0, "file picker");

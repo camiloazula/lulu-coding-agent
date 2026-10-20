@@ -51,6 +51,9 @@ pub struct FileEntry {
     pub rel_path: String,
     pub name: String,
     pub is_dir: bool,
+    /// A file's size in bytes (0 for a folder): the right of its row in a
+    /// frontend that shows it.
+    pub len: u64,
 }
 
 /// Directories sort before files; ties fall through to `tiebreak`. The
@@ -105,6 +108,7 @@ pub fn scan_files(root: &Path) -> Vec<FileEntry> {
                 rel_path,
                 name,
                 is_dir: entry.kind == WalkEntryKind::Directory,
+                len: entry.len,
             }
         })
         .collect::<Vec<_>>();

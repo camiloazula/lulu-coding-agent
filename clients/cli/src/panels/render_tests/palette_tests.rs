@@ -247,6 +247,7 @@ pub(super) fn picker_app() -> crate::app::App {
             rel_path: path.to_string(),
             name: path.rsplit('/').next().unwrap().to_string(),
             is_dir,
+            len: 0,
         })
         .collect(),
     );
