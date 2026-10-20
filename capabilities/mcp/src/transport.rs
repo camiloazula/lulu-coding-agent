@@ -65,43 +65,77 @@ pub(super) async fn connect_client(
         }
         ServerConfig::Http {
             url,
+            bearer_token,
             bearer_token_env,
             headers,
             headers_from,
             ..
         } => {
-            let mut custom_headers = HashMap::new();
-            for (key, value) in headers {
-                let name = key
-                    .parse()
-                    .map_err(|e| format!("invalid MCP HTTP header name `{key}`: {e}"))?;
-                let value = value
-                    .parse()
-                    .map_err(|e| format!("invalid MCP HTTP header value for `{key}`: {e}"))?;
-                custom_headers.insert(name, value);
-            }
-            for (key, source) in headers_from {
-                if let Ok(value) = std::env::var(source) {
-                    let name = key
-                        .parse()
-                        .map_err(|e| format!("invalid MCP HTTP header name `{key}`: {e}"))?;
-                    let value = value.parse().map_err(|e| {
-                        format!("invalid MCP HTTP header value from `{source}` for `{key}`: {e}")
-                    })?;
-                    custom_headers.insert(name, value);
-                }
-            }
-            let mut transport_config = StreamableHttpClientTransportConfig::with_uri(url.clone())
-                .custom_headers(custom_headers);
-            if let Some(source) = bearer_token_env {
-                if let Ok(token) = std::env::var(source) {
-                    transport_config = transport_config.auth_header(format!("Bearer {token}"));
-                }
-            }
+            let transport_config = http_transport_config(
+                url,
+                bearer_token.as_deref(),
+                bearer_token_env.as_deref(),
+                headers,
+                headers_from,
+                |name| std::env::var(name).ok(),
+            )?;
             let transport = StreamableHttpClientTransport::from_config(transport_config);
             handler.serve(transport).await.map_err(|e| e.to_string())
         }
     }
+}
+
+/// The transport of an HTTP server: its headers, and its bearer token. The
+/// token written in the config wins over the one in the variable
+/// `bearer_token_env` names. A variable that is named and not set (in
+/// `lookup`) fails the connect and says which, so the server's status says so
+/// rather than a bare 401 from a server that was sent no credentials.
+pub(super) fn http_transport_config(
+    url: &str,
+    bearer_token: Option<&str>,
+    bearer_token_env: Option<&str>,
+    headers: &BTreeMap<String, String>,
+    headers_from: &BTreeMap<String, String>,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<StreamableHttpClientTransportConfig, String> {
+    let mut custom_headers = HashMap::new();
+    for (key, value) in headers {
+        let name = key
+            .parse()
+            .map_err(|e| format!("invalid MCP HTTP header name `{key}`: {e}"))?;
+        let value = value
+            .parse()
+            .map_err(|e| format!("invalid MCP HTTP header value for `{key}`: {e}"))?;
+        custom_headers.insert(name, value);
+    }
+    for (key, source) in headers_from {
+        let value =
+            lookup(source).ok_or_else(|| format!("header `{key}` env `{source}` is not set"))?;
+        let name = key
+            .parse()
+            .map_err(|e| format!("invalid MCP HTTP header name `{key}`: {e}"))?;
+        let value = value.parse().map_err(|e| {
+            format!("invalid MCP HTTP header value from `{source}` for `{key}`: {e}")
+        })?;
+        custom_headers.insert(name, value);
+    }
+    let mut config = StreamableHttpClientTransportConfig::with_uri(url.to_string())
+        .custom_headers(custom_headers);
+    let token = match (
+        bearer_token.filter(|token| !token.is_empty()),
+        bearer_token_env,
+    ) {
+        (Some(token), _) => Some(token.to_string()),
+        (None, Some(source)) => {
+            Some(lookup(source).ok_or_else(|| format!("bearer token env `{source}` is not set"))?)
+        }
+        (None, None) => None,
+    };
+    if let Some(token) = token {
+        // rmcp sends it as `Authorization: Bearer <token>` itself.
+        config = config.auth_header(token);
+    }
+    Ok(config)
 }
 
 /// Continuously read a stdio MCP server's stderr and forward each line to

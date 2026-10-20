@@ -435,8 +435,35 @@ fn the_form_lists_every_field_of_the_transport() {
     assert_eq!(form.transport, HTTP);
     let labels: Vec<&str> = form.fields.iter().map(|f| f.label.as_str()).collect();
     assert_eq!(
-        &labels[3..7],
-        ["URL", "Bearer token env", "Headers", "Headers from"]
+        &labels[3..8],
+        [
+            "URL",
+            "Bearer token",
+            "Bearer token from env",
+            "Headers",
+            "Headers from"
+        ]
+    );
+    assert_eq!(
+        form.fields[4].kind,
+        ServerFormKind::Text {
+            field: Field::BearerToken,
+            secret: true
+        }
+    );
+    assert_eq!(
+        form.fields[5].detail,
+        "Name of an environment variable that holds the token. Set it before starting lulu from a terminal."
+    );
+    assert!(
+        matches!(
+            form.fields[3].kind,
+            ServerFormKind::Text { secret: false, .. }
+        ) && matches!(
+            form.fields[5].kind,
+            ServerFormKind::Text { secret: false, .. }
+        ),
+        "only the token is typed masked"
     );
     assert!(matches!(
         form.fields[2].kind,
@@ -456,4 +483,165 @@ fn a_timeout_not_in_the_file_has_no_value() {
     assert_eq!(form.fields[8].value, "");
     assert_eq!(form.fields[9].value, "");
     assert_eq!(form_title("bare"), "MCP server bare");
+}
+
+/// An HTTP server saved with a bearer token: the form shows the mask, never
+/// the token; the mask saved back keeps it; text after the mask replaces it;
+/// empty removes it.
+#[test]
+fn a_bearer_token_is_masked_and_kept_as_saved() {
+    let (mut cfg, mut global, writer) = with_server();
+    set_transport("fs", HTTP, &mut cfg, &mut global, &writer);
+    let token_field = |global: &Config| {
+        server_form(global, "fs")
+            .unwrap()
+            .fields
+            .into_iter()
+            .find(|field| field.label == "Bearer token")
+            .unwrap()
+    };
+    assert_eq!(token_field(&global).value, "", "no token yet");
+
+    let saved = save_field(
+        "fs",
+        Field::BearerToken,
+        " coco_secret ",
+        &mut cfg,
+        &mut global,
+        &writer,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(saved.message, "Saved MCP `bearer_token`.");
+    assert!(!saved.message.contains("coco_secret"));
+    let server = server_object(&global, "fs").unwrap();
+    assert_eq!(server["bearer_token"], json!("coco_secret"));
+    assert_eq!(token_field(&global).value, REDACTED_VALUE);
+    assert!(token_field(&global).detail.contains(REDACTED_VALUE));
+
+    macro_rules! save {
+        ($raw:expr) => {
+            save_field(
+                "fs",
+                Field::BearerToken,
+                $raw,
+                &mut cfg,
+                &mut global,
+                &writer,
+            )
+        };
+    }
+    assert_eq!(save!(REDACTED_VALUE), Ok(None), "the mask is as saved");
+    assert_eq!(
+        server_object(&global, "fs").unwrap()["bearer_token"],
+        json!("coco_secret")
+    );
+
+    save!(&format!("{REDACTED_VALUE}coco_new"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        server_object(&global, "fs").unwrap()["bearer_token"],
+        json!("coco_new"),
+        "typing after the mask replaces the token"
+    );
+
+    save!("").unwrap().unwrap();
+    assert!(!server_object(&global, "fs")
+        .unwrap()
+        .contains_key("bearer_token"));
+}
+
+#[test]
+fn a_bearer_token_with_a_space_is_refused_without_repeating_it() {
+    let (mut cfg, mut global, writer) = with_server();
+    set_transport("fs", HTTP, &mut cfg, &mut global, &writer);
+    let refusal = save_field(
+        "fs",
+        Field::BearerToken,
+        "Bearer coco_secret",
+        &mut cfg,
+        &mut global,
+        &writer,
+    )
+    .unwrap_err();
+    assert_eq!(refusal, NOT_A_TOKEN);
+    assert!(!refusal.contains("coco_secret"));
+    assert!(!server_object(&global, "fs")
+        .unwrap()
+        .contains_key("bearer_token"));
+}
+
+/// A stdio server has no token to save.
+#[test]
+fn a_stdio_server_takes_no_bearer_token() {
+    let (mut cfg, mut global, writer) = with_server();
+    assert_eq!(
+        save_field(
+            "fs",
+            Field::BearerToken,
+            "x",
+            &mut cfg,
+            &mut global,
+            &writer
+        ),
+        Ok(None)
+    );
+    assert!(!server_object(&global, "fs")
+        .unwrap()
+        .contains_key("bearer_token"));
+    let form = server_form(&global, "fs").unwrap();
+    assert!(form
+        .fields
+        .iter()
+        .all(|field| field.label != "Bearer token"));
+}
+
+/// The env field takes a variable's name; a pasted token is refused, and is
+/// not echoed.
+#[test]
+fn the_env_field_refuses_what_is_not_a_variable_name() {
+    let (mut cfg, mut global, writer) = with_server();
+    set_transport("fs", HTTP, &mut cfg, &mut global, &writer);
+    for good in ["TOKEN", "_token_2", "coco_abc123"] {
+        assert!(
+            save_field("fs", Field::Secondary, good, &mut cfg, &mut global, &writer).is_ok(),
+            "{good}"
+        );
+    }
+    for bad in ["2TOKEN", "coco-abc", "to ken", "a.b", "tökén", "Bearer x"] {
+        let refusal =
+            save_field("fs", Field::Secondary, bad, &mut cfg, &mut global, &writer).unwrap_err();
+        assert_eq!(refusal, NOT_A_VARIABLE, "{bad}");
+        assert!(refusal.contains("Bearer token"));
+        assert!(!refusal.contains(bad));
+    }
+    assert_eq!(
+        server_object(&global, "fs").unwrap()["bearer_token_env"],
+        json!("coco_abc123"),
+        "a refusal leaves the saved name"
+    );
+    save_field("fs", Field::Secondary, "", &mut cfg, &mut global, &writer).unwrap();
+    assert!(!server_object(&global, "fs")
+        .unwrap()
+        .contains_key("bearer_token_env"));
+}
+
+/// The config's Debug, which reaches logs and panics, never holds the token.
+#[test]
+fn the_configs_debug_masks_the_bearer_token() {
+    let (mut cfg, mut global, writer) = with_server();
+    set_transport("fs", HTTP, &mut cfg, &mut global, &writer);
+    save_field(
+        "fs",
+        Field::BearerToken,
+        "coco_do_not_print",
+        &mut cfg,
+        &mut global,
+        &writer,
+    )
+    .unwrap();
+    let shown = format!("{global:?}");
+    assert!(shown.contains("bearer_token"), "{shown}");
+    assert!(!shown.contains("coco_do_not_print"), "{shown}");
 }

@@ -478,6 +478,8 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     }
     esc_leaves_a_field_then_closes_the_window(context());
     commands_open_their_section(context());
+    an_http_servers_bearer_token_is_masked_and_saved(context());
+    a_servers_failure_is_said_in_its_list_and_form(context(), out);
 }
 
 /// The other eleven sections, drawn dark, for review: each is a page with its
@@ -913,4 +915,165 @@ pub(crate) fn esc_leaves_a_field_then_closes_the_window(mut cx: HeadlessAppConte
         cx.update_window(handle.into(), |_, _, _| ()).is_err(),
         "esc closes it after a section was chosen from a field"
     );
+}
+
+/// The value of the box `id`, as the window shows it now.
+fn value_of(cx: &mut HeadlessAppContext, settings: &Entity<SettingsWindow>, id: &str) -> String {
+    cx.update(|cx| {
+        settings
+            .read(cx)
+            .input_of(id)
+            .expect("the box is drawn")
+            .read(cx)
+            .value()
+            .to_string()
+    })
+}
+
+/// An HTTP server's bearer token has a box of its own, saved as the token
+/// and drawn as the mask; the variable box takes a name and refuses a token,
+/// with the words that point at the token's box.
+pub(crate) fn an_http_servers_bearer_token_is_masked_and_saved(mut cx: HeadlessAppContext) {
+    use agent::mcp_config::{self, REDACTED_VALUE};
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = backend(&board_config(), dir.path());
+    let id = saver.with_docs(|cfg, global, writer| {
+        mcp_config::add_server(cfg, global, writer, mcp_config::HTTP)
+    });
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Mcp));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("mcp-server", 0usize), cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    let token_of = |saver: &Arc<Saver>| {
+        mcp_config::server_object(&saver.global(), &id)
+            .and_then(|server| server.get("bearer_token").cloned())
+    };
+    assert_eq!(
+        value_of(&mut cx, &settings, "i.mcp.token"),
+        "",
+        "no token yet"
+    );
+
+    // A token pasted into its box is saved, and the box shows the mask.
+    type_into(&mut cx, handle, &settings, "i.mcp.token", "coco_pasted");
+    frame(&mut cx, handle);
+    assert_eq!(token_of(&saver), Some(serde_json::json!("coco_pasted")));
+    assert_eq!(value_of(&mut cx, &settings, "i.mcp.token"), REDACTED_VALUE);
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(
+            window.try_find(("mcp-field", 4usize)).is_some(),
+            "the token is the fifth field, before the variable"
+        );
+    })
+    .unwrap();
+
+    // Leaving the mask as it is changes nothing; typing after it replaces.
+    type_into(&mut cx, handle, &settings, "i.mcp.token", REDACTED_VALUE);
+    assert_eq!(token_of(&saver), Some(serde_json::json!("coco_pasted")));
+    type_into(
+        &mut cx,
+        handle,
+        &settings,
+        "i.mcp.token",
+        &format!("{REDACTED_VALUE}coco_second"),
+    );
+    assert_eq!(token_of(&saver), Some(serde_json::json!("coco_second")));
+    assert!(!format!("{:?}", saver.global()).contains("coco_second"));
+
+    // A token in the variable's box is refused, and not repeated.
+    type_into(&mut cx, handle, &settings, "i.mcp.secondary", "coco-third");
+    let said = cx.update(|cx| settings.read(cx).status().cloned());
+    assert_eq!(
+        said,
+        Some((
+            lulu_app::views::settings::kit::Tone::Err,
+            mcp_config::NOT_A_VARIABLE.to_string()
+        ))
+    );
+    assert!(mcp_config::server_object(&saver.global(), &id)
+        .unwrap()
+        .get("bearer_token_env")
+        .is_none());
+    type_into(&mut cx, handle, &settings, "i.mcp.secondary", "COCO_TOKEN");
+    assert_eq!(
+        mcp_config::server_object(&saver.global(), &id).unwrap()["bearer_token_env"],
+        serde_json::json!("COCO_TOKEN")
+    );
+}
+
+/// A server that failed says why: under its name in the list, and over its
+/// form, in the capability's own words. Here a variable that is not set.
+pub(crate) fn a_servers_failure_is_said_in_its_list_and_form(
+    mut cx: HeadlessAppContext,
+    out: &Path,
+) {
+    use agent::capabilities_core::Capability as _;
+    const VARIABLE: &str = "LULU_APP_TEST_TOKEN_THAT_IS_NEVER_SET";
+    // The capability reads its servers from the Lulu home's file.
+    let home = super::live::process_home();
+    std::fs::write(
+        home.join("config.yaml"),
+        format!(
+            "capabilities:\n  mcp:\n    configurations:\n      servers:\n        http-server:\n          \
+             transport: http\n          url: http://127.0.0.1:1\n          bearer_token_env: {VARIABLE}\n"
+        ),
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let storage = agent::StorageDirs::at(dir.path());
+    let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
+    let (mcp, browser) = (capability_mcp::register(), capability_browser::register());
+    let shared: [Arc<dyn agent::capabilities_core::Capability>; 3] =
+        [memory, mcp.clone(), browser.clone()];
+    let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
+    let (mut backend, saver) = backend(&board_config(), dir.path());
+    backend.integrations = Some(lulu_app::views::settings::Integrations {
+        registry,
+        mcp: mcp.clone(),
+        browser,
+    });
+    saver.with_docs(|cfg, global, writer| {
+        agent::mcp_config::add_server(cfg, global, writer, agent::mcp_config::HTTP);
+    });
+    let started = mcp.clone();
+    backend
+        .bridge
+        .block_on_for(std::time::Duration::from_secs(5), async move {
+            started.configure(&Config::default());
+        })
+        .unwrap();
+    let said = format!("error: bearer token env `{VARIABLE}` is not set");
+    wait_until(&mut cx, "the server to fail", |_| {
+        mcp.server_statuses()
+            .first()
+            .is_some_and(|server| server.status == said)
+    });
+
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Mcp));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        let row = window
+            .try_find(("mcp-server-error", 0usize))
+            .expect("the list says why");
+        assert_eq!(row.label(), Some(said.as_str()));
+        assert!(window.try_find("mcp-form-error").is_none(), "no form yet");
+    })
+    .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("mcp-server", 0usize), cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(
+            window.try_find("mcp-form-error").is_some(),
+            "the form says it"
+        );
+    })
+    .unwrap();
+    save(&mut cx, handle, out, "app-settings-mcp-failed-dark");
+    std::fs::remove_file(home.join("config.yaml")).ok();
 }

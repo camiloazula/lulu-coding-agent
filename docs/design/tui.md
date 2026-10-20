@@ -695,6 +695,22 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   capability states all three itself (`Capability::display_name`,
   `description`, `group`); no frontend maps an id to a name. A slot with
   alternatives is one toggle named after the slot (`web search`).
+- MCP servers (Settings › Integrations › MCP servers) is a list of the
+  servers in `~/.lulu/config.yaml` (`agent::mcp_config` owns the list and the
+  form; the app's window shows the same). A server that failed to connect shows
+  `error` in `err` and the reason on its detail line, in the words the
+  capability gave it (`error: bearer token env `NAME` is not set`). An HTTP
+  server's form is Name, the transport, URL, **Bearer token**, **Bearer token
+  from env**, Headers, Headers from, Trusted, the two timeouts and Delete.
+  Bearer token is a secret field: set, it reads `••••••••`, an edit starts empty
+  and masked (`ctrl+r` shows what was typed), enter saves it as `bearer_token`
+  and an empty save removes it; text with a space in it (`Bearer coco_…`) is
+  refused. Bearer token from env is the NAME of an environment variable lulu
+  reads when it connects (`bearer_token_env`); a value that is not letters,
+  digits and `_` (not starting with a digit) is refused with a message that
+  points at Bearer token, and never repeats the text. The token wins when both
+  are set; a variable that is named and not set fails the connect, the same for
+  a variable named in Headers from.
 - Editing a value: the field follows its label, underlined, the caret the
   terminal cursor; the hint row becomes `enter save the field · esc cancel
   the edit · ctrl+u clear the field`. Secrets are masked as typed; while a

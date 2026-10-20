@@ -558,6 +558,47 @@ fn an_mcp_servers_form_edits_a_field_in_place() {
     );
 }
 
+/// An HTTP server's form: the bearer token is its own row, set as the mask
+/// and typed as dots (the token never on screen, the detail line says how it
+/// is kept), and the variable is labelled as one.
+#[test]
+fn an_http_servers_form_draws_the_bearer_token_masked() {
+    let mut cfg = model_cfg();
+    cfg.capabilities
+        .get_mut("mcp")
+        .and_then(|entry| entry.configurations.get_mut("servers"))
+        .and_then(|servers| servers.get_mut("search"))
+        .and_then(|server| server.as_object_mut())
+        .expect("the search server")
+        .insert("bearer_token".to_string(), "coco_do_not_draw".into());
+    let cfg = Arc::new(cfg);
+    let mut sheet = McpSheet::new(capability_mcp::register(), &cfg);
+    sheet.sheet_mut().set_focus("server:search");
+    press(&mut sheet, &cfg, KeyEvent::from(KeyCode::Enter));
+    sheet.sheet_mut().set_focus("token");
+    let (_, rows, _) = inner(&sheet);
+    let (_, token) = find_row(&rows, "Bearer token  ");
+    assert!(token.ends_with(" ••••••••"), "{rows:#?}");
+    find_row(&rows, "Bearer token from env");
+    assert!(
+        rows.iter().any(|row| row.contains(
+            "The token itself, without Bearer. Shows as ••••••••, kept as saved; empty removes it."
+        )),
+        "{rows:#?}"
+    );
+
+    press(&mut sheet, &cfg, KeyEvent::from(KeyCode::Enter));
+    for ch in "coco_typed".chars() {
+        press(&mut sheet, &cfg, KeyEvent::from(KeyCode::Char(ch)));
+    }
+    let (_, rows, _) = inner(&sheet);
+    let screen = rows.join("\n");
+    assert!(!screen.contains("coco_typed"), "{screen}");
+    assert!(!screen.contains("coco_do_not_draw"), "{screen}");
+    let (_, editing) = find_row(&rows, "Bearer token  ");
+    assert!(editing.ends_with("••••••••••"), "{rows:#?}");
+}
+
 /// `ctrl+d`-free delete: the form's delete asks on the detail line first,
 /// and `esc` keeps the server.
 #[test]

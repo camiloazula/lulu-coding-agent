@@ -39,6 +39,7 @@ fn mcp_key(field: Field) -> &'static str {
     match field {
         Field::Name => "mcp.name",
         Field::Primary => "mcp.primary",
+        Field::BearerToken => "mcp.token",
         Field::Secondary => "mcp.secondary",
         Field::Map => "mcp.map",
         Field::MapFrom => "mcp.mapfrom",
@@ -51,6 +52,7 @@ fn mcp_field(key: &str) -> Option<Field> {
     [
         Field::Name,
         Field::Primary,
+        Field::BearerToken,
         Field::Secondary,
         Field::Map,
         Field::MapFrom,
@@ -141,10 +143,11 @@ impl SettingsWindow {
         cx: &mut Context<Self>,
     ) {
         let saver = self.backend.saver.clone();
-        let Some(integ) = self.backend.integrations.clone() else {
-            return;
-        };
+        let integ = self.backend.integrations.clone();
         if field.starts_with("set:") {
+            let Some(integ) = integ else {
+                return;
+            };
             let changed = saver.with_docs(|cfg, global, writer| {
                 let nodes = build_rows(cfg, &integ.registry);
                 capability_rows::set_setting(&nodes, field, Some(text), cfg, global, writer)
@@ -153,6 +156,9 @@ impl SettingsWindow {
                 self.saved(None, Vec::new(), cx);
             }
         } else if field == "browser.window" || field == "browser.chrome" {
+            let Some(integ) = integ else {
+                return;
+            };
             let browser_cap = integ.browser;
             saver.with_docs(|cfg, global, writer| {
                 let after = move |c: &agent::Config| browser_cap.configure_from(c);
@@ -793,6 +799,15 @@ impl SettingsWindow {
             })
             .unwrap_or_default();
         let open = self.integrations.server.clone();
+        // What the open server failed with, said again over its form.
+        let failing = open.as_deref().and_then(|id| {
+            let state = mcp_config::server_state(
+                id,
+                statuses.iter().find(|status| status.id == id),
+                &global,
+            );
+            state.failed.then_some(state.detail)
+        });
         let mut list = Vec::new();
         for (at, id) in mcp_config::server_ids(&global).into_iter().enumerate() {
             let state = mcp_config::server_state(
@@ -832,7 +847,16 @@ impl SettingsWindow {
                                     .text_size(px(12.))
                                     .text_color(if state.failed { t.err } else { t.hint })
                                     .child(format!("{} · {}", state.describe(), state.state)),
-                            ),
+                            )
+                            .children(state.failed.then(|| {
+                                div()
+                                    .id(("mcp-server-error", at))
+                                    .test_support()
+                                    .aria_label(state.detail.clone())
+                                    .text_size(px(12.))
+                                    .text_color(t.err)
+                                    .child(state.detail.clone())
+                            })),
                     )
                     .on_click(cx.listener(move |settings, _, _, cx| {
                         settings.open_mcp(target.clone(), cx);
@@ -899,7 +923,7 @@ impl SettingsWindow {
             .as_deref()
             .and_then(|id| mcp_config::server_form(&global, id))
         {
-            Some(form) => self.mcp_form(form, t, window, cx),
+            Some(form) => self.mcp_form(form, failing, t, window, cx),
             None => v_flex()
                 .p(px(28.))
                 .gap(px(8.))
@@ -944,6 +968,7 @@ impl SettingsWindow {
     fn mcp_form(
         &mut self,
         form: mcp_config::ServerForm,
+        failing: Option<String>,
         t: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -953,12 +978,15 @@ impl SettingsWindow {
         let mut delete_words = String::new();
         for (at, field) in form.fields.iter().enumerate() {
             match &field.kind {
-                ServerFormKind::Text { field: typed } => {
+                ServerFormKind::Text {
+                    field: typed,
+                    secret,
+                } => {
                     let state = self.field(
                         &format!("i.{}", mcp_key(*typed)),
                         &field.value,
                         &agent::present::Unset::NotSet.render(),
-                        false,
+                        *secret,
                         window,
                         cx,
                     );
@@ -1088,6 +1116,7 @@ impl SettingsWindow {
             .gap(px(14.))
             .overflow_y_scroll()
             .child(kit::title(mcp_config::form_title(&form.id)))
+            .children(failing.map(|words| kit::note("mcp-form-error", words, Tone::Err, t)))
             .child(v_flex().gap(px(12.)).max_w(px(620.)).children(fields))
             .child(bar)
             .into_any_element()

@@ -35,6 +35,8 @@ const STDIO: &str = "stdio";
 const HTTP: &str = "http";
 /// The command (stdio) or the URL (HTTP).
 const PRIMARY: &str = "primary";
+/// The bearer token itself (HTTP).
+const TOKEN: &str = "token";
 /// The arguments (stdio) or the bearer token's variable (HTTP).
 const SECONDARY: &str = "secondary";
 /// The environment (stdio) or the headers (HTTP).
@@ -51,6 +53,7 @@ const fn field_id(field: Field) -> &'static str {
     match field {
         Field::Name => NAME,
         Field::Primary => PRIMARY,
+        Field::BearerToken => TOKEN,
         Field::Secondary => SECONDARY,
         Field::Map => MAP,
         Field::MapFrom => MAP_FROM,
@@ -64,6 +67,7 @@ fn field_of(row: &str) -> Option<Field> {
     Some(match row {
         NAME => Field::Name,
         PRIMARY => Field::Primary,
+        TOKEN => Field::BearerToken,
         SECONDARY => Field::Secondary,
         MAP => Field::Map,
         MAP_FROM => Field::MapFrom,
@@ -307,8 +311,14 @@ fn form_row(field: ServerFormField) -> Row {
     } = field;
     let stored = Some(value).filter(|value| !value.is_empty());
     let row = match kind {
-        ServerFormKind::Text { field } => {
-            Row::value(field_id(field), &label, stored.as_deref(), Unset::NotSet)
+        ServerFormKind::Text { field, secret } => {
+            let row = Row::value(field_id(field), &label, stored.as_deref(), Unset::NotSet);
+            // A secret's edit starts empty and masked, and a paste lands in it.
+            if secret {
+                row.secret()
+            } else {
+                row
+            }
         }
         ServerFormKind::Transport { transport, chosen } => {
             let id = if transport == mcp_config::HTTP {
