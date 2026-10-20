@@ -12,9 +12,8 @@ use gpui_kit::component::input::{Escape, Textarea, TextareaState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, point, px, AnyElement, BoxShadow, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement as _, MouseButton, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _,
+    div, px, AnyElement, Context, Entity, FontWeight, InteractiveElement as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
 };
 
 use super::widgets::{button, Look};
@@ -22,6 +21,7 @@ use crate::icons;
 use crate::keymap::{self, Act};
 use crate::theme::{mono, tokens};
 use crate::views::keycap::keycap;
+use crate::views::popover::{overlay, shell, Place};
 use crate::views::Workspace;
 
 /// The dialog's width.
@@ -86,25 +86,8 @@ pub(in crate::views) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> O
                 )
         });
     let commit_key = keymap::for_act(Act::Commit).map_or_else(String::new, keymap::Binding::label);
-    let card = v_flex()
-        .id("commit-dialog")
+    let card = shell("commit-dialog", WIDTH, &t)
         .test_support()
-        .w(px(WIDTH))
-        .max_h(px(620.))
-        .bg(t.surface)
-        .border_1()
-        .border_color(t.hint)
-        .rounded(px(10.))
-        .shadow(vec![BoxShadow {
-            color: t.shadow(),
-            offset: point(px(0.), px(20.)),
-            blur_radius: px(60.),
-            spread_radius: px(0.),
-            inset: false,
-        }])
-        .overflow_hidden()
-        .occlude()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_action(cx.listener(|ws, _: &Escape, window, cx| ws.close_pane_top(window, cx)))
         .child(
             div()
@@ -169,24 +152,11 @@ pub(in crate::views) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> O
                     cx.listener(|ws, _, _, cx| ws.submit_commit(cx)),
                 )),
         );
-    Some(
-        div()
-            .id("commit-scrim")
-            .test_support()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(t.scrim)
-            .occlude()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|ws, _, window, cx| ws.close_pane_top(window, cx)),
-            )
-            .child(card)
-            .into_any_element(),
-    )
+    Some(overlay(
+        "commit",
+        Place::Centre,
+        card,
+        &t,
+        cx.listener(|ws, _, window, cx| ws.close_pane_top(window, cx)),
+    ))
 }

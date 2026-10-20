@@ -385,9 +385,9 @@ pub(crate) fn the_rail(mut cx: HeadlessAppContext) {
     assert!(has(&mut cx, rig.handle, "rail-hide"));
 
     // It has no field: the search is the palette's Sessions group.
-    assert!(!has(&mut cx, rig.handle, "palette"));
+    assert!(!has(&mut cx, rig.handle, "palette-overlay"));
     click(&mut cx, rig.handle, "rail-search");
-    assert!(has(&mut cx, rig.handle, "palette"));
+    assert!(has(&mut cx, rig.handle, "palette-overlay"));
     press(&mut cx, rig.handle, "escape");
 }
 

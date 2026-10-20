@@ -1,5 +1,5 @@
 //! A popover from the tray (`app.md` §9.12): 540 px, `surface`, a `hint`
-//! border (it has the keyboard), anchored above the composer. A title row
+//! border (it has the keyboard), centred over the session on a scrim. A title row
 //! with its scope and `⌘S` where a save applies, a filter, rows in groups, a
 //! detail line for the focused row and a keys row. What it shows is a
 //! `popover::Sheet`; this draws it and turns its keys into answers.
@@ -7,9 +7,9 @@
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, relative, AnyElement, BoxShadow, Context, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _,
+    div, px, AnyElement, App, BoxShadow, Context, FontWeight, InteractiveElement as _, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
 use super::composer::Open;
@@ -23,73 +23,112 @@ const WIDTH: f32 = 540.;
 /// The most the list shows before it scrolls.
 const LIST_HEIGHT: f32 = 340.;
 
-/// The side of the composer's box a popover hangs from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Side {
-    /// Level with its left edge: the tray's facts.
-    Left,
-    /// Level with its right edge: the meter's inspector.
-    Right,
+/// The room an overlay leaves between its panel and the workspace's edges.
+const MARGIN: f32 = 24.;
+
+/// Where an overlay's panel sits on its scrim.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Place {
+    /// Centred, both ways: every popover, the inspector, the file dialog and
+    /// the commit dialog.
+    Centre,
+    /// This far below the top, centred across: the palette, whose list grows
+    /// downward as you type, so its filter must not move.
+    Top(f32),
 }
 
-/// The shell every popover shares (`app.md` §9.12): above the composer's box
-/// on `side`, `surface` with a `hint` border (it has the keyboard), rounded,
-/// shadowed, `width` wide. The caller adds its key context, its focus and
-/// its rows.
-pub(super) fn shell(
+/// The shell every overlay shares (`app.md` §9.12): a scrim over the
+/// workspace and `panel` on it at `place`. The panel is `surface` with a
+/// `hint` border (it has the keyboard), rounded, shadowed; centred it is
+/// never taller than the workspace less a margin, and its list is the part
+/// that scrolls. The scrim blocks what is under it, and a press on it is
+/// `close`. The caller adds the panel's key context, its focus and its rows.
+pub(super) fn overlay(
     id: &'static str,
-    width: f32,
-    side: Side,
+    place: Place,
+    panel: impl IntoElement,
     t: &Tokens,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let hung = v_flex().id(id).absolute();
-    match side {
-        Side::Left => hung.left(px(0.)),
-        Side::Right => hung.right(px(0.)),
-    }
-    .bottom(relative(1.))
-    .mb(px(8.))
-    .w(px(width))
-    .bg(t.surface)
-    .border_1()
-    .border_color(t.hint)
-    .rounded(px(10.))
-    .shadow(vec![BoxShadow {
-        color: t.shadow(),
-        offset: gpui_kit::point(px(0.), px(20.)),
-        blur_radius: px(60.),
-        spread_radius: px(0.),
-        inset: false,
-    }])
-    .overflow_hidden()
-    .occlude()
-    .text_size(px(13.))
+    close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let seat = div().absolute().flex().justify_center();
+    let seat = match place {
+        Place::Centre => seat.inset_0().p(px(MARGIN)).items_center(),
+        Place::Top(top) => seat.top(px(top)).left_0().right_0(),
+    };
+    div()
+        .id(SharedString::from(format!("{id}-overlay")))
+        .test_support()
+        .absolute()
+        .inset_0()
+        .child(
+            div()
+                .id(SharedString::from(format!("{id}-scrim")))
+                .test_support()
+                .absolute()
+                .inset_0()
+                .bg(t.scrim)
+                // Nothing under the scrim is pressed through it: a press on
+                // the tray where a fact is closes the overlay and goes no
+                // further.
+                .occlude()
+                .on_mouse_down(MouseButton::Left, close),
+        )
+        .child(seat.child(panel))
+        .into_any_element()
 }
 
-/// The popover over the composer, if one is open.
+/// The panel of an overlay: a column `width` wide that gives way, list
+/// first, when the workspace is shorter than its rows.
+pub(super) fn shell(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::Stateful<gpui_kit::Div> {
+    v_flex()
+        .id(id)
+        .w(px(width))
+        .max_h_full()
+        .bg(t.surface)
+        .border_1()
+        .border_color(t.hint)
+        .rounded(px(10.))
+        .shadow(vec![BoxShadow {
+            color: t.shadow(),
+            offset: gpui_kit::point(px(0.), px(20.)),
+            blur_radius: px(60.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+        .overflow_hidden()
+        .occlude()
+        .text_size(px(13.))
+}
+
+/// The popover over the session, if one is open.
 pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let open = ws.composer.open.as_ref()?;
     let t = *tokens(cx);
     let sheet = &open.sheet;
-    Some(
-        shell("popover", WIDTH, Side::Left, &t)
-            .test_support()
-            .key_context("Popover")
-            .track_focus(&open.focus)
-            .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-                ws.popover_key(event, window, cx);
-            }))
-            .child(title_row(sheet, &t, cx))
-            .child(filter_row(sheet, &t, cx))
-            .child(list(open, &t, cx))
-            .child(foot(sheet, &t))
-            .into_any_element(),
-    )
+    let panel = shell("popover", WIDTH, &t)
+        .test_support()
+        .key_context("Popover")
+        .track_focus(&open.focus)
+        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
+            ws.popover_key(event, window, cx);
+        }))
+        .child(title_row(sheet, &t, cx))
+        .child(filter_row(sheet, &t, cx))
+        .child(list(open, &t, cx))
+        .child(foot(sheet, &t));
+    Some(overlay(
+        "popover",
+        Place::Centre,
+        panel,
+        &t,
+        cx.listener(|ws, _, window, cx| ws.close_popover(window, cx)),
+    ))
 }
 
 fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
     h_flex()
         .id("popover-title")
+        .flex_none()
         .px(px(14.))
         .py(px(10.))
         .gap(px(10.))
@@ -133,6 +172,7 @@ fn filter_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl In
     let filter = sheet.filter().to_string();
     h_flex()
         .id("popover-filter")
+        .flex_none()
         .px(px(14.))
         .pt(px(10.))
         .pb(px(4.))
@@ -202,6 +242,8 @@ fn list(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElemen
         .px(px(14.))
         .pb(px(8.))
         .max_h(px(LIST_HEIGHT))
+        .flex_shrink(1.)
+        .min_h_0()
         .overflow_y_scroll()
         .track_scroll(&open.scroll)
         .children(children)
@@ -294,6 +336,7 @@ fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
     v_flex()
         .id("popover-foot")
         .test_support()
+        .flex_none()
         .px(px(14.))
         .py(px(8.))
         .gap(px(6.))

@@ -60,7 +60,7 @@ fn tree() -> Vec<FileEntry> {
     all
 }
 
-fn picker_window(
+pub(crate) fn picker_window(
     cx: &mut HeadlessAppContext,
     dark: bool,
 ) -> (gpui_kit::AnyWindowHandle, Entity<Workspace>) {

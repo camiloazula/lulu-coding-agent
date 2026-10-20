@@ -122,7 +122,7 @@ pub enum Context {
     ReviewPane,
     /// The palette.
     Palette,
-    /// A popover over the composer.
+    /// A popover over the session.
     Popover,
     /// The @ file picker, which the text keeps the keyboard under.
     Files,

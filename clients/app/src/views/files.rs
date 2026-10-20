@@ -20,7 +20,7 @@ use gpui_kit::{
     StyledText, TestSupportExt as _, Window,
 };
 
-use super::popover::{shell, Side};
+use super::popover::{overlay, shell, Place};
 use super::Workspace;
 use crate::keymap::{Context as KeyContext, BINDINGS};
 use crate::theme::{mono, tokens, Tokens};
@@ -33,7 +33,7 @@ const LIST_HEIGHT: f32 = 340.;
 
 impl Workspace {
     /// Whether the picker shows now: it has rows, and nothing else has the
-    /// keyboard or the room above the composer.
+    /// keyboard.
     pub fn files_open(&self) -> bool {
         self.composer.files.is_open()
             && self.composer.open.is_none()
@@ -157,7 +157,7 @@ fn position_of(done: &Completion) -> Position {
     Position::new(line as u32, column as u32)
 }
 
-/// The sheet over the composer, if the picker shows.
+/// The file picker over the session, if it shows.
 pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     if !ws.files_open() {
         return None;
@@ -177,30 +177,37 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
             row(pick, at, at == focus, &t, cx)
         })
         .collect();
-    Some(
-        shell("files", WIDTH, Side::Left, &t)
-            .test_support()
-            .child(title_row(&folder, &t))
-            .child(
-                v_flex()
-                    .id("files-list")
-                    .test_support()
-                    .px(px(14.))
-                    .py(px(8.))
-                    .max_h(px(LIST_HEIGHT))
-                    .overflow_y_scroll()
-                    .track_scroll(&ws.composer.files_scroll)
-                    .children(rows),
-            )
-            .child(foot(&t))
-            .into_any_element(),
-    )
+    let panel = shell("files", WIDTH, &t)
+        .test_support()
+        .child(title_row(&folder, &t))
+        .child(
+            v_flex()
+                .id("files-list")
+                .test_support()
+                .px(px(14.))
+                .py(px(8.))
+                .max_h(px(LIST_HEIGHT))
+                .flex_shrink(1.)
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&ws.composer.files_scroll)
+                .children(rows),
+        )
+        .child(foot(&t));
+    Some(overlay(
+        "files",
+        Place::Centre,
+        panel,
+        &t,
+        cx.listener(|ws, _, _, cx| ws.close_files(cx)),
+    ))
 }
 
 fn title_row(folder: &str, t: &Tokens) -> impl IntoElement {
     h_flex()
         .id("files-title")
         .test_support()
+        .flex_none()
         .px(px(14.))
         .py(px(10.))
         .gap(px(10.))
@@ -305,6 +312,7 @@ fn foot(t: &Tokens) -> impl IntoElement {
     h_flex()
         .id("files-foot")
         .test_support()
+        .flex_none()
         .px(px(14.))
         .py(px(8.))
         .gap(px(14.))

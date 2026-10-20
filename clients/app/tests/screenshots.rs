@@ -26,6 +26,9 @@ mod live;
 #[path = "screenshots/markdown.rs"]
 mod markdown;
 #[cfg(target_os = "macos")]
+#[path = "screenshots/overlays.rs"]
+mod overlays;
+#[cfg(target_os = "macos")]
 #[path = "screenshots/palette_help.rs"]
 mod palette_help;
 #[cfg(target_os = "macos")]
@@ -75,7 +78,7 @@ mod closing;
 mod macos {
     use super::{
         boards, cards, closing, commands, composer, files, golden, inspector, kept, live, markdown,
-        palette_help, sessions, settings, sidebar, theme,
+        overlays, palette_help, sessions, settings, sidebar, theme,
     };
     use std::path::PathBuf;
 
@@ -473,6 +476,7 @@ mod macos {
         capture("app-turn-light", false);
         composer::run(context, out_dir());
         files::run(context);
+        overlays::run(context);
         settings::run(context, &out_dir());
         kept::run(context);
         cards::run(context);

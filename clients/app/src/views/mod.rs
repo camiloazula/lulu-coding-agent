@@ -98,7 +98,7 @@ pub struct Workspace {
     /// The palette over the window, while it is open.
     palette: Option<Entity<Palette>>,
     palette_events: Option<Subscription>,
-    /// The context inspector over the composer, while it is open.
+    /// The context inspector over the session, while it is open.
     inspector: Option<inspector::Open>,
     /// The saved sessions of every workspace, for the palette's Sessions
     /// group: read when the palette opens and again when a session is saved.
@@ -631,6 +631,13 @@ impl Render for Workspace {
             .child(centre)
             .children(beside.then(|| pane::render(self, window, cx, true)))
             .children(pane::commit::render(self, cx))
+            // The overlays (§9.12), over the conversation and the pane beside
+            // it: a popover, the picker and the inspector are exclusive (each
+            // closes the others as it opens), the palette closes them and
+            // draws above.
+            .children(popover::render(self, cx))
+            .children(files::render(self, cx))
+            .children(inspector::render(self, cx))
             .children(self.palette.clone())
     }
 }

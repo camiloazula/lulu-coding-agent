@@ -111,6 +111,9 @@ impl Workspace {
         if self.palette.is_some() {
             return;
         }
+        // One overlay at a time: the palette takes the place of a popover or
+        // the inspector, it does not stack on it.
+        self.close_popover_keeping_focus(cx);
         let (entries, whens) = self.palette_entries(cx);
         let palette = cx.new(|cx| Palette::new(entries, scope, whens, window, cx));
         self.palette_events = Some(cx.subscribe_in(&palette, window, Self::on_palette_event));

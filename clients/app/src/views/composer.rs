@@ -36,7 +36,7 @@ use gpui_kit::{
 
 use futures::FutureExt as _;
 
-use super::{files, inspector, popover, settings, tray, Link, Workspace, COLUMN_MARGIN};
+use super::{popover, settings, tray, Link, Workspace, COLUMN_MARGIN};
 use crate::composer::{self, Attached, Held, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
 use crate::pictures::Picture;
@@ -708,22 +708,7 @@ impl Workspace {
 
     // -- popovers -------------------------------------------------------
 
-    /// A press on a fact: open its popover, or close it if it is the one
-    /// open.
-    pub(super) fn toggle_popover(
-        &mut self,
-        which: Which,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.composer.open_kind() == Some(which) {
-            self.close_popover(window, cx);
-        } else {
-            self.open_popover(which, window, cx);
-        }
-    }
-
-    /// Open `which`'s popover over the composer; it has the keyboard.
+    /// Open `which`'s popover over the session; it has the keyboard.
     pub fn open_popover(&mut self, which: Which, window: &mut Window, cx: &mut Context<Self>) {
         self.close_inspector_keeping_focus(cx);
         let sheet = match which {
@@ -763,7 +748,7 @@ impl Workspace {
     }
 
     /// Close the popover when the text already has the keyboard.
-    fn close_popover_keeping_focus(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_popover_keeping_focus(&mut self, cx: &mut Context<Self>) {
         self.close_inspector_keeping_focus(cx);
         if self.composer.open.take().is_some() {
             cx.notify();
@@ -1251,9 +1236,6 @@ pub(super) fn render(
         .cloned()
         .collect();
     let pastes = ws.composer.held.pastes_in(&text);
-    let popover = popover::render(ws, cx);
-    let picker = files::render(ws, cx);
-    let inspector = inspector::render(ws, cx);
 
     v_flex().px(px(COLUMN_MARGIN)).pb(px(16.)).pt(px(4.)).child(
         v_flex()
@@ -1273,9 +1255,6 @@ pub(super) fn render(
             .on_drop(cx.listener(|ws, paths: &ExternalPaths, window, cx| {
                 ws.attach_paths(paths.paths(), window, cx);
             }))
-            .children(popover)
-            .children(picker)
-            .children(inspector)
             .when(!images.is_empty() || !pastes.is_empty(), |el| {
                 el.child(attachments(&images, &pastes, &t, cx))
             })
