@@ -20,6 +20,19 @@ pub const SECRET_ENV_VARS: &[&str] = &[
     "LANGSEARCH_API_KEY",
 ];
 
+/// Whether `name` is a plausible environment variable name: ASCII letters,
+/// digits and `_`, not starting with a digit. What a name that holds a pasted
+/// secret is not, so a message may echo a name that passes and must not echo
+/// one that fails.
+#[must_use]
+pub fn is_variable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// Whether `name` is usable as an `api_key_env`: ASCII letters, digits and `_`,
 /// not starting with a digit (a name made of escape bytes must never reach a
 /// terminal), and not a variable a process needs to run (`PATH`, `HOME`, `SHELL`, `USER`, `LOGNAME`, `TMPDIR`, `PWD`, `TERM`, `LANG`, `LC_*`, ...):
@@ -27,12 +40,7 @@ pub const SECRET_ENV_VARS: &[&str] = &[
 /// the shell tool's environment.
 #[must_use]
 pub fn is_key_variable_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-        && !is_system_variable(name)
+    is_variable_name(name) && !is_system_variable(name)
 }
 
 /// Whether `name` is a variable every process relies on, compared without

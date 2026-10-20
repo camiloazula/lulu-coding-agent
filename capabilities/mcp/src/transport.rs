@@ -13,6 +13,7 @@ use rmcp::ServiceExt;
 use super::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use super::manager::{LuluClientHandler, McpClient, McpManager};
 use super::{DiscoveredTool, ServerConfig, SAFE_ENV_PASSTHROUGH};
+use config::schema::is_variable_name;
 
 pub(super) async fn connect_client(
     cfg: &ServerConfig,
@@ -85,6 +86,18 @@ pub(super) async fn connect_client(
     }
 }
 
+/// What a variable that is not set is said to be: its name when it is a
+/// variable name, nothing of it when it is not. A config saved before the
+/// editor refused them can hold a pasted token there, and a status reaches
+/// the screen, the log and the model.
+fn unset(what: &str, name: &str, hint: &str) -> String {
+    if is_variable_name(name) {
+        format!("{what} `{name}` is not set")
+    } else {
+        format!("{what} is not an environment variable name{hint}")
+    }
+}
+
 /// The transport of an HTTP server: its headers, and its bearer token. The
 /// token written in the config wins over the one in the variable
 /// `bearer_token_env` names. A variable that is named and not set (in
@@ -110,12 +123,19 @@ pub(super) fn http_transport_config(
     }
     for (key, source) in headers_from {
         let value =
-            lookup(source).ok_or_else(|| format!("header `{key}` env `{source}` is not set"))?;
+            lookup(source).ok_or_else(|| unset(&format!("header `{key}` env"), source, ""))?;
         let name = key
             .parse()
             .map_err(|e| format!("invalid MCP HTTP header name `{key}`: {e}"))?;
         let value = value.parse().map_err(|e| {
-            format!("invalid MCP HTTP header value from `{source}` for `{key}`: {e}")
+            format!(
+                "invalid MCP HTTP header value for `{key}`, read from {}: {e}",
+                if is_variable_name(source) {
+                    format!("`{source}`")
+                } else {
+                    "its variable".to_string()
+                }
+            )
         })?;
         custom_headers.insert(name, value);
     }
@@ -126,9 +146,13 @@ pub(super) fn http_transport_config(
         bearer_token_env,
     ) {
         (Some(token), _) => Some(token.to_string()),
-        (None, Some(source)) => {
-            Some(lookup(source).ok_or_else(|| format!("bearer token env `{source}` is not set"))?)
-        }
+        (None, Some(source)) => Some(lookup(source).ok_or_else(|| {
+            unset(
+                "bearer token env",
+                source,
+                "; put the token in Bearer token",
+            )
+        })?),
         (None, None) => None,
     };
     if let Some(token) = token {

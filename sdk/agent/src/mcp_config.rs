@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use config::schema::{is_secret_key, CapabilityEntry};
+use config::schema::{is_secret_key, is_variable_name, CapabilityEntry};
 use config::Config;
 use serde_json::{json, Map, Value};
 
@@ -559,16 +559,6 @@ fn non_empty(raw: String) -> Value {
     } else {
         Value::String(raw)
     }
-}
-
-/// What a variable name may be: ASCII letters, digits and `_`, not starting
-/// with a digit. Anything else, a pasted token for one, is not a variable.
-fn is_variable_name(raw: &str) -> bool {
-    let mut chars = raw.chars();
-    chars
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
-        && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
 fn rename(

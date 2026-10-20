@@ -22,7 +22,7 @@ pub use access::{DEFAULT_EFFORT, DEFAULT_THINKING};
 pub use app::AppSettings;
 pub use changed::{Address, SessionChanges, Settlement};
 pub use logger::LoggerSettings;
-pub use model_access::{api_key_env_var, is_key_variable_name, SECRET_ENV_VARS};
+pub use model_access::{api_key_env_var, is_key_variable_name, is_variable_name, SECRET_ENV_VARS};
 pub use profile::{Profile, DEFAULT_PROFILE};
 pub use provider::ProviderConfig;
 pub use redacted_debug::is_secret_key;

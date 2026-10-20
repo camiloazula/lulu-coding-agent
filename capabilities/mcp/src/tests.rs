@@ -298,6 +298,32 @@ fn an_unset_headers_from_env_var_fails_the_connect_and_names_it() {
     assert!(config_for(None, None, &[("X-Api-Key", "KEY_VAR")], &[("KEY_VAR", "k")]).is_ok());
 }
 
+/// A config saved before the editor refused them can hold a token where a
+/// variable's name goes; the message about it never repeats it.
+#[test]
+fn a_token_where_a_variable_name_goes_is_never_repeated() {
+    let token = "coco_Zk3-9f0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d";
+    let said = config_for(None, Some(token), &[], &[]).unwrap_err();
+    assert_eq!(
+        said,
+        "bearer token env is not an environment variable name; put the token in Bearer token"
+    );
+    assert!(!said.contains(token) && !said.contains("coco_"));
+
+    let said = config_for(None, None, &[("X-Api-Key", token)], &[]).unwrap_err();
+    assert_eq!(
+        said,
+        "header `X-Api-Key` env is not an environment variable name"
+    );
+    assert!(!said.contains(token));
+
+    // A token-like name that is a valid variable name is a name, and said.
+    assert_eq!(
+        config_for(None, Some("coco_abc123"), &[], &[]).unwrap_err(),
+        "bearer token env `coco_abc123` is not set"
+    );
+}
+
 /// The unset variable reaches the server's status, in place of the bare
 /// "Auth required" the server answers a request with no credentials.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
