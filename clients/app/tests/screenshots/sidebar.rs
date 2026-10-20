@@ -1487,10 +1487,11 @@ pub(crate) fn the_list_shows_the_newest_eight_and_all_on_request(mut cx: Headles
 pub(crate) fn the_groups_are_the_days_the_sessions_were_saved_on(mut cx: HeadlessAppContext) {
     use chrono::Local;
     let memory = memory();
-    // Each transcript is dated a whole number of days before now, so the
+    // Each transcript is dated a whole number of 24 hours before now, so the
     // age it is read at is the same at any hour (a fixed noon was "12h ago"
-    // before noon, not "yesterday").
-    let days_ago = |days: u64| (Local::now() - chrono::Days::new(days)).to_rfc3339();
+    // before noon, not "yesterday"). An instant, not a calendar day: the same
+    // wall time a day back can fall in a DST gap, where there is none.
+    let days_ago = |days: i64| (Local::now() - chrono::TimeDelta::days(days)).to_rfc3339();
     for (id, days) in [("w-2", 1), ("w-1", 3), ("p-1", 21)] {
         let path = memory.sessions.join(format!("{id}.json"));
         let mut file: serde_json::Value =

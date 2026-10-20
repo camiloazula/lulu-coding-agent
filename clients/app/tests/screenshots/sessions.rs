@@ -325,9 +325,10 @@ impl Rig {
 // -- the Empty session board ----------------------------------------------------
 
 /// The Empty session board (§9.16, §11): two workspaces in the sidebar, one
-/// session running and one waiting in the other; the composer in the middle
-/// with its tray; Pick up with the running session; three starters; and the
-/// composer at the bottom once the first message goes.
+/// session running and one waiting in the other; the composer at the bottom
+/// with its tray; in the room above it, Pick up with the running session and
+/// three starters as chips; the keys that reach them; and the composer and its
+/// tray exactly where they were once the first message goes.
 pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -457,7 +458,7 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     }
     assert!(
         !has(&mut cx, rig.handle, "transcript"),
-        "the composer sits in the middle, not under a transcript"
+        "no transcript yet: the room is the empty session's"
     );
     for at in 0..3_usize {
         assert!(has(&mut cx, rig.handle, ("starter", at)), "starter {at}");
@@ -506,14 +507,60 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     click(&mut cx, rig.handle, ("session", 0_usize));
     assert_eq!(rig.front(&mut cx), 0, "and a row brings the empty one back");
 
-    // A starter sends its message; the composer goes to the bottom.
-    click(&mut cx, rig.handle, ("starter", 2_usize));
+    // The keys: `tab` from the composer to the first chip, the arrows between
+    // them, `esc` (or `tab`) back to the composer. Pick up is first, then the starters.
+    let lit = |cx: &mut HeadlessAppContext| -> Option<usize> {
+        cx.update_window(rig.handle.into(), |_, window, _| {
+            let chips: [gpui_kit::ElementId; 4] = [
+                "pick-up".into(),
+                ("starter", 0_usize).into(),
+                ("starter", 1_usize).into(),
+                ("starter", 2_usize).into(),
+            ];
+            chips
+                .into_iter()
+                .position(|id| window.find(id).selected() == Some(true))
+        })
+        .unwrap()
+    };
+    assert_eq!(lit(&mut cx), None, "the composer holds the keyboard");
+    press(&mut cx, rig.handle, "tab");
+    assert_eq!(lit(&mut cx), Some(0), "tab goes to Pick up");
+    press(&mut cx, rig.handle, "down");
+    press(&mut cx, rig.handle, "right");
+    assert_eq!(lit(&mut cx), Some(2), "the arrows move one chip each");
+    press(&mut cx, rig.handle, "up");
+    assert_eq!(lit(&mut cx), Some(1));
+    press(&mut cx, rig.handle, "escape");
+    assert_eq!(lit(&mut cx), None, "esc returns to the composer");
+    press(&mut cx, rig.handle, "tab");
+    press(&mut cx, rig.handle, "tab");
+    assert_eq!(
+        lit(&mut cx),
+        None,
+        "tab from a chip is back to the composer"
+    );
+
+    // A starter sends its message. The composer and its tray are where they
+    // were with the room above them: the first send moves neither, and the
+    // editor holds no text before or after, so its height is the same.
+    let before = placed(&mut cx, rig.handle);
+    press(&mut cx, rig.handle, "tab");
+    press(&mut cx, rig.handle, "down");
+    press(&mut cx, rig.handle, "down");
+    press(&mut cx, rig.handle, "down");
+    press(&mut cx, rig.handle, "enter");
     assert!(
         !has(&mut cx, rig.handle, "empty-session"),
-        "the first message moved the composer down"
+        "the first message replaces the room with the transcript"
     );
     assert!(has(&mut cx, rig.handle, "transcript"));
     assert!(has(&mut cx, rig.handle, "composer"));
+    assert_eq!(
+        placed(&mut cx, rig.handle),
+        before,
+        "the composer and its tray stay where they were"
+    );
     cx.update(|cx| {
         let ws = rig.sessions[0].read(cx);
         let turns = ws.conversation.turns();
@@ -523,6 +570,22 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             "the starter's message is what was sent"
         );
     });
+}
+
+/// Where the composer and its tray are, as (x, y, width, height) each.
+fn placed(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> [[f32; 4]; 2] {
+    cx.update_window(handle.into(), |_, window, _| {
+        ["composer", "tray"].map(|id| {
+            let bounds = window.find(id).bounds();
+            [
+                bounds.origin.x.as_f32(),
+                bounds.origin.y.as_f32(),
+                bounds.size.width.as_f32(),
+                bounds.size.height.as_f32(),
+            ]
+        })
+    })
+    .unwrap()
 }
 
 /// A session saved through the memory capability: your first words, an
