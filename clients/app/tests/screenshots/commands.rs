@@ -198,6 +198,38 @@ fn status(mut cx: HeadlessAppContext) {
             );
         }
         assert!(!has(&mut cx, handle, "popover-row-OpenAI/strict tools"));
+        // A read-only report has no filter: a letter jumps to the next row
+        // that starts with it (and never narrows the list), `space` does
+        // nothing.
+        assert!(!has(&mut cx, handle, "popover-filter"), "{route:?}");
+        press(&mut cx, handle, "m");
+        cx.update(|cx| {
+            assert_eq!(
+                ws.read(cx).open_popover_focus().as_deref(),
+                Some("Model/max tokens"),
+                "{route:?}"
+            );
+        });
+        press(&mut cx, handle, "c");
+        cx.update(|cx| {
+            assert_eq!(
+                ws.read(cx).open_popover_focus().as_deref(),
+                Some("Limits/context window"),
+                "{route:?}"
+            );
+        });
+        press(&mut cx, handle, "space");
+        cx.update(|cx| {
+            assert_eq!(
+                ws.read(cx).open_popover_focus().as_deref(),
+                Some("Limits/context window"),
+                "{route:?}"
+            );
+        });
+        assert!(
+            has(&mut cx, handle, "popover-row-Workspace/cwd"),
+            "{route:?}"
+        );
         // Read only: `enter` on a fact does nothing, `esc` closes.
         press(&mut cx, handle, "enter");
         cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(Which::Status)));
@@ -380,6 +412,8 @@ fn skills(mut cx: HeadlessAppContext) {
             "{route:?}"
         );
         assert!(has(&mut cx, handle, "popover-row-reload"), "{route:?}");
+        // Skills is open-ended: it has a filter.
+        assert!(has(&mut cx, handle, "popover-filter"), "{route:?}");
         press(&mut cx, handle, "escape");
     }
 

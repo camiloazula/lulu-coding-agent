@@ -249,6 +249,10 @@ const fn command(builtin: Builtin) -> Act {
 
 use Context::{Composer, Files, Palette, Popover, Question, ReviewPane, Sessions, Window};
 
+/// The Popovers row for typed letters, which Help lists and a popover's own
+/// keys row leaves out: the filter row (or its absence) says it there.
+pub const POPOVER_LETTERS: &str = "Filter or jump";
+
 /// Every key of the app, by context, in the order Help lists them.
 pub const BINDINGS: &[Binding] = &[
     Binding::new(
@@ -416,6 +420,12 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(Palette, "esc", "Close", "The first press clears the filter"),
     Binding::new(Popover, "↑ ↓", "Move", ""),
     Binding::new(Popover, "enter", "Use", "The focused row"),
+    Binding::new(
+        Popover,
+        "letters",
+        POPOVER_LETTERS,
+        "Filter the list on Model and Skills; on the others, jump to the row that starts with it",
+    ),
     Binding::new(
         Popover,
         "⌘S",

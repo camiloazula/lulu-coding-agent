@@ -48,6 +48,13 @@ impl Workspace {
         self.composer.open_kind()
     }
 
+    /// The id of the row the open popover has the focus on, for a test.
+    #[must_use]
+    pub fn open_popover_focus(&self) -> Option<String> {
+        let open = self.composer.open.as_ref()?;
+        open.sheet.focused().map(|row| row.id.clone())
+    }
+
     /// Give the palette the saved sessions of every workspace; for a
     /// scripted window.
     pub fn set_all_sessions(&mut self, sessions: Vec<SessionMeta>, cx: &mut Context<Self>) {

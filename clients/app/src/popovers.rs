@@ -34,7 +34,7 @@ pub fn mode(current: Mode) -> Sheet {
             Row::choice(mode.as_str(), mode.as_str(), *mode == current).describe(mode.blurb())
         })
         .collect();
-    Sheet::new("Mode", Scope::Session, rows)
+    Sheet::new("Mode", Scope::Session, rows).with_filter(false)
 }
 
 /// `/profile`: the profiles, the one in use chosen, each saying what it reads.
@@ -47,7 +47,7 @@ pub fn profile(current: Profile) -> Sheet {
                 .detail(&choices::profile_reads(*profile))
         })
         .collect();
-    Sheet::new("Profile", Scope::Session, rows)
+    Sheet::new("Profile", Scope::Session, rows).with_filter(false)
 }
 
 /// `/effort` and `/thinking`: the Effort tab's two groups for the model in
@@ -69,6 +69,7 @@ pub fn effort(facts: &Facts) -> Sheet {
     })
     .collect();
     Sheet::new("Effort", Scope::Session, rows)
+        .with_filter(false)
         .with_note(choices::REASONING_NOTE)
         .with_empty("no model yet: choose one on the Model popover")
 }
@@ -122,6 +123,7 @@ pub fn model(cfg: &Config, current: Option<&ModelRef>, lists: &[ModelList]) -> S
         }
     }
     Sheet::new("Model", Scope::Session, rows)
+        .with_filter(true)
         .with_corner("Providers…", PROVIDERS_LINK)
         .with_empty("no providers yet: add one in Providers")
 }
@@ -195,19 +197,23 @@ pub fn clear_ask() -> Sheet {
         Row::choice(CLEAR, "Clear the conversation", false)
             .describe("Stops the turn and starts a new conversation"),
     ];
-    let mut sheet = Sheet::new("Clear", Scope::Asks, rows);
+    let mut sheet = Sheet::new("Clear", Scope::Asks, rows).with_filter(false);
     sheet.focus_on(KEEP);
     sheet
 }
 
 /// `/status` before the agent has answered.
 pub fn status_loading() -> Sheet {
-    Sheet::new("Status", Scope::ReadOnly, Vec::new()).with_empty("reading the status…")
+    Sheet::new("Status", Scope::ReadOnly, Vec::new())
+        .with_filter(false)
+        .with_empty("reading the status…")
 }
 
 /// `/status` with no report: `why` says so, in the SDK's words.
 pub fn status_unavailable(why: &str) -> Sheet {
-    Sheet::new("Status", Scope::ReadOnly, Vec::new()).with_empty(why)
+    Sheet::new("Status", Scope::ReadOnly, Vec::new())
+        .with_filter(false)
+        .with_empty(why)
 }
 
 /// `/status`: the report's groups, each fact a labelled row, then the
@@ -229,7 +235,9 @@ pub fn status(report: &StatusReport) -> Sheet {
             .failing()
             .in_group("Warnings")
     }));
-    let mut sheet = Sheet::new("Status", Scope::ReadOnly, rows).with_note(report.note());
+    let mut sheet = Sheet::new("Status", Scope::ReadOnly, rows)
+        .with_filter(false)
+        .with_note(report.note());
     sheet.focus_on("warning/0");
     sheet
 }
@@ -259,7 +267,9 @@ pub fn skills(found: &[skills_sheet::Entry]) -> Sheet {
             .describe(skills_sheet::RELOAD_DESCRIPTION)
             .in_group(skills_sheet::FOLDERS_GROUP),
     );
-    Sheet::new("Skills", Scope::Saved, rows).with_note(skills_sheet::NOTE)
+    Sheet::new("Skills", Scope::Saved, rows)
+        .with_filter(true)
+        .with_note(skills_sheet::NOTE)
 }
 
 #[cfg(test)]
@@ -494,5 +504,54 @@ mod tests {
         let sheet = model(&cfg, cfg.model.as_ref(), &lists);
         assert_eq!(sheet.rows()[0].describe, reason.reason());
         assert!(!sheet.rows()[0].describe.contains("ctrl+"));
+    }
+
+    #[test]
+    fn only_the_open_ended_sheets_have_a_filter() {
+        let cfg = config();
+        let lists = [loaded("openai", &["nemotron", "gpt-oss-20b"])];
+        let mut model = model(&cfg, cfg.model.as_ref(), &lists);
+        let mut skills = skills(&[]);
+        assert!(model.filterable() && skills.filterable());
+        "gpt".chars().for_each(|ch| model.type_char(ch));
+        assert_eq!(model.filter(), "gpt", "letters filter the model list");
+        let ids: Vec<_> = model.visible().iter().map(|row| row.id.clone()).collect();
+        assert_eq!(ids, ["model:openai:gpt-oss-20b"]);
+        "rel".chars().for_each(|ch| skills.type_char(ch));
+        assert_eq!(skills.filter(), "rel", "and the skills");
+        assert_eq!(skills.visible()[0].id, skills_sheet::RELOAD_ID);
+
+        let facts = Facts::new(Config::default(), None);
+        let report = StatusReport {
+            workspace: vec![agent::StatusRow::new("cwd", "lulu")],
+            model: Vec::new(),
+            limits: Vec::new(),
+            openai: Vec::new(),
+            capabilities: Vec::new(),
+            checks: Vec::new(),
+            warnings: Vec::new(),
+        };
+        for sheet in [
+            mode(Mode::Auto),
+            profile(Profile::Claude),
+            effort(&facts),
+            clear_ask(),
+            status(&report),
+            status_loading(),
+            status_unavailable("no agent"),
+        ] {
+            assert!(!sheet.filterable(), "{} has no filter", sheet.title);
+        }
+    }
+
+    #[test]
+    fn a_letter_on_the_mode_popover_jumps_and_never_filters() {
+        let mut sheet = mode(Mode::Default);
+        sheet.type_char('b');
+        assert_eq!(sheet.focused().unwrap().id, "bypass");
+        assert_eq!(sheet.filter(), "");
+        assert_eq!(sheet.visible().len(), 3);
+        sheet.type_char('a');
+        assert_eq!(sheet.focused().unwrap().id, "auto");
     }
 }
