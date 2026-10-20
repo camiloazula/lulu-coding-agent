@@ -219,7 +219,7 @@ impl Shell {
     ) -> Option<gpui_kit::Task<Option<Vec<SessionRow>>>> {
         let env = self.env.clone()?;
         let path = self.groups.get(group)?.path.clone();
-        let (memory, wanted) = (Arc::clone(&env.memory), path.clone());
+        let (memory, wanted) = (Arc::clone(&env.memory), path);
         let listed = env.bridge.run(async move {
             crate::sessions::workspace_sessions_up_to(
                 |n| agent::sessions::listed(memory.as_ref(), n, false),
