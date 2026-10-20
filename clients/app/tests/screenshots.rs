@@ -436,7 +436,7 @@ mod macos {
             return;
         }
         // `-- rows`: a session's row on real memory: its keys, rename, delete,
-        // the days of the groups and the rail's numbers.
+        // the words of the rows with no day heading and the rail's numbers.
         if std::env::args().nth(1).as_deref() == Some("rows") {
             sidebar::renaming_from_the_keyboard(context());
             sidebar::renaming_and_deleting(context());

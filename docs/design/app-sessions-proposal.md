@@ -71,18 +71,12 @@ mentions first.
 
 Six rules, in the spirit of `app.md` §3:
 
-1. **A session is a row and its state is on the row.** Open never shows. A
-   workspace's sessions are one list, **by last activity**: a session that
-   runs, waits or was just used is on top because it is active, not because
-   an agent is loaded. Clicking a session does not move it; sending in it
-   does.
+1. **A session is a row and its state is on the row**, one list per workspace
+   by last activity. Built: `app.md` §7.
 2. **One axis.** The column is grouped **by workspace** (the default) or **by
    time** (Today, Yesterday, Last 7 days, Older across every workspace, each
    row then naming its workspace). Never both.
-3. **Needs you comes first.** A section at the top of the column lists, across
-   every workspace, the sessions waiting on you, stopped early, or done since
-   you last looked. It **mirrors** them (the row stays in its workspace too)
-   and is gone when it is empty.
+3. **Needs you comes first**, a mirror across workspaces. Built: `app.md` §7.
 4. **Pin and archive.** Pin keeps a session at the top of its workspace;
    archive takes it out of the column, kept and searchable, with an Archived
    list to bring it back. Delete stays in the menu, last and in `err`.
@@ -90,8 +84,8 @@ Six rules, in the spirit of `app.md` §3:
    checkout and a branch of its own under the workspace's folder; it is listed
    under its workspace, with its branch on the row. The branch in the strip is
    the session's.
-6. **Nothing is arranged by hand but the workspaces.** Pin replaces dragging
-   sessions; `order` and `show_all` leave `app-state.json`.
+6. **Nothing is arranged by hand but the workspaces** (built, `app.md` §7); pin
+   is the later alternative to dragging sessions.
 
 ### 3.1 The column
 
@@ -154,8 +148,7 @@ peers that made one got the complaint "where did it go" (the Claude app) or
 had to say pinning "only changes where it appears" (Codex). A pin outlives
 the session's close and the app's quit; archiving or deleting a session
 unpins it. The row's meta reads the time or the state as any row's; `★` is
-the glyph. Pin replaces dragging a session: the `order` list leaves
-`app-state.json` and `arranging.rs` keeps the workspace moves only.
+the glyph.
 
 ### 3.3 Archive
 

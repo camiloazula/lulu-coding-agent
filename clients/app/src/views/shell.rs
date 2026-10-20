@@ -91,8 +91,6 @@ struct Glance {
     pane_tab: Tab,
     /// How many times it was saved.
     saves: u32,
-    /// Turns finished since it was looked at: the workspace's count.
-    unread: u32,
 }
 
 /// A session open in the window.
@@ -658,7 +656,6 @@ impl Shell {
             pane_open: ws.pane_open(),
             pane_tab: ws.pane_tab(),
             saves: ws.saves,
-            unread: ws.unread(),
         }
     }
 
@@ -727,6 +724,11 @@ impl Shell {
             return;
         }
         self.front = at;
+        // The session in front always has its row in sight: a fold that hides
+        // it opens (until it is folded again; it is not kept).
+        if let Some(id) = self.open[at].ws.read(cx).current.clone() {
+            self.unfold_for(&id, cx);
+        }
         self.keep_soon(cx);
         self.refocus = true;
         self.sync_looking(cx);

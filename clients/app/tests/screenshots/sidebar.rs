@@ -1,8 +1,8 @@
 //! The sidebar (`app.md` §7), headless: its boards (full, and the rail of
 //! state icons under 1180 px), the ring turning on the window's tick and
-//! nothing else redrawing, the drag that arranges workspaces and sessions and
-//! what the window keeps of it, the unread count of a workspace, the branch
-//! of a worktree, and the words of a search marked in their quote.
+//! nothing else redrawing, Needs you and the fold, the drag that arranges
+//! workspaces and what the window keeps of it, the branch of a worktree, and
+//! the words of a search marked in their quote.
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -293,6 +293,20 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         )
     );
     assert!(!has(&mut cx, handle, ("needs-session", 2_usize)));
+    // A mirrored row gives its workspace's name up to the title, never the
+    // title to the name: the meta is no wider than 90 px and the title, which
+    // says which session wants you, has more room than the meta.
+    for at in 0..2_usize {
+        let (title, meta) = (
+            bounds_of(&mut cx, handle, ("needs-title", at)),
+            bounds_of(&mut cx, handle, ("needs-meta", at)),
+        );
+        assert!(meta.size.width.as_f32() <= 90.5, "row {at}: {meta:?}");
+        assert!(
+            title.size.width > meta.size.width,
+            "row {at}: the title is no narrower than the meta: {title:?} {meta:?}"
+        );
+    }
 
     // The rows: one list per workspace by last activity, open or saved alike,
     // the newest six and a fold for the rest, and no day heading anywhere.
@@ -326,10 +340,11 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert!(has(&mut cx, handle, ("session-rename", 3_usize)));
     assert!(!has(&mut cx, handle, ("session-title", 3_usize)));
 
-    // The pointer is on a saved row; its menu is open on Delete….
+    // The pointer is on a saved row of the second workspace; its menu is open
+    // on Delete…, below the fold of the first, which stays in sight.
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell
-            .update(cx, |shell, cx| shell.open_menu_of("s-t1", window, cx));
+            .update(cx, |shell, cx| shell.open_menu_of("s-c1", window, cx));
     })
     .unwrap();
     render(&mut cx, handle);
@@ -752,7 +767,7 @@ fn memory_with(extra: usize) -> Memory {
 }
 
 /// The sidebar over real memory: the branch of a worktree, the drag that
-/// arranges workspaces and sessions and what the window keeps of it, and a
+/// arranges workspaces and what the window keeps of it, and a
 /// search whose words are marked in the quote. In dark it also checks the
 /// flows; the board of the search is in both.
 #[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
@@ -1713,9 +1728,15 @@ pub(crate) fn needs_you_lists_a_session_the_fold_hides(mut cx: HeadlessAppContex
             shell.set_saved(&lulu, saved(&borrowed), None);
         });
     });
-    // Seven sessions run; the eighth, last in the workspace's list, ends while
-    // nobody looks. They all did something at the same moment, so the list
-    // keeps their order and the eighth is behind the fold.
+    // The window opened with the first session in front, whose row the fold
+    // hid, so the fold opened for it; the person folds it again.
+    render(&mut cx, handle);
+    assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "Show fewer");
+    click(&mut cx, handle, ("fold", 0_usize));
+    // Six sessions run (the second to the seventh); the eighth, last in the
+    // workspace's list, ends while nobody looks, and the first stays idle. They
+    // all did something at the same moment, so the list keeps their order: the
+    // eighth is behind the fold, with the idle first.
     for at in 1..7 {
         rig.begin(&mut cx, at, "keep going");
     }
@@ -1735,18 +1756,21 @@ pub(crate) fn needs_you_lists_a_session_the_fold_hides(mut cx: HeadlessAppContex
     );
     assert!(!has(&mut cx, handle, ("needs-session", 1_usize)));
 
-    // `⌘7` is no row: only six are drawn. A click on Needs you's row opens it,
-    // and unfolding shows it in its place.
+    // `⌘7` is no row: only six are drawn. A click on Needs you's row opens the
+    // session, and it comes to the front with its row in sight: the fold that
+    // hid it opens.
     press(&mut cx, handle, "cmd-7");
     assert_eq!(rig.front(&mut cx), 0);
     click(&mut cx, handle, ("needs-session", 0_usize));
     assert_eq!(rig.front(&mut cx), 7);
     assert!(!has(&mut cx, handle, "needs-you"), "looked at: cleared");
-    click(&mut cx, handle, ("fold", 0_usize));
     let all = titles_from(&mut cx, &rig, 0);
-    assert_eq!(all[..8].len(), 8);
     assert!(all.contains(&"Work 8".to_string()), "unfolded: {all:?}");
     assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "Show fewer");
+    assert!(cx.update(|cx| rig.shell.read(cx).groups()[0].show_all));
+    // Folding it again is the person's, and the front session may be behind it.
+    click(&mut cx, handle, ("fold", 0_usize));
+    assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "2 more");
 }
 
 /// A workspace's list is by last activity: clicking a row moves nothing, a

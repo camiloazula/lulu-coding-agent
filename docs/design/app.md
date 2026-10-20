@@ -281,13 +281,13 @@ by default.
 ┌ sidebar ──────┬ centre ─────────────────────────────────┬ review pane ─────┐
 │ ● ● ●         │                                          │                  │
 │ Search   ⇧⌘F  │ ▸ map the shell card code   summary 3 steps│ Steps 5 Changes 2│
-│ LULU… main  + │ ▸ why does esc say leave out?   summary  │ ───────────────  │
-│ ⠋ current     │ ▌ your message                           │ M tui/shell.rs   │
-│   yesterday   │   ◇ Thought for 3s ▸                     │ M tui/tests.rs   │
-│ COCO… bridge  │   ✓ Read 3 files ▸               31ms    │ ───────────────  │
-│ ⊘ waiting     │   ✓ Edit shell.rs  +1 −1         12ms    │ the diff         │
-│               │   ⊙ Run cargo test …        running 14s  │                  │
-│               │ live: ⠋ Running 14s · 3.1k · [Stop]      │ Open · Revert    │
+│ NEEDS YOU  1  │ ▸ why does esc say leave out?   summary  │ ───────────────  │
+│ ⊘ waiting·coco│ ▌ your message                           │ M tui/shell.rs   │
+│ LULU… main  + │   ◇ Thought for 3s ▸                     │ M tui/tests.rs   │
+│ ⠋ current     │   ✓ Read 3 files ▸               31ms    │ ───────────────  │
+│   yesterday   │   ✓ Edit shell.rs  +1 −1         12ms    │ the diff         │
+│ COCO… bridge  │   ⊙ Run cargo test …        running 14s  │                  │
+│ ⊘ waiting     │ live: ⠋ Running 14s · 3.1k · [Stop]      │ Open · Revert    │
 │ ───────────── │   ↳ queued  ✎ ×                          │        [Commit…] │
 │ Open workspace│ ┌ composer ──────────────────────────┐   │                  │
 │ Settings  ⌘,  │ │ [thumb] [thumb]                    │   │                  │
@@ -353,14 +353,21 @@ by default.
   day heading is drawn inside a folder (`sessions::Age` stays for the view by
   time, a later ticket). The newest six are shown, then a `▸ N more` row with
   the fold's chevron that lists the rest and says `▾ Show fewer`; the choice
-  is not kept between launches (search reaches every session either way). At the
-  bottom: Open workspace…, Settings, Skills, Help.
+  is not kept between launches (search reaches every session either way). A
+  session that comes to the front (a click, the palette, a search hit, a
+  notification, Needs you's row) always has its row in sight: if the fold hides
+  it, the fold opens (`Shell::switch_to`, as Rename opens it), and the person
+  folds it again if they like. At the bottom: Open workspace…, Settings, Skills,
+  Help.
   - **Needs you** (`hint`, 11 px, semibold, as every heading, with the count in
     an `accent_soft` pill) is a section above the workspace groups that lists,
     across every workspace, the rows whose state is `waiting on you`, `stopped
     early` or `done` (unseen), newest activity first, each with its workspace's
-    name after the state in its meta (`waiting on you · coco-mcp`, the name
-    cut when the title needs the room). It **mirrors** them: each row is in
+    name after the state in its meta (`waiting on you · coco-mcp`: the meta is at
+    most 90 px, the state words whole and only ` · workspace` cut to `…`, so the
+    title, which says which session wants you, has the room). A mirrored row never
+    carries the `accent` bar: it marks the one session in front, in its
+    workspace's row. It **mirrors** them: each row is in
     its workspace too, folded away or not, and nothing leaves it. A click opens
     the session and the states clear as they always do (`done` when the session
     is in front with the window in front, `stopped early` with the next turn,

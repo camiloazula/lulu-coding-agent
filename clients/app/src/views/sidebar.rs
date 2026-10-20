@@ -584,7 +584,7 @@ fn session(
             .child(SharedString::from(entry.title.clone()))
             .into_any_element()
     });
-    let (menu_entry, menu_key) = (entry.clone(), key.clone());
+    let menu_entry = entry.clone();
     h_flex()
         .id((ids.row, number))
         .test_support()
@@ -634,7 +634,7 @@ fn session(
                             }
                             // The context-menu key, `⇧F10` and `⌘.`.
                             ("menu" | "f10", _, _) | (".", true, _) => {
-                                shell.open_menu(group, &entry, key.clone(), None, window, cx);
+                                shell.open_menu(group, &entry, mirror, None, window, cx);
                             }
                             _ => return,
                         }
@@ -646,14 +646,7 @@ fn session(
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |shell, event: &MouseDownEvent, window, cx| {
-                shell.open_menu(
-                    group,
-                    &menu_entry,
-                    menu_key.clone(),
-                    Some(event.position),
-                    window,
-                    cx,
-                );
+                shell.open_menu(group, &menu_entry, mirror, Some(event.position), window, cx);
             }),
         )
         // Where the row is laid out, for its menu to hang from.
@@ -686,19 +679,15 @@ fn session(
                 .children(state_icon(entry.state, entry.ring, t)),
         )
         .child(title)
-        .child(
-            div()
-                .id((ids.meta, number))
-                .test_support()
-                .flex_none()
-                .text_size(px(11.))
-                .text_color(if waiting { t.warn } else { t.hint })
-                // A mirrored row names its workspace after the state: that is
-                // what gives way when the title needs the room.
-                .when(mirror, |meta| meta.max_w(px(130.)).truncate())
-                .child(SharedString::from(entry.meta.clone()))
-                .when(renaming || acts_shown, gpui_kit::Styled::hidden),
-        )
+        .child(meta(
+            ids,
+            number,
+            &entry.meta,
+            mirror,
+            waiting,
+            renaming || acts_shown,
+            t,
+        ))
         .child(actions(
             place,
             &entry,
@@ -724,6 +713,54 @@ fn session(
                 (None, None) => {}
             }
         }))
+}
+
+/// The width a mirrored row's meta may take: the title has the rest.
+const MIRROR_META: f32 = 90.;
+
+/// A row's meta, at the right: when it was used or what it is doing. A
+/// mirrored row (Needs you's) reads `waiting on you · coco-mcp`: the state
+/// words stay whole, and the ` · workspace` after them is what gives way to `…`
+/// so the title, which says which session wants you, keeps the room.
+fn meta(
+    ids: &Ids,
+    number: usize,
+    words: &str,
+    mirror: bool,
+    waiting: bool,
+    hidden: bool,
+    t: &Tokens,
+) -> AnyElement {
+    let base = div()
+        .id((ids.meta, number))
+        .test_support()
+        .flex_none()
+        .text_size(px(11.))
+        .text_color(if waiting { t.warn } else { t.hint });
+    if !mirror {
+        return base
+            .child(SharedString::from(words.to_string()))
+            .when(hidden, gpui_kit::Styled::hidden)
+            .into_any_element();
+    }
+    let (state, workspace) = words
+        .find(" · ")
+        .map_or((words, ""), |at| words.split_at(at));
+    base.max_w(px(MIRROR_META))
+        .flex()
+        .child(
+            div()
+                .flex_none()
+                .child(SharedString::from(state.to_string())),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(SharedString::from(workspace.to_string())),
+        )
+        .when(hidden, gpui_kit::Styled::hidden)
+        .into_any_element()
 }
 
 /// The title as a field in its row, with an `accent` border: `⏎` saves it,
@@ -790,7 +827,6 @@ fn actions(
         mirror,
     } = place;
     let ids = place.ids();
-    let key = place.key(entry);
     let Look {
         shown,
         menu_here,
@@ -837,7 +873,7 @@ fn actions(
             button(ids.more, Chrome::More, "More", menu_here).on_click(cx.listener(
                 move |shell, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
-                    shell.open_menu(group, &menu_entry, key.clone(), None, window, cx);
+                    shell.open_menu(group, &menu_entry, mirror, None, window, cx);
                 },
             )),
         )

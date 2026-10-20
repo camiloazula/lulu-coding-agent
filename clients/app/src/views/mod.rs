@@ -470,12 +470,6 @@ impl Workspace {
         }
     }
 
-    /// How many turns finished since the person last looked at the session.
-    #[must_use]
-    pub fn unread(&self) -> u32 {
-        self.unseen
-    }
-
     /// When its agent last did something that is yours to see: a turn started,
     /// a question arrived. `None` for a session only opened.
     #[must_use]

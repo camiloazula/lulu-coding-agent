@@ -265,6 +265,9 @@ pub fn needs_you<'a>(
                 .filter(|entry| entry.state.needs_you())
                 .map(move |entry| {
                     let mut mirror = entry.clone();
+                    // The accent bar marks the one session in front, in its
+                    // workspace's row.
+                    mirror.current = false;
                     mirror.meta = format!("{} · {name}", entry.state.words().unwrap_or_default());
                     (at, mirror)
                 })
@@ -552,6 +555,22 @@ mod tests {
         assert_eq!(coco[0].meta, "waiting on you");
         assert_eq!(mirror[0].1.id.as_deref(), Some("waiting"));
         assert_eq!(mirror[0].1.slot, coco[0].slot);
+    }
+
+    #[test]
+    fn a_mirror_is_never_the_row_in_front() {
+        let saved = [saved_row("a", "waits", "1h ago")];
+        let rows = entries(
+            &saved,
+            &[open(0, Some("a"), "waits", State::Waiting)],
+            Some(0),
+        );
+        assert!(
+            rows[0].current,
+            "in its workspace the session in front is current"
+        );
+        let mirror = needs_you([(0, "lulu", rows.as_slice())]);
+        assert!(!mirror[0].1.current, "its mirror is not");
     }
 
     #[test]

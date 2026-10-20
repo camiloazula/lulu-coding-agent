@@ -319,21 +319,26 @@ impl Shell {
         self.show_menu(target, group_key(group), pointer, window, cx);
     }
 
-    /// Open the menu of `entry`, the row drawn under `key`: at the pointer when
-    /// `pointer` is given (a right click), else hung from the row's `…` button,
-    /// its right edge on the button's (it covers the row's meta, which the
-    /// button replaced).
+    /// Open the menu of `entry`: of its row in Needs you when `mirror`, else of
+    /// its row in its workspace. At the pointer when `pointer` is given (a
+    /// right click), else hung from the row's `…` button, its right edge on the
+    /// button's (it covers the row's meta, which the button replaced).
     pub(in crate::views) fn open_menu(
         &mut self,
         group: usize,
         entry: &Entry,
-        key: String,
+        mirror: bool,
         pointer: Option<Point<Pixels>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let mut target = self.target_of(group, entry);
-        target.mirror = key.starts_with("needs-");
+        target.mirror = mirror;
+        let key = if mirror {
+            needs_key(entry)
+        } else {
+            row_key(entry)
+        };
         self.show_menu(target, key, pointer, window, cx);
     }
 
@@ -404,7 +409,7 @@ impl Shell {
     pub fn open_menu_of(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let found = self.find_entry(cx, |entry| entry.id.as_deref() == Some(id));
         if let Some((group, entry)) = found {
-            self.open_menu(group, &entry, row_key(&entry), None, window, cx);
+            self.open_menu(group, &entry, false, None, window, cx);
         }
     }
 
@@ -505,7 +510,7 @@ impl Shell {
 
     /// Open the fold of the workspace that lists the session `id` behind it, so
     /// that the title edited in its row is in sight.
-    fn unfold_for(&mut self, id: &str, cx: &App) {
+    pub(in crate::views) fn unfold_for(&mut self, id: &str, cx: &App) {
         let hidden: Vec<usize> = self
             .sidebar(cx)
             .groups
