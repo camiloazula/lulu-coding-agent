@@ -198,7 +198,11 @@ window, that each icon is 14 px wide and high.
   **Rename**: the one pencil), remove, close, a pasted text's file, **Resume**
   on Pick up (a play triangle, `accent`), a starter's arrow (`accent`), and the
   session row's own (#517; the table above): `Chrome::More`, `Delete`, `Folder`
-  and `PaneToggle` (Trash and Folder are added in `assets.rs`). `▸ N more` and
+  and `PaneToggle` (Trash and Folder are added in `assets.rs`), and the
+  archive's (#536): `Chrome::Archive` (a box), `Restore` (the box with an arrow
+  out of it), `Back` (a left arrow, the Archived view's way back), `View` (the
+  view menu's sliders, at the right of the search) and `Checked` (the view in
+  use, in that menu). `▸ N more` and
   `▾ Show fewer` use the fold's chevrons, right while the list is folded to the
   newest six and down once it lists all, as a turn's do.
   The tick in a checked box is 10 px.
@@ -215,7 +219,7 @@ says `ctrl`. `esc` is the same ladder; letters filter where a list has a filter
 acts on the focused row. New to the app: `⌘N` a session in the
 current workspace, `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9`
 switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
-`⌘,` settings, `⌘W` closes the palette, the context inspector, the `@`
+`⌘,` settings, `⇧⌘A` archives the session in front, `⌘W` closes the palette, the context inspector, the `@`
 file dialog, a tray popover, the pane's top layer (the commit dialog, the revert question, its
 search) or the pane, then the session in front (the window, when it is the
 only one and has said nothing), in that order, `⇧⌘W` the workspace of the
@@ -238,8 +242,9 @@ ways the terminal lacked, and the app uses all three:
   gpui-component's `NativeMenu` is a pop-up for a context menu, not the
   bar. An item asks for the same action the key does (`keymap::Do`), so the
   system draws the key beside it and the two cannot disagree. Menus: Lulu
-  (About, Settings…, Quit), File (sessions, workspaces, Close), View (the
-  palette, the sidebar, the review pane, commit, the mode), Commands (every
+  (About, Settings…, Quit), File (sessions, workspaces, Archive session, Close), View (the
+  palette, the sidebar, the review pane, commit, the sidebar's views By workspace and
+  Archived, the mode), Commands (every
   command the window offers; `/expand` is the terminal's) and Help.
 - **`⌘K Commands`** in the tray, the one visible entry point; the palette
   lists every command with its key beside its name.
@@ -314,7 +319,7 @@ by default.
   under it, and nothing scrolls behind its buttons (#519). It says where you
   are and acts on it (#521): at the left the **session's title** with a chevron
   (the name its sidebar row shows; a click opens the session's menu, the row's
-  `…` menu hung from the title: Rename, Reveal folder, Copy session id, Close,
+  `…` menu hung from the title: Rename, Reveal folder, Copy session id, Archive, Close,
   Delete…; Rename edits the title there, in the strip, since the row may be
   hidden or a rail) and, muted, the workspace's **folder** (a click reveals it)
   and its **branch** with the branch icon in `hint`, mono, from the same live
@@ -335,12 +340,14 @@ by default.
   take its click on macOS: a live check, [backlog](../backlog.md)). Both toggles
   press what their keys press.
 - **Sidebar** (260 px, `sunk`, `⌘B` hides it): a search field over every
-  session's title and transcript (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
+  session's title and transcript, with the **view menu**'s button (a sliders
+  icon, 28 px, `hint`, `accent` while the column is not the workspaces') at its
+  right (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
   then **NEEDS YOU**, then each open workspace as a group, its name and branch
   and a new-session button, its sessions under it. A header's branch gives way, under
   the pointer or with the keyboard on it, to `…` in the same place (nothing is
   drawn over anything): its menu is New session, Reveal folder and, after a
-  separator, Close workspace (it asks when a turn runs or a question waits, §13;
+  separator, Archive all done and Close workspace (it asks when a turn runs or a question waits, §13;
   the bare `×` it replaces is gone), on `…` and on a right click, and `⇥` `↑` `↓`
   reach a header as a row, `⌘.` (the context-menu key, `⇧F10`) opening its menu.
   **One list per workspace, by last activity** (#534): a session is a row and
@@ -387,10 +394,11 @@ by default.
     `…` and on a right click, is a `surface` sheet with a `line` border, 8 px
     radius, 180 px wide at least, hung from the row's `…` (its right edge on the
     button's, so it covers the meta the button replaced; at the pointer for a
-    right click): Rename (`F2`), Reveal folder, Copy session id, a separator,
+    right click): Rename (`F2`), Reveal folder, Copy session id, Archive
+    (`⇧⌘A`, on the session in front), a separator,
     then Close for an open session (it stops the agent; the row stays as a saved
     one) and Delete… in `err`. A session not saved yet has Reveal folder and
-    Close only, and no pencil. `↑` `↓` `⏎` and `esc` work in it; a press
+    Close only, and no pencil (nothing on disk to archive). `↑` `↓` `⏎` and `esc` work in it; a press
     elsewhere closes it.
   - **From the keyboard.** `⇥` or `↓` from the search field goes to the first
     row; each row is a tab stop; `↑` `↓` and `⇥` `⇧⇥` move along the rows (past the
@@ -409,6 +417,53 @@ by default.
     line are `agent::sessions::delete`'s, which the TUI calls too. Rename saves
     nothing for a field left as it began, takes the name back for an emptied one
     (`/title --clear`), and works on an open session the list has not read yet.
+  - **Archive** (#536) puts a session away: out of every list, kept, found by
+    search. It is the memory capability's mark (`SessionMeta::archived`,
+    `sessions.md`) and `agent::sessions::archive`'s words and refusal, the
+    TUI's `/archive` too. From the row's menu, the strip's menu and `⇧⌘A` (the
+    session in front; with nothing saved yet the SDK says to send a message
+    first): refused with a notice, `Session <id> is in use; finish or cancel the
+    turn first.`, while a turn of it runs or waits, and nothing is closed or
+    marked; otherwise an open session is closed first (the Close path, which
+    asks nothing of an idle session), its row leaves the column at once, and the
+    lists are read again after, so the row does not come back for the moment
+    between the read and the mark. The notice is `Archived <title>`. A
+    workspace header's **Archive all done** archives the workspace's sessions
+    that are saved and not running or waiting (`directory::archivable`; the
+    ones the fold hides too), after one ask on the Close ask's card that counts
+    them: `Archive 12 sessions?` over `They leave the sidebar and stay saved:
+    search finds them and Archived brings them back.` (and `2 sessions in use
+    stay.` when some run), Archive and Keep; only the button archives (`⏎`,
+    `esc` and the close keys keep). The sessions are read again when the answer
+    comes, the open ones are closed, and when the session in front was one of
+    them the window lands on an empty session of the workspace (the one
+    already there, else a new one), as closing the last one does; the notice is
+    `Archived 12 sessions`, or the first thing that went wrong. With nothing to
+    archive it says `Nothing to archive in <workspace>.` and asks nothing.
+  - **The view menu and the Archived view.** The button at the search row's
+    right opens a menu hung from it (the View menu of the bar and the palette's
+    Settings group, `Sidebar › Archived`, ask for the same): **By workspace**
+    (the column as above), a separator, **Archived** (a check marks the one in
+    use; By time joins them in a later ticket). **Archived** lists the archived
+    sessions of the open workspaces alone, by time across workspaces under the
+    day groups of `sessions::Age` (TODAY, YESTERDAY, LAST 7 DAYS, OLDER; one with
+    nothing in it is not drawn), newest first, each row 30 px with an archive
+    icon in `hint` where a state's glyph goes, its title and its meta, the time
+    whole and the workspace cut after it (`2h ago · coco-mcp`, at most 90 px);
+    `← Back to sessions` with `esc` is the first row and Needs you is not drawn.
+    A row's menu is Restore, Reveal folder, Copy session id, a separator and
+    Delete… (it asks, as in the column); under the pointer or with the keyboard
+    on it the meta gives way to Restore and `…`. Restore puts it back in its
+    workspace's list (`Restored <title>`); a click on the row opens it, which
+    restores it too and returns the column to the workspaces, with the row in
+    sight. `⇥` or `↓` from the search field reaches the rows (the way back
+    first), `↑` `↓` move, `esc` on a row or the way back goes back, `⌘.` opens
+    a row's menu and `⌘⌫` asks to delete. The view is not kept between launches
+    and the rail (under 1180 px) has no view to show: it lists the open
+    sessions as ever, and the view is there when the sidebar is wide again.
+    Each workspace's archived sessions are read with its saved ones
+    (`agent::sessions::listed`, the one place that tells them apart, so the
+    archived do not use up the list's room).
   - **Nothing is arranged by hand but the workspaces.** A workspace is dragged
     by its header to another place in the list; the order is the list the
     window keeps (`workspaces` in `app-state.json`). A session is not dragged
@@ -434,6 +489,12 @@ by default.
     keeps its title and words as its label and value, so a screen reader reads
     the rail as it reads the sidebar. `⌘B` hides the rail as it hides the
     sidebar. The rail does not drag or close; the keys and the menu do.
+  - **Search finds the archived.** A result for an archived session ends its
+    meta with `· archived` (`coco-mcp · 2h ago · archived`), and opening it
+    restores it: the agent's `LoadSession` takes the mark off and the window
+    says `Restored <title>`. The palette's Sessions group leaves archived
+    sessions out of the list an empty query shows, finds them by a query and
+    marks their time `· archived`.
   - **A search match is marked.** In a result's quote the words that matched
     are on `accent_soft`: the range the memory capability's search found
     (`TranscriptHit::matched`, from `quote_around`, the one matcher), never
@@ -910,7 +971,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the twenty-five boards again and writes the references that no longer match
+renders the twenty-six boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -929,7 +990,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Twenty-five boards, fifty references (each board is `app-<name>-dark.png` and
+Twenty-six boards, fifty-two references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -953,8 +1014,9 @@ Twenty-five boards, fifty references (each board is `app-<name>-dark.png` and
 | Help window | `app-help-dark.png`, `app-help-light.png` | 1040 × 720 | The sections, Keys by context with the key first on each row |
 | File dialog | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the dialog centred on the workspace shaped like the palette, its filter first with `clients/cli/src/` as a muted prefix before `tu`, the names that start with it first, a folder among them, the matched letters in `accent` bold and their folder muted, `folder · 3 files` or a size on the right, two rows checked, and the workspace with `2 selected` on the footer's left and the keys on its right |
 | Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): NEEDS YOU with a session that ended and one that waits, each with its workspace after the state; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; a row under the pointer with its pencil and `…` and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
-| Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, and the pointer on the second workspace's header: its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Close workspace) (§7) |
-| Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule: the session's title with its menu open (Rename, Reveal folder, Copy session id, Close, Delete…), the folder and the branch, and `3 files +184 −15` before the pane's toggle (§7) |
+| Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, and the pointer on the second workspace's header: its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Archive all done, Close workspace) (§7) |
+| Sidebar, archived | `app-sidebar-archived-dark.png`, `app-sidebar-archived-light.png` | 1440 × 900 | The Archived view (#536, §7), reached from the view menu at the search field: `← Back to sessions` on top, seven archived sessions of both workspaces by time under TODAY, YESTERDAY, LAST 7 DAYS and OLDER, each meta its time and its workspace, Needs you not drawn though a session waits, and a row's menu open (Restore, Reveal folder, Copy session id, Delete…) |
+| Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule: the session's title with its menu open (Rename, Reveal folder, Copy session id, Archive, Close, Delete…), the folder and the branch, and `3 files +184 −15` before the pane's toggle (§7) |
 | Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, Needs you's four rows first with a rule under them, then the workspaces as their initials with their open sessions, a dot for a session with nothing to say (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
@@ -972,7 +1034,7 @@ chooses the Lulu home, which a process does once. Beside them the suite checks, 
 picture: that the theme's roles agree (§4), the icons (§5), that `auto` follows
 the system, and the flows each section of this file describes.
 
-Partial runs, `cargo test -p lulu-app --test screenshots -- settings`, `-- sessions`
+Partial runs, `cargo test -p lulu-app --test screenshots -- settings`, `-- sessions`, `-- archive`
 and `-- live`, run one window's checks and compare the boards they render.
 
 ## 12. What the window adds, and what it does not
@@ -1019,6 +1081,8 @@ once:
   for you.
 - Search (`⇧⌘F`) runs over titles and transcripts of every workspace and
   opens the match's session at the turn.
+- A session can be put away (Archive, §7): the memory capability's mark, out of
+  the lists, kept, found by search and brought back by Restore or by opening it.
 
 ### How sessions and workspaces are built
 
@@ -1126,7 +1190,16 @@ Where several sessions and workspaces differ from the first design, and why:
   every saved time, so a scripted window's ties keep the order the memory
   capability lists them in); `directory::needs_you` mirrors the rows that wait
   (`State::needs_you`), `directory::listing` folds a workspace's list after
-  `SHOWN`, six, and `Group::show_all` is the open fold, kept in memory only.
+  `SHOWN`, six, and `Group::show_all` is the open fold, kept in memory only. `Group::archived`
+  holds the workspace's archived sessions, read with `Group::saved` from
+  `agent::sessions::listed` (a session on its way between the two, `Shell::
+  moving`, is left out of a list read meanwhile); `directory::archived` is the
+  Archived view's list by time (`directory::View` says which view the column
+  shows) and `directory::archivable` the sessions Archive all done takes.
+  `views/shell/archiving.rs` is Archive, Restore, Archive all done and the view:
+  the SDK's `archive` and `archive_current` say every outcome, the app closes
+  the open session first (the agent is stopped before the mark is set, as
+  Delete does) and reads the lists again.
 - **A session's row** (`views/shell/rows.rs`, `views/sidebar.rs`, #517) is the
   same for an open session and a saved one. Its menu is a `Shell` state (the
   row it is for, where it opens, the item the keyboard is on) drawn over the
@@ -1209,7 +1282,8 @@ Where several sessions and workspaces differ from the first design, and why:
   `app-state.json` in the Lulu home, written off the window's thread 400 ms
   after a change (the sessions' content, and how they are listed, is the memory
   capability's and none of it is in the file: an `order` or `show_all` that an
-  earlier build wrote is read and dropped at the next write).
+  earlier build wrote is read and dropped at the next write; the view the column
+  shows is the window's alone and is not kept).
 - **The sidebar** (`views/sidebar.rs`) draws `Shell::sidebar`: Needs you
   (`directory::needs_you`, a mirror: its rows are keyed `needs-…` and have ids
   of their own, `needs-session` and the like, so the row in the workspace keeps
@@ -1244,7 +1318,13 @@ Where several sessions and workspaces differ from the first design, and why:
   request names it) and sets what a project may not (the notices);
   `fleet.rs` checks that closing one agent leaves the browser admitting work.
   `tests/screenshots/sidebar.rs` draws the Sidebar boards (full, the rail at
-  1100 px, a search with its words marked) and walks the rail (rows, a click,
+  1100 px, a search with its words marked, the Archived view), walks Archive
+  (the menu and `⇧⌘A` on real memory: the row gone at once, the mark on disk, an
+  open session closed first, the refusal while a turn runs), Archive all done
+  (the ask and its count, `esc` and `⌘W` keep, the button archives, the window
+  lands on an empty session, a running session stays), the Archived view
+  (Restore, Delete…, the keys, the rail) and search finding an archived
+  session, marking it and restoring it on opening, and walks the rail (rows, a click,
   `⌘B`, the search that opens the palette), the ring (stepped by the headless
   clock: one draw of the sidebar for each step and none of the session in
   front, none at all while idle or hidden), Needs you (nothing, a session that

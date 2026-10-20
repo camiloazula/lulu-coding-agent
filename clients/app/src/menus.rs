@@ -10,6 +10,7 @@ use agent::capabilities_core::CommandScope;
 use agent::commands::Builtin;
 use gpui_kit::{Menu, MenuItem};
 
+use crate::directory::View;
 use crate::keymap::{Act, Do};
 use crate::APP_NAME;
 
@@ -88,6 +89,8 @@ pub fn model() -> Vec<MenuModel> {
                     items: (1..=9).map(|n| item(Act::Switch(n))).collect(),
                 },
                 Entry::Separator,
+                item(Act::ArchiveSession),
+                Entry::Separator,
                 item(Act::CloseTop),
                 item(Act::CloseWorkspace),
             ],
@@ -100,6 +103,9 @@ pub fn model() -> Vec<MenuModel> {
                 item(Act::ToggleSidebar),
                 item(Act::ReviewPane),
                 item(Act::Commit),
+                Entry::Separator,
+                item(Act::View(View::Workspaces)),
+                item(Act::View(View::Archived)),
                 Entry::Separator,
                 item(Act::CycleMode),
             ],
@@ -203,6 +209,25 @@ mod tests {
             .find(|menu| menu.name == "Commands")
             .unwrap();
         assert_eq!(menu.items.len(), commands().count());
+    }
+
+    #[test]
+    fn the_file_and_view_menus_offer_archive_and_the_sidebars_views() {
+        let items = |name: &str| -> Vec<String> {
+            let menu = model().into_iter().find(|menu| menu.name == name).unwrap();
+            menu.items
+                .iter()
+                .filter_map(|entry| match entry {
+                    Entry::Item { name, .. } => Some(name.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(items("File").contains(&"Archive session".to_string()));
+        let view = items("View");
+        assert!(view.contains(&"By workspace".to_string()));
+        assert!(view.contains(&"Archived".to_string()));
+        assert!(acts().contains(&Act::View(View::Archived)));
     }
 
     #[test]

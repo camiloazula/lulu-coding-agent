@@ -1,7 +1,8 @@
 //! The sidebar's search (`app.md` §7, §13): titles match at once, transcripts
 //! through the memory capability's search once the typing pauses, both limited
 //! to sessions of the open workspaces; a match opens its session at the turn
-//! that holds the words.
+//! that holds the words. An archived session is found like any other and its
+//! result says so; opening it restores it (the agent's `LoadSession`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -131,6 +132,7 @@ impl Shell {
                         id: hit.meta.id,
                         quote: Some(hit.quote),
                         matched: hit.matched,
+                        archived: hit.meta.archived,
                     })
                     .collect();
                 cx.notify();
@@ -161,6 +163,7 @@ impl Shell {
                 quote: None,
                 matched: 0..0,
                 when: agent::present::since(&meta.timestamp, now).unwrap_or_default(),
+                archived: meta.archived,
             })
             .collect();
         for hit in &self.search.found {

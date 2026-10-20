@@ -24,6 +24,11 @@ gpui_kit::assets::icon_assets!(
         Trash,
         Folder,
         GitBranch,
+        Archive,
+        ArchiveRestore,
+        ArrowLeft,
+        SlidersHorizontal,
+        Check,
     ]
 );
 
@@ -77,6 +82,11 @@ mod tests {
             "icons/folder.svg",
             "icons/ellipsis.svg",
             "icons/panel-right.svg",
+            "icons/archive.svg",
+            "icons/archive-restore.svg",
+            "icons/arrow-left.svg",
+            "icons/sliders-horizontal.svg",
+            "icons/check.svg",
         ] {
             let svg = AppAssets.load(path).unwrap();
             assert!(svg.is_some_and(|svg| svg.starts_with(b"<svg")), "{path}");

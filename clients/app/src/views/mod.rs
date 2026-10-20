@@ -567,13 +567,19 @@ impl Workspace {
                         // record any earlier watch was on, so follow the
                         // loaded session's again. Opening an archived
                         // session took it out of the archive: say so.
-                        let _ = this.update(cx, |ws, cx| {
+                        let shell = this.update(cx, |ws, cx| {
                             ws.pane.unfollow();
                             ws.follow_changes(cx);
+                            let restored_now = restored.is_some();
                             if let Some(said) = restored {
                                 ws.say(said, cx);
                             }
+                            ws.shell.clone().filter(|_| restored_now)
                         });
+                        // It is in its workspace's list again, out of Archived.
+                        if let Ok(Some(shell)) = shell {
+                            let _ = shell.update(cx, Shell::refresh_groups);
+                        }
                         return;
                     }
                     Ok(Err(why)) => why,

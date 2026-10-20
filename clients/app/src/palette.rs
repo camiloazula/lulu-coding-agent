@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use agent::capabilities_core::SessionMeta;
 
 use crate::catalog::Catalog;
+use crate::directory::View;
 use crate::keymap;
 use crate::menus;
 use crate::sections::Section;
@@ -63,6 +64,8 @@ pub enum Target {
     Setting { section: String, row: String },
     /// Load this session.
     Session(String),
+    /// Show this list in the sidebar's column.
+    View(View),
 }
 
 /// What the palette lists.
@@ -92,6 +95,9 @@ pub struct Entry {
     /// Also found by a word starting here (`⌘K` only): a command's
     /// description and keywords.
     pub words: String,
+    /// A session that is archived: found by a query and marked, never listed
+    /// by an empty one.
+    pub archived: bool,
 }
 
 /// A row after a query: what to draw.
@@ -123,6 +129,7 @@ impl Entry {
             aliases: builtin.aliases().iter().map(|a| (*a).to_string()).collect(),
             value: String::new(),
             words: format!("{} {}", builtin.description(), builtin.keywords().join(" ")),
+            archived: false,
         }
     }
 
@@ -326,16 +333,41 @@ pub fn setting_entries(values: &SettingValues) -> Vec<Entry> {
             aliases: Vec::new(),
             value: (setting.value)(values),
             words: String::new(),
+            archived: false,
         })
         .collect()
 }
 
+/// The sidebar's views as the Settings group lists them, `Sidebar › Archived`.
+fn view_entries() -> Vec<Entry> {
+    [
+        (View::Workspaces, "List each workspace's sessions"),
+        (View::Archived, "List the archived sessions, by time"),
+    ]
+    .into_iter()
+    .map(|(view, description)| Entry {
+        group: Group::Settings,
+        target: Target::View(view),
+        label: format!("Sidebar › {}", view.words()),
+        key: None,
+        description: description.to_string(),
+        aliases: Vec::new(),
+        value: String::new(),
+        words: String::new(),
+        archived: false,
+    })
+    .collect()
+}
+
 /// Every entry the palette can list: the commands the window offers, the
-/// settings, the skills, and the saved sessions of every workspace.
+/// settings (and the sidebar's views), the skills, and the saved sessions of
+/// every workspace, the archived ones included: a query finds them and marks
+/// them, an empty one lists the others.
 #[must_use]
 pub fn entries(catalog: &Catalog, values: &SettingValues, sessions: &[SessionMeta]) -> Vec<Entry> {
     let mut entries: Vec<Entry> = menus::commands().map(Entry::command).collect();
     entries.extend(setting_entries(values));
+    entries.extend(view_entries());
     entries.extend(catalog.skills.iter().map(|skill| Entry {
         group: Group::Skills,
         target: Target::Skill(skill.name.clone()),
@@ -345,6 +377,7 @@ pub fn entries(catalog: &Catalog, values: &SettingValues, sessions: &[SessionMet
         aliases: skill.aliases.clone(),
         value: String::new(),
         words: skill.description.clone(),
+        archived: false,
     }));
     entries.extend(sessions.iter().map(|meta| {
         let title = meta
@@ -370,6 +403,7 @@ pub fn entries(catalog: &Catalog, values: &SettingValues, sessions: &[SessionMet
             aliases: Vec::new(),
             value: String::new(),
             words: String::new(),
+            archived: meta.archived,
         }
     }));
     entries
@@ -400,6 +434,8 @@ pub fn matching(
         .filter(|(_, entry)| {
             scope == Scope::Everything || matches!(entry.group, Group::Commands | Group::Skills)
         })
+        // Archived sessions are out of the palette's list; a query finds them.
+        .filter(|(_, entry)| !(entry.archived && query.trim().is_empty()))
         .filter_map(|(at, entry)| {
             let group = Group::ALL
                 .iter()
@@ -409,6 +445,9 @@ pub fn matching(
             let mut row = entry.row(hits, quote);
             if let Target::Session(id) = &row.target {
                 row.value = when(id);
+                if entry.archived {
+                    row.value = format!("{} · archived", row.value);
+                }
             }
             Some((group, !entry.named(query), rank, at, row))
         })
@@ -591,6 +630,56 @@ mod tests {
         let entries = entries(&Catalog::default(), &SettingValues::default(), &many);
         let (rows, _) = matching(&entries, "", Scope::Everything, ago, &HashMap::new());
         assert_eq!(labels(&rows, Group::Sessions).len(), RECENT_SESSIONS);
+    }
+
+    #[test]
+    fn an_archived_session_is_left_out_of_the_list_and_found_and_marked_by_a_query() {
+        let mut away = session("z", "/w/lulu", "Plan the archive", 4);
+        away.archived = true;
+        let kept = session("y", "/w/lulu", "Plan the sidebar", 2);
+        let entries = entries(
+            &Catalog::default(),
+            &SettingValues::default(),
+            &[away, kept],
+        );
+        let (rows, _) = matching(&entries, "", Scope::Everything, ago, &HashMap::new());
+        assert_eq!(labels(&rows, Group::Sessions), ["Plan the sidebar"]);
+        let (rows, _) = matching(&entries, "plan", Scope::Everything, ago, &HashMap::new());
+        assert_eq!(
+            labels(&rows, Group::Sessions),
+            ["Plan the archive", "Plan the sidebar"]
+        );
+        let values: Vec<_> = rows
+            .iter()
+            .filter(|row| row.group == Group::Sessions)
+            .map(|row| row.value.as_str())
+            .collect();
+        assert_eq!(
+            values,
+            ["when z · archived", "when y"],
+            "marked, the other not"
+        );
+    }
+
+    #[test]
+    fn the_sidebars_views_are_in_the_settings_group() {
+        let (rows, _) = find("sidebar", Scope::Everything);
+        let views: Vec<_> = rows
+            .iter()
+            .filter(|row| matches!(row.target, Target::View(_)))
+            .map(|row| (row.label.as_str(), row.group))
+            .collect();
+        assert_eq!(
+            views,
+            [
+                ("Sidebar › By workspace", Group::Settings),
+                ("Sidebar › Archived", Group::Settings)
+            ]
+        );
+        let (rows, _) = find("sidebar archived", Scope::Everything);
+        assert!(rows
+            .iter()
+            .any(|row| row.target == Target::View(View::Archived)));
     }
 
     #[test]

@@ -6,7 +6,9 @@
 //! new-session button) with its sessions in one list by last activity, open
 //! or saved alike: the newest six and a `▸ N more` row that unfolds the rest.
 //! At the foot Open workspace…, Settings, Skills and Help. The current session
-//! carries the `accent` bar.
+//! carries the `accent` bar. A view menu at the search row's right swaps the
+//! column for the Archived view: the archived sessions alone, by time across
+//! workspaces under the day groups, a `← Back to sessions` row on top.
 //!
 //! A row is a glyph, a title and, at the right, its meta (when it was used,
 //! or what it is doing); under the pointer, or with the keyboard on it, the
@@ -34,8 +36,8 @@ use gpui_kit::{
 use agent::commands::Builtin;
 
 use super::keycap::keycap;
-use super::shell::{Hit, Shell};
-use crate::directory::{Entry, Listing, State};
+use super::shell::{archived_key, Hit, Shell, BACK, VIEW_MENU};
+use crate::directory::{ArchivedRow, Entry, Listing, State, View};
 use crate::icons::{self, Chrome, Glyph};
 use crate::keymap::{self, Act, Do};
 use crate::theme::{mono, tokens, Tokens};
@@ -81,6 +83,8 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
     let searching = !shell.search.query.trim().is_empty();
     let body = if searching {
         results(shell, &t, cx)
+    } else if shell.archived_shown() {
+        archived_view(shell, window, &t, cx)
     } else {
         groups(shell, window, &t, cx)
     };
@@ -119,52 +123,105 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
         .into_any_element()
 }
 
-/// The search: a field in the shape of the board's, with its key at the
-/// right.
+/// The search row: a field in the shape of the board's, with its key at the
+/// right, and the view menu's button after it.
 fn search_field(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     h_flex()
-        .id("search")
+        .id("search-row")
         .test_support()
         .mx(px(12.))
         .mt(px(4.))
         .mb(px(6.))
-        .h(px(28.))
-        .px(px(8.))
-        .gap(px(6.))
+        .gap(px(4.))
         .items_center()
-        .border_1()
-        .border_color(t.line)
-        .rounded(px(4.))
-        .bg(t.bg)
-        .text_size(px(12.))
-        // `⇥` and `↓` go on to the rows below: the field's own actions for
-        // them (indent, move down) are taken before it does.
-        .capture_action(cx.listener(|shell, _: &IndentInline, window, cx| {
-            shell.enter_rows(window, cx);
-            cx.stop_propagation();
-        }))
-        .capture_action(cx.listener(|shell, _: &MoveDown, window, cx| {
-            shell.enter_rows(window, cx);
-            cx.stop_propagation();
-        }))
-        .child(Chrome::Search.painted(t.hint))
         .child(
-            div().flex_1().min_w_0().child(
-                Input::new(&shell.search.input)
-                    .appearance(false)
-                    .bordered(false)
-                    .aria_label("Search sessions"),
-            ),
+            h_flex()
+                .id("search")
+                .test_support()
+                .flex_1()
+                .min_w_0()
+                .h(px(28.))
+                .px(px(8.))
+                .gap(px(6.))
+                .items_center()
+                .border_1()
+                .border_color(t.line)
+                .rounded(px(4.))
+                .bg(t.bg)
+                .text_size(px(12.))
+                // `⇥` and `↓` go on to the rows below: the field's own actions
+                // for them (indent, move down) are taken before it does.
+                .capture_action(cx.listener(|shell, _: &IndentInline, window, cx| {
+                    shell.enter_rows(window, cx);
+                    cx.stop_propagation();
+                }))
+                .capture_action(cx.listener(|shell, _: &MoveDown, window, cx| {
+                    shell.enter_rows(window, cx);
+                    cx.stop_propagation();
+                }))
+                .child(Chrome::Search.painted(t.hint))
+                .child(
+                    div().flex_1().min_w_0().child(
+                        Input::new(&shell.search.input)
+                            .appearance(false)
+                            .bordered(false)
+                            .aria_label("Search sessions"),
+                    ),
+                )
+                .children(
+                    shell
+                        .search
+                        .query
+                        .is_empty()
+                        .then(|| keymap::for_act(Act::SearchSessions))
+                        .flatten()
+                        .map(|binding| keycap(binding.label(), t, false)),
+                ),
         )
-        .children(
-            shell
-                .search
-                .query
-                .is_empty()
-                .then(|| keymap::for_act(Act::SearchSessions))
-                .flatten()
-                .map(|binding| keycap(binding.label(), t, false)),
+        .child(view_button(shell, t, cx))
+}
+
+/// The view menu's button (a sliders icon) at the search row's right: `raised`
+/// while its menu is open, `accent` while the column is not the workspaces'.
+fn view_button(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+    let (raised, muted, text) = (t.raised, t.hint, t.text);
+    let open = shell.menu_is_for_view();
+    let away = shell.view() != View::Workspaces;
+    div()
+        .id("view-menu")
+        .test_support()
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(28.))
+        .rounded(px(4.))
+        .cursor_pointer()
+        .text_color(if away { t.accent } else { muted })
+        .when(open, |button| button.bg(raised).text_color(text))
+        .hover(move |button| button.bg(raised).text_color(text))
+        .aria_label("View")
+        .aria_value(SharedString::from(shell.view().words()))
+        .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("View").build(window, cx))
+        // Where the button is laid out, for its menu to hang from.
+        .child(
+            gpui_kit::canvas(
+                {
+                    let bounds = shell.row_bounds();
+                    move |button, _, _| {
+                        bounds.borrow_mut().insert(VIEW_MENU.to_string(), button);
+                    }
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .size_full(),
         )
+        .child(Chrome::View.icon())
+        .on_click(cx.listener(|shell, _: &ClickEvent, window, cx| {
+            shell.open_view_menu(None, window, cx);
+        }))
 }
 
 /// Needs you, then the workspaces and their sessions.
@@ -457,6 +514,278 @@ fn header(
         )
 }
 
+/// The Archived view (`app.md` §7): a `← Back to sessions` row, then the
+/// archived sessions of the open workspaces by time under the day groups, each
+/// row's meta its time and its workspace. Needs you is not drawn here.
+fn archived_view(
+    shell: &Shell,
+    window: &Window,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> Vec<AnyElement> {
+    let mut out = vec![back_row(shell, window, t, cx).into_any_element()];
+    let days = shell.archived_view();
+    if days.is_empty() {
+        out.push(
+            div()
+                .id("archived-empty")
+                .test_support()
+                .px(px(12.))
+                .py(px(8.))
+                .text_size(px(12.))
+                .text_color(t.hint)
+                .child("Nothing is archived")
+                .into_any_element(),
+        );
+        return out;
+    }
+    let mut number = 0_usize;
+    for (at, (age, rows)) in days.iter().enumerate() {
+        out.push(
+            div()
+                .id(("age", at))
+                .test_support()
+                .aria_label(SharedString::from(age.heading()))
+                .pl(px(12.))
+                .pt(px(12.))
+                .pb(px(4.))
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(t.hint)
+                .child(age.heading())
+                .into_any_element(),
+        );
+        for row in rows {
+            out.push(archived_row(number, row, shell, window, t, cx).into_any_element());
+            number += 1;
+        }
+    }
+    out
+}
+
+/// The way back from the Archived view: `←`, `Back to sessions` and `esc`.
+/// `⏎`, space and a click go back; so does `esc`.
+fn back_row(
+    shell: &Shell,
+    window: &Window,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let handle = shell.row_handle(BACK).cloned();
+    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    h_flex()
+        .id("archived-back")
+        .test_support()
+        .aria_label("Back to sessions")
+        .h(px(30.))
+        .px(px(12.))
+        .mt(px(8.))
+        .gap(px(8.))
+        .items_center()
+        .rounded(px(4.))
+        .cursor_pointer()
+        .text_size(px(13.))
+        .text_color(muted)
+        .when(
+            handle
+                .as_ref()
+                .is_some_and(|handle| handle.is_focused(window)),
+            |row| row.bg(raised).text_color(text),
+        )
+        .hover(move |row| row.bg(raised).text_color(text))
+        .when_some(handle, |row, handle| {
+            row.track_focus(&handle)
+                .tab_stop(true)
+                .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
+                    let stroke = &event.keystroke;
+                    let plain = !stroke.modifiers.modified();
+                    match (stroke.key.as_str(), plain) {
+                        ("up", true) => shell.move_row_focus(BACK, -1, window, cx),
+                        ("down", true) => shell.move_row_focus(BACK, 1, window, cx),
+                        ("escape", true) => shell.leave_archived(cx),
+                        _ => return,
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }))
+        })
+        .child(Chrome::Back.icon())
+        .child(div().flex_1().child("Back to sessions"))
+        .child(keycap("esc", t, false))
+        .on_click(cx.listener(|shell, _, _, cx| shell.leave_archived(cx)))
+}
+
+/// One archived session's row: 30 px as every row, an archive glyph in `hint`
+/// where a state's goes, its title, and at the right its meta (the time whole,
+/// the workspace cut), which under the pointer or with the keyboard on the row
+/// gives way to Restore and `…`. A click opens it, which restores it.
+fn archived_row(
+    number: usize,
+    row: &ArchivedRow,
+    shell: &Shell,
+    window: &Window,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let key = archived_key(row);
+    let handle = shell.row_handle(&key).cloned();
+    let shown = handle
+        .as_ref()
+        .is_some_and(|handle| handle.is_focused(window))
+        || shell.is_hovered(&key)
+        || shell.menu_is_for(&key);
+    let menu_here = shell.menu_is_for(&key);
+    let raised = t.raised;
+    let (opened, menu_row, keyed) = (row.clone(), row.clone(), row.clone());
+    h_flex()
+        .id(("archived-session", number))
+        .test_support()
+        .relative()
+        .aria_label(SharedString::from(row.title.clone()))
+        .aria_value(SharedString::from(row.meta.clone()))
+        .h(px(30.))
+        .pr(px(8.))
+        .gap(px(8.))
+        .rounded(px(4.))
+        .cursor_pointer()
+        .when(menu_here, |el| el.bg(raised))
+        .hover(move |row| row.bg(raised))
+        .on_hover(cx.listener({
+            let key = key.clone();
+            move |shell, on: &bool, _, cx| shell.hover_row(&key, *on, cx)
+        }))
+        .when_some(handle, |el, handle| {
+            el.track_focus(&handle)
+                .tab_stop(true)
+                .on_key_down(cx.listener({
+                    let key = key.clone();
+                    move |shell, event: &KeyDownEvent, window, cx| {
+                        let stroke = &event.keystroke;
+                        let plain = !stroke.modifiers.modified();
+                        match (stroke.key.as_str(), stroke.modifiers.platform, plain) {
+                            ("up", _, true) => shell.move_row_focus(&key, -1, window, cx),
+                            ("down", _, true) => shell.move_row_focus(&key, 1, window, cx),
+                            ("escape", _, true) => shell.leave_archived(cx),
+                            ("backspace" | "delete", true, _) => {
+                                shell.delete_session(&keyed.id, window, cx);
+                            }
+                            // The context-menu key, `⇧F10` and `⌘.`.
+                            ("menu" | "f10", _, _) | (".", true, _) => {
+                                shell.open_archived_menu(&keyed, None, window, cx);
+                            }
+                            _ => return,
+                        }
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }
+                }))
+        })
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |shell, event: &MouseDownEvent, window, cx| {
+                shell.open_archived_menu(&menu_row, Some(event.position), window, cx);
+            }),
+        )
+        // Where the row is laid out, for its menu to hang from.
+        .child(
+            gpui_kit::canvas(
+                {
+                    let (bounds, key) = (shell.row_bounds(), key);
+                    move |bounds_of_row, _, _| {
+                        bounds.borrow_mut().insert(key, bounds_of_row);
+                    }
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
+        .child(div().w(px(3.)).h(px(16.)).rounded(px(2.)).bg(t.clear()))
+        .child(
+            div()
+                .id(("archived-glyph", number))
+                .test_support()
+                .w(px(14.))
+                .flex_none()
+                .child(Chrome::Archive.painted(t.hint)),
+        )
+        .child(
+            div()
+                .id(("archived-title", number))
+                .test_support()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.))
+                .text_color(t.muted)
+                .child(SharedString::from(row.title.clone())),
+        )
+        .child(meta(&ARCHIVED, number, &row.meta, true, false, shown, t))
+        .child(archived_actions(
+            number, &row.id, row, shown, menu_here, t, cx,
+        ))
+        .on_click(cx.listener(move |shell, event: &ClickEvent, window, cx| {
+            if !event.is_right_click() {
+                shell.open_archived(&opened.id, window, cx);
+            }
+        }))
+}
+
+/// Restore and `…`, which replace an archived row's meta under the pointer or
+/// with the keyboard on it, in the same column.
+fn archived_actions(
+    number: usize,
+    id: &str,
+    row: &ArchivedRow,
+    shown: bool,
+    menu_here: bool,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    let button = move |name: &'static str, chrome: Chrome, label: &'static str, on: bool| {
+        div()
+            .id((name, number))
+            .test_support()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(22.))
+            .rounded(px(4.))
+            .cursor_pointer()
+            .text_color(if on { text } else { muted })
+            .when(on, |button| button.bg(raised))
+            .hover(move |button| button.bg(raised).text_color(text))
+            .aria_label(label)
+            .child(chrome.icon())
+    };
+    let (id, menu_row) = (id.to_string(), row.clone());
+    h_flex()
+        .id((ARCHIVED.actions, number))
+        .test_support()
+        .hidden()
+        .flex_none()
+        .gap(px(2.))
+        .mr(px(-4.))
+        .when(shown, gpui_kit::Styled::flex)
+        .child(
+            button("archived-restore", Chrome::Restore, "Restore", false).on_click(cx.listener(
+                move |shell, _, _, cx| {
+                    cx.stop_propagation();
+                    shell.restore_session(&id, cx);
+                },
+            )),
+        )
+        .child(
+            button("archived-more", Chrome::More, "More", menu_here).on_click(cx.listener(
+                move |shell, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    shell.open_archived_menu(&menu_row, None, window, cx);
+                },
+            )),
+        )
+}
+
 /// The icon of a session's state, painted in its token (§5); none for a
 /// session with nothing to say. The ring stands where the session's tick has
 /// it.
@@ -510,6 +839,16 @@ const MIRROR: Ids = Ids {
     actions: "needs-actions",
     rename_button: "needs-rename-button",
     more: "needs-more",
+};
+
+const ARCHIVED: Ids = Ids {
+    row: "archived-session",
+    title: "archived-title",
+    state: "archived-glyph",
+    meta: "archived-meta",
+    actions: "archived-actions",
+    rename_button: "archived-rename-button",
+    more: "archived-more",
 };
 
 impl Place {
@@ -910,6 +1249,7 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     let opened = hit.clone();
+    let archived = hit.archived;
     v_flex()
         .id(("result", at))
         .test_support()
@@ -931,13 +1271,21 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
                         .text_color(t.text)
                         .child(hit.title),
                 )
-                .child(
+                .child({
+                    let meta = SharedString::from(if archived {
+                        format!("{folder} · {} · archived", hit.when)
+                    } else {
+                        format!("{folder} · {}", hit.when)
+                    });
                     div()
+                        .id(("result-meta", at))
+                        .test_support()
                         .flex_none()
                         .text_size(px(11.))
                         .text_color(t.hint)
-                        .child(SharedString::from(format!("{folder} · {}", hit.when))),
-                ),
+                        .aria_label(meta.clone())
+                        .child(meta)
+                }),
         )
         .children(hit.quote.map(|quote| {
             // The capability's own range, kept only where it is a piece of the

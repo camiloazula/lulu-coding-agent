@@ -78,8 +78,8 @@ Six rules, in the spirit of `app.md` §3:
    row then naming its workspace). Never both.
 3. **Needs you comes first**, a mirror across workspaces. Built: `app.md` §7.
 4. **Pin and archive.** Pin keeps a session at the top of its workspace;
-   archive takes it out of the column, kept and searchable, with an Archived
-   list to bring it back. Delete stays in the menu, last and in `err`.
+   archive (built, `app.md` §7) takes it out of the column, kept and
+   searchable, with an Archived list to bring it back. Delete stays in the menu, last and in `err`.
 5. **A session may own a worktree.** New session in a worktree gives it a
    checkout and a branch of its own under the workspace's folder; it is listed
    under its workspace, with its branch on the row. The branch in the strip is
@@ -152,21 +152,9 @@ the glyph.
 
 ### 3.3 Archive
 
-The memory capability keeps the mark, `agent::sessions::archive` says the
-outcome and the TUI and ACP commands use it (`sessions.md`, "A session can be
-archived"); what is left here is the app's side. An open session is closed when
-it is archived.
-
-- The app's column leaves them out of every view; search (`⇧⌘F`, the
-  palette's Sessions group) finds them and marks the row `archived` in its
-  meta, so a thing you remember is never lost. **Archived** in the view menu
-  shows the column as archived sessions only, by time across workspaces, each
-  row's menu Restore, Reveal folder, Copy session id, Delete…; `esc` or the
-  menu goes back. **Archive all done** on a header archives the workspace's
-  sessions that are idle and not pinned (Codex's "archive all local threads
-  in a project"), after one ask that counts them.
-- No auto-archive: lulu has no PR flow to hang it on. Memory's 7-day orphan
-  sweep and `Delete…` stay the only things that remove.
+Built (#535, #536): `app.md` §7 and §13, `sessions.md`. What stays here is the
+decision it rests on: no auto-archive, since lulu has no PR flow to hang it on;
+memory's 7-day orphan sweep and `Delete…` stay the only things that remove.
 
 ### 3.4 A session in a worktree
 
@@ -228,9 +216,7 @@ under its workspace.
 Each is a PR; the first alone fixes most of §1.
 
 1. **One list, Needs you.** Built (#534): `app.md` §7.
-2. **Archive.** Archive and Archive all done in the app, the Archived view,
-   search marking archived rows (the memory capability, `agent::sessions::archive`
-   and the TUI and ACP commands have landed). (§1 item 5.)
+2. **Archive.** Built (#535, #536): `app.md` §7. (§1 item 5.)
 3. **Pin, by-time view.** `pinned` and `group_by` in `app-state.json`; the
    view menu; `ctrl-tab`.
 4. **A session in a worktree.** `agent::worktree`, `⌥⌘N`, the row's branch,

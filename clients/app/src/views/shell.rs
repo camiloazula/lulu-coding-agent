@@ -16,12 +16,16 @@
 //! answers it, and only the very question the notification was about.
 
 mod announce;
+mod archiving;
 mod arranging;
 mod closing;
 mod rows;
 mod search;
 
-pub(super) use rows::{group_key, layer as menu_layer, needs_key, row_key, Renaming, STRIP_TITLE};
+pub(super) use rows::{
+    archived_key, group_key, layer as menu_layer, needs_key, row_key, Renaming, BACK, STRIP_TITLE,
+    VIEW_MENU,
+};
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -138,6 +142,8 @@ pub(super) struct Hit {
     /// the sidebar. Empty for a title.
     pub matched: std::ops::Range<usize>,
     pub when: String,
+    /// The session is archived: the result says so, and opening it restores it.
+    pub archived: bool,
 }
 
 /// The sidebar's search.
@@ -189,6 +195,12 @@ pub struct Shell {
     toasts: Vec<Toast>,
     /// How many times each workspace (by its folder, resolved) was closed.
     closed: HashMap<PathBuf, u64>,
+    /// Which list the column shows (see [`directory::View`]).
+    view: directory::View,
+    /// Sessions on their way between the lists (being archived or restored):
+    /// a list read meanwhile leaves them out, so a row does not come back for
+    /// the moment between the read and the change.
+    moving: HashSet<String>,
     /// A close that waits for your word (see [`closing`]).
     asking: Option<closing::Ask>,
     /// The listener for the ask's keys, up while the ask is.
@@ -314,6 +326,8 @@ impl Shell {
             starting: HashSet::new(),
             toasts: Vec::new(),
             closed: HashMap::new(),
+            view: directory::View::default(),
+            moving: HashSet::new(),
             asking: None,
             asking_keys: None,
             pane_to_restore: Some((kept.pane_open, kept.pane_tab)),
@@ -364,6 +378,12 @@ impl Shell {
         let group = self.group_at(path);
         group.saved = rows;
         group.branch = branch;
+    }
+
+    /// List `path`'s archived sessions; for a scripted window, as
+    /// [`Self::set_saved`].
+    pub fn set_archived(&mut self, path: &Path, rows: Vec<SessionRow>) {
+        self.group_at(path).archived = rows;
     }
 
     /// Hold the clocks still, so a render reads the same on every run.
@@ -465,6 +485,12 @@ impl Shell {
         self.zoomed
     }
 
+    /// Which list the column shows.
+    #[must_use]
+    pub fn view(&self) -> directory::View {
+        self.view
+    }
+
     /// `⌘B` hid the sidebar.
     #[must_use]
     pub fn sidebar_hidden(&self) -> bool {
@@ -557,6 +583,17 @@ impl Shell {
             .map(|(at, entries)| (at, directory::listing(entries, self.groups[at].show_all)))
             .collect();
         Sidebar { needs, groups }
+    }
+
+    /// The Archived view: the open workspaces' archived sessions by time.
+    pub(super) fn archived_view(&self) -> Vec<(sessions::Age, Vec<directory::ArchivedRow>)> {
+        let names: Vec<String> = self.groups.iter().map(Group::name).collect();
+        directory::archived(
+            self.groups
+                .iter()
+                .enumerate()
+                .map(|(at, group)| (at, names[at].as_str(), group.archived.as_slice())),
+        )
     }
 
     /// The row that `wanted` accepts, with the workspace it is listed under,
@@ -1108,9 +1145,11 @@ impl Shell {
             Act::CloseWorkspace if self.asks_about_a_session() => {
                 self.widen_close_to_workspace(window, cx);
             }
-            // A question about deleting is answered by its button alone: a
-            // close key keeps the session.
-            Act::CloseTop | Act::CloseSession | Act::CloseWorkspace if self.asks_to_delete() => {
+            // A question about deleting, or about archiving many, is answered
+            // by its button alone: a close key keeps the sessions.
+            Act::CloseTop | Act::CloseSession | Act::CloseWorkspace
+                if self.asks_of_the_button() =>
+            {
                 self.answer_close(false, window, cx);
             }
             Act::CloseTop | Act::CloseSession | Act::CloseWorkspace if self.asking.is_some() => {
@@ -1127,6 +1166,8 @@ impl Shell {
                     });
                 }
             }
+            Act::ArchiveSession => self.archive_front(window, cx),
+            Act::View(view) => self.show_view(view, window, cx),
             Act::CloseSession => self.close_front_session(window, cx),
             Act::CloseWorkspace => self.close_front_workspace(window, cx),
             Act::ToggleSidebar => {
@@ -1175,18 +1216,39 @@ impl Shell {
         for group in &self.groups {
             let (memory, path) = (Arc::clone(&env.memory), group.path.clone());
             let wanted = path.clone();
+            // The sessions the lists show and, apart, those put away
+            // (`agent::sessions::listed` is the one place that tells them).
             let listed = env.bridge.run(async move {
-                sessions::workspace_sessions(|n| memory.list_sessions(n), &wanted).await
+                let mut both = Vec::new();
+                for archived in [false, true] {
+                    both.push(
+                        sessions::workspace_sessions(
+                            |n| agent::sessions::listed(memory.as_ref(), n, archived),
+                            &wanted,
+                        )
+                        .await,
+                    );
+                }
+                both
             });
             let clock = self.clock;
             cx.spawn(async move |this, cx| {
-                let Ok(listed) = listed.await else {
+                let Ok(mut listed) = listed.await else {
                     return;
                 };
-                let rows = sessions::rows(listed, clock.now_utc(), clock.zone());
+                let (now, zone) = (clock.now_utc(), clock.zone());
+                let away = sessions::rows(listed.pop().unwrap_or_default(), now, zone);
+                let rows = sessions::rows(listed.pop().unwrap_or_default(), now, zone);
                 let _ = this.update(cx, |shell, cx| {
                     if let Some(at) = directory::position(&shell.groups, &path) {
-                        shell.groups[at].saved = rows;
+                        let moving = &shell.moving;
+                        let keep = |rows: Vec<SessionRow>| -> Vec<SessionRow> {
+                            rows.into_iter()
+                                .filter(|row| !moving.contains(&row.id))
+                                .collect()
+                        };
+                        shell.groups[at].saved = keep(rows);
+                        shell.groups[at].archived = keep(away);
                         cx.notify();
                     }
                 });
