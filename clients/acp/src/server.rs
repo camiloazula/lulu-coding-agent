@@ -199,9 +199,13 @@ pub(crate) async fn serve_on(
                             );
                         }
                     };
+                    let mut restored = None;
                     if !messages.is_empty() {
-                        if let Err(error) = state.load_agent_session(&id).await {
-                            return responder.respond_with_error(util::internal_error(error));
+                        match state.load_agent_session(&id).await {
+                            Ok(said) => restored = said,
+                            Err(error) => {
+                                return responder.respond_with_error(util::internal_error(error));
+                            }
                         }
                     }
                     // The folder the session ran in: its diffs name paths there.
@@ -215,6 +219,11 @@ pub(crate) async fn serve_on(
                         .filter(|cwd| cwd.is_absolute());
                     state.activate_session(sid.clone(), cwd, cx.clone());
                     state.replay_history(&cx, &sid, &messages, saved_cwd.as_deref())?;
+                    // An editor reopening the thread of an archived
+                    // conversation takes it out of the archive, and is told.
+                    if let Some(said) = restored {
+                        state.emit_agent_text(&cx, &sid, said)?;
+                    }
                     let commands = state.refresh_commands(&id).await;
                     state.advertise_commands(&cx, &sid, commands)?;
                     state.refresh_live_models().await;

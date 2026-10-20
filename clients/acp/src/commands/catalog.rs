@@ -82,7 +82,12 @@ impl AcpState {
     /// Check a saved session reads and run the agent's session boundary for
     /// it alone; other threads keep their state. The agent stores nothing:
     /// the caller decides which thread names it.
-    pub(crate) async fn load_agent_session(&self, session_id: &str) -> Result<(), String> {
+    /// The words of taking the session out of the archive when it was
+    /// archived (the agent's load does it).
+    pub(crate) async fn load_agent_session(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<String>, String> {
         self.session_boundary(session_id, async {
             let (tx, rx) = oneshot::channel();
             self.op_tx

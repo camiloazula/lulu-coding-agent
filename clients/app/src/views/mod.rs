@@ -562,13 +562,17 @@ impl Workspace {
             });
             cx.spawn(async move |this, cx| {
                 let why = match loaded.await {
-                    Ok(Ok(())) => {
+                    Ok(Ok(restored)) => {
                         // Loading is a session boundary: it dropped the
                         // record any earlier watch was on, so follow the
-                        // loaded session's again.
+                        // loaded session's again. Opening an archived
+                        // session took it out of the archive: say so.
                         let _ = this.update(cx, |ws, cx| {
                             ws.pane.unfollow();
                             ws.follow_changes(cx);
+                            if let Some(said) = restored {
+                                ws.say(said, cx);
+                            }
                         });
                         return;
                     }

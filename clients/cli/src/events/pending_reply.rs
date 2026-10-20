@@ -45,7 +45,9 @@ pub(super) enum PendingReplyPayload {
     SessionLoad {
         session_id: String,
         prompts: Vec<String>,
-        result: ReplyResult<Result<(), String>>,
+        /// The words of taking the session out of the archive, when it was
+        /// archived.
+        result: ReplyResult<Result<Option<String>, String>>,
     },
     Compact {
         result: ReplyResult<Result<(usize, usize), String>>,
@@ -239,7 +241,7 @@ mod tests {
                 PendingReplyPayload::SessionLoad {
                     session_id: "3fa2c1".to_string(),
                     prompts: Vec::new(),
-                    result: Ok(Ok(())),
+                    result: Ok(Ok(None)),
                 },
             ),
         )
@@ -249,59 +251,46 @@ mod tests {
         assert!(!app.aside.is_open());
     }
 
-    /// Opening an archived session takes it out of the archive, and says so
-    /// in the SDK's words; a failed load restores nothing.
+    /// The agent takes an archived session out of the archive when it loads
+    /// it, and the reply carries the words: the TUI says them after the load
+    /// notice; a failed load says none.
     #[tokio::test]
-    async fn a_loaded_archived_session_is_restored_and_a_failed_load_restores_nothing() {
-        use agent::capabilities_core::SessionMemory as _;
-        let home = tempfile::TempDir::new().unwrap();
-        let memory = Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
-        memory
-            .save_transcript(
-                "3fa2c1",
-                &[agent::Message::user("fix the bridge")],
-                "m",
-                "/w",
-            )
-            .await
-            .unwrap();
-        agent::sessions::archive(memory.as_ref(), "3fa2c1", true, false).await;
-        let mut app = App::new_with_runtime_capabilities(
-            Some("openai:old".parse().unwrap()),
-            Arc::new(crate::app::test_config()),
-            Arc::new(crate::app::test_config()),
-            None,
-            Vec::new(),
-            Arc::from([]),
-            crate::app::CapabilityHandles::new(
-                capability_browser::register(),
-                capability_mcp::register(),
-                memory.clone(),
-                Arc::default(),
-            ),
-        );
-
+    async fn a_loaded_archived_session_says_it_was_restored() {
+        let mut app = test_app();
         let generation = app
             .begin_agent_reply(PendingAgentReplyKind::SessionLoad)
             .unwrap();
         deliver_to(&mut app, generation, Err("gone".to_string())).await;
-        assert!(memory.session_meta("3fa2c1").await.unwrap().archived);
+        let said = |app: &App| -> Vec<String> {
+            app.conversation
+                .transcript
+                .pending_blocks
+                .iter()
+                .filter_map(|block| match block {
+                    crate::turn::TurnBlock::System { text } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(!said(&app).iter().any(|text| text.starts_with("Restored")));
 
         let generation = app
             .begin_agent_reply(PendingAgentReplyKind::SessionLoad)
             .unwrap();
-        deliver_to(&mut app, generation, Ok(())).await;
-        assert!(!memory.session_meta("3fa2c1").await.unwrap().archived);
+        deliver_to(
+            &mut app,
+            generation,
+            Ok(Some("Restored fix the bridge".to_string())),
+        )
+        .await;
         assert!(
-            app.conversation.transcript.pending_blocks.iter().any(
-                |block| matches!(block, crate::turn::TurnBlock::System { text } if text == "Restored fix the bridge")
-            ),
+            said(&app).contains(&"Restored fix the bridge".to_string()),
             "{:?}",
-            app.conversation.transcript.pending_blocks
+            said(&app)
         );
     }
 
-    async fn deliver_to(app: &mut App, generation: u64, result: Result<(), String>) {
+    async fn deliver_to(app: &mut App, generation: u64, result: Result<Option<String>, String>) {
         deliver(
             app,
             PendingReplyEvent::new(
@@ -333,7 +322,7 @@ mod tests {
                 PendingReplyPayload::SessionLoad {
                     session_id: "3fa2c1".to_string(),
                     prompts: Vec::new(),
-                    result: Ok(Ok(())),
+                    result: Ok(Ok(None)),
                 },
             ),
         )
@@ -395,7 +384,7 @@ mod tests {
                 PendingReplyPayload::SessionLoad {
                     session_id: "3fa2c1".to_string(),
                     prompts: Vec::new(),
-                    result: Ok(Ok(())),
+                    result: Ok(Ok(None)),
                 },
             ),
         )
@@ -442,7 +431,7 @@ mod tests {
         route
     }
 
-    async fn deliver_load(app: &mut App, result: Result<(), String>) {
+    async fn deliver_load(app: &mut App, result: Result<Option<String>, String>) {
         let generation = app
             .pending_reply
             .pending
@@ -480,7 +469,7 @@ mod tests {
         assert_eq!(app.permission_mode(), Mode::Auto, "the loading session's");
         assert_ne!(app.profile(), default_profile, "the loading session's");
 
-        deliver_load(&mut app, Ok(())).await;
+        deliver_load(&mut app, Ok(None)).await;
         assert!(crate::events::can_dispatch_queued_turn(&app));
         assert_eq!(app.permission_mode(), Mode::Auto);
         assert_ne!(app.profile(), default_profile);
@@ -733,7 +722,10 @@ mod tests {
         app.session_id = Some("old".to_string());
         let (op_tx, mut op_rx) = mpsc::channel(8);
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-        for (result, ended) in [(Err("no such session".to_string()), false), (Ok(()), true)] {
+        for (result, ended) in [
+            (Err("no such session".to_string()), false),
+            (Ok(None), true),
+        ] {
             start_session_load(&mut app, &op_tx, &pending_tx, "3fa2c1".to_string()).await;
             assert!(matches!(
                 op_rx.recv().await,
@@ -769,7 +761,7 @@ mod tests {
             PendingReplyPayload::SessionLoad {
                 session_id: "3fa2c1".to_string(),
                 prompts: Vec::new(),
-                result: Ok(Ok(())),
+                result: Ok(Ok(None)),
             },
         );
         handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
@@ -799,7 +791,7 @@ mod tests {
                 PendingReplyPayload::SessionLoad {
                     session_id: "a".to_string(),
                     prompts: Vec::new(),
-                    result: Ok(Ok(())),
+                    result: Ok(Ok(None)),
                 },
             ),
         )

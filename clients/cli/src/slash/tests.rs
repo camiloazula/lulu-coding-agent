@@ -998,6 +998,44 @@ async fn resume_leaves_archived_sessions_out_and_archived_lists_them_alone() {
     assert_eq!(sheet_ids(&app), ["away"]);
 }
 
+/// The palette's recent sessions leave archived ones out: typing an
+/// archived session's words finds nothing to load, a kept one's loads it.
+#[tokio::test]
+async fn the_palette_leaves_archived_sessions_out() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let home = tempfile::TempDir::new().unwrap();
+    let (mut app, memory) =
+        app_with_sessions(&home, None, &[("kept", "keptwords"), ("away", "awaywords")]).await;
+    agent::sessions::archive(memory.as_ref(), "away", true, false).await;
+    for (typed, loads) in [("awaywords", false), ("keptwords", true)] {
+        session::open_palette(&mut app).await;
+        let (mut cfg, mut global) = (
+            app.settings.config.clone(),
+            app.settings.global_config.clone(),
+        );
+        let writer = agent::config_writer::ConfigWriter::test_sink();
+        for ch in typed.chars() {
+            app.panel.handle_key(
+                KeyEvent::from(KeyCode::Char(ch)),
+                &mut cfg,
+                &mut global,
+                &writer,
+            );
+        }
+        let action = app.panel.handle_key(
+            KeyEvent::from(KeyCode::Enter),
+            &mut cfg,
+            &mut global,
+            &writer,
+        );
+        assert_eq!(
+            matches!(action, panels::PanelAction::LoadSession(_)),
+            loads,
+            "{typed}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn session_subcommands_are_case_insensitive_like_acp() {
     let home = tempfile::TempDir::new().unwrap();

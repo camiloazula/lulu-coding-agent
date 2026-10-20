@@ -6,8 +6,9 @@
 //! and what follows (the TUI's new conversation, the app's closed agent).
 //!
 //! The agent loads and saves a session by id on every turn, so a session whose
-//! turn runs is never deleted or archived: its save would bring it back, or
-//! list it again (`docs/design/sessions.md`).
+//! turn runs is never deleted (its save would bring it back) or archived (a
+//! session in use is not put away under the person using it)
+//! (`docs/design/sessions.md`).
 
 use capabilities_core::{MemoryError, SessionMemory, SessionMeta};
 
@@ -128,14 +129,28 @@ pub async fn restore_if_archived(memory: &dyn SessionMemory, id: &str) -> Option
 /// The saved sessions a list shows, newest first, at most `limit`: those not
 /// archived, or with `archived` those that are, alone. The memory capability
 /// lists them all; this is the one place a frontend's list leaves some out.
+///
+/// A listing reads one file per session, so this asks for `limit` of them and
+/// asks again with twice the window only while the sessions it wants are not
+/// found and the listing came back full: a list of five reads about five.
 pub async fn listed(memory: &dyn SessionMemory, limit: usize, archived: bool) -> Vec<SessionMeta> {
-    memory
-        .list_sessions(usize::MAX)
-        .await
-        .into_iter()
-        .filter(|meta| meta.archived == archived)
-        .take(limit)
-        .collect()
+    if limit == 0 {
+        return Vec::new();
+    }
+    let mut window = limit;
+    loop {
+        let listing = memory.list_sessions(window).await;
+        let full = listing.len() >= window;
+        let found: Vec<SessionMeta> = listing
+            .into_iter()
+            .filter(|meta| meta.archived == archived)
+            .take(limit)
+            .collect();
+        if found.len() >= limit || !full {
+            return found;
+        }
+        window = window.saturating_mul(2);
+    }
 }
 
 #[cfg(test)]
@@ -288,5 +303,33 @@ mod tests {
         assert_eq!(ids(listed(&memory, 10, false).await), [kept]);
         assert_eq!(ids(listed(&memory, 10, true).await), [away]);
         assert!(listed(&memory, 0, false).await.is_empty());
+    }
+
+    /// The newest sessions being archived do not use up the list's room: it
+    /// reaches past them for `limit` that are not, and the archived list is
+    /// the other way round.
+    #[tokio::test]
+    async fn archived_sessions_at_the_top_do_not_eat_the_limit() {
+        let home = tempfile::tempdir().unwrap();
+        let memory = FileMemory::at(home.path().to_path_buf());
+        let mut ids = Vec::new();
+        for n in 0..6 {
+            ids.push(saved(&memory, &format!("session {n}")).await);
+            tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+        }
+        // The newest four are put away; the two oldest are not.
+        for id in &ids[2..] {
+            archive(&memory, id, true, false).await;
+        }
+        let ids_of = |sessions: Vec<SessionMeta>| -> Vec<String> {
+            sessions.into_iter().map(|meta| meta.id).collect()
+        };
+        assert_eq!(
+            ids_of(listed(&memory, 2, false).await),
+            [ids[1].clone(), ids[0].clone()]
+        );
+        assert_eq!(ids_of(listed(&memory, 3, true).await).len(), 3);
+        assert_eq!(listed(&memory, 10, true).await.len(), 4);
+        assert_eq!(listed(&memory, 10, false).await.len(), 2);
     }
 }

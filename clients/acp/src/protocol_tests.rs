@@ -65,6 +65,9 @@ struct Seen {
     refreshes: usize,
     /// `Cancel`s that came right after a denied approval, stopping the turn.
     stops_after_deny: usize,
+    /// The words the agent's `LoadSession` replies with for a session, as
+    /// for an archived one it takes out of the archive.
+    restores: HashMap<String, String>,
 }
 
 /// A prompt the scripted agent answers with some text and then a run error.
@@ -280,8 +283,12 @@ fn scripted_agent(
                 AgentOp::LoadSession { session_id, reply } => {
                     modes.remove(&session_id);
                     profiles.remove(&session_id);
-                    record.lock().unwrap().loaded.push(session_id);
-                    let _ = reply.send(Ok(()));
+                    let restored = {
+                        let mut seen = record.lock().unwrap();
+                        seen.loaded.push(session_id.clone());
+                        seen.restores.get(&session_id).cloned()
+                    };
+                    let _ = reply.send(Ok(restored));
                 }
                 AgentOp::ResetSession { session_id, reply } => {
                     modes.remove(&session_id);
@@ -1932,6 +1939,63 @@ async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
     );
 }
 
+/// An editor reopening the thread of an archived conversation (`session/load`)
+/// takes it out of the archive, and is told in the agent's words.
+#[tokio::test]
+async fn reopening_an_archived_session_says_it_was_restored() {
+    let (id, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let id = saved_session(harness).await?;
+        agent::sessions::archive(harness.store.as_ref(), &id, true, false).await;
+        harness
+            .seen
+            .lock()
+            .unwrap()
+            .restores
+            .insert(id.clone(), "Restored earlier".to_string());
+        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+            .block_task()
+            .await?;
+        cx.send_request(LoadSessionRequest::new(id.clone(), harness.dir.0.clone()))
+            .block_task()
+            .await?;
+        Ok(id)
+    })
+    .await;
+    assert_eq!(harness.seen.lock().unwrap().loaded, [id]);
+    let client = harness.client.lock().unwrap();
+    assert!(
+        agent_messages(&client).contains(&"Restored earlier".to_string()),
+        "{:?}",
+        agent_messages(&client)
+    );
+}
+
+/// `session/list` leaves archived sessions out, as `/resume list` does.
+#[tokio::test]
+async fn the_editors_session_list_leaves_archived_sessions_out() {
+    let ((kept, _away, listed), _harness) =
+        run("allow", Some("openai:alpha"), async |cx, harness| {
+            let kept = saved_session(harness).await?;
+            let away = saved_session(harness).await?;
+            agent::sessions::archive(harness.store.as_ref(), &away, true, false).await;
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            let listed = cx
+                .send_request(ListSessionsRequest::new().cwd(harness.dir.0.clone()))
+                .block_task()
+                .await?;
+            Ok((kept, away, listed))
+        })
+        .await;
+    let ids: Vec<&str> = listed
+        .sessions
+        .iter()
+        .map(|info| info.session_id.0.as_ref())
+        .collect();
+    assert_eq!(ids, [kept.as_str()]);
+}
+
 #[tokio::test]
 async fn an_unknown_session_reopens_empty_under_its_id() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
@@ -3252,10 +3316,17 @@ async fn resume_list_leaves_archived_out_and_archived_lists_them_alone() {
         let kept = saved_session(harness).await?;
         let away = saved_session(harness).await?;
         agent::sessions::archive(harness.store.as_ref(), &away, true, false).await;
+        // The agent's load takes an archived session out of the archive and
+        // says so (tested in the session layer); the fake answers as it would.
+        harness
+            .seen
+            .lock()
+            .unwrap()
+            .restores
+            .insert(away.clone(), "Restored earlier".to_string());
         prompt(&cx, &a, "/resume list").await?;
         prompt(&cx, &a, "/resume --archived").await?;
         prompt(&cx, &a, &format!("/resume load {away}")).await?;
-        prompt(&cx, &a, "/resume --archived").await?;
         Ok((kept, away))
     })
     .await;
@@ -3273,7 +3344,6 @@ async fn resume_list_leaves_archived_out_and_archived_lists_them_alone() {
     );
     assert!(said[1].contains("archived"), "marked: {}", said[1]);
     assert!(said[2].contains("Restored earlier"), "{}", said[2]);
-    assert_eq!(said[3], "No archived sessions found.");
 }
 
 /// `/resume delete <id>` asks first (§9.11): a permission request titled

@@ -577,10 +577,10 @@ impl Agent {
                     // then runs the session boundary; turns reload the
                     // transcript by the id they carry.
                     match self.bundle.open_session(&session_id).await {
-                        Ok(()) => {
+                        Ok(restored) => {
                             self.bundle.reset_session_of(&session_id).await;
                             self.emit_context_usage(&session_id, &event_tx).await;
-                            let _ = reply.send(Ok(()));
+                            let _ = reply.send(Ok(restored));
                         }
                         Err(error) => {
                             let _ = reply.send(Err(error));

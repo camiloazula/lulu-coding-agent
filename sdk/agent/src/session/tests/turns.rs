@@ -337,7 +337,7 @@ async fn load_session_resets_capability_session_state() {
         })
         .await
         .unwrap();
-    assert_eq!(reply_rx.await.unwrap(), Ok(()));
+    assert_eq!(reply_rx.await.unwrap(), Ok(None));
     op_tx.send(AgentOp::Shutdown).await.unwrap();
     handle.await.unwrap();
 
@@ -481,7 +481,7 @@ async fn load_session_publishes_the_loaded_conversations_gauge() {
         })
         .await
         .unwrap();
-    assert_eq!(reply_rx.await.unwrap(), Ok(()));
+    assert_eq!(reply_rx.await.unwrap(), Ok(None));
     let loaded = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             if let Some(AgentEvent::ContextUsage { used_tokens, .. }) = event_rx.recv().await {
@@ -492,6 +492,48 @@ async fn load_session_publishes_the_loaded_conversations_gauge() {
     .await
     .unwrap();
     assert!(loaded > empty);
+    agent_task.request_shutdown();
+    agent_task.await.unwrap();
+}
+
+/// `LoadSession` is the one way every frontend opens a session, so it takes
+/// an archived one out of the archive and the reply carries the words; a
+/// session that is not archived replies with none.
+#[tokio::test]
+async fn load_session_restores_an_archived_session_and_says_so() {
+    let workspace = WorkspaceGuard::new("load-restores");
+    let (agent, store) = workspace.agent_with_memory("ok", 128_000);
+    let id = "20260925-load-restores";
+    store
+        .save_transcript(
+            id,
+            &[Message::user("fix the bridge")],
+            "text-test-model",
+            ".",
+        )
+        .await
+        .unwrap();
+    let (op_tx, _event_rx, agent_task) = agent.start();
+    let load = async |op_tx: &mpsc::Sender<AgentOp>| {
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        op_tx
+            .send(AgentOp::LoadSession {
+                session_id: id.into(),
+                reply: reply_tx,
+            })
+            .await
+            .unwrap();
+        reply_rx.await.unwrap()
+    };
+    assert_eq!(load(&op_tx).await, Ok(None));
+
+    store.set_archived(id, true).await.unwrap();
+    assert_eq!(
+        load(&op_tx).await,
+        Ok(Some("Restored fix the bridge".to_string()))
+    );
+    assert!(!store.session_meta(id).await.unwrap().archived);
+    assert_eq!(load(&op_tx).await, Ok(None), "restored once");
     agent_task.request_shutdown();
     agent_task.await.unwrap();
 }

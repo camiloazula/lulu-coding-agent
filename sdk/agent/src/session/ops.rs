@@ -56,10 +56,12 @@ pub enum AgentOp {
     /// session boundary for `session_id` alone (its capability state is
     /// dropped, so it starts at the configured defaults; other sessions keep
     /// theirs), and publish its context gauge. The agent stores nothing;
-    /// later ops name the id themselves.
+    /// later ops name the id themselves. A session in the archive is taken
+    /// out of it, and the reply carries the words of that, `Restored <title>`,
+    /// for the frontend to say.
     LoadSession {
         session_id: String,
-        reply: oneshot::Sender<Result<(), String>>,
+        reply: oneshot::Sender<Result<Option<String>, String>>,
     },
     /// Session boundary for `session_id` alone, with nothing to load: its
     /// capability state is dropped and every other session keeps its own.

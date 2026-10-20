@@ -24,6 +24,14 @@ pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
     );
 }
 
+/// `ctrl+k`: the palette, with the recent sessions that are not archived.
+pub(crate) async fn open_palette(app: &mut App) {
+    let memory = std::sync::Arc::clone(&app.settings.capabilities.memory);
+    let sessions =
+        agent::sessions::listed(memory.as_ref(), panels::palette::RECENT_SESSIONS, false).await;
+    app.open_palette(&sessions);
+}
+
 /// `/archive`: put this session away and start a new one, as `/clear` does
 /// (the archived conversation is kept: `/resume --archived` finds it). The
 /// words and the refusals are the SDK's (`agent::sessions`). Returns whether

@@ -82,10 +82,17 @@ added by a frontend.
   the outcome in one set of words for every frontend, as `delete` does:
   `Archived <title>`, `Restored <title>` (the id for a session with no title),
   `Session not found: <id>`, and, while a turn of the session runs or waits (or
-  a load of it is pending), `present::session_in_use`, the reason Delete has:
-  the turn's save would list it again. `archive_current` is `/archive`'s form
+  a load of it is pending), `present::session_in_use`: a session in use is not
+  put away under the person using it (Delete's reason, that the turn's save
+  would bring it back, is not this one). `archive_current` is `/archive`'s form
   (`present::ARCHIVE_NOTHING_SAVED`, "send a message first", for a session not
-  saved yet). `restore_if_archived` is what opening an archived session does.
+  saved yet). `restore_if_archived` is what opening an archived session does,
+  and the agent does it where every frontend opens one: `AgentOp::LoadSession`
+  takes the session out of the archive and its reply carries the words
+  (`Restored <title>`; a restore that fails fails the load). So `/resume`,
+  `lulu --session <id>`, ACP's `session/load` (an editor reopening the thread
+  of a conversation archived under its id) and the app's sidebar all restore, and
+  none can leave an archived session taking turns.
 - **Who sets it.** `/archive` in the terminal and in an editor. The TUI
   archives the session it is in and starts a new id, as its `/clear` does (the
   archived conversation is kept). ACP continues the editor's thread in a new
@@ -93,8 +100,7 @@ added by a frontend.
   `/clear` it does not keep the conversation's id, since the next turn would
   save over the archived conversation. `/resume` (TUI), `/resume list` (ACP) and
   the TUI's palette leave archived sessions out; `/resume --archived` lists
-  them alone, each marked `archived`, and loading one restores it
-  (`Restored <title>`).
+  them alone, each marked `archived`.
 
 ## The agent is a pure appender of turn history
 

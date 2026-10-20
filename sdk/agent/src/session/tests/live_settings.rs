@@ -494,7 +494,7 @@ async fn a_loaded_session_starts_at_the_default() {
         })
         .await
         .unwrap();
-    assert_eq!(loaded.await.unwrap(), Ok(()));
+    assert_eq!(loaded.await.unwrap(), Ok(None));
     ctx.session_state = states.get(id);
     assert_eq!(permission.mode(&ctx), capability_permission::Mode::Default);
     stop(task).await;
@@ -586,7 +586,7 @@ async fn loading_or_clearing_one_session_keeps_the_others_modes() {
         })
         .await
         .unwrap();
-    assert_eq!(answer.await.unwrap(), Ok(()));
+    assert_eq!(answer.await.unwrap(), Ok(None));
     assert_eq!(mode_of(loaded), capability_permission::Mode::Bypass);
     assert_eq!(mode_of("session-a"), capability_permission::Mode::Default);
 
