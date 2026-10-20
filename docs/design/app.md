@@ -210,8 +210,9 @@ in editor, copy) has an accessible label.
 ## 6. Keys, the mouse, the system
 
 The grammar is tui.md §6 with the platform modifier: `⌘` where the TUI
-says `ctrl`. `esc` is the same ladder; letters filter; `enter` is the one
-key that acts on the focused row. New to the app: `⌘N` a session in the
+says `ctrl`. `esc` is the same ladder; letters filter where a list has a filter
+(§9.12 says which) and jump to a row elsewhere; `enter` is the one key that
+acts on the focused row. New to the app: `⌘N` a session in the
 current workspace, `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9`
 switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
 `⌘,` settings, `⌘W` closes the palette, the context inspector, the `@`
@@ -480,7 +481,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.9 | Notice | `→ ` and one line in muted | own row |
 | 9.10 | Problem states | A block: glyph and bold title in its colour, the cause, then buttons: Resume / Start over / Try another model…; Try again / Compact the conversation / Cap the context window…; the first is primary. `enter` on an empty composer is still the first button | own block, own button (`cards/button.rs`) |
 | 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter (a revert's question has two, Allow once and Deny: no rule covers a revert, so it never offers to allow it for the session). A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card; the notification is own too (`views/toast.rs`) and, with the window behind, gpui's system one |
-| 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, an **overlay**: centred on the workspace (the conversation and the pane beside it, under the strip), both ways, on a scrim (`scrim`), never taller than that room less a 24 px margin, so its list is what scrolls and it cannot leave the window at any size; a press on the scrim closes it and is not passed to what is under it (the tray's facts and the meter under it cannot be pressed while it is open). Every overlay, the palette and the commit dialog too, is this one shell (`popover::overlay`, with a placement: centred, or a distance from the top) and shows one at a time; a title row with scope and `⌘S` where a save applies; a filter; rows in groups; a detail line (the focused row's, else the sheet's note, as the TUI's: `/effort` shows its note, `/status` the Warnings note); a keys row. A **window** for Settings and Help (§10): sections on the left, content on the right, fields that save as you leave them. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch beside its word | own popover shell (`views/popover.rs`) over a `popover::Sheet` model; Settings and Help are windows with `TitleBar`, own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input` |
+| 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, an **overlay**: centred on the workspace (the conversation and the pane beside it, under the strip), both ways, on a scrim (`scrim`), never taller than that room less a 24 px margin, so its list is what scrolls and it cannot leave the window at any size; a press on the scrim closes it and is not passed to what is under it (the tray's facts and the meter under it cannot be pressed while it is open). Every overlay, the palette and the commit dialog too, is this one shell (`popover::overlay`, with a placement: centred, or a distance from the top) and shows one at a time; a title row with scope and `⌘S` where a save applies; a filter on the open-ended lists only (the table under "The composer, the tray and the popovers"); rows in groups; a detail line (the focused row's, else the sheet's note, as the TUI's: `/effort` shows its note, `/status` the Warnings note); a keys row. A **window** for Settings and Help (§10): sections on the left, content on the right, fields that save as you leave them. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch beside its word | own popover shell (`views/popover.rs`) over a `popover::Sheet` model; Settings and Help are windows with `TitleBar`, own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input` |
 | 9.13 | Palette | The overlay of §9.12 on its scrim, 640 px, 120 px from the top (the one overlay that is not centred: its list grows downward as you type, so its filter must stay where it is); filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings window on its section: the rows are `Section › Row` over §10's twelve sections, named by `sections::Section`, the one list the window's navigation reads too. The filter is the first and largest thing in it: a search icon in `hint`, the typed text at 15 px (`theme::FILTER_SIZE`, the Files dialog's too) and a placeholder in `hint`, not the first design's `⌘K` label | `Command` (`filterable(false)`, `searchable(false)`, the TUI's rules) under a header of its own: an `Input` at `FILTER_SIZE`, because `Command` fixes the size of the field it draws itself; a bordered key cap of its own (`views/keycap.rs`) |
 | 9.14 | File dialog | An overlay on the shell of §9.12, centred on the workspace (§9.12) and 640 px wide, opened by an `@` that starts a word (the start of the text or after whitespace: `me@home` is an address, not a mention) and that an edit typed or pasted: a caret that moves into a mention already written (`←` after a file was inserted, a click at its end), a message recalled from the history or put in the box by code, and typing on in a mention `esc` closed open nothing. Shaped like the palette (§9.13): the filter is the first row and the largest thing in it, with no `Files` title and no `filter` label: a search icon in `hint`, then the typed text at 15 px (`theme::FILTER_SIZE`) in mono, a 2 px `accent` caret, and the placeholder `a name, or a folder ending in /` in `hint` (13 px) while nothing is typed. The folder it is in is a `hint` prefix before the typed text, like a shell's prompt (`clients/` before `ap`; nothing at the workspace root), so `←` and `→` visibly move it; it is the part of the filter up to its last `/`, so the SDK's picker is told what it always was. The workspace is the footer's, on its left in `hint`: `in ~/Development/lulu-coding-agent · 2 selected` (the count only when something is selected), cut from the left when long (the window's home folder, fixed to `/Users/you` while its clock is held still, so the board reads the same on every machine); the keys are on its right. It takes the keyboard on the frame it opens, so no key reaches the composer first, and has a filter of its own: what was typed after the `@` when it opened is the filter to begin with, and everything typed after goes to the filter, never to the composer, whose text keeps the `@` until the dialog writes over it. Each row has a checkbox (15 px, a `hint` border, filled in `accent` with a tick in the background's colour when selected), then the TUI's row (`agent::file_picker`, which the TUI calls too, its goldens unchanged) in mono 13 px: a path with the folder it sits in muted and the filter's match in `accent` bold as the palette's, and on the right in `hint` `folder · N files` (every file below it) for a folder or the file's size (`4.1 KB`, from `FileEntry::len`, which the one walk reads) for a file, from the SDK's one walk (`workspace_fs::walk_nofollow`: six folders deep, 5,000 entries, hidden files and build folders left out), read off the window's thread each time a mention starts, so a file made a moment ago is found; it lists up to 200 rows (`file_picker::DIALOG_LIMIT`; the terminal's list is 20) and scrolls, to the focused row when it moves and not on every frame, so a wheel scroll stays where it was put. `↑↓` move, `space` (or a press on a row) selects a file or a folder, any number, and the selection stays while the filter changes; `→` goes into the focused folder (the filter becomes `dir/`) and `←` up one folder (from `src/ma` to the top, from `clients/cli/` to `clients/`); `enter` writes every row selected, in the order they were selected, in place of the whole mention (to its end, not only to the caret: opened in the middle of a word, the rest of the word goes) as `@path` mentions separated by a space and followed by one unless a space already follows (a folder with its `/`), the text after it kept and the caret after the last mention, and with nothing selected it writes the focused file (a folder is gone into instead); `tab` writes the focused file alone, the caret against it and no space, as the terminal's `tab` does, whatever is selected (a folder is gone into); a double press on a row writes exactly that row and nothing else selected (the first press selected it, the second lets it go; a folder is gone into); `backspace` edits the filter and on an empty one backs out of the dialog, the `@` kept, so the next `backspace` takes the `@` away. The footer says where the dialog lists from and counts (`in ~/… · 2 selected`) and has the keys (↑↓ move, space select, ← → up or into a folder, enter insert, esc close; `tab` is bound in the dialog's key context but not listed there, the footer having no room for a sixth key). A path's spaces, backslashes and a leading `~` are written escaped as a dropped file's are (`agent::file_picker::mention`, `attach::escape`), so the model reads the file and the composer colours it whole. `esc` or a press on the scrim closes it and writes back exactly what was typed after the `@` (`@READ` stays `@READ`, the caret after it), and it stays closed until the caret leaves that mention (the ladder's first rung, `agent::ladder`'s surface, above a running turn's stop). A popover, the palette or the inspector opening closes it; a question that arrives does not take the keyboard from it (a letter typed in its filter never answers the question: `surface_open` counts the dialog) and has it once `esc` closes the dialog. Help lists its keys under File picker | `popover::overlay` and `views::files` (the presentation and the keys), over `agent::file_picker::Picker`, which holds the dialog's state for every frontend: the filter, the rows, the selection, going into and up out of folders, the text it writes (`started_by_edit`, `open_dialog`, `enter`, `leave`), with its own tests; the terminal drives the same `Picker` inline, one row, and its goldens are unchanged |
 | 9.15 | Detail view | The review pane's Steps tab (§14) | own panel (§14 says why not `Dock`) |
@@ -541,6 +542,38 @@ How they are built, where it differs from the first design, and why:
   the reason alone (`present::Frontend::App`'s words: no terminal key), and
   links to Providers, a Settings section, which opens on that provider (#462): keys are entered there and are
   kept in the OS keyring, never in the config file.
+- **Only open-ended overlays have a filter** (#530). A filter earns its room
+  where the length of the list depends on the user's data and can grow
+  without limit; a fixed set or a read-only report has nothing to narrow, and
+  a filter row over three choices invites typing into nothing. The ruling:
+
+  | Overlay | Filter |
+  |---|---|
+  | Palette (§9.13) | yes |
+  | Files (§9.14) | yes |
+  | Model | yes |
+  | Skills | yes |
+  | Mode | no |
+  | Profile | no |
+  | Effort | no |
+  | Clear, and every asks-first sheet | no |
+  | Status (read only, it scrolls) | no |
+  | Context inspector (§9.19) | no |
+  | Commit dialog | no |
+
+  A sheet's `filterable` is set by the builder that makes it
+  (`popovers.rs`, as `Filter::Open` or `Filter::None`, an argument of
+  `Sheet::new` so a new builder cannot compile without choosing; Model and
+  Skills are open), never derived from how many rows it has, and the filter row
+  is drawn only for an open one.
+  On a sheet without a filter, letters never filter: a letter moves the focus
+  to the next row that can be chosen whose label starts with it (any case,
+  wrapping past the end, a locked row skipped; a letter nothing starts with
+  leaves the focus), as a macOS menu does; repeating a letter walks the rows
+  that share it. `space` does nothing there (no such sheet has a switch);
+  `↑↓`, `enter`, `⌘S` where it saves, and `esc` are as everywhere. The terminal keeps its letter filter on
+  every sheet (tui.md §9.12). Help's Popovers rows say it: letters filter on
+  Model and Skills and jump elsewhere.
 - **Commands**: `/model`, `/mode`, `/effort`, `/thinking` and `/profile` open
   their popover (their arguments are not read yet); `/context` and `/compact`
   are the inspector's, `/aside`, `/retry` and `!cmd` the cards', the setting
@@ -851,7 +884,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the twenty-four boards again and writes the references that no longer match
+renders the twenty-five boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -870,7 +903,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Twenty-four boards, forty-eight references (each board is `app-<name>-dark.png` and
+Twenty-five boards, fifty references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -885,6 +918,7 @@ Twenty-four boards, forty-eight references (each board is `app-<name>-dark.png` 
 | Approval, two workspaces | `app-approval-sessions-dark.png`, `app-approval-sessions-light.png` | 1440 × 900 | The sidebar marking this session and another workspace's as waiting, and that session's question as a notification with Allow once / Deny / Open session |
 | Close ask | `app-close-ask-dark.png`, `app-close-ask-light.png` | 1440 × 900 | `⌘W` pressed on a session whose turn runs: the card over the top of the window asking `Close “Refactor the bridge”?`, with Close session, Keep open and the keys `⌘W` closes and `⏎` or `esc` keeps (§13) |
 | Model popover | `app-model-popover-dark.png`, `app-model-popover-light.png` | 1440 × 900 | The tray's model chosen to open: the popover centred on the workspace over its scrim, with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
+| Effort popover | `app-effort-popover-dark.png`, `app-effort-popover-light.png` | 1440 × 900 | `/effort` on a cloud model: a popover of a fixed set, so no filter row (§9.12), the title row with `⌘S`, the thinking and effort groups with their locked rows, the note on its detail line, the list's own 8 px of padding under the title rule |
 | Context inspector | `app-context-dark.png`, `app-context-light.png` | 1440 × 900 | The meter at 82% opened: the inspector centred on the workspace over its scrim, the stacked bar and its legend, what compacting would free, Compact now |
 | Context inspector, limits | `app-context-limits-dark.png`, `app-context-limits-light.png` | 1440 × 900 | The same with Engine and limits… opened: `/model`'s read-only rows inside the popover |
 | States | `app-states-dark.png`, `app-states-light.png` | 1100 × 900 | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray |
@@ -1529,3 +1563,15 @@ How the transcript differs from the first design, and what it adds:
   prefix; the picker's state, the multiple selection and what `enter` writes
   are as before. `FileEntry` gained `len`, the size the walk already read,
   for a file's row.
+- **Only open-ended overlays have a filter (#530).** Since #523 every popover
+  drew a filter row; now `popover::Sheet` has a `filterable` the builder sets
+  (Model and Skills), and `views::popover` draws the row only for those. On
+  the others a letter jumps to the next choosable row whose label starts with
+  it (`Sheet::type_char`), and `space` does nothing. Help's
+  Popovers rows gained `letters`; a popover's own keys row leaves it out. The
+  choice is an argument of `Sheet::new` (`popover::Filter`). The Mode,
+  Profile, Effort, Clear and Status sheets lost their filter row; the new
+  `app-effort-popover` board pins one without it (and its 8 px of list
+  padding), `app-model-popover` keeps its own (the headless `commands` flow
+  asserts the Status sheet has no filter row, that letters jump on it, and that
+  Skills has one).

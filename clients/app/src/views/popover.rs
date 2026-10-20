@@ -1,6 +1,7 @@
 //! A popover from the tray (`app.md` §9.12): 540 px, `surface`, a `hint`
 //! border (it has the keyboard), centred over the session on a scrim. A title row
-//! with its scope and `⌘S` where a save applies, a filter, rows in groups, a
+//! with its scope and `⌘S` where a save applies, a filter only where the list
+//! is open-ended (the model list, the skills), rows in groups, a
 //! detail line for the focused row and a keys row. What it shows is a
 //! `popover::Sheet`; this draws it and turns its keys into answers.
 
@@ -14,7 +15,7 @@ use gpui_kit::{
 
 use super::composer::Open;
 use super::Workspace;
-use crate::keymap::{Binding, Context as KeyContext, BINDINGS};
+use crate::keymap::{Binding, Context as KeyContext, BINDINGS, POPOVER_LETTERS};
 use crate::popover::{Answer, Kind, Row, Sheet};
 use crate::theme::{mono, tokens, Tokens};
 
@@ -113,7 +114,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
             ws.popover_key(event, window, cx);
         }))
         .child(title_row(sheet, &t, cx))
-        .child(filter_row(sheet, &t, cx))
+        .when(sheet.filterable(), |el| el.child(filter_row(sheet, &t, cx)))
         .child(list(open, &t, cx))
         .child(foot(sheet, &t));
     Some(overlay(
@@ -172,6 +173,7 @@ fn filter_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl In
     let filter = sheet.filter().to_string();
     h_flex()
         .id("popover-filter")
+        .test_support()
         .flex_none()
         .px(px(14.))
         .pt(px(10.))
@@ -241,6 +243,9 @@ fn list(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElemen
         .test_support()
         .px(px(14.))
         .pb(px(8.))
+        // The filter row gives the list its room above; without one the list
+        // keeps its own.
+        .when(!sheet.filterable(), |el| el.pt(px(8.)))
         .max_h(px(LIST_HEIGHT))
         .flex_shrink(1.)
         .min_h_0()
@@ -358,6 +363,7 @@ fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
                     .iter()
                     .filter(|binding| binding.context == KeyContext::Popover)
                     .filter(|binding| sheet.scope.saves() || binding.word != "Save as default")
+                    .filter(|binding| binding.word != POPOVER_LETTERS)
                     .map(|binding| {
                         h_flex()
                             .gap(px(4.))

@@ -5,10 +5,14 @@
 //! `popovers` builds one from the agent's facts. Nothing here touches a
 //! window, so its tests run without one.
 //!
-//! The rules are the TUI's sheet (`tui.md` §9.12): letters filter (space is
-//! a letter, matching label, description or group in any case), `↑↓` move
-//! over the rows that can be chosen (a locked row is skipped), `enter`
-//! chooses, `⌘S` chooses and saves as the default, `esc` closes.
+//! The rules are the TUI's sheet (`tui.md` §9.12), except for the filter: only
+//! a sheet that is `filterable` has one (the model list and the skills, whose
+//! length is the user's data), where letters filter (space is a letter,
+//! matching label, description or group in any case). On any other sheet a
+//! letter jumps to the next row whose label starts with it, as a macOS menu
+//! does, and never filters. `↑↓` move over the rows that can be chosen (a
+//! locked row is skipped), `enter` chooses, `⌘S` chooses and saves as the
+//! default, `esc` closes.
 
 /// What the popover's title row says about where a choice applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,6 +184,17 @@ pub enum Answer {
     Close,
 }
 
+/// Whether a sheet has a filter. A builder chooses, since it is not a thing to
+/// derive from a row count: only a list whose length is the user's data and can
+/// grow without limit is `Open`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Filter {
+    /// Letters filter the list and the filter row is drawn.
+    Open,
+    /// No filter row; a letter jumps to the next row it starts.
+    None,
+}
+
 /// A popover: its words, its rows, its filter and its focus.
 #[derive(Clone, Debug)]
 pub struct Sheet {
@@ -192,6 +207,9 @@ pub struct Sheet {
     pub note: Option<String>,
     /// What the list says when it has no rows.
     pub empty: String,
+    /// Whether the sheet has a filter. Set by the builder, never derived from
+    /// the rows: only a list whose length is the user's data has one.
+    filterable: bool,
     rows: Vec<Row>,
     filter: String,
     /// The focused row's id, kept across a refresh of the rows.
@@ -202,13 +220,14 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    pub fn new(title: &str, scope: Scope, rows: Vec<Row>) -> Self {
+    pub fn new(title: &str, scope: Scope, filter: Filter, rows: Vec<Row>) -> Self {
         let mut sheet = Self {
             title: title.to_string(),
             scope,
             corner: None,
             note: None,
             empty: "nothing to choose".to_string(),
+            filterable: matches!(filter, Filter::Open),
             rows,
             filter: String::new(),
             focus: None,
@@ -231,6 +250,11 @@ impl Sheet {
     pub fn with_empty(mut self, words: &str) -> Self {
         self.empty = words.to_string();
         self
+    }
+
+    /// Whether the sheet has a filter.
+    pub const fn filterable(&self) -> bool {
+        self.filterable
     }
 
     /// Every row, filtered or not.
@@ -288,10 +312,15 @@ impl Sheet {
         }
     }
 
-    /// A character typed: it goes on the filter, and the focus goes to the
-    /// first row that can be chosen.
+    /// A character typed. On a filterable sheet it goes on the filter, and
+    /// the focus goes to the first row that can be chosen; on any other it
+    /// jumps (`jump_to`) and the list is never narrowed.
     pub fn type_char(&mut self, ch: char) {
         if ch.is_control() {
+            return;
+        }
+        if !self.filterable {
+            self.jump_to(ch);
             return;
         }
         self.filter.push(ch);
@@ -299,8 +328,38 @@ impl Sheet {
         self.moved = true;
     }
 
-    /// `backspace`: one character off the filter.
+    /// A letter on a sheet without a filter: the focus goes to the next row
+    /// that can be chosen whose label starts with it, in any case, wrapping
+    /// past the end (and back to the focused row when it is the only one). A
+    /// locked row is skipped; a letter nothing starts with leaves the focus
+    /// where it is.
+    fn jump_to(&mut self, ch: char) {
+        let letter: String = ch.to_lowercase().collect();
+        let visible = self.visible();
+        let order: Vec<&Row> = visible
+            .iter()
+            .copied()
+            .filter(|row| row.actionable())
+            .collect();
+        let after = self
+            .focused()
+            .and_then(|focused| order.iter().position(|row| row.id == focused.id))
+            .map_or(0, |at| at + 1);
+        let target = (0..order.len())
+            .map(|step| order[(after + step) % order.len()])
+            .find(|row| row.label.to_lowercase().starts_with(&letter))
+            .map(|row| row.id.clone());
+        if let Some(id) = target {
+            self.focus = Some(id);
+            self.moved = true;
+        }
+    }
+
+    /// `backspace`: one character off the filter, if the sheet has one.
     pub fn backspace(&mut self) {
+        if !self.filterable {
+            return;
+        }
         self.filter.pop();
         self.focus = None;
         self.moved = true;
@@ -364,6 +423,7 @@ mod tests {
         Sheet::new(
             "Model",
             Scope::Session,
+            Filter::Open,
             vec![
                 Row::choice("a", "qwen3-coder", false).in_group("OLLAMA"),
                 Row::choice("b", "nemotron", true)
@@ -378,10 +438,25 @@ mod tests {
         )
     }
 
+    /// The same rows on a sheet with no filter.
+    fn plain() -> Sheet {
+        Sheet::new(
+            "Mode",
+            Scope::Session,
+            Filter::None,
+            sheet().rows().to_vec(),
+        )
+    }
+
     #[test]
     fn the_focus_starts_on_the_row_in_use() {
         assert_eq!(sheet().focused().unwrap().id, "b");
-        let none = Sheet::new("X", Scope::Session, vec![Row::choice("a", "a", false)]);
+        let none = Sheet::new(
+            "X",
+            Scope::Session,
+            Filter::None,
+            vec![Row::choice("a", "a", false)],
+        );
         assert_eq!(none.focused().unwrap().id, "a", "else the first row");
     }
 
@@ -418,6 +493,104 @@ mod tests {
         assert!(spaced.visible().is_empty(), "a space is filter text");
         spaced.type_char('\u{7}');
         assert_eq!(spaced.filter(), "3 c", "a control char is not text");
+    }
+
+    #[test]
+    fn a_sheet_without_a_filter_never_filters() {
+        let mut sheet = plain();
+        assert!(
+            !sheet.filterable(),
+            "a sheet is not filterable unless built so"
+        );
+        assert!(self::sheet().filterable());
+        for ch in "gpt".chars() {
+            sheet.type_char(ch);
+        }
+        assert_eq!(sheet.filter(), "", "letters never reach the filter");
+        assert_eq!(sheet.visible().len(), 5, "and the list is whole");
+        sheet.backspace();
+        assert_eq!(sheet.filter(), "");
+        assert_eq!(sheet.visible().len(), 5);
+    }
+
+    #[test]
+    fn a_letter_jumps_to_the_next_row_it_starts_wrapping_and_skipping_locked() {
+        let mut sheet = plain();
+        assert_eq!(sheet.focused().unwrap().id, "b", "starts on the one in use");
+        sheet.type_char('G');
+        assert_eq!(sheet.focused().unwrap().id, "e", "gpt-oss, in any case");
+        sheet.type_char('q');
+        assert_eq!(sheet.focused().unwrap().id, "a", "wraps past the end");
+        sheet.type_char('t');
+        assert_eq!(
+            sheet.focused().unwrap().id,
+            "a",
+            "thinking is locked and skipped; nothing else starts with t"
+        );
+        sheet.type_char('z');
+        assert_eq!(sheet.focused().unwrap().id, "a", "no row: the focus stays");
+        sheet.type_char('p');
+        assert_eq!(sheet.focused().unwrap().id, "d");
+        sheet.type_char('p');
+        assert_eq!(
+            sheet.focused().unwrap().id,
+            "d",
+            "alone, it stays on itself"
+        );
+        sheet.type_char(' ');
+        sheet.type_char('\u{7}');
+        assert_eq!(
+            sheet.focused().unwrap().id,
+            "d",
+            "space and controls do not jump"
+        );
+        assert_eq!(sheet.enter(false), Answer::Follow("d".into()));
+    }
+
+    #[test]
+    fn a_letter_on_a_sheet_with_nothing_to_choose_moves_nothing() {
+        let mut locked = Sheet::new(
+            "Effort",
+            Scope::Session,
+            Filter::None,
+            vec![
+                Row::locked("a", "thinking").describe("no switch"),
+                Row::locked("b", "effort").describe("no levels"),
+            ],
+        );
+        let before = locked.focused().map(|row| row.id.clone());
+        for ch in "teq".chars() {
+            locked.type_char(ch);
+        }
+        assert_eq!(locked.focused().map(|row| row.id.clone()), before);
+        assert_eq!(locked.visible().len(), 2, "and the list is whole");
+        assert_eq!(locked.enter(false), Answer::None);
+
+        let mut empty = Sheet::new("Status", Scope::ReadOnly, Filter::None, Vec::new());
+        empty.type_char('s');
+        empty.backspace();
+        assert!(empty.focused().is_none());
+        assert_eq!(empty.enter(false), Answer::None);
+    }
+
+    #[test]
+    fn repeating_a_letter_walks_the_rows_that_share_it() {
+        let mut sheet = Sheet::new(
+            "Profile",
+            Scope::Session,
+            Filter::None,
+            vec![
+                Row::choice("a", "auto", true),
+                Row::choice("b", "claude", false),
+                Row::choice("c", "agents", false),
+            ],
+        );
+        sheet.type_char('a');
+        assert_eq!(sheet.focused().unwrap().id, "c");
+        sheet.type_char('a');
+        assert_eq!(sheet.focused().unwrap().id, "a");
+        sheet.move_focus(1);
+        assert_eq!(sheet.focused().unwrap().id, "b", "the arrows still move");
     }
 
     #[test]
@@ -458,6 +631,7 @@ mod tests {
         let mut sheet = Sheet::new(
             "Mode",
             Scope::Session,
+            Filter::None,
             vec![
                 Row::choice("a", "a", true).detail("about a"),
                 Row::choice("b", "b", false),
@@ -479,6 +653,7 @@ mod tests {
         let mut sheet = Sheet::new(
             "Status",
             Scope::ReadOnly,
+            Filter::None,
             vec![
                 Row::fact("a", "Git", "main"),
                 Row::toggle("b", "skill", false),
