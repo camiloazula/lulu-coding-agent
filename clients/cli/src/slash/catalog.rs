@@ -45,6 +45,7 @@ pub(crate) struct BuiltinCommand {
 /// What a builtin command does; `dispatch_builtin` runs it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BuiltinHandler {
+    Archive,
     Aside,
     Browser,
     Capabilities,
@@ -79,6 +80,7 @@ impl BuiltinCommand {
     /// drift.
     const fn of(builtin: Builtin) -> Self {
         let (handler, shortcut) = match builtin {
+            Builtin::Archive => (BuiltinHandler::Archive, None),
             Builtin::Aside => (BuiltinHandler::Aside, None),
             Builtin::Browser => (BuiltinHandler::Browser, None),
             Builtin::Capabilities => (BuiltinHandler::Capabilities, None),

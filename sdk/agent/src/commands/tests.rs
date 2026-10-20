@@ -13,7 +13,8 @@ fn all_lists_every_variant_once() {
     /// `Websearch` must also become what this returns (by hand).
     const fn last() -> Builtin {
         match Builtin::Websearch {
-            Builtin::Aside
+            Builtin::Archive
+            | Builtin::Aside
             | Builtin::Browser
             | Builtin::Capabilities
             | Builtin::Clear
@@ -303,6 +304,11 @@ mod plan {
     fn resume_reads_its_forms() {
         assert_eq!(resume(""), Resume::Pick { limit: 50 });
         assert_eq!(resume("list"), Resume::Pick { limit: 20 });
+        assert_eq!(resume("--archived"), Resume::PickArchived { limit: 50 });
+        assert_eq!(
+            resume("list --ARCHIVED"),
+            Resume::PickArchived { limit: 20 }
+        );
         assert_eq!(resume("load abc"), Resume::Load("abc".to_string()));
         assert_eq!(resume("abc"), Resume::Load("abc".to_string()));
         assert_eq!(resume("delete abc"), Resume::Delete("abc".to_string()));

@@ -111,6 +111,11 @@ async fn dispatch_builtin(
     typed_arg: &str,
 ) -> SlashAction {
     match handler {
+        BuiltinHandler::Archive => {
+            if session::archive(app, op_tx).await {
+                return SlashAction::ClearScreen;
+            }
+        }
         BuiltinHandler::Aside => aside::aside(app, pending_tx, typed_arg),
         BuiltinHandler::Browser => info::browser(app),
         BuiltinHandler::Capabilities => info::capabilities(app),

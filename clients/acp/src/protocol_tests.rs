@@ -3192,6 +3192,90 @@ async fn title_names_the_threads_saved_conversation() {
     );
 }
 
+/// `/archive` puts the thread's saved conversation away and continues the
+/// thread in a new one: the editor's session id is the same, the archived
+/// conversation is kept (the next turn does not write over it), and before
+/// anything is saved it says to send a message first.
+#[tokio::test]
+async fn archive_puts_the_threads_conversation_away_and_moves_the_thread_on() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/archive").await?;
+        harness
+            .store
+            .save_transcript(
+                RESERVED_ID,
+                &[Message::user("fix the bridge")],
+                "openai:alpha",
+                &harness.dir.0.to_string_lossy(),
+            )
+            .await
+            .map_err(|e| util::internal_error(e.to_string()))?;
+        prompt(&cx, &sid, "/archive").await?;
+        prompt(&cx, &sid, "hello").await?;
+        Ok(())
+    })
+    .await;
+    let kept = harness.store.session_meta(RESERVED_ID).await.unwrap();
+    assert!(kept.archived, "kept, and put away");
+    assert_eq!(
+        harness
+            .store
+            .load_transcript(RESERVED_ID)
+            .await
+            .unwrap()
+            .len(),
+        1,
+        "the next turn did not write over it"
+    );
+    let client = harness.client.lock().unwrap();
+    assert_eq!(
+        agent_messages(&client)[..2],
+        [
+            agent::present::ARCHIVE_NOTHING_SAVED.to_string(),
+            format!(
+                "Archived fix the bridge. This thread continues in a new session: `{NEXT_RESERVED_ID}`."
+            ),
+        ]
+    );
+    let seen = harness.seen.lock().unwrap();
+    assert_eq!(seen.resets, [RESERVED_ID], "its session boundary ran");
+    assert_eq!(seen.chat_sessions, [NEXT_RESERVED_ID]);
+}
+
+/// `/resume list` leaves archived sessions out and `/resume --archived` lists
+/// them alone, marked; loading an archived one restores it and says so.
+#[tokio::test]
+async fn resume_list_leaves_archived_out_and_archived_lists_them_alone() {
+    let ((kept, away), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let a = initialize_and_open(&cx, &harness.dir.0).await?;
+        let kept = saved_session(harness).await?;
+        let away = saved_session(harness).await?;
+        agent::sessions::archive(harness.store.as_ref(), &away, true, false).await;
+        prompt(&cx, &a, "/resume list").await?;
+        prompt(&cx, &a, "/resume --archived").await?;
+        prompt(&cx, &a, &format!("/resume load {away}")).await?;
+        prompt(&cx, &a, "/resume --archived").await?;
+        Ok((kept, away))
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let said = agent_messages(&client);
+    assert!(
+        said[0].contains(&kept) && !said[0].contains(&away),
+        "{}",
+        said[0]
+    );
+    assert!(
+        said[1].contains(&away) && !said[1].contains(&kept),
+        "{}",
+        said[1]
+    );
+    assert!(said[1].contains("archived"), "marked: {}", said[1]);
+    assert!(said[2].contains("Restored earlier"), "{}", said[2]);
+    assert_eq!(said[3], "No archived sessions found.");
+}
+
 /// `/resume delete <id>` asks first (§9.11): a permission request titled
 /// `Delete session <id>?` with `Delete` and `Keep`; only `Delete` deletes,
 /// and a question closed unanswered keeps the session, over the wire.

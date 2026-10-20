@@ -43,6 +43,8 @@ pub fn command_parts(command: &str) -> (&str, &str) {
 /// alternatives (web search) has one command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Builtin {
+    /// `/archive`: put this session away, out of the session lists.
+    Archive,
     /// `/aside`: a side question (§9.17); not saved.
     Aside,
     /// `/browser`: Settings › Integrations, the browser row.
@@ -157,7 +159,8 @@ impl Entry {
 
 impl Builtin {
     /// Every builtin once, in the order a list shows them (alphabetical).
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
+        Self::Archive,
         Self::Aside,
         Self::Browser,
         Self::Capabilities,
@@ -189,6 +192,13 @@ impl Builtin {
     /// The table: one row per variant, each the data of §10.
     const fn entry(self) -> Entry {
         match self {
+            // Kept with the session (`SessionMemory::set_archived`); the
+            // session lists leave it out and `/resume --archived` finds it.
+            Self::Archive => Entry::new(
+                "archive",
+                "Put this session away: out of the session list, kept and restorable",
+            )
+            .keywords(&["hide", "put away"]),
             // A card in the TUI's live area (§9.17), a notice and the
             // answer in an editor; never saved.
             Self::Aside => Entry::new("aside", "Ask a side question; the answer is not saved")
@@ -246,7 +256,7 @@ impl Builtin {
             )
             .aliases(&["providers"]),
             Self::Resume => Entry::new("resume", "Load or delete a saved session")
-                .usage("id")
+                .usage("id | --archived")
                 .aliases(&["session", "sessions"]),
             // It starts a model turn, so it waits for the one in flight.
             Self::Retry => Entry::new("retry", "Run the last question again from scratch").waits(),

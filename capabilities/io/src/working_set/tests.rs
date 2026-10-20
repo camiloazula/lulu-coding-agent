@@ -32,6 +32,9 @@ impl SessionMemory for Layouts {
     async fn set_title(&self, _session_id: &str, _title: &str) -> Result<(), MemoryError> {
         Ok(())
     }
+    async fn set_archived(&self, _session_id: &str, _archived: bool) -> Result<(), MemoryError> {
+        Ok(())
+    }
     async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
         Err(MemoryError::NotFound(session_id.into()))
     }

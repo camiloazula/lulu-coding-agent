@@ -1,23 +1,27 @@
-//! Deleting a saved session, decided once for every frontend that lists them
-//! (the TUI's sheet and `/resume delete`, the app's sidebar): the refusal
-//! while a turn of the session runs, the call to the memory capability, and
-//! the words of every outcome. A frontend keeps what only it can know (is a
-//! turn of it running, which window to say it in) and what follows a delete
-//! (the TUI's new conversation, the app's closed agent).
+//! Deleting and archiving a saved session, decided once for every frontend
+//! that lists them (the TUI's sheet, `/resume delete` and `/archive`, the
+//! app's sidebar): the refusal while a turn of the session runs, the call to
+//! the memory capability, and the words of every outcome. A frontend keeps
+//! what only it can know (is a turn of it running, which window to say it in)
+//! and what follows (the TUI's new conversation, the app's closed agent).
 //!
 //! The agent loads and saves a session by id on every turn, so a session whose
-//! turn runs is never deleted: its save would bring it back
-//! (`docs/design/sessions.md`).
+//! turn runs is never deleted or archived: its save would bring it back, or
+//! list it again (`docs/design/sessions.md`).
 
-use capabilities_core::SessionMemory;
+use capabilities_core::{MemoryError, SessionMemory, SessionMeta};
 
 use crate::present;
 
-/// What deleting a session came to, with the words to say.
+/// What deleting or archiving a session came to, with the words to say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     /// The transcript and the session's workspace state are gone.
     Deleted(String),
+    /// The session is put away: out of every list, and kept.
+    Archived(String),
+    /// The session is back in the lists.
+    Restored(String),
     /// Nothing was done, and nothing is wrong: a turn of it runs, or there was
     /// no such session.
     Said(String),
@@ -30,7 +34,11 @@ impl Outcome {
     #[must_use]
     pub fn words(&self) -> &str {
         match self {
-            Self::Deleted(words) | Self::Said(words) | Self::Failed(words) => words,
+            Self::Deleted(words)
+            | Self::Archived(words)
+            | Self::Restored(words)
+            | Self::Said(words)
+            | Self::Failed(words) => words,
         }
     }
 }
@@ -47,6 +55,87 @@ pub async fn delete(memory: &dyn SessionMemory, id: &str, in_use: bool) -> Outco
         Ok(false) => Outcome::Said(present::session_not_found(id)),
         Err(error) => Outcome::Failed(present::session_delete_failed(&error.to_string())),
     }
+}
+
+/// Put the saved session `id` away (`archived`) or take it back. `in_use` is
+/// whether a turn of it runs or waits (or is being loaded): the session is then
+/// left alone and the outcome says why, as it does for [`delete`]. The words
+/// name the session by its title (its id when it has none).
+pub async fn archive(
+    memory: &dyn SessionMemory,
+    id: &str,
+    archived: bool,
+    in_use: bool,
+) -> Outcome {
+    if in_use {
+        return Outcome::Said(present::session_in_use(id));
+    }
+    let Some(meta) = memory.session_meta(id).await else {
+        return Outcome::Said(present::session_not_found(id));
+    };
+    match memory.set_archived(id, archived).await {
+        Ok(()) => {
+            let title = meta
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|title| !title.is_empty())
+                .unwrap_or(id);
+            if archived {
+                Outcome::Archived(present::session_archived(title))
+            } else {
+                Outcome::Restored(present::session_restored(title))
+            }
+        }
+        Err(MemoryError::NotFound(_)) => Outcome::Said(present::session_not_found(id)),
+        Err(error) => Outcome::Failed(present::session_archive_failed(
+            archived,
+            &error.to_string(),
+        )),
+    }
+}
+
+/// `/archive`: put the session a frontend is in away. `id` is the session it
+/// is talking to, `None` before its first message is reserved; a session not
+/// saved yet (none, or an id that never got its first save) has nothing to put
+/// away, and the outcome says to send a message first.
+pub async fn archive_current(
+    memory: &dyn SessionMemory,
+    id: Option<&str>,
+    in_use: bool,
+) -> Outcome {
+    let Some(id) = id else {
+        return Outcome::Said(present::ARCHIVE_NOTHING_SAVED.to_string());
+    };
+    match archive(memory, id, true, in_use).await {
+        Outcome::Said(_) if !in_use && memory.session_meta(id).await.is_none() => {
+            Outcome::Said(present::ARCHIVE_NOTHING_SAVED.to_string())
+        }
+        outcome => outcome,
+    }
+}
+
+/// Take the session `id` back when it is archived, as opening one does; `None`
+/// when it is not (or is not saved), so nothing is said.
+pub async fn restore_if_archived(memory: &dyn SessionMemory, id: &str) -> Option<Outcome> {
+    if memory.session_meta(id).await?.archived {
+        Some(archive(memory, id, false, false).await)
+    } else {
+        None
+    }
+}
+
+/// The saved sessions a list shows, newest first, at most `limit`: those not
+/// archived, or with `archived` those that are, alone. The memory capability
+/// lists them all; this is the one place a frontend's list leaves some out.
+pub async fn listed(memory: &dyn SessionMemory, limit: usize, archived: bool) -> Vec<SessionMeta> {
+    memory
+        .list_sessions(usize::MAX)
+        .await
+        .into_iter()
+        .filter(|meta| meta.archived == archived)
+        .take(limit)
+        .collect()
 }
 
 #[cfg(test)]
@@ -82,5 +171,122 @@ mod tests {
 
         let bad = delete(&memory, "../escape", false).await;
         assert!(matches!(&bad, Outcome::Failed(words) if words.starts_with("Delete failed: ")));
+    }
+
+    async fn saved(memory: &FileMemory, first: &str) -> String {
+        let id = memory.reserve_session_id(Path::new("/w")).await.unwrap();
+        memory
+            .save_transcript(&id, &[Message::user(first)], "m", "/w")
+            .await
+            .unwrap();
+        id
+    }
+
+    #[tokio::test]
+    async fn a_session_is_archived_and_restored_by_title_unless_a_turn_of_it_runs() {
+        let home = tempfile::tempdir().unwrap();
+        let memory = FileMemory::at(home.path().to_path_buf());
+        let id = saved(&memory, "fix the bridge").await;
+
+        let busy = archive(&memory, &id, true, true).await;
+        assert_eq!(busy, Outcome::Said(present::session_in_use(&id)));
+        assert!(
+            !memory.session_meta(&id).await.unwrap().archived,
+            "left alone"
+        );
+
+        let put_away = archive(&memory, &id, true, false).await;
+        assert_eq!(
+            put_away,
+            Outcome::Archived("Archived fix the bridge".into())
+        );
+        assert_eq!(put_away.words(), "Archived fix the bridge");
+        assert!(memory.session_meta(&id).await.unwrap().archived);
+
+        let busy = archive(&memory, &id, false, true).await;
+        assert_eq!(busy, Outcome::Said(present::session_in_use(&id)));
+        assert!(
+            memory.session_meta(&id).await.unwrap().archived,
+            "left alone"
+        );
+
+        memory.set_title(&id, "Bridge rewrite").await.unwrap();
+        let back = archive(&memory, &id, false, false).await;
+        assert_eq!(back, Outcome::Restored("Restored Bridge rewrite".into()));
+        assert!(!memory.session_meta(&id).await.unwrap().archived);
+    }
+
+    #[tokio::test]
+    async fn archiving_what_is_not_saved_says_so_and_a_failure_says_why() {
+        let home = tempfile::tempdir().unwrap();
+        let memory = FileMemory::at(home.path().to_path_buf());
+        let again = archive(&memory, "never-saved", true, false).await;
+        assert_eq!(
+            again,
+            Outcome::Said("Session not found: never-saved".to_string())
+        );
+        let bad = archive(&memory, "../escape", true, false).await;
+        assert!(matches!(&bad, Outcome::Said(_) | Outcome::Failed(_)));
+        assert_eq!(
+            present::session_archive_failed(false, "disk full"),
+            "Restore failed: disk full"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_current_session_is_archived_once_something_is_saved_and_before_that_says_so() {
+        let home = tempfile::tempdir().unwrap();
+        let memory = FileMemory::at(home.path().to_path_buf());
+        let nothing = Outcome::Said(present::ARCHIVE_NOTHING_SAVED.to_string());
+        assert_eq!(archive_current(&memory, None, false).await, nothing);
+        let reserved = memory.reserve_session_id(Path::new("/w")).await.unwrap();
+        assert_eq!(
+            archive_current(&memory, Some(&reserved), false).await,
+            nothing,
+            "reserved, never saved"
+        );
+
+        let id = saved(&memory, "fix the bridge").await;
+        assert_eq!(
+            archive_current(&memory, Some(&id), true).await,
+            Outcome::Said(present::session_in_use(&id))
+        );
+        assert_eq!(
+            archive_current(&memory, Some(&id), false).await,
+            Outcome::Archived("Archived fix the bridge".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn opening_an_archived_session_restores_it_and_any_other_says_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        let memory = FileMemory::at(home.path().to_path_buf());
+        let id = saved(&memory, "fix the bridge").await;
+        assert_eq!(restore_if_archived(&memory, &id).await, None);
+        assert_eq!(restore_if_archived(&memory, "never-saved").await, None);
+
+        archive(&memory, &id, true, false).await;
+        assert_eq!(
+            restore_if_archived(&memory, &id).await,
+            Some(Outcome::Restored("Restored fix the bridge".into()))
+        );
+        assert!(!memory.session_meta(&id).await.unwrap().archived);
+    }
+
+    #[tokio::test]
+    async fn a_list_leaves_archived_sessions_out_or_shows_them_alone() {
+        let home = tempfile::tempdir().unwrap();
+        let memory = FileMemory::at(home.path().to_path_buf());
+        let kept = saved(&memory, "kept").await;
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        let away = saved(&memory, "away").await;
+        archive(&memory, &away, true, false).await;
+
+        let ids = |sessions: Vec<SessionMeta>| -> Vec<String> {
+            sessions.into_iter().map(|meta| meta.id).collect()
+        };
+        assert_eq!(ids(listed(&memory, 10, false).await), [kept]);
+        assert_eq!(ids(listed(&memory, 10, true).await), [away]);
+        assert!(listed(&memory, 0, false).await.is_empty());
     }
 }

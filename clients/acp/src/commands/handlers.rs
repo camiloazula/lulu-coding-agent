@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use agent::commands::plan::ARCHIVED_FLAG;
 use agent::commands::{split_save_flag, Builtin, SAVE_FLAG};
 use agent::present::{self, Setting};
 use capability_permission::PermissionConfigExt;
@@ -102,6 +103,19 @@ impl AcpState {
                     Err(why) => command_failure(why),
                 };
                 self.emit_agent_text(cx, sid, text)?;
+                return Ok(StopReason::EndTurn);
+            }
+            Some(Builtin::Archive) => {
+                let (text, reset) = self.archive_command(&conversation).await;
+                self.emit_agent_text(cx, sid, text)?;
+                if reset {
+                    // The thread runs in a fresh conversation at the
+                    // configured default, as after a delete.
+                    let conversation = self.conversation_for(sid);
+                    self.announce_mode(cx, sid, &conversation)?;
+                    let commands = self.refresh_commands(&conversation).await;
+                    self.advertise_commands(cx, sid, commands)?;
+                }
                 return Ok(StopReason::EndTurn);
             }
             Some(Builtin::Resume) => {
@@ -470,27 +484,10 @@ impl AcpState {
     pub(crate) async fn resume_command(&self, arg: &str) -> Resume {
         let (subcommand, value) = argument_parts(arg);
         match subcommand.as_str() {
-            "" | "list" => {
-                let sessions = self.memory.list_sessions(20).await;
-                if sessions.is_empty() {
-                    return Resume::Done("No saved sessions found.".to_string(), false);
-                }
-                let rows = sessions
-                    .into_iter()
-                    .map(|session| {
-                        vec![
-                            session.id,
-                            session.turns.to_string(),
-                            session.timestamp,
-                            session.model,
-                        ]
-                    })
-                    .collect::<Vec<_>>();
-                Resume::Done(
-                    markdown_table(&["Session", "Turns", "Saved", "Model"], &rows),
-                    false,
-                )
-            }
+            // Archived sessions are left out; `--archived` lists those alone.
+            "" | "list" if value.is_empty() => self.session_list(false).await,
+            ARCHIVED_FLAG => self.session_list(true).await,
+            "list" if value.eq_ignore_ascii_case(ARCHIVED_FLAG) => self.session_list(true).await,
             "load" if value.is_empty() => {
                 Resume::Done(command_failure("Usage: /resume load <id>"), false)
             }
@@ -503,14 +500,83 @@ impl AcpState {
             _ if value.is_empty() => self.load_session(arg.trim()).await,
             _ => Resume::Done(
                 command_failure(format!(
-                    "Unknown resume subcommand `{subcommand}`. Use list, load <id>, or delete <id>."
+                    "Unknown resume subcommand `{subcommand}`. Use list, --archived, load <id>, or delete <id>."
                 )),
                 false,
             ),
         }
     }
 
-    /// Point the active thread at the saved session `id`.
+    /// The table `/resume list` answers with: the saved sessions, or with
+    /// `archived` the archived ones alone, each marked.
+    async fn session_list(&self, archived: bool) -> Resume {
+        let sessions = agent::sessions::listed(self.memory.as_ref(), 20, archived).await;
+        if sessions.is_empty() {
+            let none = if archived {
+                "No archived sessions found."
+            } else {
+                "No saved sessions found."
+            };
+            return Resume::Done(none.to_string(), false);
+        }
+        let rows = sessions
+            .into_iter()
+            .map(|session| {
+                vec![
+                    session.id,
+                    session.turns.to_string(),
+                    session.timestamp,
+                    session.model,
+                    if session.archived { "archived" } else { "" }.to_string(),
+                ]
+            })
+            .collect::<Vec<_>>();
+        let headers = ["Session", "Turns", "Saved", "Model", ""];
+        let headers = if archived {
+            &headers[..]
+        } else {
+            &headers[..4]
+        };
+        let rows = if archived {
+            rows
+        } else {
+            rows.into_iter().map(|row| row[..4].to_vec()).collect()
+        };
+        Resume::Done(markdown_table(headers, &rows), false)
+    }
+
+    /// `/archive`: put the thread's conversation away and continue the thread
+    /// in a new one (the thread keeps its id, as after `/clear`; the archived
+    /// conversation is kept, so the next prompt does not write over it).
+    /// Returns the text and whether the thread moved.
+    pub(crate) async fn archive_command(&self, conversation: &str) -> (String, bool) {
+        // `/archive` is itself a prompt and holds the lock every turn takes,
+        // so no turn runs in the conversation.
+        let archived =
+            agent::sessions::archive_current(self.memory.as_ref(), Some(conversation), false).await;
+        match archived {
+            agent::sessions::Outcome::Archived(said) => {
+                if let Err(error) = self.reset_agent_session(conversation).await {
+                    return (
+                        command_failure(format!("{said}, but the agent is unavailable: {error}")),
+                        false,
+                    );
+                }
+                let cwd = self.active_cwd().unwrap_or_default();
+                let fresh = self.mint_conversation_id(&cwd).await;
+                let _ = self.switch_conversation(&fresh);
+                (
+                    format!("{said}. This thread continues in a new session: `{fresh}`."),
+                    true,
+                )
+            }
+            agent::sessions::Outcome::Failed(said) => (command_failure(said), false),
+            other => (other.words().to_string(), false),
+        }
+    }
+
+    /// Point the active thread at the saved session `id`; an archived one is
+    /// restored by it.
     async fn load_session(&self, id: &str) -> Resume {
         match self.load_agent_session(id).await {
             Ok(()) => {
@@ -524,10 +590,14 @@ impl AcpState {
                         tracing::warn!(%error, session = %left, "could not end the conversation left");
                     }
                 }
-                Resume::Done(
-                    format!("Session loaded: `{id}`. {}", present::SAVED_KEEPS),
-                    true,
-                )
+                let mut loaded = format!("Session loaded: `{id}`. {}", present::SAVED_KEEPS);
+                if let Some(restored) =
+                    agent::sessions::restore_if_archived(self.memory.as_ref(), id).await
+                {
+                    loaded.push_str("\n\n");
+                    loaded.push_str(restored.words());
+                }
+                Resume::Done(loaded, true)
             }
             Err(error) => Resume::Done(
                 command_failure(format!("Session load failed: {error}")),

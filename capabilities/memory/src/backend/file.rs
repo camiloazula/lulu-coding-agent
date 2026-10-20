@@ -224,6 +224,13 @@ impl SessionMemory for FileMemory {
             .map_err(backend_error)
     }
 
+    async fn set_archived(&self, session_id: &str, archived: bool) -> Result<(), MemoryError> {
+        self.store
+            .set_archived(session_id, archived)
+            .await
+            .map_err(backend_error)
+    }
+
     async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
         self.store.load(session_id).await.map_err(backend_error)
     }

@@ -1109,6 +1109,31 @@ pub fn session_deleted(id: &str) -> String {
     format!("Session deleted: {id}")
 }
 
+/// `/archive` before the first message is saved: there is no session to put
+/// away.
+pub const ARCHIVE_NOTHING_SAVED: &str =
+    "Nothing is saved yet to archive; send a message first, then archive the session.";
+
+/// `Archived Bridge rewrite`: the session `title` was put away.
+#[must_use]
+pub fn session_archived(title: &str) -> String {
+    format!("Archived {title}")
+}
+
+/// `Restored Bridge rewrite`: the session `title` was taken back.
+#[must_use]
+pub fn session_restored(title: &str) -> String {
+    format!("Restored {title}")
+}
+
+/// The memory capability could not archive (or, with `archived` false,
+/// restore) a session, for `why`.
+#[must_use]
+pub fn session_archive_failed(archived: bool, why: &str) -> String {
+    let verb = if archived { "Archive" } else { "Restore" };
+    format!("{verb} failed: {why}")
+}
+
 /// The answer to `/title` with no words.
 pub const TITLE_USAGE: &str = "Usage: /title <words>, or /title --clear for the first message";
 

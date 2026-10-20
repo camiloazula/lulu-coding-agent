@@ -189,6 +189,18 @@ async fn complete(
                 app.shell.clear();
                 agent::present::session_loaded(&session_id)
             });
+            // Opening an archived session takes it out of the archive.
+            if loaded {
+                let memory = Arc::clone(&app.settings.capabilities.memory);
+                if let Some(restored) =
+                    agent::sessions::restore_if_archived(memory.as_ref(), &session_id).await
+                {
+                    match restored {
+                        agent::sessions::Outcome::Failed(said) => error_msg(app, said),
+                        restored => sys_msg(app, restored.words()),
+                    }
+                }
+            }
             if !loaded && !changed.is_empty() {
                 // Its notice said "for this session"; the session never came.
                 error_msg(

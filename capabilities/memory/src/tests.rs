@@ -494,6 +494,49 @@ async fn a_session_keeps_the_title_it_was_given_across_saves_and_reloads() {
     assert!(!home.path().join(format!("{id}.title")).exists());
 }
 
+/// An archive mark survives the turn saves that follow and a fresh backend on
+/// the same folder, and goes with the session.
+#[tokio::test]
+async fn a_session_stays_archived_across_saves_and_reloads() {
+    let home = tempfile::TempDir::new().unwrap();
+    let first = FileMemory::at(home.path().to_path_buf());
+    let id = first.reserve_session_id(Path::new("/w")).await.unwrap();
+    assert!(matches!(
+        first.set_archived(&id, true).await,
+        Err(capabilities_core::MemoryError::NotFound(_))
+    ));
+    first
+        .save_transcript(&id, &[Message::user("fix the bridge")], "m", "/w")
+        .await
+        .unwrap();
+    assert!(!first.session_meta(&id).await.unwrap().archived);
+
+    first.set_archived(&id, true).await.unwrap();
+    first
+        .save_transcript(
+            &id,
+            &[
+                Message::user("fix the bridge"),
+                Message::assistant_text("ok"),
+            ],
+            "m",
+            "/w",
+        )
+        .await
+        .unwrap();
+    let reloaded = FileMemory::at(home.path().to_path_buf());
+    assert!(
+        reloaded.list_sessions(10).await[0].archived,
+        "listed, not filtered"
+    );
+
+    reloaded.set_archived(&id, false).await.unwrap();
+    assert!(!reloaded.session_meta(&id).await.unwrap().archived);
+    reloaded.set_archived(&id, true).await.unwrap();
+    assert!(reloaded.delete_session(&id).await.unwrap());
+    assert!(!home.path().join(format!("{id}.archived")).exists());
+}
+
 #[tokio::test]
 async fn delete_removes_transcript_and_workspace_tree() {
     let home = tempfile::TempDir::new().unwrap();

@@ -229,10 +229,12 @@ pub(crate) async fn serve_on(
         )
         .on_receive_request(
             async move |req: ListSessionsRequest, responder, _cx: ConnectionTo<Client>| {
-                // Saved sessions, newest first, narrowed to the editor's
+                // Saved sessions, archived ones left out, newest first, narrowed to the editor's
                 // directory when it names one. The cursor is unused: the list
                 // is short enough to send whole.
-                let sessions = s_list.memory.list_sessions(SESSION_LIST_LIMIT).await;
+                let sessions =
+                    agent::sessions::listed(s_list.memory.as_ref(), SESSION_LIST_LIMIT, false)
+                        .await;
                 let infos = sessions
                     .into_iter()
                     .filter(|meta| {

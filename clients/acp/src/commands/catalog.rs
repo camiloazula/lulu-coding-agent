@@ -363,7 +363,9 @@ impl CommandHelpSection {
                 Self::Capabilities
             }
             Some(Builtin::Websearch) => Self::Web,
-            Some(Builtin::Exit | Builtin::Resume | Builtin::Title) => Self::Sessions,
+            Some(Builtin::Archive | Builtin::Exit | Builtin::Resume | Builtin::Title) => {
+                Self::Sessions
+            }
             Some(Builtin::Expand) | None => Self::Skills,
         }
     }

@@ -1,7 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use super::{is_valid_session_id, title_file_path_in, RemovedTranscript, SessionLocation};
+use super::{
+    archive_file_path_in, is_valid_session_id, title_file_path_in, RemovedTranscript,
+    SessionLocation,
+};
 
 /// Last-modified time of a directory entry, or the epoch when it can't be
 /// read — used to rank sessions by recency (most recent first).
@@ -33,12 +36,16 @@ pub(super) async fn delete_session_record(
         .map(|location| location.cwd);
 
     tokio::fs::remove_file(path).await?;
-    // The name given to it goes with it; one that was never given is no error.
-    if let Some(named) = path
-        .parent()
-        .and_then(|dir| title_file_path_in(dir, expected_id).ok())
-    {
-        let _ = tokio::fs::remove_file(named).await;
+    // The name given to it and its archive mark go with it; ones it never
+    // had are no error.
+    if let Some(dir) = path.parent() {
+        let beside = [
+            title_file_path_in(dir, expected_id),
+            archive_file_path_in(dir, expected_id),
+        ];
+        for beside in beside.into_iter().flatten() {
+            let _ = tokio::fs::remove_file(beside).await;
+        }
     }
     Ok(RemovedTranscript {
         id: expected_id.to_string(),
@@ -117,14 +124,14 @@ pub(super) async fn prune_sessions(dir: &Path) -> Vec<RemovedTranscript> {
         if let Some(id) = name.strip_suffix(".json") {
             count += 1;
             transcripts.insert(id.to_string());
-        } else if name.ends_with(".title") {
+        } else if name.ends_with(".title") || name.ends_with(".archived") {
             names.push(entry.path());
         } else if is_reservation_sidecar(&name) {
             remove_if_stale_reservation(&entry).await;
         }
     }
-    // A name given to a session whose transcript is gone (a delete raced the
-    // naming) goes too: it never outlives its session.
+    // A name or a mark on a session whose transcript is gone (a delete raced
+    // the naming) goes too: neither outlives its session.
     for path in names {
         let orphan = path
             .file_stem()

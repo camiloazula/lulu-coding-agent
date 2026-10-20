@@ -133,12 +133,12 @@ pub(crate) async fn dispatch_key_action(
             terminal.clear_and_anchor_top()?;
         }
         KeyAction::OpenPalette => {
-            let sessions = app
-                .settings
-                .capabilities
-                .memory
-                .list_sessions(crate::panels::palette::RECENT_SESSIONS)
-                .await;
+            let sessions = agent::sessions::listed(
+                app.settings.capabilities.memory.as_ref(),
+                crate::panels::palette::RECENT_SESSIONS,
+                false,
+            )
+            .await;
             app.open_palette(&sessions);
         }
         KeyAction::CopyStep(text) => {

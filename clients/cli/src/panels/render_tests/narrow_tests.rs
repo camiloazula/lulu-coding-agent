@@ -655,6 +655,7 @@ fn a_sheet_asking_on_a_short_terminal_keeps_its_question() {
         cwd: "/work".to_string(),
         turns: 3,
         title: Some("Turns end early".to_string()),
+        archived: false,
     };
     let mut app = status_app();
     let mut sheet = super::super::SessionsSheet::new(vec![session]);

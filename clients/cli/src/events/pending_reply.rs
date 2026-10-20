@@ -249,6 +249,73 @@ mod tests {
         assert!(!app.aside.is_open());
     }
 
+    /// Opening an archived session takes it out of the archive, and says so
+    /// in the SDK's words; a failed load restores nothing.
+    #[tokio::test]
+    async fn a_loaded_archived_session_is_restored_and_a_failed_load_restores_nothing() {
+        use agent::capabilities_core::SessionMemory as _;
+        let home = tempfile::TempDir::new().unwrap();
+        let memory = Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
+        memory
+            .save_transcript(
+                "3fa2c1",
+                &[agent::Message::user("fix the bridge")],
+                "m",
+                "/w",
+            )
+            .await
+            .unwrap();
+        agent::sessions::archive(memory.as_ref(), "3fa2c1", true, false).await;
+        let mut app = App::new_with_runtime_capabilities(
+            Some("openai:old".parse().unwrap()),
+            Arc::new(crate::app::test_config()),
+            Arc::new(crate::app::test_config()),
+            None,
+            Vec::new(),
+            Arc::from([]),
+            crate::app::CapabilityHandles::new(
+                capability_browser::register(),
+                capability_mcp::register(),
+                memory.clone(),
+                Arc::default(),
+            ),
+        );
+
+        let generation = app
+            .begin_agent_reply(PendingAgentReplyKind::SessionLoad)
+            .unwrap();
+        deliver_to(&mut app, generation, Err("gone".to_string())).await;
+        assert!(memory.session_meta("3fa2c1").await.unwrap().archived);
+
+        let generation = app
+            .begin_agent_reply(PendingAgentReplyKind::SessionLoad)
+            .unwrap();
+        deliver_to(&mut app, generation, Ok(())).await;
+        assert!(!memory.session_meta("3fa2c1").await.unwrap().archived);
+        assert!(
+            app.conversation.transcript.pending_blocks.iter().any(
+                |block| matches!(block, crate::turn::TurnBlock::System { text } if text == "Restored fix the bridge")
+            ),
+            "{:?}",
+            app.conversation.transcript.pending_blocks
+        );
+    }
+
+    async fn deliver_to(app: &mut App, generation: u64, result: Result<(), String>) {
+        deliver(
+            app,
+            PendingReplyEvent::new(
+                generation,
+                PendingReplyPayload::SessionLoad {
+                    session_id: "3fa2c1".to_string(),
+                    prompts: Vec::new(),
+                    result: Ok(result),
+                },
+            ),
+        )
+        .await;
+    }
+
     /// A loaded session says what a session keeps (your messages and its
     /// answers, not the steps) in the notice the load leaves, in the words
     /// every frontend uses.
