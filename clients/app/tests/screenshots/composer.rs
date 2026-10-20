@@ -73,7 +73,7 @@ pub(crate) fn png(width: u32, height: u32, colour: impl Fn(u32, u32) -> [u8; 3])
     out
 }
 
-fn list(provider: &str, state: ModelListState) -> ModelList {
+pub(crate) fn list(provider: &str, state: ModelListState) -> ModelList {
     ModelList {
         provider: ProviderName::new(provider).unwrap(),
         state: Arc::new(Mutex::new(state)),
@@ -82,7 +82,7 @@ fn list(provider: &str, state: ModelListState) -> ModelList {
     }
 }
 
-fn loaded(provider: &str, models: &[&str]) -> ModelList {
+pub(crate) fn loaded(provider: &str, models: &[&str]) -> ModelList {
     list(
         provider,
         ModelListState::Loaded(models.iter().map(ToString::to_string).collect()),
@@ -142,6 +142,14 @@ pub(crate) fn window(
         })
         .unwrap();
     (handle.into(), entity.unwrap())
+}
+
+/// Move the pointer off the overlay (onto the strip, which has no hover), so
+/// a board does not bake in the hover of whatever the last click left under
+/// the centred panel.
+pub(crate) fn park_pointer(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle) {
+    cx.update_window(handle, |_, window, cx| window.hover("strip", cx))
+        .unwrap();
 }
 
 pub(crate) fn save(
@@ -213,6 +221,7 @@ pub(crate) fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, 
         let ws = ws.read(cx);
         assert_eq!(ws.facts.model(), "nemotron-3.5-lightning");
     });
+    park_pointer(&mut cx, handle);
     save(&mut cx, handle, out, name);
 }
 

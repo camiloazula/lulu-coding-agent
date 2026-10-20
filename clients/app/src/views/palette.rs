@@ -16,12 +16,13 @@ use std::ops::Range;
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::{h_flex, Disableable as _, IndexPath};
 use gpui_kit::{
-    div, point, px, AppContext as _, BoxShadow, Context, Entity, EventEmitter, FontWeight,
-    HighlightStyle, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
-    Styled as _, StyledText, Subscription, TestSupportExt as _, Window,
+    div, px, AppContext as _, Context, Entity, EventEmitter, FontWeight, HighlightStyle,
+    IntoElement, ParentElement as _, Render, Styled as _, StyledText, Subscription,
+    TestSupportExt as _, Window,
 };
 
 use super::keycap::keycap;
+use super::popover::{overlay, shell, Place};
 use crate::keymap::{Context as KeyContext, BINDINGS};
 use crate::palette::{matching, Entry, Row, Scope};
 use crate::theme::{tokens, Tokens};
@@ -401,59 +402,18 @@ impl Render for Palette {
             Scope::Commands => "commands and skills",
         };
         let close = cx.listener(|palette, _, _, cx| cx.emit(palette.closing()));
-        div()
-            .id("palette")
-            .test_support()
-            .absolute()
-            .inset_0()
-            .child(
-                div()
-                    .id("scrim")
-                    .test_support()
-                    .absolute()
-                    .inset_0()
-                    .bg(t.scrim)
-                    .on_mouse_down(MouseButton::Left, close),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top(px(TOP))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .id("palette-panel")
-                            .test_support()
-                            .occlude()
-                            .w(px(WIDTH))
-                            .overflow_hidden()
-                            .rounded(px(10.))
-                            .border_1()
-                            .border_color(t.hint)
-                            .bg(t.surface)
-                            .shadow(vec![BoxShadow {
-                                color: t.shadow,
-                                offset: point(px(0.), px(20.)),
-                                blur_radius: px(60.),
-                                spread_radius: px(0.),
-                                inset: false,
-                            }])
-                            .child(
-                                Command::new(&self.state)
-                                    .filterable(false)
-                                    .bordered(false)
-                                    .placeholder(placeholder)
-                                    .max_h(px(LIST_HEIGHT))
-                                    .items(items)
-                                    .on_query(on_query)
-                                    .on_confirm(on_confirm)
-                                    .on_cancel(on_cancel)
-                                    .footer(move |_, _, _| keys_row(&t)),
-                            ),
-                    ),
-            )
+        let panel = shell("palette-panel", WIDTH, &t).test_support().child(
+            Command::new(&self.state)
+                .filterable(false)
+                .bordered(false)
+                .placeholder(placeholder)
+                .max_h(px(LIST_HEIGHT))
+                .items(items)
+                .on_query(on_query)
+                .on_confirm(on_confirm)
+                .on_cancel(on_cancel)
+                .footer(move |_, _, _| keys_row(&t)),
+        );
+        overlay("palette", Place::Top(TOP), panel, &t, close)
     }
 }

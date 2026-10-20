@@ -26,18 +26,35 @@ const LIST_HEIGHT: f32 = 340.;
 /// The room an overlay leaves between its panel and the workspace's edges.
 const MARGIN: f32 = 24.;
 
-/// The shell every overlay shares (`app.md` §9.12): a scrim over the session
-/// and `panel` centred on it, both ways. The panel is `surface` with a
-/// `hint` border (it has the keyboard), rounded, shadowed and `width` wide;
-/// it is never taller than the workspace less a margin, and its list is the
-/// part that scrolls. A press on the scrim is `close`. The caller adds the
-/// panel's key context, its focus and its rows.
+/// Where an overlay's panel sits on its scrim.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Place {
+    /// Centred, both ways: every popover, the inspector, the file dialog and
+    /// the commit dialog.
+    Centre,
+    /// This far below the top, centred across: the palette, whose list grows
+    /// downward as you type, so its filter must not move.
+    Top(f32),
+}
+
+/// The shell every overlay shares (`app.md` §9.12): a scrim over the
+/// workspace and `panel` on it at `place`. The panel is `surface` with a
+/// `hint` border (it has the keyboard), rounded, shadowed; centred it is
+/// never taller than the workspace less a margin, and its list is the part
+/// that scrolls. The scrim blocks what is under it, and a press on it is
+/// `close`. The caller adds the panel's key context, its focus and its rows.
 pub(super) fn overlay(
     id: &'static str,
+    place: Place,
     panel: impl IntoElement,
     t: &Tokens,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    let seat = div().absolute().flex().justify_center();
+    let seat = match place {
+        Place::Centre => seat.inset_0().p(px(MARGIN)).items_center(),
+        Place::Top(top) => seat.top(px(top)).left_0().right_0(),
+    };
     div()
         .id(SharedString::from(format!("{id}-overlay")))
         .test_support()
@@ -50,21 +67,13 @@ pub(super) fn overlay(
                 .absolute()
                 .inset_0()
                 .bg(t.scrim)
-                // Nothing under the scrim is pressed through it: the tray's
-                // fact that opened the overlay closes it, it does not toggle.
+                // Nothing under the scrim is pressed through it: a press on
+                // the tray where a fact is closes the overlay and goes no
+                // further.
                 .occlude()
                 .on_mouse_down(MouseButton::Left, close),
         )
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .p(px(MARGIN))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(panel),
-        )
+        .child(seat.child(panel))
         .into_any_element()
 }
 
@@ -91,7 +100,7 @@ pub(super) fn shell(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::State
         .text_size(px(13.))
 }
 
-/// The popover over the composer, if one is open.
+/// The popover over the session, if one is open.
 pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let open = ws.composer.open.as_ref()?;
     let t = *tokens(cx);
@@ -109,11 +118,10 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         .child(foot(sheet, &t));
     Some(overlay(
         "popover",
+        Place::Centre,
         panel,
         &t,
-        cx.listener(|ws, _, window, cx| {
-            ws.close_popover(window, cx);
-        }),
+        cx.listener(|ws, _, window, cx| ws.close_popover(window, cx)),
     ))
 }
 

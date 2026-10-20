@@ -92,7 +92,7 @@ impl Workspace {
 
     // -- /skills ----------------------------------------------------------
 
-    /// `/skills [text]`: the sheet over the composer; `text` fills its
+    /// `/skills [text]`: the sheet over the session; `text` fills its
     /// filter, so `/skills reload` lands on Reload.
     pub(super) fn open_skills(
         &mut self,

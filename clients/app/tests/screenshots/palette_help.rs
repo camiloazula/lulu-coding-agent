@@ -237,8 +237,8 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // `⌘K` opens it over a scrim; the filter has the keyboard.
     press(&mut cx, handle, "cmd-k");
     cx.update_window(handle.into(), |_, window, _| {
-        assert!(window.try_find("palette").is_some(), "the overlay");
-        assert!(window.try_find("scrim").is_some(), "the scrim");
+        assert!(window.try_find("palette-overlay").is_some(), "the overlay");
+        assert!(window.try_find("palette-scrim").is_some(), "the scrim");
         let panel = window.find("palette-panel").bounds();
         assert_eq!(panel.size.width, px(lulu_app::views::palette::WIDTH));
         // Over the session, under the window's strip (34 px, like the

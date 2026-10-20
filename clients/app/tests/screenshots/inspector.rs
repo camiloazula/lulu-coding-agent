@@ -23,7 +23,7 @@ use lulu_app::views::Workspace;
 
 /// The scripted session: a 32k window at 82%, 14 turns of which compacting
 /// would fold 11.
-fn scripted() -> ContextBreakdown {
+pub(crate) fn scripted() -> ContextBreakdown {
     let segment = |label: &str, tokens: usize| ContextSegment {
         label: label.to_string(),
         tokens,
@@ -194,6 +194,7 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &s
         );
         ws.update(cx, |ws, cx| ws.show_context_report(&report, cx));
     });
+    super::composer::park_pointer(&mut cx, handle);
     save(&mut cx, handle, out, name);
 
     // A press on the scrim, or `esc`, takes it away; the composer has the
@@ -245,6 +246,7 @@ pub(crate) fn limits_and_command(mut cx: HeadlessAppContext, out: &Path, dark: b
         assert!(window.try_find("inspector-limits").is_some());
     })
     .unwrap();
+    super::composer::park_pointer(&mut cx, handle);
     save(
         &mut cx,
         handle,

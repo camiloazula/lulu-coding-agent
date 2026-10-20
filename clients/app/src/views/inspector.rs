@@ -18,7 +18,7 @@ use gpui_kit::{
     Styled as _, TestSupportExt as _, Window,
 };
 
-use super::popover::{overlay, shell};
+use super::popover::{overlay, shell, Place};
 use super::{Link, Workspace};
 use crate::inspector::{Inspector, Part};
 use crate::theme::{mono, tokens, Tokens};
@@ -96,16 +96,7 @@ impl Workspace {
         self.inspector.is_some()
     }
 
-    /// A press on the meter: open the inspector, or close it if it is open.
-    pub(super) fn toggle_inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.inspector.is_some() {
-            self.close_inspector(window, cx);
-        } else {
-            self.open_inspector(window, cx);
-        }
-    }
-
-    /// Open the inspector over the composer (the meter, `/context`); it has
+    /// Open the inspector over the session (the meter, `/context`); it has
     /// the keyboard, and reads the report again from the agent.
     pub fn open_inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_popover(window, cx);
@@ -373,6 +364,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         .child(foot(ready, open, &t, cx));
     Some(overlay(
         "inspector",
+        Place::Centre,
         panel,
         &t,
         cx.listener(|ws, _, window, cx| ws.close_inspector(window, cx)),

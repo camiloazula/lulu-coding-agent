@@ -20,7 +20,7 @@ use gpui_kit::{
     StyledText, TestSupportExt as _, Window,
 };
 
-use super::popover::{overlay, shell};
+use super::popover::{overlay, shell, Place};
 use super::Workspace;
 use crate::keymap::{Context as KeyContext, BINDINGS};
 use crate::theme::{mono, tokens, Tokens};
@@ -157,7 +157,7 @@ fn position_of(done: &Completion) -> Position {
     Position::new(line as u32, column as u32)
 }
 
-/// The sheet over the composer, if the picker shows.
+/// The file picker over the session, if it shows.
 pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     if !ws.files_open() {
         return None;
@@ -196,6 +196,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         .child(foot(&t));
     Some(overlay(
         "files",
+        Place::Centre,
         panel,
         &t,
         cx.listener(|ws, _, _, cx| ws.close_files(cx)),

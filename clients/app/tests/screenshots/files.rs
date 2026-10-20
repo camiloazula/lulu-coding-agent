@@ -60,7 +60,7 @@ fn tree() -> Vec<FileEntry> {
     all
 }
 
-fn picker_window(
+pub(crate) fn picker_window(
     cx: &mut HeadlessAppContext,
     dark: bool,
 ) -> (gpui_kit::AnyWindowHandle, Entity<Workspace>) {
@@ -323,63 +323,10 @@ pub(crate) fn the_ladder(mut cx: HeadlessAppContext) {
 }
 
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
-    for size in [(1440., 900.), (1100., 640.)] {
-        overlays_stay_in_the_window(context(), size);
-    }
     keys(context());
     spaces(context());
     shift_enter(context());
     the_ladder(context());
-}
-
-/// Every overlay is centred over the session and inside the window, under the
-/// strip, at any size the window can have (`app.md` §9.12): the model popover
-/// with its lists, the context inspector and the file picker.
-fn overlays_stay_in_the_window(mut cx: HeadlessAppContext, (width, height): (f32, f32)) {
-    use gpui_kit::{px, size};
-    let (handle, _) = picker_window(&mut cx, true);
-    cx.update_window(handle, |_, window, cx| {
-        window.resize(size(px(width), px(height)));
-        window.bounds_changed(cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    // `part` is the panel's id, `open` what opens it.
-    let inside = |cx: &mut HeadlessAppContext, part: &'static str| {
-        cx.update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            let panel = window.find(part).bounds();
-            let (top, bottom) = (panel.origin.y.as_f32(), panel.bottom().as_f32());
-            let what = format!("{part} at {width} × {height}: {top}..{bottom}");
-            assert!(top >= 34. + 24. - 0.5, "{what} is under the strip");
-            assert!(bottom <= height - 24. + 0.5, "{what} is inside the window");
-            assert!(panel.right().as_f32() <= width, "{what} is inside, across");
-            // Centred on the session: the middle of the room under the strip.
-            let middle = f32::midpoint(top, bottom);
-            assert!(
-                (middle - f32::midpoint(34., height)).abs() <= 1.,
-                "{what} is centred"
-            );
-        })
-        .unwrap();
-    };
-    cx.update_window(handle, |_, window, cx| {
-        window.click("fact-model", cx);
-    })
-    .unwrap();
-    inside(&mut cx, "popover");
-    cx.update_window(handle, |_, window, cx| window.press("escape", cx))
-        .unwrap();
-    cx.update_window(handle, |_, window, cx| window.click("meter", cx))
-        .unwrap();
-    inside(&mut cx, "inspector");
-    cx.update_window(handle, |_, window, cx| window.press("escape", cx))
-        .unwrap();
-    cx.update_window(handle, |_, window, cx| {
-        window.input("where is the picker drawn? @", cx);
-    })
-    .unwrap();
-    inside(&mut cx, "files");
 }
 
 /// Against the real agent: `@` reads the workspace through the SDK's walk, a

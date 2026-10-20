@@ -64,7 +64,7 @@ pub(super) fn render(
             gpui_kit::component::tooltip::Tooltip::new(Act::Command(Builtin::Context).name())
                 .build(window, cx)
         })
-        .on_click(cx.listener(|ws, _, window, cx| ws.toggle_inspector(window, cx)))
+        .on_click(cx.listener(|ws, _, window, cx| ws.open_inspector(window, cx)))
         .child(icons::meter(&t, facts.fraction(), near_full))
         .when_some(facts.percent(), |meter, percent| {
             meter.child(
@@ -211,5 +211,5 @@ fn fact(
         .cursor_pointer()
         .hover(move |style| style.bg(raised))
         .when(pressed, |el| el.bg(t.raised))
-        .on_click(cx.listener(move |ws, _, window, cx| ws.toggle_popover(which, window, cx)))
+        .on_click(cx.listener(move |ws, _, window, cx| ws.open_popover(which, window, cx)))
 }
