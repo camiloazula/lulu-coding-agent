@@ -704,7 +704,7 @@ fn archive(mut cx: HeadlessAppContext) {
         // The agent answers the reset, as it does, which ends the wait.
         cx.update(|cx| {
             ws.update(cx, |ws, cx| {
-                ws.apply_events(vec![AgentEvent::SessionCleared], cx)
+                ws.apply_events(vec![AgentEvent::SessionCleared], cx);
             });
         });
     }
