@@ -184,6 +184,17 @@ pub enum Answer {
     Close,
 }
 
+/// Whether a sheet has a filter. A builder chooses, since it is not a thing to
+/// derive from a row count: only a list whose length is the user's data and can
+/// grow without limit is `Open`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Filter {
+    /// Letters filter the list and the filter row is drawn.
+    Open,
+    /// No filter row; a letter jumps to the next row it starts.
+    None,
+}
+
 /// A popover: its words, its rows, its filter and its focus.
 #[derive(Clone, Debug)]
 pub struct Sheet {
@@ -209,14 +220,14 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    pub fn new(title: &str, scope: Scope, rows: Vec<Row>) -> Self {
+    pub fn new(title: &str, scope: Scope, filter: Filter, rows: Vec<Row>) -> Self {
         let mut sheet = Self {
             title: title.to_string(),
             scope,
             corner: None,
             note: None,
             empty: "nothing to choose".to_string(),
-            filterable: false,
+            filterable: matches!(filter, Filter::Open),
             rows,
             filter: String::new(),
             focus: None,
@@ -238,13 +249,6 @@ impl Sheet {
 
     pub fn with_empty(mut self, words: &str) -> Self {
         self.empty = words.to_string();
-        self
-    }
-
-    /// Whether letters filter the list (and the filter row is drawn), or jump
-    /// to a row. Each builder says which.
-    pub fn with_filter(mut self, filterable: bool) -> Self {
-        self.filterable = filterable;
         self
     }
 
@@ -419,6 +423,7 @@ mod tests {
         Sheet::new(
             "Model",
             Scope::Session,
+            Filter::Open,
             vec![
                 Row::choice("a", "qwen3-coder", false).in_group("OLLAMA"),
                 Row::choice("b", "nemotron", true)
@@ -431,18 +436,27 @@ mod tests {
                 Row::choice("e", "gpt-oss", false).in_group("OPENAI"),
             ],
         )
-        .with_filter(true)
     }
 
     /// The same rows on a sheet with no filter.
     fn plain() -> Sheet {
-        Sheet::new("Mode", Scope::Session, sheet().rows().to_vec())
+        Sheet::new(
+            "Mode",
+            Scope::Session,
+            Filter::None,
+            sheet().rows().to_vec(),
+        )
     }
 
     #[test]
     fn the_focus_starts_on_the_row_in_use() {
         assert_eq!(sheet().focused().unwrap().id, "b");
-        let none = Sheet::new("X", Scope::Session, vec![Row::choice("a", "a", false)]);
+        let none = Sheet::new(
+            "X",
+            Scope::Session,
+            Filter::None,
+            vec![Row::choice("a", "a", false)],
+        );
         assert_eq!(none.focused().unwrap().id, "a", "else the first row");
     }
 
@@ -534,10 +548,37 @@ mod tests {
     }
 
     #[test]
+    fn a_letter_on_a_sheet_with_nothing_to_choose_moves_nothing() {
+        let mut locked = Sheet::new(
+            "Effort",
+            Scope::Session,
+            Filter::None,
+            vec![
+                Row::locked("a", "thinking").describe("no switch"),
+                Row::locked("b", "effort").describe("no levels"),
+            ],
+        );
+        let before = locked.focused().map(|row| row.id.clone());
+        for ch in "teq".chars() {
+            locked.type_char(ch);
+        }
+        assert_eq!(locked.focused().map(|row| row.id.clone()), before);
+        assert_eq!(locked.visible().len(), 2, "and the list is whole");
+        assert_eq!(locked.enter(false), Answer::None);
+
+        let mut empty = Sheet::new("Status", Scope::ReadOnly, Filter::None, Vec::new());
+        empty.type_char('s');
+        empty.backspace();
+        assert!(empty.focused().is_none());
+        assert_eq!(empty.enter(false), Answer::None);
+    }
+
+    #[test]
     fn repeating_a_letter_walks_the_rows_that_share_it() {
         let mut sheet = Sheet::new(
             "Profile",
             Scope::Session,
+            Filter::None,
             vec![
                 Row::choice("a", "auto", true),
                 Row::choice("b", "claude", false),
@@ -590,6 +631,7 @@ mod tests {
         let mut sheet = Sheet::new(
             "Mode",
             Scope::Session,
+            Filter::None,
             vec![
                 Row::choice("a", "a", true).detail("about a"),
                 Row::choice("b", "b", false),
@@ -611,6 +653,7 @@ mod tests {
         let mut sheet = Sheet::new(
             "Status",
             Scope::ReadOnly,
+            Filter::None,
             vec![
                 Row::fact("a", "Git", "main"),
                 Row::toggle("b", "skill", false),

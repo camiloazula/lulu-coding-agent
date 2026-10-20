@@ -336,6 +336,12 @@ mod macos {
                 dark,
                 &golden::named("app-model-popover", dark),
             );
+            composer::effort_popover(
+                context(),
+                &out,
+                dark,
+                &golden::named("app-effort-popover", dark),
+            );
             inspector::board(context(), &out, dark, &golden::named("app-context", dark));
             inspector::limits_and_command(context(), &out, dark);
             cards::states_board(context(), &out, dark);

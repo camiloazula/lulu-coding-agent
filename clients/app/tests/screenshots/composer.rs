@@ -225,6 +225,37 @@ pub(crate) fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, 
     save(&mut cx, handle, out, name);
 }
 
+/// The Effort popover board: `/effort` run, a popover of
+/// a fixed set, so no filter row (§9.12): the title row with `⌘S`, the two
+/// groups with their locked rows, the note on the detail line, and the list's
+/// own 8 px of top padding where the filter row would have given its room.
+pub(crate) fn effort_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &str) {
+    // A cloud model: the sheet shows its two groups, both locked here (no
+    // independent switch, no levels read).
+    let mut config = board_config();
+    config.model = Some("anthropic:claude-sonnet-5-5".parse().unwrap());
+    let model = config.model.clone();
+    let facts = Facts::new(config, model);
+    let (handle, ws) = window(&mut cx, facts, dark);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        ws.update(cx, |ws, cx| {
+            ws.open_popover(lulu_app::views::Which::Effort, window, cx);
+        });
+        window.render_frame(cx);
+        for part in ["popover", "popover-list", "popover-foot"] {
+            assert!(window.try_find(part).is_some(), "{part} is drawn");
+        }
+        assert!(
+            window.try_find("popover-filter").is_none(),
+            "a fixed set has no filter row"
+        );
+    })
+    .unwrap();
+    park_pointer(&mut cx, handle);
+    save(&mut cx, handle, out, name);
+}
+
 /// Choosing a row changes the tray; escape closes the popover.
 fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
     let config = board_config();

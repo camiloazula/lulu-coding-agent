@@ -400,12 +400,6 @@ pub(super) fn answer_of(sheet: &mut Sheet, event: &KeyDownEvent) -> Answer {
             Answer::None
         }
         "s" if modifiers.platform => sheet.enter(true),
-        // Without a filter a space is not a letter: it flips a switch where
-        // the focus is on one, and does nothing elsewhere.
-        "space" if !sheet.filterable() => match sheet.focused().map(|row| &row.kind) {
-            Some(Kind::Toggle { .. }) => sheet.enter(false),
-            _ => Answer::None,
-        },
         _ if modifiers.platform || modifiers.control => Answer::None,
         _ => {
             if let Some(chars) = event.keystroke.key_char.as_deref() {

@@ -24,7 +24,7 @@ use image::RgbaImage;
 /// show the review pane and the inspector's limits, which the Working, Done
 /// and Context boards of the design drew, the Markdown board (§9.8) and the
 /// Working board with its first turn unfolded.
-pub(crate) const BOARDS: [&str; 22] = [
+pub(crate) const BOARDS: [&str; 23] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -36,6 +36,7 @@ pub(crate) const BOARDS: [&str; 22] = [
     "app-approval-sessions",
     "app-close-ask",
     "app-model-popover",
+    "app-effort-popover",
     "app-context",
     "app-context-limits",
     "app-states",

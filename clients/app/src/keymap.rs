@@ -424,7 +424,7 @@ pub const BINDINGS: &[Binding] = &[
         Popover,
         "letters",
         POPOVER_LETTERS,
-        "Filter the list on Model and Skills; on the others, jump to the row that starts with it",
+        "Filter the list on Model and Skills; on the others, jump to the next row whose name starts with it",
     ),
     Binding::new(
         Popover,

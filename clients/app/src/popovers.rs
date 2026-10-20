@@ -15,7 +15,7 @@ use capability_permission::Mode;
 use capability_skills::sheet as skills_sheet;
 
 use crate::facts::Facts;
-use crate::popover::{Row, Scope, Sheet};
+use crate::popover::{Filter, Row, Scope, Sheet};
 
 /// What a model row's id starts with, then the model (`openai:gpt-4o`).
 pub const MODEL: &str = "model:";
@@ -34,7 +34,7 @@ pub fn mode(current: Mode) -> Sheet {
             Row::choice(mode.as_str(), mode.as_str(), *mode == current).describe(mode.blurb())
         })
         .collect();
-    Sheet::new("Mode", Scope::Session, rows).with_filter(false)
+    Sheet::new("Mode", Scope::Session, Filter::None, rows)
 }
 
 /// `/profile`: the profiles, the one in use chosen, each saying what it reads.
@@ -47,7 +47,7 @@ pub fn profile(current: Profile) -> Sheet {
                 .detail(&choices::profile_reads(*profile))
         })
         .collect();
-    Sheet::new("Profile", Scope::Session, rows).with_filter(false)
+    Sheet::new("Profile", Scope::Session, Filter::None, rows)
 }
 
 /// `/effort` and `/thinking`: the Effort tab's two groups for the model in
@@ -68,8 +68,7 @@ pub fn effort(facts: &Facts) -> Sheet {
         row.in_group(choice.group)
     })
     .collect();
-    Sheet::new("Effort", Scope::Session, rows)
-        .with_filter(false)
+    Sheet::new("Effort", Scope::Session, Filter::None, rows)
         .with_note(choices::REASONING_NOTE)
         .with_empty("no model yet: choose one on the Model popover")
 }
@@ -122,8 +121,7 @@ pub fn model(cfg: &Config, current: Option<&ModelRef>, lists: &[ModelList]) -> S
             }
         }
     }
-    Sheet::new("Model", Scope::Session, rows)
-        .with_filter(true)
+    Sheet::new("Model", Scope::Session, Filter::Open, rows)
         .with_corner("Providers…", PROVIDERS_LINK)
         .with_empty("no providers yet: add one in Providers")
 }
@@ -197,23 +195,20 @@ pub fn clear_ask() -> Sheet {
         Row::choice(CLEAR, "Clear the conversation", false)
             .describe("Stops the turn and starts a new conversation"),
     ];
-    let mut sheet = Sheet::new("Clear", Scope::Asks, rows).with_filter(false);
+    let mut sheet = Sheet::new("Clear", Scope::Asks, Filter::None, rows);
     sheet.focus_on(KEEP);
     sheet
 }
 
 /// `/status` before the agent has answered.
 pub fn status_loading() -> Sheet {
-    Sheet::new("Status", Scope::ReadOnly, Vec::new())
-        .with_filter(false)
+    Sheet::new("Status", Scope::ReadOnly, Filter::None, Vec::new())
         .with_empty("reading the status…")
 }
 
 /// `/status` with no report: `why` says so, in the SDK's words.
 pub fn status_unavailable(why: &str) -> Sheet {
-    Sheet::new("Status", Scope::ReadOnly, Vec::new())
-        .with_filter(false)
-        .with_empty(why)
+    Sheet::new("Status", Scope::ReadOnly, Filter::None, Vec::new()).with_empty(why)
 }
 
 /// `/status`: the report's groups, each fact a labelled row, then the
@@ -235,9 +230,8 @@ pub fn status(report: &StatusReport) -> Sheet {
             .failing()
             .in_group("Warnings")
     }));
-    let mut sheet = Sheet::new("Status", Scope::ReadOnly, rows)
-        .with_filter(false)
-        .with_note(report.note());
+    let mut sheet =
+        Sheet::new("Status", Scope::ReadOnly, Filter::None, rows).with_note(report.note());
     sheet.focus_on("warning/0");
     sheet
 }
@@ -267,9 +261,7 @@ pub fn skills(found: &[skills_sheet::Entry]) -> Sheet {
             .describe(skills_sheet::RELOAD_DESCRIPTION)
             .in_group(skills_sheet::FOLDERS_GROUP),
     );
-    Sheet::new("Skills", Scope::Saved, rows)
-        .with_filter(true)
-        .with_note(skills_sheet::NOTE)
+    Sheet::new("Skills", Scope::Saved, Filter::Open, rows).with_note(skills_sheet::NOTE)
 }
 
 #[cfg(test)]

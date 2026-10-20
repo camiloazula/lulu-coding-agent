@@ -210,8 +210,9 @@ in editor, copy) has an accessible label.
 ## 6. Keys, the mouse, the system
 
 The grammar is tui.md §6 with the platform modifier: `⌘` where the TUI
-says `ctrl`. `esc` is the same ladder; letters filter where a list has a filter (§9.12 says which), and jump to a row elsewhere; `enter` is the one
-key that acts on the focused row. New to the app: `⌘N` a session in the
+says `ctrl`. `esc` is the same ladder; letters filter where a list has a filter
+(§9.12 says which) and jump to a row elsewhere; `enter` is the one key that
+acts on the focused row. New to the app: `⌘N` a session in the
 current workspace, `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9`
 switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
 `⌘,` settings, `⌘W` closes the palette, the context inspector, the `@`
@@ -561,14 +562,16 @@ How they are built, where it differs from the first design, and why:
   | Commit dialog | no |
 
   A sheet's `filterable` is set by the builder that makes it
-  (`popovers.rs`; Model and Skills true, every other false), never derived
-  from how many rows it has, and the filter row is drawn only when it is set.
+  (`popovers.rs`, as `Filter::Open` or `Filter::None`, an argument of
+  `Sheet::new` so a new builder cannot compile without choosing; Model and
+  Skills are open), never derived from how many rows it has, and the filter row
+  is drawn only for an open one.
   On a sheet without a filter, letters never filter: a letter moves the focus
   to the next row that can be chosen whose label starts with it (any case,
   wrapping past the end, a locked row skipped; a letter nothing starts with
-  leaves the focus), as a macOS menu does. `space` flips a switch where the
-  focus is on one and otherwise does nothing; `↑↓`, `enter`, `⌘S` where it
-  saves, and `esc` are as everywhere. The terminal keeps its letter filter on
+  leaves the focus), as a macOS menu does; repeating a letter walks the rows
+  that share it. `space` does nothing there (no such sheet has a switch);
+  `↑↓`, `enter`, `⌘S` where it saves, and `esc` are as everywhere. The terminal keeps its letter filter on
   every sheet (tui.md §9.12). Help's Popovers rows say it: letters filter on
   Model and Skills and jump elsewhere.
 - **Commands**: `/model`, `/mode`, `/effort`, `/thinking` and `/profile` open
@@ -881,7 +884,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the twenty-four boards again and writes the references that no longer match
+renders the twenty-five boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -900,7 +903,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Twenty-four boards, forty-eight references (each board is `app-<name>-dark.png` and
+Twenty-five boards, fifty references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -915,6 +918,7 @@ Twenty-four boards, forty-eight references (each board is `app-<name>-dark.png` 
 | Approval, two workspaces | `app-approval-sessions-dark.png`, `app-approval-sessions-light.png` | 1440 × 900 | The sidebar marking this session and another workspace's as waiting, and that session's question as a notification with Allow once / Deny / Open session |
 | Close ask | `app-close-ask-dark.png`, `app-close-ask-light.png` | 1440 × 900 | `⌘W` pressed on a session whose turn runs: the card over the top of the window asking `Close “Refactor the bridge”?`, with Close session, Keep open and the keys `⌘W` closes and `⏎` or `esc` keeps (§13) |
 | Model popover | `app-model-popover-dark.png`, `app-model-popover-light.png` | 1440 × 900 | The tray's model chosen to open: the popover centred on the workspace over its scrim, with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
+| Effort popover | `app-effort-popover-dark.png`, `app-effort-popover-light.png` | 1440 × 900 | `/effort` on a cloud model: a popover of a fixed set, so no filter row (§9.12), the title row with `⌘S`, the thinking and effort groups with their locked rows, the note on its detail line, the list's own 8 px of padding under the title rule |
 | Context inspector | `app-context-dark.png`, `app-context-light.png` | 1440 × 900 | The meter at 82% opened: the inspector centred on the workspace over its scrim, the stacked bar and its legend, what compacting would free, Compact now |
 | Context inspector, limits | `app-context-limits-dark.png`, `app-context-limits-light.png` | 1440 × 900 | The same with Engine and limits… opened: `/model`'s read-only rows inside the popover |
 | States | `app-states-dark.png`, `app-states-light.png` | 1100 × 900 | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray |
@@ -1563,10 +1567,11 @@ How the transcript differs from the first design, and what it adds:
   drew a filter row; now `popover::Sheet` has a `filterable` the builder sets
   (Model and Skills), and `views::popover` draws the row only for those. On
   the others a letter jumps to the next choosable row whose label starts with
-  it (`Sheet::type_char`), and `space` flips a switch or does nothing. Help's
+  it (`Sheet::type_char`), and `space` does nothing. Help's
   Popovers rows gained `letters`; a popover's own keys row leaves it out. The
-  Mode, Profile, Effort, Clear and Status sheets lost their filter row; no board
-  drew one of them, and the only board with a popover, `app-model-popover`,
-  keeps its own, so no reference changed (the headless `commands` flow
+  choice is an argument of `Sheet::new` (`popover::Filter`). The Mode,
+  Profile, Effort, Clear and Status sheets lost their filter row; the new
+  `app-effort-popover` board pins one without it (and its 8 px of list
+  padding), `app-model-popover` keeps its own (the headless `commands` flow
   asserts the Status sheet has no filter row, that letters jump on it, and that
   Skills has one).
