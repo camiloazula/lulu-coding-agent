@@ -448,6 +448,7 @@ mod tests {
             cwd: cwd.to_string(),
             turns,
             title: Some(title.to_string()),
+            archived: false,
         }
     }
 

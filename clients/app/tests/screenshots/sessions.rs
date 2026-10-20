@@ -103,6 +103,7 @@ pub(crate) fn saved(list: &[(&str, &str, &str)]) -> Vec<SessionRow> {
             cwd: String::new(),
             turns: 1,
             title: Some((*title).to_string()),
+            archived: false,
         })
         .collect();
     lulu_app::sessions::rows(metas, now, lulu_app::clock::Zone::Utc)

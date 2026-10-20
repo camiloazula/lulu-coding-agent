@@ -440,6 +440,9 @@ impl Workspace {
             // first says it needs a question, the second runs.
             Builtin::Aside => self.aside_command("", cx),
             Builtin::Retry => self.retry_command(cx),
+            // Putting a session away is the sidebar's row (the next step of
+            // the sessions roadmap); until it lands the command says so.
+            Builtin::Archive => self.notice("/archive is not in the app yet".to_string(), cx),
             // A name takes words: with none the notice says so.
             Builtin::Title => self.title_command("", cx),
             // The sidebar's search is how the app finds a session to resume.
