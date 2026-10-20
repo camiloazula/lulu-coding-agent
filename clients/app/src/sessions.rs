@@ -75,6 +75,9 @@ pub struct SessionRow {
     pub when: String,
     /// The group of days it falls in.
     pub age: Age,
+    /// When it was saved: what the sidebar orders a workspace's sessions by,
+    /// with the agent's last event (`directory::entries`).
+    pub at: chrono::DateTime<chrono::Utc>,
 }
 
 /// This workspace's saved sessions, newest first, [`LIST_LIMIT`] at most.
@@ -117,15 +120,19 @@ pub fn rows(
 ) -> Vec<SessionRow> {
     sessions
         .into_iter()
-        .map(|meta| SessionRow {
-            age: chrono::DateTime::parse_from_rfc3339(&meta.timestamp)
-                .map_or(Age::Older, |then| Age::of(then.to_utc(), now, zone)),
-            title: meta
-                .title
-                .filter(|title| !title.trim().is_empty())
-                .unwrap_or_else(|| "New session".to_string()),
-            when: agent::present::since(&meta.timestamp, now).unwrap_or_default(),
-            id: meta.id,
+        .map(|meta| {
+            let saved =
+                chrono::DateTime::parse_from_rfc3339(&meta.timestamp).map(|then| then.to_utc());
+            SessionRow {
+                age: saved.map_or(Age::Older, |then| Age::of(then, now, zone)),
+                at: saved.unwrap_or(chrono::DateTime::UNIX_EPOCH),
+                title: meta
+                    .title
+                    .filter(|title| !title.trim().is_empty())
+                    .unwrap_or_else(|| "New session".to_string()),
+                when: agent::present::since(&meta.timestamp, now).unwrap_or_default(),
+                id: meta.id,
+            }
         })
         .collect()
 }
@@ -143,6 +150,10 @@ fn same_directory(saved: &str, wanted: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at(text: &str) -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::parse_from_rfc3339(text).unwrap().to_utc()
+    }
 
     fn meta(id: &str, cwd: &str, timestamp: &str, title: Option<&str>) -> SessionMeta {
         SessionMeta {
@@ -186,15 +197,33 @@ mod tests {
                     title: "map the shell card".to_string(),
                     when: "2h ago".to_string(),
                     age: Age::Today,
+                    at: at("2026-10-17T10:00:00Z"),
                 },
                 SessionRow {
                     id: "c".to_string(),
                     title: "New session".to_string(),
                     when: "yesterday".to_string(),
                     age: Age::Yesterday,
+                    at: at("2026-10-16T09:00:00Z"),
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_row_carries_the_time_it_was_saved_and_an_unreadable_one_is_the_oldest() {
+        let now = at("2026-10-17T12:00:00Z");
+        let listed = rows(
+            vec![
+                meta("a", "/x", "2026-10-17T10:00:00Z", None),
+                meta("b", "/x", "not a time", None),
+            ],
+            now,
+            Zone::Utc,
+        );
+        assert_eq!(listed[0].at, at("2026-10-17T10:00:00Z"));
+        assert_eq!(listed[1].at, chrono::DateTime::UNIX_EPOCH);
+        assert_eq!(listed[1].age, Age::Older);
     }
 
     #[test]

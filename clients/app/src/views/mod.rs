@@ -115,6 +115,10 @@ pub struct Workspace {
     looking: bool,
     /// How many turns finished since the person last looked.
     unseen: u32,
+    /// When its agent last did something that is yours to see: a turn
+    /// started, a question arrived. What orders it in the sidebar (with when it
+    /// was saved); a session only opened has none and keeps its place.
+    active: Option<chrono::DateTime<chrono::Utc>>,
     /// The width of what sits left of the centre column: the sidebar, the rail
     /// or nothing (`Shell::sidebar_width` tells it). A window of one session
     /// with no shell draws the sidebar's width.
@@ -192,6 +196,7 @@ impl Workspace {
             shell: None,
             looking: true,
             unseen: 0,
+            active: None,
             sidebar: sidebar::WIDTH,
             renders: 0,
             saves: 0,
@@ -235,6 +240,7 @@ impl Workspace {
         if events.is_empty() && self.clearing {
             return;
         }
+        let asked_before = self.conversation.question.is_some();
         let mut saved = false;
         let mut idle = false;
         let mut refresh_inspector = false;
@@ -279,6 +285,9 @@ impl Workspace {
                 self.current.get_or_insert(id);
                 saved = true;
             }
+        }
+        if !asked_before && self.conversation.question.is_some() {
+            self.stir();
         }
         // What waited out a turn goes into the conversation now.
         self.cards_after(&events, cx);
@@ -355,6 +364,7 @@ impl Workspace {
     /// does; for a scripted window.
     pub fn begin_turn(&mut self, prompt: &str, cx: &mut Context<Self>) {
         self.conversation.begin(prompt.to_string());
+        self.stir();
         self.transcript.touch();
         self.keep_ticking(cx);
         cx.notify();
@@ -370,6 +380,7 @@ impl Workspace {
     ) {
         self.conversation
             .begin_with(prompt.to_string(), crate::pictures::Picture::all(images));
+        self.stir();
         self.transcript.touch();
         self.keep_ticking(cx);
         cx.notify();
@@ -463,6 +474,18 @@ impl Workspace {
     #[must_use]
     pub fn unread(&self) -> u32 {
         self.unseen
+    }
+
+    /// When its agent last did something that is yours to see: a turn started,
+    /// a question arrived. `None` for a session only opened.
+    #[must_use]
+    pub fn active_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        self.active
+    }
+
+    /// Note that something happened that moves the session in the sidebar.
+    pub(super) fn stir(&mut self) {
+        self.active = Some(self.clock.stamp());
     }
 
     /// The width of what sits left of the centre column.

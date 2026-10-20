@@ -15,44 +15,21 @@ of the peers give it a part in how a workspace is organised.
 
 ## 1. What is wrong today
 
-The sidebar's model is: one group per open folder; in each, the **open**
-sessions first (the ones with an agent loaded), then the **saved** ones under
-TODAY, YESTERDAY, LAST 7 DAYS, OLDER, the newest eight and `Show all (N)`;
-sessions arranged by drag; an unread pill on the folder's header. It was
-built one ticket at a time (#458, #517, #519, #521) and each piece is sound.
-Together they read badly:
+The sidebar of #517 was built one ticket at a time (#458, #517, #519, #521).
+#534 built one list per workspace by last activity, the Needs you section on top,
+the fold and no unread pill (`app.md` §7); items 1, 2, 3 and 6 of what was wrong
+are gone with it (the numbers of the two that are left stay, the tickets cite
+them). What is left:
 
-1. **Two axes in one column.** "Open or saved" is an implementation fact: an
-   agent is loaded or it is not. Nobody chose it, and it is what sorts the
-   list. Click a session under YESTERDAY and it jumps above TODAY; close it
-   and it drops back under its day. No peer shows "open". Every one of them
-   shows one list of sessions with the state on the row.
-2. **The day headings repeat per folder.** With two workspaces the column
-   reads TODAY, YESTERDAY, LAST 7 DAYS, OLDER, then TODAY, OLDER again
-   (the Sidebar board shows exactly this). A heading that appears twice is no
-   longer a heading. Codex and the Claude app group by project **or** by
-   time, never both at once.
-3. **No attention axis.** What waits on you (`⊘`) and what finished while you
-   were away (`✓`) sits wherever its folder sits, and the folder's header
-   carries a count. With three workspaces and a dozen sessions you scan the
-   whole column to find the one that needs an answer. Codex added an
-   Activity view and an Unread section for exactly this; the most-asked
-   Claude app sidebar request is a running section on top of the project
-   groups; Conductor added workspace status and mark-as-unread.
 4. **The workspace is a folder, so sessions in it collide.** Every session of
    a workspace shares one working tree and one branch (the header's). Two
    sessions in the same folder edit the same files, and the branch beside the
    folder's name is whichever the last one checked out. Every peer makes a
    git worktree the unit of parallel work: a thread, session, workspace or
    agent that has its own checkout and its own branch.
-5. **The only way to be done with a session is Delete.** The list grows:
-   `Show all (42)` after three weeks. Every peer has archive, and most have
-   pin.
-6. **Mechanisms that cost more than they give.** `Show all` kept per
-   workspace in `app-state.json`; drag-arrangement of sessions with an
-   `order` of up to 500 ids; `⌘1…9` counting rows that move as sessions run
-   and are opened; the unread pill on the header, which says a number where a
-   row could say which session.
+5. **The only way to be done with a session is Delete.** The list grows (it
+   was `Show all (42)` after three weeks; it is a fold now). Every peer has
+   archive, and most have pin.
 
 What works and stays: the row (30 px, glyph, title, meta that is the state or
 the time), its menu and keys, Rename in the row, Delete's ask and refusal,
@@ -145,21 +122,6 @@ Six rules, in the spirit of `app.md` §3:
 └───────────────────────────┘
 ```
 
-- **Needs you** (`hint`, 11 px, as every heading): the rows of every
-  workspace whose state is `waiting on you`, `stopped early` or `done`
-  (unseen), newest activity first, each with its workspace's name in the meta
-  after the state (`waiting on you · coco-mcp`). A click opens the session;
-  `done` clears as it does today (the session in front, the window in front),
-  `stopped early` clears with the next turn, `waiting on you` with the answer.
-  The section is not drawn when empty. The header's unread pill goes: the
-  section is the count. The dock badge stays what it is.
-- **A workspace group**: the header as today (name, branch, `+`, the `…` menu
-  under the pointer), then its sessions in one list by last activity: pinned
-  first (`★` in `hint` where the state glyph goes, the state glyph taking the
-  place while a pinned session runs or waits), then the rest. No day headings
-  inside a group. The newest six are shown, then `▸ N more`, which unfolds and
-  reads `▾ Show fewer`; the fold is not kept between launches (it is one click
-  and the search reaches everything).
 - **By time** (the view menu): the same rows under Today, Yesterday, Last 7
   days, Older across every workspace, newest first, each row's meta naming its
   workspace after the time (`2h · lulu-coding-agent`), the workspace headers
@@ -172,22 +134,16 @@ Six rules, in the spirit of `app.md` §3:
   reads its branch before the time (`⎇ lulu/shell-card · 2h`), cut from the
   left when long; a pinned idle session's glyph is `★`. State wins over both
   (`⠋` while it runs, `⊘` while it waits).
-- **Last activity** is the newer of the transcript's save time and the agent's
-  last event (a turn that started, a question that arrived). A session clicked
-  open and not written in keeps its place.
 - **The menu** of a row (`…`, right click, `⌘.`): Rename `F2`, Pin / Unpin,
   Reveal folder, Copy session id, a separator, Archive, Close (open sessions),
   Delete… in `err`. The header's menu: New session, New session in a worktree
   `⌥⌘N`, Reveal folder, a separator, Archive all done, Close workspace.
 - **The view menu** (`⌥` on the search row's right; the View menu and the
   palette too): By workspace, By time, a separator, Archived (§3.3).
-- **Keys**: `⌘1…9` counts the workspace groups' rows only (Needs you is a
-  mirror and would double them), in the order drawn. `ctrl-tab` and
+- **Keys**: `ctrl-tab` and
   `ctrl-shift-tab` cycle the sessions in the order they were last in front,
   as Zed and the Claude app do; a chooser pops after the key is held, as a
   window switcher does. `⌘⇧A` archives the session in front.
-- **The rail** under 1180 px stays as built: Needs you's rows first (their
-  state icons), then each workspace's initial and its rows.
 
 ### 3.2 Pin
 
@@ -269,17 +225,6 @@ under its workspace.
   The Changes tab already shows the session's io record, which is the diff of
   a worktree session's branch when it started clean.
 
-### 3.5 What goes
-
-- The open-before-saved split (`directory::entries` keeps the open sessions'
-  state, loses their place).
-- The day headings inside a workspace group (`Age` stays for the by-time
-  view).
-- `show_all` and `order` in `app-state.json` (`pinned`, `group_by`,
-  `collapsed` workspaces arrive; the file's reader is lenient already).
-- Dragging a session (dragging a workspace stays).
-- The header's unread pill (Needs you says which).
-
 ## 4. Where it lands
 
 | Layer | Change |
@@ -289,26 +234,22 @@ under its workspace.
 | `capability-workspace-context` | nothing: the request's branch is read from the session's cwd already, a linked worktree's included |
 | `cli` | `/resume` leaves archived out; `--archived`; `/archive`; `lulu --worktree` |
 | `acp` | `/resume list` the same |
-| `app` `directory.rs` | sections (Needs you, workspace groups, or by-time groups, or Archived); one list per workspace by last activity, pinned first; `same_directory` folds a worktree into its workspace |
-| `app` `window_state.rs` | `pinned`, `group_by`, `collapsed`; `show_all` and `order` leave |
-| `app` `views/sidebar.rs`, `shell/rows.rs` | the sections and their headings, the `★` and `⎇` glyphs, the branch in the meta, the `N more` fold, the view menu, Pin / Archive in the row's menu, the header's new items |
+| `app` `directory.rs` | by-time groups, or Archived, as a section beside the workspace groups; pinned first in a workspace's list; `same_directory` folds a worktree into its workspace |
+| `app` `window_state.rs` | `pinned`, `group_by`, `collapsed` |
+| `app` `views/sidebar.rs`, `shell/rows.rs` | the by-time and Archived sections and their headings, the `★` and `⎇` glyphs, the branch in the meta, the view menu, Pin / Archive in the row's menu, the header's new items |
 | `app` `views/shell*` | `ctrl-tab` switcher, `⌥⌘N`, `⌘⇧A`, the worktree asks on a card of the window's (the Close ask's) |
-| `app.md` §7, §13 | rewritten for the above; the Sidebar boards redrawn (`tests/screenshots/sidebar.rs`); Help's Sidebar keys |
+| `app.md` §7, §13 | rewritten for each ticket as it lands; the Sidebar boards redrawn (`tests/screenshots/sidebar.rs`); Help's Sidebar keys |
 
 ## 5. In what order
 
 Each is a PR; the first alone fixes most of §1.
 
-1. **One list, Needs you.** `directory.rs` sorts a workspace's sessions by
-   last activity, pinned aside; the day headings leave the groups; Needs you
-   mirrors the `⊘ ▲ ✓` rows; the unread pill goes; `⌘1…9` counts the groups'
-   rows. App only; boards and tests redrawn. (§1 items 1, 2, 3.)
+1. **One list, Needs you.** Built (#534): `app.md` §7.
 2. **Archive.** Memory capability, `agent::sessions::archive`, `/archive` and
    `/resume --archived` in the TUI and ACP, Archive and Archive all done in
    the app, the Archived view, search marking archived rows. (§1 item 5.)
-3. **Pin, by-time view, less state.** `pinned` and `group_by` in
-   `app-state.json`; `show_all`, `order` and session dragging leave; the view
-   menu; `ctrl-tab`. (§1 item 6.)
+3. **Pin, by-time view.** `pinned` and `group_by` in `app-state.json`; the
+   view menu; `ctrl-tab`.
 4. **A session in a worktree.** `agent::worktree`, `⌥⌘N`, the row's branch,
    the fold of `.lulu/worktrees/` into its workspace, the asks on leaving,
    `lulu --worktree`. (§1 item 4.)

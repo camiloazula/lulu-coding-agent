@@ -1,16 +1,15 @@
 //! Arranging the sidebar (`app.md` §7): a workspace dragged by its header to
-//! another place in the list, a session dragged by its row to another place in
-//! its workspace, and what each workspace counts beside its name.
+//! another place in the list, and the width of what the window draws left of
+//! the session in front.
 //!
 //! The order of the workspaces is the list the window keeps (`workspaces` in
-//! `app-state.json`); the order of the sessions is the ids you left them in
-//! (`order`). Neither is the memory capability's: it lists sessions newest
-//! first, and that stays the order of every session you did not move.
+//! `app-state.json`). Nothing else is arranged by hand: a workspace's
+//! sessions are listed by last activity, and the memory capability's order is
+//! the tie-break.
 
-use gpui_kit::{App, Context};
+use gpui_kit::Context;
 
 use super::Shell;
-use crate::directory;
 
 impl Shell {
     /// The window is narrower than [`super::COMPACT_BELOW`]: the sidebar shows
@@ -37,61 +36,6 @@ impl Shell {
     /// [`super::COMPACT_BELOW`].
     pub(super) fn set_width(&mut self, width: f32) {
         self.compact = width < super::COMPACT_BELOW;
-    }
-
-    /// How many turns finished since you last looked, across the open
-    /// sessions of the workspace at `at`: what its header counts.
-    #[must_use]
-    pub fn unread_in(&self, at: usize, cx: &App) -> u32 {
-        self.open
-            .iter()
-            .filter(|slot| slot.group == at)
-            .map(|slot| slot.ws.read(cx).unread())
-            .sum()
-    }
-
-    /// The ids of the saved sessions of the workspace at `at`, in the order
-    /// the sidebar lists them.
-    fn listed_ids(&self, at: usize, cx: &App) -> Vec<String> {
-        self.rows(cx)
-            .into_iter()
-            .find(|(group, _)| *group == at)
-            .map(|(_, rows)| rows.into_iter().filter_map(|row| row.id).collect())
-            .unwrap_or_default()
-    }
-
-    /// Put the session `moving` of the workspace at `group` in front of
-    /// `before` (last when none), and keep the order.
-    pub fn move_session(
-        &mut self,
-        group: usize,
-        moving: &str,
-        before: Option<&str>,
-        cx: &mut Context<Self>,
-    ) {
-        let listed = self.listed_ids(group, cx);
-        if !listed.iter().any(|id| id == moving) {
-            return;
-        }
-        let arranged = directory::moved(&listed, moving, before);
-        if arranged == listed {
-            return;
-        }
-        self.order = directory::ordered(&self.order, &arranged);
-        self.keep_soon(cx);
-        cx.notify();
-    }
-
-    /// Put the session `moving` first in the workspace at `group`.
-    pub fn move_session_first(&mut self, group: usize, moving: &str, cx: &mut Context<Self>) {
-        let first = self.listed_ids(group, cx).into_iter().next();
-        self.move_session(group, moving, first.as_deref(), cx);
-    }
-
-    /// The sessions you arranged, in order.
-    #[must_use]
-    pub fn arranged(&self) -> &[String] {
-        &self.order
     }
 
     /// Put the workspace at `from` where the one at `to` is, the ones

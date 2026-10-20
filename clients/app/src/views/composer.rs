@@ -384,6 +384,7 @@ impl Workspace {
         let shell = self.take_shell_parts(cx);
         self.conversation
             .begin_with(sent.shown.clone(), Picture::all(&sent.images));
+        self.stir();
         self.transcript.touch();
         self.transcript.follow(cx);
         self.keep_ticking(cx);

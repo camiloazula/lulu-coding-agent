@@ -205,7 +205,7 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     // Its row's menu, on a right click, offers Close above Delete…, and
     // Close on an idle session closes at once.
     cx.update_window(rig.handle.into(), |_, window, cx| {
-        window.right_click(("session", 3_usize), cx);
+        window.right_click(("session", 4_usize), cx);
         window.render_frame(cx);
     })
     .unwrap();

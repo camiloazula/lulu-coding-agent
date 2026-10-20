@@ -527,6 +527,7 @@ impl Workspace {
             text: present::RETRYING.to_string(),
         }]);
         self.conversation.begin_unasked();
+        self.stir();
         self.transcript.touch();
         self.transcript.follow(cx);
         self.keep_ticking(cx);

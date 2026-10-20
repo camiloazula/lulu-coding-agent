@@ -131,6 +131,7 @@ pub(crate) fn window(
                         title: "Shell card says esc skip".to_string(),
                         when: "now".to_string(),
                         age: lulu_app::sessions::Age::Today,
+                        at: chrono::DateTime::UNIX_EPOCH + chrono::Duration::days(1),
                     }],
                     Some("s-1".to_string()),
                 );

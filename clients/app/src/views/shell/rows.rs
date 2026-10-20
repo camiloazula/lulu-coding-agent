@@ -20,8 +20,8 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, point, px, AnyElement, AppContext as _, Bounds, BoxShadow, ClipboardItem, Context, Entity,
-    FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point,
+    div, point, px, AnyElement, App, AppContext as _, Bounds, BoxShadow, ClipboardItem, Context,
+    Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
     Window,
 };
@@ -106,6 +106,9 @@ pub(in crate::views) struct Target {
     /// The menu is the strip's, on the title of the session in front: Rename
     /// edits the title there, since the sidebar's row may be hidden.
     strip: bool,
+    /// The row is Needs you's mirror of a session: its title is edited in the
+    /// row of its workspace, so the menu offers no Rename.
+    mirror: bool,
     /// The id it is saved under; none until its first message is saved.
     id: Option<String>,
     /// Which open session it is (its key), when it is open.
@@ -116,6 +119,9 @@ pub(in crate::views) struct Target {
 /// The menu while it is open.
 pub(in crate::views) struct Menu {
     target: Target,
+    /// The row key it hangs from (see [`row_key`]): which of a session's rows
+    /// the menu is for, when it is drawn twice (Needs you).
+    key: String,
     /// Where its top-left corner is, in the window.
     at: Point<Pixels>,
     /// The item the keyboard is on.
@@ -167,6 +173,12 @@ pub(in crate::views) fn row_key(entry: &Entry) -> String {
         .unwrap_or_else(|| format!("open-{}", entry.slot.unwrap_or_default()))
 }
 
+/// The key the row of a session in the Needs you section is kept under: the
+/// session's other row, in its workspace, keeps [`row_key`].
+pub(in crate::views) fn needs_key(entry: &Entry) -> String {
+    format!("needs-{}", row_key(entry))
+}
+
 /// The key the strip's title's bounds are kept under.
 pub(in crate::views) const STRIP_TITLE: &str = "strip-title";
 
@@ -193,7 +205,11 @@ fn items(target: &Target) -> Vec<Item> {
     }
     let mut out = Vec::new();
     if target.id.is_some() {
-        out.extend([Item::Rename, Item::Reveal, Item::CopyId]);
+        out.extend(
+            [Item::Rename, Item::Reveal, Item::CopyId]
+                .into_iter()
+                .filter(|item| !(target.mirror && *item == Item::Rename)),
+        );
     } else {
         out.push(Item::Reveal);
     }
@@ -239,6 +255,7 @@ impl Shell {
             group,
             workspace: false,
             strip: false,
+            mirror: false,
             id: entry.id.clone(),
             key: entry
                 .slot
@@ -248,22 +265,11 @@ impl Shell {
         }
     }
 
-    /// Whether the open menu is the one of `entry`'s row.
-    pub(in crate::views) fn menu_is_for(&self, entry: &Entry) -> bool {
+    /// Whether the open menu is the one of the row drawn under `key`.
+    pub(in crate::views) fn menu_is_for(&self, key: &str) -> bool {
         self.menu
             .as_ref()
-            .filter(|menu| !menu.target.workspace && !menu.target.strip)
-            .is_some_and(|menu| match &menu.target.id {
-                Some(id) => entry.id.as_ref() == Some(id),
-                None => {
-                    entry.id.is_none()
-                        && menu.target.key
-                            == entry
-                                .slot
-                                .and_then(|at| self.open.get(at))
-                                .map(|slot| slot.key)
-                }
-            })
+            .is_some_and(|menu| !menu.target.workspace && !menu.target.strip && menu.key == key)
     }
 
     /// Open the menu of the session in front, hung from the strip's title.
@@ -273,13 +279,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let front = self.front;
-        let found = self.listings(cx).into_iter().find_map(|(group, listing)| {
-            listing
-                .rows()
-                .find(|entry| entry.current)
-                .cloned()
-                .map(|entry| (group, entry))
-        });
+        let found = self.find_entry(cx, |entry| entry.current);
         let Some((group, entry)) = found.filter(|_| front < self.open.len()) else {
             return;
         };
@@ -311,6 +311,7 @@ impl Shell {
             group,
             workspace: true,
             strip: false,
+            mirror: false,
             id: None,
             key: None,
             title: found.name(),
@@ -318,19 +319,22 @@ impl Shell {
         self.show_menu(target, group_key(group), pointer, window, cx);
     }
 
-    /// Open the menu of `entry`: at the pointer when `pointer` is given (a
-    /// right click), else hung from the row's `…` button, its right edge on the
-    /// button's (it covers the row's meta, which the button replaced).
+    /// Open the menu of `entry`, the row drawn under `key`: at the pointer when
+    /// `pointer` is given (a right click), else hung from the row's `…` button,
+    /// its right edge on the button's (it covers the row's meta, which the
+    /// button replaced).
     pub(in crate::views) fn open_menu(
         &mut self,
         group: usize,
         entry: &Entry,
+        key: String,
         pointer: Option<Point<Pixels>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let target = self.target_of(group, entry);
-        self.show_menu(target, row_key(entry), pointer, window, cx);
+        let mut target = self.target_of(group, entry);
+        target.mirror = key.starts_with("needs-");
+        self.show_menu(target, key, pointer, window, cx);
     }
 
     /// Show the menu of `target`, hung from the bounds recorded for `key`
@@ -386,22 +390,21 @@ impl Shell {
             let _ = this.update(cx, |shell, cx| shell.menu_key(step, window, cx));
             cx.stop_propagation();
         }));
-        self.menu = Some(Menu { target, at, cur: 0 });
+        self.menu = Some(Menu {
+            target,
+            key,
+            at,
+            cur: 0,
+        });
         cx.notify();
     }
 
     /// Open the menu of the saved or open session `id`, hung from its row's
     /// `…` button: what the keyboard asks for, and a test.
     pub fn open_menu_of(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let found = self.listings(cx).into_iter().find_map(|(group, listing)| {
-            listing
-                .rows()
-                .find(|entry| entry.id.as_deref() == Some(id))
-                .cloned()
-                .map(|entry| (group, entry))
-        });
+        let found = self.find_entry(cx, |entry| entry.id.as_deref() == Some(id));
         if let Some((group, entry)) = found {
-            self.open_menu(group, &entry, None, window, cx);
+            self.open_menu(group, &entry, row_key(&entry), None, window, cx);
         }
     }
 
@@ -500,6 +503,21 @@ impl Shell {
         self.begin_rename(id, true, window, cx);
     }
 
+    /// Open the fold of the workspace that lists the session `id` behind it, so
+    /// that the title edited in its row is in sight.
+    fn unfold_for(&mut self, id: &str, cx: &App) {
+        let hidden: Vec<usize> = self
+            .sidebar(cx)
+            .groups
+            .iter()
+            .filter(|(_, listing)| listing.hides(id))
+            .map(|(at, _)| *at)
+            .collect();
+        for at in hidden {
+            self.groups[at].show_all = true;
+        }
+    }
+
     fn begin_rename(
         &mut self,
         id: &str,
@@ -516,6 +534,9 @@ impl Shell {
             return;
         };
         self.renaming = None;
+        if !in_strip {
+            self.unfold_for(id, cx);
+        }
         let original = title.clone();
         let input = cx.new(|cx| InputState::new(window, cx));
         input.update(cx, |state, cx| {
@@ -651,7 +672,7 @@ impl Shell {
 
     /// Whether a turn of the open session saved as `id` runs or waits on you:
     /// its save would bring a deleted session back.
-    fn session_in_use(&self, id: &str, cx: &gpui_kit::App) -> bool {
+    fn session_in_use(&self, id: &str, cx: &App) -> bool {
         self.slot_of_id(id, cx).is_some_and(|at| {
             matches!(
                 self.open[at].ws.read(cx).state(),
@@ -710,13 +731,16 @@ impl Shell {
     /// A handle for each row drawn, and the keyboard to the one that asked
     /// for it (after a rename); read before the sidebar draws.
     pub(super) fn sync_row_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Each workspace's header, then its rows, in the order they are drawn.
-        let keys: Vec<String> = self
-            .listings(cx)
+        // Needs you's rows, then each workspace's header and its rows, in the
+        // order they are drawn.
+        let sidebar = self.sidebar(cx);
+        let keys: Vec<String> = sidebar
+            .needs
             .iter()
-            .flat_map(|(at, listing)| {
-                std::iter::once(group_key(*at)).chain(listing.rows().map(row_key))
-            })
+            .map(|(_, entry)| needs_key(entry))
+            .chain(sidebar.groups.iter().flat_map(|(at, listing)| {
+                std::iter::once(group_key(*at)).chain(listing.shown().iter().map(row_key))
+            }))
             .collect();
         self.row_focus.retain(|key, _| keys.contains(key));
         self.row_order.clone_from(&keys);
@@ -922,6 +946,7 @@ mod tests {
             group: 0,
             workspace: false,
             strip: false,
+            mirror: false,
             id: id.map(str::to_string),
             key,
             title: "A session".to_string(),
@@ -943,6 +968,17 @@ mod tests {
                 Item::Close,
                 Item::Delete
             ]
+        );
+    }
+
+    #[test]
+    fn the_mirror_of_a_session_in_needs_you_has_no_rename() {
+        let mut mirror = target(Some("s-1"), Some(3));
+        mirror.mirror = true;
+        assert_eq!(
+            items(&mirror),
+            [Item::Reveal, Item::CopyId, Item::Close, Item::Delete],
+            "the title is edited in the row of its workspace"
         );
     }
 
