@@ -152,19 +152,11 @@ the glyph.
 
 ### 3.3 Archive
 
-Archive is the memory capability's, as the title is (`sessions.md`: one
-owner; the app adds nothing to what is saved): `SessionMemory::set_archived
-(id, bool)`, kept as `<id>.archived` beside `<id>.title` with the same
-owner-only mode, read into `SessionMeta::archived`, removed with the session.
-`agent::sessions::archive` says the outcome in one set of words for every
-frontend, as `delete` does, and refuses while a turn runs or waits (Zed's
-rule: running threads cannot be archived; lulu's reason is the same as
-Delete's, the save would list it again). An open session is closed when it is
-archived.
+The memory capability keeps the mark, `agent::sessions::archive` says the
+outcome and the TUI and ACP commands use it (`sessions.md`, "A session can be
+archived"); what is left here is the app's side. An open session is closed when
+it is archived.
 
-- The TUI's `/resume` list and ACP's `/resume list` leave archived sessions
-  out, and `/resume --archived` (or `all`) shows them; `/archive` archives the
-  current session and starts a new id, as `/clear` does.
 - The app's column leaves them out of every view; search (`⇧⌘F`, the
   palette's Sessions group) finds them and marks the row `archived` in its
   meta, so a thing you remember is never lost. **Archived** in the view menu
@@ -222,11 +214,9 @@ under its workspace.
 
 | Layer | Change |
 |---|---|
-| `capabilities-core` | `SessionMeta::archived`, `SessionMemory::set_archived`; the file backend's `<id>.archived` beside `<id>.title`, removed with the session, pruned with it |
-| `agent` | `agent::sessions::archive` (words, the refusal while a turn runs or waits, the close before); `agent::worktree` (add under `.lulu/worktrees`, name from the title, list, remove, the asks' words); `/archive`, `/resume --archived`; `title::set` renames an unpushed, commit-less worktree branch |
+| `agent` | `agent::worktree` (add under `.lulu/worktrees`, name from the title, list, remove, the asks' words); `title::set` renames an unpushed, commit-less worktree branch |
 | `capability-workspace-context` | nothing: the request's branch is read from the session's cwd already, a linked worktree's included |
-| `cli` | `/resume` leaves archived out; `--archived`; `/archive`; `lulu --worktree` |
-| `acp` | `/resume list` the same |
+| `cli` | `lulu --worktree` |
 | `app` `directory.rs` | by-time groups, or Archived, as a section beside the workspace groups; pinned first in a workspace's list; `same_directory` folds a worktree into its workspace |
 | `app` `window_state.rs` | `pinned`, `group_by`, `collapsed` |
 | `app` `views/sidebar.rs`, `shell/rows.rs` | the by-time and Archived sections and their headings, the `★` and `⎇` glyphs, the branch in the meta, the view menu, Pin / Archive in the row's menu, the header's new items |
@@ -238,9 +228,9 @@ under its workspace.
 Each is a PR; the first alone fixes most of §1.
 
 1. **One list, Needs you.** Built (#534): `app.md` §7.
-2. **Archive.** Memory capability, `agent::sessions::archive`, `/archive` and
-   `/resume --archived` in the TUI and ACP, Archive and Archive all done in
-   the app, the Archived view, search marking archived rows. (§1 item 5.)
+2. **Archive.** Archive and Archive all done in the app, the Archived view,
+   search marking archived rows (the memory capability, `agent::sessions::archive`
+   and the TUI and ACP commands have landed). (§1 item 5.)
 3. **Pin, by-time view.** `pinned` and `group_by` in `app-state.json`; the
    view menu; `ctrl-tab`.
 4. **A session in a worktree.** `agent::worktree`, `⌥⌘N`, the row's branch,

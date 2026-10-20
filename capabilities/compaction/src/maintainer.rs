@@ -224,6 +224,14 @@ mod tests {
             Ok(())
         }
 
+        async fn set_archived(
+            &self,
+            _session_id: &str,
+            _archived: bool,
+        ) -> Result<(), MemoryError> {
+            Ok(())
+        }
+
         async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
             self.accesses.fetch_add(1, Ordering::SeqCst);
             self.transcripts

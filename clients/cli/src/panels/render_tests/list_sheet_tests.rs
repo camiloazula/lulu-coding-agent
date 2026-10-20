@@ -60,7 +60,33 @@ fn session(id: &str, title: Option<&str>, turns: usize) -> agent::capabilities_c
         cwd: "/work/lulu".to_string(),
         turns,
         title: title.map(str::to_string),
+        archived: false,
     }
+}
+
+/// `/resume --archived` opens the sheet on the archived sessions alone, each
+/// row marked `archived`; with none, the note says how a session gets there.
+#[test]
+fn the_archived_sheet_marks_each_row_and_says_how_a_session_gets_there() {
+    let mut away = session("3fa2c1", Some("Turns end early"), 3);
+    away.archived = true;
+    let sheet = SessionsSheet::archived(vec![away]);
+    let (_, rows) = inner(&sheet);
+    assert!(line(&rows, "Archived sessions")
+        .1
+        .starts_with(" Archived sessions"));
+    assert_eq!(
+        line(&rows, "Turns end early").1,
+        format!(
+            "  › {:<17}3 turns · 2026-09-28 14:03 · archived",
+            "Turns end early"
+        )
+    );
+    let (_, rows) = inner(&SessionsSheet::archived(Vec::new()));
+    assert!(
+        rows.iter().any(|row| row.contains("No archived sessions")),
+        "{rows:#?}"
+    );
 }
 
 /// Each session: its title (its id without one), its turns and when it was

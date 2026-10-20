@@ -1,5 +1,7 @@
-//! The sessions sheet (§10 `/resume`): the saved sessions, newest first.
-//! `enter` loads the focused one; `ctrl+d` deletes it, after asking.
+//! The sessions sheet (§10 `/resume`): the saved sessions, newest first,
+//! archived ones left out; `/resume --archived` opens it on those alone, each
+//! row marked. `enter` loads the focused one (an archived one is restored by
+//! it); `ctrl+d` deletes it, after asking.
 
 use std::sync::Arc;
 
@@ -26,6 +28,15 @@ impl SessionsSheet {
         Self { sessions, sheet }
     }
 
+    /// The archived sessions alone (`/resume --archived`).
+    pub(crate) fn archived(sessions: Vec<SessionMeta>) -> Self {
+        let sheet = Sheet::new("Archived sessions", Scope::Sessions, rows(&sessions))
+            .loading()
+            .deleting()
+            .with_note("No archived sessions: /archive puts the current session away.");
+        Self { sessions, sheet }
+    }
+
     /// Drop the row for a session that no longer exists.
     pub(crate) fn remove_session(&mut self, session_id: &str) {
         self.sessions.retain(|session| session.id != session_id);
@@ -41,9 +52,12 @@ impl SessionsSheet {
     }
 }
 
+/// The word that marks an archived session's row.
+const ARCHIVED: &str = "archived";
+
 /// One row per session, an action that loads it: its title (its id when it
-/// has none), then its turns and when it was last saved, and its id, model
-/// and folder on the detail line.
+/// has none), then its turns, when it was last saved and, for an archived
+/// one, `archived`, and its id, model and folder on the detail line.
 fn rows(sessions: &[SessionMeta]) -> Vec<Row> {
     sessions
         .iter()
@@ -59,11 +73,15 @@ fn rows(sessions: &[SessionMeta]) -> Vec<Row> {
                 turns => format!("{turns} turns"),
             };
             let saved = saved_at(&session.timestamp);
-            let value = [turns.as_str(), saved.as_str()]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join(FACT_SEPARATOR);
+            let value = [
+                turns.as_str(),
+                saved.as_str(),
+                if session.archived { ARCHIVED } else { "" },
+            ]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(FACT_SEPARATOR);
             let detail = [session.id.as_str(), &session.model, &session.cwd]
                 .into_iter()
                 .filter(|part| !part.is_empty())

@@ -133,13 +133,7 @@ pub(crate) async fn dispatch_key_action(
             terminal.clear_and_anchor_top()?;
         }
         KeyAction::OpenPalette => {
-            let sessions = app
-                .settings
-                .capabilities
-                .memory
-                .list_sessions(crate::panels::palette::RECENT_SESSIONS)
-                .await;
-            app.open_palette(&sessions);
+            crate::slash::session::open_palette(app).await;
         }
         KeyAction::CopyStep(text) => {
             // Scrubbed as `/copy` scrubs: the view drew no control

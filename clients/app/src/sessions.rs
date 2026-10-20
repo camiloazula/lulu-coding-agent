@@ -163,6 +163,7 @@ mod tests {
             cwd: cwd.to_string(),
             turns: 1,
             title: title.map(str::to_string),
+            archived: false,
         }
     }
 

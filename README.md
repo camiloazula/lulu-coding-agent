@@ -138,7 +138,7 @@ commands below open their tab. Old names (`/permissions`,
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
 | `/websearch` | Choose the web search provider (DuckDuckGo, Exa, Tavily or LangSearch) and set its API key; `/capabilities` turns web search on or off. |
-| `/resume`, `/exit` | Browse saved sessions (`enter` loads one, `ctrl+d` deletes it after asking) or leave. |
+| `/resume`, `/archive`, `/exit` | Browse saved sessions (`enter` loads one, `ctrl+d` deletes it after asking), put the current one away (`/archive`; `/resume --archived` lists the archived ones and loading one restores it) or leave. |
 
 A line starting with `!` runs as your own shell command, without the
 approval gate, and its output joins the conversation. `ctrl+k` opens the

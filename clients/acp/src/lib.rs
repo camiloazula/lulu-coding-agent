@@ -22,7 +22,7 @@ mod translate;
 mod turn;
 
 #[cfg(test)]
-use commands::{argument_parts, Resume};
+use commands::Resume;
 use commands::{available_commands, command_parts, format_command_help, merge_command_lists};
 use presentation::{format_profiles_markdown, markdown_table};
 use server::text_chunk;

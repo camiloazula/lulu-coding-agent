@@ -48,6 +48,10 @@ impl SessionMemory for UnplacedMemory {
         Err(no_storage())
     }
 
+    async fn set_archived(&self, _session_id: &str, _archived: bool) -> Result<(), MemoryError> {
+        Err(no_storage())
+    }
+
     async fn load_transcript(&self, _session_id: &str) -> Result<Vec<Message>, MemoryError> {
         Err(no_storage())
     }

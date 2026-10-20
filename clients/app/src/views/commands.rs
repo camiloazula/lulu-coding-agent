@@ -312,6 +312,36 @@ impl Workspace {
         .detach();
     }
 
+    /// `/archive`: put the session away and start a new one, as the terminal's
+    /// does (`agent::sessions::archive_current`: the words and the refusal
+    /// while its turn runs or waits are the SDK's; with nothing saved yet it
+    /// says to send a message first). The saved session is kept, marked, and
+    /// the view is cleared as `/clear` clears it.
+    fn archive_command(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else {
+            self.unavailable("/archive", cx);
+            return;
+        };
+        let (id, running) = (self.current.clone(), self.conversation.running());
+        let memory = Arc::clone(&link.memory);
+        let archived = link.bridge.run(async move {
+            agent::sessions::archive_current(memory.as_ref(), id.as_deref(), running).await
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(outcome) = archived.await else {
+                return;
+            };
+            let _ = this.update(cx, |ws, cx| match outcome {
+                agent::sessions::Outcome::Archived(said) => {
+                    ws.clear_now(cx);
+                    ws.say(said, cx);
+                }
+                other => ws.notice(other.words().to_string(), cx),
+            });
+        })
+        .detach();
+    }
+
     /// `/retry`: only between turns; the agent runs it after the turn that
     /// is running otherwise, and a window has no queue for commands.
     fn retry_command(&mut self, cx: &mut Context<Self>) {
@@ -440,6 +470,8 @@ impl Workspace {
             // first says it needs a question, the second runs.
             Builtin::Aside => self.aside_command("", cx),
             Builtin::Retry => self.retry_command(cx),
+            // Puts the session away and starts a new one, as the terminal does.
+            Builtin::Archive => self.archive_command(cx),
             // A name takes words: with none the notice says so.
             Builtin::Title => self.title_command("", cx),
             // The sidebar's search is how the app finds a session to resume.

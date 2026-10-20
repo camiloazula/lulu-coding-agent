@@ -34,6 +34,10 @@ pub struct SessionMeta {
     /// ([`SessionMemory::set_title`]), else the first line of the first user
     /// message.
     pub title: Option<String>,
+    /// Whether the session was put away ([`SessionMemory::set_archived`]).
+    /// A listing reports it and does not filter on it: each frontend leaves
+    /// archived sessions out of the list it shows, or shows them alone.
+    pub archived: bool,
 }
 
 /// The most characters a session's title keeps; more is cut and marked with
@@ -336,6 +340,13 @@ pub trait SessionMemory: Send + Sync + 'static {
     /// [`MemoryError::NotFound`] when no transcript is saved under the id.
     async fn set_title(&self, session_id: &str, title: &str) -> Result<(), MemoryError>;
 
+    /// Put the saved session `session_id` away (`archived`) or take it back:
+    /// [`SessionMeta::archived`] says so from then on, across saves and
+    /// reloads. The session keeps its conversation and its place in the list
+    /// (when it was last saved); archiving it twice is no error.
+    /// [`MemoryError::NotFound`] when no transcript is saved under the id.
+    async fn set_archived(&self, session_id: &str, archived: bool) -> Result<(), MemoryError>;
+
     /// The durable transcript saved under `session_id`.
     async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError>;
 
@@ -571,6 +582,14 @@ hands",
             Err(MemoryError::Backend("lists only".into()))
         }
 
+        async fn set_archived(
+            &self,
+            _session_id: &str,
+            _archived: bool,
+        ) -> Result<(), MemoryError> {
+            Err(MemoryError::Backend("lists only".into()))
+        }
+
         async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
             Err(MemoryError::NotFound(session_id.into()))
         }
@@ -592,6 +611,7 @@ hands",
             cwd: cwd.into(),
             turns: 1,
             title: None,
+            archived: false,
         }
     }
 

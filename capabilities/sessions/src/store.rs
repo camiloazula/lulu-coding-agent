@@ -226,21 +226,52 @@ impl SessionStore {
     /// history nor moves it in the list, and a save never loses it; deleting
     /// or pruning the session removes it.
     pub async fn set_title(&self, session_id: &str, title: &str) -> Result<(), SessionError> {
+        let path = self.beside_saved(session_id, title_file_path_in)?;
+        self.write_beside(session_id, &path, tidy_title(title))
+            .await
+    }
+
+    /// Put the session `session_id` away or take it back (see
+    /// [`capabilities_core::SessionMemory::set_archived`]). The mark is a file
+    /// of its own beside the transcript, as the name is, so archiving neither
+    /// rewrites the history nor moves the session in the list, and a save
+    /// never loses it; deleting or pruning the session removes it.
+    pub async fn set_archived(&self, session_id: &str, archived: bool) -> Result<(), SessionError> {
+        let path = self.beside_saved(session_id, archive_file_path_in)?;
+        self.write_beside(session_id, &path, archived.then(String::new))
+            .await
+    }
+
+    /// The path of a file kept beside the saved transcript of `session_id`.
+    fn beside_saved(
+        &self,
+        session_id: &str,
+        path_in: fn(&Path, &str) -> Result<PathBuf, SessionError>,
+    ) -> Result<PathBuf, SessionError> {
         if !self.contains(session_id) {
             return Err(SessionError::NotFound(session_id.to_string()));
         }
-        let path = title_file_path_in(&self.dir, session_id)?;
-        match tidy_title(title) {
-            Some(title) => {
-                write_atomic(path.clone(), title, None).await?;
-                // A delete or a prune between the check and the write took the
-                // session: a name must not outlive it.
+        path_in(&self.dir, session_id)
+    }
+
+    /// Write `content` to `path`, or with `None` remove it. A delete or a
+    /// prune between the check and the write took the session: what was
+    /// written must not outlive it.
+    async fn write_beside(
+        &self,
+        session_id: &str,
+        path: &Path,
+        content: Option<String>,
+    ) -> Result<(), SessionError> {
+        match content {
+            Some(content) => {
+                write_atomic(path.to_path_buf(), content, None).await?;
                 if !self.contains(session_id) {
-                    let _ = tokio::fs::remove_file(&path).await;
+                    let _ = tokio::fs::remove_file(path).await;
                     return Err(SessionError::NotFound(session_id.to_string()));
                 }
             }
-            None => match tokio::fs::remove_file(&path).await {
+            None => match tokio::fs::remove_file(path).await {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error.into()),
@@ -358,6 +389,15 @@ pub(super) fn title_file_path_in(dir: &Path, session_id: &str) -> Result<PathBuf
         return Err(SessionError::InvalidId(session_id.to_string()));
     }
     Ok(dir.join(format!("{session_id}.title")))
+}
+
+/// The file marking a session as archived, `<id>.archived` beside its
+/// transcript.
+pub(super) fn archive_file_path_in(dir: &Path, session_id: &str) -> Result<PathBuf, SessionError> {
+    if !is_valid_session_id(session_id) {
+        return Err(SessionError::InvalidId(session_id.to_string()));
+    }
+    Ok(dir.join(format!("{session_id}.archived")))
 }
 
 #[cfg(test)]
@@ -498,11 +538,14 @@ async fn read_session_meta(path: &Path) -> Option<SessionMeta> {
     let content = tokio::fs::read_to_string(path).await.ok()?;
     let file = serde_json::from_str::<SessionHeader>(&content).ok()?;
     let turns = file.messages.iter().filter(|m| m.role == "user").count();
-    let named = path
+    let beside = path
         .parent()
-        .zip(path.file_stem().and_then(|stem| stem.to_str()))
-        .and_then(|(dir, stem)| title_file_path_in(dir, stem).ok());
-    let given = match named {
+        .zip(path.file_stem().and_then(|stem| stem.to_str()));
+    let archived = match beside.and_then(|(dir, stem)| archive_file_path_in(dir, stem).ok()) {
+        Some(mark) => tokio::fs::try_exists(mark).await.unwrap_or(false),
+        None => false,
+    };
+    let given = match beside.and_then(|(dir, stem)| title_file_path_in(dir, stem).ok()) {
         Some(named) => tokio::fs::read_to_string(named).await.ok(),
         None => None,
     };
@@ -517,6 +560,7 @@ async fn read_session_meta(path: &Path) -> Option<SessionMeta> {
         cwd: file.cwd,
         turns,
         title,
+        archived,
     })
 }
 

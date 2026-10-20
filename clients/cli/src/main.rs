@@ -569,15 +569,20 @@ async fn main() -> Result<std::process::ExitCode> {
     // The agent holds no session; ops name it. Resuming one runs the
     // session boundary and republishes the context gauge for that
     // conversation (the load was validated above). FIFO puts it ahead of any
-    // turn, and nothing waits on the reply.
+    // turn. An archived session is taken out of the archive by the load, and
+    // the reply says so: the agent is idle at start, so it comes at once.
+    let mut restored = None;
     if let Some(session_id) = &loaded_session {
-        let (reply, _) = tokio::sync::oneshot::channel();
-        let _ = op_tx
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        let sent = op_tx
             .send(AgentOp::LoadSession {
                 session_id: session_id.clone(),
                 reply,
             })
             .await;
+        if sent.is_ok() {
+            restored = answer.await.ok().and_then(Result::ok).flatten();
+        }
     }
 
     // ACP mode: hand the agent to the stdio protocol adapter and never touch
@@ -731,7 +736,7 @@ async fn main() -> Result<std::process::ExitCode> {
             runtime: cfg,
             global: global_cfg,
             credentials,
-            notices: key_notices,
+            notices: key_notices.into_iter().chain(restored).collect(),
             workspace_dirs,
             capabilities: app::CapabilityHandles::new(
                 browser_capability.clone(),

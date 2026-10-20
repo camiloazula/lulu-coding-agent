@@ -292,8 +292,10 @@ pub fn profile_message(profile: Profile, save: bool) -> String {
 /// What `/resume` (`/session` and `/sessions` are its aliases) asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resume {
-    /// The sessions picker, `limit` of them.
+    /// The sessions picker, `limit` of them; archived sessions are left out.
     Pick { limit: usize },
+    /// The sessions picker over the archived sessions alone, `limit` of them.
+    PickArchived { limit: usize },
     /// Load the session `id`.
     Load(String),
     /// Ask to delete the session `id` (a destructive action always asks).
@@ -302,14 +304,22 @@ pub enum Resume {
     Usage(String),
 }
 
-/// Read what follows `/resume`: nothing (the picker), `list`, `load <id>`,
-/// `delete <id>`, or one word, a session's id.
+/// The flag that lists the archived sessions, alone, in place of the others.
+pub const ARCHIVED_FLAG: &str = "--archived";
+
+/// Read what follows `/resume`: nothing (the picker), `list`, `--archived`
+/// (the archived sessions), `load <id>`, `delete <id>`, or one word, a
+/// session's id.
 #[must_use]
 pub fn resume(arg: &str) -> Resume {
     let (sub, sub_arg) = crate::commands::command_parts(arg);
     match sub.to_ascii_lowercase().as_str() {
         "" => Resume::Pick { limit: 50 },
+        "list" if sub_arg.eq_ignore_ascii_case(ARCHIVED_FLAG) => {
+            Resume::PickArchived { limit: 20 }
+        }
         "list" => Resume::Pick { limit: 20 },
+        ARCHIVED_FLAG if sub_arg.is_empty() => Resume::PickArchived { limit: 50 },
         "load" if sub_arg.is_empty() => Resume::Usage("Usage: /resume <id>".to_string()),
         "load" => Resume::Load(sub_arg.to_string()),
         "delete" if sub_arg.is_empty() => Resume::Usage("Usage: /resume delete <id>".to_string()),
@@ -317,7 +327,7 @@ pub fn resume(arg: &str) -> Resume {
         // One word: a session's id.
         _ if sub_arg.is_empty() => Resume::Load(sub.to_string()),
         _ => Resume::Usage(format!(
-            "Unknown resume argument: {arg}. Use /resume [id] or /resume delete <id>."
+            "Unknown resume argument: {arg}. Use /resume [id], /resume --archived or /resume delete <id>."
         )),
     }
 }

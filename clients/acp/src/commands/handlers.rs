@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use agent::commands::plan;
 use agent::commands::{split_save_flag, Builtin, SAVE_FLAG};
 use agent::present::{self, Setting};
 use capability_permission::PermissionConfigExt;
@@ -102,6 +103,19 @@ impl AcpState {
                     Err(why) => command_failure(why),
                 };
                 self.emit_agent_text(cx, sid, text)?;
+                return Ok(StopReason::EndTurn);
+            }
+            Some(Builtin::Archive) => {
+                let (text, reset) = self.archive_command(&conversation).await;
+                self.emit_agent_text(cx, sid, text)?;
+                if reset {
+                    // The thread runs in a fresh conversation at the
+                    // configured default, as after a delete.
+                    let conversation = self.conversation_for(sid);
+                    self.announce_mode(cx, sid, &conversation)?;
+                    let commands = self.refresh_commands(&conversation).await;
+                    self.advertise_commands(cx, sid, commands)?;
+                }
                 return Ok(StopReason::EndTurn);
             }
             Some(Builtin::Resume) => {
@@ -468,52 +482,76 @@ impl AcpState {
     /// active thread now runs in a conversation reset to the configured
     /// defaults (a load), so the caller can tell the editor its mode.
     pub(crate) async fn resume_command(&self, arg: &str) -> Resume {
-        let (subcommand, value) = argument_parts(arg);
-        match subcommand.as_str() {
-            "" | "list" => {
-                let sessions = self.memory.list_sessions(20).await;
-                if sessions.is_empty() {
-                    return Resume::Done("No saved sessions found.".to_string(), false);
-                }
-                let rows = sessions
-                    .into_iter()
-                    .map(|session| {
-                        vec![
-                            session.id,
-                            session.turns.to_string(),
-                            session.timestamp,
-                            session.model,
-                        ]
-                    })
-                    .collect::<Vec<_>>();
-                Resume::Done(
-                    markdown_table(&["Session", "Turns", "Saved", "Model"], &rows),
-                    false,
-                )
-            }
-            "load" if value.is_empty() => {
-                Resume::Done(command_failure("Usage: /resume load <id>"), false)
-            }
-            "delete" if value.is_empty() => {
-                Resume::Done(command_failure("Usage: /resume delete <id>"), false)
-            }
-            "delete" => Resume::ConfirmDelete(value),
-            "load" => self.load_session(&value).await,
-            // The id alone loads it, as the TUI's `/resume <id>` does.
-            _ if value.is_empty() => self.load_session(arg.trim()).await,
-            _ => Resume::Done(
-                command_failure(format!(
-                    "Unknown resume subcommand `{subcommand}`. Use list, load <id>, or delete <id>."
-                )),
-                false,
-            ),
+        // What `/resume` takes is read once for every frontend; the table is
+        // ACP's own, so the picker's limit is not used.
+        match plan::resume(arg) {
+            // Archived sessions are left out; `--archived` lists those alone.
+            plan::Resume::Pick { .. } => self.session_list(false).await,
+            plan::Resume::PickArchived { .. } => self.session_list(true).await,
+            plan::Resume::Load(id) => self.load_session(&id).await,
+            plan::Resume::Delete(id) => Resume::ConfirmDelete(id),
+            plan::Resume::Usage(words) => Resume::Done(command_failure(words), false),
         }
     }
 
-    /// Point the active thread at the saved session `id`.
+    /// The table `/resume list` answers with: the saved sessions, or with
+    /// `archived` the archived ones alone, each marked.
+    async fn session_list(&self, archived: bool) -> Resume {
+        let sessions = agent::sessions::listed(self.memory.as_ref(), 20, archived).await;
+        if sessions.is_empty() {
+            let none = if archived {
+                "No archived sessions found."
+            } else {
+                "No saved sessions found."
+            };
+            return Resume::Done(none.to_string(), false);
+        }
+        let rows = sessions
+            .into_iter()
+            .map(|session| {
+                vec![
+                    session.id,
+                    session.turns.to_string(),
+                    session.timestamp,
+                    session.model,
+                    if session.archived { "archived" } else { "" }.to_string(),
+                ]
+            })
+            .collect::<Vec<_>>();
+        let (headers, rows): (&[&str], _) = if archived {
+            (&["Session", "Turns", "Saved", "Model", "State"], rows)
+        } else {
+            (
+                &["Session", "Turns", "Saved", "Model"],
+                rows.into_iter().map(|row| row[..4].to_vec()).collect(),
+            )
+        };
+        Resume::Done(markdown_table(headers, &rows), false)
+    }
+
+    /// `/archive`: put the thread's conversation away and continue the thread
+    /// in a new one (the thread keeps its id, as after `/clear`; the archived
+    /// conversation is kept, so the next prompt does not write over it).
+    /// Returns the text and whether the thread moved.
+    pub(crate) async fn archive_command(&self, conversation: &str) -> (String, bool) {
+        // `/archive` is itself a prompt and holds the lock every turn takes,
+        // so no turn runs in the conversation.
+        let archived =
+            agent::sessions::archive_current(self.memory.as_ref(), Some(conversation), false).await;
+        match archived {
+            agent::sessions::Outcome::Archived(said) => {
+                self.move_thread_on(conversation, &said).await
+            }
+            agent::sessions::Outcome::Failed(said) => (command_failure(said), false),
+            other => (other.words().to_string(), false),
+        }
+    }
+
+    /// Point the active thread at the saved session `id`; an archived one is
+    /// restored by it.
     async fn load_session(&self, id: &str) -> Resume {
         match self.load_agent_session(id).await {
-            Ok(()) => {
+            Ok(restored) => {
                 // The load resets the conversation it opens, not the one the
                 // thread leaves: its state (its browser page among it) would
                 // stay for the agent's life, so its boundary runs now. No
@@ -524,10 +562,12 @@ impl AcpState {
                         tracing::warn!(%error, session = %left, "could not end the conversation left");
                     }
                 }
-                Resume::Done(
-                    format!("Session loaded: `{id}`. {}", present::SAVED_KEEPS),
-                    true,
-                )
+                let mut loaded = format!("Session loaded: `{id}`. {}", present::SAVED_KEEPS);
+                if let Some(restored) = restored {
+                    loaded.push_str("\n\n");
+                    loaded.push_str(&restored);
+                }
+                Resume::Done(loaded, true)
             }
             Err(error) => Resume::Done(
                 command_failure(format!("Session load failed: {error}")),
@@ -621,11 +661,20 @@ impl AcpState {
     /// every turn, and the agent saves a turn before the terminal event that
     /// releases that lock.
     async fn replace_active_conversation(&self, deleted: &str) -> (String, bool) {
-        if let Err(error) = self.reset_agent_session(deleted).await {
+        self.move_thread_on(deleted, &format!("Session deleted: `{deleted}`"))
+            .await
+    }
+
+    /// End the active thread's conversation `left` (its session boundary
+    /// drops the capability state kept under it; other threads keep theirs)
+    /// and continue the thread in a fresh one, saying `said` and where it
+    /// went. Returns the text and whether the thread moved. Shared by the
+    /// delete and the archive, which both leave `left` for good: the next
+    /// prompt saves under the new id, not over it.
+    async fn move_thread_on(&self, left: &str, said: &str) -> (String, bool) {
+        if let Err(error) = self.reset_agent_session(left).await {
             return (
-                command_failure(format!(
-                    "Session deleted: `{deleted}`, but the agent is unavailable: {error}"
-                )),
+                command_failure(format!("{said}, but the agent is unavailable: {error}")),
                 false,
             );
         }
@@ -633,9 +682,7 @@ impl AcpState {
         let fresh = self.mint_conversation_id(&cwd).await;
         let _ = self.switch_conversation(&fresh);
         (
-            format!(
-                "Session deleted: `{deleted}`. This thread continues in a new session: `{fresh}`."
-            ),
+            format!("{said}. This thread continues in a new session: `{fresh}`."),
             true,
         )
     }
@@ -813,12 +860,6 @@ pub(crate) enum Resume {
 /// The delete confirmation's option ids (`docs/design/acp.md` §10).
 const DELETE: &str = "delete";
 const KEEP: &str = "keep";
-
-pub(crate) fn argument_parts(arg: &str) -> (String, String) {
-    let arg = arg.trim();
-    let (subcommand, value) = arg.split_once(char::is_whitespace).unwrap_or((arg, ""));
-    (subcommand.to_ascii_lowercase(), value.trim().to_string())
-}
 
 /// A command's error in the problem shape without keys (§9.9): `✗` and
 /// its words.

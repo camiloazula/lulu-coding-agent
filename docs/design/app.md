@@ -834,7 +834,7 @@ sidebar's Help item and `?` on an empty composer open it too (`?` is typed
 anywhere else). The list scrolls; the first design's `… 9 more` is that scroll. A skill runs
 from the palette's Skills group or as `/name`.
 
-`/status`, `/skills`, `/clear`, `/copy` and `/title` do what the terminal does with
+`/status`, `/skills`, `/clear`, `/copy`, `/title` and `/archive` do what the terminal does with
 them, reached through the SDK and the one dispatcher
 (`Workspace::run_builtin`, `views/sheets.rs`), from the composer, the palette,
 the menu bar and, for Skills, the sidebar's item:
@@ -843,6 +843,14 @@ the menu bar and, for Skills, the sidebar's item:
   words and the notice are `agent::title::set`'s, as the TUI's and an editor's
   (`Session titled: <name>`); with nothing saved yet it says to send a message
   first. The sidebar's Rename is the same call.
+- **`/archive`** puts the session away as the terminal's does
+  (`agent::sessions::archive_current`: `Archived <title>`, or why not, in the
+  SDK's words; with nothing saved yet it says to send a message first, and while
+  a turn runs or waits it refuses, `Session <id> is in use…`) and clears the
+  view as `/clear` does, the saved session kept and marked. Opening an archived
+  session, from the sidebar or its search, takes it out of the archive and the
+  tray says `Restored <title>` (the agent's load does it,
+  `AgentOp::LoadSession`).
 - **`/status`** opens a read-only popover (§9.12, "read only") of `agent::status_report`'s rows, the groups of the terminal's
   sheet in its order (Workspace, Model, Limits, OpenAI, Capabilities, Checks,
   then Warnings), each fact a labelled row: `changed files` is among the

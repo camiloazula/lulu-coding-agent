@@ -56,6 +56,52 @@ transcript, which a frontend says as "send a message first").
   through the same function. The TUI's `/resume` list, ACP's `/resume list`
   and the app's sidebar and palette show the title.
 
+## A session can be archived
+
+`SessionMeta::archived` says a session was put away: out of every list, and
+kept. `SessionMemory::set_archived(id, bool)` sets it (`MemoryError::NotFound`
+for an id with no transcript, which a frontend says as "send a message first"),
+and the memory capability owns it as it owns the title: one owner, nothing
+added by a frontend.
+
+- **Where it is kept.** The file backend writes an empty `<id>.archived` beside
+  `<id>.title`, with the same owner-only mode. A save of the conversation
+  rewrites the transcript alone, so the mark survives every turn and a reload
+  of the store; archiving rewrites no history and leaves the transcript's
+  modified time alone, so it does not move the session in the list. Restoring
+  removes the file. Deleting or pruning the session removes the mark with it,
+  and a mark that a delete raced past is removed by the next prune; a mark with
+  no transcript beside it is never read.
+- **The listing reports it and does not filter.** `list_sessions` returns
+  archived sessions too, each with `archived` set, so one listing serves a
+  frontend's list and its Archived view; search reads the same list. A frontend
+  leaves archived sessions out of the list it shows through
+  `agent::sessions::listed(memory, limit, archived)`, the one place that
+  filters.
+- **The words.** `agent::sessions::archive(memory, id, archived, in_use)` says
+  the outcome in one set of words for every frontend, as `delete` does:
+  `Archived <title>`, `Restored <title>` (the id for a session with no title),
+  `Session not found: <id>`, and, while a turn of the session runs or waits (or
+  a load of it is pending), `present::session_in_use`: a session in use is not
+  put away under the person using it (Delete's reason, that the turn's save
+  would bring it back, is not this one). `archive_current` is `/archive`'s form
+  (`present::ARCHIVE_NOTHING_SAVED`, "send a message first", for a session not
+  saved yet). `restore_if_archived` is what opening an archived session does,
+  and the agent does it where every frontend opens one: `AgentOp::LoadSession`
+  takes the session out of the archive and its reply carries the words
+  (`Restored <title>`; a restore that fails fails the load). So `/resume`,
+  `lulu --session <id>`, ACP's `session/load` (an editor reopening the thread
+  of a conversation archived under its id) and the app's sidebar all restore, and
+  none can leave an archived session taking turns.
+- **Who sets it.** `/archive` in the terminal and in an editor. The TUI
+  archives the session it is in and starts a new id, as its `/clear` does (the
+  archived conversation is kept). ACP continues the editor's thread in a new
+  conversation, the thread keeping its id as it does after `/clear`; unlike
+  `/clear` it does not keep the conversation's id, since the next turn would
+  save over the archived conversation. `/resume` (TUI), `/resume list` (ACP) and
+  the TUI's palette leave archived sessions out; `/resume --archived` lists
+  them alone, each marked `archived`.
+
 ## The agent is a pure appender of turn history
 
 - Only mutate the current turn's tail; never mutate the caller-supplied prefix.

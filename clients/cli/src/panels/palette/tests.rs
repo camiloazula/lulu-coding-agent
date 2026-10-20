@@ -55,6 +55,7 @@ fn session(id: &str, title: &str, turns: usize) -> SessionMeta {
         cwd: "/work".to_string(),
         turns,
         title: Some(title.to_string()),
+        archived: false,
     }
 }
 

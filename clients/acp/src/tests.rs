@@ -686,7 +686,7 @@ async fn local_command_failures_are_marked_without_marking_information() {
     assert!(resumed(state.resume_command("delete").await).starts_with("✗ Usage:"));
     assert!(resumed(state.resume_command("load a b").await).starts_with("✗ Session load failed"));
     assert!(
-        resumed(state.resume_command("unknown a").await).starts_with("✗ Unknown resume subcommand")
+        resumed(state.resume_command("unknown a").await).starts_with("✗ Unknown resume argument")
     );
     // A delete is never done here: it asks first.
     assert!(matches!(
@@ -1151,14 +1151,6 @@ fn a_rejected_draft_notice_belongs_to_the_turn() {
         "dropped events never reach the editor"
     );
     assert!(!is_terminal_event(&rejected), "the retry follows");
-}
-
-#[test]
-fn argument_parts_accept_general_whitespace() {
-    assert_eq!(
-        argument_parts("LOAD\t session-id "),
-        ("load".to_string(), "session-id".to_string())
-    );
 }
 
 #[tokio::test]

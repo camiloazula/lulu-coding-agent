@@ -580,6 +580,7 @@ fn session(id: &str) -> agent::capabilities_core::SessionMeta {
         cwd: "/tmp".to_string(),
         turns: 1,
         title: None,
+        archived: false,
     }
 }
 

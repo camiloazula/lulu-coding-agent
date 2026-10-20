@@ -437,3 +437,142 @@ async fn set_mode_tightens_permissions() {
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
+
+#[tokio::test]
+async fn a_session_is_archived_until_it_is_taken_back_and_a_save_keeps_the_mark() {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    store
+        .save(&[Message::user("fix the bridge")], "m", "/w", "one", None)
+        .await
+        .unwrap();
+    assert!(!store.meta("one").await.unwrap().archived);
+
+    store.set_archived("one", true).await.unwrap();
+    store.set_archived("one", true).await.unwrap();
+    assert!(store.meta("one").await.unwrap().archived);
+    assert!(
+        store.list(10).await[0].archived,
+        "the listing reports it and does not filter"
+    );
+    assert_eq!(
+        store.meta("one").await.unwrap().title.as_deref(),
+        Some("fix the bridge"),
+        "the conversation is as it was"
+    );
+
+    // A save of the conversation (every turn does one) leaves the mark alone,
+    // also for a store opened again on the same directory.
+    store
+        .save(
+            &[
+                Message::user("fix the bridge"),
+                Message::assistant_text("ok"),
+            ],
+            "m",
+            "/w",
+            "one",
+            None,
+        )
+        .await
+        .unwrap();
+    let reopened = SessionStore::new(sessions.path().to_path_buf());
+    assert!(reopened.meta("one").await.unwrap().archived);
+
+    reopened.set_archived("one", false).await.unwrap();
+    reopened.set_archived("one", false).await.unwrap();
+    assert!(!reopened.meta("one").await.unwrap().archived);
+    assert!(!sessions.path().join("one.archived").exists());
+}
+
+#[tokio::test]
+async fn archiving_leaves_the_place_in_the_list_and_needs_a_saved_session() {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    store
+        .save(&[Message::user("first")], "m", "/w", "older", None)
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    store
+        .save(&[Message::user("second")], "m", "/w", "newer", None)
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    store.set_archived("older", true).await.unwrap();
+
+    let listed = store.list(10).await;
+    assert_eq!(
+        listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+        ["newer", "older"],
+        "archiving is not using"
+    );
+    assert!(matches!(
+        store.set_archived("gone", true).await.unwrap_err(),
+        SessionError::NotFound(_)
+    ));
+    assert!(!sessions.path().join("gone.archived").exists());
+    assert!(matches!(
+        store.set_archived("../older", true).await.unwrap_err(),
+        SessionError::NotFound(_) | SessionError::InvalidId(_)
+    ));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_mark_is_owner_only_like_the_name() {
+    use std::os::unix::fs::PermissionsExt;
+    let sessions = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    store
+        .save(&[Message::user("hi")], "m", "/w", "one", None)
+        .await
+        .unwrap();
+    store.set_title("one", "named").await.unwrap();
+    store.set_archived("one", true).await.unwrap();
+    let mode = |name: &str| {
+        std::fs::metadata(sessions.path().join(name))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777
+    };
+    assert_eq!(mode("one.archived"), mode("one.title"));
+    assert_eq!(mode("one.archived"), 0o600);
+}
+
+#[tokio::test]
+async fn a_mark_goes_with_its_session() {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    store
+        .save(&[Message::user("hi")], "m", "/w", "gone", None)
+        .await
+        .unwrap();
+    store.set_archived("gone", true).await.unwrap();
+    assert!(sessions.path().join("gone.archived").exists());
+    store.delete("gone").await.unwrap();
+    assert!(!sessions.path().join("gone.archived").exists());
+}
+
+#[tokio::test]
+async fn a_mark_left_without_its_session_goes_at_the_next_prune_and_is_never_read() {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    store
+        .save(&[Message::user("kept")], "m", "/w", "kept", None)
+        .await
+        .unwrap();
+    store.set_archived("kept", true).await.unwrap();
+    let stray = sessions.path().join("gone.archived");
+    tokio::fs::write(&stray, "").await.unwrap();
+    assert!(
+        store.meta("gone").await.is_none(),
+        "a stray mark is no session"
+    );
+    assert_eq!(store.list(10).await.len(), 1);
+
+    store.prune().await;
+    assert!(!stray.exists());
+    assert!(sessions.path().join("kept.archived").exists());
+}

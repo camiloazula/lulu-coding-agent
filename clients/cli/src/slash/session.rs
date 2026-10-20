@@ -1,4 +1,4 @@
-//! `/resume`, `/clear`, `/copy`, `/retry`, `/title`.
+//! `/resume`, `/clear`, `/archive`, `/copy`, `/retry`, `/title`.
 
 use agent::commands::plan;
 use agent::AgentOp;
@@ -22,6 +22,49 @@ pub(crate) async fn clear(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) {
             agent::present::CLEARED_AGENT_GONE
         },
     );
+}
+
+/// `ctrl+k`: the palette, with the recent sessions that are not archived.
+pub(crate) async fn open_palette(app: &mut App) {
+    let memory = std::sync::Arc::clone(&app.settings.capabilities.memory);
+    let sessions =
+        agent::sessions::listed(memory.as_ref(), panels::palette::RECENT_SESSIONS, false).await;
+    app.open_palette(&sessions);
+}
+
+/// `/archive`: put this session away and start a new one, as `/clear` does
+/// (the archived conversation is kept: `/resume --archived` finds it). The
+/// words and the refusals are the SDK's (`agent::sessions`). Returns whether
+/// a new conversation was started, so the screen is cleared.
+pub(crate) async fn archive(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) -> bool {
+    let memory = std::sync::Arc::clone(&app.settings.capabilities.memory);
+    let session_id = app.session_id.clone();
+    let in_use = app.session_in_use();
+    let archived =
+        agent::sessions::archive_current(memory.as_ref(), session_id.as_deref(), in_use).await;
+    match archived {
+        agent::sessions::Outcome::Archived(said) => {
+            let started = start_new_session(app, op_tx).await;
+            let (ok, message) = if started {
+                (true, format!("{said}. Started a new conversation."))
+            } else {
+                (
+                    false,
+                    format!("{said}. The local view was cleared, but the agent is unavailable."),
+                )
+            };
+            outcome(app, ok, message);
+            true
+        }
+        agent::sessions::Outcome::Failed(said) => {
+            error_msg(app, said);
+            false
+        }
+        other => {
+            sys_msg(app, other.words());
+            false
+        }
+    }
 }
 
 /// `/title <words>`: name this session; the list `/resume` opens shows the
@@ -105,8 +148,10 @@ pub(crate) fn copy(app: &mut App) {
 }
 
 /// `/resume` (§10; `/session` and `/sessions` are its aliases): the
-/// sessions sheet; `/resume <id>` loads that session. The old sub-commands
-/// (`list`, `load <id>`, `delete <id>`) still work.
+/// sessions sheet, archived sessions left out; `/resume --archived` lists
+/// those alone, and loading one restores it. `/resume <id>` loads that
+/// session. The old sub-commands (`list`, `load <id>`, `delete <id>`) still
+/// work.
 pub(crate) async fn resume(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
@@ -118,8 +163,14 @@ pub(crate) async fn resume(
             // Open interactive session picker. Loading the list is
             // fast (file metadata only) so we block the slash command
             // briefly rather than splitting load + render.
-            let list = app.settings.capabilities.memory.list_sessions(limit).await;
+            let memory = std::sync::Arc::clone(&app.settings.capabilities.memory);
+            let list = agent::sessions::listed(memory.as_ref(), limit, false).await;
             app.panel = ActivePanel::Session(panels::SessionsSheet::new(list));
+        }
+        plan::Resume::PickArchived { limit } => {
+            let memory = std::sync::Arc::clone(&app.settings.capabilities.memory);
+            let list = agent::sessions::listed(memory.as_ref(), limit, true).await;
+            app.panel = ActivePanel::Session(panels::SessionsSheet::archived(list));
         }
         plan::Resume::Load(id) => {
             pending_reply::start_session_load(app, op_tx, pending_tx, id).await;
@@ -196,10 +247,8 @@ pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>,
             };
             outcome(app, ok, message);
         }
-        agent::sessions::Outcome::Deleted(said) | agent::sessions::Outcome::Said(said) => {
-            sys_msg(app, said);
-        }
         agent::sessions::Outcome::Failed(said) => error_msg(app, said),
+        other => sys_msg(app, other.words()),
     }
 }
 

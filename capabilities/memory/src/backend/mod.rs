@@ -194,6 +194,10 @@ impl SessionMemory for MemoryHandle {
         self.backend().set_title(session_id, title).await
     }
 
+    async fn set_archived(&self, session_id: &str, archived: bool) -> Result<(), MemoryError> {
+        self.backend().set_archived(session_id, archived).await
+    }
+
     async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
         self.backend().load_transcript(session_id).await
     }

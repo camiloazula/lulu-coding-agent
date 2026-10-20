@@ -172,9 +172,11 @@ async fn complete(
                 .take()
                 .map(|loading| loading.settings)
                 .unwrap_or_default();
-            let loaded = matches!(result, Ok(Ok(())));
+            let loaded = matches!(result, Ok(Ok(_)));
             let left = app.session_id.clone();
-            handle_command_result(app, resolution, "Session load", result, |app, ()| {
+            let mut restored = None;
+            handle_command_result(app, resolution, "Session load", result, |app, said| {
+                restored = said;
                 app.session_id = Some(session_id.clone());
                 // A loaded session starts at the configured default, then
                 // takes what was changed for it while it loaded.
@@ -189,6 +191,11 @@ async fn complete(
                 app.shell.clear();
                 agent::present::session_loaded(&session_id)
             });
+            // Opening an archived session took it out of the archive (the
+            // agent's load does it); say so.
+            if let Some(said) = restored {
+                sys_msg(app, said);
+            }
             if !loaded && !changed.is_empty() {
                 // Its notice said "for this session"; the session never came.
                 error_msg(

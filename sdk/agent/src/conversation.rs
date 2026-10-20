@@ -224,12 +224,22 @@ impl AgentBundle {
     }
 
     /// Check that the conversation saved under `session_id` exists and reads.
-    pub async fn open_session(&self, session_id: &str) -> Result<(), String> {
-        self.memory()?
+    /// Opening a session takes it out of the archive: the words of the
+    /// restore (`Restored <title>`) when it was archived, else `None`. This is
+    /// the one place every frontend opens a session through, so none can open
+    /// an archived session and leave it archived while it takes turns. A
+    /// restore that fails fails the open.
+    pub async fn open_session(&self, session_id: &str) -> Result<Option<String>, String> {
+        let memory = self.memory()?;
+        memory
             .load_transcript(session_id)
             .await
-            .map(|_| ())
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        match crate::sessions::restore_if_archived(memory.as_ref(), session_id).await {
+            Some(crate::sessions::Outcome::Failed(words)) => Err(words),
+            Some(restored) => Ok(Some(restored.words().to_string())),
+            None => Ok(None),
+        }
     }
 
     /// Delete everything session memory holds for `session_id`: the
