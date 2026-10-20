@@ -490,7 +490,7 @@ file no longer matches.
 | rustls-native-certs | 0.8.4 | Apache-2.0 OR ISC OR MIT |
 | rustls-pki-types | 1.15.1 | MIT OR Apache-2.0 |
 | rustls-platform-verifier | 0.7.1 | MIT OR Apache-2.0 |
-| rustls-webpki | 0.103.15 | ISC |
+| rustls-webpki | 0.103.16 | ISC |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |
 | rustybuzz | 0.20.1 | MIT |
 | ryu | 1.0.23 | Apache-2.0 OR BSL-1.0 |
@@ -681,7 +681,7 @@ file no longer matches.
 | wayland-sys | 0.31.11 | MIT |
 | web-time | 1.1.0 | MIT OR Apache-2.0 |
 | web_atoms | 0.2.6 | MIT OR Apache-2.0 |
-| webpki-roots | 1.0.9 | CDLA-Permissive-2.0 |
+| webpki-roots | 1.0.10 | CDLA-Permissive-2.0 |
 | weezl | 0.1.12 | MIT OR Apache-2.0 |
 | wgpu | 29.0.4 | MIT OR Apache-2.0 |
 | wgpu-core | 29.0.4 | MIT OR Apache-2.0 |
@@ -2791,7 +2791,7 @@ express Statement of Purpose.
 ### Community Data License Agreement Permissive 2.0
 
 Used by:
-- webpki-roots 1.0.9
+- webpki-roots 1.0.10
 
 ```text
 # Community Data License Agreement - Permissive - Version 2.0
@@ -2948,7 +2948,7 @@ THIS SOFTWARE.
 ### ISC License
 
 Used by:
-- rustls-webpki 0.103.15
+- rustls-webpki 0.103.16
 
 ```text
 Except as otherwise noted, this project is licensed under the following
