@@ -102,6 +102,8 @@ pub const WORKSPACE: &str = "Workspace";
 pub const HELP: &str = "Help";
 /// The key context of the Settings window.
 pub const SETTINGS: &str = "Settings";
+/// The key context of the `@` file dialog.
+pub const FILES: &str = "Files";
 
 /// The one GPUI action: a key, a menu item or a button asks for an [`Act`].
 #[derive(Debug, Clone, PartialEq, gpui_kit::Action)]
@@ -424,7 +426,12 @@ pub const BINDINGS: &[Binding] = &[
         "Insert",
         "Every file selected as an @path, or the focused one",
     ),
-    Binding::new(Files, "esc", "Close", "The text stays as it was"),
+    Binding::new(
+        Files,
+        "esc",
+        "Close",
+        "What was typed after the @ is written back",
+    ),
     Binding::new(
         Window,
         "",
@@ -533,6 +540,16 @@ pub fn bind(cx: &mut App) {
             .flat_map(|binding| binding.chords)
             .map(|chord| KeyBinding::new(chord.stroke, Do(chord.act), chord.act.context())),
     );
+    // `tab` in the file dialog is its own (the focused file written), not the
+    // window's move of the focus; `⇧⇥` is nothing there.
+    cx.bind_keys([
+        KeyBinding::new("tab", gpui_kit::component::input::IndentInline, Some(FILES)),
+        KeyBinding::new(
+            "shift-tab",
+            gpui_kit::component::input::OutdentInline,
+            Some(FILES),
+        ),
+    ]);
     // `esc` in the Help window, wherever its keyboard is: the window's own
     // ladder (clear the filter, then close).
     cx.bind_keys([KeyBinding::new(

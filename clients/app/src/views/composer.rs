@@ -100,13 +100,13 @@ pub(super) struct Composer {
     decorations: TextDecorationCollection,
     held: Held,
     pub(super) open: Option<Open>,
-    /// The `@` file dialog, while it is open, and the workspace's files it
-    /// lists from.
-    pub(super) dialog: Option<super::files::Dialog>,
-    pub(super) file_index: Option<std::sync::Arc<Vec<agent::file_picker::FileEntry>>>,
-    /// Where the `@` is of the mention `esc` closed the dialog for: it stays
-    /// closed until the caret leaves that mention.
-    pub(super) dismissed: Option<usize>,
+    /// The `@` file dialog's state: the SDK's [`agent::file_picker::Picker`],
+    /// with the workspace's files it lists from, and what the window keeps
+    /// of the dialog while it is open.
+    pub(super) files: agent::file_picker::Picker,
+    pub(super) files_view: Option<super::files::DialogView>,
+    /// The text as of the last change, to tell what an edit changed.
+    pub(super) before: String,
     /// Words the tray shows for a moment, and which saying they are.
     say: Option<(String, u64)>,
     said: u64,
@@ -142,8 +142,13 @@ impl Composer {
             cx.subscribe_in(
                 &editor,
                 window,
-                |ws, _, event: &InputEvent, _window, cx| match event {
-                    InputEvent::Change => ws.edited(cx),
+                |ws, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => {
+                        let text = ws.composer.text(cx);
+                        let before = std::mem::replace(&mut ws.composer.before, text);
+                        ws.edited(cx);
+                        ws.files_after_edit(&before, window, cx);
+                    }
                     // The keyboard went back to the text: a popover is closed.
                     InputEvent::Focus => ws.close_popover_keeping_focus(cx),
                     _ => {}
@@ -155,9 +160,9 @@ impl Composer {
             decorations,
             held: Held::default(),
             open: None,
-            dialog: None,
-            file_index: None,
-            dismissed: None,
+            files: agent::file_picker::Picker::default(),
+            files_view: None,
+            before: String::new(),
             say: None,
             said: 0,
             esc_armed: None,
@@ -255,7 +260,6 @@ impl Workspace {
             self.composer.recalled = None;
             self.composer.held.stop_browsing();
         }
-        self.follow_files(cx);
         self.restyle(cx);
         cx.notify();
     }
@@ -288,6 +292,9 @@ impl Workspace {
     /// Replace the text, with the caret at its end.
     pub(super) fn set_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let text = text.to_string();
+        // Set by code: not an edit that typed anything (a recalled message
+        // that ends in a mention must not open the file dialog).
+        self.composer.before.clone_from(&text);
         self.composer.editor.update(cx, |state, cx| {
             state.set_value(text.clone(), window, cx);
         });
@@ -716,7 +723,7 @@ impl Workspace {
     /// Open `which`'s popover over the session; it has the keyboard.
     pub fn open_popover(&mut self, which: Which, window: &mut Window, cx: &mut Context<Self>) {
         self.close_inspector_keeping_focus(cx);
-        self.drop_files();
+        self.drop_files(cx);
         let sheet = match which {
             Which::Mode => popovers::mode(self.facts.mode()),
             Which::Profile => {
@@ -756,7 +763,7 @@ impl Workspace {
     /// Close the popover when the text already has the keyboard.
     pub(super) fn close_popover_keeping_focus(&mut self, cx: &mut Context<Self>) {
         self.close_inspector_keeping_focus(cx);
-        if self.drop_files() {
+        if self.drop_files(cx) {
             cx.notify();
         }
         if self.composer.open.take().is_some() {
@@ -1231,8 +1238,6 @@ pub(super) fn render(
     let waiting = ws.conversation.waiting.is_some();
     sync_editor(ws, waiting, window, cx);
     // The caret may have moved without the text changing.
-    ws.follow_files(cx);
-    ws.focus_files(window, cx);
 
     let text = ws.composer.text(cx);
     let columns =

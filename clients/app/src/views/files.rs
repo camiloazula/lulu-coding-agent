@@ -15,11 +15,10 @@
 
 use std::ops::Range;
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use agent::file_picker::{self, Completion, FileEntry, Pick};
-use gpui_kit::base::InteractiveElementExt as _;
+use agent::file_picker::{self, Completion, Entered, FileEntry, Pick, Picker};
 use gpui_kit::component::input::Position;
+use gpui_kit::component::input::{IndentInline, OutdentInline};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -28,6 +27,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, TestSupportExt as _,
     Window,
 };
+use std::cell::Cell;
 
 use super::popover::{overlay, shell, Place};
 use super::Workspace;
@@ -39,53 +39,16 @@ use crate::theme::{mono, tokens, Tokens, FILTER_SIZE};
 const WIDTH: f32 = 640.;
 /// The most the list shows before it scrolls.
 const LIST_HEIGHT: f32 = 340.;
-/// The most rows a filter lists: the list scrolls, so well past the TUI's 20.
-const LIMIT: usize = 200;
 
-/// What the dialog holds while it is open.
-pub(super) struct Dialog {
-    /// Where the `@` is in the composer's text, and where the caret was when
-    /// it opened, in chars: what a choice replaces.
-    at: usize,
-    end: usize,
-    filter: String,
-    picks: Vec<Pick>,
-    /// What each of `picks` says on its right: `folder · 12 files` or a size.
-    values: Vec<String>,
-    focus: usize,
-    /// What is selected, in the order it was, with whether it is a folder.
-    picked: Vec<(String, bool)>,
+/// What the window keeps of the dialog: where the keyboard and the list's
+/// scroll are. The state (the filter, the rows, what is selected) is
+/// [`Picker`]'s.
+pub(super) struct DialogView {
     keyboard: FocusHandle,
     scroll: ScrollHandle,
-    /// The keyboard is yet to be handed to it (a render does that).
-    unfocused: bool,
-}
-
-impl Dialog {
-    fn toggle(&mut self, at: usize) {
-        let Some(pick) = self.picks.get(at) else {
-            return;
-        };
-        match self.picked.iter().position(|(path, _)| *path == pick.path) {
-            Some(place) => {
-                self.picked.remove(place);
-            }
-            None => self.picked.push((pick.path.clone(), pick.is_dir)),
-        }
-    }
-
-    fn is_picked(&self, path: &str) -> bool {
-        self.picked.iter().any(|(picked, _)| picked == path)
-    }
-}
-
-/// The folder above what `filter` names: `clients/cli/` is `clients/`, and
-/// anything with no folder in it is the top.
-fn up_from(filter: &str) -> String {
-    let trimmed = filter.trim_end_matches('/');
-    trimmed
-        .rfind('/')
-        .map_or_else(String::new, |at| trimmed[..=at].to_string())
+    /// The row the list was last scrolled to, so a wheel scroll is not pulled
+    /// back to the focus on the next frame.
+    scrolled_to: Cell<Option<usize>>,
 }
 
 /// The filter as the folder it names and what is typed in it: `clients/ap` is
@@ -95,21 +58,17 @@ fn split_filter(filter: &str) -> (&str, &str) {
     filter.split_at(filter.rfind('/').map_or(0, |at| at + 1))
 }
 
-/// What a row says on its right: `folder · N files` (every file below it in
-/// the index), or a file's size.
-fn value_of(entry: &FileEntry, index: &[FileEntry]) -> String {
-    if !entry.is_dir {
-        return size_of(entry.len);
+/// What a row says on its right: `folder · N files` (every file below it),
+/// or a file's size.
+fn value_of(pick: &Pick) -> String {
+    if !pick.is_dir {
+        return size_of(pick.len);
     }
-    let below = format!("{}/", entry.rel_path);
-    let files = index
-        .iter()
-        .filter(|other| !other.is_dir && other.rel_path.starts_with(&below))
-        .count();
     format!(
-        "{} · {files} {}",
+        "{} · {} {}",
         file_picker::FOLDER,
-        if files == 1 { "file" } else { "files" }
+        pick.below,
+        if pick.below == 1 { "file" } else { "files" }
     )
 }
 
@@ -131,49 +90,53 @@ fn size_of(len: u64) -> String {
 impl Workspace {
     /// Whether the dialog shows now.
     pub fn files_open(&self) -> bool {
-        self.composer.dialog.is_some()
+        self.composer.files.is_dialog()
     }
 
     /// The paths the dialog lists now, in order.
     pub fn file_rows(&self) -> Vec<String> {
         self.composer
-            .dialog
-            .as_ref()
-            .map(|dialog| dialog.picks.iter().map(|pick| pick.label.clone()).collect())
-            .unwrap_or_default()
+            .files
+            .rows()
+            .iter()
+            .map(|pick| pick.label.clone())
+            .collect()
     }
 
     /// The paths selected in the dialog, in the order they were.
     pub fn files_picked(&self) -> Vec<String> {
         self.composer
-            .dialog
-            .as_ref()
-            .map(|dialog| dialog.picked.iter().map(|(path, _)| path.clone()).collect())
-            .unwrap_or_default()
+            .files
+            .picked()
+            .iter()
+            .map(|picked| picked.path.clone())
+            .collect()
     }
 
     /// What the dialog's filter says now.
     pub fn files_filter(&self) -> String {
-        self.composer
-            .dialog
-            .as_ref()
-            .map(|dialog| dialog.filter.clone())
-            .unwrap_or_default()
+        self.composer.files.query().to_string()
     }
 
     /// Hand the dialog the workspace's files (a scan that finished): in a
     /// window with no agent, the files a test chose.
     pub fn set_file_index(&mut self, files: Vec<FileEntry>, cx: &mut Context<Self>) {
-        self.composer.file_index = Some(Arc::new(files));
-        self.list_files();
-        self.follow_files(cx);
+        self.composer.files.set_index(files);
         cx.notify();
     }
 
-    /// Let the dialog follow the text and the caret: it opens when an `@` that
-    /// starts a word is typed, unless `esc` closed it for that very mention.
-    pub(super) fn follow_files(&mut self, cx: &mut Context<Self>) {
-        if self.composer.dialog.is_some() {
+    /// After an edit of the text (`before` is the text it replaced): open the
+    /// dialog if the edit typed or pasted an `@` that starts a word, and give
+    /// it the keyboard on the same frame, so no key reaches the composer
+    /// first. A caret that moved into a mention, a recalled message and typing
+    /// on in a mention `esc` closed start nothing.
+    pub(super) fn files_after_edit(
+        &mut self,
+        before: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.files_open() {
             return;
         }
         let editor = self.composer.editor.read(cx);
@@ -181,70 +144,29 @@ impl Workspace {
         let cursor = text
             .get(..editor.cursor())
             .map_or(text.chars().count(), |before| before.chars().count());
-        let Some((at, query)) = file_picker::detect_at_mention(&text, cursor) else {
-            self.composer.dismissed = None;
+        if Picker::started_by_edit(before, &text, cursor).is_none() {
             return;
-        };
-        let starts_word = at == 0 || text.chars().nth(at - 1).is_some_and(char::is_whitespace);
+        }
         let free = self.composer.open.is_none()
             && self.palette.is_none()
             && !self.inspector_open()
             && self.conversation.waiting.is_none();
-        if !starts_word || !free || self.composer.dismissed == Some(at) {
+        if !free || !self.composer.files.open_dialog(&text, cursor) {
             return;
         }
         // A window over an agent reads the files again at every mention (a file
         // made a moment ago is found); one without keeps what it was given.
-        if self.link.is_some() || self.composer.file_index.is_none() {
+        if self.link.is_some() || self.composer.files.index().is_none() {
             self.scan_files(cx);
         }
-        self.composer.dialog = Some(Dialog {
-            at,
-            end: cursor,
-            filter: query,
-            picks: Vec::new(),
-            values: Vec::new(),
-            focus: 0,
-            picked: Vec::new(),
+        let view = DialogView {
             keyboard: cx.focus_handle(),
             scroll: ScrollHandle::new(),
-            unfocused: true,
-        });
-        self.list_files();
-        cx.notify();
-    }
-
-    /// The keyboard goes to the dialog the render after it opened.
-    pub(super) fn focus_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(dialog) = self
-            .composer
-            .dialog
-            .as_mut()
-            .filter(|dialog| dialog.unfocused)
-        {
-            dialog.unfocused = false;
-            window.focus(&dialog.keyboard, cx);
-        }
-    }
-
-    /// Make the dialog's rows again, for its filter.
-    fn list_files(&mut self) {
-        let index = self.composer.file_index.clone();
-        let Some(dialog) = self.composer.dialog.as_mut() else {
-            return;
+            scrolled_to: Cell::new(None),
         };
-        let entries = index.as_ref().map_or_else(Vec::new, |index| {
-            file_picker::query_files(index, &dialog.filter, LIMIT)
-        });
-        dialog.picks = entries
-            .iter()
-            .map(|entry| file_picker::pick(entry, &dialog.filter))
-            .collect();
-        dialog.values = entries
-            .iter()
-            .map(|entry| value_of(entry, index.as_deref().map_or(&[][..], Vec::as_slice)))
-            .collect();
-        dialog.focus = dialog.focus.min(dialog.picks.len().saturating_sub(1));
+        window.focus(&view.keyboard, cx);
+        self.composer.files_view = Some(view);
+        cx.notify();
     }
 
     /// Read the workspace's files off the window's thread (the SDK's walk, the
@@ -270,20 +192,29 @@ impl Workspace {
     ) {
         cx.stop_propagation();
         let modifiers = &event.keystroke.modifiers;
+        let text = self.composer.text(cx);
         match event.keystroke.key.as_str() {
-            "escape" => self.close_files(window, cx),
-            "up" => self.files_move(-1),
-            "down" => self.files_move(1),
-            "space" | " " => self.files_toggle(None),
-            "right" => self.files_into(),
-            "left" => self.files_up(),
-            "enter" => self.files_insert(window, cx),
+            "escape" => self.leave_files(true, window, cx),
+            "up" => self.composer.files.move_focus(-1),
+            "down" => self.composer.files.move_focus(1),
+            "space" | " " => {
+                let at = self.composer.files.focus();
+                self.composer.files.toggle(at);
+            }
+            "right" => {
+                self.composer.files.into_folder();
+            }
+            "left" => self.composer.files.up(),
+            "enter" => {
+                let entered = self.composer.files.enter(&text);
+                self.files_entered(entered, window, cx);
+            }
+            // On an empty filter there is nothing to remove: back out, the
+            // `@` kept, so the next one takes it away.
             "backspace" => {
-                if let Some(dialog) = self.composer.dialog.as_mut() {
-                    dialog.filter.pop();
-                    dialog.focus = 0;
+                if !self.composer.files.backspace() {
+                    self.leave_files(true, window, cx);
                 }
-                self.list_files();
             }
             _ if modifiers.platform || modifiers.control => {}
             _ => {
@@ -295,130 +226,94 @@ impl Workspace {
                     .chars()
                     .filter(|ch| !ch.is_control())
                     .collect();
-                if let Some(dialog) = self.composer.dialog.as_mut().filter(|_| !typed.is_empty()) {
-                    dialog.filter.push_str(&typed);
-                    dialog.focus = 0;
-                }
-                self.list_files();
+                self.composer.files.type_str(&typed);
             }
         }
         cx.notify();
     }
 
-    fn files_move(&mut self, by: isize) {
-        if let Some(dialog) = self.composer.dialog.as_mut() {
-            let last = dialog.picks.len().saturating_sub(1);
-            dialog.focus = dialog.focus.saturating_add_signed(by).min(last);
-        }
-    }
-
-    /// `space`, or a press on a row `at`: select it or let it go.
-    fn files_toggle(&mut self, at: Option<usize>) {
-        if let Some(dialog) = self.composer.dialog.as_mut() {
-            let at = at.unwrap_or(dialog.focus);
-            dialog.focus = at.min(dialog.picks.len().saturating_sub(1));
-            dialog.toggle(at);
-        }
-    }
-
-    /// A double press on a row: it is the focused one, as `enter` takes it.
-    fn files_toggle_focus(&mut self, at: usize) {
-        if let Some(dialog) = self.composer.dialog.as_mut() {
-            dialog.focus = at.min(dialog.picks.len().saturating_sub(1));
-        }
-    }
-
-    /// `→`: go into the focused folder.
-    fn files_into(&mut self) {
-        let Some(dialog) = self.composer.dialog.as_mut() else {
-            return;
-        };
-        let Some(folder) = dialog.picks.get(dialog.focus).filter(|pick| pick.is_dir) else {
-            return;
-        };
-        dialog.filter = format!("{}/", folder.path);
-        dialog.focus = 0;
-        self.list_files();
-    }
-
-    /// `←`: up to the folder above.
-    fn files_up(&mut self) {
-        if let Some(dialog) = self.composer.dialog.as_mut() {
-            dialog.filter = up_from(&dialog.filter);
-            dialog.focus = 0;
-        }
-        self.list_files();
-    }
-
-    /// `enter`: write what is selected into the text as `@path` mentions, in
-    /// the order it was selected, with a space after. With nothing selected,
-    /// the focused row: a file is written, a folder is gone into.
-    fn files_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(dialog) = self.composer.dialog.as_ref() else {
-            return;
-        };
-        let chosen: Vec<(String, bool)> = if dialog.picked.is_empty() {
-            match dialog.picks.get(dialog.focus) {
-                Some(pick) if pick.is_dir => {
-                    self.files_into();
-                    return;
-                }
-                Some(pick) => vec![(pick.path.clone(), false)],
-                None => return,
-            }
-        } else {
-            dialog.picked.clone()
-        };
-        let (at, end) = (dialog.at, dialog.end);
-        self.composer.dialog = None;
-        self.composer.dismissed = None;
-        let mentions: Vec<String> = chosen
-            .iter()
-            .map(|(path, is_dir)| {
-                format!(
-                    "{}{}",
-                    file_picker::mention(path),
-                    if *is_dir { "/" } else { "" }
-                )
-            })
-            .collect();
-        let insert = format!("{} ", mentions.join(" "));
+    /// `tab`: write the focused file alone, the caret against it (a folder is
+    /// gone into). The window binds `tab` to move the focus: the dialog takes
+    /// it before that does.
+    fn files_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.text(cx);
-        let chars: Vec<char> = text.chars().collect();
-        let head: String = chars[..at.min(chars.len())].iter().collect();
-        let tail: String = chars[end.min(chars.len()).max(at.min(chars.len()))..]
-            .iter()
-            .collect();
-        let done = Completion {
-            cursor: head.chars().count() + insert.chars().count(),
-            text: format!("{head}{insert}{tail}"),
-            reopens: false,
-        };
+        let entered = self.composer.files.tab(&text);
+        self.files_entered(entered, window, cx);
+        cx.notify();
+    }
+
+    /// A press on a row: select it or let it go; a double press writes that
+    /// row alone (the first press selected it, so the second lets it go).
+    fn click_file(
+        &mut self,
+        at: usize,
+        clicks: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if clicks < 2 {
+            self.composer.files.toggle(at);
+        } else {
+            self.composer.files.toggle(at);
+            let text = self.composer.text(cx);
+            let entered = self.composer.files.write_row(&text, at);
+            self.files_entered(entered, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Carry out what `enter`, `tab` or a double press wrote.
+    fn files_entered(&mut self, entered: Entered, window: &mut Window, cx: &mut Context<Self>) {
+        if let Entered::Wrote(done) = entered {
+            self.composer.files_view = None;
+            self.write_completion(&done, window, cx);
+        }
+    }
+
+    /// Put what the SDK wrote into the text, the caret after it, and give the
+    /// keyboard back to the composer.
+    fn write_completion(&mut self, done: &Completion, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer.before.clone_from(&done.text);
         self.composer.editor.update(cx, |state, cx| {
             state.set_value(done.text.clone(), window, cx);
-            state.set_cursor_position(position_of(&done), window, cx);
+            state.set_cursor_position(position_of(done), window, cx);
             state.focus(window, cx);
         });
         self.edited(cx);
     }
 
-    /// `esc`, or a press on the scrim: close the dialog, the text as it was,
-    /// and not again for this mention until the caret leaves it.
-    pub(super) fn close_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.drop_files() {
-            self.composer
-                .editor
-                .update(cx, |state, cx| state.focus(window, cx));
-            cx.notify();
-        }
+    /// `esc`, `backspace` on an empty filter, or a press on the scrim: close
+    /// the dialog and write back what was typed after the `@`, the `@`
+    /// kept (`keep_at`).
+    pub(super) fn leave_files(
+        &mut self,
+        keep_at: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text = self.composer.text(cx);
+        let Some(done) = self.composer.files.leave(&text, keep_at) else {
+            return;
+        };
+        self.composer.files_view = None;
+        self.write_completion(&done, window, cx);
+        cx.notify();
     }
 
-    /// Take the dialog away when the text already has the keyboard.
-    pub(super) fn drop_files(&mut self) -> bool {
-        let Some(dialog) = self.composer.dialog.take() else {
+    /// A press on the scrim, `⌘W` or `esc` from the ladder.
+    pub(super) fn close_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_files(true, window, cx);
+    }
+
+    /// Take the dialog away when something else opens over it and has the
+    /// keyboard: the text is as it was.
+    pub(super) fn drop_files(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.composer.files.is_dialog() {
             return false;
-        };
-        self.composer.dismissed = Some(dialog.at);
+        }
+        let text = self.composer.text(cx);
+        self.composer.files.close(&text);
+        self.composer.files_view = None;
         true
     }
 }
@@ -437,41 +332,48 @@ fn position_of(done: &Completion) -> Position {
 
 /// The dialog over the session, if it is open.
 pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
-    let dialog = ws.composer.dialog.as_ref()?;
+    let view = ws.composer.files_view.as_ref()?;
+    let picker = &ws.composer.files;
     let t = *tokens(cx);
     let folder = agent::present::folder(&ws.workspace, ws.clock.home().as_deref());
-    let rows: Vec<AnyElement> = dialog
-        .picks
+    let focus = picker.focus();
+    // Scroll to the focus when it moved, not on every frame: a wheel scroll
+    // stays where it was put.
+    if view.scrolled_to.get() != Some(focus) {
+        view.scrolled_to.set(Some(focus));
+        view.scroll.scroll_to_item(focus);
+    }
+    let rows: Vec<AnyElement> = picker
+        .rows()
         .iter()
         .enumerate()
         .map(|(at, pick)| {
-            if at == dialog.focus {
-                dialog.scroll.scroll_to_item(at);
-            }
             row(
                 pick,
-                dialog.values.get(at).map_or("", String::as_str),
+                &value_of(pick),
                 at,
-                at == dialog.focus,
-                dialog.is_picked(&pick.path),
+                at == focus,
+                picker.is_picked(&pick.path),
                 &t,
                 cx,
             )
         })
         .collect();
-    let empty = if ws.composer.file_index.is_none() {
+    let empty = if picker.index().is_none() {
         "reading the workspace's files…"
     } else {
         "No file matches."
     };
     let panel = shell("files", WIDTH, &t)
         .test_support()
-        .key_context("Files")
-        .track_focus(&dialog.keyboard)
+        .key_context(crate::keymap::FILES)
+        .track_focus(&view.keyboard)
         .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
             ws.files_key(event, window, cx);
         }))
-        .child(filter_row(&dialog.filter, &t, cx))
+        .on_action(cx.listener(|ws, _: &IndentInline, window, cx| ws.files_tab(window, cx)))
+        .on_action(cx.listener(|_, _: &OutdentInline, _, _| {}))
+        .child(filter_row(picker.query(), &t, cx))
         .child(
             v_flex()
                 .id("files-list")
@@ -481,7 +383,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
                 .flex_shrink(1.)
                 .min_h_0()
                 .overflow_y_scroll()
-                .track_scroll(&dialog.scroll)
+                .track_scroll(&view.scroll)
                 .when(rows.is_empty(), |list| {
                     list.child(
                         div()
@@ -493,7 +395,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
                 })
                 .children(rows),
         )
-        .child(foot(&folder, dialog.picked.len(), &t));
+        .child(foot(&folder, picker.picked().len(), &t));
     Some(overlay(
         "files",
         Place::Centre,
@@ -562,11 +464,6 @@ fn row(
 ) -> AnyElement {
     h_flex()
         .id(SharedString::from(format!("files-row-{}", pick.path)))
-        .on_double_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
-            ws.files_toggle_focus(at);
-            ws.files_insert(window, cx);
-            cx.notify();
-        }))
         .test_support()
         .aria_expanded(picked)
         .px(px(14.))
@@ -578,12 +475,8 @@ fn row(
         .cursor_pointer()
         .hover(|style| style.bg(t.raised))
         .when(focused, |el| el.bg(t.raised))
-        .on_click(cx.listener(move |ws, event: &ClickEvent, _, cx| {
-            // The first press of a double click selects, the second inserts.
-            if event.click_count() < 2 {
-                ws.files_toggle(Some(at));
-                cx.notify();
-            }
+        .on_click(cx.listener(move |ws, event: &ClickEvent, window, cx| {
+            ws.click_file(at, event.click_count(), window, cx);
         }))
         .child(
             div()
@@ -747,29 +640,19 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_counts_the_files_below_it() {
-        let file = |path: &str, len| FileEntry {
-            rel_path: path.to_string(),
-            name: path.to_string(),
-            is_dir: false,
+    fn a_row_says_the_files_in_a_folder_or_a_files_size() {
+        let row = |is_dir, len, below| Pick {
+            path: String::new(),
+            label: String::new(),
+            lead: 0,
+            hits: Vec::new(),
+            is_dir,
             len,
+            below,
         };
-        let folder = |path: &str| FileEntry {
-            rel_path: path.to_string(),
-            name: path.to_string(),
-            is_dir: true,
-            len: 0,
-        };
-        let index = [
-            folder("app"),
-            folder("app/src"),
-            file("app/a.rs", 1),
-            file("app/src/b.rs", 1),
-            file("apple.rs", 1),
-        ];
-        assert_eq!(value_of(&index[0], &index), "folder · 2 files");
-        assert_eq!(value_of(&index[1], &index), "folder · 1 file");
-        assert_eq!(value_of(&index[4], &index), "1 B");
+        assert_eq!(value_of(&row(true, 0, 2)), "folder · 2 files");
+        assert_eq!(value_of(&row(true, 0, 1)), "folder · 1 file");
+        assert_eq!(value_of(&row(false, 1, 0)), "1 B");
     }
 
     #[test]

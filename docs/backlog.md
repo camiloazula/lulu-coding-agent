@@ -751,14 +751,15 @@ badge and its notifications are written against the Metal path.
 
 ## Left by the file dialog (#525)
 
-- **The TUI's `@` picker has no multiple selection.** The dialog's selection
-  is the app's (`views::files::Dialog`); `agent::file_picker::Picker` is inline
-  in the terminal and still lists one row at a time. Moving the selection into
-  the SDK is worth it only if the terminal grows a way to show it.
+- **The terminal's `@` picker still lists one row and cannot select several.**
+  The dialog's selection, filter and folder navigation are
+  `agent::file_picker::Picker`'s (`open_dialog`, `toggle`, `enter`, `leave`),
+  so the terminal could drive them; it does not, because an inline list has no
+  checkbox column to show a selection in.
 - **The filter is not an input field.** It is drawn and edited like a
   popover's filter (typing, backspace): no selection inside it, no paste. A
   `space` in a name cannot be typed (it selects); a path with a space is found
   by the part before or after it.
-- **`@` opens the dialog on a paste too.** A pasted `@path` that starts a word
-  opens it with that text as the filter; `esc` closes it and the same mention
+- **A pasted `@path` that starts a word opens the dialog** with that text as
+  its filter; `esc` closes it and writes the text back, and the same mention
   stays closed.

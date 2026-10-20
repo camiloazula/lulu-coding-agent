@@ -208,10 +208,13 @@ impl Workspace {
 
     /// Whether something is open over the conversation that `esc` closes
     /// before it answers a question (tui.md §6.2, rungs 1 and 2): the palette,
-    /// a tray popover, the inspector, the pane. The keys of a question are not read while one is open.
+    /// a tray popover, the file dialog, the inspector, the pane. The keys of a
+    /// question are not read while one is open: a letter typed into a filter
+    /// must never answer it.
     pub(in crate::views) fn surface_open(&self) -> bool {
         self.palette.is_some()
             || self.composer.open.is_some()
+            || self.files_open()
             || self.inspector_open()
             || self.pane_covers()
     }

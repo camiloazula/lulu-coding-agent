@@ -18,8 +18,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{h_flex, Disableable as _, IndexPath};
 use gpui_kit::{
     div, px, AppContext as _, Context, Entity, EventEmitter, FontWeight, HighlightStyle,
-    IntoElement, ParentElement as _, Render, Styled as _, StyledText, Subscription,
-    TestSupportExt as _, Window,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, StyledText,
+    Subscription, TestSupportExt as _, Window,
 };
 
 use super::keycap::keycap;
