@@ -1,20 +1,20 @@
 //! The sidebar (`app.md` §7): 260 px of `sunk` running to the window's top
 //! edge, the window controls in its top row with the sidebar's toggle at its
-//! right, a search over every session's title and transcript, then each open
-//! workspace as a group (its name, its branch and a new-session button): its
-//! open sessions first, each with the state its agent is in, then its saved
-//! sessions under TODAY, YESTERDAY, LAST 7 DAYS and OLDER, the newest eight
-//! and a `Show all (N)` row. At the foot Open workspace…, Settings, Skills and
-//! Help. The current session carries the `accent` bar.
+//! right, a search over every session's title and transcript, then NEEDS YOU
+//! (what waits on you, across every workspace, drawn only when something
+//! does), then each open workspace as a group (its name, its branch and a
+//! new-session button) with its sessions in one list by last activity, open
+//! or saved alike: the newest six and a `▸ N more` row that unfolds the rest.
+//! At the foot Open workspace…, Settings, Skills and Help. The current session
+//! carries the `accent` bar.
 //!
 //! A row is a glyph, a title and, at the right, its meta (when it was used,
 //! or what it is doing); under the pointer, or with the keyboard on it, the
 //! meta gives way to a pencil (Rename) and `…` (its menu, also on a right
-//! click). Drag a workspace by its header, or a session by its row, to arrange
-//! them within their group (kept between launches); a workspace's header
-//! counts the turns that finished since you last looked at it. Under 1180 px
-//! the window shows the open sessions as a rail of state icons ([`rail`]);
-//! `⌘B` hides it as well.
+//! click). Drag a workspace by its header to arrange the workspaces (kept
+//! between launches); nothing else is arranged by hand. Under 1180 px the
+//! window shows the open sessions as a rail of state icons ([`rail`]), Needs
+//! you's first; `⌘B` hides it as well.
 //!
 //! With the sidebar hidden (`⌘B`) the window controls sit at the left of the
 //! strip over the transcript (`views/strip.rs`) with the toggle beside them and
@@ -35,7 +35,7 @@ use agent::commands::Builtin;
 
 use super::keycap::keycap;
 use super::shell::{Hit, Shell};
-use crate::directory::{Entry, Listing, Span, State};
+use crate::directory::{Entry, Listing, State};
 use crate::icons::{self, Chrome, Glyph};
 use crate::keymap::{self, Act, Do};
 use crate::theme::{mono, tokens, Tokens};
@@ -47,19 +47,9 @@ pub(super) const WIDTH: f32 = 260.;
 /// controls fit in its top row.
 pub(super) const RAIL_WIDTH: f32 = 72.;
 
-/// What a drag in the sidebar carries.
+/// What a drag in the sidebar carries: the workspace at this place.
 #[derive(Debug, Clone)]
-enum Drag {
-    /// The workspace at this place.
-    Workspace(usize),
-    /// A saved session, of the workspace at `group`, in the group of days
-    /// `span` (none for an open one): it moves within its own.
-    Session {
-        group: usize,
-        id: String,
-        span: Option<crate::sessions::Age>,
-    },
-}
+struct Drag(usize);
 
 /// What follows the pointer while something is dragged: its name.
 struct Ghost {
@@ -177,70 +167,105 @@ fn search_field(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
         )
 }
 
-/// The workspaces and their sessions.
+/// Needs you, then the workspaces and their sessions.
 fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement> {
+    let sidebar = shell.sidebar(cx);
     let mut out = Vec::new();
+    if !sidebar.needs.is_empty() {
+        out.push(needs_heading(sidebar.needs.len(), t).into_any_element());
+        for (number, (at, entry)) in sidebar.needs.iter().enumerate() {
+            let place = Place {
+                group: *at,
+                number,
+                mirror: true,
+            };
+            out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
+        }
+        out.push(gap(sidebar.groups.len()).into_any_element());
+    }
     let mut number = 0_usize;
-    for (at, listing) in shell.listings(cx) {
+    for (at, listing) in &sidebar.groups {
+        let at = *at;
         let group = &shell.groups()[at];
-        let unread = shell.unread_in(at, cx);
-        out.push(header(at, group, unread, shell, window, t, cx).into_any_element());
-        for entry in &listing.open {
+        out.push(header(at, group, out.is_empty(), shell, window, t, cx).into_any_element());
+        for entry in listing.shown() {
             let place = Place {
                 group: at,
                 number,
-                span: None,
+                mirror: false,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
             number += 1;
         }
-        for span in &listing.saved {
-            out.push(heading(at, span, t).into_any_element());
-            for entry in &span.entries {
-                let place = Place {
-                    group: at,
-                    number,
-                    span: Some(span.age),
-                };
-                out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
-                number += 1;
-            }
+        if listing.can_fold() {
+            out.push(fold(at, listing, t, cx).into_any_element());
         }
-        if listing.can_widen() {
-            out.push(show_all(at, &listing, t, cx).into_any_element());
-        }
-        out.push(end_of(at, t, cx).into_any_element());
+        out.push(gap(at).into_any_element());
     }
     out
 }
 
-/// The heading above a group of days: `TODAY`, `YESTERDAY`, `LAST 7 DAYS`,
-/// `OLDER`, in `hint` as the palette's groups are.
-fn heading(at: usize, span: &Span, t: &Tokens) -> impl IntoElement {
-    div()
-        .id(("span", at * 4 + span.age as usize))
+/// The heading of the Needs you section: `NEEDS YOU` in `hint`, as every
+/// heading, and how many rows it mirrors in an `accent_soft` pill.
+fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
+    h_flex()
+        .id("needs-you")
         .test_support()
-        .aria_label(span.age.heading())
-        .px(px(12.))
-        .pt(px(10.))
-        .pb(px(2.))
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(t.hint)
-        .child(span.age.heading())
+        .aria_label("NEEDS YOU")
+        .aria_value(SharedString::from(count.to_string()))
+        .gap(px(8.))
+        .items_center()
+        .pl(px(12.))
+        .pr(px(4.))
+        .pt(px(12.))
+        .pb(px(4.))
+        .child(
+            div()
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(t.hint)
+                .child("NEEDS YOU"),
+        )
+        .child(count_pill(count, t))
 }
 
-/// The row that lists the rest of a workspace's saved sessions, or fewer
-/// again.
-fn show_all(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+/// How many rows Needs you has, in a small `accent_soft` pill.
+fn count_pill(count: usize, t: &Tokens) -> impl IntoElement {
+    let words: SharedString = if count > 99 {
+        "99+".into()
+    } else {
+        count.to_string().into()
+    };
+    div()
+        .id("needs-count")
+        .test_support()
+        .flex_none()
+        .h(px(16.))
+        .min_w(px(16.))
+        .px(px(5.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
+        .bg(t.accent_soft)
+        .text_size(px(10.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(t.accent)
+        .aria_label(SharedString::from(format!("{count} need you")))
+        .child(words)
+}
+
+/// The row that lists the rest of a workspace's sessions (`▸ N more`), or
+/// folds them away again (`▾ Show fewer`).
+fn fold(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let (raised, muted, text) = (t.raised, t.muted, t.text);
     let words: SharedString = if listing.all {
         "Show fewer".into()
     } else {
-        format!("Show all ({})", listing.total).into()
+        format!("{} more", listing.hidden()).into()
     };
     h_flex()
-        .id(("show-all", at))
+        .id(("fold", at))
         .test_support()
         .aria_label(words.clone())
         .h(px(28.))
@@ -257,41 +282,24 @@ fn show_all(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -
         // (§5: the turn's chevrons).
         .child(Glyph::fold(listing.all).element(t))
         .child(words)
-        .on_click(cx.listener(move |shell, _, _, cx| shell.toggle_show_all(at, cx)))
+        .on_click(cx.listener(move |shell, _, _, cx| shell.toggle_fold(at, cx)))
 }
 
-/// The gap after a workspace's last row: a session dropped here goes last in
-/// the workspace.
-fn end_of(group: usize, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
-    let raised = t.raised;
-    div()
-        .id(("session-end", group))
-        .test_support()
-        .h(px(10.))
-        .rounded(px(2.))
-        .drag_over::<Drag>(move |gap, _, _, _| gap.bg(raised))
-        .on_drop(cx.listener(move |shell, drag: &Drag, _, cx| {
-            if let Drag::Session {
-                group: from, id, ..
-            } = drag
-            {
-                if *from == group {
-                    shell.move_session(group, id, None, cx);
-                }
-            }
-        }))
+/// The gap after a group's last row, and after Needs you: the space between
+/// the sections.
+fn gap(at: usize) -> impl IntoElement {
+    div().id(("session-end", at)).test_support().h(px(10.))
 }
 
-/// A workspace's header: its name, the turns finished since you looked, its
-/// branch, and the button that starts a session in it. Under the pointer, or
-/// with the keyboard on it, the branch gives way to `…` (its menu: New session,
-/// Reveal folder, Close workspace), in the same place, so nothing is drawn over
-/// anything. Dragged, it moves the workspace; a session dropped on it goes
-/// first in it.
+/// A workspace's header: its name, its branch, and the button that starts a
+/// session in it. Under the pointer, or with the keyboard on it, the branch
+/// gives way to `…` (its menu: New session, Reveal folder, Close workspace),
+/// in the same place, so nothing is drawn over anything. Dragged, it moves the
+/// workspace. `first` is the topmost thing in the column.
 fn header(
     at: usize,
     group: &crate::directory::Group,
-    unread: u32,
+    first: bool,
     shell: &Shell,
     window: &Window,
     t: &Tokens,
@@ -315,18 +323,14 @@ fn header(
         .id(("group", at))
         .test_support()
         .relative()
-        .on_drag(Drag::Workspace(at), move |_, _, _, cx| {
+        .on_drag(Drag(at), move |_, _, _, cx| {
             cx.new(|_| Ghost {
                 label: ghost.clone(),
             })
         })
         .drag_over::<Drag>(move |header, _, _, _| header.bg(raised))
-        .on_drop(cx.listener(move |shell, drag: &Drag, _, cx| match drag {
-            Drag::Workspace(from) => shell.move_workspace(*from, at, cx),
-            Drag::Session { group, id, .. } if *group == at => {
-                shell.move_session_first(at, id, cx);
-            }
-            Drag::Session { .. } => {}
+        .on_drop(cx.listener(move |shell, drag: &Drag, _, cx| {
+            shell.move_workspace(drag.0, at, cx);
         }))
         .on_hover(cx.listener({
             let key = key.clone();
@@ -370,8 +374,9 @@ fn header(
         .items_center()
         .pl(px(12.))
         .pr(px(4.))
-        // The gap after the group above ([`end_of`], with the two gaps between rows) is the space between.
-        .pt(px(if at == 0 { 12. } else { 0. }))
+        // The gap after the section above ([`gap`], with the two gaps between
+        // rows) is the space between.
+        .pt(px(if first { 12. } else { 0. }))
         .pb(px(4.))
         // Where the header is laid out, for its menu to hang from.
         .child(
@@ -397,7 +402,6 @@ fn header(
                 .text_color(t.muted)
                 .child(name.to_uppercase()),
         )
-        .children((unread > 0).then(|| unread_pill(at, unread, t)))
         .children(group.branch.clone().filter(|_| !shown).map(|branch| {
             div()
                 .id(("branch", at))
@@ -453,33 +457,6 @@ fn header(
         )
 }
 
-/// What a workspace counts beside its name: the turns that finished since you
-/// last looked at its sessions.
-fn unread_pill(at: usize, count: u32, t: &Tokens) -> impl IntoElement {
-    let words: SharedString = if count > 99 {
-        "99+".into()
-    } else {
-        count.to_string().into()
-    };
-    div()
-        .id(("unread", at))
-        .test_support()
-        .flex_none()
-        .h(px(16.))
-        .min_w(px(16.))
-        .px(px(5.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(8.))
-        .bg(t.accent_soft)
-        .text_size(px(10.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(t.accent)
-        .aria_label(SharedString::from(format!("{count} unread")))
-        .child(words)
-}
-
 /// The icon of a session's state, painted in its token (§5); none for a
 /// session with nothing to say. The ring stands where the session's tick has
 /// it.
@@ -493,22 +470,72 @@ fn state_icon(state: State, ring: u32, t: &Tokens) -> Option<AnyElement> {
     }
 }
 
-/// Where a row is drawn: its workspace, its number in the sidebar (ids and
-/// `⌘1…9` count by it), and the group of days it is under (none for an open
-/// session, which sits above them).
+/// Where a row is drawn: its workspace, its number (a workspace row's is its
+/// place in the sidebar, which ids and `⌘1…9` count by; a Needs you row's is
+/// its place in that section) and whether it is Needs you's mirror of the row.
 #[derive(Clone, Copy)]
 struct Place {
     group: usize,
     number: usize,
-    span: Option<crate::sessions::Age>,
+    mirror: bool,
+}
+
+/// The ids a row's parts are drawn under, by number: a mirrored row has names
+/// of its own, so the row in its workspace keeps the plain ones.
+struct Ids {
+    row: &'static str,
+    title: &'static str,
+    state: &'static str,
+    meta: &'static str,
+    actions: &'static str,
+    rename_button: &'static str,
+    more: &'static str,
+}
+
+const PLAIN: Ids = Ids {
+    row: "session",
+    title: "session-title",
+    state: "session-state",
+    meta: "session-meta",
+    actions: "session-actions",
+    rename_button: "session-rename-button",
+    more: "session-more",
+};
+
+const MIRROR: Ids = Ids {
+    row: "needs-session",
+    title: "needs-title",
+    state: "needs-state",
+    meta: "needs-meta",
+    actions: "needs-actions",
+    rename_button: "needs-rename-button",
+    more: "needs-more",
+};
+
+impl Place {
+    const fn ids(self) -> &'static Ids {
+        if self.mirror {
+            &MIRROR
+        } else {
+            &PLAIN
+        }
+    }
+
+    /// The key the row's handle, bounds and hover are kept under.
+    fn key(self, entry: &Entry) -> String {
+        if self.mirror {
+            super::shell::needs_key(entry)
+        } else {
+            super::shell::row_key(entry)
+        }
+    }
 }
 
 /// One session's row, in the workspace at `place.group`: its state's glyph,
 /// its title and, at the right, its meta; under the pointer or with the
 /// keyboard on it the meta gives way to the pencil and `…` (the row keeps its
-/// height), and while it is renamed the title is a field. A saved one is
-/// dragged to another place in its group of days; dropped on a row, it goes in
-/// front of it, and on the gap after the last ([`end_of`]), last.
+/// height), and while it is renamed the title is a field. A mirrored row (in
+/// Needs you) has no pencil: the title is edited in the row of its workspace.
 fn session(
     place: Place,
     entry: Entry,
@@ -520,22 +547,24 @@ fn session(
     let Place {
         group,
         number,
-        span,
+        mirror,
     } = place;
+    let ids = place.ids();
     let (slot, id) = (entry.slot, entry.id.clone());
     let waiting = entry.state == State::Waiting;
     let raised = t.raised;
-    let key = super::shell::row_key(&entry);
-    let renaming = shell
-        .renaming()
-        .is_some_and(|renaming| id.as_deref() == Some(renaming.id()) && !renaming.in_strip());
+    let key = place.key(&entry);
+    let renaming = !mirror
+        && shell
+            .renaming()
+            .is_some_and(|renaming| id.as_deref() == Some(renaming.id()) && !renaming.in_strip());
     let handle = shell.row_handle(&key).cloned();
     let acts_shown = handle
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window))
         || shell.is_hovered(&key)
-        || shell.menu_is_for(&entry);
-    let menu_here = shell.menu_is_for(&entry);
+        || shell.menu_is_for(&key);
+    let menu_here = shell.menu_is_for(&key);
     let title = if renaming {
         shell
             .renaming()
@@ -545,7 +574,7 @@ fn session(
     }
     .unwrap_or_else(|| {
         div()
-            .id(("session-title", number))
+            .id((ids.title, number))
             .test_support()
             .flex_1()
             .min_w_0()
@@ -557,7 +586,7 @@ fn session(
     });
     let menu_entry = entry.clone();
     h_flex()
-        .id(("session", number))
+        .id((ids.row, number))
         .test_support()
         .relative()
         .aria_label(SharedString::from(entry.title.clone()))
@@ -593,7 +622,7 @@ fn session(
                             ("down", _, true) => shell.move_row_focus(&key, 1, window, cx),
                             ("escape", _, true) => shell.leave_rows(cx),
                             // `⏎` and space open it: the click GPUI makes of them.
-                            ("f2", _, true) => {
+                            ("f2", _, true) if !mirror => {
                                 if let Some(id) = id {
                                     shell.rename_session(id, window, cx);
                                 }
@@ -605,7 +634,7 @@ fn session(
                             }
                             // The context-menu key, `⇧F10` and `⌘.`.
                             ("menu" | "f10", _, _) | (".", true, _) => {
-                                shell.open_menu(group, &entry, None, window, cx);
+                                shell.open_menu(group, &entry, mirror, None, window, cx);
                             }
                             _ => return,
                         }
@@ -614,31 +643,10 @@ fn session(
                     }
                 }))
         })
-        .when_some(id.clone().filter(|_| !renaming), |row, id| {
-            let (ghost, target) = (SharedString::from(entry.title.clone()), id.clone());
-            row.on_drag(Drag::Session { group, id, span }, move |_, _, _, cx| {
-                cx.new(|_| Ghost {
-                    label: ghost.clone(),
-                })
-            })
-            .drag_over::<Drag>(move |row, _, _, _| row.bg(raised))
-            .on_drop(cx.listener(move |shell, drag: &Drag, _, cx| {
-                if let Drag::Session {
-                    group: from,
-                    id,
-                    span: from_span,
-                } = drag
-                {
-                    if *from == group && *from_span == span {
-                        shell.move_session(group, id, Some(&target), cx);
-                    }
-                }
-            }))
-        })
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |shell, event: &MouseDownEvent, window, cx| {
-                shell.open_menu(group, &menu_entry, Some(event.position), window, cx);
+                shell.open_menu(group, &menu_entry, mirror, Some(event.position), window, cx);
             }),
         )
         // Where the row is laid out, for its menu to hang from.
@@ -664,23 +672,22 @@ fn session(
         )
         .child(
             div()
-                .id(("session-state", number))
+                .id((ids.state, number))
                 .test_support()
                 .w(px(14.))
                 .flex_none()
                 .children(state_icon(entry.state, entry.ring, t)),
         )
         .child(title)
-        .child(
-            div()
-                .id(("session-meta", number))
-                .test_support()
-                .flex_none()
-                .text_size(px(11.))
-                .text_color(if waiting { t.warn } else { t.hint })
-                .child(SharedString::from(entry.meta.clone()))
-                .when(renaming || acts_shown, gpui_kit::Styled::hidden),
-        )
+        .child(meta(
+            ids,
+            number,
+            &entry.meta,
+            mirror,
+            waiting,
+            renaming || acts_shown,
+            t,
+        ))
         .child(actions(
             place,
             &entry,
@@ -706,6 +713,54 @@ fn session(
                 (None, None) => {}
             }
         }))
+}
+
+/// The width a mirrored row's meta may take: the title has the rest.
+const MIRROR_META: f32 = 90.;
+
+/// A row's meta, at the right: when it was used or what it is doing. A
+/// mirrored row (Needs you's) reads `waiting on you · coco-mcp`: the state
+/// words stay whole, and the ` · workspace` after them is what gives way to `…`
+/// so the title, which says which session wants you, keeps the room.
+fn meta(
+    ids: &Ids,
+    number: usize,
+    words: &str,
+    mirror: bool,
+    waiting: bool,
+    hidden: bool,
+    t: &Tokens,
+) -> AnyElement {
+    let base = div()
+        .id((ids.meta, number))
+        .test_support()
+        .flex_none()
+        .text_size(px(11.))
+        .text_color(if waiting { t.warn } else { t.hint });
+    if !mirror {
+        return base
+            .child(SharedString::from(words.to_string()))
+            .when(hidden, gpui_kit::Styled::hidden)
+            .into_any_element();
+    }
+    let (state, workspace) = words
+        .find(" · ")
+        .map_or((words, ""), |at| words.split_at(at));
+    base.max_w(px(MIRROR_META))
+        .flex()
+        .child(
+            div()
+                .flex_none()
+                .child(SharedString::from(state.to_string())),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(SharedString::from(workspace.to_string())),
+        )
+        .when(hidden, gpui_kit::Styled::hidden)
+        .into_any_element()
 }
 
 /// The title as a field in its row, with an `accent` border: `⏎` saves it,
@@ -757,7 +812,8 @@ struct Look {
 
 /// The pencil and `…` that replace a row's meta under the pointer or with
 /// the keyboard on it: the same column, two 22 px buttons. An unsaved
-/// session has no name to edit, so it has `…` alone.
+/// session has no name to edit, so it has `…` alone, and so has a mirrored row
+/// (its title is edited in its workspace's row).
 fn actions(
     place: Place,
     entry: &Entry,
@@ -765,7 +821,12 @@ fn actions(
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let Place { group, number, .. } = place;
+    let Place {
+        group,
+        number,
+        mirror,
+    } = place;
+    let ids = place.ids();
     let Look {
         shown,
         menu_here,
@@ -788,10 +849,10 @@ fn actions(
             .aria_label(label)
             .child(chrome.icon())
     };
-    let id = entry.id.clone();
+    let id = entry.id.clone().filter(|_| !mirror);
     let menu_entry = entry.clone();
     h_flex()
-        .id(("session-actions", number))
+        .id((ids.actions, number))
         .test_support()
         .hidden()
         .flex_none()
@@ -801,7 +862,7 @@ fn actions(
         .mr(px(-4.))
         .when(shown && !renaming, gpui_kit::Styled::flex)
         .children(id.map(|id| {
-            button("session-rename-button", Chrome::Edit, "Rename", false).on_click(cx.listener(
+            button(ids.rename_button, Chrome::Edit, "Rename", false).on_click(cx.listener(
                 move |shell, _, window, cx| {
                     cx.stop_propagation();
                     shell.rename_session(&id, window, cx);
@@ -809,10 +870,10 @@ fn actions(
             ))
         }))
         .child(
-            button("session-more", Chrome::More, "More", menu_here).on_click(cx.listener(
+            button(ids.more, Chrome::More, "More", menu_here).on_click(cx.listener(
                 move |shell, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
-                    shell.open_menu(group, &menu_entry, None, window, cx);
+                    shell.open_menu(group, &menu_entry, mirror, None, window, cx);
                 },
             )),
         )
@@ -923,16 +984,38 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
 /// hides it. A session with nothing to say is a dot; the current one carries
 /// the `accent` bar and `raised`, as in the full sidebar.
 fn rail(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+    let sidebar = shell.sidebar(cx);
     let mut body: Vec<AnyElement> = Vec::new();
+    // Needs you's rows first, then a rule, as the full sidebar has its section.
+    for (number, (_, entry)) in sidebar.needs.iter().enumerate() {
+        body.push(rail_session(number, &MIRROR, entry.clone(), t, cx).into_any_element());
+    }
+    if !sidebar.needs.is_empty() {
+        body.push(
+            div()
+                .id("needs-rule")
+                .test_support()
+                .flex_none()
+                .mx_auto()
+                .mt(px(6.))
+                .w(px(24.))
+                .h(px(1.))
+                .bg(t.line)
+                .into_any_element(),
+        );
+    }
     let mut number = 0_usize;
     // The open sessions alone: the saved ones are the sidebar's, and the
     // palette's Sessions group searches them.
-    for (at, listing) in shell.listings(cx) {
+    for (at, listing) in sidebar.groups {
         let group = &shell.groups()[at];
-        let unread = shell.unread_in(at, cx);
-        body.push(rail_group(at, group, unread, t).into_any_element());
-        for entry in listing.open {
-            body.push(rail_session(number, entry, t, cx).into_any_element());
+        body.push(rail_group(at, group, t).into_any_element());
+        for entry in listing
+            .entries
+            .into_iter()
+            .filter(|entry| entry.slot.is_some())
+        {
+            body.push(rail_session(number, &PLAIN, entry, t, cx).into_any_element());
             number += 1;
         }
     }
@@ -1001,14 +1084,8 @@ fn rail(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement 
         )
 }
 
-/// A workspace in the rail: its initial, and a dot at its corner with what
-/// finished unseen in it.
-fn rail_group(
-    at: usize,
-    group: &crate::directory::Group,
-    unread: u32,
-    t: &Tokens,
-) -> impl IntoElement {
+/// A workspace in the rail: its initial.
+fn rail_group(at: usize, group: &crate::directory::Group, t: &Tokens) -> impl IntoElement {
     let name = group.name();
     let initial: SharedString = name
         .chars()
@@ -1036,36 +1113,13 @@ fn rail_group(
         .aria_label(SharedString::from(name))
         .aria_value(SharedString::from(group.branch.clone().unwrap_or_default()))
         .child(initial)
-        .children((unread > 0).then(|| {
-            div()
-                .id(("unread", at))
-                .test_support()
-                .absolute()
-                .top(px(-3.))
-                .right(px(-5.))
-                .h(px(14.))
-                .min_w(px(14.))
-                .px(px(4.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(7.))
-                .bg(t.accent)
-                .text_size(px(9.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(t.bg)
-                .aria_label(SharedString::from(format!("{unread} unread")))
-                .child(SharedString::from(if unread > 9 {
-                    "9+".to_string()
-                } else {
-                    unread.to_string()
-                }))
-        }))
 }
 
-/// A session in the rail: its state's icon, or a dot.
+/// A session in the rail: its state's icon, or a dot. `ids` are the names of
+/// the row in its place: a workspace's (`PLAIN`) or Needs you's (`MIRROR`).
 fn rail_session(
     number: usize,
+    ids: &Ids,
     entry: Entry,
     t: &Tokens,
     cx: &mut Context<Shell>,
@@ -1073,7 +1127,7 @@ fn rail_session(
     let (slot, id) = (entry.slot, entry.id.clone());
     let raised = t.raised;
     h_flex()
-        .id(("session", number))
+        .id((ids.row, number))
         .test_support()
         .relative()
         .aria_label(SharedString::from(entry.title.clone()))
@@ -1099,7 +1153,7 @@ fn rail_session(
         )
         .child(
             div()
-                .id(("session-state", number))
+                .id((ids.state, number))
                 .test_support()
                 .w(px(14.))
                 .h(px(14.))

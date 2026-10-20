@@ -182,12 +182,14 @@ mod macos {
                                     title: "how does the bridge hand calls over?".to_string(),
                                     when: "just now".to_string(),
                                     age: lulu_app::sessions::Age::Today,
+                                    at: chrono::DateTime::UNIX_EPOCH + chrono::Duration::days(1),
                                 },
                                 SessionRow {
                                     id: "s-1".to_string(),
                                     title: "map the shell card code".to_string(),
                                     when: "yesterday".to_string(),
                                     age: lulu_app::sessions::Age::Yesterday,
+                                    at: chrono::DateTime::UNIX_EPOCH,
                                 },
                             ],
                             Some("s-2".to_string()),
@@ -372,13 +374,16 @@ mod macos {
         sidebar::the_strip_is_the_windows_handle(context());
         sidebar::the_strip_says_where_you_are(context());
         sidebar::the_workspace_header_swaps_its_branch_for_a_menu(context());
-        sidebar::the_list_shows_the_newest_eight_and_all_on_request(context());
+        sidebar::the_list_shows_the_newest_six_and_the_rest_on_request(context());
         sidebar::renaming_and_deleting(context());
         sidebar::renaming_from_the_keyboard(context());
         sidebar::deleting_the_only_open_session_leaves_an_empty_one(context());
-        sidebar::the_groups_are_the_days_the_sessions_were_saved_on(context());
+        sidebar::the_rows_say_when_the_sessions_were_saved_and_no_heading_is_drawn(context());
         sidebar::the_rails_numbers_count_its_rows(context());
         sidebar::an_open_session_not_in_the_list_yet_can_be_renamed(context());
+        sidebar::needs_you_mirrors_what_waits_and_is_gone_when_nothing_does(context());
+        sidebar::needs_you_lists_a_session_the_fold_hides(context());
+        sidebar::a_click_moves_no_row_and_a_turn_puts_a_session_on_top(context());
     }
 
     pub(crate) fn run() {
@@ -431,12 +436,12 @@ mod macos {
             return;
         }
         // `-- rows`: a session's row on real memory: its keys, rename, delete,
-        // the days of the groups and the rail's numbers.
+        // the words of the rows with no day heading and the rail's numbers.
         if std::env::args().nth(1).as_deref() == Some("rows") {
             sidebar::renaming_from_the_keyboard(context());
             sidebar::renaming_and_deleting(context());
             sidebar::deleting_the_only_open_session_leaves_an_empty_one(context());
-            sidebar::the_groups_are_the_days_the_sessions_were_saved_on(context());
+            sidebar::the_rows_say_when_the_sessions_were_saved_and_no_heading_is_drawn(context());
             sidebar::the_rails_numbers_count_its_rows(context());
             sidebar::an_open_session_not_in_the_list_yet_can_be_renamed(context());
             return;

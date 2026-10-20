@@ -21,7 +21,7 @@ mod closing;
 mod rows;
 mod search;
 
-pub(super) use rows::{group_key, layer as menu_layer, row_key, Renaming, STRIP_TITLE};
+pub(super) use rows::{group_key, layer as menu_layer, needs_key, row_key, Renaming, STRIP_TITLE};
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -91,8 +91,6 @@ struct Glance {
     pane_tab: Tab,
     /// How many times it was saved.
     saves: u32,
-    /// Turns finished since it was looked at: the workspace's count.
-    unread: u32,
 }
 
 /// A session open in the window.
@@ -108,7 +106,16 @@ struct Slot {
     /// Where its ring stood when the sidebar was last told (see
     /// `Shell::changed`).
     ring: u32,
+    /// When it was opened: how new a session not saved yet is.
+    opened: chrono::DateTime<chrono::Utc>,
     _watch: Subscription,
+}
+
+/// What the sidebar draws (`app.md` §7): the Needs you section, each row with
+/// the workspace it is listed under, then every workspace's list.
+pub(super) struct Sidebar {
+    pub needs: Vec<(usize, directory::Entry)>,
+    pub groups: Vec<(usize, directory::Listing)>,
 }
 
 /// A card in the window announcing a session that is not in front.
@@ -194,8 +201,6 @@ pub struct Shell {
     /// The window is narrower than [`COMPACT_BELOW`]: the sidebar shows its
     /// state icons only. Read from the window each time it is drawn.
     compact: bool,
-    /// The sessions you arranged, in order (see [`directory::arrange`]).
-    order: Vec<String>,
     /// The menu of a session's row, while it is open (see [`rows`]).
     menu: Option<rows::Menu>,
     /// The listener for the menu's keys, up while the menu is.
@@ -283,16 +288,11 @@ impl Shell {
             .iter()
             .filter(|path| path.is_dir())
             .cloned()
-            .map(|path| {
-                let mut group = Group::new(path);
-                group.show_all = kept.show_all.contains(&group.path);
-                group
-            })
+            .map(Group::new)
             .collect();
         let mut this = Self {
             sidebar_hidden: kept.sidebar_hidden,
             compact: false,
-            order: kept.order.clone(),
             menu: None,
             menu_keys: None,
             renaming: None,
@@ -488,7 +488,12 @@ impl Shell {
                     title: self.title_of_slot(slot, cx),
                     state: ws.state(),
                     ring: ws.ring(),
-                    unread: ws.unread(),
+                    // A session not saved yet is as new as it was opened;
+                    // one opened from the list keeps its place until its
+                    // agent does something.
+                    active: ws
+                        .active_at()
+                        .or_else(|| ws.current.is_none().then_some(open.opened)),
                 }
             })
             .collect()
@@ -507,49 +512,85 @@ impl Shell {
             .unwrap_or_else(|| ws.title())
     }
 
-    /// What the sidebar lists, workspace by workspace: each one's open
-    /// sessions, then its saved ones in groups of days (`app.md` §7).
-    pub(super) fn listings(&self, cx: &App) -> Vec<(usize, directory::Listing)> {
+    /// The open sessions in the workspace at `at`.
+    fn opens_in(&self, opens: &[Open], at: usize) -> Vec<Open> {
+        opens
+            .iter()
+            .filter(|open| {
+                self.open
+                    .get(open.slot)
+                    .is_some_and(|slot| slot.group == at)
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Every workspace's sessions in one list each, newest activity first
+    /// (`app.md` §7): open or saved, nothing sorted by whether an agent is
+    /// loaded.
+    pub(super) fn all_entries(&self, cx: &App) -> Vec<(usize, Vec<directory::Entry>)> {
         let opens = self.opens(cx);
         self.groups
             .iter()
             .enumerate()
             .map(|(at, group)| {
-                let here: Vec<Open> = opens
-                    .iter()
-                    .filter(|open| {
-                        self.open
-                            .get(open.slot)
-                            .is_some_and(|slot| slot.group == at)
-                    })
-                    .cloned()
-                    .collect();
+                let here = self.opens_in(&opens, at);
                 (
                     at,
-                    directory::listing(
-                        &group.saved,
-                        &here,
-                        Some(self.front),
-                        &self.order,
-                        group.show_all,
-                    ),
+                    directory::entries(&group.saved, &here, Some(self.front)),
                 )
             })
             .collect()
     }
 
-    /// The rows the sidebar draws, workspace by workspace, in the order
-    /// `⌘1…9` counts them: what is on screen, so the rail's are the open
-    /// sessions only.
+    /// What the sidebar draws: the Needs you section on top, then each
+    /// workspace's list with the fold as it stands.
+    pub(super) fn sidebar(&self, cx: &App) -> Sidebar {
+        let all = self.all_entries(cx);
+        let names: Vec<String> = self.groups.iter().map(Group::name).collect();
+        let needs = directory::needs_you(
+            all.iter()
+                .map(|(at, entries)| (*at, names[*at].as_str(), entries.as_slice())),
+        );
+        let groups = all
+            .into_iter()
+            .map(|(at, entries)| (at, directory::listing(entries, self.groups[at].show_all)))
+            .collect();
+        Sidebar { needs, groups }
+    }
+
+    /// The row that `wanted` accepts, with the workspace it is listed under,
+    /// folded or not.
+    pub(super) fn find_entry(
+        &self,
+        cx: &App,
+        wanted: impl Fn(&directory::Entry) -> bool,
+    ) -> Option<(usize, directory::Entry)> {
+        self.all_entries(cx).into_iter().find_map(|(at, entries)| {
+            entries
+                .into_iter()
+                .find(|entry| wanted(entry))
+                .map(|entry| (at, entry))
+        })
+    }
+
+    /// The rows the sidebar draws in the workspaces, in the order `⌘1…9`
+    /// counts them: what is on screen, never Needs you's mirror, so the
+    /// rail's are the open sessions only.
     pub(super) fn rows(&self, cx: &App) -> Vec<(usize, Vec<directory::Entry>)> {
         let rail = self.compact && !self.sidebar_hidden;
-        self.listings(cx)
+        self.sidebar(cx)
+            .groups
             .into_iter()
             .map(|(at, listing)| {
                 let rows = if rail {
-                    listing.open
+                    listing
+                        .entries
+                        .into_iter()
+                        .filter(|entry| entry.slot.is_some())
+                        .collect()
                 } else {
-                    listing.rows().cloned().collect()
+                    listing.shown().to_vec()
                 };
                 (at, rows)
             })
@@ -563,15 +604,7 @@ impl Shell {
     pub fn meta_of(&self, id: &str, cx: &App) -> Option<String> {
         let opens = self.opens(cx);
         self.groups.iter().enumerate().find_map(|(at, group)| {
-            let here: Vec<Open> = opens
-                .iter()
-                .filter(|open| {
-                    self.open
-                        .get(open.slot)
-                        .is_some_and(|slot| slot.group == at)
-                })
-                .cloned()
-                .collect();
+            let here = self.opens_in(&opens, at);
             directory::entries(&group.saved, &here, Some(self.front))
                 .into_iter()
                 .find(|row| row.id.as_deref() == Some(id))
@@ -579,14 +612,13 @@ impl Shell {
         })
     }
 
-    /// `Show all (N)` or `Show fewer`: the workspace at `at` lists every saved
-    /// session, or the newest few. Kept between launches.
-    pub fn toggle_show_all(&mut self, at: usize, cx: &mut Context<Self>) {
+    /// `▸ N more` or `▾ Show fewer`: the workspace at `at` lists every session,
+    /// or the newest few. Not kept between launches.
+    pub fn toggle_fold(&mut self, at: usize, cx: &mut Context<Self>) {
         let Some(group) = self.groups.get_mut(at) else {
             return;
         };
         group.show_all = !group.show_all;
-        self.keep_soon(cx);
         cx.notify();
     }
 
@@ -624,7 +656,6 @@ impl Shell {
             pane_open: ws.pane_open(),
             pane_tab: ws.pane_tab(),
             saves: ws.saves,
-            unread: ws.unread(),
         }
     }
 
@@ -664,6 +695,7 @@ impl Shell {
             group,
             last,
             ring: 0,
+            opened: self.clock.stamp(),
             _watch: watch,
         });
         let at = self.open.len() - 1;
@@ -692,6 +724,11 @@ impl Shell {
             return;
         }
         self.front = at;
+        // The session in front always has its row in sight: a fold that hides
+        // it opens (until it is folded again; it is not kept).
+        if let Some(id) = self.open[at].ws.read(cx).current.clone() {
+            self.unfold_for(&id, cx);
+        }
         self.keep_soon(cx);
         self.refocus = true;
         self.sync_looking(cx);
@@ -1288,13 +1325,6 @@ impl Shell {
             settings_size: settings::kept_size(cx).or(self.kept.settings_size),
             sidebar_hidden: self.sidebar_hidden,
             workspaces: self.groups.iter().map(|group| group.path.clone()).collect(),
-            show_all: self
-                .groups
-                .iter()
-                .filter(|group| group.show_all)
-                .map(|group| group.path.clone())
-                .collect(),
-            order: self.order.clone(),
         };
         if state != self.kept {
             // Written off the window's thread: the home may be on a slow

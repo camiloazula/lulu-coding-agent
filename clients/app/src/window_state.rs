@@ -1,10 +1,10 @@
 //! What the app keeps between launches (`app.md` §6): the window's size, the
 //! review pane's width, whether it was open and on which tab, the Settings
-//! window's size, whether the sidebar is shown, the workspaces that were open,
-//! the ones that listed all their saved sessions, and the order the sessions
-//! were dragged into. A small JSON file in the Lulu
-//! home, written by the app and nothing else: the sessions themselves are the
-//! memory capability's and are not in it.
+//! window's size, whether the sidebar is shown and the workspaces that were open. A
+//! small JSON file in the Lulu home, written by the app and nothing else: the
+//! sessions themselves are the memory capability's and are not in it, and
+//! neither is how they are arranged (the list is by last activity, the fold
+//! is closed at each launch).
 
 use std::path::{Path, PathBuf};
 
@@ -39,15 +39,6 @@ pub struct WindowState {
     /// The workspaces in the sidebar, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workspaces: Vec<PathBuf>,
-    /// The workspaces whose `Show all` was chosen: they list every saved
-    /// session, not the newest few.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub show_all: Vec<PathBuf>,
-    /// The sessions you arranged by dragging, in the order you left them
-    /// (session ids; the sidebar lists the ones not in it newest first, above
-    /// these).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub order: Vec<String>,
 }
 
 /// A tab this build does not know (a later build's, a hand edit) is the
@@ -122,8 +113,6 @@ mod tests {
             settings_size: Some((1100., 760.)),
             sidebar_hidden: true,
             workspaces: vec![PathBuf::from("/a"), PathBuf::from("/b")],
-            show_all: vec![PathBuf::from("/b")],
-            order: vec!["s-2".to_string(), "s-1".to_string()],
         };
         state.save(&path).unwrap();
         assert_eq!(WindowState::load(&path), state);
@@ -144,6 +133,25 @@ mod tests {
         assert!(state.pane_open);
         assert_eq!(state.size, Some((1200., 800.)));
         assert_eq!(state.workspaces, [PathBuf::from("/a")]);
+    }
+
+    #[test]
+    fn the_keys_an_earlier_build_kept_for_the_arranged_list_are_read_and_not_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(
+            &path,
+            r#"{"workspaces":["/a"],"show_all":["/a"],"order":["s-2","s-1"]}"#,
+        )
+        .unwrap();
+        let state = WindowState::load(&path);
+        assert_eq!(state.workspaces, [PathBuf::from("/a")]);
+        state.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !text.contains("show_all") && !text.contains("order"),
+            "the file has neither key any more: {text}"
+        );
     }
 
     #[test]
@@ -172,10 +180,5 @@ mod tests {
         assert_eq!(state.pane_tab, Tab::Changes);
         assert!(state.sidebar_hidden);
         assert_eq!(state.workspaces, [PathBuf::from("/a")]);
-        assert!(state.order.is_empty(), "a file from before has no order");
-        assert!(
-            state.show_all.is_empty(),
-            "a file from before lists the newest few of every workspace"
-        );
     }
 }

@@ -309,6 +309,19 @@ impl Rig {
         cx.update(|cx| self.shell.read(cx).front_index())
     }
 
+    /// The row at `at` of the Needs you section: its title and its meta.
+    pub(crate) fn needs_row(&self, cx: &mut HeadlessAppContext, at: usize) -> (String, String) {
+        let label = cx
+            .update_window(self.handle.into(), |_, window, _| {
+                window
+                    .try_find(("needs-session", at))
+                    .and_then(|found| found.label().map(ToString::to_string))
+            })
+            .unwrap()
+            .unwrap_or_default();
+        (label, value_of(cx, self.handle, ("needs-session", at)))
+    }
+
     pub(crate) fn row(&self, cx: &mut HeadlessAppContext, at: usize) -> (String, String) {
         let label = cx
             .update_window(self.handle.into(), |_, window, _| {
@@ -477,12 +490,23 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     }
     let rows: Vec<(String, String)> = (0..6).map(|at| rig.row(&mut cx, at)).collect();
     let words = |at: usize| (rows[at].0.as_str(), rows[at].1.as_str());
+    // One list by last activity: the session that runs is on top of its
+    // workspace, the empty one (in front, made at the start) after it.
+    assert_eq!(words(0), ("Shell card says esc skip", "running"));
     assert_eq!(
-        words(0),
+        words(1),
         ("New session", "now"),
         "the empty session in front"
     );
-    assert_eq!(words(1), ("Shell card says esc skip", "running"));
+    // What waits on you is Needs you's first row, and its workspace's own.
+    assert_eq!(
+        rig.needs_row(&mut cx, 0),
+        (
+            "Refactor the bridge".to_string(),
+            "waiting on you · coco-mcp-inspector".to_string()
+        )
+    );
+    assert!(!has(&mut cx, rig.handle, ("needs-session", 1_usize)));
     assert_eq!(rows[2].0, "Chips take syn_* colours");
     assert_eq!(rows[3].0, "Long paste as a chip");
     assert_eq!(words(4), ("Refactor the bridge", "waiting on you"));
@@ -504,7 +528,7 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // Pick up is a click that brings the running session to the front.
     click(&mut cx, rig.handle, "pick-up");
     assert_eq!(rig.front(&mut cx), 1, "Pick up opened the running session");
-    click(&mut cx, rig.handle, ("session", 0_usize));
+    click(&mut cx, rig.handle, ("session", 1_usize));
     assert_eq!(rig.front(&mut cx), 0, "and a row brings the empty one back");
 
     // The keys: `tab` from the composer to the first chip, the arrows between

@@ -77,6 +77,17 @@ impl Clock {
             Self::Still => chrono::DateTime::UNIX_EPOCH,
         }
     }
+
+    /// The moment of something that just happened, to set beside the times
+    /// sessions were saved at (`directory::entries`): now, or, on a held
+    /// clock, later than any time a scripted session was saved at.
+    #[must_use]
+    pub fn stamp(self) -> chrono::DateTime<chrono::Utc> {
+        match self {
+            Self::Wall => chrono::Utc::now(),
+            Self::Still => chrono::DateTime::<chrono::Utc>::MAX_UTC,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -90,6 +101,12 @@ mod tests {
         assert_eq!(Clock::Still.elapsed_ms(long_ago), 0);
         assert!(Clock::Wall.elapsed_ms(long_ago) >= 5);
         assert_eq!(Clock::Still.now_utc(), chrono::DateTime::UNIX_EPOCH);
+        assert_eq!(
+            Clock::Still.stamp(),
+            chrono::DateTime::<chrono::Utc>::MAX_UTC,
+            "after every saved time"
+        );
+        assert!(Clock::Wall.stamp() > chrono::DateTime::UNIX_EPOCH);
         assert_eq!(
             Clock::Still.home().as_deref(),
             Some(std::path::Path::new("/Users/you"))

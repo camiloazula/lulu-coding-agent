@@ -1,8 +1,8 @@
 //! The sidebar (`app.md` §7), headless: its boards (full, and the rail of
 //! state icons under 1180 px), the ring turning on the window's tick and
-//! nothing else redrawing, the drag that arranges workspaces and sessions and
-//! what the window keeps of it, the unread count of a workspace, the branch
-//! of a worktree, and the words of a search marked in their quote.
+//! nothing else redrawing, Needs you and the fold, the drag that arranges
+//! workspaces and what the window keeps of it, the branch of a worktree, and
+//! the words of a search marked in their quote.
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -100,10 +100,24 @@ fn states(cx: &mut HeadlessAppContext, width: f32) -> Rig {
     rig
 }
 
+/// What Needs you lists in [`states`], newest activity first (the held clock
+/// gives every session that did something one moment, so a tie keeps the order
+/// of each workspace's list): the title and the meta, with the workspace after
+/// the state.
+const NEEDS_STATES: [(&str, &str); 4] = [
+    (
+        "Chips take syn_* colours",
+        "stopped early · lulu-coding-agent",
+    ),
+    ("Long paste as a chip", "done · lulu-coding-agent"),
+    ("Refactor the bridge", "waiting on you · coco-mcp-inspector"),
+    ("Headless screenshot flows", "done · coco-mcp-inspector"),
+];
+
 /// The two boards of the sidebar: the full one at 1440 px
 /// ([`design_board`]) and the rail of state icons the window shows under
-/// 1180 px, with a count of unread turns on each workspace and the sessions
-/// arranged by drag.
+/// 1180 px: Needs you's rows first, then each workspace's initial and its open
+/// sessions.
 pub(crate) fn boards(mut cx: HeadlessAppContext, out: &Path, dark: bool, narrow: bool) {
     if !narrow {
         design_board(cx, out, dark);
@@ -113,36 +127,35 @@ pub(crate) fn boards(mut cx: HeadlessAppContext, out: &Path, dark: bool, narrow:
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let rig = states(&mut cx, 1100.);
-    // The session that ended last is dragged in front of the one running.
-    cx.update(|cx| {
-        rig.shell.update(cx, |shell, cx| {
-            shell.move_session(0, "s-2", Some("s-run"), cx);
-        });
-    });
     render(&mut cx, rig.handle);
+    // Needs you's rows first: what waits on you, stopped early or ended unseen,
+    // across both workspaces, each with its workspace after the state.
+    let needs: Vec<(String, String)> = (0..4).map(|at| rig.needs_row(&mut cx, at)).collect();
+    assert_eq!(
+        needs,
+        NEEDS_STATES.map(|(title, meta)| (title.to_string(), meta.to_string())),
+        "{needs:?}"
+    );
+    assert!(!has(&mut cx, rig.handle, ("needs-session", 4_usize)));
+    // Then each workspace's open sessions, newest activity first.
     let rows: Vec<(String, String)> = (0..6).map(|at| rig.row(&mut cx, at)).collect();
     let words = |at: usize| (rows[at].0.as_str(), rows[at].1.as_str());
-    assert_eq!(words(0), ("New session", "now"));
-    assert_eq!(words(1), ("Long paste as a chip", "done"), "{rows:?}");
-    assert_eq!(words(2), ("Shell card says esc skip", "running"));
-    assert_eq!(words(3), ("Chips take syn_* colours", "stopped early"));
+    assert_eq!(words(0), ("New session", "now"), "{rows:?}");
+    assert_eq!(words(1), ("Shell card says esc skip", "running"));
+    assert_eq!(words(2), ("Chips take syn_* colours", "stopped early"));
+    assert_eq!(words(3), ("Long paste as a chip", "done"));
     assert_eq!(words(4), ("Refactor the bridge", "waiting on you"));
     assert_eq!(words(5), ("Headless screenshot flows", "done"));
     for at in 0..6_usize {
         assert!(has(&mut cx, rig.handle, ("session-state", at)));
     }
-    assert_eq!(
-        label_of(&mut cx, rig.handle, ("unread", 0_usize)),
-        "2 unread",
-        "the lulu workspace: one turn ended done and one stopped early, unseen"
+    for at in 0..4_usize {
+        assert!(has(&mut cx, rig.handle, ("needs-state", at)));
+    }
+    assert!(
+        !has(&mut cx, rig.handle, ("unread", 0_usize)),
+        "no count on a workspace: Needs you says which"
     );
-    assert_eq!(
-        label_of(&mut cx, rig.handle, ("unread", 1_usize)),
-        "2 unread",
-        "the coco workspace: two"
-    );
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).unread_in(0, cx)), 2);
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).unread_in(1, cx)), 2);
     assert_eq!(cx.update(|cx| rig.shell.read(cx).compact()), narrow);
     assert_eq!(has(&mut cx, rig.handle, "rail-hide"), narrow);
     assert!(
@@ -166,11 +179,9 @@ pub(crate) fn boards(mut cx: HeadlessAppContext, out: &Path, dark: bool, narrow:
     );
 }
 
-/// The sessions of the design board's first workspace: two open (the first
-/// in front, the second running), then the saved ones that are not: four
-/// today (the newest being renamed), two yesterday, three in the last week
-/// (the eight newest are listed) and thirty-three older, so that `Show all`
-/// counts forty-two.
+/// The sessions of the design board's first workspace, as the memory
+/// capability lists them: forty-four, eleven of them in the last week and
+/// thirty-three older, so that the list shows six and folds thirty-eight.
 /// They are read by the app's own code from timestamps.
 fn design_rows() -> Vec<lulu_app::sessions::SessionRow> {
     let mut list: Vec<(String, String, String)> = [
@@ -203,11 +214,14 @@ fn design_rows() -> Vec<lulu_app::sessions::SessionRow> {
     saved(&borrowed)
 }
 
-/// The board of the design "Sessions in the sidebar" (`app.md` §11): the
-/// open sessions first (one in front, one running, one being renamed), the
-/// saved ones under their days with the newest eight and `Show all (42)`, a
-/// row with the pointer on it and its menu open on Delete…, both panel
-/// toggles in the window's corners and the review pane's tooltip showing.
+/// The board of the design "Sessions in the sidebar" (`app.md` §11): Needs you
+/// on top (a session that ended and one that waits, each with its workspace),
+/// then the first workspace's sessions in one list by last activity (the one
+/// running and the one that ended first, the one in front after them, one being
+/// renamed in its row) with the newest six and `▸ 38 more`, the second
+/// workspace with its waiting session, a row with the pointer on it and its
+/// menu open on Delete…, both panel toggles in the window's corners and the
+/// review pane's tooltip showing.
 #[allow(clippy::too_many_lines, reason = "one board, read top to bottom")]
 fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
@@ -219,6 +233,7 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             session(window, cx, &lulu, Some("s-md"), None),
             session(window, cx, &lulu, Some("s-explain"), None),
             session(window, cx, &coco, Some("s-bridge"), None),
+            session(window, cx, &lulu, Some("s-t2"), None),
         ]
     });
     cx.update(|cx| {
@@ -249,6 +264,8 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     });
     rig.begin(&mut cx, 2, "refactor the bridge");
     rig.play(&mut cx, 2, bridge_question(3));
+    // A fourth session ended while nobody looked.
+    finish_turn(&rig, &mut cx, 3, "say skip, not leave out");
     let handle = rig.handle;
     render(&mut cx, handle);
     assert!(
@@ -256,36 +273,59 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "no card over the board"
     );
 
-    // The rows: open sessions first, then each day's, newest eight, the rest
-    // behind `Show all`.
-    let rows: Vec<(String, String)> = (0..12).map(|at| rig.row(&mut cx, at)).collect();
-    let words = |at: usize| (rows[at].0.as_str(), rows[at].1.as_str());
-    assert_eq!(words(0), ("Markdown in the app's own style", "just now"));
-    assert_eq!(words(1), ("Explain capabilities/", "running"));
-    assert_eq!(words(2), ("Sidebar sessions design", "3m ago"));
-    assert_eq!(words(3), ("What files did I just link?", "2h ago"));
-    assert_eq!(words(7), ("Revert told to the model", "yesterday"));
-    assert_eq!(words(9), ("Image read: the sidebar dots", "3 days ago"));
-    assert_eq!(words(10), ("Refactor the bridge", "waiting on you"));
-    assert_eq!(words(11), ("What is this project about?", "24 days ago"));
-    for (at, heading) in [(0_usize, "TODAY"), (1, "YESTERDAY"), (2, "LAST 7 DAYS")] {
-        assert_eq!(
-            label_of(&mut cx, handle, ("span", at)),
-            heading,
-            "{heading}: a heading in hint"
+    // Needs you: the session that ended and the one that waits, each with its
+    // workspace after the state; a mirror, so both stay in their workspaces.
+    assert_eq!(label_of(&mut cx, handle, "needs-you"), "NEEDS YOU");
+    assert_eq!(value_of(&mut cx, handle, "needs-you"), "2");
+    assert_eq!(label_of(&mut cx, handle, "needs-count"), "2 need you");
+    assert_eq!(
+        rig.needs_row(&mut cx, 0),
+        (
+            "Shell card says esc skip".to_string(),
+            "done · lulu-coding-agent".to_string()
+        )
+    );
+    assert_eq!(
+        rig.needs_row(&mut cx, 1),
+        (
+            "Refactor the bridge".to_string(),
+            "waiting on you · coco-mcp-inspector".to_string()
+        )
+    );
+    assert!(!has(&mut cx, handle, ("needs-session", 2_usize)));
+    // A mirrored row gives its workspace's name up to the title, never the
+    // title to the name: the meta is no wider than 90 px and the title, which
+    // says which session wants you, has more room than the meta.
+    for at in 0..2_usize {
+        let (title, meta) = (
+            bounds_of(&mut cx, handle, ("needs-title", at)),
+            bounds_of(&mut cx, handle, ("needs-meta", at)),
+        );
+        assert!(meta.size.width.as_f32() <= 90.5, "row {at}: {meta:?}");
+        assert!(
+            title.size.width > meta.size.width,
+            "row {at}: the title is no narrower than the meta: {title:?} {meta:?}"
         );
     }
-    assert_eq!(
-        label_of(&mut cx, handle, ("span", 7_usize)),
-        "OLDER",
-        "in the coco workspace"
-    );
-    assert_eq!(
-        label_of(&mut cx, handle, ("show-all", 0_usize)),
-        "Show all (42)"
-    );
-    assert!(!has(&mut cx, handle, ("show-all", 1_usize)), "two are few");
-    assert!(!has(&mut cx, handle, ("session", 12_usize)), "no more rows");
+
+    // The rows: one list per workspace by last activity, open or saved alike,
+    // the newest six and a fold for the rest, and no day heading anywhere.
+    let rows: Vec<(String, String)> = (0..8).map(|at| rig.row(&mut cx, at)).collect();
+    let words = |at: usize| (rows[at].0.as_str(), rows[at].1.as_str());
+    assert_eq!(words(0), ("Explain capabilities/", "running"));
+    assert_eq!(words(1), ("Shell card says esc skip", "done"));
+    assert_eq!(words(2), ("Markdown in the app's own style", "just now"));
+    assert_eq!(words(3), ("Sidebar sessions design", "3m ago"));
+    assert_eq!(words(4), ("What files did I just link?", "2h ago"));
+    assert_eq!(words(5), ("Chips take syn_* colours", "9h ago"));
+    assert_eq!(words(6), ("Refactor the bridge", "waiting on you"));
+    assert_eq!(words(7), ("What is this project about?", "24 days ago"));
+    for at in 0..8_usize {
+        assert!(!has(&mut cx, handle, ("span", at)), "no day heading");
+    }
+    assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "38 more");
+    assert!(!has(&mut cx, handle, ("fold", 1_usize)), "two are few");
+    assert!(!has(&mut cx, handle, ("session", 8_usize)), "no more rows");
     assert!(has(&mut cx, handle, "sidebar-toggle"));
     assert!(has(&mut cx, handle, "pane-toggle"));
 
@@ -297,13 +337,14 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     })
     .unwrap();
     render(&mut cx, handle);
-    assert!(has(&mut cx, handle, ("session-rename", 2_usize)));
-    assert!(!has(&mut cx, handle, ("session-title", 2_usize)));
+    assert!(has(&mut cx, handle, ("session-rename", 3_usize)));
+    assert!(!has(&mut cx, handle, ("session-title", 3_usize)));
 
-    // The pointer is on a saved row; its menu is open on Delete….
+    // The pointer is on a saved row of the second workspace; its menu is open
+    // on Delete…, below the fold of the first, which stays in sight.
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell
-            .update(cx, |shell, cx| shell.open_menu_of("s-t1", window, cx));
+            .update(cx, |shell, cx| shell.open_menu_of("s-c1", window, cx));
     })
     .unwrap();
     render(&mut cx, handle);
@@ -340,8 +381,15 @@ pub(crate) fn the_rail(mut cx: HeadlessAppContext) {
     assert!(has(&mut cx, rig.handle, "rail-hide"));
     assert!(!has(&mut cx, rig.handle, "search"), "no field in the rail");
     // Each row keeps its title and its words for the screen reader, and the
-    // state icon is there for the ones that have a state.
+    // state icon is there for the ones that have a state. Needs you's rows
+    // come first, the workspace after the state.
+    let needs: Vec<(String, String)> = (0..4).map(|at| rig.needs_row(&mut cx, at)).collect();
+    assert_eq!(
+        needs,
+        NEEDS_STATES.map(|(title, meta)| (title.to_string(), meta.to_string()))
+    );
     let rows: Vec<(String, String)> = (0..6).map(|at| rig.row(&mut cx, at)).collect();
+    assert_eq!(rows[0].1, "now");
     assert_eq!(
         rows[1],
         ("Shell card says esc skip".into(), "running".into())
@@ -359,19 +407,24 @@ pub(crate) fn the_rail(mut cx: HeadlessAppContext) {
         label_of(&mut cx, rig.handle, ("group", 0_usize)),
         "lulu-coding-agent"
     );
-    // A click on a row brings its session to the front.
+    // A click on a row brings its session to the front, in Needs you or in
+    // its workspace.
     assert_eq!(rig.front(&mut cx), 0);
-    click(&mut cx, rig.handle, ("session", 4_usize));
+    click(&mut cx, rig.handle, ("needs-session", 2_usize));
     assert_eq!(rig.front(&mut cx), 2, "the waiting session");
-    // Looking at the one that ended clears its mark.
+    // Looking at the one that ended clears its mark, and with it its row in
+    // Needs you.
+    assert!(has(&mut cx, rig.handle, ("needs-session", 2_usize)));
     click(&mut cx, rig.handle, ("session", 5_usize));
     assert_eq!(rig.front(&mut cx), 3);
     assert!(
-        !has(&mut cx, rig.handle, ("unread", 1_usize)),
-        "the coco workspace has nothing left unread: {}",
-        label_of(&mut cx, rig.handle, ("unread", 1_usize))
+        !has(&mut cx, rig.handle, ("needs-session", 3_usize)),
+        "three rows are left in Needs you"
     );
-    assert!(has(&mut cx, rig.handle, ("unread", 0_usize)));
+    assert_eq!(
+        rig.needs_row(&mut cx, 2).1,
+        "waiting on you · coco-mcp-inspector"
+    );
 
     // `⌘B` hides it; the toggle in the gutter brings it back.
     press(&mut cx, rig.handle, "cmd-b");
@@ -714,7 +767,7 @@ fn memory_with(extra: usize) -> Memory {
 }
 
 /// The sidebar over real memory: the branch of a worktree, the drag that
-/// arranges workspaces and sessions and what the window keeps of it, and a
+/// arranges workspaces and what the window keeps of it, and a
 /// search whose words are marked in the quote. In dark it also checks the
 /// flows; the board of the search is in both.
 #[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
@@ -780,13 +833,13 @@ fn titles(cx: &mut HeadlessAppContext, rig: &Rig, count: usize) -> Vec<String> {
     (0..count).map(|at| rig.row(cx, at).0).collect()
 }
 
-/// Dragging a session or a workspace, and what the window keeps. A saved
-/// session moves within its group of days; the open ones are above them.
+/// Dragging a workspace, and what the window keeps. Nothing else is arranged
+/// by hand: a session is not dragged, and the window keeps no order of them.
 fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
     let handle = rig.handle;
-    // The open session of each workspace first, then the saved ones newest
-    // first, as the memory capability lists them; the open session that is
-    // saved is one row, not two.
+    // Each workspace's sessions in one list, newest activity first: the open
+    // session of a workspace that has not done anything keeps its place (the
+    // repository's `p-2` is the oldest), and is one row, not two.
     let before = titles(cx, rig, 5);
     assert_eq!(
         before,
@@ -794,8 +847,8 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
             "Read the gitdir pointer",
             "Count unread turns",
             "Plan the sidebar rail",
-            "Headless screenshot flows",
             "Refactor the bridge",
+            "Headless screenshot flows",
         ]
     );
     let drag =
@@ -808,54 +861,15 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
             render(cx, handle);
         };
 
-    // A row dragged onto another of its group goes in front of it.
+    // A row dragged onto another, or onto a header, stays where it is.
     drag(cx, ("session", 2), ("session", 1));
-    assert_eq!(
-        titles(cx, rig, 5),
-        [
-            "Read the gitdir pointer",
-            "Plan the sidebar rail",
-            "Count unread turns",
-            "Headless screenshot flows",
-            "Refactor the bridge",
-        ]
-    );
-    assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).arranged().to_vec()),
-        ["w-3", "w-1", "w-2"],
-        "the workspace's order, whole"
-    );
-    // A saved session dropped among the open ones, or on another
-    // workspace's row, stays where it is.
-    drag(cx, ("session", 1), ("session", 0));
-    assert_eq!(titles(cx, rig, 3)[1], "Plan the sidebar rail");
-    drag(cx, ("session", 1), ("session", 4));
-    assert_eq!(titles(cx, rig, 3)[1], "Plan the sidebar rail");
-    // Dropped on its workspace's header it goes first of its group.
     drag(cx, ("session", 2), ("group", 0));
-    assert_eq!(
-        titles(cx, rig, 3),
-        [
-            "Read the gitdir pointer",
-            "Count unread turns",
-            "Plan the sidebar rail"
-        ]
-    );
-    // Dropped on the gap after the last row it goes last, and it can come back.
     drag(cx, ("session", 1), ("session-end", 0));
-    assert_eq!(
-        titles(cx, rig, 3),
-        [
-            "Read the gitdir pointer",
-            "Plan the sidebar rail",
-            "Count unread turns"
-        ]
-    );
-    drag(cx, ("session", 2), ("group", 0));
-    assert_eq!(titles(cx, rig, 2)[1], "Count unread turns");
+    assert_eq!(titles(cx, rig, 5), before, "a session is not dragged");
     // The click on the open row still opens its session.
     click(cx, handle, ("session", 0_usize));
     assert_eq!(rig.front(cx), 0, "the open one is in front");
+    assert_eq!(titles(cx, rig, 5), before, "and a click moves no row");
 
     // A workspace dragged onto another takes its place; the sessions open in
     // them keep their agents and their rows.
@@ -873,8 +887,8 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
     assert_eq!(
         titles(cx, rig, 5),
         [
-            "Headless screenshot flows",
             "Refactor the bridge",
+            "Headless screenshot flows",
             "Read the gitdir pointer",
             "Count unread turns",
             "Plan the sidebar rail",
@@ -885,22 +899,22 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
         front,
         "the same session is in front"
     );
-    click(cx, handle, ("session", 0_usize));
+    click(cx, handle, ("session", 1_usize));
     assert_eq!(
         rig.front(cx),
         1,
         "a click opens the open session its row names, after the move"
     );
 
-    // Kept: the order of the sessions and of the workspaces.
+    // Kept: the order of the workspaces, and nothing of the sessions.
     cx.update(|cx| rig.shell.update(cx, Shell::keep_now));
     let state = wait_for_state(cx, handle, &memory.state, |state| {
-        state.order == ["w-2", "w-3", "w-1"]
+        state.workspaces == [memory.repository.clone(), memory.worktree.clone()]
     });
-    assert_eq!(
-        state.workspaces,
-        [memory.repository.clone(), memory.worktree.clone()],
-        "the workspaces in their new order"
+    let text = std::fs::read_to_string(&memory.state).unwrap();
+    assert!(
+        !text.contains("order") && !text.contains("show_all"),
+        "the file keeps neither: {text}"
     );
 
     // The next launch lists them in that order.
@@ -955,7 +969,7 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
             "Count unread turns",
             "Plan the sidebar rail"
         ],
-        "arranged as they were left"
+        "the workspaces as they were left"
     );
 }
 
@@ -1109,8 +1123,8 @@ pub(crate) fn renaming_from_the_keyboard(mut cx: HeadlessAppContext) {
             "Read the gitdir pointer",
             "Count unread turns",
             "Plan the sidebar rail",
-            "Headless screenshot flows",
             "Refactor the bridge",
+            "Headless screenshot flows",
         ]
     );
 
@@ -1266,8 +1280,8 @@ pub(crate) fn renaming_and_deleting(mut cx: HeadlessAppContext) {
         [
             "Read the gitdir pointer",
             "Count unread turns",
-            "Headless screenshot flows",
             "Refactor the bridge",
+            "Headless screenshot flows",
         ]
     );
 
@@ -1388,11 +1402,10 @@ pub(crate) fn deleting_the_only_open_session_leaves_an_empty_one(mut cx: Headles
     );
 }
 
-/// The list: the newest eight saved sessions and `Show all (N)`, which lists
-/// the rest, `Show fewer` which does not, and what the window wrote of the
-/// choice, read back by the next launch; and the rail, which lists the open
-/// sessions only.
-pub(crate) fn the_list_shows_the_newest_eight_and_all_on_request(mut cx: HeadlessAppContext) {
+/// The fold: the newest six sessions of a workspace and `▸ N more`, which
+/// lists the rest, `▾ Show fewer` which does not, and that the choice is not
+/// kept: the file has no `show_all` and the next launch folds again.
+pub(crate) fn the_list_shows_the_newest_six_and_the_rest_on_request(mut cx: HeadlessAppContext) {
     // The repository has two sessions open or saved and ten more: twelve.
     let memory = memory_with(10);
     let repository = memory.repository.clone();
@@ -1401,8 +1414,8 @@ pub(crate) fn the_list_shows_the_newest_eight_and_all_on_request(mut cx: Headles
     wait_for(&mut cx, handle, "all the lists", |cx| {
         cx.update(|cx| rig.shell.read(cx).groups()[1].saved.len() == 12)
     });
-    // The worktree's three (one open), then the repository's open session and
-    // the newest eight of its eleven others; nothing past them.
+    // The worktree's three, then the newest six of the repository's twelve;
+    // nothing past them.
     let titles_drawn = |cx: &mut HeadlessAppContext| {
         let mut drawn = Vec::new();
         for at in 0..30_usize {
@@ -1412,37 +1425,30 @@ pub(crate) fn the_list_shows_the_newest_eight_and_all_on_request(mut cx: Headles
         }
         drawn
     };
-    assert_eq!(titles_drawn(&mut cx).len(), 3 + 1 + 8);
-    assert_eq!(
-        label_of(&mut cx, handle, ("show-all", 1_usize)),
-        "Show all (11)"
-    );
-    assert!(
-        !has(&mut cx, handle, ("show-all", 0_usize)),
-        "three are few"
-    );
-    click(&mut cx, handle, ("show-all", 1_usize));
-    assert_eq!(titles_drawn(&mut cx).len(), 3 + 1 + 11);
-    assert_eq!(
-        label_of(&mut cx, handle, ("show-all", 1_usize)),
-        "Show fewer"
-    );
+    let drawn = titles_drawn(&mut cx);
+    assert_eq!(drawn.len(), 3 + 6);
+    assert_eq!(drawn[3], "Extra 10", "the newest first");
+    assert_eq!(label_of(&mut cx, handle, ("fold", 1_usize)), "6 more");
+    assert!(!has(&mut cx, handle, ("fold", 0_usize)), "three are few");
+    click(&mut cx, handle, ("fold", 1_usize));
+    assert_eq!(titles_drawn(&mut cx).len(), 3 + 12);
+    assert_eq!(label_of(&mut cx, handle, ("fold", 1_usize)), "Show fewer");
+    click(&mut cx, handle, ("fold", 1_usize));
+    assert_eq!(titles_drawn(&mut cx).len(), 3 + 6);
+    assert_eq!(label_of(&mut cx, handle, ("fold", 1_usize)), "6 more");
 
-    // What the window wrote is what the next launch reads.
-    cx.update(|cx| rig.shell.update(cx, Shell::keep_now));
-    wait_for_state(&mut cx, handle, &memory.state, |state| {
-        state.show_all == [repository.clone()]
-    });
-    click(&mut cx, handle, ("show-all", 1_usize));
-    cx.update(|cx| rig.shell.update(cx, Shell::keep_now));
-    wait_for_state(&mut cx, handle, &memory.state, |state| {
-        state.show_all.is_empty()
-    });
-    click(&mut cx, handle, ("show-all", 1_usize));
+    // Open, it is not kept: the file holds the workspaces and neither
+    // `show_all` nor `order`, and the next launch folds the list again.
+    click(&mut cx, handle, ("fold", 1_usize));
     cx.update(|cx| rig.shell.update(cx, Shell::keep_now));
     let state = wait_for_state(&mut cx, handle, &memory.state, |state| {
-        state.show_all == [repository.clone()]
+        state.workspaces.contains(&repository)
     });
+    let text = std::fs::read_to_string(&memory.state).unwrap();
+    assert!(
+        !text.contains("show_all") && !text.contains("order"),
+        "the file keeps neither: {text}"
+    );
     let mut again = None;
     let reopened = cx
         .open_window(size(px(1440.), px(900.)), |window, cx| {
@@ -1472,19 +1478,25 @@ pub(crate) fn the_list_shows_the_newest_eight_and_all_on_request(mut cx: Headles
             .read(cx)
             .groups()
             .iter()
-            .any(|group| group.path == repository && group.show_all)
+            .all(|group| !group.show_all)
     }));
     assert!(
-        has(&mut cx, reopened, ("session", 12_usize)),
-        "the next launch lists them all"
+        !has(&mut cx, reopened, ("session", 6_usize)),
+        "the next launch lists six: the open session and five of the twelve"
+    );
+    assert_eq!(
+        label_of(&mut cx, reopened, ("fold", 1_usize)),
+        "7 more",
+        "thirteen in all"
     );
 }
 
-/// The days of the groups come from what the memory capability saved, read
-/// by the app's own code: transcripts dated today, yesterday, three days
-/// and three weeks ago are listed under TODAY, YESTERDAY, LAST 7 DAYS and
-/// OLDER, in the person's zone.
-pub(crate) fn the_groups_are_the_days_the_sessions_were_saved_on(mut cx: HeadlessAppContext) {
+/// The words of a row come from what the memory capability saved, read by the
+/// app's own code: transcripts dated yesterday, three days and three weeks ago
+/// say so, in the person's zone, and no day heading is drawn in a folder.
+pub(crate) fn the_rows_say_when_the_sessions_were_saved_and_no_heading_is_drawn(
+    mut cx: HeadlessAppContext,
+) {
     use chrono::Local;
     let memory = memory();
     // Each transcript is dated a whole number of 24 hours before now, so the
@@ -1501,18 +1513,15 @@ pub(crate) fn the_groups_are_the_days_the_sessions_were_saved_on(mut cx: Headles
     }
     let rig = real_rig_at(&mut cx, &memory, 1440.);
     let handle = rig.handle;
-    // The worktree: w-3 open, then w-2 yesterday and w-1 in the last week;
-    // the repository: p-2 open (today), then p-1 older.
-    assert_eq!(label_of(&mut cx, handle, ("span", 1_usize)), "YESTERDAY");
-    assert_eq!(label_of(&mut cx, handle, ("span", 2_usize)), "LAST 7 DAYS");
-    assert_eq!(label_of(&mut cx, handle, ("span", 7_usize)), "OLDER");
-    assert!(
-        !has(&mut cx, handle, ("span", 0_usize)),
-        "nothing saved today"
-    );
+    // The worktree: w-3 open (saved a moment ago), then w-2 yesterday and w-1
+    // three days ago; the repository: p-2 (a moment ago), then p-1 three weeks
+    // ago. One list each, newest first, whether open or saved.
     assert_eq!(rig.row(&mut cx, 1).1, "yesterday");
     assert_eq!(rig.row(&mut cx, 2).1, "3 days ago");
     assert_eq!(rig.row(&mut cx, 4).1, "21 days ago");
+    for at in 0..8_usize {
+        assert!(!has(&mut cx, handle, ("span", at)), "no day heading");
+    }
 }
 
 /// The sidebar's toggle at the top of the sidebar, always there, and the
@@ -1573,6 +1582,247 @@ fn rig_with_saved_and_open(cx: &mut HeadlessAppContext) -> Rig {
     });
     render(cx, rig.handle);
     rig
+}
+
+/// The titles of a workspace's rows, in order, from number `from` while they
+/// are drawn.
+fn titles_from(cx: &mut HeadlessAppContext, rig: &Rig, from: usize) -> Vec<String> {
+    let mut drawn = Vec::new();
+    for at in from..40_usize {
+        if !has(cx, rig.handle, ("session", at)) {
+            break;
+        }
+        drawn.push(rig.row(cx, at).0);
+    }
+    drawn
+}
+
+/// Needs you: nothing, then what ended unseen across two workspaces, each
+/// with its workspace after the state; a click opens the session and the row
+/// goes as the state clears, the section with its last row. It mirrors: the
+/// rows stay in their workspaces, and `⌘1…9` never counts it.
+#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+pub(crate) fn needs_you_mirrors_what_waits_and_is_gone_when_nothing_does(
+    mut cx: HeadlessAppContext,
+) {
+    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![
+            session(window, cx, &lulu, Some("l-1"), None),
+            session(window, cx, &lulu, Some("l-2"), None),
+            session(window, cx, &coco, Some("c-1"), None),
+        ]
+    });
+    let handle = rig.handle;
+    cx.update(|cx| {
+        rig.shell.update(cx, |shell, _| {
+            shell.set_saved(
+                &lulu,
+                saved(&[
+                    ("l-1", "Plan the fold", "now"),
+                    ("l-2", "Read the notes", "1h ago"),
+                    ("l-3", "Older work", "3h ago"),
+                ]),
+                Some("main".to_string()),
+            );
+            shell.set_saved(
+                &coco,
+                saved(&[
+                    ("c-1", "Refactor the bridge", "2h ago"),
+                    ("c-2", "Old idea", "5h ago"),
+                ]),
+                None,
+            );
+        });
+    });
+    render(&mut cx, handle);
+    assert!(!has(&mut cx, handle, "needs-you"), "nothing waits");
+    assert!(!has(&mut cx, handle, ("needs-session", 0_usize)));
+    assert!(!has(&mut cx, handle, ("unread", 0_usize)), "no pill either");
+
+    // Two turns end while the person is in the first session.
+    finish_turn(&rig, &mut cx, 1, "read the notes");
+    finish_turn(&rig, &mut cx, 2, "refactor the bridge");
+    assert_eq!(label_of(&mut cx, handle, "needs-you"), "NEEDS YOU");
+    assert_eq!(value_of(&mut cx, handle, "needs-you"), "2");
+    assert_eq!(
+        (rig.needs_row(&mut cx, 0), rig.needs_row(&mut cx, 1)),
+        (
+            (
+                "Read the notes".to_string(),
+                "done · lulu-coding-agent".to_string()
+            ),
+            (
+                "Refactor the bridge".to_string(),
+                "done · coco-mcp-inspector".to_string()
+            )
+        )
+    );
+    // A mirror: the rows are in their workspaces too, with their own words,
+    // in one list by last activity (the session that ended is on top).
+    assert_eq!(
+        titles_from(&mut cx, &rig, 0),
+        [
+            "Read the notes",
+            "Plan the fold",
+            "Older work",
+            "Refactor the bridge",
+            "Old idea"
+        ]
+    );
+    assert_eq!(rig.row(&mut cx, 0).1, "done");
+    assert_eq!(rig.row(&mut cx, 3).1, "done");
+
+    // A click on the mirror opens the session; looking at it clears the state
+    // and the row, and `⌘2` is the second row of the workspaces (Plan the
+    // fold, the front session's) and not the second of Needs you's and them.
+    click(&mut cx, handle, ("needs-session", 1_usize));
+    assert_eq!(rig.front(&mut cx), 2);
+    assert_eq!(value_of(&mut cx, handle, "needs-you"), "1");
+    assert!(!has(&mut cx, handle, ("needs-session", 1_usize)));
+    assert_eq!(rig.row(&mut cx, 3).1, "2h ago", "no longer done");
+    press(&mut cx, handle, "cmd-2");
+    assert_eq!(
+        rig.front(&mut cx),
+        0,
+        "the second row of the workspaces, Plan the fold"
+    );
+
+    // The last row goes and the section with it; no row moved for a click.
+    click(&mut cx, handle, ("needs-session", 0_usize));
+    assert_eq!(rig.front(&mut cx), 1);
+    assert!(!has(&mut cx, handle, "needs-you"), "gone when empty");
+    assert_eq!(
+        titles_from(&mut cx, &rig, 0),
+        [
+            "Read the notes",
+            "Plan the fold",
+            "Older work",
+            "Refactor the bridge",
+            "Old idea"
+        ]
+    );
+}
+
+/// What waits sits in Needs you even when the fold hides its row in the
+/// workspace, and a click on it opens the session; the fold counts what is
+/// behind it and `⌘1…9` counts what is drawn.
+pub(crate) fn needs_you_lists_a_session_the_fold_hides(mut cx: HeadlessAppContext) {
+    let lulu = super::boards::repo();
+    let ids: Vec<String> = (1..=8).map(|n| format!("f-{n}")).collect();
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        ids.iter()
+            .map(|id| session(window, cx, &lulu, Some(id), None))
+            .collect()
+    });
+    let handle = rig.handle;
+    let list: Vec<(String, String, String)> = (1..=8)
+        .map(|n| (format!("f-{n}"), format!("Work {n}"), format!("{n}h ago")))
+        .collect();
+    let borrowed: Vec<(&str, &str, &str)> = list
+        .iter()
+        .map(|(id, title, when)| (id.as_str(), title.as_str(), when.as_str()))
+        .collect();
+    cx.update(|cx| {
+        rig.shell.update(cx, |shell, _| {
+            shell.set_saved(&lulu, saved(&borrowed), None);
+        });
+    });
+    // The window opened with the first session in front, whose row the fold
+    // hid, so the fold opened for it; the person folds it again.
+    render(&mut cx, handle);
+    assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "Show fewer");
+    click(&mut cx, handle, ("fold", 0_usize));
+    // Six sessions run (the second to the seventh); the eighth, last in the
+    // workspace's list, ends while nobody looks, and the first stays idle. They
+    // all did something at the same moment, so the list keeps their order: the
+    // eighth is behind the fold, with the idle first.
+    for at in 1..7 {
+        rig.begin(&mut cx, at, "keep going");
+    }
+    finish_turn(&rig, &mut cx, 7, "and done");
+    let drawn = titles_from(&mut cx, &rig, 0);
+    assert_eq!(
+        drawn[..6],
+        ["Work 2", "Work 3", "Work 4", "Work 5", "Work 6", "Work 7"],
+        "the newest six of the workspace; the second workspace follows"
+    );
+    assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "2 more");
+    assert!(!drawn.contains(&"Work 8".to_string()));
+    assert_eq!(
+        rig.needs_row(&mut cx, 0),
+        ("Work 8".into(), "done · lulu-coding-agent".into()),
+        "in Needs you though its row is folded"
+    );
+    assert!(!has(&mut cx, handle, ("needs-session", 1_usize)));
+
+    // `⌘7` is no row: only six are drawn. A click on Needs you's row opens the
+    // session, and it comes to the front with its row in sight: the fold that
+    // hid it opens.
+    press(&mut cx, handle, "cmd-7");
+    assert_eq!(rig.front(&mut cx), 0);
+    click(&mut cx, handle, ("needs-session", 0_usize));
+    assert_eq!(rig.front(&mut cx), 7);
+    assert!(!has(&mut cx, handle, "needs-you"), "looked at: cleared");
+    let all = titles_from(&mut cx, &rig, 0);
+    assert!(all.contains(&"Work 8".to_string()), "unfolded: {all:?}");
+    assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "Show fewer");
+    assert!(cx.update(|cx| rig.shell.read(cx).groups()[0].show_all));
+    // Folding it again is the person's, and the front session may be behind it.
+    click(&mut cx, handle, ("fold", 0_usize));
+    assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "2 more");
+}
+
+/// A workspace's list is by last activity: clicking a row moves nothing, a
+/// turn started in a session puts it on top.
+pub(crate) fn a_click_moves_no_row_and_a_turn_puts_a_session_on_top(mut cx: HeadlessAppContext) {
+    let lulu = super::boards::repo();
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![
+            session(window, cx, &lulu, Some("a"), None),
+            session(window, cx, &lulu, Some("c"), None),
+        ]
+    });
+    let handle = rig.handle;
+    cx.update(|cx| {
+        rig.shell.update(cx, |shell, _| {
+            shell.set_saved(
+                &lulu,
+                saved(&[
+                    ("a", "Newest", "now"),
+                    ("b", "Middle", "1h ago"),
+                    ("c", "Oldest", "2h ago"),
+                ]),
+                None,
+            );
+        });
+    });
+    render(&mut cx, handle);
+    let order = ["Newest", "Middle", "Oldest"];
+    assert_eq!(titles_from(&mut cx, &rig, 0)[..3], order);
+    click(&mut cx, handle, ("session", 2_usize));
+    assert_eq!(rig.front(&mut cx), 1, "the oldest is in front");
+    assert_eq!(
+        titles_from(&mut cx, &rig, 0)[..3],
+        order,
+        "and has not moved"
+    );
+    click(&mut cx, handle, ("session", 0_usize));
+    assert_eq!(rig.front(&mut cx), 0);
+    assert_eq!(
+        titles_from(&mut cx, &rig, 0)[..3],
+        order,
+        "a click moves nothing"
+    );
+    click(&mut cx, handle, ("session", 2_usize));
+    // Sending in it puts it on top.
+    rig.begin(&mut cx, 1, "keep working");
+    assert_eq!(
+        titles_from(&mut cx, &rig, 0)[..3],
+        ["Oldest", "Newest", "Middle"]
+    );
+    assert_eq!(rig.row(&mut cx, 0).1, "running");
+    assert!(!has(&mut cx, handle, "needs-you"), "running is not waiting");
 }
 
 /// `⌘1…9` counts what the sidebar draws: in the rail only the open sessions,
