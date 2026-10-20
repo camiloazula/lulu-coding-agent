@@ -104,6 +104,7 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
                 rel_path: path.to_string(),
                 name: path.to_string(),
                 is_dir: false,
+                len: 0,
             };
             ws.set_file_index(vec![entry("tui.rs"), entry("typed.rs")], cx);
         });

@@ -14,18 +14,20 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{h_flex, Disableable as _, IndexPath};
 use gpui_kit::{
     div, px, AppContext as _, Context, Entity, EventEmitter, FontWeight, HighlightStyle,
-    IntoElement, ParentElement as _, Render, Styled as _, StyledText, Subscription,
-    TestSupportExt as _, Window,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, StyledText,
+    Subscription, TestSupportExt as _, Window,
 };
 
 use super::keycap::keycap;
 use super::popover::{overlay, shell, Place};
+use crate::icons::Chrome;
 use crate::keymap::{Context as KeyContext, BINDINGS};
 use crate::palette::{matching, Entry, Row, Scope};
-use crate::theme::{tokens, Tokens};
+use crate::theme::{tokens, Tokens, FILTER_SIZE};
 
 /// How tall the list may grow before it scrolls.
 const LIST_HEIGHT: f32 = 430.;
@@ -50,6 +52,9 @@ pub enum PaletteEvent {
 
 pub struct Palette {
     state: Entity<CommandState>,
+    /// The filter: drawn by the palette, not by `Command`, so that its text
+    /// is [`FILTER_SIZE`] (`Command` fixes its own field's).
+    input: Entity<InputState>,
     entries: Vec<Entry>,
     scope: Scope,
     query: String,
@@ -67,6 +72,7 @@ pub struct Palette {
     /// Takes `tab` before the filter does (it would move the focus out of
     /// it; here it completes the focused row), and `esc` from `/`.
     _tab: Subscription,
+    _typing: Subscription,
 }
 
 impl EventEmitter<PaletteEvent> for Palette {}
@@ -82,7 +88,13 @@ impl Palette {
         cx: &mut Context<Self>,
     ) -> Self {
         let state = cx.new(|cx| CommandState::new(window, cx));
-        state.update(cx, |state, cx| state.focus(window, cx));
+        let placeholder = match scope {
+            Scope::Everything => "commands, settings, skills, sessions across workspaces",
+            Scope::Commands => "commands and skills",
+        };
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        input.update(cx, |input, cx| input.focus(window, cx));
+        let typing = cx.subscribe_in(&input, window, Self::on_typing);
         let this = cx.entity().downgrade();
         let own = window.window_handle();
         let tab = cx.intercept_keystrokes(move |event, window, cx| {
@@ -118,6 +130,7 @@ impl Palette {
         });
         Self {
             state,
+            input,
             entries,
             scope,
             query: String::new(),
@@ -127,7 +140,28 @@ impl Palette {
             item_rows: Vec::new(),
             quotes: HashMap::new(),
             _tab: tab,
+            _typing: typing,
         }
+    }
+
+    /// The filter's text changed.
+    fn on_typing(
+        &mut self,
+        input: &Entity<InputState>,
+        event: &InputEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(event, InputEvent::Change) {
+            return;
+        }
+        let query = input.read(cx).value().to_string();
+        if self.query != query {
+            self.quotes.clear();
+            self.query.clone_from(&query);
+            cx.emit(PaletteEvent::Query(query));
+        }
+        cx.notify();
     }
 
     /// Replace what the palette lists, as the sessions' index arrives.
@@ -274,6 +308,26 @@ fn row_content(row: &Row, t: &Tokens) -> impl IntoElement {
         )
 }
 
+/// The filter above the list: a search icon in `hint`, then the text at
+/// [`FILTER_SIZE`] and the placeholder in `hint` after the caret.
+fn filter_row(input: &Entity<InputState>, t: &Tokens) -> impl IntoElement {
+    h_flex()
+        .id("palette-filter")
+        .test_support()
+        .flex_none()
+        .px(px(14.))
+        .border_b_1()
+        .border_color(t.line)
+        .child(
+            Input::new(input)
+                .prefix(Chrome::Search.painted(t.hint))
+                .appearance(false)
+                .bordered(false)
+                .p_0()
+                .text_size(px(FILTER_SIZE)),
+        )
+}
+
 /// The keys row under the list: the palette's own keys, from the keymap.
 fn keys_row(t: &Tokens) -> impl IntoElement {
     h_flex()
@@ -375,41 +429,37 @@ impl Render for Palette {
                 });
             }
         };
-        let on_query = {
-            let this = this.clone();
-            move |query: &str, _: &mut Window, cx: &mut gpui_kit::App| {
-                let query = query.to_string();
-                let _ = this.update(cx, |palette, cx| {
-                    if palette.query != query {
-                        palette.quotes.clear();
-                        palette.query.clone_from(&query);
-                        cx.emit(PaletteEvent::Query(query));
-                    }
-                    cx.notify();
-                });
-            }
-        };
+        // `esc` clears the filter, and closes when it is already empty.
         let on_cancel = {
             move |window: &mut Window, cx: &mut gpui_kit::App| {
                 let this = this.clone();
-                window.defer(cx, move |_, cx| {
-                    let _ = this.update(cx, |palette, cx| cx.emit(palette.closing()));
+                window.defer(cx, move |window, cx| {
+                    let _ = this.update(cx, |palette, cx| {
+                        if palette.query.is_empty() {
+                            cx.emit(palette.closing());
+                        } else {
+                            palette.input.update(cx, |input, cx| {
+                                input.set_value("", window, cx);
+                            });
+                            palette.quotes.clear();
+                            palette.query.clear();
+                            cx.emit(PaletteEvent::Query(String::new()));
+                            cx.notify();
+                        }
+                    });
                 });
             }
         };
-        let placeholder = match self.scope {
-            Scope::Everything => "commands, settings, skills, sessions across workspaces",
-            Scope::Commands => "commands and skills",
-        };
+        let input = self.input.clone();
         let close = cx.listener(|palette, _, _, cx| cx.emit(palette.closing()));
         let panel = shell("palette-panel", WIDTH, &t).test_support().child(
             Command::new(&self.state)
                 .filterable(false)
+                .searchable(false)
                 .bordered(false)
-                .placeholder(placeholder)
+                .header(move |_, _, _| filter_row(&input, &t))
                 .max_h(px(LIST_HEIGHT))
                 .items(items)
-                .on_query(on_query)
                 .on_confirm(on_confirm)
                 .on_cancel(on_cancel)
                 .footer(move |_, _, _| keys_row(&t)),

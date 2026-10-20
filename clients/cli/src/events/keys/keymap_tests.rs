@@ -98,6 +98,7 @@ fn index_files(app: &mut App) {
         rel_path: path.to_string(),
         name: path.rsplit('/').next().unwrap_or(path).to_string(),
         is_dir,
+        len: 0,
     };
     app.composer.picker.set_index(vec![
         entry("src", true),
@@ -340,11 +341,13 @@ fn tab_and_enter_insert_the_focused_file_as_a_mention() {
             rel_path: "README.md".to_string(),
             name: "README.md".to_string(),
             is_dir: false,
+            len: 0,
         },
         FileEntry {
             rel_path: "my notes.md".to_string(),
             name: "my notes.md".to_string(),
             is_dir: false,
+            len: 0,
         },
     ]);
     type_text(&mut app, "see @RE");

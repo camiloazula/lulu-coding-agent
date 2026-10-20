@@ -748,3 +748,18 @@ badge and its notifications are written against the Metal path.
   headless test clicks it, a person must.
 - **Leaving the rename field cancels it** (only `⏎` saves). Saving on blur is
   a one-line change in `Shell::on_rename_input` if people expect it.
+
+## Left by the file dialog (#525)
+
+- **The terminal's `@` picker still lists one row and cannot select several.**
+  The dialog's selection, filter and folder navigation are
+  `agent::file_picker::Picker`'s (`open_dialog`, `toggle`, `enter`, `leave`),
+  so the terminal could drive them; it does not, because an inline list has no
+  checkbox column to show a selection in.
+- **The filter is not an input field.** It is drawn and edited like a
+  popover's filter (typing, backspace): no selection inside it, no paste. A
+  `space` in a name cannot be typed (it selects); a path with a space is found
+  by the part before or after it.
+- **A pasted `@path` that starts a word opens the dialog** with that text as
+  its filter; `esc` closes it and writes the text back, and the same mention
+  stays closed.

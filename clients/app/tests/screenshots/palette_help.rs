@@ -244,6 +244,13 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         // Over the session, under the window's strip (34 px, like the
         // sidebar's title row).
         assert_eq!(panel.origin.y, px(lulu_app::views::palette::TOP + 34.));
+        // The filter is the first thing in it, one 15 px line plus padding.
+        let filter = window.find("palette-filter").bounds();
+        assert!(filter.top() <= panel.top() + px(2.), "the filter is first");
+        assert!(
+            filter.size.height >= px(lulu_app::theme::FILTER_SIZE),
+            "it holds a line of 15 px text"
+        );
     })
     .unwrap();
     // Empty, it lists every group: the commands, the settings, the skills,

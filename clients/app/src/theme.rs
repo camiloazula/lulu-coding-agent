@@ -288,6 +288,10 @@ pub fn highlight_theme(cx: &App) -> Arc<HighlightTheme> {
     cx.theme().highlight_theme.clone()
 }
 
+/// The text of an overlay's filter, 15 px: the palette's (§9.13) and the Files
+/// dialog's (§9.14) are the first and largest thing in them.
+pub const FILTER_SIZE: f32 = 15.;
+
 /// An answer's body text: Inter 14 px at 1.6 (§4, §9.8). A `TextView` takes
 /// both from the element around it, so the views that draw Markdown read them
 /// here.
