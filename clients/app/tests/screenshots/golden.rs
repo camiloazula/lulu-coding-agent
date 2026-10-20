@@ -19,12 +19,13 @@ use image::RgbaImage;
 /// The boards that have a reference, each in dark and light: `app.md` §11's
 /// eleven (the Light board is Done with its diff inline, `done-diff`), the
 /// Approval board's second picture, with two workspaces, the Close ask
-/// board (a turn running when `⌘W` is pressed), the sidebar's four (full, the
-/// rail under 1180 px, a search with its words marked, and the Archived view), and the three that
+/// board (a turn running when `⌘W` is pressed), the sidebar's six (full, the
+/// rail under 1180 px, a search with its words marked, the Archived view, a header
+/// with its menu, and the strip's menu), and the three that
 /// show the review pane and the inspector's limits, which the Working, Done
 /// and Context boards of the design drew, the Markdown board (§9.8) and the
 /// Working board with its first turn unfolded.
-pub(crate) const BOARDS: [&str; 24] = [
+pub(crate) const BOARDS: [&str; 26] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -49,6 +50,8 @@ pub(crate) const BOARDS: [&str; 24] = [
     "app-sidebar-narrow",
     "app-sidebar-search",
     "app-sidebar-archived",
+    "app-sidebar-workspace",
+    "app-strip",
 ];
 
 /// How far a channel may differ from the reference before the pixel counts as

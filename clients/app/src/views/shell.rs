@@ -201,6 +201,8 @@ pub struct Shell {
     /// a list read meanwhile leaves them out, so a row does not come back for
     /// the moment between the read and the change.
     moving: HashSet<String>,
+    /// Which reads of the lists are current (see [`directory::Fence`]).
+    fence: directory::Fence,
     /// A close that waits for your word (see [`closing`]).
     asking: Option<closing::Ask>,
     /// The listener for the ask's keys, up while the ask is.
@@ -328,6 +330,7 @@ impl Shell {
             closed: HashMap::new(),
             view: directory::View::default(),
             moving: HashSet::new(),
+            fence: directory::Fence::default(),
             asking: None,
             asking_keys: None,
             pane_to_restore: Some((kept.pane_open, kept.pane_tab)),
@@ -863,7 +866,13 @@ impl Shell {
         let known = self
             .groups
             .iter()
-            .find(|group| group.saved.iter().any(|row| row.id == id))
+            .find(|group| {
+                group
+                    .saved
+                    .iter()
+                    .chain(&group.archived)
+                    .any(|row| row.id == id)
+            })
             .map(|group| group.path.clone());
         if let Some(path) = known {
             let marker = Starting::Saved(id.clone());
@@ -1208,54 +1217,84 @@ impl Shell {
     // -- the sidebar's lists --------------------------------------------
 
     /// Read each workspace's saved sessions and branch again, off the
-    /// window's thread.
+    /// window's thread. The archived sessions are read too, but only while the
+    /// Archived view is shown (the only thing that draws them): they cost a
+    /// read of the store of their own.
     pub fn refresh_groups(&mut self, cx: &mut Context<Self>) {
+        self.read_lists(false, cx);
+        if self.view == directory::View::Archived {
+            self.read_lists(true, cx);
+        }
+        self.refresh_branches(cx);
+    }
+
+    /// Read each workspace's sessions, those put away when `archived`, else
+    /// the others (`agent::sessions::listed` is the one place that tells
+    /// them). A result is dropped when a change was made since the read was
+    /// issued ([`directory::Fence`]), and leaves out the sessions on their way
+    /// between the lists.
+    fn read_lists(&mut self, archived: bool, cx: &mut Context<Self>) {
         let Some(env) = self.env.clone() else {
             return;
         };
+        let limit = if archived {
+            sessions::ARCHIVED_LIMIT
+        } else {
+            sessions::LIST_LIMIT
+        };
+        let stamp = self.fence.issue();
         for group in &self.groups {
             let (memory, path) = (Arc::clone(&env.memory), group.path.clone());
             let wanted = path.clone();
-            // The sessions the lists show and, apart, those put away
-            // (`agent::sessions::listed` is the one place that tells them).
             let listed = env.bridge.run(async move {
-                let mut both = Vec::new();
-                for archived in [false, true] {
-                    both.push(
-                        sessions::workspace_sessions(
-                            |n| agent::sessions::listed(memory.as_ref(), n, archived),
-                            &wanted,
-                        )
-                        .await,
-                    );
-                }
-                both
+                sessions::workspace_sessions_up_to(
+                    |n| agent::sessions::listed(memory.as_ref(), n, archived),
+                    &wanted,
+                    limit,
+                )
+                .await
             });
             let clock = self.clock;
             cx.spawn(async move |this, cx| {
-                let Ok(mut listed) = listed.await else {
+                let Ok(listed) = listed.await else {
                     return;
                 };
-                let (now, zone) = (clock.now_utc(), clock.zone());
-                let away = sessions::rows(listed.pop().unwrap_or_default(), now, zone);
-                let rows = sessions::rows(listed.pop().unwrap_or_default(), now, zone);
+                let rows = sessions::rows(listed, clock.now_utc(), clock.zone());
                 let _ = this.update(cx, |shell, cx| {
+                    if !shell.fence.admits(stamp) {
+                        return;
+                    }
                     if let Some(at) = directory::position(&shell.groups, &path) {
-                        let moving = &shell.moving;
-                        let keep = |rows: Vec<SessionRow>| -> Vec<SessionRow> {
-                            rows.into_iter()
-                                .filter(|row| !moving.contains(&row.id))
-                                .collect()
-                        };
-                        shell.groups[at].saved = keep(rows);
-                        shell.groups[at].archived = keep(away);
+                        let rows: Vec<SessionRow> = rows
+                            .into_iter()
+                            .filter(|row| !shell.moving.contains(&row.id))
+                            .collect();
+                        if archived {
+                            shell.groups[at].archived = rows;
+                        } else {
+                            shell.groups[at].saved = rows;
+                        }
                         cx.notify();
                     }
                 });
             })
             .detach();
         }
-        self.refresh_branches(cx);
+    }
+
+    /// Sessions are on their way between the lists, or being deleted: the
+    /// lists read meanwhile leave them out.
+    pub(super) fn begin_change(&mut self, ids: &[String]) {
+        self.moving.extend(ids.iter().cloned());
+    }
+
+    /// The change to `ids` is made: the reads issued before it are out of date
+    /// and the ones to come see it.
+    pub(super) fn end_change(&mut self, ids: &[String]) {
+        for id in ids {
+            self.moving.remove(id);
+        }
+        self.fence.settle();
     }
 
     /// Read each workspace's branch as the workspace-context capability does.

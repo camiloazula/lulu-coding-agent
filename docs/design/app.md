@@ -395,7 +395,8 @@ by default.
     radius, 180 px wide at least, hung from the row's `…` (its right edge on the
     button's, so it covers the meta the button replaced; at the pointer for a
     right click): Rename (`F2`), Reveal folder, Copy session id, Archive
-    (`⇧⌘A`, on the session in front), a separator,
+    (its key, `⇧⌘A`, shows only on the menu of the session in front, since that is
+    the session the key archives), a separator,
     then Close for an open session (it stops the agent; the row stays as a saved
     one) and Delete… in `err`. A session not saved yet has Reveal folder and
     Close only, and no pencil (nothing on disk to archive). `↑` `↓` `⏎` and `esc` work in it; a press
@@ -429,11 +430,13 @@ by default.
     lists are read again after, so the row does not come back for the moment
     between the read and the mark. The notice is `Archived <title>`. A
     workspace header's **Archive all done** archives the workspace's sessions
-    that are saved and not running or waiting (`directory::archivable`; the
-    ones the fold hides too), after one ask on the Close ask's card that counts
+    that are saved and not running or waiting (`directory::archivable`), every one
+    of them: the ones the fold hides and the ones past the sidebar's fifty too,
+    read for the ask and again for the answer (`sessions::workspace_sessions_up_to`
+    with no limit), after one ask on the Close ask's card that counts
     them: `Archive 12 sessions?` over `They leave the sidebar and stay saved:
-    search finds them and Archived brings them back.` (and `2 sessions in use
-    stay.` when some run), Archive and Keep; only the button archives (`⏎`,
+    search finds them and Archived brings them back.` (and `1 session in use
+    stays.` or `2 sessions in use stay.` when some run), Archive and Keep; only the button archives (`⏎`,
     `esc` and the close keys keep). The sessions are read again when the answer
     comes, the open ones are closed, and when the session in front was one of
     them the window lands on an empty session of the workspace (the one
@@ -445,7 +448,8 @@ by default.
     Settings group, `Sidebar › Archived`, ask for the same): **By workspace**
     (the column as above), a separator, **Archived** (a check marks the one in
     use; By time joins them in a later ticket). **Archived** lists the archived
-    sessions of the open workspaces alone, by time across workspaces under the
+    sessions of the open workspaces alone (the newest 200 of each, the palette's
+    reach; search finds the rest), by time across workspaces under the
     day groups of `sessions::Age` (TODAY, YESTERDAY, LAST 7 DAYS, OLDER; one with
     nothing in it is not drawn), newest first, each row 30 px with an archive
     icon in `hint` where a state's glyph goes, its title and its meta, the time
@@ -461,9 +465,13 @@ by default.
     a row's menu and `⌘⌫` asks to delete. The view is not kept between launches
     and the rail (under 1180 px) has no view to show: it lists the open
     sessions as ever, and the view is there when the sidebar is wide again.
-    Each workspace's archived sessions are read with its saved ones
+    A workspace's archived sessions are read
     (`agent::sessions::listed`, the one place that tells them apart, so the
-    archived do not use up the list's room).
+    archived do not use up the list's room) only while the Archived view is
+    shown: the read costs the store a pass of its own, and nothing else draws
+    them. The view button is a stop of the keyboard, before the rows (`⇥` or
+    `↓` from the search field lands on it, `⏎` or space opens its menu, `↓` goes
+    on to the rows).
   - **Nothing is arranged by hand but the workspaces.** A workspace is dragged
     by its header to another place in the list; the order is the list the
     window keeps (`workspaces` in `app-state.json`). A session is not dragged
@@ -1191,9 +1199,13 @@ Where several sessions and workspaces differ from the first design, and why:
   capability lists them in); `directory::needs_you` mirrors the rows that wait
   (`State::needs_you`), `directory::listing` folds a workspace's list after
   `SHOWN`, six, and `Group::show_all` is the open fold, kept in memory only. `Group::archived`
-  holds the workspace's archived sessions, read with `Group::saved` from
-  `agent::sessions::listed` (a session on its way between the two, `Shell::
-  moving`, is left out of a list read meanwhile); `directory::archived` is the
+  holds the workspace's archived sessions, read from `agent::sessions::listed`
+  while the Archived view is shown. Reads of the lists are not ordered on the
+  bridge, so each is stamped when it is issued and a change (an archive, a
+  restore, a delete) makes every read issued before it out of date
+  (`directory::Fence`: its result is dropped); a session being changed,
+  `Shell::moving`, is left out of a list read meanwhile, so no row comes back
+  for a frame; `directory::archived` is the
   Archived view's list by time (`directory::View` says which view the column
   shows) and `directory::archivable` the sessions Archive all done takes.
   `views/shell/archiving.rs` is Archive, Restore, Archive all done and the view:
@@ -1260,7 +1272,8 @@ Where several sessions and workspaces differ from the first design, and why:
   either. The finished-turn card goes by itself after eight seconds.
 - **The empty session** draws when a session has no turn and nothing runs, waits
   or is open at its side. What it offers is read once the workspace's saved
-  sessions have been listed, so it is there in the first session and after
+  sessions have been listed (those the sidebar lists: an archived session is
+  never offered), so it is there in the first session and after
   `⌘O`. Pick up is the newest saved session of the workspace
   with what it is doing or when it was used; Or begin with offers, in this order
   and no more than three: the files the last session changed (read from the io
@@ -1322,7 +1335,9 @@ Where several sessions and workspaces differ from the first design, and why:
   (the menu and `⇧⌘A` on real memory: the row gone at once, the mark on disk, an
   open session closed first, the refusal while a turn runs), Archive all done
   (the ask and its count, `esc` and `⌘W` keep, the button archives, the window
-  lands on an empty session, a running session stays), the Archived view
+  lands on an empty session whose Pick up is not an archived session, a running
+  or waiting session stays and refuses, and on fifty-seven sessions it reaches
+  every one past the fold and the sidebar's fifty), the Archived view
   (Restore, Delete…, the keys, the rail) and search finding an archived
   session, marking it and restoring it on opening, and walks the rail (rows, a click,
   `⌘B`, the search that opens the palette), the ring (stepped by the headless

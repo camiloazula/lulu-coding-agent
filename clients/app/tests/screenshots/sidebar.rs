@@ -1077,6 +1077,22 @@ fn real_rig_at(cx: &mut HeadlessAppContext, memory: &Memory, width: f32) -> Rig 
     rig
 }
 
+/// A window over real memory with the sessions `wire` makes.
+fn rig_with_env(
+    cx: &mut HeadlessAppContext,
+    memory: &Memory,
+    wire: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App) -> Vec<Entity<Workspace>>,
+) -> Rig {
+    rig(
+        cx,
+        1440.,
+        0,
+        true,
+        Some((memory.env.clone(), memory.code.clone())),
+        wire,
+    )
+}
+
 /// [`real_rig_at`], without waiting for the lists: for a store whose sessions
 /// are not the ones it was made with.
 fn open_real_rig(cx: &mut HeadlessAppContext, memory: &Memory, width: f32) -> Rig {
@@ -1100,8 +1116,10 @@ fn open_real_rig(cx: &mut HeadlessAppContext, memory: &Memory, width: f32) -> Ri
 /// `↓` moves down the rows: `downs` of them.
 fn tab_to_row(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, downs: usize) {
     press(cx, handle, "cmd-shift-f");
-    // The first stop is the workspace's header, the next the first row.
+    // The first stop is the view menu's button, then the workspace's header,
+    // then the first row.
     press(cx, handle, "tab");
+    press(cx, handle, "down");
     press(cx, handle, "down");
     for _ in 0..downs {
         press(cx, handle, "down");
@@ -1963,7 +1981,9 @@ pub(crate) fn the_workspace_header_swaps_its_branch_for_a_menu(mut cx: HeadlessA
     })
     .unwrap();
     press(&mut cx, handle, "cmd-shift-f");
+    // The view button first, then the header.
     press(&mut cx, handle, "tab");
+    press(&mut cx, handle, "down");
     assert!(has(&mut cx, handle, ("group-more", 0_usize)));
     press(&mut cx, handle, "cmd-.");
     assert_eq!(
@@ -2395,8 +2415,14 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
         assert!(title.size.width > meta.size.width, "row {at}: {title:?}");
     }
 
-    // A row's menu, on a right click.
-    right_click(&mut cx, handle, ("archived-session", 1_usize));
+    // A row's menu, hung from its `…`, which replaces the meta under the
+    // pointer.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.hover(("archived-session", 1_usize), cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    click(&mut cx, handle, ("archived-more", 1_usize));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menu_words()),
         ["Restore", "Reveal folder", "Copy session id", "Delete…"]
@@ -2447,14 +2473,12 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
     wait_for(&mut cx, handle, "the lists", |cx| {
         cx.update(|cx| {
             let group = &rig.shell.read(cx).groups()[0];
-            group.saved.len() == 2 && group.archived.len() == 1
+            group.saved.len() == 2
         })
     });
-    assert_eq!(
-        notices_of(&mut cx, &rig, 0).last().map(String::as_str),
-        Some("Archived Plan the sidebar rail"),
-        "the SDK's words"
-    );
+    wait_for(&mut cx, handle, "the SDK's words", |cx| {
+        notices_of(cx, &rig, 0).last().map(String::as_str) == Some("Archived Plan the sidebar rail")
+    });
     assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 2);
 
     // The key archives the session in front: it is open, so it is closed
@@ -2472,7 +2496,7 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
     });
     assert_eq!(rig.front(&mut cx), 0, "the other session is in front");
     wait_for(&mut cx, handle, "the lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].archived.len() == 2)
+        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 1)
     });
     assert_eq!(
         titles(&mut cx, &rig, 3),
@@ -2510,6 +2534,47 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
         "its row stays"
     );
 
+    // A question waiting on you refuses it too, with the same notice.
+    cx.update(|cx| rig.sessions[1].update(cx, |ws, _| ws.notices.clear()));
+    rig.play(&mut cx, 1, bridge_question(3));
+    assert!(has(&mut cx, handle, ("needs-session", 0_usize)));
+    press(&mut cx, handle, "cmd-shift-a");
+    wait_for(&mut cx, handle, "the refusal while it waits", |cx| {
+        notices_of(cx, &rig, 1).last().map(String::as_str) == Some(refusal)
+    });
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 1);
+    assert_eq!(stored_archived(&memory, "p-2"), Some(false));
+
+    // Pick up is the newest session that is not archived: w-3 and w-1 are
+    // away, so the workspace offers w-2.
+    let (store, worktree) = (Arc::clone(&memory.env.memory), memory.worktree.clone());
+    let starters = memory
+        .env
+        .bridge
+        .block_on_for(Duration::from_secs(20), async move {
+            lulu_app::starters::gather(worktree, store, None).await
+        })
+        .unwrap();
+    assert_eq!(
+        starters.pick_up.map(|pick| pick.id),
+        Some("w-2".to_string()),
+        "an archived session is not offered"
+    );
+
+    // An id that was reserved and never saved is not closed for it: the SDK's
+    // words, and the session stays open.
+    let worktree = memory.worktree.clone();
+    let ghost = rig_with_env(&mut cx, &memory, |window, cx| {
+        vec![session(window, cx, &worktree, Some("ghost"), None)]
+    });
+    click(&mut cx, ghost.handle, "composer");
+    press(&mut cx, ghost.handle, "cmd-shift-a");
+    wait_for(&mut cx, ghost.handle, "the words", |cx| {
+        notices_of(cx, &ghost, 0).last().map(String::as_str)
+            == Some(agent::present::ARCHIVE_NOTHING_SAVED)
+    });
+    assert_eq!(cx.update(|cx| ghost.shell.read(cx).open_count()), 1);
+
     // Nothing said yet, nothing saved to put away: the SDK's words.
     let lulu = super::boards::repo();
     let scripted = super::sessions::rig(&mut cx, 1440., 0, true, None, |window, cx| {
@@ -2523,6 +2588,16 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
     );
 }
 
+/// Archive all done from the header's menu of the workspace at `group`: the
+/// ask that comes up once the workspace's sessions are read, its title and its
+/// words.
+fn ask_to_archive_all(cx: &mut HeadlessAppContext, rig: &Rig, group: usize) -> (String, String) {
+    right_click(cx, rig.handle, ("group", group));
+    click(cx, rig.handle, ("menu-item", 2_usize));
+    wait_for(cx, rig.handle, "the ask", |cx| asked(cx, rig).is_some());
+    asked(cx, rig).unwrap()
+}
+
 /// Archive all done on a workspace's header, on real memory: one ask on the
 /// Close ask's card that counts the idle sessions (`Archive 3 sessions?`,
 /// Archive / Keep), `esc` keeps, the button archives them all, the open one
@@ -2534,9 +2609,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
     let rig = real_rig_at(&mut cx, &memory, 1440.);
     let handle = rig.handle;
 
-    right_click(&mut cx, handle, ("group", 0_usize));
-    click(&mut cx, handle, ("menu-item", 2_usize));
-    let (title, body) = asked(&mut cx, &rig).expect("one ask");
+    let (title, body) = ask_to_archive_all(&mut cx, &rig, 0);
     assert_eq!(title, "Archive 3 sessions?");
     assert!(body.contains("Archived brings them back"), "{body}");
     assert_eq!(label_of(&mut cx, handle, "close-ask-yes"), "Archive");
@@ -2544,8 +2617,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
     // `⏎`, `esc` and the close keys keep everything.
     press(&mut cx, handle, "escape");
     assert_eq!(asked(&mut cx, &rig), None);
-    right_click(&mut cx, handle, ("group", 0_usize));
-    click(&mut cx, handle, ("menu-item", 2_usize));
+    ask_to_archive_all(&mut cx, &rig, 0);
     press(&mut cx, handle, "cmd-w");
     assert_eq!(asked(&mut cx, &rig), None, "⌘W keeps them");
     for id in ["w-1", "w-2", "w-3"] {
@@ -2554,8 +2626,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
     assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 2);
 
     // Archive: all three, the open one included, which is in front.
-    right_click(&mut cx, handle, ("group", 0_usize));
-    click(&mut cx, handle, ("menu-item", 2_usize));
+    ask_to_archive_all(&mut cx, &rig, 0);
     click(&mut cx, handle, "close-ask-yes");
     assert_eq!(asked(&mut cx, &rig), None);
     for id in ["w-1", "w-2", "w-3"] {
@@ -2581,7 +2652,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
     wait_for(&mut cx, handle, "the lists", |cx| {
         cx.update(|cx| {
             let group = &rig.shell.read(cx).groups()[0];
-            group.saved.is_empty() && group.archived.len() == 3
+            group.saved.is_empty()
         })
     });
     wait_for(&mut cx, handle, "the words", |cx| {
@@ -2590,9 +2661,10 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
     // Nothing idle is left in it: a notice, no ask.
     right_click(&mut cx, handle, ("group", 0_usize));
     click(&mut cx, handle, ("menu-item", 2_usize));
+    wait_for(&mut cx, handle, "the notice", |cx| {
+        shown_notices(cx, &rig).contains(&"Nothing to archive in lulu-sidebar-wt.".to_string())
+    });
     assert_eq!(asked(&mut cx, &rig), None);
-    assert!(shown_notices(&mut cx, &rig)
-        .contains(&"Nothing to archive in lulu-sidebar-wt.".to_string()));
 
     // A workspace with a session in use: the one that runs stays, and the ask
     // counts the other alone.
@@ -2605,9 +2677,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
             .position(|group| group.name() == "coco-sidebar-repo")
             .unwrap()
     });
-    right_click(&mut cx, handle, ("group", repository));
-    click(&mut cx, handle, ("menu-item", 2_usize));
-    let (title, body) = asked(&mut cx, &rig).expect("one ask");
+    let (title, body) = ask_to_archive_all(&mut cx, &rig, repository);
     assert_eq!(title, "Archive 1 session?");
     assert!(body.contains("1 session in use stays"), "{body}");
     click(&mut cx, handle, "close-ask-yes");
@@ -2619,7 +2689,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
     // Settled before the window goes: the words said, the lists read.
     wait_for(&mut cx, handle, "the words and the lists", |cx| {
         shown_notices(cx, &rig).contains(&"Archived Refactor the bridge".to_string())
-            && cx.update(|cx| rig.shell.read(cx).groups()[repository].archived.len() == 1)
+            && cx.update(|cx| rig.shell.read(cx).groups()[repository].saved.len() == 1)
     });
 }
 
@@ -2637,7 +2707,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     wait_for(&mut cx, handle, "the lists", |cx| {
         cx.update(|cx| {
             let group = &rig.shell.read(cx).groups()[0];
-            group.saved.len() == 1 && group.archived.len() == 2
+            group.saved.len() == 1
         })
     });
     // Out of the column, in no row of it.
@@ -2648,6 +2718,10 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, "view-menu");
     click(&mut cx, handle, ("menu-item", 1_usize));
     assert!(has(&mut cx, handle, "archived-back"));
+    // The archived sessions are read when the view opens, not before.
+    wait_for(&mut cx, handle, "the archived lists", |cx| {
+        cx.update(|cx| rig.shell.read(cx).groups()[0].archived.len() == 2)
+    });
     let rows: Vec<(String, String)> = (0..2_usize)
         .map(|at| {
             (
@@ -2683,6 +2757,33 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     );
     assert!(!has(&mut cx, handle, ("archived-session", 1_usize)));
 
+    // The Restore button, which replaces the meta under the pointer: another
+    // workspace's archived session, put away through the SDK.
+    archive_through_the_sdk(&mut cx, &rig, &memory, "p-1");
+    wait_for(&mut cx, handle, "the second archived row", |cx| {
+        cx.update(|cx| rig.shell.read(cx).groups()[1].archived.len() == 1)
+    });
+    assert_eq!(
+        label_of(&mut cx, handle, ("archived-session", 1_usize)),
+        "Refactor the bridge"
+    );
+    assert!(
+        value_of(&mut cx, handle, ("archived-session", 1_usize)).ends_with("· coco-sidebar-repo")
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.hover(("archived-session", 1_usize), cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    click(&mut cx, handle, ("archived-restore", 1_usize));
+    wait_for(&mut cx, handle, "the mark to go", |_| {
+        stored_archived(&memory, "p-1") == Some(false)
+    });
+    wait_for(&mut cx, handle, "the row to go", |cx| {
+        cx.update(|cx| rig.shell.read(cx).groups()[1].archived.is_empty())
+    });
+    assert!(!has(&mut cx, handle, ("archived-session", 1_usize)));
+
     // Delete… asks as it does in the column, and `esc` keeps.
     right_click(&mut cx, handle, ("archived-session", 0_usize));
     click(&mut cx, handle, ("menu-item", 3_usize));
@@ -2693,10 +2794,24 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     press(&mut cx, handle, "escape");
     assert_eq!(stored_archived(&memory, "w-2"), Some(true));
 
-    // The keyboard: `⇥` from the search field lands on the way back, `↓` on
-    // the first row, and `esc` there goes back to the sessions.
+    // The view button is a stop of the keyboard: `⇥` from the search field
+    // lands on it and `⏎` opens its menu.
     press(&mut cx, handle, "cmd-shift-f");
     press(&mut cx, handle, "tab");
+    press(&mut cx, handle, "enter");
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        ["By workspace", "Archived"]
+    );
+    press(&mut cx, handle, "escape");
+    assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+
+    // The keyboard: `⇥` from the search field lands on the view button, `↓` on
+    // the way back, `↓` again on the first row, and `esc` there goes back to
+    // the sessions.
+    press(&mut cx, handle, "cmd-shift-f");
+    press(&mut cx, handle, "tab");
+    press(&mut cx, handle, "down");
     press(&mut cx, handle, "down");
     press(&mut cx, handle, "escape");
     assert_eq!(
@@ -2733,9 +2848,6 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
 
     // The rail has no view to show: it lists the open sessions as it does.
     let narrow = open_real_rig(&mut cx, &memory, 1100.);
-    wait_for(&mut cx, narrow.handle, "the lists", |cx| {
-        cx.update(|cx| narrow.shell.read(cx).groups()[0].archived.len() == 1)
-    });
     cx.update_window(narrow.handle.into(), |_, window, cx| {
         narrow.shell.update(cx, |shell, cx| {
             shell.run(
@@ -2746,9 +2858,45 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
         });
     })
     .unwrap();
-    render(&mut cx, narrow.handle);
+    wait_for(&mut cx, narrow.handle, "the archived list", |cx| {
+        cx.update(|cx| narrow.shell.read(cx).groups()[0].archived.len() == 1)
+    });
     assert!(has(&mut cx, narrow.handle, "rail-hide"));
     assert!(!has(&mut cx, narrow.handle, "archived-back"));
+
+    wait_for(&mut cx, handle, "the archived list", |cx| {
+        cx.update(|cx| rig.shell.read(cx).groups()[0].archived.len() == 1)
+    });
+    // A click on a row opens the session, which restores it (the agent's
+    // `LoadSession` says so) and returns the column to the workspaces.
+    click(&mut cx, handle, ("archived-session", 0_usize));
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).view()),
+        lulu_app::directory::View::Workspaces,
+        "the column lists the workspaces again"
+    );
+    wait_for(&mut cx, handle, "the mark to go", |_| {
+        stored_archived(&memory, "w-2") == Some(false)
+    });
+    wait_for(&mut cx, handle, "the session to open, restored", |cx| {
+        cx.update(|cx| {
+            rig.shell.read(cx).front().is_some_and(|front| {
+                let front = front.read(cx);
+                front.current.as_deref() == Some("w-2")
+                    && front
+                        .saying(cx)
+                        .is_some_and(|said| said == "Restored Count unread turns")
+            })
+        })
+    });
+    wait_for(&mut cx, handle, "its row in the list", |cx| {
+        cx.update(|cx| {
+            rig.shell.read(cx).groups()[0]
+                .saved
+                .iter()
+                .any(|row| row.id == "w-2")
+        })
+    });
 }
 
 /// Search finds an archived session by its title and by its transcript, marks
@@ -2764,7 +2912,7 @@ pub(crate) fn search_finds_an_archived_session_and_opening_it_restores_it(
     archive_through_the_sdk(&mut cx, &rig, &memory, "w-1");
     archive_through_the_sdk(&mut cx, &rig, &memory, "w-2");
     wait_for(&mut cx, handle, "the lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].archived.len() == 2)
+        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 1)
     });
     let found = |cx: &mut HeadlessAppContext, query: &str| {
         press(cx, handle, "cmd-shift-f");
@@ -2787,7 +2935,6 @@ pub(crate) fn search_finds_an_archived_session_and_opening_it_restores_it(
         Some("archived")
     );
     assert!(label_of(&mut cx, handle, ("result-meta", 0_usize)).starts_with("lulu-sidebar-wt · "));
-    cx.update(|cx| rig.shell.update(cx, |_, _| {}));
     // A session that is not archived is not marked.
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell
@@ -2843,7 +2990,47 @@ pub(crate) fn search_finds_an_archived_session_and_opening_it_restores_it(
     wait_for(&mut cx, handle, "the lists", |cx| {
         cx.update(|cx| {
             let group = &rig.shell.read(cx).groups()[0];
-            group.saved.iter().any(|row| row.id == "w-2") && group.archived.len() == 1
+            group.saved.iter().any(|row| row.id == "w-2")
         })
+    });
+}
+
+/// Archive all done reaches every session of the workspace: the ones the fold
+/// hides and the ones past the sidebar's fifty. The repository holds fifty-seven
+/// (the sidebar reads fifty), one of them open and running, and the ask counts
+/// the fifty-six that are not in use.
+pub(crate) fn archive_all_done_reaches_past_the_sidebars_fifty(mut cx: HeadlessAppContext) {
+    let memory = memory_with(55);
+    let rig = open_real_rig(&mut cx, &memory, 1440.);
+    let handle = rig.handle;
+    wait_for(&mut cx, handle, "the lists", |cx| {
+        cx.update(|cx| {
+            let shell = rig.shell.read(cx);
+            shell.groups().len() == 2 && shell.groups()[1].saved.len() == 50
+        })
+    });
+    assert!(
+        has(&mut cx, handle, ("fold", 1_usize)),
+        "the fold hides most"
+    );
+    rig.begin(&mut cx, 1, "keep running");
+    let (title, body) = ask_to_archive_all(&mut cx, &rig, 1);
+    assert_eq!(title, "Archive 56 sessions?");
+    assert!(body.ends_with(" 1 session in use stays."), "{body}");
+    click(&mut cx, handle, "close-ask-yes");
+    for id in ["p-1", "x-1", "x-55"] {
+        wait_for(&mut cx, handle, "the marks", |_| {
+            stored_archived(&memory, id) == Some(true)
+        });
+    }
+    assert_eq!(stored_archived(&memory, "p-2"), Some(false), "it runs");
+    wait_for(&mut cx, handle, "the lists", |cx| {
+        cx.update(|cx| {
+            let group = &rig.shell.read(cx).groups()[1];
+            group.saved.len() == 1 && group.saved[0].id == "p-2"
+        })
+    });
+    wait_for(&mut cx, handle, "the words", |cx| {
+        shown_notices(cx, &rig).contains(&"Archived 56 sessions".to_string())
     });
 }

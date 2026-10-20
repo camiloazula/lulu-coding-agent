@@ -826,6 +826,7 @@ impl Shell {
         {
             self.renaming = None;
         }
+        self.begin_change(&[id.to_string()]);
         let stops = match self.slot_of_id(id, cx) {
             Some(at) => self.leave_session(at, window, cx),
             None => Vec::new(),
@@ -842,12 +843,14 @@ impl Shell {
             }
             agent::sessions::delete(memory.as_ref(), &wanted, false).await
         });
+        let gone = id.to_string();
         cx.spawn(async move |this, cx| {
             let said = match deleted.await {
                 Ok(outcome) => outcome.words().to_string(),
                 Err(failed) => agent::present::session_delete_failed(&failed.to_string()),
             };
             let _ = this.update(cx, |shell, cx| {
+                shell.end_change(&[gone]);
                 shell.say(&said, cx);
                 shell.refresh_groups(cx);
             });
@@ -864,7 +867,8 @@ impl Shell {
         // order they are drawn.
         let keys: Vec<String> = if self.archived_shown() {
             // The Archived view: the way back, then its rows by time.
-            std::iter::once(BACK.to_string())
+            [VIEW_MENU.to_string(), BACK.to_string()]
+                .into_iter()
                 .chain(
                     self.archived_view()
                         .iter()
@@ -873,10 +877,8 @@ impl Shell {
                 .collect()
         } else {
             let sidebar = self.sidebar(cx);
-            sidebar
-                .needs
-                .iter()
-                .map(|(_, entry)| needs_key(entry))
+            std::iter::once(VIEW_MENU.to_string())
+                .chain(sidebar.needs.iter().map(|(_, entry)| needs_key(entry)))
                 .chain(sidebar.groups.iter().flat_map(|(at, listing)| {
                     std::iter::once(group_key(*at)).chain(listing.shown().iter().map(row_key))
                 }))
@@ -999,6 +1001,7 @@ pub(in crate::views) fn layer(shell: &Shell, cx: &mut Context<Shell>) -> Option<
     let t = *tokens(cx);
     let list = items(&menu.target);
     let cur = menu.cur;
+    let front = shell.front().and_then(|ws| ws.read(cx).current.clone());
     let mut sheet = v_flex()
         .id("row-menu")
         .test_support()
@@ -1032,7 +1035,10 @@ pub(in crate::views) fn layer(shell: &Shell, cx: &mut Context<Shell>) -> Option<
             );
         }
         let checked = item.view() == Some(shell.view);
-        sheet = sheet.child(menu_item(at, item, at == cur, checked, &t, cx));
+        // `⇧⌘A` archives the session in front: only its menu shows the key.
+        let keyed = item == Item::Archive
+            && (menu.target.strip || (menu.target.id.is_some() && menu.target.id == front));
+        sheet = sheet.child(menu_item(at, item, at == cur, checked, keyed, &t, cx));
     }
     // A press anywhere else closes it (and goes on to what it pressed).
     Some(
@@ -1047,6 +1053,7 @@ fn menu_item(
     item: Item,
     current: bool,
     checked: bool,
+    keyed: bool,
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
@@ -1074,7 +1081,7 @@ fn menu_item(
             row.child(keycap("F2", t, false))
         })
         .children(
-            (item == Item::Archive)
+            keyed
                 .then(|| keymap::for_act(Act::ArchiveSession))
                 .flatten()
                 .map(|binding| keycap(binding.label(), t, false)),

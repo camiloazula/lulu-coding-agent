@@ -128,16 +128,15 @@ Six rules, in the spirit of `app.md` §3:
   reads its branch before the time (`⎇ lulu/shell-card · 2h`), cut from the
   left when long; a pinned idle session's glyph is `★`. State wins over both
   (`⠋` while it runs, `⊘` while it waits).
-- **The menu** of a row (`…`, right click, `⌘.`): Rename `F2`, Pin / Unpin,
-  Reveal folder, Copy session id, a separator, Archive, Close (open sessions),
-  Delete… in `err`. The header's menu: New session, New session in a worktree
-  `⌥⌘N`, Reveal folder, a separator, Archive all done, Close workspace.
-- **The view menu** (`⌥` on the search row's right; the View menu and the
-  palette too): By workspace, By time, a separator, Archived (§3.3).
+- **The menu** of a row gains Pin / Unpin, after Rename `F2` (the rest is
+  built, `app.md` §7). The header's menu gains New session in a worktree
+  `⌥⌘N`, after New session.
+- **The view menu** (built, `app.md` §7) gains **By time**, between By workspace
+  and the separator.
 - **Keys**: `ctrl-tab` and
   `ctrl-shift-tab` cycle the sessions in the order they were last in front,
   as Zed and the Claude app do; a chooser pops after the key is held, as a
-  window switcher does. `⌘⇧A` archives the session in front.
+  window switcher does.
 
 ### 3.2 Pin
 
@@ -205,10 +204,10 @@ under its workspace.
 | `agent` | `agent::worktree` (add under `.lulu/worktrees`, name from the title, list, remove, the asks' words); `title::set` renames an unpushed, commit-less worktree branch |
 | `capability-workspace-context` | nothing: the request's branch is read from the session's cwd already, a linked worktree's included |
 | `cli` | `lulu --worktree` |
-| `app` `directory.rs` | by-time groups, or Archived, as a section beside the workspace groups; pinned first in a workspace's list; `same_directory` folds a worktree into its workspace |
+| `app` `directory.rs` | by-time groups as a section beside the workspace groups; pinned first in a workspace's list; `same_directory` folds a worktree into its workspace |
 | `app` `window_state.rs` | `pinned`, `group_by`, `collapsed` |
-| `app` `views/sidebar.rs`, `shell/rows.rs` | the by-time and Archived sections and their headings, the `★` and `⎇` glyphs, the branch in the meta, the view menu, Pin / Archive in the row's menu, the header's new items |
-| `app` `views/shell*` | `ctrl-tab` switcher, `⌥⌘N`, `⌘⇧A`, the worktree asks on a card of the window's (the Close ask's) |
+| `app` `views/sidebar.rs`, `shell/rows.rs` | the by-time section and its headings, the `★` and `⎇` glyphs, the branch in the meta, By time in the view menu, Pin in the row's menu, the header's new items |
+| `app` `views/shell*` | `ctrl-tab` switcher, `⌥⌘N`, the worktree asks on a card of the window's (the Close ask's) |
 | `app.md` §7, §13 | rewritten for each ticket as it lands; the Sidebar boards redrawn (`tests/screenshots/sidebar.rs`); Help's Sidebar keys |
 
 ## 5. In what order

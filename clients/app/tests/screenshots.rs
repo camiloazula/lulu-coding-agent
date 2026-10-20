@@ -387,6 +387,7 @@ mod macos {
         sidebar::a_click_moves_no_row_and_a_turn_puts_a_session_on_top(context());
         sidebar::archiving_from_the_menu_and_the_key(context());
         sidebar::archive_all_done_asks_once(context());
+        sidebar::archive_all_done_reaches_past_the_sidebars_fifty(context());
         sidebar::restoring_from_the_archived_view(context());
         sidebar::search_finds_an_archived_session_and_opening_it_restores_it(context());
     }
@@ -447,6 +448,8 @@ mod macos {
             }
             sidebar::archiving_from_the_menu_and_the_key(context());
             sidebar::archive_all_done_asks_once(context());
+            sidebar::archive_all_done_reaches_past_the_sidebars_fifty(context());
+            sidebar::archive_all_done_reaches_past_the_sidebars_fifty(context());
             sidebar::restoring_from_the_archived_view(context());
             sidebar::search_finds_an_archived_session_and_opening_it_restores_it(context());
             golden::finish(false);

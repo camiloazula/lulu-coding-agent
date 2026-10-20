@@ -12,6 +12,10 @@ use crate::clock::Zone;
 /// How many of this workspace's sessions the sidebar lists.
 pub const LIST_LIMIT: usize = 50;
 
+/// How many of a workspace's archived sessions the Archived view lists: the
+/// palette's reach (`SEARCH_SCOPE`); search finds the rest.
+pub const ARCHIVED_LIMIT: usize = 200;
+
 /// The group of days a saved session was last used in (`app.md` §7): the
 /// sidebar lists a workspace's saved sessions under these headings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -91,7 +95,21 @@ where
     F: Fn(usize) -> Fut,
     Fut: Future<Output = Vec<SessionMeta>>,
 {
-    let mut asked = LIST_LIMIT;
+    workspace_sessions_up_to(list, workspace, LIST_LIMIT).await
+}
+
+/// [`workspace_sessions`] with a limit of its own: `usize::MAX` reaches every
+/// session of the workspace (what Archive all done counts and archives).
+pub async fn workspace_sessions_up_to<F, Fut>(
+    list: F,
+    workspace: &Path,
+    limit: usize,
+) -> Vec<SessionMeta>
+where
+    F: Fn(usize) -> Fut,
+    Fut: Future<Output = Vec<SessionMeta>>,
+{
+    let mut asked = LIST_LIMIT.min(limit);
     let mut last_total = None;
     loop {
         let listed = list(asked).await;
@@ -103,8 +121,8 @@ where
         // No more to give: the list did not grow. (Fewer than asked is not
         // enough to tell: a transcript that cannot be read is left out.)
         let exhausted = total == 0 || last_total == Some(total);
-        if here.len() >= LIST_LIMIT || exhausted {
-            here.truncate(LIST_LIMIT);
+        if here.len() >= limit || exhausted {
+            here.truncate(limit);
             return here;
         }
         last_total = Some(total);
@@ -249,6 +267,26 @@ mod tests {
             Age::ALL.map(Age::heading),
             ["TODAY", "YESTERDAY", "LAST 7 DAYS", "OLDER"]
         );
+    }
+
+    /// Archive all done reaches every session of a workspace, not the newest
+    /// fifty; the Archived view stops at its own limit.
+    #[test]
+    fn a_limit_of_its_own_reaches_past_the_sidebars() {
+        let here = tempfile::tempdir().unwrap();
+        let cwd = here.path().to_string_lossy().into_owned();
+        let all: Vec<SessionMeta> = (0..130)
+            .map(|n| meta(&format!("here-{n}"), &cwd, "2026-10-16T10:00:00Z", None))
+            .collect();
+        let list = |n: usize| std::future::ready(all.iter().take(n).cloned().collect());
+        let every =
+            futures::executor::block_on(workspace_sessions_up_to(list, here.path(), usize::MAX));
+        assert_eq!(every.len(), 130);
+        let some = futures::executor::block_on(workspace_sessions_up_to(list, here.path(), 70));
+        assert_eq!(some.len(), 70);
+        assert_eq!(some[0].id, "here-0", "newest first");
+        let few = futures::executor::block_on(workspace_sessions_up_to(list, here.path(), 10));
+        assert_eq!(few.len(), 10, "a limit under the first window is honoured");
     }
 
     /// A folder whose sessions are all older than another folder's newest

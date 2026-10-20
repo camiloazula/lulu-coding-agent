@@ -311,6 +311,38 @@ impl View {
     }
 }
 
+/// Orders the reads of the lists against the changes made to what they list:
+/// reads are not ordered on the bridge, so one issued before a session was
+/// archived, restored or deleted may land after the change and bring its row
+/// back for a frame. Each read takes a stamp when it is issued
+/// ([`Self::issue`]); when a change is made ([`Self::settle`]) every read
+/// issued so far is out of date, and its result is dropped
+/// ([`Self::admits`]); the read issued after the change is the one that counts.
+#[derive(Debug, Default)]
+pub struct Fence {
+    issued: u64,
+    settled: u64,
+}
+
+impl Fence {
+    /// A read is issued: its stamp.
+    pub fn issue(&mut self) -> u64 {
+        self.issued += 1;
+        self.issued
+    }
+
+    /// A change has been made: the reads issued so far are out of date.
+    pub fn settle(&mut self) {
+        self.settled = self.issued;
+    }
+
+    /// Whether the result of the read stamped `stamp` is current.
+    #[must_use]
+    pub const fn admits(&self, stamp: u64) -> bool {
+        stamp > self.settled
+    }
+}
+
 /// A row of the Archived view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchivedRow {
@@ -810,6 +842,27 @@ mod tests {
         // A session with nothing said yet has nothing on disk to put away.
         let unsaved = entries(&[], &[open(0, None, "New session", State::Idle)], Some(0));
         assert!(archivable(&unsaved).is_empty());
+    }
+
+    #[test]
+    fn a_read_issued_before_a_change_is_dropped_whenever_it_lands() {
+        let mut fence = Fence::default();
+        // A read is in flight when a session is archived.
+        let early = fence.issue();
+        let during = fence.issue();
+        fence.settle();
+        // The read the change asks for is issued after it.
+        let after = fence.issue();
+        // They land in any order: the later one first, then the stale ones.
+        assert!(fence.admits(after));
+        assert!(!fence.admits(early), "issued before the change");
+        assert!(!fence.admits(during), "issued while it was being made");
+        // Reads with no change between them are all current.
+        let (first, second) = (fence.issue(), fence.issue());
+        assert!(fence.admits(first) && fence.admits(second));
+        fence.settle();
+        assert!(!fence.admits(second));
+        assert!(fence.admits(fence.issued + 1));
     }
 
     #[test]

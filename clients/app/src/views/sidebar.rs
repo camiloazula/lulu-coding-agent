@@ -108,7 +108,7 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
                     .child(toggle_sidebar("sidebar-toggle", false, &t)),
             ),
         )
-        .child(search_field(shell, &t, cx))
+        .child(search_field(shell, window, &t, cx))
         .child(
             v_flex()
                 .id("sessions")
@@ -125,7 +125,12 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
 
 /// The search row: a field in the shape of the board's, with its key at the
 /// right, and the view menu's button after it.
-fn search_field(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+fn search_field(
+    shell: &Shell,
+    window: &Window,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
     h_flex()
         .id("search-row")
         .test_support()
@@ -178,15 +183,24 @@ fn search_field(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
                         .map(|binding| keycap(binding.label(), t, false)),
                 ),
         )
-        .child(view_button(shell, t, cx))
+        .child(view_button(shell, window, t, cx))
 }
 
 /// The view menu's button (a sliders icon) at the search row's right: `raised`
 /// while its menu is open, `accent` while the column is not the workspaces'.
-fn view_button(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+fn view_button(
+    shell: &Shell,
+    window: &Window,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
     let (raised, muted, text) = (t.raised, t.hint, t.text);
-    let open = shell.menu_is_for_view();
+    let focused = shell
+        .row_handle(VIEW_MENU)
+        .is_some_and(|handle| handle.is_focused(window));
+    let open = shell.menu_is_for_view() || focused;
     let away = shell.view() != View::Workspaces;
+    let handle = shell.row_handle(VIEW_MENU).cloned();
     div()
         .id("view-menu")
         .test_support()
@@ -203,6 +217,28 @@ fn view_button(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoE
         .hover(move |button| button.bg(raised).text_color(text))
         .aria_label("View")
         .aria_value(SharedString::from(shell.view().words()))
+        // A tab stop among the rows: `⇥` or `↓` from the search field reaches
+        // it, `⏎` or space opens its menu, `↓` goes on to the rows.
+        .when_some(handle, |button, handle| {
+            button
+                .track_focus(&handle)
+                .tab_stop(true)
+                .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
+                    let stroke = &event.keystroke;
+                    let plain = !stroke.modifiers.modified();
+                    match (stroke.key.as_str(), stroke.modifiers.platform, plain) {
+                        ("up", _, true) => shell.move_row_focus(VIEW_MENU, -1, window, cx),
+                        ("down", _, true) => shell.move_row_focus(VIEW_MENU, 1, window, cx),
+                        ("escape", _, true) => shell.leave_rows(cx),
+                        ("menu" | "f10", _, _) | (".", true, _) => {
+                            shell.open_view_menu(None, window, cx);
+                        }
+                        _ => return,
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }))
+        })
         .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("View").build(window, cx))
         // Where the button is laid out, for its menu to hang from.
         .child(

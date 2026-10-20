@@ -186,7 +186,12 @@ pub async fn gather(
     memory: Arc<dyn SessionMemory>,
     code: Option<Arc<dyn CodeIntelligence>>,
 ) -> Starters {
-    let listed = crate::sessions::workspace_sessions(|n| memory.list_sessions(n), &workspace).await;
+    // The same list the sidebar shows: an archived session is not offered.
+    let listed = crate::sessions::workspace_sessions(
+        |n| agent::sessions::listed(memory.as_ref(), n, false),
+        &workspace,
+    )
+    .await;
     let saved = crate::sessions::rows(listed, chrono::Utc::now(), crate::clock::Zone::Local);
     let last = saved.first().cloned();
     let pick_up = last.as_ref().map(|row| PickUp {
