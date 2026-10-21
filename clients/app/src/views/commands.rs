@@ -412,6 +412,8 @@ impl Workspace {
             | Act::Switch(_)
             | Act::ArchiveSession
             | Act::View(_)
+            | Act::RecentNext
+            | Act::RecentPrevious
             | Act::ToggleSidebar => self.ask_shell(act, window, cx),
             // A close the window is asking about is answered by the key that
             // asked: the second press closes.

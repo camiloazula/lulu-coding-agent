@@ -3,9 +3,9 @@ use capabilities_core::ToolIdentity;
 use serde_json::json;
 
 use super::{
-    ago, allow_for_session, duration, exact_tokens, file_change, footer, meta, model_fact_rows,
-    model_fact_summary, models, output, since, size, tokens, with_meta, FileChange, OutputRow,
-    Problem, Step, Way,
+    ago, ago_short, allow_for_session, duration, exact_tokens, file_change, footer, meta,
+    model_fact_rows, model_fact_summary, models, output, since, size, tokens, with_meta,
+    FileChange, OutputRow, Problem, Step, Way,
 };
 
 #[test]
@@ -733,6 +733,16 @@ fn ages_round_down_to_the_unit_a_person_says() {
     assert_eq!(ago(2 * 3_600 + 59), "2h ago");
     assert_eq!(ago(86_400), "yesterday");
     assert_eq!(ago(3 * 86_400 + 5), "3 days ago");
+}
+
+#[test]
+fn the_short_age_drops_the_words_and_keeps_the_unit() {
+    assert_eq!(ago_short(0), "now");
+    assert_eq!(ago_short(59), "now");
+    assert_eq!(ago_short(60), "1m");
+    assert_eq!(ago_short(2 * 3_600 + 59), "2h");
+    assert_eq!(ago_short(86_400), "1d");
+    assert_eq!(ago_short(20 * 86_400 + 5), "20d");
 }
 
 #[test]

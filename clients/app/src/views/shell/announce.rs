@@ -262,6 +262,11 @@ impl Shell {
         }
         self.active = active;
         self.sync_looking(cx);
+        // `ctrl` let go while the window is behind is never heard: the cycle
+        // ends as if it had been.
+        if !active {
+            self.end_cycle(cx);
+        }
         if active {
             // What was posted to the system while the window was behind is
             // in the window now: the questions still waiting (below) and the

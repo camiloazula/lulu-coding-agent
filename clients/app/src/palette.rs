@@ -342,6 +342,7 @@ pub fn setting_entries(values: &SettingValues) -> Vec<Entry> {
 fn view_entries() -> Vec<Entry> {
     [
         (View::Workspaces, "List each workspace's sessions"),
+        (View::Time, "List every workspace's sessions by time"),
         (View::Archived, "List the archived sessions, by time"),
     ]
     .into_iter()
@@ -673,9 +674,14 @@ mod tests {
             views,
             [
                 ("Sidebar › By workspace", Group::Settings),
+                ("Sidebar › By time", Group::Settings),
                 ("Sidebar › Archived", Group::Settings)
             ]
         );
+        let (rows, _) = find("sidebar by time", Scope::Everything);
+        assert!(rows
+            .iter()
+            .any(|row| row.target == Target::View(View::Time)));
         let (rows, _) = find("sidebar archived", Scope::Everything);
         assert!(rows
             .iter()

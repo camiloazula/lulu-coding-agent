@@ -62,9 +62,7 @@ fn facts() -> Facts {
 /// The moment the boards' saved sessions are read at: the clock a held
 /// window would show, so the days and the words below do not move.
 pub(crate) fn board_now() -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339("2026-10-19T12:00:00Z")
-        .unwrap()
-        .to_utc()
+    lulu_app::clock::Clock::Still.now_utc()
 }
 
 /// How long before [`board_now`] a scripted row's words say it was used:

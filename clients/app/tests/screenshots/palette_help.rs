@@ -49,11 +49,16 @@ fn catalog() -> Catalog {
 }
 
 /// Sessions of two workspaces, as the memory capability would list them.
-/// The window's clock is held still at the epoch, so the times are before it.
+/// The times are written as before the epoch, and the window's clock is held
+/// still at [`lulu_app::clock::STILL_NOW`]: each is moved by as much, so the
+/// words (`1h ago`) are what they were written to be.
 fn sessions() -> Vec<SessionMeta> {
+    let held = lulu_app::clock::Clock::Still.now_utc();
     let session = |id: &str, cwd: &str, when: &str, turns: usize, title: &str| SessionMeta {
         id: id.to_string(),
-        timestamp: when.to_string(),
+        timestamp: (chrono::DateTime::parse_from_rfc3339(when).unwrap().to_utc()
+            + held.signed_duration_since(chrono::DateTime::UNIX_EPOCH))
+        .to_rfc3339(),
         model: String::new(),
         cwd: cwd.to_string(),
         turns,

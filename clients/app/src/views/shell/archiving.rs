@@ -1,6 +1,6 @@
 //! Putting sessions away and bringing them back (`app.md` §7, §13): Archive on
 //! a row, in the strip's menu and on `⇧⌘A`, Archive all done on a workspace's
-//! header, Restore in the Archived view, and the view itself.
+//! header, Restore in the Archived view, and the views of the column.
 //!
 //! Archive is the memory capability's (`SessionMeta::archived`) and what it
 //! says is `agent::sessions`': the words of every outcome and the refusal
@@ -46,25 +46,35 @@ impl Shell {
         self.view == View::Archived && !self.compact
     }
 
-    /// Show `view` in the sidebar's column. The Archived view brings the
-    /// sidebar back if it was hidden and leaves the search, whose results
-    /// would hide it; the lists are read again.
+    /// The By time view is the one drawn (the rail has no view to show).
+    pub(in crate::views) fn time_shown(&self) -> bool {
+        self.view == View::Time && !self.compact
+    }
+
+    /// Show `view` in the sidebar's column. Every view brings the sidebar back
+    /// if it was hidden and leaves the search, whose results would hide it; the
+    /// Archived view reads its lists. A way of grouping is kept between
+    /// launches, the Archived view is not.
     pub fn show_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menu(cx);
         self.view = view;
+        if let Some(by) = view.group_by() {
+            self.group_by = by;
+        }
+        self.keep_soon(cx);
+        self.sidebar_hidden = false;
+        self.clear_search(window, cx);
         if view == View::Archived {
-            self.sidebar_hidden = false;
-            self.clear_search(window, cx);
             self.refresh_groups(cx);
         }
         cx.notify();
     }
 
     /// `esc` on a row of the Archived view, or its `← Back to sessions`: the
-    /// column lists the workspaces again and the keyboard goes back to the
-    /// session.
+    /// column lists the sessions as it was grouped (by workspace or by time)
+    /// and the keyboard goes back to the session.
     pub fn leave_archived(&mut self, cx: &mut Context<Self>) {
-        self.view = View::Workspaces;
+        self.view = View::of(self.group_by);
         self.leave_rows(cx);
     }
 
@@ -200,10 +210,10 @@ impl Shell {
         .detach();
     }
 
-    /// Open a row of the Archived view: the column lists the workspaces again
+    /// Open a row of the Archived view: the column lists the sessions again
     /// and the session opens, which restores it (and says so).
     pub fn open_archived(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.view = View::Workspaces;
+        self.view = View::of(self.group_by);
         self.open_session(id, None, window, cx);
         cx.notify();
     }

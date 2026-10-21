@@ -33,6 +33,7 @@ use super::Shell;
 use crate::directory::{ArchivedRow, Entry, View};
 use crate::icons::Chrome;
 use crate::keymap::{self, Act};
+use crate::sessions;
 use crate::theme::{tokens, Tokens};
 use crate::views::keycap::keycap;
 
@@ -68,6 +69,8 @@ pub(in crate::views) enum Item {
     CloseWorkspace,
     /// The view menu: the column lists the workspaces and their sessions.
     ViewWorkspaces,
+    /// The view menu: the column lists every workspace's sessions by time.
+    ViewTime,
     /// The view menu: the column lists the archived sessions alone.
     ViewArchived,
 }
@@ -87,6 +90,7 @@ impl Item {
             Self::ArchiveAll => "Archive all done",
             Self::CloseWorkspace => "Close workspace",
             Self::ViewWorkspaces => View::Workspaces.words(),
+            Self::ViewTime => View::Time.words(),
             Self::ViewArchived => View::Archived.words(),
         }
     }
@@ -95,6 +99,7 @@ impl Item {
     const fn view(self) -> Option<View> {
         match self {
             Self::ViewWorkspaces => Some(View::Workspaces),
+            Self::ViewTime => Some(View::Time),
             Self::ViewArchived => Some(View::Archived),
             _ => None,
         }
@@ -111,6 +116,7 @@ impl Item {
             Self::Delete => Chrome::Delete,
             Self::NewSession => Chrome::NewSession,
             Self::ViewWorkspaces => Chrome::Folder,
+            Self::ViewTime => Chrome::Time,
         }
     }
 
@@ -232,6 +238,10 @@ pub(in crate::views) fn group_key(at: usize) -> String {
 /// The key the view menu's button is kept under.
 pub(in crate::views) const VIEW_MENU: &str = "view-menu";
 
+/// The key the `+` at the search row's keyboard stop is kept under (By time:
+/// a session in the workspace of the one in front).
+pub(in crate::views) const NEW_BUTTON: &str = "search-new";
+
 /// The key of the `← Back to sessions` row of the Archived view.
 pub(in crate::views) const BACK: &str = "archived-back";
 
@@ -254,7 +264,7 @@ enum Step {
 /// copy, archive or delete yet.
 fn items(target: &Target) -> Vec<Item> {
     if target.view {
-        return vec![Item::ViewWorkspaces, Item::ViewArchived];
+        return vec![Item::ViewWorkspaces, Item::ViewTime, Item::ViewArchived];
     }
     if target.workspace {
         return vec![
@@ -343,7 +353,7 @@ impl Shell {
         self.menu.as_ref().is_some_and(|menu| menu.target.view)
     }
 
-    /// Open the view menu (By workspace, Archived), hung from its button at
+    /// Open the view menu (By workspace, By time, Archived), hung from its button at
     /// the search field's right, or at the pointer.
     pub fn open_view_menu(
         &mut self,
@@ -601,6 +611,7 @@ impl Shell {
             (Item::Restore, Some(id)) => self.restore_session(id, cx),
             (Item::ArchiveAll, _) => self.archive_all_done(target.group, window, cx),
             (Item::ViewWorkspaces, _) => self.show_view(View::Workspaces, window, cx),
+            (Item::ViewTime, _) => self.show_view(View::Time, window, cx),
             (Item::ViewArchived, _) => self.show_view(View::Archived, window, cx),
             (Item::NewSession, _) => {
                 if let Some(path) = self
@@ -635,11 +646,22 @@ impl Shell {
         self.begin_rename(id, true, window, cx);
     }
 
-    /// Open the fold of the workspace that lists the session `id` behind it, so
-    /// that the title edited in its row is in sight.
+    /// Open the fold that lists the session `id` behind it, so that the title
+    /// edited in its row is in sight: the workspace's, or in the By time view
+    /// the day group's.
     pub(in crate::views) fn unfold_for(&mut self, id: &str, cx: &App) {
-        let hidden: Vec<usize> = self
-            .sidebar(cx)
+        let sidebar = self.sidebar(cx);
+        if self.time_shown() {
+            let hidden: Vec<sessions::Age> = sidebar
+                .days
+                .iter()
+                .filter(|day| day.hides(id))
+                .map(|day| day.age)
+                .collect();
+            self.unfolded_days.extend(hidden);
+            return;
+        }
+        let hidden: Vec<usize> = sidebar
             .groups
             .iter()
             .filter(|(_, listing)| listing.hides(id))
@@ -875,6 +897,20 @@ impl Shell {
                         .flat_map(|(_, rows)| rows.iter().map(archived_key)),
                 )
                 .collect()
+        } else if self.time_shown() {
+            // By time: the view button and the `+` before it, Needs you's rows,
+            // then every day group's rows.
+            let sidebar = self.sidebar(cx);
+            [NEW_BUTTON.to_string(), VIEW_MENU.to_string()]
+                .into_iter()
+                .chain(sidebar.needs.iter().map(|(_, entry)| needs_key(entry)))
+                .chain(
+                    sidebar
+                        .days
+                        .iter()
+                        .flat_map(|day| day.shown().iter().map(|(_, entry)| row_key(entry))),
+                )
+                .collect()
         } else {
             let sidebar = self.sidebar(cx);
             std::iter::once(VIEW_MENU.to_string())
@@ -980,6 +1016,13 @@ impl Shell {
     pub fn focus_session_row(&mut self, id: &str, cx: &mut Context<Self>) {
         self.focus_row = Some(id.to_string());
         cx.notify();
+    }
+
+    /// Whether the keyboard is on the row `key` (a test asks).
+    #[must_use]
+    pub fn row_is_focused(&self, key: &str, window: &Window) -> bool {
+        self.row_handle(key)
+            .is_some_and(|handle| handle.is_focused(window))
     }
 
     /// The handle of the row `key`, once it has been drawn.
@@ -1190,15 +1233,22 @@ mod tests {
         );
         let mut view = target(None, None);
         view.view = true;
-        assert_eq!(items(&view), [Item::ViewWorkspaces, Item::ViewArchived]);
         assert_eq!(
-            [Item::ViewWorkspaces, Item::ViewArchived].map(Item::view),
-            [Some(View::Workspaces), Some(View::Archived)]
+            items(&view),
+            [Item::ViewWorkspaces, Item::ViewTime, Item::ViewArchived]
+        );
+        assert_eq!(
+            [Item::ViewWorkspaces, Item::ViewTime, Item::ViewArchived].map(Item::view),
+            [
+                Some(View::Workspaces),
+                Some(View::Time),
+                Some(View::Archived)
+            ]
         );
         assert_eq!(Item::Archive.view(), None);
         assert!(
-            Item::ViewArchived.ends() && !Item::ViewWorkspaces.ends(),
-            "a separator between By workspace and Archived"
+            Item::ViewArchived.ends() && !Item::ViewWorkspaces.ends() && !Item::ViewTime.ends(),
+            "a separator between the two ways of grouping and Archived"
         );
     }
 
@@ -1229,6 +1279,6 @@ mod tests {
         assert!((unsaved - (10. + 2. * 28. + 11.)).abs() < f32::EPSILON);
         let mut view = target(None, None);
         view.view = true;
-        assert!((menu_height(&view) - (10. + 2. * 28. + 11.)).abs() < f32::EPSILON);
+        assert!((menu_height(&view) - (10. + 3. * 28. + 11.)).abs() < f32::EPSILON);
     }
 }

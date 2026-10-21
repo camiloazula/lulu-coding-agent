@@ -51,6 +51,12 @@ pub enum Act {
     /// The sidebar's column lists this view (the View menu, the palette, the
     /// button at the search).
     View(View),
+    /// The next session along the ones last in front: the previous one, then
+    /// further back while `ctrl` is held (`⌃⇥`).
+    RecentNext,
+    /// The other way along them: the one least recently in front first
+    /// (`⌃⇧⇥`).
+    RecentPrevious,
     /// Show or hide the sidebar (`⌘B`).
     ToggleSidebar,
     /// The Help window's About section.
@@ -76,6 +82,8 @@ impl Act {
             Self::CloseWorkspace => "Close workspace".to_string(),
             Self::ArchiveSession => "Archive session".to_string(),
             Self::View(view) => view.words().to_string(),
+            Self::RecentNext => "Next recent session".to_string(),
+            Self::RecentPrevious => "Previous recent session".to_string(),
             Self::ToggleSidebar => "Toggle sidebar".to_string(),
             Self::About => format!("About {}", crate::APP_NAME),
         }
@@ -102,6 +110,8 @@ impl Act {
             | Self::Commit
             | Self::CloseWorkspace
             | Self::View(_)
+            | Self::RecentNext
+            | Self::RecentPrevious
             | Self::ToggleSidebar => Some(WORKSPACE),
         }
     }
@@ -368,6 +378,20 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(
         Sessions,
         "",
+        "Next recent session",
+        "Across workspaces, in the order they were last in front: the one before this, then further back while ⌃ is held, with a chooser; ⌃ let go ends it",
+    )
+    .chords(&[chord("ctrl-tab", Act::RecentNext)]),
+    Binding::new(
+        Sessions,
+        "",
+        "Previous recent session",
+        "The other way: the session least recently in front first",
+    )
+    .chords(&[chord("ctrl-shift-tab", Act::RecentPrevious)]),
+    Binding::new(
+        Sessions,
+        "",
         "Close workspace",
         "Its sessions close with it; a turn or a question waiting asks first",
     )
@@ -395,7 +419,7 @@ pub const BINDINGS: &[Binding] = &[
         Sessions,
         "esc",
         "Back to sessions",
-        "On a row of the Archived view; the view menu at the search field, or View in the menu bar, goes there",
+        "On a row of the Archived view; the view menu at the search field, or View in the menu bar, goes there. By workspace and By time are in the same menu, and the choice is kept",
     ),
     Binding::new(
         Sessions,
@@ -679,6 +703,8 @@ mod tests {
             (Act::CloseWorkspace, "⇧⌘W"),
             (Act::ArchiveSession, "⇧⌘A"),
             (Act::ToggleSidebar, "⌘B"),
+            (Act::RecentNext, "⌃⇥"),
+            (Act::RecentPrevious, "⌃⇧⇥"),
         ] {
             assert_eq!(
                 for_act(act).map(Binding::label).as_deref(),

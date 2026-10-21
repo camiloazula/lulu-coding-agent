@@ -74,32 +74,30 @@ Six rules, in the spirit of `app.md` §3:
 1. **A session is a row and its state is on the row**, one list per workspace
    by last activity. Built: `app.md` §7.
 2. **One axis.** The column is grouped **by workspace** (the default) or **by
-   time** (Today, Yesterday, Last 7 days, Older across every workspace, each
-   row then naming its workspace). Never both.
+   time**. Never both. Built: `app.md` §7.
 3. **Needs you comes first**, a mirror across workspaces. Built: `app.md` §7.
-4. **Pin and archive.** Pin keeps a session at the top of its workspace;
-   archive (built, `app.md` §7) takes it out of the column, kept and
-   searchable, with an Archived list to bring it back. Delete stays in the menu, last and in `err`.
+4. **Pin and archive.** Pin keeps a session at the top of its workspace
+   (deferred: [backlog](../backlog.md)); archive (built, `app.md` §7) takes it
+   out of the column, kept and searchable, with an Archived list to bring it
+   back. Delete stays in the menu, last and in `err`.
 5. **A session may own a worktree.** New session in a worktree gives it a
    checkout and a branch of its own under the workspace's folder; it is listed
    under its workspace, with its branch on the row. The branch in the strip is
    the session's.
-6. **Nothing is arranged by hand but the workspaces** (built, `app.md` §7); pin
-   is the later alternative to dragging sessions.
+6. **Nothing is arranged by hand but the workspaces** (built, `app.md` §7).
 
 ### 3.1 The column
 
 ```
 ┌ sidebar ──────────────────┐
 │ ● ● ●                  ⌷  │
-│ 🔍 Search sessions   ⇧⌘F ⌥│   ⌥ = view menu: by workspace / by time / Archived
+│ 🔍 Search sessions   ⇧⌘F ⌥│   ⌥ = view menu (built, `app.md` §7)
 │                           │
 │ NEEDS YOU                 │   mirror of every workspace's ⊘ ▲ ✓ rows
 │ ⊘ Refactor the bridge     │   waiting on you · coco-mcp
 │ ✓ Explain capabilities/   │   done · lulu-coding-agent
 │                           │
 │ LULU-CODING-AGENT  main + │   header: name, branch, new session; … menu
-│ ★ Sidebar sessions design │   pinned, on top
 │ ⠋ Explain capabilities/   │   running 14s
 │ ▌ Markdown in the app's   │   just now        ← in front, accent bar
 │ ⎇ Shell card words        │   ⎇ lulu/shell-card · 2h      ← a worktree session
@@ -116,38 +114,25 @@ Six rules, in the spirit of `app.md` §3:
 └───────────────────────────┘
 ```
 
-- **By time** (the view menu): the same rows under Today, Yesterday, Last 7
-  days, Older across every workspace, newest first, each row's meta naming its
-  workspace after the time (`2h · lulu-coding-agent`), the workspace headers
-  gone and `+` on the search row. The choice is kept (`app-state.json`,
-  `group_by`). This is the view for "what did I do today across everything";
-  by workspace is the default because the work is per folder.
 - **The row** stays 30 px and one line: glyph, title, meta; under the pointer
   the meta gives way to the pencil and `…` as today. Two additions: a
   worktree session's glyph, when it is idle, is `⎇` (`hint`), and its meta
   reads its branch before the time (`⎇ lulu/shell-card · 2h`), cut from the
-  left when long; a pinned idle session's glyph is `★`. State wins over both
-  (`⠋` while it runs, `⊘` while it waits).
-- **The menu** of a row gains Pin / Unpin, after Rename `F2` (the rest is
-  built, `app.md` §7). The header's menu gains New session in a worktree
-  `⌥⌘N`, after New session.
-- **The view menu** (built, `app.md` §7) gains **By time**, between By workspace
-  and the separator.
-- **Keys**: `ctrl-tab` and
-  `ctrl-shift-tab` cycle the sessions in the order they were last in front,
-  as Zed and the Claude app do; a chooser pops after the key is held, as a
-  window switcher does.
+  left when long. State wins over it (`⠋` while it runs, `⊘` while it waits).
+- **The menu**: the header's menu gains New session in a worktree `⌥⌘N`, after
+  New session (the rest is built, `app.md` §7).
 
 ### 3.2 Pin
 
-A pin is a session id in `app-state.json` (`pinned`, in order pinned). A
-pinned session is first in its workspace group, above the active ones. It is
-not detached from its workspace and there is no Pinned section: the two
-peers that made one got the complaint "where did it go" (the Claude app) or
-had to say pinning "only changes where it appears" (Codex). A pin outlives
-the session's close and the app's quit; archiving or deleting a session
-unpins it. The row's meta reads the time or the state as any row's; `★` is
-the glyph.
+**Deferred** (decision 5 of epic #533, [backlog](../backlog.md)) until a day of
+use with archive and the activity sort still asks for it. What it would be: a
+session id in `app-state.json` (`pinned`, in order pinned); a pinned session
+first in its workspace group, above the active ones; not detached from its
+workspace and no Pinned section (the two peers that made one got the complaint
+"where did it go" (the Claude app) or had to say pinning "only changes where it
+appears" (Codex)); a pin outlives the session's close and the app's quit, and
+archiving or deleting a session unpins it; `★` the idle glyph, the row's menu
+gaining Pin / Unpin after Rename `F2`.
 
 ### 3.3 Archive
 
@@ -204,10 +189,10 @@ under its workspace.
 | `agent` | `agent::worktree` (add under `.lulu/worktrees`, name from the title, list, remove, the asks' words); `title::set` renames an unpushed, commit-less worktree branch |
 | `capability-workspace-context` | nothing: the request's branch is read from the session's cwd already, a linked worktree's included |
 | `cli` | `lulu --worktree` |
-| `app` `directory.rs` | by-time groups as a section beside the workspace groups; pinned first in a workspace's list; `same_directory` folds a worktree into its workspace |
-| `app` `window_state.rs` | `pinned`, `group_by`, `collapsed` |
-| `app` `views/sidebar.rs`, `shell/rows.rs` | the by-time section and its headings, the `★` and `⎇` glyphs, the branch in the meta, By time in the view menu, Pin in the row's menu, the header's new items |
-| `app` `views/shell*` | `ctrl-tab` switcher, `⌥⌘N`, the worktree asks on a card of the window's (the Close ask's) |
+| `app` `directory.rs` | `same_directory` folds a worktree into its workspace |
+| `app` `window_state.rs` | `pinned` (deferred with pin); `collapsed` was never built: the fold is not kept between launches (`app.md` §7) |
+| `app` `views/sidebar.rs`, `shell/rows.rs` | the `⎇` glyph, the branch in the meta, the header's new items |
+| `app` `views/shell*` | `⌥⌘N`, the worktree asks on a card of the window's (the Close ask's) |
 | `app.md` §7, §13 | rewritten for each ticket as it lands; the Sidebar boards redrawn (`tests/screenshots/sidebar.rs`); Help's Sidebar keys |
 
 ## 5. In what order
@@ -216,8 +201,8 @@ Each is a PR; the first alone fixes most of §1.
 
 1. **One list, Needs you.** Built (#534): `app.md` §7.
 2. **Archive.** Built (#535, #536): `app.md` §7. (§1 item 5.)
-3. **Pin, by-time view.** `pinned` and `group_by` in `app-state.json`; the
-   view menu; `ctrl-tab`.
+3. **By time, the view menu, `ctrl-tab`.** Built (#537): `app.md` §7. Pin is
+   deferred (§3.2).
 4. **A session in a worktree.** `agent::worktree`, `⌥⌘N`, the row's branch,
    the fold of `.lulu/worktrees/` into its workspace, the asks on leaving,
    `lulu --worktree`. (§1 item 4.)
@@ -236,7 +221,7 @@ after the sessions land, since it needs the shell card's recorded run.
 
 ## 7. Decisions taken here, to be overturned if you see it differently
 
-- **Needs you mirrors, Pin stays in place.** Both chosen against detaching,
+- **Needs you mirrors, Pin would stay in place.** Both chosen against detaching,
   on the peers' complaints. The cost is a row drawn twice while a session
   waits; the gain is that nothing ever leaves its workspace.
 - **By workspace is the default, by time the alternative.** Not the Claude

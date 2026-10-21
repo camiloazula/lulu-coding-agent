@@ -199,13 +199,15 @@ pub enum Chrome {
     Back,
     /// The sidebar's view menu.
     View,
+    /// The view that groups the sessions by time, in the view menu.
+    Time,
     /// The view in use, in the view menu.
     Checked,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
@@ -229,6 +231,7 @@ impl Chrome {
         Self::Restore,
         Self::Back,
         Self::View,
+        Self::Time,
         Self::Checked,
     ];
 
@@ -257,6 +260,7 @@ impl Chrome {
             Self::Restore => IconName::ArchiveRestore,
             Self::Back => IconName::ArrowLeft,
             Self::View => IconName::SlidersHorizontal,
+            Self::Time => IconName::Calendar,
             Self::Checked => IconName::Check,
         }
     }

@@ -1,6 +1,7 @@
 //! What the app keeps between launches (`app.md` §6): the window's size, the
 //! review pane's width, whether it was open and on which tab, the Settings
-//! window's size, whether the sidebar is shown and the workspaces that were open. A
+//! window's size, whether the sidebar is shown, the workspaces that were open
+//! and how the sidebar groups the sessions (by workspace or by time). A
 //! small JSON file in the Lulu home, written by the app and nothing else: the
 //! sessions themselves are the memory capability's and are not in it, and
 //! neither is how they are arranged (the list is by last activity, the fold
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::directory::GroupBy;
 use crate::views::Tab;
 
 /// The file's name in the Lulu home.
@@ -39,6 +41,30 @@ pub struct WindowState {
     /// The workspaces in the sidebar, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workspaces: Vec<PathBuf>,
+    /// How the sidebar groups the sessions: by workspace or by time.
+    #[serde(
+        default,
+        deserialize_with = "lenient_group_by",
+        skip_serializing_if = "is_default_group"
+    )]
+    pub group_by: GroupBy,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if hands the field by reference"
+)]
+fn is_default_group(by: &GroupBy) -> bool {
+    *by == GroupBy::default()
+}
+
+/// A grouping this build does not know (a later build's, a hand edit) is the
+/// default, by workspace: the rest of the file is kept.
+fn lenient_group_by<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<GroupBy, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 /// A tab this build does not know (a later build's, a hand edit) is the
@@ -113,6 +139,7 @@ mod tests {
             settings_size: Some((1100., 760.)),
             sidebar_hidden: true,
             workspaces: vec![PathBuf::from("/a"), PathBuf::from("/b")],
+            group_by: GroupBy::Time,
         };
         state.save(&path).unwrap();
         assert_eq!(WindowState::load(&path), state);
@@ -133,6 +160,31 @@ mod tests {
         assert!(state.pane_open);
         assert_eq!(state.size, Some((1200., 800.)));
         assert_eq!(state.workspaces, [PathBuf::from("/a")]);
+    }
+
+    #[test]
+    fn the_grouping_is_kept_and_one_this_build_does_not_know_costs_only_the_grouping() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(&path, r#"{"workspaces":["/a"],"group_by":"time"}"#).unwrap();
+        assert_eq!(WindowState::load(&path).group_by, GroupBy::Time);
+        for unknown in [r#""project""#, "3", "null", r#""""#] {
+            std::fs::write(
+                &path,
+                format!(r#"{{"pane_open":true,"group_by":{unknown},"workspaces":["/a"]}}"#),
+            )
+            .unwrap();
+            let state = WindowState::load(&path);
+            assert_eq!(state.group_by, GroupBy::Workspace, "{unknown}");
+            assert!(state.pane_open, "the rest is kept: {unknown}");
+            assert_eq!(state.workspaces, [PathBuf::from("/a")]);
+        }
+        // Absent, it is the default, which is not written.
+        std::fs::write(&path, r#"{"workspaces":["/a"]}"#).unwrap();
+        let state = WindowState::load(&path);
+        assert_eq!(state.group_by, GroupBy::Workspace);
+        state.save(&path).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("group_by"));
     }
 
     #[test]

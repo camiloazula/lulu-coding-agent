@@ -88,6 +88,8 @@ pub fn model() -> Vec<MenuModel> {
                     name: "Sessions".to_string(),
                     items: (1..=9).map(|n| item(Act::Switch(n))).collect(),
                 },
+                item(Act::RecentNext),
+                item(Act::RecentPrevious),
                 Entry::Separator,
                 item(Act::ArchiveSession),
                 Entry::Separator,
@@ -105,6 +107,7 @@ pub fn model() -> Vec<MenuModel> {
                 item(Act::Commit),
                 Entry::Separator,
                 item(Act::View(View::Workspaces)),
+                item(Act::View(View::Time)),
                 item(Act::View(View::Archived)),
                 Entry::Separator,
                 item(Act::CycleMode),
@@ -226,8 +229,12 @@ mod tests {
         assert!(items("File").contains(&"Archive session".to_string()));
         let view = items("View");
         assert!(view.contains(&"By workspace".to_string()));
+        assert!(view.contains(&"By time".to_string()));
         assert!(view.contains(&"Archived".to_string()));
         assert!(acts().contains(&Act::View(View::Archived)));
+        assert!(acts().contains(&Act::View(View::Time)));
+        assert!(items("File").contains(&"Next recent session".to_string()));
+        assert!(items("File").contains(&"Previous recent session".to_string()));
     }
 
     #[test]
