@@ -837,7 +837,32 @@ The window (`clients/app/src/views/settings/`, its sections and commands in
   default text editor (`open -t`), and one that starts with `-` is refused;
   the transcript's links read it at once. The theme is applied to every window
   as it is chosen and read at start (`auto` follows the system, live; §4). Notifications and sound are saved and read by the code that posts a
-  notification (§13). Logs and telemetry are the TUI's
+  notification (§13). Under the Notifications switch a row, **macOS**, says
+  what the system allows Lulu to post (`authorization::Authorization`, the one
+  place that asks): *macOS allows notifications for Lulu*; *Notifications for
+  Lulu are turned off in macOS* with **Open System Settings…** (the
+  Notifications pane on Lulu's row, by bundle id); *macOS has not answered yet*
+  with **Ask macOS** (before the first answer), and with **Ask macOS** and
+  **Open System Settings…** when macOS answered with an error and no decision
+  (below); and outside an app bundle (`cargo run`, the headless boards)
+  *Notifications need the Lulu app: build it with just bundle*, with no button.
+  With Lulu's own switch off the row says *Lulu's notifications are off* and
+  the app does not ask macOS. There is no "not asked yet" state: the only call
+  is `requestAuthorization`, which prompts the first time and then reports the
+  answer: `granted` is Allowed; `granted` false with no error is turned off;
+  `granted` false with an error is the error case. Reading the settings
+  without asking (`getNotificationSettings`), or the error itself, would need
+  `unsafe`, and the workspace forbids `unsafe`. The error case was seen from
+  the bundle: the handler fires within 40 ms with an error and `granted` false
+  while usernoted's alert panel (the prompt) comes to the front; what the
+  error means is unconfirmed (the hand check of #494), which is why that row
+  offers both buttons. **Only three things ask**: launch (with the switch on,
+  the default, once per launch), turning the switch on, and **Ask macOS**,
+  so the first real notification is never the one that asks. Opening Settings
+  and the app coming to the front do not: macOS raises its prompt again each
+  time it is asked while the person has not answered, which would be a prompt
+  on every focus; they redraw the last answer, so a change made in System
+  Settings shows after the next ask or launch. Logs and telemetry are the TUI's
   Logs tab: the switch, the level, the telemetry fields, applied at once, and
   the folder the daily files go to with `Show in Finder`.
 - **The window**: one at a time (opening it again brings it forward and shows
@@ -1086,6 +1111,7 @@ Twenty-seven boards, fifty-four references (each board is `app-<name>-dark.png` 
 | States | `app-states-dark.png`, `app-states-light.png` | 1100 × 900 | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray |
 | Palette | `app-palette-dark.png`, `app-palette-light.png` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
 | Settings window | `app-settings-providers-dark.png`, `app-settings-providers-light.png` | 1040 × 720 | The sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
+| Settings window, Editor and notifications | `app-settings-editor-dark.png`, `app-settings-editor-light.png` | 1040 × 720 | The Editor box, the Notifications switch and, under it, the macOS row in its outside-a-bundle state (the headless boards run outside one): notifications need the Lulu app, no button; the other states are asserted, not drawn |
 | Help window | `app-help-dark.png`, `app-help-light.png` | 1040 × 720 | The sections, Keys by context with the key first on each row |
 | File dialog | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the dialog centred on the workspace shaped like the palette, its filter first with `clients/cli/src/` as a muted prefix before `tu`, the names that start with it first, a folder among them, the matched letters in `accent` bold and their folder muted, `folder · 3 files` or a size on the right, two rows checked, and the workspace with `2 selected` on the footer's left and the keys on its right |
 | Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): NEEDS YOU with a session that ended and one that waits, each with its workspace after the state; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; a row under the pointer with its pencil and `…` and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
@@ -1331,7 +1357,10 @@ Where several sessions and workspaces differ from the first design, and why:
 - **Notifications.** A question or a finished turn in a session that is not in
   front (or with the window behind) is announced: while the window is in front as
   a card at its top right, as the first design draws it; while it is behind as the
-  system's notification (gpui's, with the same buttons). Outside an app bundle
+  system's notification (gpui's, with the same buttons; it asks macOS for the
+  permission inside its first post and drops that post, so the app asks by
+  itself beforehand: at launch, with `app.notifications` on, when the switch
+  is turned on and from Settings' **Ask macOS**, never on a focus, §10). Outside an app bundle
   (`just bundle` makes one, `CONTRIBUTING.md`) the system declines to deliver, so
   a build run with `cargo run` shows nothing while the window is behind; when it comes back, the questions still waiting
   and the turns that finished unseen are cards again. A question asked while its

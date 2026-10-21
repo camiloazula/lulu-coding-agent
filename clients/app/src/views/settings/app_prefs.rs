@@ -12,6 +12,7 @@ use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled
 
 use super::kit::{self, Kind, Tone};
 use super::SettingsWindow;
+use crate::authorization::{self, Authorization};
 use crate::theme::Tokens;
 
 /// The themes the window offers, each with what it does.
@@ -24,6 +25,72 @@ const THEMES: [(ThemeChoice, &str, &str); 3] = [
     (ThemeChoice::Dark, "dark", "Always dark"),
     (ThemeChoice::Light, "light", "Always light"),
 ];
+
+/// What the Notifications row says about macOS, and the buttons it offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Standing {
+    pub words: &'static str,
+    pub tone: Tone,
+    pub buttons: &'static [Button],
+}
+
+/// What the row's button does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Button {
+    /// Ask macOS (the permission prompt, if it has not been answered).
+    Ask,
+    /// Open System Settings on Lulu's notifications.
+    OpenSystemSettings,
+}
+
+impl Button {
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Ask => "Ask macOS",
+            Self::OpenSystemSettings => "Open System Settings…",
+        }
+    }
+
+    const fn id(self) -> &'static str {
+        match self {
+            Self::Ask => "editor-macos-ask",
+            Self::OpenSystemSettings => "editor-macos-open",
+        }
+    }
+}
+
+/// The row under the Notifications switch: Lulu's own switch decides first,
+/// since with it off the app does not ask macOS and has nothing to say of it.
+pub(super) fn standing(notifications: bool, authorization: Authorization) -> Standing {
+    let (words, tone, buttons): (_, _, &[Button]) = if notifications {
+        match authorization {
+            Authorization::NoBundle => (
+                "Notifications need the Lulu app: build it with just bundle.",
+                Tone::Muted,
+                &[],
+            ),
+            Authorization::Allowed => ("macOS allows notifications for Lulu.", Tone::Ok, &[]),
+            Authorization::TurnedOff => (
+                "Notifications for Lulu are turned off in macOS.",
+                Tone::Err,
+                &[Button::OpenSystemSettings],
+            ),
+            Authorization::Unknown => ("macOS has not answered yet.", Tone::Muted, &[Button::Ask]),
+            Authorization::Errored => (
+                "macOS has not answered yet.",
+                Tone::Muted,
+                &[Button::Ask, Button::OpenSystemSettings],
+            ),
+        }
+    } else {
+        ("Lulu's notifications are off.", Tone::Hint, &[])
+    };
+    Standing {
+        words,
+        tone,
+        buttons,
+    }
+}
 
 /// Why an editor name is refused, or the name to save (`None`: the default
 /// text editor).
@@ -79,6 +146,7 @@ impl SettingsWindow {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let app = self.backend.saver.config().app;
+        let macos = standing(app.notifications(), authorization::current(cx));
         let editor = self.field(
             "a.editor",
             app.editor().unwrap_or_default(),
@@ -115,12 +183,35 @@ impl SettingsWindow {
                     SettingsWindow::on_switch(cx, |settings, on, cx| {
                         settings.backend.saver.change(move |cfg| cfg.app.notifications = Some(on));
                         settings.written(None, cx);
+                        // Turned on, it asks macOS at once if macOS has not
+                        // been asked, so the first notice is never the ask.
+                        if on {
+                            authorization::refresh(cx);
+                        }
                     }),
                 ),
                 Some((
                     "A finished turn or a waiting question posts a notification while the window is not in front.".to_string(),
                     Tone::Hint,
                 )),
+                t,
+            ),
+            kit::field(
+                "editor-macos",
+                "macOS",
+                h_flex()
+                    .gap(gpui_kit::px(10.))
+                    .items_center()
+                    .child(kit::note("editor-macos-words", macos.words, macos.tone, t))
+                    .children(macos.buttons.iter().copied().map(|button| {
+                        kit::button(button.id(), button.label(), Kind::Plain, t, move |_, _, cx| {
+                            match button {
+                                Button::Ask => authorization::refresh(cx),
+                                Button::OpenSystemSettings => authorization::open_system_settings(),
+                            }
+                        })
+                    })),
+                None,
                 t,
             ),
             kit::field(
@@ -318,6 +409,29 @@ impl SettingsWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_row_follows_lulus_switch_and_then_what_macos_says() {
+        use Authorization::{Allowed, Errored, NoBundle, TurnedOff, Unknown};
+        for authorization in [NoBundle, Allowed, TurnedOff, Unknown, Errored] {
+            let off = standing(false, authorization);
+            assert_eq!(off.words, "Lulu's notifications are off.");
+            assert!(off.buttons.is_empty(), "off asks nothing of macOS");
+        }
+        let row = |authorization| standing(true, authorization);
+        assert!(row(Allowed).buttons.is_empty());
+        assert_eq!(row(Allowed).tone, Tone::Ok);
+        assert_eq!(row(Unknown).buttons, [Button::Ask]);
+        assert_eq!(row(TurnedOff).buttons, [Button::OpenSystemSettings]);
+        assert_eq!(
+            row(Errored).buttons,
+            [Button::Ask, Button::OpenSystemSettings],
+            "an error asks again and offers the pane"
+        );
+        let bundle = row(NoBundle);
+        assert!(bundle.buttons.is_empty(), "no button outside a bundle");
+        assert!(bundle.words.contains("just bundle"));
+    }
 
     #[test]
     fn an_editor_is_a_name_or_empty_and_never_an_option() {

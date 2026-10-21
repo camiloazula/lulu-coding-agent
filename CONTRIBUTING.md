@@ -173,10 +173,12 @@ configured and `/mode` on `default` (the app asks before a command):
 2. Send `Run echo bundle-check with your shell tool.` and, at once, bring another
    application in front (`⌘Tab`) so that the window is behind when the question
    comes (a local model answers in seconds).
-3. The first notification makes macOS ask whether Lulu may send notifications:
-   choose Allow, and keep Lulu running until you have. (Quitting with the prompt
-   open, or Don't Allow, records a refusal under the bundle id; undo it in System
-   Settings › Notifications › Lulu.) A banner titled with the folder and the
+3. With Notifications on (the default), Lulu asks macOS at launch whether it
+   may send notifications, so the prompt is up when the window opens: choose
+   Allow, and keep Lulu running until you have. (Quitting with the prompt
+   open, or Don't Allow, records a refusal under the bundle id; undo it in
+   System Settings › Notifications › Lulu, or from Lulu's Settings › Editor and
+   notifications, whose macOS row says what macOS last answered and opens that pane.) A banner titled with the folder and the
    session says `Run a command? echo bundle-check in <folder>`, and the dock icon
    shows a `1`.
 4. Hover the banner (or press Options) and press **Allow once**: the banner and
