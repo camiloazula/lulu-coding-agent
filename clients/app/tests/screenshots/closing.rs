@@ -303,12 +303,13 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
         cx.update(|cx| rig.shell.read(cx).menu_words()),
         [
             "New session",
+            "New session in a worktree",
             "Reveal folder",
             "Archive all done",
             "Close workspace"
         ]
     );
-    click(&mut cx, rig.handle, ("menu-item", 3_usize));
+    click(&mut cx, rig.handle, ("menu-item", 4_usize));
     render(&mut cx, rig.handle);
     assert_eq!(asked(&mut cx, &rig), None);
     cx.update(|cx| {

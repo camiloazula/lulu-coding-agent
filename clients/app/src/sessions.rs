@@ -3,7 +3,7 @@
 //! group of days it falls in. The app adds nothing to what is saved.
 
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use agent::capabilities_core::SessionMeta;
 
@@ -67,10 +67,36 @@ impl Age {
     }
 }
 
+/// The worktree a session ran in (`app.md` §7): its own checkout and branch
+/// under `<workspace>/.lulu/worktrees/`, which the session is listed with its
+/// workspace for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tree {
+    /// The worktree's folder: where the session ran.
+    pub folder: PathBuf,
+    /// The branch it is on, read off the window's thread; none until read, and
+    /// when `HEAD` is detached.
+    pub branch: Option<String>,
+}
+
+impl Tree {
+    /// The worktree of a session saved in `cwd`, or none when it ran in a
+    /// workspace's own folder.
+    #[must_use]
+    pub fn of(cwd: &Path) -> Option<Self> {
+        agent::worktree::of_cwd(cwd).map(|_| Self {
+            folder: cwd.to_path_buf(),
+            branch: None,
+        })
+    }
+}
+
 /// One row of the sidebar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRow {
     pub id: String,
+    /// The worktree it ran in, when it did.
+    pub tree: Option<Tree>,
     /// What it is called: the name it was given (`/title`, the sidebar's
     /// Rename), else the first line of its first message, or `New session`
     /// when it has none yet.
@@ -130,6 +156,23 @@ where
     }
 }
 
+/// The branches already read for the worktrees of `known` are kept by the rows
+/// of the same sessions in `fresh`, a listing read again: a branch is read
+/// apart from the listing, and a row without one would flicker until it is.
+pub fn carry_branches(known: &[SessionRow], fresh: &mut [SessionRow]) {
+    for row in fresh {
+        let Some(tree) = row.tree.as_mut().filter(|tree| tree.branch.is_none()) else {
+            continue;
+        };
+        tree.branch = known
+            .iter()
+            .find(|old| old.id == row.id)
+            .and_then(|old| old.tree.as_ref())
+            .filter(|old| old.folder == tree.folder)
+            .and_then(|old| old.branch.clone());
+    }
+}
+
 /// The sidebar's rows for `sessions`, as of `now`, their days read in `zone`.
 pub fn rows(
     sessions: Vec<SessionMeta>,
@@ -142,6 +185,7 @@ pub fn rows(
             let saved =
                 chrono::DateTime::parse_from_rfc3339(&meta.timestamp).map(|then| then.to_utc());
             SessionRow {
+                tree: Tree::of(Path::new(&meta.cwd)),
                 age: saved.map_or(Age::Older, |then| Age::of(then, now, zone)),
                 at: saved.unwrap_or(chrono::DateTime::UNIX_EPOCH),
                 title: meta
@@ -155,10 +199,16 @@ pub fn rows(
         .collect()
 }
 
-/// Whether a session saved in `saved` ran in `wanted`: the same folder once
-/// both are resolved, as the ACP server decides it.
-fn same_directory(saved: &str, wanted: &Path) -> bool {
+/// Whether a session saved in `saved` belongs to the workspace `wanted`: it
+/// ran in the same folder once both are resolved, as the ACP server decides
+/// it, or in a worktree under `<wanted>/.lulu/worktrees/` (a session in a
+/// worktree is a session of its workspace, `app.md` §7).
+#[must_use]
+pub fn same_directory(saved: &str, wanted: &Path) -> bool {
     let saved = Path::new(saved);
+    if agent::worktree::belongs_to(saved, wanted) {
+        return true;
+    }
     match (saved.canonicalize(), wanted.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
         _ => saved == wanted,
@@ -213,6 +263,7 @@ mod tests {
             [
                 SessionRow {
                     id: "a".to_string(),
+                    tree: None,
                     title: "map the shell card".to_string(),
                     when: "2h ago".to_string(),
                     age: Age::Today,
@@ -220,6 +271,7 @@ mod tests {
                 },
                 SessionRow {
                     id: "c".to_string(),
+                    tree: None,
                     title: "New session".to_string(),
                     when: "yesterday".to_string(),
                     age: Age::Yesterday,
@@ -227,6 +279,61 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// A session that ran in `<workspace>/.lulu/worktrees/<name>` is a session
+    /// of its workspace, listed with it and not as a workspace of its own (the
+    /// bug Codex had for months); another workspace's worktree is not.
+    #[test]
+    fn a_session_in_a_worktree_is_listed_under_its_workspace() {
+        let here = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let tree = |root: &Path, name: &str| {
+            root.join(".lulu/worktrees")
+                .join(name)
+                .to_string_lossy()
+                .into_owned()
+        };
+        let cwd = here.path().to_string_lossy().into_owned();
+        let all = [
+            meta("a", &cwd, "2026-10-17T10:00:00Z", Some("in the folder")),
+            meta(
+                "b",
+                &tree(here.path(), "ab12cd34"),
+                "2026-10-17T11:00:00Z",
+                Some("in a worktree"),
+            ),
+            meta(
+                "c",
+                &tree(elsewhere.path(), "ef56ab78"),
+                "2026-10-17T11:30:00Z",
+                Some("in another workspace's worktree"),
+            ),
+            meta(
+                "d",
+                &format!("{}/src", tree(here.path(), "gone0000")),
+                "2026-10-17T09:00:00Z",
+                None,
+            ),
+        ];
+        let listed = futures::executor::block_on(workspace_sessions(
+            |n| std::future::ready(all.iter().take(n).cloned().collect()),
+            here.path(),
+        ));
+        let ids: Vec<&str> = listed.iter().map(|meta| meta.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "d"], "a worktree whose folder is gone too");
+        let rows = rows(listed, at("2026-10-17T12:00:00Z"), Zone::Utc);
+        assert_eq!(rows[0].tree, None);
+        assert_eq!(
+            rows[1].tree,
+            Some(Tree {
+                folder: PathBuf::from(tree(here.path(), "ab12cd34")),
+                branch: None,
+            })
+        );
+        assert!(rows[2].tree.is_some(), "a folder in the worktree is its");
+        assert!(same_directory(&tree(here.path(), "x"), here.path()));
+        assert!(!same_directory(&tree(here.path(), "x"), elsewhere.path()));
     }
 
     #[test]

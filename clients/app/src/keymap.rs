@@ -28,6 +28,9 @@ pub enum Act {
     CycleMode,
     /// A session in the current workspace (`⌘N`).
     NewSession,
+    /// A session in a worktree of its own, under the current workspace
+    /// (`⌥⌘N`).
+    NewWorktreeSession,
     /// Open another workspace (`⌘O`).
     OpenWorkspace,
     /// Search sessions (`⇧⌘F`).
@@ -72,6 +75,7 @@ impl Act {
             Self::Palette => "Commands".to_string(),
             Self::CycleMode => "Cycle mode".to_string(),
             Self::NewSession => "New session".to_string(),
+            Self::NewWorktreeSession => "New session in a worktree".to_string(),
             Self::OpenWorkspace => "Open workspace".to_string(),
             Self::SearchSessions => "Search sessions".to_string(),
             Self::Switch(n) => format!("Switch to session {n}"),
@@ -103,6 +107,7 @@ impl Act {
             | Self::Command(_) => None,
             Self::CycleMode
             | Self::NewSession
+            | Self::NewWorktreeSession
             | Self::OpenWorkspace
             | Self::SearchSessions
             | Self::Switch(_)
@@ -356,6 +361,13 @@ pub const BINDINGS: &[Binding] = &[
     ),
     Binding::new(Sessions, "", "New session", "In the current workspace")
         .chords(&[chord("cmd-n", Act::NewSession)]),
+    Binding::new(
+        Sessions,
+        "",
+        "New session in a worktree",
+        "A checkout and a branch of its own under the workspace; the folder is left alone",
+    )
+    .chords(&[chord("alt-cmd-n", Act::NewWorktreeSession)]),
     Binding::new(Sessions, "", "Open workspace", "").chords(&[chord("cmd-o", Act::OpenWorkspace)]),
     Binding::new(
         Sessions,
@@ -694,6 +706,7 @@ mod tests {
         for (act, key) in [
             (Act::Palette, "⌘K"),
             (Act::NewSession, "⌘N"),
+            (Act::NewWorktreeSession, "⌥⌘N"),
             (Act::OpenWorkspace, "⌘O"),
             (Act::SearchSessions, "⇧⌘F"),
             (Act::Switch(4), "⌘1…9"),

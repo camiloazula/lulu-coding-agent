@@ -18,6 +18,7 @@ use std::sync::Arc;
 use gpui_kit::{App, Context, Window};
 
 use super::closing::{sessions, Ask, Closing};
+use super::trees::{self, Departure, Removal};
 use super::Shell;
 use crate::directory::{self, View};
 use crate::sessions::SessionRow;
@@ -103,12 +104,30 @@ impl Shell {
     /// no list holds (its id was reserved and nothing saved, a first turn that
     /// failed) is closed only if the store has it.
     pub fn archive_session(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session_in_use(id, cx) {
+            self.archive_checked(id, None, window, cx);
+            return;
+        }
+        // A session in a worktree leaves it: removed when nothing in it is
+        // uncommitted, else after you say (`trees.rs`); then it is archived.
+        self.decide_tree(id, Departure::Archive, window, cx);
+    }
+
+    /// Archive the session `id`, its worktree (if it had one) to be removed as
+    /// `removal` says once the session is put away.
+    pub(super) fn archive_checked(
+        &mut self,
+        id: &str,
+        removal: Option<Removal>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(env) = self.env.clone() else {
             return;
         };
         let in_use = self.session_in_use(id, cx);
         if in_use || self.is_listed(id) {
-            self.archive_now(id, in_use, window, cx);
+            self.archive_now(id, in_use, removal, window, cx);
             return;
         }
         let (memory, wanted) = (Arc::clone(&env.memory), id.to_string());
@@ -120,7 +139,7 @@ impl Shell {
             let saved = saved.await.unwrap_or(false);
             let _ = this.update_in(cx, |shell, window, cx| {
                 if saved {
-                    shell.archive_now(&id, false, window, cx);
+                    shell.archive_now(&id, false, removal, window, cx);
                 } else {
                     shell.say(agent::present::ARCHIVE_NOTHING_SAVED, cx);
                 }
@@ -130,8 +149,15 @@ impl Shell {
     }
 
     /// Close the open session `id` (unless `in_use`: the SDK then says why not)
-    /// and archive it.
-    fn archive_now(&mut self, id: &str, in_use: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// and archive it; its worktree is removed after, as `removal` says.
+    fn archive_now(
+        &mut self,
+        id: &str,
+        in_use: bool,
+        removal: Option<Removal>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(env) = self.env.clone() else {
             return;
         };
@@ -156,16 +182,32 @@ impl Shell {
             for op_tx in stops {
                 fleet.close(&op_tx).await;
             }
-            agent::sessions::archive_current(memory.as_ref(), Some(&wanted), in_use).await
+            let outcome =
+                agent::sessions::archive_current(memory.as_ref(), Some(&wanted), in_use).await;
+            // The worktree goes with the session once it is put away, its
+            // agent stopped; the branch stays.
+            let freed = match (&outcome, removal) {
+                (agent::sessions::Outcome::Archived(_), Some(removal)) if !in_use => {
+                    trees::remove(removal).await
+                }
+                _ => None,
+            };
+            (outcome, freed)
         });
         cx.spawn(async move |this, cx| {
-            let said = match archived.await {
-                Ok(outcome) => outcome.words().to_string(),
-                Err(failed) => agent::present::session_archive_failed(true, &failed.to_string()),
+            let (said, freed) = match archived.await {
+                Ok((outcome, freed)) => (outcome.words().to_string(), freed),
+                Err(failed) => (
+                    agent::present::session_archive_failed(true, &failed.to_string()),
+                    None,
+                ),
             };
             let _ = this.update(cx, |shell, cx| {
                 shell.end_change(&ids);
                 shell.say(&said, cx);
+                if let Some(freed) = freed {
+                    shell.say(&freed, cx);
+                }
                 shell.refresh_groups(cx);
             });
         })
@@ -352,6 +394,12 @@ impl Shell {
         if ids.is_empty() {
             return;
         }
+        // The worktrees of these sessions: a batch is not asked about each, so
+        // those with nothing uncommitted are removed and the rest are kept.
+        let worktrees: Vec<(std::path::PathBuf, String)> = idle
+            .iter()
+            .filter_map(|entry| agent::worktree::of_cwd(&entry.tree.as_ref()?.folder))
+            .collect();
         let mut places: Vec<usize> = idle.iter().filter_map(|entry| entry.slot).collect();
         places.sort_unstable();
         let front_goes = places.contains(&self.front);
@@ -376,16 +424,31 @@ impl Shell {
             for id in &wanted {
                 outcomes.push(agent::sessions::archive(memory.as_ref(), id, true, false).await);
             }
-            outcomes
+            // Only once every session is put away.
+            let all = outcomes
+                .iter()
+                .all(|outcome| matches!(outcome, agent::sessions::Outcome::Archived(_)));
+            let trouble = if all {
+                trees::remove_clean(worktrees).await
+            } else {
+                None
+            };
+            (outcomes, trouble)
         });
         cx.spawn(async move |this, cx| {
-            let said = match archived.await {
-                Ok(outcomes) => archived_words(&outcomes),
-                Err(failed) => agent::present::session_archive_failed(true, &failed.to_string()),
+            let (said, trouble) = match archived.await {
+                Ok((outcomes, trouble)) => (archived_words(&outcomes), trouble),
+                Err(failed) => (
+                    agent::present::session_archive_failed(true, &failed.to_string()),
+                    None,
+                ),
             };
             let _ = this.update(cx, |shell, cx| {
                 shell.end_change(&ids);
                 shell.say(&said, cx);
+                if let Some(trouble) = trouble {
+                    shell.say(&trouble, cx);
+                }
                 shell.refresh_groups(cx);
             });
         })

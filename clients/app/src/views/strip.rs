@@ -54,9 +54,12 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
         .as_ref()
         .map(|_| shell.title_of_slot(shell.front_index(), cx))
         .unwrap_or_default();
-    let (folder, branch) = shell.front_group().map_or((String::new(), None), |group| {
-        (group.name(), group.branch.clone())
-    });
+    // The workspace's name, and the branch of the session in front: its own
+    // when it works in a worktree, else the workspace's.
+    let folder = shell
+        .front_group()
+        .map_or_else(String::new, crate::directory::Group::name);
+    let branch = shell.front_branch();
     let folder_path = shell.front_group().map(|group| group.path.clone());
     let front_id = front.as_ref().and_then(|ws| ws.read(cx).current.clone());
     let editing = shell

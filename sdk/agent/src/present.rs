@@ -1172,6 +1172,90 @@ pub fn title_failed(why: &str) -> String {
     format!("Could not title the session: {why}")
 }
 
+/// A worktree was asked for and `git` is not installed.
+pub const WORKTREE_NO_GIT: &str = "A worktree needs git, and git was not found.";
+
+/// A worktree was asked for in a folder that is not in a git repository.
+pub const WORKTREE_NOT_A_REPOSITORY: &str =
+    "A worktree needs a git repository; this folder is not in one.";
+
+/// The title has nothing a branch can be named after.
+pub const WORKTREE_NO_NAME: &str = "The title has no letters or digits to name a branch with.";
+
+/// A worktree of this name is there already.
+#[must_use]
+pub fn worktree_exists(name: &str) -> String {
+    format!("A worktree named {name} is there already.")
+}
+
+/// The branch of a session's worktree is not one lulu made, so it keeps its
+/// name.
+#[must_use]
+pub fn worktree_not_ours(branch: &str) -> String {
+    format!("The worktree is on {branch}, which lulu did not make; the branch keeps its name.")
+}
+
+/// The branch has commits of its own, so it keeps its name.
+#[must_use]
+pub fn worktree_has_commits(branch: &str) -> String {
+    format!("{branch} has commits of its own; the branch keeps its name.")
+}
+
+/// The branch was pushed, so it keeps its name.
+#[must_use]
+pub fn worktree_pushed(branch: &str) -> String {
+    format!("{branch} was pushed; the branch keeps its name.")
+}
+
+/// A branch of the name the title would give is there already.
+#[must_use]
+pub fn worktree_taken(branch: &str) -> String {
+    format!("A branch named {branch} is there already; the worktree's keeps its name.")
+}
+
+/// `git` could not make, rename or remove a worktree, for `why`.
+#[must_use]
+pub fn worktree_failed(why: &str) -> String {
+    format!("Worktree failed: {why}")
+}
+
+/// A saved session ran in a worktree whose folder is gone: it runs in the
+/// workspace's folder now.
+#[must_use]
+pub fn worktree_gone(folder: &str) -> String {
+    format!("The worktree of this session is gone ({folder}); it runs in the workspace's folder.")
+}
+
+/// A session's worktree was removed; its branch stays.
+#[must_use]
+pub fn worktree_removed(branch: Option<&str>) -> String {
+    match branch {
+        Some(branch) => format!("Removed the worktree; {branch} is kept."),
+        None => "Removed the worktree.".to_string(),
+    }
+}
+
+/// What a worktree with uncommitted changes asks before it goes, under the
+/// ask's title: the files (`lines` are `git status --porcelain`'s, the first
+/// few named) and that the branch is kept.
+#[must_use]
+pub fn worktree_uncommitted(lines: &[String]) -> String {
+    const NAMED: usize = 3;
+    let names: Vec<&str> = lines
+        .iter()
+        .take(NAMED)
+        .map(|line| line.get(3..).unwrap_or(line).trim())
+        .collect();
+    let tail = match lines.len().saturating_sub(NAMED) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    format!(
+        "Uncommitted: {}{tail}. Remove deletes them; the branch is kept.",
+        names.join(", ")
+    )
+}
+
 /// A count of tokens in full, its thousands grouped: `262,144`. A limit is
 /// shown exactly, since it is compared with the engine's own settings.
 #[must_use]

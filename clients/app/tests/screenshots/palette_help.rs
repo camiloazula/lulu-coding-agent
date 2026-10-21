@@ -112,6 +112,7 @@ fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspa
                     ws.set_sessions(
                         vec![
                             SessionRow {
+                                tree: None,
                                 id: "s-0".to_string(),
                                 title: "Shell card says esc skip".to_string(),
                                 when: "now".to_string(),
@@ -119,6 +120,7 @@ fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspa
                                 at: chrono::DateTime::UNIX_EPOCH + chrono::Duration::days(1),
                             },
                             SessionRow {
+                                tree: None,
                                 id: "s-1".to_string(),
                                 title: "Chips take syn_* colours".to_string(),
                                 when: "yesterday".to_string(),

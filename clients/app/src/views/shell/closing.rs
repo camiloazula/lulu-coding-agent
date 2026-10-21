@@ -26,6 +26,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, TestSupportExt as _, Window,
 };
 
+use super::trees::{Pending, Place};
 use super::{Shell, Starting};
 use crate::directory::State;
 use crate::icons::Glyph;
@@ -49,12 +50,15 @@ pub(super) enum Closing {
     Delete(String),
     /// Archive the idle sessions of the workspace of this folder (resolved).
     ArchiveAll(PathBuf),
+    /// A session is leaving (archived or deleted) and its worktree has files
+    /// not committed: Remove them with it, or Keep the files.
+    Tree(Pending),
 }
 
 impl Closing {
     /// No key answers it: only its button does.
     const fn button_only(&self) -> bool {
-        matches!(self, Self::Delete(_) | Self::ArchiveAll(_))
+        matches!(self, Self::Delete(_) | Self::ArchiveAll(_) | Self::Tree(_))
     }
 }
 
@@ -376,6 +380,10 @@ impl Shell {
         self.asking_keys = None;
         cx.notify();
         if !close {
+            // The session still leaves; only its worktree's files are kept.
+            if let Closing::Tree(pending) = ask.what {
+                self.answer_tree(pending, false, window, cx);
+            }
             return;
         }
         match ask.what {
@@ -383,6 +391,7 @@ impl Shell {
             Closing::Workspace(path) => self.drop_workspace(&path, window, cx),
             Closing::Delete(id) => self.delete_now(&id, window, cx),
             Closing::ArchiveAll(path) => self.archive_all_now(&path, window, cx),
+            Closing::Tree(pending) => self.answer_tree(pending, true, window, cx),
         }
     }
 
@@ -493,7 +502,7 @@ impl Shell {
     fn start_empty_in(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let key = crate::directory::resolve(&path);
         let marker = Starting::New(key.clone(), self.closes_of(&key));
-        self.start(path, marker, None, window, cx);
+        self.start(path, marker, None, Place::Folder, window, cx);
     }
 
     /// The rest of a close: the badge, the notices of what is left, the

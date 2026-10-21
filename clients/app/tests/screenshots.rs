@@ -39,6 +39,10 @@ mod review;
 mod sidebar;
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/worktrees.rs"]
+mod worktrees;
+
+#[cfg(target_os = "macos")]
 #[path = "screenshots/boards.rs"]
 mod boards;
 
@@ -78,7 +82,7 @@ mod closing;
 mod macos {
     use super::{
         boards, cards, closing, commands, composer, files, golden, inspector, kept, live, markdown,
-        overlays, palette_help, sessions, settings, sidebar, theme,
+        overlays, palette_help, sessions, settings, sidebar, theme, worktrees,
     };
     use std::path::PathBuf;
 
@@ -178,6 +182,7 @@ mod macos {
                         ws.set_sessions(
                             vec![
                                 SessionRow {
+                                    tree: None,
                                     id: "s-2".to_string(),
                                     title: "how does the bridge hand calls over?".to_string(),
                                     when: "just now".to_string(),
@@ -185,6 +190,7 @@ mod macos {
                                     at: chrono::DateTime::UNIX_EPOCH + chrono::Duration::days(1),
                                 },
                                 SessionRow {
+                                    tree: None,
                                     id: "s-1".to_string(),
                                     title: "map the shell card code".to_string(),
                                     when: "yesterday".to_string(),
@@ -396,6 +402,17 @@ mod macos {
         sidebar::plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(context());
         sidebar::ctrl_tab_cycles_the_recent_sessions_across_workspaces(context());
         sidebar::the_grouping_survives_a_relaunch(context());
+        worktree_flows();
+    }
+
+    /// A session in a worktree: its row and strip, `⌥⌘N` on a real repository,
+    /// what leaving asks and the notice for a worktree that is gone.
+    fn worktree_flows() {
+        worktrees::a_worktree_session_is_listed_under_its_workspace(context());
+        worktrees::alt_cmd_n_starts_a_session_in_its_own_worktree(context());
+        worktrees::outside_a_repository_the_ask_is_refused(context());
+        worktrees::leaving_a_worktree_asks_only_when_files_are_uncommitted(context());
+        worktrees::opening_a_saved_session_in_a_worktree(context());
     }
 
     pub(crate) fn run() {
@@ -473,6 +490,11 @@ mod macos {
             sidebar::ctrl_tab_cycles_the_recent_sessions_across_workspaces(context());
             sidebar::the_grouping_survives_a_relaunch(context());
             golden::finish(false);
+            return;
+        }
+        // `-- worktree`: a session in a worktree.
+        if std::env::args().nth(1).as_deref() == Some("worktree") {
+            worktree_flows();
             return;
         }
         // `-- rows`: a session's row on real memory: its keys, rename, delete,

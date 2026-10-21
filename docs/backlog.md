@@ -770,7 +770,14 @@ badge and its notifications are written against the Metal path.
   and the activity sort still asks for it, a session cannot be kept at the top
   of its workspace. The design (a `pinned` list in `app-state.json`, `★` for
   the glyph, first in its workspace's list, unpinned on archive or delete) was
-  in the proposal's §3.2 and is in git history before the By time ticket (#537).
+  in `docs/design/app-sessions-proposal.md` §3.2, deleted with the worktree
+  ticket (#538) and in git history before it.
+- **Worktrees: not now** (#538). A worktree whose base is another branch (a
+  picker), handing a session over between the folder and a worktree (Codex), a
+  pull request from the pane. The terminal's `/archive` and `/resume` delete
+  leave a session's worktree on disk (only the app removes it, through
+  `agent::worktree`); and Archive all done keeps the worktrees that have files
+  not committed without saying which.
 - **Two workspaces with the same folder name** (two `app` folders under
   different parents) read the same in a By time row's meta and in the
   `⌃⇥` chooser; the sidebar's header has the same ambiguity. The path's parent

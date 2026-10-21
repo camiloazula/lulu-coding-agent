@@ -229,6 +229,7 @@ impl Workspace {
                     }
                     Target::Session(id) => self.open_in_shell(id, window, cx),
                     Target::View(view) => self.ask_shell(Act::View(*view), window, cx),
+                    Target::Act(act) => self.ask_shell(*act, window, cx),
                 }
             }
         }
@@ -407,6 +408,7 @@ impl Workspace {
             Act::CycleMode => self.cycle_mode(cx),
             // The window's own: the sessions, the workspaces, the sidebar.
             Act::NewSession
+            | Act::NewWorktreeSession
             | Act::OpenWorkspace
             | Act::SearchSessions
             | Act::Switch(_)

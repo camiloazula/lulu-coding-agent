@@ -73,6 +73,7 @@ fn window(
                 ws.hold_clock_still();
                 ws.set_sessions(
                     vec![SessionRow {
+                        tree: None,
                         id: "s-1".to_string(),
                         title: "Shell card says esc skip".to_string(),
                         when: "now".to_string(),
