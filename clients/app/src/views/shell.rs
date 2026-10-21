@@ -225,6 +225,9 @@ pub struct Shell {
     moving: HashSet<String>,
     /// Which reads of the lists are current (see [`directory::Fence`]).
     fence: directory::Fence,
+    /// Worktrees (workspace, name) whose sessions closed with nothing saved,
+    /// until their agents are stopped and `trees::abandon_all` settles them.
+    abandoning: Vec<(PathBuf, String)>,
     /// A close that waits for your word (see [`closing`]).
     asking: Option<closing::Ask>,
     /// The listener for the ask's keys, up while the ask is.
@@ -296,6 +299,7 @@ impl Shell {
             // What this launch posted does not outlive it.
             cx.on_app_quit(|shell, cx| {
                 shell.dismiss_all(cx);
+                shell.abandon_empty_trees(cx);
                 async {}
             }),
         ];
@@ -357,6 +361,7 @@ impl Shell {
             cycling: None,
             moving: HashSet::new(),
             fence: directory::Fence::default(),
+            abandoning: Vec::new(),
             asking: None,
             asking_keys: None,
             pane_to_restore: Some((kept.pane_open, kept.pane_tab)),

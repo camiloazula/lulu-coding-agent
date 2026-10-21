@@ -774,10 +774,20 @@ badge and its notifications are written against the Metal path.
   ticket (#538) and in git history before it.
 - **Worktrees: not now** (#538). A worktree whose base is another branch (a
   picker), handing a session over between the folder and a worktree (Codex), a
-  pull request from the pane. The terminal's `/archive` and `/resume` delete
-  leave a session's worktree on disk (only the app removes it, through
-  `agent::worktree`); and Archive all done keeps the worktrees that have files
-  not committed without saying which.
+  pull request from the pane. ACP leaves a session's worktree alone (the
+  `agent::worktree` rule is wired into the app and the terminal only).
+- **A workspace that is a folder inside a repository** (a monorepo's `app/`):
+  the worktree is a checkout of the whole repository and the session starts at
+  its root, not at `<worktree>/app`; `git rev-parse --show-prefix` says where.
+- **A worktree folder opened with `⌘O`** as a workspace of its own is listed
+  twice (its own sessions match it and its owner) and `Fleet::close` forgets its
+  config when its last agent closes though the sidebar still holds it: fold it
+  into its owner at `⌘O`, or match only `of_cwd`'s owner.
+- **A Gates tab in the review pane** (the sessions proposal's §6, with #533):
+  `verify`, `check`, `test` and `lint` run from the pane with their output, so a
+  session's work is checked where it is reviewed, beside Steps and Changes. It
+  needs the shell card's recorded run, so it belongs to a proposal of its own
+  once the sessions are in use.
 - **Two workspaces with the same folder name** (two `app` folders under
   different parents) read the same in a By time row's meta and in the
   `⌃⇥` chooser; the sidebar's header has the same ambiguity. The path's parent

@@ -109,7 +109,7 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
         listed[1],
         (
             "Chips wrap under 760".to_string(),
-            "…/chips-wrap · 2h ago".to_string()
+            "…ps-wrap · 2h".to_string()
         ),
         "{listed:?}"
     );
@@ -122,7 +122,7 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
         });
     });
     render(&mut cx, handle);
-    assert_eq!(rows(&mut cx, &rig, 2)[1].1, "…rom-a-title · 2h ago");
+    assert_eq!(rows(&mut cx, &rig, 2)[1].1, "…a-title · 2h");
 
     // The strip: the folder's branch for the session in the folder, the
     // worktree's own for the session in it; the header keeps the folder's.
@@ -173,7 +173,8 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
             "Close workspace"
         ]
     );
-    // It shows its key, as the File menu and Help do.
+    // The key is not in this menu (it would not fit in the sidebar); the File
+    // menu, Help and the palette show it.
     assert!(has(&mut cx, handle, ("menu-item", 1_usize)));
     assert_eq!(
         lulu_app::keymap::for_act(lulu_app::keymap::Act::NewWorktreeSession)
@@ -356,7 +357,11 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
     });
     wait_for(&mut cx, handle, "the branch on its row", |cx| {
         (0..4).any(|at| {
-            rig.row(cx, at).1 == format!("{} · now", lulu_app::directory::cut_left(&branch, 12))
+            rig.row(cx, at).1
+                == format!(
+                    "{} · now",
+                    lulu_app::directory::cut_left(&branch, lulu_app::directory::BRANCH_SHOWN)
+                )
         })
     });
     assert_eq!(
@@ -540,7 +545,8 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
     assert!(folder_there("kept0000"), "Keep the files keeps them");
     assert!(branch_there("kept0000"));
 
-    // `⏎` keeps too: a key never removes files.
+    // A close key keeps too (`⏎` and `esc` do the same): a key never removes
+    // files.
     archive(&mut cx, "t-dirty");
     wait_for(&mut cx, handle, "the ask", |cx| asked(cx, &rig).is_some());
     press(&mut cx, handle, "cmd-w");
@@ -598,8 +604,8 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
     });
     assert!(branch_there("erase000"));
 
-    // Closing a session leaves its worktree alone.
-    assert!(folder_there("dirty000"));
+    // What the keys and the buttons left is still there.
+    assert!(folder_there("dirty000") && folder_there("kept0000"));
 }
 
 /// A saved session whose worktree folder is gone says so in a notice when it
@@ -671,4 +677,217 @@ pub(crate) fn opening_a_saved_session_in_a_worktree(mut cx: HeadlessAppContext) 
         1,
         "and no workspace of the gone worktree appears"
     );
+}
+
+// -- the worktree is the unit --------------------------------------------------------
+
+impl Fixture {
+    fn tree_exists(&self, name: &str) -> bool {
+        agent::worktree::folder_of(&self.repo, name).exists()
+    }
+
+    fn branch_exists(&self, name: &str) -> bool {
+        !git(&self.repo, &["branch", "--list", &format!("lulu/{name}")]).is_empty()
+    }
+}
+
+/// Archive the saved session `id` from the sidebar's own call.
+fn archive(cx: &mut HeadlessAppContext, rig: &Rig, id: &'static str) {
+    let handle = rig.handle;
+    cx.update_window(handle.into(), |_, window, app| {
+        rig.shell
+            .update(app, |shell, cx| shell.archive_session(id, window, cx));
+    })
+    .unwrap();
+    render(cx, handle);
+}
+
+/// The notices of every session open in the window.
+fn every_notice(cx: &mut HeadlessAppContext, rig: &Rig) -> Vec<String> {
+    cx.update(|cx| {
+        let shell = rig.shell.read(cx);
+        (0..shell.open_count())
+            .filter_map(|at| shell.session(at))
+            .flat_map(|ws| ws.read(cx).notices.clone())
+            .collect()
+    })
+}
+
+/// A worktree holds sessions, not one: leaving leaves it alone while another
+/// session is in it, whether that one is saved (and not archived) or open and
+/// not saved yet (the case after `/clear`), and says so; nothing is asked of a
+/// worktree another session may have written in. Once the last one leaves, it
+/// goes (or asks) as ever.
+#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+pub(crate) fn a_worktree_another_session_is_in_is_never_removed(mut cx: HeadlessAppContext) {
+    let fx = fixture("lulu-worktree-shared");
+    let clean = agent::worktree::add(&fx.repo, "shared00").unwrap();
+    fx.save("t-a", "First in it", &clean.folder);
+    fx.save("t-b", "Second in it", &clean.folder);
+    let dirty = agent::worktree::add(&fx.repo, "sharedd0").unwrap();
+    std::fs::write(dirty.folder.join("new.txt"), "x").unwrap();
+    fx.save("t-c", "Third in it", &dirty.folder);
+    fx.save("t-d", "Fourth in it", &dirty.folder);
+    let rig = fx.window(&mut cx);
+    let handle = rig.handle;
+    wait_for(&mut cx, handle, "the four sessions", |cx| {
+        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 4)
+    });
+
+    // Two sessions in a clean worktree: archiving one leaves it, said.
+    archive(&mut cx, &rig, "t-a");
+    wait_for(&mut cx, handle, "the archive", |_| {
+        fx.meta("t-a").is_some_and(|meta| meta.archived)
+    });
+    wait_for(&mut cx, handle, "the words", |cx| {
+        every_notice(cx, &rig).contains(&agent::present::WORKTREE_IN_USE.to_string())
+    });
+    assert!(fx.tree_exists("shared00"), "t-b is still in it");
+    assert_eq!(asked(&mut cx, &rig), None);
+    // The last one out takes it: t-a is archived and so is no one's.
+    cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
+    archive(&mut cx, &rig, "t-b");
+    wait_for(&mut cx, handle, "the worktree removed", |_| {
+        !fx.tree_exists("shared00")
+    });
+    assert!(fx.branch_exists("shared00"), "the branch is kept");
+
+    // Files not committed with a second session in it: nothing is asked, since
+    // they may be that session's; with the last one out, it asks as ever.
+    archive(&mut cx, &rig, "t-c");
+    wait_for(&mut cx, handle, "the archive", |_| {
+        fx.meta("t-c").is_some_and(|meta| meta.archived)
+    });
+    assert_eq!(asked(&mut cx, &rig), None, "nothing to ask: t-d is in it");
+    assert!(fx.tree_exists("sharedd0"));
+    cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
+    archive(&mut cx, &rig, "t-d");
+    wait_for(&mut cx, handle, "the ask", |cx| asked(cx, &rig).is_some());
+    click(&mut cx, handle, "close-ask-no");
+    wait_for(&mut cx, handle, "the archive", |_| {
+        fx.meta("t-d").is_some_and(|meta| meta.archived)
+    });
+    assert!(fx.tree_exists("sharedd0"), "Keep the files");
+
+    // An open session not saved yet is in it too (`/clear` leaves one): the
+    // saved session leaving does not take the worktree from under it.
+    press(&mut cx, handle, "alt-cmd-n");
+    wait_for(&mut cx, handle, "the session in a worktree", |cx| {
+        open_count(cx, &rig) == 2
+    });
+    let fresh = agent::worktree::list(&fx.repo)
+        .into_iter()
+        .find(|tree| tree.name != "sharedd0")
+        .unwrap();
+    fx.save("t-x", "Left behind by a clear", &fresh.folder);
+    cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
+    wait_for(&mut cx, handle, "the saved session in the list", |cx| {
+        cx.update(|cx| {
+            rig.shell.read(cx).groups()[0]
+                .saved
+                .iter()
+                .any(|row| row.id == "t-x")
+        })
+    });
+    archive(&mut cx, &rig, "t-x");
+    wait_for(&mut cx, handle, "the archive", |_| {
+        fx.meta("t-x").is_some_and(|meta| meta.archived)
+    });
+    assert!(
+        fresh.folder.exists(),
+        "the open session's agent still works in it"
+    );
+}
+
+/// Archive all done: the worktrees with nothing uncommitted go, the others are
+/// kept and counted in a notice of their own, and every branch stays.
+pub(crate) fn archive_all_done_removes_the_clean_worktrees_and_counts_the_rest(
+    mut cx: HeadlessAppContext,
+) {
+    let fx = fixture("lulu-worktree-batch");
+    let clean = agent::worktree::add(&fx.repo, "clean000").unwrap();
+    let dirty = agent::worktree::add(&fx.repo, "dirty000").unwrap();
+    std::fs::write(dirty.folder.join("new.txt"), "x").unwrap();
+    fx.save("t-clean", "Clean work", &clean.folder);
+    fx.save("t-dirty", "Dirty work", &dirty.folder);
+    let rig = fx.window(&mut cx);
+    let handle = rig.handle;
+    wait_for(&mut cx, handle, "both sessions", |cx| {
+        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 2)
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.right_click(("group", 0_usize), cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    // Archive all done is the menu's fourth item.
+    click(&mut cx, handle, ("menu-item", 3_usize));
+    wait_for(&mut cx, handle, "the ask", |cx| asked(cx, &rig).is_some());
+    assert_eq!(
+        asked(&mut cx, &rig).map(|(title, _)| title).as_deref(),
+        Some("Archive 2 sessions?")
+    );
+    click(&mut cx, handle, "close-ask-yes");
+    for id in ["t-clean", "t-dirty"] {
+        wait_for(&mut cx, handle, "the archives", |_| {
+            fx.meta(id).is_some_and(|meta| meta.archived)
+        });
+    }
+    wait_for(&mut cx, handle, "the clean worktree removed", |_| {
+        !fx.tree_exists("clean000")
+    });
+    wait_for(&mut cx, handle, "the count", |cx| {
+        every_notice(cx, &rig).contains(&"1 worktree with uncommitted files kept".to_string())
+    });
+    assert!(fx.tree_exists("dirty000"), "files not committed stay");
+    assert!(fx.branch_exists("clean000") && fx.branch_exists("dirty000"));
+    assert_eq!(
+        asked(&mut cx, &rig),
+        None,
+        "a batch asks once, not for each"
+    );
+}
+
+/// A session closed with nothing saved leaves its worktree nobody's: a clean
+/// one goes with its branch, one the person put a file in stays and is said.
+pub(crate) fn closing_a_session_that_saved_nothing_removes_its_worktree(
+    mut cx: HeadlessAppContext,
+) {
+    let fx = fixture("lulu-worktree-empty");
+    let rig = fx.window(&mut cx);
+    let handle = rig.handle;
+    let close_front = |cx: &mut HeadlessAppContext| {
+        cx.update_window(handle.into(), |_, window, app| {
+            rig.shell.update(app, |shell, cx| {
+                let front = shell.front_index();
+                shell.close_session(front, window, cx);
+            });
+        })
+        .unwrap();
+        render(cx, handle);
+    };
+
+    press(&mut cx, handle, "alt-cmd-n");
+    wait_for(&mut cx, handle, "the session in a worktree", |cx| {
+        open_count(cx, &rig) == 2
+    });
+    let made = agent::worktree::list(&fx.repo).remove(0);
+    close_front(&mut cx);
+    wait_for(&mut cx, handle, "the worktree removed", |_| {
+        !made.folder.exists()
+    });
+    assert!(!fx.branch_exists(&made.name), "a branch with nothing on it");
+    assert_eq!(open_count(&mut cx, &rig), 1);
+
+    press(&mut cx, handle, "alt-cmd-n");
+    wait_for(&mut cx, handle, "the second session", |cx| {
+        open_count(cx, &rig) == 2
+    });
+    let touched = agent::worktree::list(&fx.repo).remove(0);
+    std::fs::write(touched.folder.join("mine.txt"), "x").unwrap();
+    close_front(&mut cx);
+    wait_for(&mut cx, handle, "the words", |cx| {
+        every_notice(cx, &rig).contains(&"1 worktree with uncommitted files kept".to_string())
+    });
+    assert!(touched.folder.exists() && fx.branch_exists(&touched.name));
 }

@@ -327,8 +327,18 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert_eq!(words(4), ("What files did I just link?", "2h ago"));
     assert_eq!(
         words(5),
-        ("Chips take syn_* colours", "…syn-colours · 9h ago"),
+        ("Chips take syn_* colours", "…colours · 9h"),
         "a session that ran in a worktree: its branch before the time"
+    );
+    // The branch gives way so that the title, which says which session it is,
+    // keeps the room: it is wider than the meta, as a mirrored row's is.
+    let (title, meta) = (
+        bounds_of(&mut cx, handle, ("session-title", 5_usize)),
+        bounds_of(&mut cx, handle, ("session-meta", 5_usize)),
+    );
+    assert!(
+        title.size.width > meta.size.width,
+        "the worktree row's title is wider than its meta: {title:?} {meta:?}"
     );
     assert_eq!(words(6), ("Refactor the bridge", "waiting on you"));
     assert_eq!(words(7), ("What is this project about?", "24 days ago"));

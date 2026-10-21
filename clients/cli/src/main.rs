@@ -331,12 +331,16 @@ async fn main() -> Result<std::process::ExitCode> {
     // `--worktree`: the session lives in a worktree of the folder lulu started
     // in, so the process moves there before anything reads the working
     // directory (the project config, the tools' workspace, the saved `cwd`).
+    let mut made_worktree = None;
     if cli.worktree {
         match tokio::task::spawn_blocking(worktree::enter).await {
-            Ok(Ok(made)) => eprintln!(
-                "lulu: {}",
-                sanitize::sanitize_text(&worktree::announced(&made))
-            ),
+            Ok(Ok(made)) => {
+                eprintln!(
+                    "lulu: {}",
+                    sanitize::sanitize_text(&worktree::announced(&made))
+                );
+                made_worktree = Some(made);
+            }
             Ok(Err(refusal)) => {
                 eprintln!("lulu: {}", sanitize::sanitize_text(&refusal));
                 return Ok(std::process::ExitCode::from(2));
@@ -692,6 +696,7 @@ async fn main() -> Result<std::process::ExitCode> {
         let initial_signal = outcome.as_ref().err().copied();
         let (cleanup_outcome, cleanup_signal) =
             await_application_shutdown(agent_task, None, &mut termination, initial_signal).await;
+        worktree::leave_if_empty(made_worktree.as_ref(), session_memory.as_ref()).await;
         return match outcome {
             Ok(outcome) => {
                 if let Err(error) = outcome {
@@ -798,6 +803,7 @@ async fn main() -> Result<std::process::ExitCode> {
         initial_signal,
     )
     .await;
+    worktree::leave_if_empty(made_worktree.as_ref(), session_memory.as_ref()).await;
     match outcome {
         Err(error) => {
             log_cleanup_error(cleanup_outcome);

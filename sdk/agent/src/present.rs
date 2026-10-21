@@ -1179,6 +1179,47 @@ pub const WORKTREE_NO_GIT: &str = "A worktree needs git, and git was not found."
 pub const WORKTREE_NOT_A_REPOSITORY: &str =
     "A worktree needs a git repository; this folder is not in one.";
 
+/// A worktree was asked for in a repository with no commit: there is no
+/// `HEAD` to start from.
+pub const WORKTREE_NO_COMMIT: &str =
+    "A worktree starts from a commit, and this repository has none yet.";
+
+/// A session leaves its worktree and another session still works in it.
+pub const WORKTREE_IN_USE: &str = "The worktree stays: another session still works in it.";
+
+/// A worktree's folder is gone, so `git` cannot be asked anything in it.
+#[must_use]
+pub fn worktree_folder_gone(folder: &str) -> String {
+    format!("{folder} is gone.")
+}
+
+/// `2 worktrees with uncommitted files kept`: what a batch of leavings did not
+/// remove, because it does not ask.
+#[must_use]
+pub fn worktrees_kept(count: usize) -> String {
+    match count {
+        1 => "1 worktree with uncommitted files kept".to_string(),
+        n => format!("{n} worktrees with uncommitted files kept"),
+    }
+}
+
+/// `2 worktrees kept: other sessions work in them`.
+#[must_use]
+pub fn worktrees_in_use(count: usize) -> String {
+    match count {
+        1 => "1 worktree kept: another session works in it".to_string(),
+        n => format!("{n} worktrees kept: other sessions work in them"),
+    }
+}
+
+/// The terminal's question about a deleted session's worktree that has files
+/// not committed (`enter` deletes it, `esc` keeps it): `Delete the worktree of
+/// 3fa2c1?`
+#[must_use]
+pub fn worktree_delete_question(session_id: &str) -> String {
+    format!("Delete the worktree of {session_id}?")
+}
+
 /// The title has nothing a branch can be named after.
 pub const WORKTREE_NO_NAME: &str = "The title has no letters or digits to name a branch with.";
 

@@ -5,13 +5,17 @@
 //! terminal's `lulu --worktree` is made by the same functions); what is the
 //! window's is when they run (off its thread), the agent started in the
 //! worktree's folder (`Fleet::start`, so its io, shell, branch and project
-//! config are the worktree's), and the card. Archiving or deleting a session
-//! whose worktree has nothing uncommitted removes the worktree without a word
-//! (the branch is kept, with every commit on it); with uncommitted files it
-//! asks once on the Close ask's card: Keep the files / Remove. Closing a
-//! session leaves the worktree alone.
+//! config are the worktree's), and the card. What leaving a worktree comes to
+//! is `agent::worktree`'s one rule (the terminal's `/resume` delete follows it
+//! too): another session in it keeps it; archiving or deleting a session whose
+//! worktree has nothing uncommitted removes the worktree without a word (the
+//! branch is kept, with every commit on it); with uncommitted files it asks
+//! once on the Close ask's card: Keep the files / Remove. Closing a session
+//! that saved something leaves the worktree alone; closing one that saved
+//! nothing removes a clean worktree and its branch (`abandon_all`).
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui_kit::{Context, Window};
 
@@ -68,12 +72,12 @@ pub(super) async fn launch(
     match fleet.start(folder).await {
         Ok(started) => Ok((started, note)),
         Err(error) => {
-            // The worktree was made for a session that did not start: it goes
-            // again (it has nothing in it), its branch with nothing on it too.
+            // The worktree was made for a session that did not start: nobody is in
+            // it, so it goes again with its branch, which has nothing on it.
             if let Some((workspace, made)) = made {
                 let name = made.name;
                 let _ = tokio::task::spawn_blocking(move || {
-                    agent::worktree::remove(&workspace, &name, true)
+                    agent::worktree::abandon(&workspace, &name, false)
                 })
                 .await;
             }
@@ -109,9 +113,9 @@ pub(super) struct Pending {
     pub name: String,
 }
 
-/// Remove a worktree; the words to say when something is to be said: that it
-/// was removed when the person was asked, or why it was not.
-pub(super) async fn remove(removal: Removal) -> Option<String> {
+/// Remove a worktree as `removal` says; the words to say when something is to
+/// be said (`agent::worktree::Outcome::words`).
+pub(super) async fn discard(removal: Removal) -> Option<String> {
     let Removal {
         workspace,
         name,
@@ -119,39 +123,79 @@ pub(super) async fn remove(removal: Removal) -> Option<String> {
         asked,
     } = removal;
     let done = tokio::task::spawn_blocking(move || {
-        let branch = agent::worktree::current_branch(&workspace, &name);
-        agent::worktree::remove(&workspace, &name, force).map(|()| branch)
+        agent::worktree::discard(&workspace, &name, force, asked)
     })
     .await;
     match done {
-        Ok(Ok(branch)) => asked.then(|| agent::present::worktree_removed(branch.as_deref())),
-        Ok(Err(refusal)) => Some(refusal.words()),
+        Ok(outcome) => outcome.words(),
         Err(failed) => Some(agent::present::worktree_failed(&failed.to_string())),
     }
 }
 
-/// Remove the worktrees of `trees` that have nothing uncommitted and keep the
-/// others (a batch is not asked about each); the first thing that went wrong
-/// is what is said.
-pub(super) async fn remove_clean(trees: Vec<(PathBuf, String)>) -> Option<String> {
-    let mut trouble = None;
+/// A plan that could not be made.
+fn failed(why: &str) -> agent::worktree::Plan {
+    agent::worktree::Plan::Failed(agent::worktree::Refusal::Failed(why.to_string()))
+}
+
+/// Whether the worktree is one `open` sessions work in, or a saved session
+/// that is not archived does (`agent::worktree::used_elsewhere`).
+async fn in_use(
+    memory: &dyn agent::capabilities_core::SessionMemory,
+    open: &[(PathBuf, String)],
+    workspace: &std::path::Path,
+    name: &str,
+    except: &[String],
+) -> bool {
+    open.iter()
+        .any(|(owner, found)| found == name && owner == workspace)
+        || agent::worktree::used_elsewhere(memory, workspace, name, except).await
+}
+
+/// Leave each of `trees` as a batch does (Archive all done): a clean worktree
+/// is removed, one with files not committed is kept, and so is one that
+/// `open` sessions or other saved sessions work in; the line says how many
+/// were kept and why, or the first thing that failed.
+pub(super) async fn leave_all(
+    memory: Arc<dyn agent::capabilities_core::SessionMemory>,
+    trees: Vec<(PathBuf, String)>,
+    open: Vec<(PathBuf, String)>,
+) -> Option<String> {
+    let mut outcomes = Vec::new();
     for (workspace, name) in trees {
-        let clean = {
-            let (workspace, name) = (workspace.clone(), name.clone());
-            tokio::task::spawn_blocking(move || agent::worktree::leaving(&workspace, &name)).await
-        };
-        if matches!(clean, Ok(Ok(agent::worktree::Leaving::Clean))) {
-            let said = remove(Removal {
-                workspace,
-                name,
-                force: false,
-                asked: false,
-            })
-            .await;
-            trouble = trouble.or(said);
+        let used = in_use(memory.as_ref(), &open, &workspace, &name, &[]).await;
+        let done = tokio::task::spawn_blocking(move || {
+            agent::worktree::leave(&workspace, &name, used, agent::worktree::Answer::Keep)
+        })
+        .await;
+        if let Ok(outcome) = done {
+            outcomes.push(outcome);
         }
     }
-    trouble
+    agent::worktree::summary(&outcomes)
+}
+
+/// Sessions that saved nothing were closed in these worktrees: a clean one
+/// goes with its branch, one the person touched by hand is kept and counted,
+/// one another session works in stays (`agent::worktree::abandon`).
+pub(super) async fn abandon_all(
+    memory: Arc<dyn agent::capabilities_core::SessionMemory>,
+    trees: Vec<(PathBuf, String)>,
+    open: Vec<(PathBuf, String)>,
+) -> Option<String> {
+    let mut outcomes = Vec::new();
+    for (workspace, name) in trees {
+        let used = in_use(memory.as_ref(), &open, &workspace, &name, &[]).await;
+        let done =
+            tokio::task::spawn_blocking(move || agent::worktree::abandon(&workspace, &name, used))
+                .await;
+        if let Ok(outcome) = done {
+            // A worktree another session works in staying is nothing to say.
+            if !matches!(outcome, agent::worktree::Outcome::InUse) {
+                outcomes.push(outcome);
+            }
+        }
+    }
+    agent::worktree::summary(&outcomes)
 }
 
 impl Shell {
@@ -201,9 +245,51 @@ impl Shell {
         }
     }
 
+    /// The app is quitting: a session that saved nothing leaves its worktree
+    /// nobody's, as a close does (`abandon_all`). Done here, blocking, since
+    /// nothing runs after quitting; a saved session that is not in the lists
+    /// read (the sidebar reads the newest fifty) is not looked for, and a
+    /// worktree is only ever removed clean.
+    pub(super) fn abandon_empty_trees(&self, cx: &gpui_kit::App) {
+        for (at, slot) in self.open.iter().enumerate() {
+            let Some((workspace, name)) = slot
+                .tree
+                .as_ref()
+                .filter(|_| slot.ws.read(cx).current.is_none())
+                .and_then(|tree| agent::worktree::of_cwd(&tree.folder))
+            else {
+                continue;
+            };
+            let listed = self
+                .groups
+                .iter()
+                .flat_map(|group| group.saved.iter())
+                .filter_map(|row| agent::worktree::of_cwd(&row.tree.as_ref()?.folder))
+                .any(|found| found == (workspace.clone(), name.clone()));
+            let used = listed
+                || self
+                    .open_trees(Some(at))
+                    .contains(&(workspace.clone(), name.clone()));
+            let _ = agent::worktree::abandon(&workspace, &name, used);
+        }
+    }
+
+    /// The worktrees the open sessions work in, as `(workspace, name)`, except
+    /// that of the session at `skip`.
+    pub(super) fn open_trees(&self, skip: Option<usize>) -> Vec<(PathBuf, String)> {
+        self.open
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| Some(*at) != skip)
+            .filter_map(|(_, slot)| agent::worktree::of_cwd(&slot.tree.as_ref()?.folder))
+            .collect()
+    }
+
     /// The session `id` is about to be archived or deleted: its worktree, if
-    /// it has one, is looked at off the window's thread, and the session goes
-    /// on to leave with the worktree removed, kept, or after you say which.
+    /// it has one, is looked at off the window's thread (`agent::worktree::
+    /// plan`: another session in it keeps it, a clean one goes, one with files
+    /// not committed asks), and the session goes on to leave with the worktree
+    /// removed, kept, or after you say which.
     pub(super) fn decide_tree(
         &mut self,
         id: &str,
@@ -216,52 +302,61 @@ impl Shell {
             self.leave_by(how, id, None, window, cx);
             return;
         };
-        let (wanted, called) = (workspace.clone(), name.clone());
+        // The worktree is the unit: the sessions open in it other than this
+        // one, and the saved ones other than this one.
+        let open = self.open_trees(self.slot_of_id(id, cx));
+        let (memory, wanted, called, leaving) = (
+            Arc::clone(&env.memory),
+            workspace.clone(),
+            name.clone(),
+            vec![id.to_string()],
+        );
         let read = env.bridge.run(async move {
-            tokio::task::spawn_blocking(move || agent::worktree::leaving(&wanted, &called)).await
+            let used = in_use(memory.as_ref(), &open, &wanted, &called, &leaving).await;
+            tokio::task::spawn_blocking(move || agent::worktree::plan(&wanted, &called, used)).await
         });
-        let id = id.to_string();
+        let pending = Pending {
+            id: id.to_string(),
+            how,
+            workspace,
+            name,
+        };
         cx.spawn_in(window, async move |this, cx| {
-            let failed = |why: String| Err(agent::worktree::Refusal::Failed(why));
-            let verdict = match read.await {
-                Ok(Ok(verdict)) => verdict,
-                Ok(Err(why)) => failed(why.to_string()),
-                Err(why) => failed(why.to_string()),
+            let planned = match read.await {
+                Ok(Ok(planned)) => planned,
+                Ok(Err(why)) => failed(&why.to_string()),
+                Err(why) => failed(&why.to_string()),
             };
             let _ = this.update_in(cx, |shell, window, cx| {
-                let pending = Pending {
-                    id,
-                    how,
-                    workspace,
-                    name,
-                };
-                shell.tree_decided(pending, verdict, window, cx);
+                shell.tree_decided(pending, planned, window, cx);
             });
         })
         .detach();
     }
 
-    /// What `git` said about the worktree of the session `id`.
+    /// What `agent::worktree::plan` said about the worktree of the session
+    /// `pending.id`.
     fn tree_decided(
         &mut self,
         pending: Pending,
-        verdict: Result<agent::worktree::Leaving, agent::worktree::Refusal>,
+        planned: agent::worktree::Plan,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        use agent::worktree::Leaving;
-        match verdict {
-            Ok(Leaving::Gone) => self.leave_by(pending.how, &pending.id, None, window, cx),
-            Ok(Leaving::Clean) => {
-                let removal = Removal {
-                    workspace: pending.workspace,
-                    name: pending.name,
-                    force: false,
-                    asked: false,
-                };
-                self.leave_by(pending.how, &pending.id, Some(removal), window, cx);
+        use agent::worktree::{Outcome, Plan};
+        let silent = |pending: Pending| Removal {
+            workspace: pending.workspace,
+            name: pending.name,
+            force: false,
+            asked: false,
+        };
+        match planned {
+            // Clean, or gone (removing it prunes git's record): without a word.
+            Plan::Remove | Plan::Gone => {
+                let (how, id) = (pending.how, pending.id.clone());
+                self.leave_by(how, &id, Some(silent(pending)), window, cx);
             }
-            Ok(Leaving::Uncommitted(changes)) => {
+            Plan::Ask(changes) => {
                 let title = self
                     .title_of_saved(&pending.id)
                     .unwrap_or_else(|| pending.id.clone());
@@ -274,8 +369,16 @@ impl Shell {
                 };
                 self.put_up(ask, window, cx);
             }
+            // Another session works in it: it stays, whatever it holds, and
+            // that is said; the session leaves.
+            Plan::InUse => {
+                if let Some(words) = Outcome::InUse.words() {
+                    self.say(&words, cx);
+                }
+                self.leave_by(pending.how, &pending.id, None, window, cx);
+            }
             // Not a worktree git can read: the session goes, the folder stays.
-            Err(refusal) => {
+            Plan::Failed(refusal) => {
                 self.say(&refusal.words(), cx);
                 self.leave_by(pending.how, &pending.id, None, window, cx);
             }

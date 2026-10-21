@@ -66,9 +66,12 @@ capability stores it like any other `cwd` and knows nothing more; a frontend tha
 lists sessions by workspace reads a `cwd` with `.lulu/worktrees/<name>` in it as
 its workspace's (`agent::worktree::of_cwd` and `belongs_to`; the app's
 sidebar folds it, `app.md` §7), whether or not the folder is still there. Titling
-the session renames its branch (`agent::title::set`); nothing here deletes a
-worktree, and deleting or archiving a session never touches one except where a
-frontend asks first (the app, `app.md` §7).
+the session renames its branch (`agent::title::set`). The memory capability
+deletes no worktree; what leaving one comes to (another session in it keeps it,
+a clean one goes unasked, one with files not committed asks, a session closed
+with nothing saved takes its clean worktree and branch with it) is
+`agent::worktree`'s one rule, which the app's sidebar and the terminal's
+`/resume` delete follow (`app.md` §7).
 
 ## A session can be archived
 

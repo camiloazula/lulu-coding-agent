@@ -164,7 +164,7 @@ pub struct Entry {
 
 /// The most characters of a branch a row's meta shows, the `…` that marks a cut
 /// among them.
-pub const BRANCH_SHOWN: usize = 12;
+pub const BRANCH_SHOWN: usize = 8;
 
 /// `text` cut from the left to `max` characters, with `…` in front of what is
 /// left (the end of a branch says more than its start: `lulu/`).
@@ -179,12 +179,13 @@ pub fn cut_left(text: &str, max: usize) -> String {
 }
 
 /// The meta of a row that is idle in a worktree: its branch before the time
-/// (`…/chips-wrap · 2h ago`); a state's words stand alone, since state
-/// wins (`app.md` §7).
+/// (`…s-wrap · 2h`); a state's words stand alone, since state wins (`app.md`
+/// §7). The time loses its ` ago` here: the row's title keeps the room.
 fn with_branch(tree: Option<&Tree>, state: State, words: String) -> String {
     match tree.and_then(|tree| tree.branch.as_deref()) {
         Some(branch) if state == State::Idle => {
-            format!("{} · {words}", cut_left(branch, BRANCH_SHOWN))
+            let time = words.strip_suffix(" ago").unwrap_or(&words);
+            format!("{} · {time}", cut_left(branch, BRANCH_SHOWN))
         }
         _ => words,
     }
@@ -692,7 +693,7 @@ mod tests {
         unread.tree = Some(tree(None));
         let rows = entries(&[in_tree.clone(), unread], &[], None);
         let chips = rows.iter().find(|row| row.title == "chips").unwrap();
-        assert_eq!(chips.meta, "…/chips-wrap · 2h ago");
+        assert_eq!(chips.meta, "…ps-wrap · 2h");
         assert!(chips.tree.is_some(), "the glyph needs no branch");
         let unread = rows.iter().find(|row| row.title == "unread").unwrap();
         assert_eq!(unread.meta, "3h ago");
@@ -715,15 +716,12 @@ mod tests {
         // Not saved yet: as new as it is.
         let mut fresh = open(0, None, "New session", State::Idle);
         fresh.tree = Some(tree(Some("lulu/ab12cd34")));
-        assert_eq!(
-            entries(&[], &[fresh], Some(0))[0].meta,
-            "…lu/ab12cd34 · now"
-        );
+        assert_eq!(entries(&[], &[fresh], Some(0))[0].meta, "…b12cd34 · now");
 
         let mut long = saved_row("c", "long", "5d ago");
         long.tree = Some(tree(Some("lulu/a-very-long-branch-name")));
-        assert_eq!(entries(&[long], &[], None)[0].meta, "…branch-name · 5d ago");
-        assert_eq!(cut_left("lulu/short", BRANCH_SHOWN), "lulu/short");
+        assert_eq!(entries(&[long], &[], None)[0].meta, "…ch-name · 5d");
+        assert_eq!(cut_left("short", BRANCH_SHOWN), "short");
         assert_eq!(cut_left("abcdef", 4), "…def");
         assert_eq!(cut_left("ab", 0), "…");
     }

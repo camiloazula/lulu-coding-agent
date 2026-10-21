@@ -40,8 +40,9 @@ use crate::views::keycap::keycap;
 
 /// The menu's width.
 const WIDTH: f32 = 180.;
-/// A workspace header's menu is wider: `New session in a worktree` has its key.
-const HEADER_WIDTH: f32 = 264.;
+/// A workspace header's menu is wider, to hold `New session in a worktree`; it
+/// stays inside the sidebar.
+const HEADER_WIDTH: f32 = 212.;
 /// One item's height, the separator's, and the sheet's padding.
 const ITEM: f32 = 28.;
 const SEPARATOR: f32 = 11.;
@@ -903,7 +904,7 @@ impl Shell {
             // The worktree goes with the session; the branch stays.
             let freed = match (&outcome, removal) {
                 (agent::sessions::Outcome::Deleted(_), Some(removal)) => {
-                    trees::remove(removal).await
+                    trees::discard(removal).await
                 }
                 _ => None,
             };
@@ -1183,13 +1184,10 @@ fn menu_item(
             row.child(keycap("F2", t, false))
         })
         .children(
-            match item {
-                Item::NewWorktree => keymap::for_act(Act::NewWorktreeSession),
-                _ => keyed
-                    .then(|| keymap::for_act(Act::ArchiveSession))
-                    .flatten(),
-            }
-            .map(|binding| keycap(binding.label(), t, false)),
+            keyed
+                .then(|| keymap::for_act(Act::ArchiveSession))
+                .flatten()
+                .map(|binding| keycap(binding.label(), t, false)),
         )
         .when(checked, |row| row.child(Chrome::Checked.painted(t.accent)))
         .on_click(cx.listener(move |shell, _, window, cx| {

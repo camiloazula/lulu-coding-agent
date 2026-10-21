@@ -392,17 +392,19 @@ by default.
     were not looking: the session in front is never `done`, so it shows when it
     was last used); the current session carries the `accent` bar. A session in a
     worktree (below) has the branch glyph, `⎇` in `hint`, where an idle session
-    has none, and its meta reads its branch before the time (`…/chips-wrap ·
-    2h ago`), the branch in the monospace face and cut from the left past 12
-    characters (`lulu/chips-wrap` is `…/chips-wrap`: the end of a branch says
-    more than its `lulu/`, and the title keeps the room); the `⎇` is the icon
-    alone, never repeated in the words; a state wins over both (`⠋ running`). The
+    has none, and its meta reads its branch before the time (`…ps-wrap · 2h`),
+    the branch in the monospace face and cut from the left past 8 characters
+    (`lulu/chips-wrap` is `…ps-wrap`: the end of a branch says more than its
+    `lulu/`), the time without its `ago`: the title is what says which session
+    it is and keeps the room (a test measures that it is wider than the meta
+    on the board). The `⎇` is the icon alone, never repeated in the words; a
+    state wins over both (`⠋ running`). The
     row is 30 px and never changes height. Under the pointer, or with
     the keyboard on the row, the meta is **replaced** (not covered) by two 22 px
     icon buttons in its column, a pencil (Rename) and `…` (More). The menu, on
     `…` and on a right click, is a `surface` sheet with a `line` border, 8 px
-    radius, 180 px wide (264 px on a workspace header's, for `New session in a
-    worktree` and its key), hung from the row's `…` (its right edge on the
+    radius, 180 px wide (212 px on a workspace header's, for `New session in a
+    worktree`; the key is in the bar, Help and the palette), hung from the row's `…` (its right edge on the
     button's, so it covers the meta the button replaced; at the pointer for a
     right click): Rename (`F2`), Reveal folder, Copy session id, Archive
     (its key, `⇧⌘A`, shows only on the menu of the session in front, since that is
@@ -462,40 +464,64 @@ by default.
     workspace's `HEAD` and starts a session there: its io, shell, branch and
     project config are the worktree's (`Fleet::start` takes the folder). The
     code is `agent::worktree`, which the terminal's `lulu --worktree` calls too
-    (`add`, `list`, `remove`, `rename_branch`, `leaving`, the words of every
-    refusal); the app runs it off the window's thread. `<name>` is a short id
-    of its own (eight characters), and `.lulu/` is written once to the
-    repository's `.git/info/exclude` when the repository does not ignore it,
-    so the worktrees are never untracked files of the workspace. Outside a
-    repository, without git, or in a repository with no commit, the ask is
-    refused with a notice (`A worktree needs a git repository; this folder is
-    not in one.`) and nothing is made or asked of a model. The session is
-    **listed under its workspace**, never as a workspace of its own
-    (`sessions::same_directory` folds a `cwd` under
-    `<workspace>/.lulu/worktrees/`; `⌘O` stays a folder you chose), with the
-    glyph and the branch on its row (above); the strip's branch is the
-    session's (`Shell::front_branch`) and the workspace header's stays the
-    folder's. The branch of an open session and of each saved row is read from
-    its worktree off the window's thread every few seconds and after a title.
-    **Titling renames the branch**: `agent::title::set` (Rename, `/title`)
-    renames `lulu/<name>` to `lulu/<title-slug>` (letters, digits and `-`, 40
-    at most) while the branch is one lulu made, has no commit of its own and
-    is not pushed, with no model call and no word said when it may not. **Leaving**
-    (Archive, Archive all done, Delete…) removes the worktree with nothing in
-    it uncommitted without a word; with files not committed it asks once on the
-    Close ask's card, `Remove the worktree of “<title>”?` over `Uncommitted:
-    a.rs, b.rs and 3 more. Remove deletes them; the branch is kept.`, Remove
-    and Keep the files, and only its buttons answer (`⏎`, `esc` and the close
-    keys keep the files); the session is archived or deleted either way. Deleting
-    asks the TUI's question first. The branch is kept in every case, with every
-    commit on it, which is why a clean worktree needs no question; Archive all
-    done asks nothing of each, removing the clean worktrees and keeping the
-    others. Closing a session leaves the worktree alone. A saved session whose
-    worktree folder is gone says so in a notice when it is opened (`The
-    worktree of this session is gone (<folder>); it runs in the workspace's
-    folder.`) and runs in the workspace's folder. A worktree is a folder of its
-    own to the fleet (its own MCP capability, its project config read from it)
-    and is forgotten with its last agent.
+    (`add`, `list`, `remove`, `rename_branch`, and the one rule for leaving:
+    `plan`, `discard`, `leave`, `abandon`, `used_elsewhere`, with the words of
+    every refusal and outcome); the app runs it off the window's thread.
+    `<name>` is a short id of its own (eight characters), and `.lulu/` is
+    written once to the repository's `.git/info/exclude`, after the worktree is
+    made, when the repository does not ignore it, so the worktrees are never
+    untracked files of the workspace. Outside a repository, without git, or in
+    a repository with no commit, the ask is refused with a notice (`A worktree
+    needs a git repository; this folder is not in one.`) and nothing is made or
+    asked of a model. The worktree is a checkout of the whole repository: for a
+    workspace that is a folder inside one the session starts at the
+    repository's root (`docs/backlog.md`). The session is **listed under its
+    workspace**, never as a workspace of its own (`sessions::same_directory`
+    folds a `cwd` under `<workspace>/.lulu/worktrees/`; `⌘O` stays a folder you
+    chose), with the glyph and the branch on its row (above); the strip's
+    branch is the session's (`Shell::front_branch`) and the workspace header's
+    stays the folder's. The branch of an open session and of each saved row is
+    read from its worktree off the window's thread every few seconds and after
+    a title. **Titling renames the branch**: `agent::title::set` (Rename,
+    `/title`) renames `lulu/<name>` to `lulu/<title-slug>` (letters, digits and
+    `-`, 40 at most) while the branch is one lulu made, has no commit of its own
+    and is not pushed, with no model call and no word said when it may not.
+  - **Leaving a worktree** is `agent::worktree`'s one rule, which the app and
+    the terminal's `/resume` delete follow. **The worktree is the unit, not the
+    session**: another session in it, saved and not archived
+    (`used_elsewhere`, asked of the memory capability, not of the sidebar's
+    fifty rows) or open in the window (`Shell::open_trees`, saved or not: after
+    `/clear` the agent is still in it), keeps it where it is whatever it holds,
+    nothing is asked, and the notice says so (`The worktree stays: another
+    session still works in it.`). Otherwise, archiving or deleting a session
+    removes a worktree with nothing in it uncommitted without a word, a gone
+    folder has git's record pruned, and one with files not committed asks once
+    on the Close ask's card, `Remove the worktree of “<title>”?` over
+    `Uncommitted: a.rs, b.rs and 3 more. Remove deletes them; the branch is
+    kept.`, Remove and Keep the files, and only its buttons answer (`⏎`, `esc`
+    and the close keys keep the files); the session is archived or deleted
+    either way. Deleting asks the TUI's question first. "Uncommitted" is
+    what `git status --porcelain --untracked-files=all --ignore-submodules=none`
+    says, whatever the person's git config does about untracked files; files
+    git ignores (`.env`, a local database, build output) are not in it and go
+    with the folder, which is the rule: the branch keeps what was committed.
+    The branch is kept in every case, with every commit on it, which is why a
+    clean worktree needs no question. **Archive all done** asks nothing of each
+    worktree: it removes the clean ones nobody else is in and keeps the rest,
+    and its notice counts them (`1 worktree with uncommitted files kept`, `2
+    worktrees kept: other sessions work in them`). A typed `/archive` in the
+    app keeps the worktree, since the agent stays in it. **A session closed
+    with nothing saved** (`⌘W` on the empty session `⌥⌘N` made, closing its
+    workspace, quitting, or an agent that did not start) leaves its worktree
+    nobody's: a clean one is removed with its branch (`abandon`: `git branch
+    -d`, which refuses a branch with a commit), one the person put a file in is
+    kept and counted. Closing a session that saved something leaves the
+    worktree alone. The terminal's `lulu --worktree` does the same when it ends
+    with nothing saved. A saved session whose worktree folder is gone says so in a
+    notice when it is opened (`The worktree of this session is gone (<folder>);
+    it runs in the workspace's folder.`) and runs in the workspace's folder. A
+    worktree is a folder of its own to the fleet (its own MCP capability, its
+    project config read from it) and is forgotten with its last agent.
   - **The view menu, By time and the Archived view.** The button at the search
     row's right opens a menu hung from it (the View menu of the bar and the
     palette's Settings group, `Sidebar › By time` and `Sidebar › Archived`, ask
@@ -1539,9 +1565,14 @@ Where several sessions and workspaces differ from the first design, and why:
   copy of a file, the title renaming the branch while it may and not once it has
   a commit), the refusal outside a repository, what archiving and deleting ask
   (a clean worktree goes unasked, `Keep the files`, `Remove`, a key that keeps,
-  the branch kept every time) and a saved session whose worktree is gone;
-  `agent::worktree`'s own tests run on a temporary repository, and the
-  terminal's `--worktree` on the real binary against a fake model.
+  the branch kept every time), a worktree two sessions are in (saved, or open
+  and not saved) that is never removed, Archive all done with a clean and a
+  dirty worktree and its count, a session closed with nothing saved taking its
+  clean worktree and branch and keeping a touched one, and a saved session
+  whose worktree is gone; `agent::worktree`'s own tests run on a temporary
+  repository (the rule, the git config that hides untracked files, a gone
+  folder), the terminal's `--worktree` and `/resume` delete on the real binary
+  and the app's slash tests.
 
 ## 14. Review
 

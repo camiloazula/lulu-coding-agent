@@ -10,6 +10,7 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 
 use super::dispatch::{apply_outcome, handle_skills_cli};
+use super::session::{delete_session, remove_worktree};
 
 fn write_project_skill(workspace: &std::path::Path, name: &str, description: &str) {
     let dir = workspace.join(".agents/skills").join(name);
@@ -2174,4 +2175,106 @@ async fn a_chip_glued_to_the_verb_is_an_unknown_command() {
             app.conversation.transcript.pending_blocks
         );
     }
+}
+
+fn git_in(dir: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(["-c", "user.email=t@example.com", "-c", "user.name=T"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+/// Save a one-message session that ran in `cwd`.
+async fn save_in(memory: &capability_memory::FileMemory, id: &str, cwd: &std::path::Path) {
+    use agent::capabilities_core::SessionMemory as _;
+    memory
+        .save_transcript(
+            id,
+            &[agent::Message::user("work")],
+            "m",
+            &cwd.to_string_lossy(),
+        )
+        .await
+        .unwrap();
+}
+
+fn said(app: &App) -> Vec<String> {
+    app.conversation
+        .transcript
+        .pending_blocks
+        .iter()
+        .filter_map(|block| match block {
+            TurnBlock::System { text } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Deleting a session that ran in a worktree of its own takes the worktree with
+/// it by the rule every frontend shares: a clean one goes unasked (the branch
+/// stays); one with files not committed asks in the card's words, `enter`
+/// deletes it and `esc` keeps it; one another saved session works in stays,
+/// and says so.
+#[tokio::test]
+async fn deleting_a_session_in_a_worktree_follows_the_one_rule() {
+    use agent::capabilities_core::SessionMemory as _;
+    let home = tempfile::TempDir::new().unwrap();
+    let (mut app, memory) = app_with_sessions(&home, None, &[]).await;
+    let (op_tx, _op_rx) = mpsc::channel(4);
+    let repo = tempfile::tempdir().unwrap();
+    git_in(repo.path(), &["init", "-q", "-b", "main"]);
+    git_in(repo.path(), &["commit", "-q", "--allow-empty", "-m", "one"]);
+
+    // Clean: removed without a word, the branch kept.
+    let clean = agent::worktree::add(repo.path(), "clean000").unwrap();
+    save_in(&memory, "s-clean", &clean.folder).await;
+    delete_session(&mut app, &op_tx, "s-clean").await;
+    assert!(!clean.folder.exists());
+    assert!(app.confirmation.is_none());
+    assert_eq!(said(&app), ["Session deleted: s-clean"]);
+    let branches = std::process::Command::new("git")
+        .current_dir(repo.path())
+        .args(["branch", "--list", "lulu/clean000"])
+        .output()
+        .unwrap();
+    assert!(!branches.stdout.is_empty(), "the branch is kept");
+
+    // Files not committed: asked, in the card's words.
+    app.conversation.transcript.pending_blocks.clear();
+    let dirty = agent::worktree::add(repo.path(), "dirty000").unwrap();
+    std::fs::write(dirty.folder.join("new.txt"), "x").unwrap();
+    save_in(&memory, "s-dirty", &dirty.folder).await;
+    delete_session(&mut app, &op_tx, "s-dirty").await;
+    let asked = app.confirmation.clone().expect("a question");
+    assert_eq!(asked.question, "Delete the worktree of s-dirty?");
+    assert_eq!(
+        asked.detail,
+        "Uncommitted: new.txt. Remove deletes them; the branch is kept."
+    );
+    assert!(dirty.folder.exists(), "nothing happens until you answer");
+    let crate::app::question::Confirmed::RemoveWorktree { workspace, name } = asked.action else {
+        panic!("the worktree is what is asked about");
+    };
+    remove_worktree(&mut app, workspace, name).await;
+    assert!(!dirty.folder.exists());
+    assert!(said(&app)
+        .iter()
+        .any(|line| line == "Removed the worktree; lulu/dirty000 is kept."));
+
+    // Another saved session works in it: it stays, and says so.
+    app.conversation.transcript.pending_blocks.clear();
+    app.confirmation = None;
+    let shared = agent::worktree::add(repo.path(), "shared00").unwrap();
+    save_in(&memory, "s-one", &shared.folder).await;
+    save_in(&memory, "s-two", &shared.folder).await;
+    delete_session(&mut app, &op_tx, "s-one").await;
+    assert!(shared.folder.exists());
+    assert!(said(&app)
+        .iter()
+        .any(|line| line == agent::present::WORKTREE_IN_USE));
+    assert!(memory.session_meta("s-two").await.is_some());
 }

@@ -16,6 +16,8 @@
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
+use capabilities_core::SessionMemory;
+
 use crate::present;
 
 /// The folders under a workspace that hold its worktrees, in order.
@@ -48,6 +50,8 @@ pub enum Refusal {
     NoGit,
     /// The folder is not in a git repository.
     NotARepository,
+    /// The repository has no commit yet, so there is no `HEAD` to start from.
+    NoCommit,
     /// A worktree of this name is already there.
     Exists(String),
     /// The branch is not one this module made (`lulu/…`): somebody switched it.
@@ -71,6 +75,7 @@ impl Refusal {
         match self {
             Self::NoGit => present::WORKTREE_NO_GIT.to_string(),
             Self::NotARepository => present::WORKTREE_NOT_A_REPOSITORY.to_string(),
+            Self::NoCommit => present::WORKTREE_NO_COMMIT.to_string(),
             Self::Exists(name) => present::worktree_exists(name),
             Self::NotOurs(branch) => present::worktree_not_ours(branch),
             Self::HasCommits(branch) => present::worktree_has_commits(branch),
@@ -90,18 +95,98 @@ impl std::fmt::Display for Refusal {
 
 impl std::error::Error for Refusal {}
 
-/// What leaving a session's worktree (archiving or deleting the session) comes
-/// to: the worktree goes at once when nothing is lost, else once the person
-/// says. The branch is kept either way.
+/// What leaving a session's worktree (archiving or deleting the session, or
+/// closing one that never saved anything) comes to, before anything is done:
+/// the one rule every frontend follows ([`plan`]). The worktree goes at once
+/// when nothing is lost and nobody else is in it, else once the person says.
+/// The branch is kept either way.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Leaving {
-    /// Nothing there: the folder is gone already (or was never made).
-    Gone,
-    /// Clean: nothing is lost by removing the folder.
-    Clean,
+pub enum Plan {
+    /// Clean: nothing is lost by removing the folder (the branch keeps every
+    /// commit).
+    Remove,
     /// Files changed and not committed: the lines of `git status`, which
-    /// removing the worktree would lose.
-    Uncommitted(Vec<String>),
+    /// removing the worktree would lose. Ask.
+    Ask(Vec<String>),
+    /// Another session still works in this worktree: it stays, whatever it
+    /// holds.
+    InUse,
+    /// The folder is gone already: only git's record of it is left.
+    Gone,
+    /// `git` could not say.
+    Failed(Refusal),
+}
+
+/// What leaving a worktree did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// The worktree is removed, its branch (here) kept. `asked`: the person
+    /// was asked, so it is said; a silent removal is not.
+    Removed { branch: Option<String>, asked: bool },
+    /// Left where it is with this many files not committed: the person said
+    /// keep, or a batch does not ask.
+    Kept(usize),
+    /// Left where it is: another session works in it.
+    InUse,
+    /// There was no folder; git's record of it is pruned.
+    Gone,
+    /// Not done, for this reason.
+    Failed(Refusal),
+}
+
+impl Outcome {
+    /// The words to say, when something is to be said: that a removal the
+    /// person was asked about is done, that another session keeps the
+    /// worktree, or why it failed. A silent removal, a gone folder and the
+    /// person's own Keep say nothing.
+    #[must_use]
+    pub fn words(&self) -> Option<String> {
+        match self {
+            Self::Removed {
+                branch,
+                asked: true,
+            } => Some(present::worktree_removed(branch.as_deref())),
+            Self::InUse => Some(present::WORKTREE_IN_USE.to_string()),
+            Self::Failed(refusal) => Some(refusal.words()),
+            Self::Removed { asked: false, .. } | Self::Kept(_) | Self::Gone => None,
+        }
+    }
+}
+
+/// One line for what a batch of [`leave`]s did: how many worktrees were kept
+/// with files not committed, how many because another session works in them,
+/// and the first thing that failed. `None` when nothing is to be said.
+#[must_use]
+pub fn summary(outcomes: &[Outcome]) -> Option<String> {
+    let kept = outcomes
+        .iter()
+        .filter(|outcome| matches!(outcome, Outcome::Kept(_)))
+        .count();
+    let in_use = outcomes
+        .iter()
+        .filter(|outcome| matches!(outcome, Outcome::InUse))
+        .count();
+    let failed = outcomes.iter().find_map(|outcome| match outcome {
+        Outcome::Failed(refusal) => Some(refusal.words()),
+        _ => None,
+    });
+    let parts: Vec<String> = [
+        (kept > 0).then(|| present::worktrees_kept(kept)),
+        (in_use > 0).then(|| present::worktrees_in_use(in_use)),
+        failed,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+/// How [`leave`] settles a worktree that has files not committed.
+pub enum Answer<'a> {
+    /// Ask the person: `true` removes the worktree with its files.
+    Ask(&'a mut dyn FnMut(&[String]) -> bool),
+    /// Do not ask (a batch): keep it.
+    Keep,
 }
 
 // -- names and paths ---------------------------------------------------------
@@ -212,6 +297,12 @@ fn git_ok(dir: &Path, args: &[&str]) -> Result<bool, Refusal> {
 }
 
 fn run(dir: &Path, args: &[&str]) -> Result<std::process::Output, Refusal> {
+    // `current_dir` on a folder that is gone fails like a missing program does.
+    if !dir.is_dir() {
+        return Err(Refusal::Failed(present::worktree_folder_gone(
+            &dir.to_string_lossy(),
+        )));
+    }
     Command::new("git")
         .current_dir(dir)
         .args(args)
@@ -275,14 +366,14 @@ fn ensure_ignored(workspace: &Path, common: &Path) -> Result<(), Refusal> {
 // -- making, listing, removing -------------------------------------------------
 
 /// Make the worktree `name` of `workspace`: `git worktree add -b lulu/<name>
-/// <workspace>/.lulu/worktrees/<name> HEAD`, after writing `.lulu/` to the
+/// <workspace>/.lulu/worktrees/<name> HEAD`, then writing `.lulu/` to the
 /// repository's exclude file if it does not ignore it.
 ///
 /// # Errors
 /// [`Refusal::NoGit`] without git, [`Refusal::NotARepository`] outside one,
-/// [`Refusal::Exists`] when the folder is there, [`Refusal::Failed`] with
-/// git's own words otherwise (a repository with no commit has no `HEAD` to
-/// start from).
+/// [`Refusal::Exists`] when the folder is there, [`Refusal::NoCommit`] in a
+/// repository with no commit, [`Refusal::Failed`] with git's own words
+/// otherwise.
 pub fn add(workspace: &Path, name: &str) -> Result<Worktree, Refusal> {
     if !valid_name(name) {
         return Err(Refusal::Failed(format!("`{name}` is not a usable name")));
@@ -292,7 +383,9 @@ pub fn add(workspace: &Path, name: &str) -> Result<Worktree, Refusal> {
     if folder.exists() {
         return Err(Refusal::Exists(name.to_string()));
     }
-    ensure_ignored(workspace, &common)?;
+    if !git_ok(workspace, &["rev-parse", "--verify", "-q", "HEAD"])? {
+        return Err(Refusal::NoCommit);
+    }
     let branch = branch_for(name);
     git(
         workspace,
@@ -306,6 +399,12 @@ pub fn add(workspace: &Path, name: &str) -> Result<Worktree, Refusal> {
             "HEAD",
         ],
     )?;
+    // Written once the worktree is made, so a refusal leaves the repository as
+    // it was. Failing to write it only leaves the worktrees showing as
+    // untracked files, which is not worth undoing the worktree for.
+    if let Err(refusal) = ensure_ignored(workspace, &common) {
+        tracing::warn!(%refusal, "the repository does not ignore .lulu/");
+    }
     Ok(Worktree {
         name: name.to_string(),
         folder,
@@ -466,40 +565,119 @@ pub fn rename_branch(workspace: &Path, name: &str, slug: &str) -> Result<String,
 // -- leaving -------------------------------------------------------------------
 
 /// The lines of `git status` for the worktree `name`: what is changed and not
-/// committed, untracked files included. Empty when it is clean.
+/// committed, untracked files included, whatever the person's git config says
+/// (`status.showUntrackedFiles`, submodule settings). Empty when it is clean.
+/// Files git ignores are not in it: removing the worktree takes them too.
 ///
 /// # Errors
 /// [`Refusal::Failed`] when the folder is not a worktree.
 pub fn changes(workspace: &Path, name: &str) -> Result<Vec<String>, Refusal> {
-    let status = git(&folder_of(workspace, name), &["status", "--porcelain"])?;
+    let status = git(
+        &folder_of(workspace, name),
+        &[
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+            "--ignore-submodules=none",
+        ],
+    )?;
     Ok(status.lines().map(str::to_string).collect())
 }
 
-/// Whether the worktree `name` has nothing uncommitted.
-///
-/// # Errors
-/// As [`changes`].
-pub fn is_clean(workspace: &Path, name: &str) -> Result<bool, Refusal> {
-    changes(workspace, name).map(|lines| lines.is_empty())
+/// Whether another session works in the worktree `name` of `workspace`: a
+/// saved session, not archived and not `except`, whose folder is in it. The
+/// open sessions of a window are the window's to add: it knows them before
+/// they are saved.
+pub async fn used_elsewhere(
+    memory: &dyn SessionMemory,
+    workspace: &Path,
+    name: &str,
+    except: &[String],
+) -> bool {
+    memory
+        .list_sessions(usize::MAX)
+        .await
+        .into_iter()
+        .any(|meta| {
+            !meta.archived
+                && !except.contains(&meta.id)
+                && of_cwd(Path::new(&meta.cwd))
+                    .is_some_and(|(owner, found)| found == name && same_folder(&owner, workspace))
+        })
 }
 
-/// What leaving the worktree `name` of `workspace` would lose. Removing a
-/// clean worktree loses nothing, since its branch is kept with every commit
-/// on it; only files changed and not committed are lost, and those are what
-/// the person is asked about.
-///
-/// # Errors
-/// As [`changes`], for a folder that is there and is not a worktree.
-pub fn leaving(workspace: &Path, name: &str) -> Result<Leaving, Refusal> {
-    if !folder_of(workspace, name).exists() {
-        return Ok(Leaving::Gone);
+/// What leaving the worktree `name` of `workspace` comes to. `in_use`: another
+/// session works in it ([`used_elsewhere`], and the open sessions the caller
+/// knows). It decides nothing is removed under that session; then a gone
+/// folder; then whether anything would be lost: removing a clean worktree
+/// loses nothing, since its branch is kept with every commit on it, and only
+/// files changed and not committed are lost.
+#[must_use]
+pub fn plan(workspace: &Path, name: &str, in_use: bool) -> Plan {
+    if in_use {
+        return Plan::InUse;
     }
-    let lines = changes(workspace, name)?;
-    Ok(if lines.is_empty() {
-        Leaving::Clean
-    } else {
-        Leaving::Uncommitted(lines)
-    })
+    if !folder_of(workspace, name).exists() {
+        return Plan::Gone;
+    }
+    match changes(workspace, name) {
+        Ok(lines) if lines.is_empty() => Plan::Remove,
+        Ok(lines) => Plan::Ask(lines),
+        Err(refusal) => Plan::Failed(refusal),
+    }
+}
+
+/// Remove the worktree `name`, with its uncommitted files when `force`; its
+/// branch stays. `asked` says whether the person was asked, which decides
+/// whether the [`Outcome`] has words.
+#[must_use]
+pub fn discard(workspace: &Path, name: &str, force: bool, asked: bool) -> Outcome {
+    let branch = current_branch(workspace, name);
+    match remove(workspace, name, force) {
+        Ok(()) => Outcome::Removed { branch, asked },
+        Err(refusal) => Outcome::Failed(refusal),
+    }
+}
+
+/// Leave the worktree `name`: the one rule the terminal and the app share.
+/// Another session in it keeps it; a gone folder has git's record pruned; a
+/// clean worktree is removed without a word; one with files not committed is
+/// removed only if `answer` says so, and kept with its files otherwise. The
+/// branch is kept in every case.
+pub fn leave(workspace: &Path, name: &str, in_use: bool, answer: Answer<'_>) -> Outcome {
+    match plan(workspace, name, in_use) {
+        Plan::Remove => discard(workspace, name, false, false),
+        Plan::Ask(lines) => {
+            let remove = match answer {
+                Answer::Ask(ask) => ask(&lines),
+                Answer::Keep => false,
+            };
+            if remove {
+                discard(workspace, name, true, true)
+            } else {
+                Outcome::Kept(lines.len())
+            }
+        }
+        Plan::InUse => Outcome::InUse,
+        Plan::Gone => {
+            let _ = remove(workspace, name, false);
+            Outcome::Gone
+        }
+        Plan::Failed(refusal) => Outcome::Failed(refusal),
+    }
+}
+
+/// A worktree made for a session that never saved anything (it was closed
+/// empty, or its agent did not start): nothing in it is anyone's, so a clean
+/// one goes, its branch with it, since the branch has no commit of its own;
+/// `git branch -d` refuses a branch that has one. A worktree the person
+/// touched by hand is kept and counted ([`Outcome::Kept`]).
+pub fn abandon(workspace: &Path, name: &str, in_use: bool) -> Outcome {
+    let outcome = leave(workspace, name, in_use, Answer::Keep);
+    if matches!(outcome, Outcome::Removed { .. }) {
+        let _ = git(workspace, &["branch", "-d", &branch_for(name)]);
+    }
+    outcome
 }
 
 #[cfg(test)]

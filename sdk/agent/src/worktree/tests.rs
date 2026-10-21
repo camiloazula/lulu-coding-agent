@@ -105,12 +105,17 @@ fn outside_a_repository_and_with_a_bad_name_nothing_is_made() {
 }
 
 #[test]
-fn a_repository_with_no_commit_says_what_git_says() {
+fn a_repository_with_no_commit_is_refused_in_plain_words_and_left_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
     sh(dir.path(), &["init", "-q", "-b", "main"]);
     let refused = add(dir.path(), "one").unwrap_err();
-    assert!(matches!(refused, Refusal::Failed(_)), "{refused:?}");
-    assert!(refused.words().starts_with("Worktree failed: "));
+    assert_eq!(refused, Refusal::NoCommit);
+    assert_eq!(refused.words(), present::WORKTREE_NO_COMMIT);
+    assert!(
+        !dir.path().join(".git/info/exclude").exists() || !exclude(dir.path()).contains(".lulu/"),
+        "the exclude file is written once a worktree is made"
+    );
+    assert!(!dir.path().join(".lulu").exists());
 }
 
 #[test]
@@ -252,13 +257,11 @@ fn removing_drops_the_folder_and_keeps_the_branch() {
 fn leaving_asks_about_uncommitted_files_and_a_forced_removal_takes_them() {
     let repo = repository();
     let made = add(repo.path(), "one").unwrap();
-    assert_eq!(leaving(repo.path(), "one"), Ok(Leaving::Clean));
-    assert_eq!(is_clean(repo.path(), "one"), Ok(true));
+    assert_eq!(plan(repo.path(), "one", false), Plan::Remove);
 
     std::fs::write(made.folder.join("a.txt"), "changed\n").unwrap();
     std::fs::write(made.folder.join("new.txt"), "x").unwrap();
-    assert_eq!(is_clean(repo.path(), "one"), Ok(false));
-    let Ok(Leaving::Uncommitted(lines)) = leaving(repo.path(), "one") else {
+    let Plan::Ask(lines) = plan(repo.path(), "one", false) else {
         panic!("uncommitted work is asked about");
     };
     assert_eq!(lines, [" M a.txt", "?? new.txt"]);
@@ -276,7 +279,24 @@ fn leaving_asks_about_uncommitted_files_and_a_forced_removal_takes_them() {
         "git does not take uncommitted work unasked"
     );
     remove(repo.path(), "one", true).unwrap();
-    assert_eq!(leaving(repo.path(), "one"), Ok(Leaving::Gone));
+    assert_eq!(plan(repo.path(), "one", false), Plan::Gone);
+}
+
+/// The person's `status.showUntrackedFiles = no` does not make a worktree of
+/// new files read as clean: the check asks for them explicitly.
+#[test]
+fn untracked_files_count_whatever_the_persons_git_config_says() {
+    let repo = repository();
+    let made = add(repo.path(), "one").unwrap();
+    sh(repo.path(), &["config", "status.showUntrackedFiles", "no"]);
+    std::fs::write(made.folder.join("only-new.txt"), "x").unwrap();
+    assert_eq!(sh(&made.folder, &["status", "--porcelain"]), "");
+    assert_eq!(
+        changes(repo.path(), "one").unwrap(),
+        ["?? only-new.txt"],
+        "the config would have hidden it"
+    );
+    assert!(matches!(plan(repo.path(), "one", false), Plan::Ask(_)));
 }
 
 #[test]
@@ -287,10 +307,167 @@ fn a_commit_is_not_uncommitted_work() {
     sh(&made.folder, &["add", "b.txt"]);
     sh(&made.folder, &["commit", "-q", "-m", "two"]);
     assert_eq!(
-        leaving(repo.path(), "one"),
-        Ok(Leaving::Clean),
+        plan(repo.path(), "one", false),
+        Plan::Remove,
         "its branch keeps the commit"
     );
+}
+
+/// The one rule: a worktree another session works in stays whatever it holds,
+/// a gone folder has its record pruned, a clean one goes unasked, a dirty one
+/// goes only if the answer says so and the branch stays every time.
+#[test]
+fn leave_follows_the_one_rule_for_every_frontend() {
+    let repo = repository();
+    let branch_there =
+        |name: &str| !sh(repo.path(), &["branch", "--list", &format!("lulu/{name}")]).is_empty();
+
+    // Another session in it: left alone, said.
+    add(repo.path(), "shared").unwrap();
+    let kept = leave(repo.path(), "shared", true, Answer::Keep);
+    assert_eq!(kept, Outcome::InUse);
+    assert_eq!(kept.words().as_deref(), Some(present::WORKTREE_IN_USE));
+    assert!(folder_of(repo.path(), "shared").exists());
+
+    // Clean: removed without a word, the branch kept.
+    add(repo.path(), "clean").unwrap();
+    let removed = leave(repo.path(), "clean", false, Answer::Keep);
+    assert_eq!(
+        removed,
+        Outcome::Removed {
+            branch: Some("lulu/clean".to_string()),
+            asked: false
+        }
+    );
+    assert_eq!(removed.words(), None);
+    assert!(!folder_of(repo.path(), "clean").exists());
+    assert!(branch_there("clean"));
+
+    // Dirty: a batch keeps it, an answer decides.
+    let dirty = add(repo.path(), "dirty").unwrap();
+    std::fs::write(dirty.folder.join("new.txt"), "x").unwrap();
+    assert_eq!(
+        leave(repo.path(), "dirty", false, Answer::Keep),
+        Outcome::Kept(1)
+    );
+    let mut asked = Vec::new();
+    let mut no = |lines: &[String]| {
+        asked.push(lines.to_vec());
+        false
+    };
+    assert_eq!(
+        leave(repo.path(), "dirty", false, Answer::Ask(&mut no)),
+        Outcome::Kept(1)
+    );
+    assert_eq!(asked, [["?? new.txt".to_string()]]);
+    assert!(dirty.folder.exists());
+    let mut yes = |_: &[String]| true;
+    let gone = leave(repo.path(), "dirty", false, Answer::Ask(&mut yes));
+    assert_eq!(
+        gone.words().as_deref(),
+        Some("Removed the worktree; lulu/dirty is kept.")
+    );
+    assert!(!dirty.folder.exists() && branch_there("dirty"));
+
+    // Gone: the record is pruned, so the branch can be checked out again.
+    add(repo.path(), "vanished").unwrap();
+    std::fs::remove_dir_all(folder_of(repo.path(), "vanished")).unwrap();
+    assert_eq!(
+        leave(repo.path(), "vanished", false, Answer::Keep),
+        Outcome::Gone
+    );
+    sh(repo.path(), &["checkout", "-q", "lulu/vanished"]);
+}
+
+#[test]
+fn a_batch_says_what_it_kept_and_why() {
+    let kept = [Outcome::Kept(2), Outcome::Kept(1), Outcome::InUse];
+    assert_eq!(
+        summary(&kept).as_deref(),
+        Some(
+            "2 worktrees with uncommitted files kept; 1 worktree kept: another session works in it"
+        )
+    );
+    assert_eq!(
+        summary(&[Outcome::Kept(1)]).as_deref(),
+        Some("1 worktree with uncommitted files kept")
+    );
+    assert_eq!(
+        summary(&[
+            Outcome::Removed {
+                branch: None,
+                asked: false
+            },
+            Outcome::Gone
+        ]),
+        None
+    );
+    let failed = [Outcome::Failed(Refusal::NoName)];
+    assert_eq!(summary(&failed), Some(Refusal::NoName.words()));
+}
+
+/// An empty session's worktree goes with its branch; one touched by hand, or
+/// with another session in it, stays.
+#[test]
+fn an_abandoned_worktree_goes_with_its_branch_unless_it_holds_something() {
+    let repo = repository();
+    let branch_there =
+        |name: &str| !sh(repo.path(), &["branch", "--list", &format!("lulu/{name}")]).is_empty();
+    add(repo.path(), "empty").unwrap();
+    assert!(matches!(
+        abandon(repo.path(), "empty", false),
+        Outcome::Removed { .. }
+    ));
+    assert!(!folder_of(repo.path(), "empty").exists());
+    assert!(!branch_there("empty"), "a branch with nothing on it goes");
+
+    let touched = add(repo.path(), "touched").unwrap();
+    std::fs::write(touched.folder.join("new.txt"), "x").unwrap();
+    assert_eq!(abandon(repo.path(), "touched", false), Outcome::Kept(1));
+    assert!(touched.folder.exists() && branch_there("touched"));
+
+    add(repo.path(), "shared").unwrap();
+    assert_eq!(abandon(repo.path(), "shared", true), Outcome::InUse);
+    assert!(folder_of(repo.path(), "shared").exists());
+
+    // A commit of its own: the worktree goes, the branch (unmerged) stays.
+    let worked = add(repo.path(), "worked").unwrap();
+    std::fs::write(worked.folder.join("b.txt"), "two\n").unwrap();
+    sh(&worked.folder, &["add", "b.txt"]);
+    sh(&worked.folder, &["commit", "-q", "-m", "two"]);
+    assert!(matches!(
+        abandon(repo.path(), "worked", false),
+        Outcome::Removed { .. }
+    ));
+    assert!(branch_there("worked"), "git branch -d keeps unmerged work");
+}
+
+/// Whether another session works in a worktree is the memory capability's to
+/// say: unarchived saved sessions, not the one leaving.
+#[tokio::test]
+async fn another_saved_session_in_the_worktree_is_found_unless_archived() {
+    use capabilities_core::SessionMemory as _;
+    let home = tempfile::tempdir().unwrap();
+    let memory = capability_memory::FileMemory::at(home.path().to_path_buf());
+    let workspace = Path::new("/work/lulu");
+    let tree = folder_of(workspace, "ab12cd34");
+    for (id, cwd) in [
+        ("s1", tree.to_string_lossy().into_owned()),
+        ("s2", tree.join("src").to_string_lossy().into_owned()),
+        ("s3", "/work/lulu".to_string()),
+    ] {
+        memory
+            .save_transcript(id, &[model::Message::user("hi")], "m", &cwd)
+            .await
+            .unwrap();
+    }
+    let except = |ids: &[&str]| -> Vec<String> { ids.iter().map(ToString::to_string).collect() };
+    assert!(used_elsewhere(&memory, workspace, "ab12cd34", &except(&["s1"])).await);
+    assert!(!used_elsewhere(&memory, workspace, "ab12cd34", &except(&["s1", "s2"])).await);
+    assert!(!used_elsewhere(&memory, workspace, "other000", &[]).await);
+    memory.set_archived("s2", true).await.unwrap();
+    assert!(!used_elsewhere(&memory, workspace, "ab12cd34", &except(&["s1"])).await);
+    assert!(used_elsewhere(&memory, workspace, "ab12cd34", &[]).await);
 }
 
 #[test]
@@ -384,4 +561,26 @@ fn every_refusal_has_its_words() {
     assert!(
         present::worktree_gone("/w/.lulu/worktrees/a").contains("runs in the workspace's folder")
     );
+}
+
+/// A worktree whose folder was deleted is "gone", not "no git": git is never
+/// asked in a folder that is not there.
+#[test]
+fn a_gone_folder_says_it_is_gone_and_not_that_git_is_missing() {
+    let repo = repository();
+    add(repo.path(), "one").unwrap();
+    let folder = folder_of(repo.path(), "one");
+    std::fs::remove_dir_all(&folder).unwrap();
+    let gone = Refusal::Failed(present::worktree_folder_gone(&folder.to_string_lossy()));
+    assert_eq!(
+        rename_branch(repo.path(), "one", "later"),
+        Err(gone.clone())
+    );
+    assert_eq!(changes(repo.path(), "one"), Err(gone));
+    assert_eq!(current_branch(repo.path(), "one"), None);
+    assert!(gone_words(&folder).ends_with(" is gone."));
+}
+
+fn gone_words(folder: &Path) -> String {
+    present::worktree_folder_gone(&folder.to_string_lossy())
 }

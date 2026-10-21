@@ -188,7 +188,7 @@ impl Shell {
             // agent stopped; the branch stays.
             let freed = match (&outcome, removal) {
                 (agent::sessions::Outcome::Archived(_), Some(removal)) if !in_use => {
-                    trees::remove(removal).await
+                    trees::discard(removal).await
                 }
                 _ => None,
             };
@@ -395,7 +395,8 @@ impl Shell {
             return;
         }
         // The worktrees of these sessions: a batch is not asked about each, so
-        // those with nothing uncommitted are removed and the rest are kept.
+        // those with nothing uncommitted and no other session in them are
+        // removed, and the rest are kept (and counted in the notice).
         let worktrees: Vec<(std::path::PathBuf, String)> = idle
             .iter()
             .filter_map(|entry| agent::worktree::of_cwd(&entry.tree.as_ref()?.folder))
@@ -415,6 +416,9 @@ impl Shell {
             self.new_session(path, window, cx);
         }
         self.after_close(cx);
+        // The sessions still open (a running one stays) keep the worktrees they
+        // work in.
+        let open = self.open_trees(None);
         let (fleet, memory, wanted) = (env.fleet.clone(), Arc::clone(&env.memory), ids.clone());
         let archived = env.bridge.run(async move {
             for op_tx in stops {
@@ -429,7 +433,7 @@ impl Shell {
                 .iter()
                 .all(|outcome| matches!(outcome, agent::sessions::Outcome::Archived(_)));
             let trouble = if all {
-                trees::remove_clean(worktrees).await
+                trees::leave_all(Arc::clone(&memory), worktrees, open).await
             } else {
                 None
             };

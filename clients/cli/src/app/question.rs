@@ -208,6 +208,12 @@ pub(crate) struct Confirmation {
 pub(crate) enum Confirmed {
     /// Delete the saved session with this id.
     DeleteSession(String),
+    /// Delete the worktree `name` of `workspace` with the files in it that are
+    /// not committed: asked after a session in it was deleted.
+    RemoveWorktree {
+        workspace: std::path::PathBuf,
+        name: String,
+    },
 }
 
 #[cfg(test)]

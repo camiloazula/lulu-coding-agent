@@ -1113,8 +1113,16 @@ own (`lulu: worktree lulu/ab12cd34 at <path>` is printed first, on stderr).
 own and is not pushed. Outside a repository, without git or with no commit it
 prints the SDK's words and exits with status 2, before any model call. It
 cannot be combined with `--session` (a saved session runs where it was saved)
-or a subcommand. The worktree stays when `lulu` exits; the terminal's
-`/archive` and `/resume` delete leave it alone.
+or a subcommand. The worktree stays when `lulu` exits, unless nothing was saved
+in it: a clean one is then removed with its branch, and one with a file the
+person made is kept and said (`lulu: 1 worktree with uncommitted files
+kept`). `/resume` delete (and the picker's `d`) takes the deleted session's
+worktree with it by the same rule as the app (`agent::worktree::plan`): a clean
+one goes unasked, the branch kept; this terminal's own folder, or another saved
+session in it, keeps it and says so; with files not committed the question card
+asks (`Delete the worktree of 3fa2c1?` over `Uncommitted: a.rs. Remove deletes
+them; the branch is kept.`, `enter` deletes, `esc` keeps). `/archive` keeps it:
+the agent stays in it.
 
 ### 9.17 Aside
 

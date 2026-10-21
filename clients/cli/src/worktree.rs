@@ -35,5 +35,47 @@ pub(crate) fn enter() -> Result<agent::worktree::Worktree, String> {
     Ok(made)
 }
 
+/// When `lulu` ends: a worktree this run made for a session that saved
+/// nothing is nobody's, so it goes (a clean one, with its branch); one a
+/// session was saved in stays, as does one touched by hand, which is said.
+/// The process leaves the folder first, since it is in it.
+pub(crate) async fn leave_if_empty(
+    made: Option<&agent::worktree::Worktree>,
+    memory: &dyn agent::capabilities_core::SessionMemory,
+) {
+    let Some((workspace, name)) = made.and_then(|made| agent::worktree::of_cwd(&made.folder))
+    else {
+        return;
+    };
+    let _ = std::env::set_current_dir(&workspace);
+    let outcome = settle(&workspace, &name, memory).await;
+    // A worktree with a session in it staying is the ordinary end of a run:
+    // only one kept for what is in it, or a failure, is said.
+    if matches!(
+        outcome,
+        agent::worktree::Outcome::Kept(_) | agent::worktree::Outcome::Failed(_)
+    ) {
+        if let Some(words) = agent::worktree::summary(&[outcome]) {
+            eprintln!("lulu: {}", crate::sanitize::sanitize_text(&words));
+        }
+    }
+}
+
+/// [`leave_if_empty`] without the working directory: what leaving the worktree
+/// `name` of `workspace` comes to when a session saved in it keeps it.
+async fn settle(
+    workspace: &Path,
+    name: &str,
+    memory: &dyn agent::capabilities_core::SessionMemory,
+) -> agent::worktree::Outcome {
+    let saved = agent::worktree::used_elsewhere(memory, workspace, name, &[]).await;
+    let (workspace, name) = (workspace.to_path_buf(), name.to_string());
+    tokio::task::spawn_blocking(move || agent::worktree::abandon(&workspace, &name, saved))
+        .await
+        .unwrap_or_else(|error| {
+            agent::worktree::Outcome::Failed(agent::worktree::Refusal::Failed(error.to_string()))
+        })
+}
+
 #[cfg(test)]
 mod tests;

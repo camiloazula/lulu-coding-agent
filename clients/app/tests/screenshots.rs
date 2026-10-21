@@ -412,6 +412,9 @@ mod macos {
         worktrees::alt_cmd_n_starts_a_session_in_its_own_worktree(context());
         worktrees::outside_a_repository_the_ask_is_refused(context());
         worktrees::leaving_a_worktree_asks_only_when_files_are_uncommitted(context());
+        worktrees::a_worktree_another_session_is_in_is_never_removed(context());
+        worktrees::archive_all_done_removes_the_clean_worktrees_and_counts_the_rest(context());
+        worktrees::closing_a_session_that_saved_nothing_removes_its_worktree(context());
         worktrees::opening_a_saved_session_in_a_worktree(context());
     }
 
