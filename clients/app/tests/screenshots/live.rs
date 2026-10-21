@@ -160,6 +160,21 @@ async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<(String, Str
     }
 }
 
+/// This process's Lulu home, chosen the first time anything asks and never
+/// again: a process does it once, and a test that needs the home (the live
+/// turn, an MCP server the capability reads from the file) shares it. It is a
+/// fresh folder of the boards' scratch, never the user's own.
+pub(crate) fn process_home() -> &'static Path {
+    static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| {
+        let home = super::golden::scratch().join("home");
+        std::fs::remove_dir_all(&home).ok();
+        std::fs::create_dir_all(&home).unwrap();
+        agent::StorageDirs::set_lulu_home_override(&home).unwrap();
+        home
+    })
+}
+
 /// A Lulu home whose config sends the `openai` provider to `base_url`. It
 /// still holds an `api_key:` line, which lulu ignores and says so once.
 fn home_for(home: &Path, base_url: &str) {
@@ -173,15 +188,13 @@ fn home_for(home: &Path, base_url: &str) {
 pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     let server = tokio::runtime::Runtime::new().unwrap();
     let (base_url, requests) = fake_openai_recording(&server);
-    let home = tempfile::tempdir().unwrap();
+    let home = process_home();
     let parent = tempfile::tempdir().unwrap();
     // A fixed name: the sidebar's group header shows it in the render.
     let workspace = parent.path().join("lulu-coding-agent");
     std::fs::create_dir(&workspace).unwrap();
-    home_for(home.path(), &base_url);
-    // The home is chosen once per process, before anything reads a location,
-    // as the app's own start does; the workspace is the folder it runs in.
-    agent::StorageDirs::set_lulu_home_override(home.path()).unwrap();
+    home_for(home, &base_url);
+    // The workspace is the folder it runs in.
     std::env::set_current_dir(&workspace).unwrap();
 
     let bridge = Bridge::new().unwrap();
@@ -224,7 +237,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     let snapshots = op_tx.clone();
     let ops = op_tx.clone();
     let events = bridge.forward(events, |event| event);
-    let state_path = home.path().join(lulu_app::window_state::FILE);
+    let state_path = home.join(lulu_app::window_state::FILE);
     let env = Env {
         fleet: fleet.clone(),
         bridge: bridge.clone(),

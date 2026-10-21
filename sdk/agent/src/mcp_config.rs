@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use config::schema::{is_secret_key, CapabilityEntry};
+use config::schema::{is_secret_key, is_variable_name, CapabilityEntry};
 use config::Config;
 use serde_json::{json, Map, Value};
 
@@ -446,6 +446,8 @@ pub enum Field {
     Primary,
     /// The arguments (stdio) or the bearer token's variable (HTTP).
     Secondary,
+    /// The bearer token itself (HTTP only; a stdio server has none).
+    BearerToken,
     /// The environment (stdio) or the headers (HTTP).
     Map,
     /// Where the environment (stdio) or the headers (HTTP) come from.
@@ -453,6 +455,15 @@ pub enum Field {
     StartupTimeout,
     ToolTimeout,
 }
+
+/// What a bearer token's variable that is not a variable name is refused
+/// with. It never repeats the text: that may be the token.
+pub const NOT_A_VARIABLE: &str =
+    "That is not an environment variable name. To use the token itself, put it in Bearer token.";
+
+/// What a bearer token with a space in it is refused with.
+pub const NOT_A_TOKEN: &str =
+    "A bearer token has no spaces. Paste only the token, without `Bearer `.";
 
 /// A field saved: the notice to show, and the new id when the server was
 /// renamed (the form follows it).
@@ -468,8 +479,8 @@ pub struct Saved {
 ///
 /// # Errors
 ///
-/// The words of the refusal: `Server id cannot be empty.` or ``Server `x`
-/// already exists.``.
+/// The words of the refusal: `Server id cannot be empty.`, ``Server `x`
+/// already exists.``, [`NOT_A_VARIABLE`] or [`NOT_A_TOKEN`].
 pub fn save_field(
     id: &str,
     field: Field,
@@ -483,14 +494,22 @@ pub fn save_field(
     let (key, value) = match field {
         Field::Name => return rename(id, &raw, cfg, global_cfg, writer),
         Field::Primary => (if http { "url" } else { "command" }, Value::String(raw)),
-        Field::Secondary if http => (
-            "bearer_token_env",
-            if raw.is_empty() {
-                Value::Null
-            } else {
-                Value::String(raw)
-            },
-        ),
+        // The mask means "as saved"; so does a token field on a transport
+        // that has none. Typing after the mask replaces the token.
+        Field::BearerToken if !http || raw == REDACTED_VALUE => return Ok(None),
+        Field::BearerToken => {
+            let token = raw.strip_prefix(REDACTED_VALUE).unwrap_or(&raw).trim();
+            if token.contains(char::is_whitespace) {
+                return Err(NOT_A_TOKEN.to_string());
+            }
+            ("bearer_token", non_empty(token.to_string()))
+        }
+        Field::Secondary if http => {
+            if !raw.is_empty() && !is_variable_name(&raw) {
+                return Err(NOT_A_VARIABLE.to_string());
+            }
+            ("bearer_token_env", non_empty(raw))
+        }
         Field::Secondary => (
             "args",
             Value::Array(
@@ -531,6 +550,15 @@ pub fn save_field(
         message: format!("Saved MCP `{key}`."),
         renamed_to: None,
     }))
+}
+
+/// `raw` as a value, `null` (the key is removed) when it is empty.
+fn non_empty(raw: String) -> Value {
+    if raw.is_empty() {
+        Value::Null
+    } else {
+        Value::String(raw)
+    }
 }
 
 fn rename(
@@ -660,8 +688,10 @@ pub struct ServerFormField {
 /// What a field of the form is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServerFormKind {
-    /// Typed text; saving it is [`save_field`] with `field`.
-    Text { field: Field },
+    /// Typed text; saving it is [`save_field`] with `field`. A `secret` is
+    /// masked while it is typed, and its `value` is [`REDACTED_VALUE`] when
+    /// set.
+    Text { field: Field, secret: bool },
     /// One of the two transports; choosing it is [`set_transport`].
     Transport {
         transport: &'static str,
@@ -688,7 +718,10 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
     let map_detail =
         format!("NAME=value, comma-separated; a secret shows as {REDACTED_VALUE}, kept as saved.");
     let text = |field: Field, label: &str, value: String, detail: &str| ServerFormField {
-        kind: ServerFormKind::Text { field },
+        kind: ServerFormKind::Text {
+            field,
+            secret: field == Field::BearerToken,
+        },
         label: label.to_string(),
         value,
         detail: detail.to_string(),
@@ -716,7 +749,8 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
         value: String::new(),
         detail: detail.to_string(),
     };
-    let (primary, secondary, map, map_from) = if http {
+    let (primary, token, secondary, map, map_from) = if http {
+        let token = server_str_value(server, "bearer_token", "");
         (
             text(
                 Field::Primary,
@@ -724,11 +758,23 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
                 server_str_value(server, "url", "").to_string(),
                 "",
             ),
+            Some(text(
+                Field::BearerToken,
+                "Bearer token",
+                if token.is_empty() {
+                    String::new()
+                } else {
+                    REDACTED_VALUE.to_string()
+                },
+                &format!(
+                    "The token itself, without Bearer. Shows as {REDACTED_VALUE}, kept as saved; empty removes it."
+                ),
+            )),
             text(
                 Field::Secondary,
-                "Bearer token env",
+                "Bearer token from env",
                 server_str_value(server, "bearer_token_env", "").to_string(),
-                "The environment variable that holds the bearer token.",
+                "Name of an environment variable that holds the token. Set it before starting lulu from a terminal.",
             ),
             text(
                 Field::Map,
@@ -751,6 +797,7 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
                 server_str_value(server, "command", "").to_string(),
                 "",
             ),
+            None,
             text(
                 Field::Secondary,
                 "Args",
@@ -771,11 +818,14 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
             ),
         )
     };
-    let fields = vec![
+    let mut fields = vec![
         text(Field::Name, "Name", id.to_string(), ""),
         transport(STDIO, "stdio", "A local program"),
         transport(HTTP, "HTTP", "A URL"),
         primary,
+    ];
+    fields.extend(token);
+    fields.extend([
         secondary,
         map,
         map_from,
@@ -813,7 +863,7 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
             value: String::new(),
             detail: String::new(),
         },
-    ];
+    ]);
     Some(ServerForm {
         id: id.to_string(),
         transport: if http { HTTP } else { STDIO },

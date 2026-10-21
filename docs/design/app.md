@@ -756,8 +756,12 @@ The window (`clients/app/src/views/settings/`, its sections and commands in
   is one switch there (its note, while it is off, says `Settings › Capabilities
   turns it on` where the TUI says `the Capabilities tab`); **Web search**
   chooses the provider and holds each one's settings (the key is masked and never read back). **MCP servers** is a
-  list (transport, trust and how each is doing) and the server's form, with
-  the TUI's fields, notices and delete question; a change is written and then
+  list (transport, trust and how each is doing; a server that failed says why
+  under its name in `err`, and again over its form) and the server's form, with
+  the TUI's fields, notices and delete question; an HTTP server's **Bearer
+  token** is a masked box (`••••••••` when set, kept as saved; typing after
+  the mask or an empty box changes it) and **Bearer token from env** the name
+  of a variable, which a Dock launch has no shell to set; a change is written and then
   MCP reads the servers again. **Browser** has the headless switch, the window
   size, the Chrome path, and Start/Restart and Stop; what must not change
   under a running turn says `Finish or cancel the current turn before …`.

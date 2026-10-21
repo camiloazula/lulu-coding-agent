@@ -75,6 +75,10 @@ pub(super) enum ServerConfig {
     },
     Http {
         url: String,
+        /// The bearer token itself; it wins over `bearer_token_env`.
+        #[serde(default)]
+        bearer_token: Option<String>,
+        /// The name of the environment variable that holds the bearer token.
         #[serde(default)]
         bearer_token_env: Option<String>,
         #[serde(default)]

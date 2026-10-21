@@ -98,6 +98,40 @@ exclusive backends for a role; open capabilities can be enabled together.
 | `mcp` | Connects configured Model Context Protocol servers. | Manage with `/mcp`; untrusted tools still require approval. |
 | `vision` | Sends an image file to the model and returns a description or an answer about it. | `describe_image`; needs a model that accepts images. |
 
+### MCP servers
+
+`/mcp` (the terminal UI) and Settings › MCP servers (the desktop app) add
+servers of the Model Context Protocol and edit them in one form; the servers
+live in `capabilities.mcp.configurations.servers` of `~/.lulu/config.yaml`, and
+a project's config cannot add one. A stdio server is a command lulu starts. An
+HTTP server is a URL, and what it needs to let lulu in:
+
+```yaml
+capabilities:
+  mcp:
+    configurations:
+      servers:
+        gateway:
+          transport: http
+          url: http://127.0.0.1:7341
+          bearer_token: coco_...           # the token itself
+          # bearer_token_env: COCO_TOKEN   # or the NAME of a variable that holds it
+          headers: { X-Client: lulu }      # more headers
+          headers_from: { X-Api-Key: GATEWAY_KEY }   # NAME: variable
+```
+
+- **Bearer token** is the token itself, sent as `Authorization: Bearer <token>`.
+  The forms show it as `••••••••` and never read it back; it is saved in
+  `config.yaml` in your Lulu home, so keep that folder private (lulu creates it
+  owner-only). Paste the token without `Bearer `.
+- **Bearer token from env** is the *name* of an environment variable, read each
+  time lulu connects. A terminal launch sees your shell's variables; the
+  desktop app started from the Dock has no shell, so use Bearer token there.
+  Bearer token wins when both are set.
+- A variable named in `bearer_token_env` or `headers_from` that is not set
+  fails the connect, and the server's status says which (``error: bearer token
+  env `COCO_TOKEN` is not set``) instead of a bare "Auth required".
+
 ### Modes
 
 One binary, three ways to run it:
