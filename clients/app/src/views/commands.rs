@@ -228,6 +228,7 @@ impl Workspace {
                         );
                     }
                     Target::Session(id) => self.open_in_shell(id, window, cx),
+                    Target::View(view) => self.ask_shell(Act::View(*view), window, cx),
                 }
             }
         }
@@ -409,6 +410,8 @@ impl Workspace {
             | Act::OpenWorkspace
             | Act::SearchSessions
             | Act::Switch(_)
+            | Act::ArchiveSession
+            | Act::View(_)
             | Act::ToggleSidebar => self.ask_shell(act, window, cx),
             // A close the window is asking about is answered by the key that
             // asked: the second press closes.

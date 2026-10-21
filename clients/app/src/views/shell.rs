@@ -16,12 +16,16 @@
 //! answers it, and only the very question the notification was about.
 
 mod announce;
+mod archiving;
 mod arranging;
 mod closing;
 mod rows;
 mod search;
 
-pub(super) use rows::{group_key, layer as menu_layer, needs_key, row_key, Renaming, STRIP_TITLE};
+pub(super) use rows::{
+    archived_key, group_key, layer as menu_layer, needs_key, row_key, Renaming, BACK, STRIP_TITLE,
+    VIEW_MENU,
+};
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -138,6 +142,8 @@ pub(super) struct Hit {
     /// the sidebar. Empty for a title.
     pub matched: std::ops::Range<usize>,
     pub when: String,
+    /// The session is archived: the result says so, and opening it restores it.
+    pub archived: bool,
 }
 
 /// The sidebar's search.
@@ -189,6 +195,14 @@ pub struct Shell {
     toasts: Vec<Toast>,
     /// How many times each workspace (by its folder, resolved) was closed.
     closed: HashMap<PathBuf, u64>,
+    /// Which list the column shows (see [`directory::View`]).
+    view: directory::View,
+    /// Sessions on their way between the lists (being archived or restored):
+    /// a list read meanwhile leaves them out, so a row does not come back for
+    /// the moment between the read and the change.
+    moving: HashSet<String>,
+    /// Which reads of the lists are current (see [`directory::Fence`]).
+    fence: directory::Fence,
     /// A close that waits for your word (see [`closing`]).
     asking: Option<closing::Ask>,
     /// The listener for the ask's keys, up while the ask is.
@@ -314,6 +328,9 @@ impl Shell {
             starting: HashSet::new(),
             toasts: Vec::new(),
             closed: HashMap::new(),
+            view: directory::View::default(),
+            moving: HashSet::new(),
+            fence: directory::Fence::default(),
             asking: None,
             asking_keys: None,
             pane_to_restore: Some((kept.pane_open, kept.pane_tab)),
@@ -364,6 +381,12 @@ impl Shell {
         let group = self.group_at(path);
         group.saved = rows;
         group.branch = branch;
+    }
+
+    /// List `path`'s archived sessions; for a scripted window, as
+    /// [`Self::set_saved`].
+    pub fn set_archived(&mut self, path: &Path, rows: Vec<SessionRow>) {
+        self.group_at(path).archived = rows;
     }
 
     /// Hold the clocks still, so a render reads the same on every run.
@@ -465,6 +488,12 @@ impl Shell {
         self.zoomed
     }
 
+    /// Which list the column shows.
+    #[must_use]
+    pub fn view(&self) -> directory::View {
+        self.view
+    }
+
     /// `⌘B` hid the sidebar.
     #[must_use]
     pub fn sidebar_hidden(&self) -> bool {
@@ -557,6 +586,17 @@ impl Shell {
             .map(|(at, entries)| (at, directory::listing(entries, self.groups[at].show_all)))
             .collect();
         Sidebar { needs, groups }
+    }
+
+    /// The Archived view: the open workspaces' archived sessions by time.
+    pub(super) fn archived_view(&self) -> Vec<(sessions::Age, Vec<directory::ArchivedRow>)> {
+        let names: Vec<String> = self.groups.iter().map(Group::name).collect();
+        directory::archived(
+            self.groups
+                .iter()
+                .enumerate()
+                .map(|(at, group)| (at, names[at].as_str(), group.archived.as_slice())),
+        )
     }
 
     /// The row that `wanted` accepts, with the workspace it is listed under,
@@ -826,7 +866,13 @@ impl Shell {
         let known = self
             .groups
             .iter()
-            .find(|group| group.saved.iter().any(|row| row.id == id))
+            .find(|group| {
+                group
+                    .saved
+                    .iter()
+                    .chain(&group.archived)
+                    .any(|row| row.id == id)
+            })
             .map(|group| group.path.clone());
         if let Some(path) = known {
             let marker = Starting::Saved(id.clone());
@@ -1108,9 +1154,11 @@ impl Shell {
             Act::CloseWorkspace if self.asks_about_a_session() => {
                 self.widen_close_to_workspace(window, cx);
             }
-            // A question about deleting is answered by its button alone: a
-            // close key keeps the session.
-            Act::CloseTop | Act::CloseSession | Act::CloseWorkspace if self.asks_to_delete() => {
+            // A question about deleting, or about archiving many, is answered
+            // by its button alone: a close key keeps the sessions.
+            Act::CloseTop | Act::CloseSession | Act::CloseWorkspace
+                if self.asks_of_the_button() =>
+            {
                 self.answer_close(false, window, cx);
             }
             Act::CloseTop | Act::CloseSession | Act::CloseWorkspace if self.asking.is_some() => {
@@ -1127,6 +1175,8 @@ impl Shell {
                     });
                 }
             }
+            Act::ArchiveSession => self.archive_front(window, cx),
+            Act::View(view) => self.show_view(view, window, cx),
             Act::CloseSession => self.close_front_session(window, cx),
             Act::CloseWorkspace => self.close_front_workspace(window, cx),
             Act::ToggleSidebar => {
@@ -1167,16 +1217,42 @@ impl Shell {
     // -- the sidebar's lists --------------------------------------------
 
     /// Read each workspace's saved sessions and branch again, off the
-    /// window's thread.
+    /// window's thread. The archived sessions are read too, but only while the
+    /// Archived view is shown (the only thing that draws them): they cost a
+    /// read of the store of their own.
     pub fn refresh_groups(&mut self, cx: &mut Context<Self>) {
+        self.read_lists(false, cx);
+        if self.view == directory::View::Archived {
+            self.read_lists(true, cx);
+        }
+        self.refresh_branches(cx);
+    }
+
+    /// Read each workspace's sessions, those put away when `archived`, else
+    /// the others (`agent::sessions::listed` is the one place that tells
+    /// them). A result is dropped when a change was made since the read was
+    /// issued ([`directory::Fence`]), and leaves out the sessions on their way
+    /// between the lists.
+    fn read_lists(&mut self, archived: bool, cx: &mut Context<Self>) {
         let Some(env) = self.env.clone() else {
             return;
         };
+        let limit = if archived {
+            sessions::ARCHIVED_LIMIT
+        } else {
+            sessions::LIST_LIMIT
+        };
+        let stamp = self.fence.issue();
         for group in &self.groups {
             let (memory, path) = (Arc::clone(&env.memory), group.path.clone());
             let wanted = path.clone();
             let listed = env.bridge.run(async move {
-                sessions::workspace_sessions(|n| memory.list_sessions(n), &wanted).await
+                sessions::workspace_sessions_up_to(
+                    |n| agent::sessions::listed(memory.as_ref(), n, archived),
+                    &wanted,
+                    limit,
+                )
+                .await
             });
             let clock = self.clock;
             cx.spawn(async move |this, cx| {
@@ -1185,15 +1261,40 @@ impl Shell {
                 };
                 let rows = sessions::rows(listed, clock.now_utc(), clock.zone());
                 let _ = this.update(cx, |shell, cx| {
+                    if !shell.fence.admits(stamp) {
+                        return;
+                    }
                     if let Some(at) = directory::position(&shell.groups, &path) {
-                        shell.groups[at].saved = rows;
+                        let rows: Vec<SessionRow> = rows
+                            .into_iter()
+                            .filter(|row| !shell.moving.contains(&row.id))
+                            .collect();
+                        if archived {
+                            shell.groups[at].archived = rows;
+                        } else {
+                            shell.groups[at].saved = rows;
+                        }
                         cx.notify();
                     }
                 });
             })
             .detach();
         }
-        self.refresh_branches(cx);
+    }
+
+    /// Sessions are on their way between the lists, or being deleted: the
+    /// lists read meanwhile leave them out.
+    pub(super) fn begin_change(&mut self, ids: &[String]) {
+        self.moving.extend(ids.iter().cloned());
+    }
+
+    /// The change to `ids` is made: the reads issued before it are out of date
+    /// and the ones to come see it.
+    pub(super) fn end_change(&mut self, ids: &[String]) {
+        for id in ids {
+            self.moving.remove(id);
+        }
+        self.fence.settle();
     }
 
     /// Read each workspace's branch as the workspace-context capability does.

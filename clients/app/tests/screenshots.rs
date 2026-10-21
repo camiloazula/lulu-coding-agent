@@ -363,6 +363,7 @@ mod macos {
         sidebar::arranging_and_searching(context(), out, dark);
         sidebar::workspace_board(context(), out, dark);
         sidebar::strip_board(context(), out, dark);
+        sidebar::archived_board(context(), out, dark);
     }
 
     /// The sidebar's flows that draw no board.
@@ -384,6 +385,11 @@ mod macos {
         sidebar::needs_you_mirrors_what_waits_and_is_gone_when_nothing_does(context());
         sidebar::needs_you_lists_a_session_the_fold_hides(context());
         sidebar::a_click_moves_no_row_and_a_turn_puts_a_session_on_top(context());
+        sidebar::archiving_from_the_menu_and_the_key(context());
+        sidebar::archive_all_done_asks_once(context());
+        sidebar::archive_all_done_reaches_past_the_sidebars_fifty(context());
+        sidebar::restoring_from_the_archived_view(context());
+        sidebar::search_finds_an_archived_session_and_opening_it_restores_it(context());
     }
 
     pub(crate) fn run() {
@@ -432,6 +438,20 @@ mod macos {
                 sidebar_boards(&out_dir(), dark);
             }
             sidebar_flows();
+            golden::finish(false);
+            return;
+        }
+        // `-- archive`: the Archived board and the archive flows.
+        if std::env::args().nth(1).as_deref() == Some("archive") {
+            for dark in [true, false] {
+                sidebar::archived_board(context(), &out_dir(), dark);
+            }
+            sidebar::archiving_from_the_menu_and_the_key(context());
+            sidebar::archive_all_done_asks_once(context());
+            sidebar::archive_all_done_reaches_past_the_sidebars_fifty(context());
+            sidebar::archive_all_done_reaches_past_the_sidebars_fifty(context());
+            sidebar::restoring_from_the_archived_view(context());
+            sidebar::search_finds_an_archived_session_and_opening_it_restores_it(context());
             golden::finish(false);
             return;
         }

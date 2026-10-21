@@ -1,5 +1,6 @@
-//! Closing a session or a workspace, and the question before a session is
-//! deleted (`app.md` §13).
+//! Closing a session or a workspace, and the questions before a session is
+//! deleted and before a workspace's idle sessions are archived (`app.md`
+//! §13).
 //!
 //! A session closes from `⌘W` (once the palette, the inspector, a popover and
 //! the pane have nothing open), the `×` on its row, or the menu; a workspace
@@ -13,7 +14,8 @@
 //! `esc` or Keep open leave everything as it was. Nothing answers a waiting
 //! question for you: closing stops the turn it belonged to. Deleting a
 //! saved session asks on the same card, in the TUI's words (Delete / Keep),
-//! and only its button deletes: no key closes it.
+//! and only its button deletes: no key closes it. Archive all done asks there
+//! too (Archive / Keep), by its button alone.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -45,6 +47,15 @@ pub(super) enum Closing {
     Workspace(PathBuf),
     /// Delete the saved session with this id.
     Delete(String),
+    /// Archive the idle sessions of the workspace of this folder (resolved).
+    ArchiveAll(PathBuf),
+}
+
+impl Closing {
+    /// No key answers it: only its button does.
+    const fn button_only(&self) -> bool {
+        matches!(self, Self::Delete(_) | Self::ArchiveAll(_))
+    }
 }
 
 /// A close waiting for your word.
@@ -130,7 +141,7 @@ impl Losses {
 }
 
 /// `n` sessions, in words.
-fn sessions(n: usize) -> String {
+pub(super) fn sessions(n: usize) -> String {
     if n == 1 {
         "1 session".to_string()
     } else {
@@ -158,11 +169,12 @@ impl Shell {
         self.closed.get(key).copied().unwrap_or(0)
     }
 
-    /// Whether the ask up is about deleting a session.
-    pub(super) fn asks_to_delete(&self) -> bool {
+    /// Whether the ask up is answered by its button alone: a delete or an
+    /// archive of many. A close key keeps what is asked about.
+    pub(super) fn asks_of_the_button(&self) -> bool {
         self.asking
             .as_ref()
-            .is_some_and(|ask| matches!(ask.what, Closing::Delete(_)))
+            .is_some_and(|ask| ask.what.button_only())
     }
 
     /// Whether the ask up is about one session.
@@ -370,6 +382,7 @@ impl Shell {
             Closing::Session(key) => self.drop_session(key, window, cx),
             Closing::Workspace(path) => self.drop_workspace(&path, window, cx),
             Closing::Delete(id) => self.delete_now(&id, window, cx),
+            Closing::ArchiveAll(path) => self.archive_all_now(&path, window, cx),
         }
     }
 
@@ -400,7 +413,7 @@ impl Shell {
 
     /// Remove the open sessions at `places` (ascending) and put another in
     /// front if the one in front went. The agents to stop come back.
-    fn take_slots(
+    pub(super) fn take_slots(
         &mut self,
         places: &[usize],
         window: &mut Window,
@@ -484,7 +497,7 @@ impl Shell {
 
     /// The rest of a close: the badge, the notices of what is left, the
     /// lists, and what the window keeps.
-    fn after_close(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn after_close(&mut self, cx: &mut Context<Self>) {
         self.sync_looking(cx);
         self.show_badge(cx);
         self.announce_waiting(cx);
@@ -521,8 +534,9 @@ fn card(
     no: gpui_kit::Entity<Shell>,
 ) -> impl IntoElement {
     let paint = Glyph::Waiting.paint(t);
-    // A delete has no key of its own: only its button deletes.
-    let close_key = (!matches!(ask.what, Closing::Delete(_)))
+    // A delete has no key of its own: only its button deletes, and so with
+    // an archive of many.
+    let close_key = (!ask.what.button_only())
         .then(|| crate::keymap::for_act(Act::CloseTop).map(crate::keymap::Binding::label))
         .flatten();
     v_flex()

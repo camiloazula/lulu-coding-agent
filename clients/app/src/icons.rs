@@ -191,11 +191,21 @@ pub enum Chrome {
     Folder,
     /// A git branch.
     Branch,
+    /// Put a session away.
+    Archive,
+    /// Bring an archived session back.
+    Restore,
+    /// Go back to the list the view came from.
+    Back,
+    /// The sidebar's view menu.
+    View,
+    /// The view in use, in the view menu.
+    Checked,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 24] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
@@ -215,6 +225,11 @@ impl Chrome {
         Self::Delete,
         Self::Folder,
         Self::Branch,
+        Self::Archive,
+        Self::Restore,
+        Self::Back,
+        Self::View,
+        Self::Checked,
     ];
 
     /// The shape of this control's icon.
@@ -238,6 +253,11 @@ impl Chrome {
             Self::Delete => IconName::Trash,
             Self::Folder => IconName::Folder,
             Self::Branch => IconName::GitBranch,
+            Self::Archive => IconName::Archive,
+            Self::Restore => IconName::ArchiveRestore,
+            Self::Back => IconName::ArrowLeft,
+            Self::View => IconName::SlidersHorizontal,
+            Self::Checked => IconName::Check,
         }
     }
 

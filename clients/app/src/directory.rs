@@ -8,13 +8,15 @@
 //! is an agent with a state of its own. A workspace lists its sessions in one
 //! list by last activity, open or only saved ([`entries`]), the newest few
 //! shown and the rest behind a fold ([`listing`]); [`needs_you`] mirrors, across
-//! every workspace, the rows that wait on you.
+//! every workspace, the rows that wait on you. The archived sessions are not
+//! in those lists: [`archived`] lists them alone, by time across workspaces,
+//! for the Archived view ([`View`]).
 
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 
-use crate::sessions::SessionRow;
+use crate::sessions::{Age, SessionRow};
 
 /// What a session is doing, from its agent's state (`app.md` §5, §13).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +46,13 @@ impl State {
         }
     }
 
+    /// A turn of the session runs or waits on you: the session is in use, so
+    /// it is not archived or deleted under the person using it.
+    #[must_use]
+    pub const fn busy(self) -> bool {
+        matches!(self, Self::Running | Self::Waiting)
+    }
+
     /// The session waits for you to look at it: a question, a turn that
     /// stopped early, or one that ended unseen. What the Needs you section
     /// mirrors.
@@ -71,8 +80,10 @@ pub struct Group {
     /// The git branch, as the workspace-context capability reads it each
     /// request; `None` outside a repository.
     pub branch: Option<String>,
-    /// Its saved sessions, newest first.
+    /// Its saved sessions that are not archived, newest first.
     pub saved: Vec<SessionRow>,
+    /// Its archived sessions, newest first: the Archived view's rows.
+    pub archived: Vec<SessionRow>,
     /// The fold is open (`▾ Show fewer`): every session is listed, not the
     /// newest [`SHOWN`]. Not kept between launches.
     pub show_all: bool,
@@ -86,6 +97,7 @@ impl Group {
             path,
             branch: None,
             saved: Vec::new(),
+            archived: Vec::new(),
             show_all: false,
         }
     }
@@ -277,6 +289,129 @@ pub fn needs_you<'a>(
     rows
 }
 
+/// Which list the sidebar's column shows (`app.md` §7): the workspaces with
+/// their sessions, or the archived sessions alone. Not kept between launches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum View {
+    /// Needs you, then each workspace's sessions.
+    #[default]
+    Workspaces,
+    /// The archived sessions of the open workspaces, by time.
+    Archived,
+}
+
+impl View {
+    /// The words of the view in the view menu, the View menu and the palette.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::Workspaces => "By workspace",
+            Self::Archived => "Archived",
+        }
+    }
+}
+
+/// Orders the reads of the lists against the changes made to what they list:
+/// reads are not ordered on the bridge, so one issued before a session was
+/// archived, restored or deleted may land after the change and bring its row
+/// back for a frame. Each read takes a stamp when it is issued
+/// ([`Self::issue`]); when a change is made ([`Self::settle`]) every read
+/// issued so far is out of date, and its result is dropped
+/// ([`Self::admits`]); the read issued after the change is the one that counts.
+#[derive(Debug, Default)]
+pub struct Fence {
+    issued: u64,
+    settled: u64,
+}
+
+impl Fence {
+    /// A read is issued: its stamp.
+    pub fn issue(&mut self) -> u64 {
+        self.issued += 1;
+        self.issued
+    }
+
+    /// A change has been made: the reads issued so far are out of date.
+    pub fn settle(&mut self) {
+        self.settled = self.issued;
+    }
+
+    /// Whether the result of the read stamped `stamp` is current.
+    #[must_use]
+    pub const fn admits(&self, stamp: u64) -> bool {
+        stamp > self.settled
+    }
+}
+
+/// A row of the Archived view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchivedRow {
+    /// The workspace it was archived from, by its place in the sidebar.
+    pub group: usize,
+    pub id: String,
+    pub title: String,
+    /// When it was last used, then its workspace: `2h ago · coco-mcp`.
+    pub meta: String,
+    /// When it was saved: what the rows are ordered by.
+    pub at: DateTime<Utc>,
+}
+
+/// The Archived view (`app.md` §7): the archived sessions of every open
+/// workspace in one list by time, newest first, under the day groups of
+/// [`Age`] (a group with nothing in it is left out), each row's meta its time
+/// and its workspace. `groups` gives each workspace's place, name and archived
+/// rows. A tie keeps the order of the workspaces, then of their rows.
+#[must_use]
+pub fn archived<'a>(
+    groups: impl IntoIterator<Item = (usize, &'a str, &'a [SessionRow])>,
+) -> Vec<(Age, Vec<ArchivedRow>)> {
+    let mut rows: Vec<(Age, ArchivedRow)> = groups
+        .into_iter()
+        .flat_map(|(group, name, rows)| {
+            rows.iter().map(move |row| {
+                let meta = if row.when.is_empty() {
+                    name.to_string()
+                } else {
+                    format!("{} · {name}", row.when)
+                };
+                (
+                    row.age,
+                    ArchivedRow {
+                        group,
+                        id: row.id.clone(),
+                        title: row.title.clone(),
+                        meta,
+                        at: row.at,
+                    },
+                )
+            })
+        })
+        .collect();
+    rows.sort_by_key(|(_, row)| std::cmp::Reverse(row.at));
+    Age::ALL
+        .into_iter()
+        .filter_map(|age| {
+            let of_age: Vec<ArchivedRow> = rows
+                .iter()
+                .filter(|(found, _)| *found == age)
+                .map(|(_, row)| row.clone())
+                .collect();
+            (!of_age.is_empty()).then_some((age, of_age))
+        })
+        .collect()
+}
+
+/// The sessions of a workspace that Archive all done puts away (`app.md`
+/// §7): those saved (a session with nothing said has nothing to archive) and
+/// not in use. A session that runs or waits stays.
+#[must_use]
+pub fn archivable(entries: &[Entry]) -> Vec<&Entry> {
+    entries
+        .iter()
+        .filter(|entry| entry.id.is_some() && !entry.state.busy())
+        .collect()
+}
+
 /// How many sessions wait on you: what the dock badge counts.
 #[must_use]
 pub fn waiting(open: &[Open]) -> usize {
@@ -302,7 +437,6 @@ pub fn position(groups: &[Group], path: &Path) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sessions::Age;
 
     fn at(text: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(text).unwrap().to_utc()
@@ -610,6 +744,143 @@ mod tests {
         ];
         assert_eq!(waiting(&sessions), 2);
         assert_eq!(waiting(&[]), 0);
+    }
+
+    fn archived_row(id: &str, saved: &str, when: &str, age: Age) -> SessionRow {
+        SessionRow {
+            id: id.to_string(),
+            title: format!("Session {id}"),
+            when: when.to_string(),
+            age,
+            at: at(saved),
+        }
+    }
+
+    #[test]
+    fn the_archived_view_lists_every_workspace_by_time_under_the_day_groups() {
+        let lulu = [
+            archived_row("a", "2026-10-20T10:00:00Z", "2h ago", Age::Today),
+            archived_row("b", "2026-10-10T10:00:00Z", "10 days ago", Age::Older),
+        ];
+        let coco = [
+            archived_row("c", "2026-10-20T11:00:00Z", "1h ago", Age::Today),
+            archived_row("d", "2026-10-19T09:00:00Z", "yesterday", Age::Yesterday),
+        ];
+        let view = archived([
+            (0, "lulu-coding-agent", lulu.as_slice()),
+            (1, "coco-mcp", coco.as_slice()),
+        ]);
+        let seen: Vec<_> = view
+            .iter()
+            .map(|(age, rows)| {
+                (
+                    age.heading(),
+                    rows.iter()
+                        .map(|row| (row.id.as_str(), row.group, row.meta.as_str()))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (
+                    "TODAY",
+                    vec![
+                        ("c", 1, "1h ago · coco-mcp"),
+                        ("a", 0, "2h ago · lulu-coding-agent")
+                    ]
+                ),
+                ("YESTERDAY", vec![("d", 1, "yesterday · coco-mcp")]),
+                ("OLDER", vec![("b", 0, "10 days ago · lulu-coding-agent")]),
+            ],
+            "newest first across workspaces; LAST 7 DAYS has nothing and is left out"
+        );
+    }
+
+    #[test]
+    fn nothing_archived_is_an_empty_view_and_a_row_without_a_time_names_its_workspace() {
+        assert!(archived([(0, "lulu", [].as_slice())]).is_empty());
+        let rows = [archived_row("a", "2026-10-20T10:00:00Z", "", Age::Today)];
+        let view = archived([(0, "lulu", rows.as_slice())]);
+        assert_eq!(view[0].1[0].meta, "lulu");
+    }
+
+    #[test]
+    fn a_tie_in_the_archived_view_keeps_the_order_of_the_workspaces() {
+        let one = [archived_row(
+            "a",
+            "2026-10-20T10:00:00Z",
+            "2h ago",
+            Age::Today,
+        )];
+        let two = [archived_row(
+            "b",
+            "2026-10-20T10:00:00Z",
+            "2h ago",
+            Age::Today,
+        )];
+        let view = archived([(0, "one", one.as_slice()), (1, "two", two.as_slice())]);
+        let ids: Vec<_> = view[0].1.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b"]);
+    }
+
+    #[test]
+    fn archive_all_done_takes_the_saved_sessions_that_are_not_in_use() {
+        let rows = group_entries(&[
+            ("running", State::Running, "2026-10-20T12:00:00Z"),
+            ("waiting", State::Waiting, "2026-10-20T11:00:00Z"),
+            ("done", State::Done, "2026-10-20T10:00:00Z"),
+            ("stopped", State::Stopped, "2026-10-20T09:00:00Z"),
+            ("idle", State::Idle, "2026-10-20T08:00:00Z"),
+        ]);
+        let titles: Vec<_> = archivable(&rows)
+            .into_iter()
+            .map(|entry| entry.title.as_str())
+            .collect();
+        assert_eq!(titles, ["done", "stopped", "idle"]);
+        // A session with nothing said yet has nothing on disk to put away.
+        let unsaved = entries(&[], &[open(0, None, "New session", State::Idle)], Some(0));
+        assert!(archivable(&unsaved).is_empty());
+    }
+
+    #[test]
+    fn a_read_issued_before_a_change_is_dropped_whenever_it_lands() {
+        let mut fence = Fence::default();
+        // A read is in flight when a session is archived.
+        let early = fence.issue();
+        let during = fence.issue();
+        fence.settle();
+        // The read the change asks for is issued after it.
+        let after = fence.issue();
+        // They land in any order: the later one first, then the stale ones.
+        assert!(fence.admits(after));
+        assert!(!fence.admits(early), "issued before the change");
+        assert!(!fence.admits(during), "issued while it was being made");
+        // Reads with no change between them are all current.
+        let (first, second) = (fence.issue(), fence.issue());
+        assert!(fence.admits(first) && fence.admits(second));
+        fence.settle();
+        assert!(!fence.admits(second));
+        assert!(fence.admits(fence.issued + 1));
+    }
+
+    #[test]
+    fn a_turn_that_runs_or_waits_is_in_use_and_nothing_else_is() {
+        for (state, busy) in [
+            (State::Idle, false),
+            (State::Running, true),
+            (State::Waiting, true),
+            (State::Stopped, false),
+            (State::Done, false),
+        ] {
+            assert_eq!(state.busy(), busy, "{state:?}");
+        }
+        assert_eq!(View::default(), View::Workspaces);
+        assert_eq!(
+            [View::Workspaces, View::Archived].map(View::words),
+            ["By workspace", "Archived"]
+        );
     }
 
     #[test]

@@ -14,6 +14,8 @@
 use agent::commands::Builtin;
 use gpui_kit::{App, KeyBinding};
 
+use crate::directory::View;
+
 /// Something the app does that a key, a menu item, the palette or a button
 /// can ask for: a slash command, or one of the window's own items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -44,6 +46,11 @@ pub enum Act {
     CloseSession,
     /// Close the workspace of the session in front, and its sessions (`⇧⌘W`).
     CloseWorkspace,
+    /// Put the session in front away: out of the lists, kept (`⇧⌘A`).
+    ArchiveSession,
+    /// The sidebar's column lists this view (the View menu, the palette, the
+    /// button at the search).
+    View(View),
     /// Show or hide the sidebar (`⌘B`).
     ToggleSidebar,
     /// The Help window's About section.
@@ -67,6 +74,8 @@ impl Act {
             Self::CloseTop => "Close".to_string(),
             Self::CloseSession => "Close session".to_string(),
             Self::CloseWorkspace => "Close workspace".to_string(),
+            Self::ArchiveSession => "Archive session".to_string(),
+            Self::View(view) => view.words().to_string(),
             Self::ToggleSidebar => "Toggle sidebar".to_string(),
             Self::About => format!("About {}", crate::APP_NAME),
         }
@@ -82,6 +91,7 @@ impl Act {
             | Self::About
             | Self::CloseTop
             | Self::CloseSession
+            | Self::ArchiveSession
             | Self::Command(_) => None,
             Self::CycleMode
             | Self::NewSession
@@ -91,6 +101,7 @@ impl Act {
             | Self::ReviewPane
             | Self::Commit
             | Self::CloseWorkspace
+            | Self::View(_)
             | Self::ToggleSidebar => Some(WORKSPACE),
         }
     }
@@ -363,6 +374,13 @@ pub const BINDINGS: &[Binding] = &[
     .chords(&[chord("cmd-shift-w", Act::CloseWorkspace)]),
     Binding::new(
         Sessions,
+        "",
+        "Archive session",
+        "The one in front, out of the sidebar and kept; search finds it, Archived brings it back; never while a turn runs",
+    )
+    .chords(&[chord("cmd-shift-a", Act::ArchiveSession)]),
+    Binding::new(
+        Sessions,
         "⇥ ↑ ↓",
         "Move between rows",
         "In the sidebar: ⇥ or ↓ from the search goes to its workspaces and rows; ⏎ opens the row the keyboard is on, esc goes back to the composer",
@@ -371,7 +389,13 @@ pub const BINDINGS: &[Binding] = &[
         Sessions,
         "⌘.",
         "Row menu",
-        "On a row in the sidebar (also the context-menu key and ⇧F10): Rename, Reveal folder, Copy session id, Close, Delete…; ↑ ↓ ⏎ esc inside it",
+        "On a row in the sidebar (also the context-menu key and ⇧F10): Rename, Reveal folder, Copy session id, Archive, Close, Delete…; ↑ ↓ ⏎ esc inside it",
+    ),
+    Binding::new(
+        Sessions,
+        "esc",
+        "Back to sessions",
+        "On a row of the Archived view; the view menu at the search field, or View in the menu bar, goes there",
     ),
     Binding::new(
         Sessions,
@@ -653,6 +677,7 @@ mod tests {
             (Act::Commit, "⌘⏎"),
             (Act::CloseTop, "⌘W"),
             (Act::CloseWorkspace, "⇧⌘W"),
+            (Act::ArchiveSession, "⇧⌘A"),
             (Act::ToggleSidebar, "⌘B"),
         ] {
             assert_eq!(

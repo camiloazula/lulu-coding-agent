@@ -1,0 +1,432 @@
+//! Putting sessions away and bringing them back (`app.md` §7, §13): Archive on
+//! a row, in the strip's menu and on `⇧⌘A`, Archive all done on a workspace's
+//! header, Restore in the Archived view, and the view itself.
+//!
+//! Archive is the memory capability's (`SessionMeta::archived`) and what it
+//! says is `agent::sessions`': the words of every outcome and the refusal
+//! while a turn of the session runs or waits, which the TUI's `/archive` gives
+//! too. What is the window's is what follows: an open session is closed first,
+//! by the Close path (`closing.rs`; it asks nothing of a session that is
+//! idle), its row leaves the column at once, and the lists are read again once
+//! the change is made. Opening an archived session restores it (the agent's
+//! `LoadSession` does it, and says so).
+
+use std::fmt::Write as _;
+use std::path::Path;
+use std::sync::Arc;
+
+use gpui_kit::{App, Context, Window};
+
+use super::closing::{sessions, Ask, Closing};
+use super::Shell;
+use crate::directory::{self, View};
+use crate::sessions::SessionRow;
+
+/// What many archives came to, in one line: the SDK's own words for one
+/// session, how many for several, and the first thing that went wrong when
+/// something did.
+fn archived_words(outcomes: &[agent::sessions::Outcome]) -> String {
+    use agent::sessions::Outcome;
+    if let Some(trouble) = outcomes
+        .iter()
+        .find(|outcome| !matches!(outcome, Outcome::Archived(_)))
+    {
+        return trouble.words().to_string();
+    }
+    match outcomes {
+        [one] => one.words().to_string(),
+        many => format!("Archived {}", sessions(many.len())),
+    }
+}
+
+impl Shell {
+    /// The Archived view is the one drawn: it is the chosen view, and the
+    /// sidebar is wide enough to draw it (the rail is not).
+    pub(in crate::views) fn archived_shown(&self) -> bool {
+        self.view == View::Archived && !self.compact
+    }
+
+    /// Show `view` in the sidebar's column. The Archived view brings the
+    /// sidebar back if it was hidden and leaves the search, whose results
+    /// would hide it; the lists are read again.
+    pub fn show_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_menu(cx);
+        self.view = view;
+        if view == View::Archived {
+            self.sidebar_hidden = false;
+            self.clear_search(window, cx);
+            self.refresh_groups(cx);
+        }
+        cx.notify();
+    }
+
+    /// `esc` on a row of the Archived view, or its `← Back to sessions`: the
+    /// column lists the workspaces again and the keyboard goes back to the
+    /// session.
+    pub fn leave_archived(&mut self, cx: &mut Context<Self>) {
+        self.view = View::Workspaces;
+        self.leave_rows(cx);
+    }
+
+    /// `⇧⌘A`: the session in front is put away.
+    pub fn archive_front(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.front().and_then(|ws| ws.read(cx).current.clone());
+        match id {
+            Some(id) => self.archive_session(&id, window, cx),
+            // Nothing is saved to put away yet: the SDK's words.
+            None => self.say(agent::present::ARCHIVE_NOTHING_SAVED, cx),
+        }
+    }
+
+    /// Whether the session `id` is in one of the lists the window has read.
+    fn is_listed(&self, id: &str) -> bool {
+        self.groups
+            .iter()
+            .flat_map(|group| group.saved.iter().chain(&group.archived))
+            .any(|row| row.id == id)
+    }
+
+    /// Archive the saved session `id`. Refused, with the SDK's notice, while a
+    /// turn of it runs or waits. An open session is closed first and its row
+    /// leaves the column at once; the agent is stopped before the mark is set
+    /// (its last save is done), and the lists are read again after. A session
+    /// no list holds (its id was reserved and nothing saved, a first turn that
+    /// failed) is closed only if the store has it.
+    pub fn archive_session(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        let in_use = self.session_in_use(id, cx);
+        if in_use || self.is_listed(id) {
+            self.archive_now(id, in_use, window, cx);
+            return;
+        }
+        let (memory, wanted) = (Arc::clone(&env.memory), id.to_string());
+        let saved = env
+            .bridge
+            .run(async move { memory.session_meta(&wanted).await.is_some() });
+        let id = id.to_string();
+        cx.spawn_in(window, async move |this, cx| {
+            let saved = saved.await.unwrap_or(false);
+            let _ = this.update_in(cx, |shell, window, cx| {
+                if saved {
+                    shell.archive_now(&id, false, window, cx);
+                } else {
+                    shell.say(agent::present::ARCHIVE_NOTHING_SAVED, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Close the open session `id` (unless `in_use`: the SDK then says why not)
+    /// and archive it.
+    fn archive_now(&mut self, id: &str, in_use: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        let ids = [id.to_string()];
+        let mut stops = Vec::new();
+        if !in_use {
+            self.begin_change(&ids);
+            if let Some(at) = self.slot_of_id(id, cx) {
+                stops = self.leave_session(at, window, cx);
+            }
+            if self
+                .renaming
+                .as_ref()
+                .is_some_and(|renaming| renaming.id() == id)
+            {
+                self.renaming = None;
+            }
+            self.away(&ids);
+        }
+        let (fleet, memory, wanted) = (env.fleet.clone(), Arc::clone(&env.memory), id.to_string());
+        let archived = env.bridge.run(async move {
+            for op_tx in stops {
+                fleet.close(&op_tx).await;
+            }
+            agent::sessions::archive_current(memory.as_ref(), Some(&wanted), in_use).await
+        });
+        cx.spawn(async move |this, cx| {
+            let said = match archived.await {
+                Ok(outcome) => outcome.words().to_string(),
+                Err(failed) => agent::present::session_archive_failed(true, &failed.to_string()),
+            };
+            let _ = this.update(cx, |shell, cx| {
+                shell.end_change(&ids);
+                shell.say(&said, cx);
+                shell.refresh_groups(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Take the sessions `ids` out of the column now: the lists meanwhile
+    /// leave them out until the change is made.
+    fn away(&mut self, ids: &[String]) {
+        for group in &mut self.groups {
+            group.saved.retain(|row| !ids.contains(&row.id));
+        }
+    }
+
+    /// Restore the archived session `id`: back in its workspace's list. The
+    /// words are the SDK's.
+    pub fn restore_session(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        let ids = [id.to_string()];
+        self.begin_change(&ids);
+        for group in &mut self.groups {
+            group.archived.retain(|row| row.id != id);
+        }
+        cx.notify();
+        let (memory, wanted) = (Arc::clone(&env.memory), id.to_string());
+        let restored = env.bridge.run(async move {
+            agent::sessions::archive(memory.as_ref(), &wanted, false, false).await
+        });
+        cx.spawn(async move |this, cx| {
+            let said = match restored.await {
+                Ok(outcome) => outcome.words().to_string(),
+                Err(failed) => agent::present::session_archive_failed(false, &failed.to_string()),
+            };
+            let _ = this.update(cx, |shell, cx| {
+                shell.end_change(&ids);
+                shell.say(&said, cx);
+                shell.refresh_groups(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Open a row of the Archived view: the column lists the workspaces again
+    /// and the session opens, which restores it (and says so).
+    pub fn open_archived(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.view = View::Workspaces;
+        self.open_session(id, None, window, cx);
+        cx.notify();
+    }
+
+    /// Every session of the workspace at `group` that is not archived, newest
+    /// first, off the window's thread: not the newest few the sidebar lists,
+    /// so that Archive all done counts and archives them all, the ones the
+    /// fold hides and the ones past the sidebar's limit.
+    fn read_every_session(
+        &self,
+        group: usize,
+        cx: &Context<Self>,
+    ) -> Option<gpui_kit::Task<Option<Vec<SessionRow>>>> {
+        let env = self.env.clone()?;
+        let path = self.groups.get(group)?.path.clone();
+        let (memory, wanted) = (Arc::clone(&env.memory), path);
+        let listed = env.bridge.run(async move {
+            crate::sessions::workspace_sessions_up_to(
+                |n| agent::sessions::listed(memory.as_ref(), n, false),
+                &wanted,
+                usize::MAX,
+            )
+            .await
+        });
+        let clock = self.clock;
+        Some(cx.spawn(async move |_, _| {
+            let listed = listed.await.ok()?;
+            Some(crate::sessions::rows(listed, clock.now_utc(), clock.zone()))
+        }))
+    }
+
+    /// The sessions of the workspace at `group` as the sidebar would list them
+    /// if it listed every one: `rows` with what is open in it.
+    fn every_entry(&self, group: usize, rows: &[SessionRow], cx: &App) -> Vec<directory::Entry> {
+        let opens = self.opens(cx);
+        directory::entries(rows, &self.opens_in(&opens, group), Some(self.front))
+    }
+
+    /// Archive all done, on the header of the workspace at `group`: asks once,
+    /// on the Close ask's card, how many of its sessions are idle (running or
+    /// waiting ones stay) and archives them on the answer.
+    pub fn archive_all_done(&mut self, group: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(found) = self.groups.get(group) else {
+            return;
+        };
+        let key = found.key.clone();
+        let Some(read) = self.read_every_session(group, cx) else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(rows) = read.await else {
+                return;
+            };
+            let _ = this.update_in(cx, |shell, window, cx| {
+                shell.ask_to_archive_all(&key, &rows, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn ask_to_archive_all(
+        &mut self,
+        key: &Path,
+        rows: &[SessionRow],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(group) = directory::position_of(&self.groups, key) else {
+            return;
+        };
+        let name = self.groups[group].name();
+        let entries = self.every_entry(group, rows, cx);
+        let count = directory::archivable(&entries).len();
+        if count == 0 {
+            self.say(&format!("Nothing to archive in {name}."), cx);
+            return;
+        }
+        let staying = entries
+            .iter()
+            .filter(|entry| entry.id.is_some() && entry.state.busy())
+            .count();
+        let ask = Ask {
+            what: Closing::ArchiveAll(key.to_path_buf()),
+            title: format!("Archive {}?", sessions(count)),
+            body: archive_all_body(staying),
+            yes: "Archive",
+            no: "Keep",
+        };
+        self.put_up(ask, window, cx);
+    }
+
+    /// The answer was Archive: the workspace's sessions are read again (a turn
+    /// may have started while the card was up), the idle ones closed, the
+    /// window lands on an empty session of the workspace when the one in front
+    /// went, and each is archived through the SDK.
+    pub(super) fn archive_all_now(
+        &mut self,
+        key: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(group) = directory::position_of(&self.groups, key) else {
+            return;
+        };
+        let Some(read) = self.read_every_session(group, cx) else {
+            return;
+        };
+        let key = key.to_path_buf();
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(rows) = read.await else {
+                return;
+            };
+            let _ = this.update_in(cx, |shell, window, cx| {
+                shell.archive_all(&key, &rows, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn archive_all(
+        &mut self,
+        key: &Path,
+        rows: &[SessionRow],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(group) = directory::position_of(&self.groups, key) else {
+            return;
+        };
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        let entries = self.every_entry(group, rows, cx);
+        let idle = directory::archivable(&entries);
+        let ids: Vec<String> = idle.iter().filter_map(|entry| entry.id.clone()).collect();
+        if ids.is_empty() {
+            return;
+        }
+        let mut places: Vec<usize> = idle.iter().filter_map(|entry| entry.slot).collect();
+        places.sort_unstable();
+        let front_goes = places.contains(&self.front);
+        self.begin_change(&ids);
+        self.away(&ids);
+        let stops = if places.is_empty() {
+            Vec::new()
+        } else {
+            self.take_slots(&places, window, cx)
+        };
+        if front_goes {
+            let path = self.groups[group].path.clone();
+            self.new_session(path, window, cx);
+        }
+        self.after_close(cx);
+        let (fleet, memory, wanted) = (env.fleet.clone(), Arc::clone(&env.memory), ids.clone());
+        let archived = env.bridge.run(async move {
+            for op_tx in stops {
+                fleet.close(&op_tx).await;
+            }
+            let mut outcomes = Vec::new();
+            for id in &wanted {
+                outcomes.push(agent::sessions::archive(memory.as_ref(), id, true, false).await);
+            }
+            outcomes
+        });
+        cx.spawn(async move |this, cx| {
+            let said = match archived.await {
+                Ok(outcomes) => archived_words(&outcomes),
+                Err(failed) => agent::present::session_archive_failed(true, &failed.to_string()),
+            };
+            let _ = this.update(cx, |shell, cx| {
+                shell.end_change(&ids);
+                shell.say(&said, cx);
+                shell.refresh_groups(cx);
+            });
+        })
+        .detach();
+    }
+}
+
+/// What the Archive all done ask says under its title: where the sessions go
+/// and, when some are in use, that they stay.
+fn archive_all_body(staying: usize) -> String {
+    let mut body = "They leave the sidebar and stay saved: search finds them and Archived \
+                    brings them back."
+        .to_string();
+    if staying > 0 {
+        let verb = if staying == 1 { "stays" } else { "stay" };
+        let _ = write!(body, " {} in use {verb}.", sessions(staying));
+    }
+    body
+}
+
+#[cfg(test)]
+mod tests {
+    use agent::sessions::Outcome;
+
+    use super::*;
+
+    #[test]
+    fn one_archive_says_the_sdks_words_and_many_say_how_many() {
+        let one = [Outcome::Archived("Archived fix the bridge".into())];
+        assert_eq!(archived_words(&one), "Archived fix the bridge");
+        let many = [
+            Outcome::Archived("Archived a".into()),
+            Outcome::Archived("Archived b".into()),
+        ];
+        assert_eq!(archived_words(&many), "Archived 2 sessions");
+    }
+
+    #[test]
+    fn the_ask_says_how_many_sessions_in_use_stay_in_the_right_number() {
+        assert!(archive_all_body(0).ends_with("brings them back."));
+        assert!(archive_all_body(1).ends_with(" 1 session in use stays."));
+        assert!(archive_all_body(2).ends_with(" 2 sessions in use stay."));
+    }
+
+    #[test]
+    fn the_first_thing_that_went_wrong_is_what_is_said() {
+        let outcomes = [
+            Outcome::Archived("Archived a".into()),
+            Outcome::Failed("Could not archive b: disk full".into()),
+            Outcome::Said("Session c not found".into()),
+        ];
+        assert_eq!(archived_words(&outcomes), "Could not archive b: disk full");
+    }
+}
