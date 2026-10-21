@@ -9,6 +9,11 @@ use std::time::Instant;
 /// board that shows one reads the same on every machine.
 pub const STILL_HOME: &str = "/Users/you";
 
+/// The moment a window with its clock held still takes for now: a day before
+/// any run of the tests, so a session a test saves is `just now` and the boards'
+/// scripted rows, made relative to it, fall in the same day groups every time.
+pub const STILL_NOW: &str = "2026-10-19T12:00:00Z";
+
 /// The time zone a day is read in: the person's, or UTC for a window on a
 /// held clock, so a board's days are the same on every machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,9 +42,10 @@ pub enum Clock {
     /// The wall clock.
     #[default]
     Wall,
-    /// Held still: every turn takes no time, every session was used
-    /// `just now` (now is the epoch, so each saved time is ahead of it), and
-    /// the home folder paths are named under is [`STILL_HOME`].
+    /// Held still: every turn takes no time, now is [`STILL_NOW`] (before any
+    /// session a test saves, so those were used `just now`, and the days of the
+    /// rows a board scripts are the same on every run), and the home folder
+    /// paths are named under is [`STILL_HOME`].
     Still,
 }
 
@@ -74,7 +80,8 @@ impl Clock {
     pub fn now_utc(self) -> chrono::DateTime<chrono::Utc> {
         match self {
             Self::Wall => chrono::Utc::now(),
-            Self::Still => chrono::DateTime::UNIX_EPOCH,
+            Self::Still => chrono::DateTime::parse_from_rfc3339(STILL_NOW)
+                .map_or(chrono::DateTime::UNIX_EPOCH, |now| now.to_utc()),
         }
     }
 
@@ -100,7 +107,10 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(5));
         assert_eq!(Clock::Still.elapsed_ms(long_ago), 0);
         assert!(Clock::Wall.elapsed_ms(long_ago) >= 5);
-        assert_eq!(Clock::Still.now_utc(), chrono::DateTime::UNIX_EPOCH);
+        assert_eq!(
+            Clock::Still.now_utc().to_rfc3339(),
+            "2026-10-19T12:00:00+00:00"
+        );
         assert_eq!(
             Clock::Still.stamp(),
             chrono::DateTime::<chrono::Utc>::MAX_UTC,

@@ -19,12 +19,13 @@ mod announce;
 mod archiving;
 mod arranging;
 mod closing;
+mod recent;
 mod rows;
 mod search;
 
 pub(super) use rows::{
-    archived_key, group_key, layer as menu_layer, needs_key, row_key, Renaming, BACK, STRIP_TITLE,
-    VIEW_MENU,
+    archived_key, group_key, layer as menu_layer, needs_key, row_key, Renaming, BACK, NEW_BUTTON,
+    STRIP_TITLE, VIEW_MENU,
 };
 
 use std::cell::RefCell;
@@ -38,14 +39,14 @@ use agent::capabilities_core::{SessionMemory, SessionMeta};
 use gpui_kit::component::input::InputState;
 use gpui_kit::{
     div, App, AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Pixels, Render, StyleRefinement, Styled as _,
-    Subscription, Task, TestSupportExt as _, WeakEntity, Window,
+    ModifiersChangedEvent, ParentElement as _, PathPromptOptions, Pixels, Render, StyleRefinement,
+    Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window,
 };
 
 use super::{settings, sidebar, strip, toast, Link, Tab, Workspace};
 use crate::bridge::Bridge;
 use crate::clock::Clock;
-use crate::directory::{self, Group, Open, State};
+use crate::directory::{self, Group, GroupBy, Open, State};
 use crate::fleet::{Fleet, Started};
 use crate::keymap::{self, Act, Do};
 use crate::notify::{self, Action, Notice, Poster};
@@ -116,10 +117,13 @@ struct Slot {
 }
 
 /// What the sidebar draws (`app.md` §7): the Needs you section, each row with
-/// the workspace it is listed under, then every workspace's list.
+/// the workspace it is listed under, then every workspace's list, or in the By
+/// time view every workspace's rows under the day groups.
 pub(super) struct Sidebar {
     pub needs: Vec<(usize, directory::Entry)>,
     pub groups: Vec<(usize, directory::Listing)>,
+    /// The By time view's day groups; empty unless that view is the one drawn.
+    pub days: Vec<directory::Day>,
 }
 
 /// A card in the window announcing a session that is not in front.
@@ -197,6 +201,16 @@ pub struct Shell {
     closed: HashMap<PathBuf, u64>,
     /// Which list the column shows (see [`directory::View`]).
     view: directory::View,
+    /// How the column groups the sessions, kept between launches: what the
+    /// column goes back to from the Archived view.
+    group_by: GroupBy,
+    /// The By time view's day groups whose fold is open. Not kept.
+    unfolded_days: HashSet<sessions::Age>,
+    /// The open sessions by the key of their slot, the one last in front first
+    /// (see [`recent`]).
+    recent: Vec<u64>,
+    /// `ctrl-tab` is cycling through [`Self::recent`] and `ctrl` is held.
+    cycling: Option<recent::Cycle>,
     /// Sessions on their way between the lists (being archived or restored):
     /// a list read meanwhile leaves them out, so a row does not come back for
     /// the moment between the read and the change.
@@ -328,7 +342,11 @@ impl Shell {
             starting: HashSet::new(),
             toasts: Vec::new(),
             closed: HashMap::new(),
-            view: directory::View::default(),
+            view: directory::View::of(kept.group_by),
+            group_by: kept.group_by,
+            unfolded_days: HashSet::new(),
+            recent: Vec::new(),
+            cycling: None,
             moving: HashSet::new(),
             fence: directory::Fence::default(),
             asking: None,
@@ -581,11 +599,26 @@ impl Shell {
             all.iter()
                 .map(|(at, entries)| (*at, names[*at].as_str(), entries.as_slice())),
         );
+        let days = if self.time_shown() {
+            directory::by_time(
+                all.iter()
+                    .map(|(at, entries)| (*at, names[*at].as_str(), entries.as_slice())),
+                &self.unfolded_days,
+                self.clock.now_utc(),
+                self.clock.zone(),
+            )
+        } else {
+            Vec::new()
+        };
         let groups = all
             .into_iter()
             .map(|(at, entries)| (at, directory::listing(entries, self.groups[at].show_all)))
             .collect();
-        Sidebar { needs, groups }
+        Sidebar {
+            needs,
+            groups,
+            days,
+        }
     }
 
     /// The Archived view: the open workspaces' archived sessions by time.
@@ -614,16 +647,24 @@ impl Shell {
         })
     }
 
-    /// The rows the sidebar draws in the workspaces, in the order `⌘1…9`
-    /// counts them: what is on screen, never Needs you's mirror, so the
-    /// rail's are the open sessions only.
-    pub(super) fn rows(&self, cx: &App) -> Vec<(usize, Vec<directory::Entry>)> {
+    /// The rows the sidebar draws, in the order `⌘1…9` counts them: what is on
+    /// screen (each workspace's, or each day group's, in the order drawn),
+    /// never Needs you's mirror, so the rail's are the open sessions only.
+    pub(super) fn rows(&self, cx: &App) -> Vec<directory::Entry> {
         let rail = self.compact && !self.sidebar_hidden;
-        self.sidebar(cx)
+        let sidebar = self.sidebar(cx);
+        if self.time_shown() {
+            return sidebar
+                .days
+                .iter()
+                .flat_map(|day| day.shown().iter().map(|(_, entry)| entry.clone()))
+                .collect();
+        }
+        sidebar
             .groups
             .into_iter()
-            .map(|(at, listing)| {
-                let rows = if rail {
+            .flat_map(|(_, listing)| {
+                if rail {
                     listing
                         .entries
                         .into_iter()
@@ -631,8 +672,7 @@ impl Shell {
                         .collect()
                 } else {
                     listing.shown().to_vec()
-                };
-                (at, rows)
+                }
             })
             .collect()
     }
@@ -659,6 +699,15 @@ impl Shell {
             return;
         };
         group.show_all = !group.show_all;
+        cx.notify();
+    }
+
+    /// `▸ N more` or `▾ Show fewer` on a day group of the By time view. Not
+    /// kept between launches.
+    pub fn toggle_day(&mut self, age: sessions::Age, cx: &mut Context<Self>) {
+        if !self.unfolded_days.remove(&age) {
+            self.unfolded_days.insert(age);
+        }
         cx.notify();
     }
 
@@ -764,6 +813,9 @@ impl Shell {
             return;
         }
         self.front = at;
+        if self.cycling.is_none() {
+            self.touch_recent(self.open[at].key);
+        }
         // The session in front always has its row in sight: a fold that hides
         // it opens (until it is folded again; it is not kept).
         if let Some(id) = self.open[at].ws.read(cx).current.clone() {
@@ -817,6 +869,16 @@ impl Shell {
             let looking = at == self.front && self.active;
             slot.ws.update(cx, |ws, cx| ws.set_looking(looking, cx));
         }
+    }
+
+    /// The folder `⌘N` and the `+` at the search row start a session in: the
+    /// one in front's, else the first workspace's; none with no workspace
+    /// open (a folder is asked for then).
+    #[must_use]
+    pub fn new_session_folder(&self, cx: &App) -> Option<PathBuf> {
+        self.front()
+            .map(|ws| ws.read(cx).folder().to_path_buf())
+            .or_else(|| self.groups.first().map(|group| group.path.clone()))
     }
 
     /// A session in the folder `path`, new: the one already there and empty
@@ -1135,16 +1197,10 @@ impl Shell {
     /// Do what a key, a menu item, the palette or a button asked for.
     pub fn run(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         match act {
-            Act::NewSession => {
-                let path = self
-                    .front()
-                    .map(|ws| ws.read(cx).folder().to_path_buf())
-                    .or_else(|| self.groups.first().map(|group| group.path.clone()));
-                match path {
-                    Some(path) => self.new_session(path, window, cx),
-                    None => self.choose_workspace(window, cx),
-                }
-            }
+            Act::NewSession => match self.new_session_folder(cx) {
+                Some(path) => self.new_session(path, window, cx),
+                None => self.choose_workspace(window, cx),
+            },
             Act::OpenWorkspace => self.choose_workspace(window, cx),
             Act::SearchSessions => self.focus_search(window, cx),
             Act::Switch(n) => self.switch_nth(usize::from(n), window, cx),
@@ -1177,6 +1233,8 @@ impl Shell {
             }
             Act::ArchiveSession => self.archive_front(window, cx),
             Act::View(view) => self.show_view(view, window, cx),
+            Act::RecentNext => self.cycle_recent(1, window, cx),
+            Act::RecentPrevious => self.cycle_recent(-1, window, cx),
             Act::CloseSession => self.close_front_session(window, cx),
             Act::CloseWorkspace => self.close_front_workspace(window, cx),
             Act::ToggleSidebar => {
@@ -1195,12 +1253,7 @@ impl Shell {
     /// `⌘1…9`: the session in the sidebar's `n`th place, opened if it is
     /// only saved.
     fn switch_nth(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(entry) = self
-            .rows(cx)
-            .into_iter()
-            .flat_map(|(_, rows)| rows)
-            .nth(n.saturating_sub(1))
-        else {
+        let Some(entry) = self.rows(cx).into_iter().nth(n.saturating_sub(1)) else {
             return;
         };
         match (entry.slot, entry.id) {
@@ -1426,6 +1479,7 @@ impl Shell {
             settings_size: settings::kept_size(cx).or(self.kept.settings_size),
             sidebar_hidden: self.sidebar_hidden,
             workspaces: self.groups.iter().map(|group| group.path.clone()).collect(),
+            group_by: self.group_by,
         };
         if state != self.kept {
             // Written off the window's thread: the home may be on a slow
@@ -1555,6 +1609,12 @@ impl Render for Shell {
             .bg(t.bg)
             .text_color(t.text)
             .on_action(cx.listener(Self::on_do))
+            // `ctrl` let go ends the cycle through the recent sessions.
+            .on_modifiers_changed(cx.listener(|shell, event: &ModifiersChangedEvent, _, cx| {
+                if !event.modifiers.control {
+                    shell.end_cycle(cx);
+                }
+            }))
             .children(sidebar)
             .child(
                 // The strip over the session in front.
@@ -1578,7 +1638,8 @@ impl Render for Shell {
                                     .cached(StyleRefinement::default().size_full())
                                     .into_any_element(),
                                 None => nothing_open(&t).into_any_element(),
-                            }),
+                            })
+                            .children(recent::chooser(self, cx)),
                     ),
             )
             .children(toast::render(self, cx))

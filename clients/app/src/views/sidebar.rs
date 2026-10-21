@@ -8,7 +8,10 @@
 //! At the foot Open workspace…, Settings, Skills and Help. The current session
 //! carries the `accent` bar. A view menu at the search row's right swaps the
 //! column for the Archived view: the archived sessions alone, by time across
-//! workspaces under the day groups, a `← Back to sessions` row on top.
+//! workspaces under the day groups, a `← Back to sessions` row on top, or for
+//! By time: needs you, then every workspace's rows together under the day
+//! groups, each row's meta naming its workspace, with a `+` at the search row
+//! for a session in the workspace of the one in front.
 //!
 //! A row is a glyph, a title and, at the right, its meta (when it was used,
 //! or what it is doing); under the pointer, or with the keyboard on it, the
@@ -36,10 +39,11 @@ use gpui_kit::{
 use agent::commands::Builtin;
 
 use super::keycap::keycap;
-use super::shell::{archived_key, Hit, Shell, BACK, VIEW_MENU};
-use crate::directory::{ArchivedRow, Entry, Listing, State, View};
+use super::shell::{archived_key, Hit, Shell, BACK, NEW_BUTTON, VIEW_MENU};
+use crate::directory::{ArchivedRow, Day, Entry, Listing, State, View};
 use crate::icons::{self, Chrome, Glyph};
 use crate::keymap::{self, Act, Do};
+use crate::sessions::Age;
 use crate::theme::{mono, tokens, Tokens};
 
 /// The sidebar's width.
@@ -85,6 +89,8 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
         results(shell, &t, cx)
     } else if shell.archived_shown() {
         archived_view(shell, window, &t, cx)
+    } else if shell.time_shown() {
+        time_view(shell, window, &t, cx)
     } else {
         groups(shell, window, &t, cx)
     };
@@ -173,17 +179,84 @@ fn search_field(
                             .aria_label("Search sessions"),
                     ),
                 )
+                // Its key gives way to the `+` the By time view puts beside it,
+                // so the placeholder keeps its room.
                 .children(
-                    shell
-                        .search
-                        .query
-                        .is_empty()
+                    (shell.search.query.is_empty() && !shell.time_shown())
                         .then(|| keymap::for_act(Act::SearchSessions))
                         .flatten()
                         .map(|binding| keycap(binding.label(), t, false)),
                 ),
         )
+        .children(shell.time_shown().then(|| new_button(shell, window, t, cx)))
         .child(view_button(shell, window, t, cx))
+}
+
+/// The `+` at the search row in the By time view, where no workspace header
+/// has one: a session in the workspace of the one in front (`⌘N`). A stop of
+/// the keyboard before the view button.
+fn new_button(
+    shell: &Shell,
+    window: &Window,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let (raised, muted, text) = (t.raised, t.hint, t.text);
+    let handle = shell.row_handle(NEW_BUTTON).cloned();
+    let focused = handle
+        .as_ref()
+        .is_some_and(|handle| handle.is_focused(window));
+    // What `⌘N` will use, the same folder: the one in front's, else the first
+    // workspace's; with none open it asks for a folder.
+    let label: SharedString = match shell.new_session_folder(cx) {
+        Some(folder) => format!(
+            "New session in {}",
+            folder.file_name().map_or_else(
+                || folder.to_string_lossy().into_owned(),
+                |name| name.to_string_lossy().into_owned()
+            )
+        )
+        .into(),
+        None => "Open a workspace".into(),
+    };
+    div()
+        .id("search-new")
+        .test_support()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(28.))
+        .rounded(px(4.))
+        .cursor_pointer()
+        .text_color(muted)
+        .when(focused, |button| button.bg(raised).text_color(text))
+        .hover(move |button| button.bg(raised).text_color(text))
+        .aria_label(label)
+        .when_some(handle, |button, handle| {
+            button
+                .track_focus(&handle)
+                .tab_stop(true)
+                .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
+                    let stroke = &event.keystroke;
+                    let plain = !stroke.modifiers.modified();
+                    match (stroke.key.as_str(), plain) {
+                        ("up", true) => shell.move_row_focus(NEW_BUTTON, -1, window, cx),
+                        ("down", true) => shell.move_row_focus(NEW_BUTTON, 1, window, cx),
+                        ("escape", true) => shell.leave_rows(cx),
+                        _ => return,
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }))
+        })
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new("New session").build(window, cx)
+        })
+        .child(Chrome::NewSession.icon())
+        .on_click(cx.listener(|shell, _: &ClickEvent, window, cx| {
+            shell.run(Act::NewSession, window, cx);
+        }))
 }
 
 /// The view menu's button (a sliders icon) at the search row's right: `raised`
@@ -271,6 +344,7 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
                 group: *at,
                 number,
                 mirror: true,
+                time: false,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
         }
@@ -286,6 +360,7 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
                 group: at,
                 number,
                 mirror: false,
+                time: false,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
             number += 1;
@@ -577,26 +652,101 @@ fn archived_view(
     }
     let mut number = 0_usize;
     for (at, (age, rows)) in days.iter().enumerate() {
-        out.push(
-            div()
-                .id(("age", at))
-                .test_support()
-                .aria_label(SharedString::from(age.heading()))
-                .pl(px(12.))
-                .pt(px(12.))
-                .pb(px(4.))
-                .text_size(px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(t.hint)
-                .child(age.heading())
-                .into_any_element(),
-        );
+        out.push(age_heading(at, *age, t).into_any_element());
         for row in rows {
             out.push(archived_row(number, row, shell, window, t, cx).into_any_element());
             number += 1;
         }
     }
     out
+}
+
+/// The heading of a day group, in `hint` as every heading.
+fn age_heading(at: usize, age: Age, t: &Tokens) -> impl IntoElement {
+    div()
+        .id(("age", at))
+        .test_support()
+        .aria_label(SharedString::from(age.heading()))
+        .pl(px(12.))
+        .pt(px(12.))
+        .pb(px(4.))
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(t.hint)
+        .child(age.heading())
+}
+
+/// The By time view (`app.md` §7): Needs you on top as in the workspaces, then
+/// every workspace's rows together under the day groups, newest first, the
+/// workspace in each row's meta and no workspace header. Each group folds at
+/// six on its own.
+fn time_view(
+    shell: &Shell,
+    window: &Window,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> Vec<AnyElement> {
+    let sidebar = shell.sidebar(cx);
+    let mut out = Vec::new();
+    if !sidebar.needs.is_empty() {
+        out.push(needs_heading(sidebar.needs.len(), t).into_any_element());
+        for (number, (at, entry)) in sidebar.needs.iter().enumerate() {
+            let place = Place {
+                group: *at,
+                number,
+                mirror: true,
+                time: false,
+            };
+            out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
+        }
+    }
+    let mut number = 0_usize;
+    for (at, day) in sidebar.days.iter().enumerate() {
+        out.push(age_heading(at, day.age, t).into_any_element());
+        for (group, entry) in day.shown() {
+            let place = Place {
+                group: *group,
+                number,
+                mirror: false,
+                time: true,
+            };
+            out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
+            number += 1;
+        }
+        if day.can_fold() {
+            out.push(day_fold(at, day, t, cx).into_any_element());
+        }
+    }
+    out
+}
+
+/// The row that lists the rest of a day group (`▸ N more`), or folds it away
+/// again (`▾ Show fewer`).
+fn day_fold(at: usize, day: &Day, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    let words: SharedString = if day.all {
+        "Show fewer".into()
+    } else {
+        format!("{} more", day.hidden()).into()
+    };
+    let age = day.age;
+    h_flex()
+        .id(("day-fold", at))
+        .test_support()
+        .aria_label(words.clone())
+        .h(px(28.))
+        .pl(px(37.))
+        .pr(px(8.))
+        .gap(px(8.))
+        .items_center()
+        .rounded(px(4.))
+        .cursor_pointer()
+        .text_size(px(12.5))
+        .text_color(muted)
+        .hover(move |row| row.bg(raised).text_color(text))
+        .child(Glyph::fold(day.all).element(t))
+        .child(words)
+        .on_click(cx.listener(move |shell, _, _, cx| shell.toggle_day(age, cx)))
 }
 
 /// The way back from the Archived view: `←`, `Back to sessions` and `esc`.
@@ -756,7 +906,15 @@ fn archived_row(
                 .text_color(t.muted)
                 .child(SharedString::from(row.title.clone())),
         )
-        .child(meta(&ARCHIVED, number, &row.meta, true, false, shown, t))
+        .child(meta(
+            &ARCHIVED,
+            number,
+            &row.meta,
+            Cut::Mirror,
+            false,
+            shown,
+            t,
+        ))
         .child(archived_actions(
             number, &row.id, row, shown, menu_here, t, cx,
         ))
@@ -825,7 +983,7 @@ fn archived_actions(
 /// The icon of a session's state, painted in its token (§5); none for a
 /// session with nothing to say. The ring stands where the session's tick has
 /// it.
-fn state_icon(state: State, ring: u32, t: &Tokens) -> Option<AnyElement> {
+pub(super) fn state_icon(state: State, ring: u32, t: &Tokens) -> Option<AnyElement> {
     match state {
         State::Idle => None,
         State::Running => Some(icons::ring(t, ring)),
@@ -843,6 +1001,9 @@ struct Place {
     group: usize,
     number: usize,
     mirror: bool,
+    /// The row is drawn in the By time view, where its meta names its
+    /// workspace after the time or the state.
+    time: bool,
 }
 
 /// The ids a row's parts are drawn under, by number: a mirrored row has names
@@ -852,6 +1013,8 @@ struct Ids {
     title: &'static str,
     state: &'static str,
     meta: &'static str,
+    /// The workspace's part of a meta that names one.
+    workspace: &'static str,
     actions: &'static str,
     rename_button: &'static str,
     more: &'static str,
@@ -862,6 +1025,7 @@ const PLAIN: Ids = Ids {
     title: "session-title",
     state: "session-state",
     meta: "session-meta",
+    workspace: "session-workspace",
     actions: "session-actions",
     rename_button: "session-rename-button",
     more: "session-more",
@@ -872,6 +1036,7 @@ const MIRROR: Ids = Ids {
     title: "needs-title",
     state: "needs-state",
     meta: "needs-meta",
+    workspace: "needs-workspace",
     actions: "needs-actions",
     rename_button: "needs-rename-button",
     more: "needs-more",
@@ -882,6 +1047,7 @@ const ARCHIVED: Ids = Ids {
     title: "archived-title",
     state: "archived-glyph",
     meta: "archived-meta",
+    workspace: "archived-workspace",
     actions: "archived-actions",
     rename_button: "archived-rename-button",
     more: "archived-more",
@@ -923,6 +1089,7 @@ fn session(
         group,
         number,
         mirror,
+        time,
     } = place;
     let ids = place.ids();
     let (slot, id) = (entry.slot, entry.id.clone());
@@ -1058,7 +1225,13 @@ fn session(
             ids,
             number,
             &entry.meta,
-            mirror,
+            if mirror {
+                Cut::Mirror
+            } else if time {
+                Cut::Time
+            } else {
+                Cut::None
+            },
             waiting,
             renaming || acts_shown,
             t,
@@ -1093,15 +1266,38 @@ fn session(
 /// The width a mirrored row's meta may take: the title has the rest.
 const MIRROR_META: f32 = 90.;
 
+/// What a By time row's meta may take beyond what its state or time words
+/// need (about 6 px a character at 11 px): room for the workspace's first
+/// dozen characters, which is the one thing the row says that the day group
+/// does not. A time (`2h`, `20d`) leaves it 90 px in all, as a mirrored row's.
+const TIME_META_WORKSPACE: f32 = 70.;
+/// How little of the workspace a By time row's meta ever shows.
+const TIME_META_FLOOR: f32 = 44.;
+
+/// How a row's meta gives way when it names its workspace.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cut {
+    /// A row of a workspace's list: the time or the state alone.
+    None,
+    /// Needs you's mirror and the Archived view: no more than
+    /// [`MIRROR_META`], the workspace cut first.
+    Mirror,
+    /// The By time view: the state or time words whole and the workspace after
+    /// them, no less than [`TIME_META_FLOOR`] of it.
+    Time,
+}
+
 /// A row's meta, at the right: when it was used or what it is doing. A
-/// mirrored row (Needs you's) reads `waiting on you · coco-mcp`: the state
-/// words stay whole, and the ` · workspace` after them is what gives way to `…`
-/// so the title, which says which session wants you, keeps the room.
+/// mirrored row (Needs you's) and a row of the By time view name their
+/// workspace after it (`waiting on you · coco-mcp`, `2h ago · coco-mcp`): the
+/// state or time words stay whole, and the ` · workspace` after them is what
+/// gives way to `…` so the title, which says which session it is, keeps the
+/// room.
 fn meta(
     ids: &Ids,
     number: usize,
     words: &str,
-    mirror: bool,
+    cut: Cut,
     waiting: bool,
     hidden: bool,
     t: &Tokens,
@@ -1112,7 +1308,7 @@ fn meta(
         .flex_none()
         .text_size(px(11.))
         .text_color(if waiting { t.warn } else { t.hint });
-    if !mirror {
+    if cut == Cut::None {
         return base
             .child(SharedString::from(words.to_string()))
             .when(hidden, gpui_kit::Styled::hidden)
@@ -1121,7 +1317,16 @@ fn meta(
     let (state, workspace) = words
         .find(" · ")
         .map_or((words, ""), |at| words.split_at(at));
-    base.max_w(px(MIRROR_META))
+    let cap = match cut {
+        Cut::Time => TIME_META_WORKSPACE + 6. * state.chars().count() as f32,
+        _ => MIRROR_META,
+    };
+    let floor = if cut == Cut::Time {
+        TIME_META_FLOOR
+    } else {
+        0.
+    };
+    base.max_w(px(cap))
         .flex()
         .child(
             div()
@@ -1130,7 +1335,9 @@ fn meta(
         )
         .child(
             div()
-                .min_w_0()
+                .id((ids.workspace, number))
+                .test_support()
+                .min_w(px(floor))
                 .truncate()
                 .child(SharedString::from(workspace.to_string())),
         )
@@ -1200,6 +1407,7 @@ fn actions(
         group,
         number,
         mirror,
+        time: _,
     } = place;
     let ids = place.ids();
     let Look {

@@ -28,6 +28,7 @@ gpui_kit::assets::icon_assets!(
         ArchiveRestore,
         ArrowLeft,
         SlidersHorizontal,
+        Calendar,
         Check,
     ]
 );
@@ -86,6 +87,7 @@ mod tests {
             "icons/archive-restore.svg",
             "icons/arrow-left.svg",
             "icons/sliders-horizontal.svg",
+            "icons/calendar.svg",
             "icons/check.svg",
         ] {
             let svg = AppAssets.load(path).unwrap();

@@ -430,6 +430,7 @@ impl Shell {
             }
             gone.push(slot.key);
         }
+        self.forget_recent(&gone);
         for key in gone {
             self.withdraw(key, cx);
         }

@@ -763,3 +763,15 @@ badge and its notifications are written against the Metal path.
 - **A pasted `@path` that starts a word opens the dialog** with that text as
   its filter; `esc` closes it and writes the text back, and the same mention
   stays closed.
+
+## Left by the sessions sidebar (epic #533)
+
+- **Pin is deferred** (decision 5 of the epic): until a day of use with archive
+  and the activity sort still asks for it, a session cannot be kept at the top
+  of its workspace. The design (a `pinned` list in `app-state.json`, `★` for
+  the glyph, first in its workspace's list, unpinned on archive or delete) was
+  in the proposal's §3.2 and is in git history before the By time ticket (#537).
+- **Two workspaces with the same folder name** (two `app` folders under
+  different parents) read the same in a By time row's meta and in the
+  `⌃⇥` chooser; the sidebar's header has the same ambiguity. The path's parent
+  would tell them apart where it matters.

@@ -364,6 +364,7 @@ mod macos {
         sidebar::workspace_board(context(), out, dark);
         sidebar::strip_board(context(), out, dark);
         sidebar::archived_board(context(), out, dark);
+        sidebar::time_board(context(), out, dark);
     }
 
     /// The sidebar's flows that draw no board.
@@ -390,6 +391,10 @@ mod macos {
         sidebar::archive_all_done_reaches_past_the_sidebars_fifty(context());
         sidebar::restoring_from_the_archived_view(context());
         sidebar::search_finds_an_archived_session_and_opening_it_restores_it(context());
+        sidebar::switching_to_by_time_and_back(context());
+        sidebar::plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(context());
+        sidebar::ctrl_tab_cycles_the_recent_sessions_across_workspaces(context());
+        sidebar::the_grouping_survives_a_relaunch(context());
     }
 
     pub(crate) fn run() {
@@ -452,6 +457,19 @@ mod macos {
             sidebar::archive_all_done_reaches_past_the_sidebars_fifty(context());
             sidebar::restoring_from_the_archived_view(context());
             sidebar::search_finds_an_archived_session_and_opening_it_restores_it(context());
+            golden::finish(false);
+            return;
+        }
+        // `-- time`: the By time board, the grouping kept between launches and
+        // `ctrl-tab`.
+        if std::env::args().nth(1).as_deref() == Some("time") {
+            for dark in [true, false] {
+                sidebar::time_board(context(), &out_dir(), dark);
+            }
+            sidebar::switching_to_by_time_and_back(context());
+            sidebar::plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(context());
+            sidebar::ctrl_tab_cycles_the_recent_sessions_across_workspaces(context());
+            sidebar::the_grouping_survives_a_relaunch(context());
             golden::finish(false);
             return;
         }
