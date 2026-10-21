@@ -73,7 +73,13 @@ capability-skills     = { path = "../../capabilities/skills" }
 # built on already (gpui-pre-macos), used through their safe methods.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSDockTile", "NSResponder"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSThread"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSError", "NSString", "NSThread"] }
+# What macOS allows Lulu to post (`app.md` §10): UNUserNotificationCenter's
+# authorization request, through safe methods only. The same bindings gpui's
+# notification centre is built on; its completion handler is a block2 block.
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+block2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "UNUserNotificationCenter", "block2"] }
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }

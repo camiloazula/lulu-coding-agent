@@ -185,6 +185,87 @@ pub(crate) fn providers(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
+/// Editor and notifications, drawn the way the headless boards run: outside an
+/// app bundle, so the macOS row says notifications need the Lulu app and offers
+/// no button (`app.md` §10).
+pub(crate) fn editor(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, _) = backend(&board_config(), dir.path());
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Editor));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        for part in [
+            "editor",
+            "editor-notifications",
+            "editor-macos",
+            "editor-macos-words",
+        ] {
+            assert!(window.try_find(part).is_some(), "{part} is drawn");
+        }
+        for button in ["editor-macos-ask", "editor-macos-open"] {
+            assert!(
+                window.try_find(button).is_none(),
+                "{button}: outside a bundle there is nothing to press"
+            );
+        }
+    })
+    .unwrap();
+    cx.update(|cx| {
+        assert_eq!(
+            lulu_app::authorization::current(cx),
+            lulu_app::authorization::Authorization::NoBundle
+        );
+    });
+    save(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-settings-editor", dark),
+    );
+}
+
+/// The row under the Notifications switch follows what macOS says, offers the
+/// button for it, and says nothing of macOS while Lulu's switch is off.
+pub(crate) fn the_macos_row_follows_what_macos_says(mut cx: HeadlessAppContext) {
+    use lulu_app::authorization::{settle, Authorization};
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = backend(&board_config(), dir.path());
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Editor));
+    let pressable = |cx: &mut HeadlessAppContext| {
+        frame(cx, handle);
+        cx.update_window(handle.into(), |_, window, _| {
+            (
+                window.try_find("editor-macos-ask").is_some(),
+                window.try_find("editor-macos-open").is_some(),
+            )
+        })
+        .unwrap()
+    };
+    for (state, ask, open) in [
+        (Authorization::Unknown, true, false),
+        (Authorization::Errored, true, true),
+        (Authorization::TurnedOff, false, true),
+        (Authorization::Allowed, false, false),
+        (Authorization::NoBundle, false, false),
+    ] {
+        cx.update(|cx| settle(state, cx));
+        assert_eq!(pressable(&mut cx), (ask, open), "{state:?}");
+    }
+    // Lulu's own switch off: nothing of macOS is offered, whatever it says.
+    saver.change(|cfg| cfg.app.notifications = Some(false));
+    for state in [
+        Authorization::Unknown,
+        Authorization::Errored,
+        Authorization::TurnedOff,
+    ] {
+        cx.update(|cx| settle(state, cx));
+        assert_eq!(pressable(&mut cx), (false, false), "{state:?}, switch off");
+    }
+}
+
 /// Run the loop and look every 20 ms until `done`, for at most ten seconds.
 fn wait_until(
     cx: &mut HeadlessAppContext,
@@ -473,6 +554,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     a_key_job_finishes_when_its_window_closes(context());
     pressing_create_saves_the_field_being_typed(context());
     appearance_and_editor_are_saved(context());
+    the_macos_row_follows_what_macos_says(context());
     for dark in [true, false] {
         the_other_sections(context(), out, dark);
     }

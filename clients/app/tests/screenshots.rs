@@ -349,6 +349,7 @@ mod macos {
             cards::states_board(context(), &out, dark);
             palette_help::palette(context(), &out, dark);
             settings::providers(context(), &out, dark);
+            settings::editor(context(), &out, dark);
             palette_help::help(context(), &out, dark);
             files::board(context(), &out, dark);
             markdown::board(context(), &out, dark);
@@ -413,6 +414,7 @@ mod macos {
         if std::env::args().nth(1).as_deref() == Some("settings") {
             for dark in [true, false] {
                 settings::providers(context(), &out_dir(), dark);
+                settings::editor(context(), &out_dir(), dark);
             }
             settings::run(context, &out_dir());
             golden::finish(false);

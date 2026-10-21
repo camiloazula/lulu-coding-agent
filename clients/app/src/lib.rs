@@ -10,6 +10,7 @@
 #![recursion_limit = "256"]
 
 pub mod assets;
+pub mod authorization;
 pub mod boot;
 pub mod bridge;
 pub mod catalog;
@@ -150,6 +151,7 @@ pub fn run() -> anyhow::Result<()> {
         notices,
         telemetry,
     } = booted;
+    let notifying = saver.config().app.notifications();
     let events = bridge.forward(events, |event| event);
     let env = Env {
         fleet: fleet.clone(),
@@ -233,6 +235,11 @@ pub fn run() -> anyhow::Result<()> {
                 }
             }
             cx.activate(true);
+            // With notifications on, macOS is asked now, so the first real
+            // notification is never the one that asks (`authorization`).
+            if notifying {
+                authorization::refresh(cx);
+            }
         });
     Ok(())
 }
