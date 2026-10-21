@@ -96,10 +96,11 @@ impl Shell {
     /// The workspace and the session's name, for a notice's title.
     fn name_of(&self, at: usize, cx: &App) -> String {
         let ws = self.open[at].ws.read(cx);
-        let folder = ws
-            .folder()
-            .file_name()
-            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        // The workspace's name, also for a session in one of its worktrees.
+        let folder = self
+            .groups
+            .get(self.open[at].group)
+            .map_or_else(String::new, directory::Group::name);
         let name = ws
             .current
             .as_deref()

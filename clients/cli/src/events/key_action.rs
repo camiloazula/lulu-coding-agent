@@ -158,6 +158,9 @@ pub(crate) async fn dispatch_key_action(
         KeyAction::Confirm(crate::app::question::Confirmed::DeleteSession(session_id)) => {
             crate::slash::session::delete_session(app, op_tx, &session_id).await;
         }
+        KeyAction::Confirm(crate::app::question::Confirmed::RemoveWorktree { workspace, name }) => {
+            crate::slash::session::remove_worktree(app, workspace, name).await;
+        }
         KeyAction::None => {}
     }
     Ok(ControlFlow::Continue(()))

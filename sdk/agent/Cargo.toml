@@ -41,6 +41,8 @@ unicode-width      = "0.2"
 similar            = "3"
 # When a saved session was last used (`present::since`).
 chrono             = { workspace = true }
+# A worktree's name: the short form of a fresh id (`worktree::fresh_name`).
+uuid               = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }

@@ -174,7 +174,7 @@ window, that each icon is 14 px wide and high.
 | none | three dots (`ellipsis`), the button's colour | a session row's menu (§7) |
 | none | a trash can (`trash`), `err` in the menu | Delete a session (§7) |
 | none | a folder (`folder`), the button's colour | Reveal a session's folder (§7) |
-| none | a git branch (`git-branch`), `hint` | the workspace's branch in the strip (§7) |
+| none | a git branch (`git-branch`), `hint` | the branch in the strip (§7); the idle glyph of a session in a worktree, `⎇` (§7) |
 
 - **The ring turns with the window's tick**, not with an animation of its
   own: one turn in eight ticks of 80 ms (`Workspace::tick`, as the TUI's
@@ -217,7 +217,7 @@ The grammar is tui.md §6 with the platform modifier: `⌘` where the TUI
 says `ctrl`. `esc` is the same ladder; letters filter where a list has a filter
 (§9.12 says which) and jump to a row elsewhere; `enter` is the one key that
 acts on the focused row. New to the app: `⌘N` a session in the
-current workspace, `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9`
+current workspace, `⌥⌘N` one in a worktree of its own (§7), `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9`
 switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
 `⌘,` settings, `⇧⌘A` archives the session in front, `⌃⇥` and `⌃⇧⇥` cycle the
 open sessions in the order they were last in front (§7), `⌘W` closes the palette, the context inspector, the `@`
@@ -390,12 +390,21 @@ by default.
     right, its meta: when it was last used or what it is doing (`running`,
     `waiting on you`, `stopped early`, `done` for a turn that ended while you
     were not looking: the session in front is never `done`, so it shows when it
-    was last used); the current session carries the `accent` bar. The row is 30
-    px and never changes height. Under the pointer, or with
+    was last used); the current session carries the `accent` bar. A session in a
+    worktree (below) has the branch glyph, `⎇` in `hint`, where an idle session
+    has none, and its meta reads its branch before the time (`…ps-wrap · 2h`),
+    the branch in the monospace face and cut from the left past 8 characters
+    (`lulu/chips-wrap` is `…ps-wrap`: the end of a branch says more than its
+    `lulu/`), the time without its `ago`: the title is what says which session
+    it is and keeps the room (a test measures that it is wider than the meta
+    on the board). The `⎇` is the icon alone, never repeated in the words; a
+    state wins over both (`⠋ running`). The
+    row is 30 px and never changes height. Under the pointer, or with
     the keyboard on the row, the meta is **replaced** (not covered) by two 22 px
     icon buttons in its column, a pencil (Rename) and `…` (More). The menu, on
     `…` and on a right click, is a `surface` sheet with a `line` border, 8 px
-    radius, 180 px wide at least, hung from the row's `…` (its right edge on the
+    radius, 180 px wide (212 px on a workspace header's, for `New session in a
+    worktree`; the key is in the bar, Help and the palette), hung from the row's `…` (its right edge on the
     button's, so it covers the meta the button replaced; at the pointer for a
     right click): Rename (`F2`), Reveal folder, Copy session id, Archive
     (its key, `⇧⌘A`, shows only on the menu of the session in front, since that is
@@ -446,6 +455,73 @@ by default.
     already there, else a new one), as closing the last one does; the notice is
     `Archived 12 sessions`, or the first thing that went wrong. With nothing to
     archive it says `Nothing to archive in <workspace>.` and asks nothing.
+  - **A session in a worktree** (#538). Every session of a workspace shares its
+    working tree and its branch, so two of them edit the same files; a worktree
+    gives a session a checkout and a branch of its own. **New session in a
+    worktree** (`⌥⌘N`, the workspace header's menu after New session, File ›,
+    and the palette's `Sessions › New session in a worktree`) makes
+    `<workspace>/.lulu/worktrees/<name>` on a new branch `lulu/<name>` from the
+    workspace's `HEAD` and starts a session there: its io, shell, branch and
+    project config are the worktree's (`Fleet::start` takes the folder). The
+    code is `agent::worktree`, which the terminal's `lulu --worktree` calls too
+    (`add`, `list`, `remove`, `rename_branch`, and the one rule for leaving:
+    `plan`, `discard`, `leave`, `abandon`, `used_elsewhere`, with the words of
+    every refusal and outcome); the app runs it off the window's thread.
+    `<name>` is a short id of its own (eight characters), and `.lulu/` is
+    written once to the repository's `.git/info/exclude`, after the worktree is
+    made, when the repository does not ignore it, so the worktrees are never
+    untracked files of the workspace. Outside a repository, without git, or in
+    a repository with no commit, the ask is refused with a notice (`A worktree
+    needs a git repository; this folder is not in one.`) and nothing is made or
+    asked of a model. The worktree is a checkout of the whole repository: for a
+    workspace that is a folder inside one the session starts at the
+    repository's root (`docs/backlog.md`). The session is **listed under its
+    workspace**, never as a workspace of its own (`sessions::same_directory`
+    folds a `cwd` under `<workspace>/.lulu/worktrees/`; `⌘O` stays a folder you
+    chose), with the glyph and the branch on its row (above); the strip's
+    branch is the session's (`Shell::front_branch`) and the workspace header's
+    stays the folder's. The branch of an open session and of each saved row is
+    read from its worktree off the window's thread every few seconds and after
+    a title. **Titling renames the branch**: `agent::title::set` (Rename,
+    `/title`) renames `lulu/<name>` to `lulu/<title-slug>` (letters, digits and
+    `-`, 40 at most) while the branch is one lulu made, has no commit of its own
+    and is not pushed, with no model call and no word said when it may not.
+  - **Leaving a worktree** is `agent::worktree`'s one rule, which the app and
+    the terminal's `/resume` delete follow. **The worktree is the unit, not the
+    session**: another session in it, saved and not archived
+    (`used_elsewhere`, asked of the memory capability, not of the sidebar's
+    fifty rows) or open in the window (`Shell::open_trees`, saved or not: after
+    `/clear` the agent is still in it), keeps it where it is whatever it holds,
+    nothing is asked, and the notice says so (`The worktree stays: another
+    session still works in it.`). Otherwise, archiving or deleting a session
+    removes a worktree with nothing in it uncommitted without a word, a gone
+    folder has git's record pruned, and one with files not committed asks once
+    on the Close ask's card, `Remove the worktree of “<title>”?` over
+    `Uncommitted: a.rs, b.rs and 3 more. Remove deletes them; the branch is
+    kept.`, Remove and Keep the files, and only its buttons answer (`⏎`, `esc`
+    and the close keys keep the files); the session is archived or deleted
+    either way. Deleting asks the TUI's question first. "Uncommitted" is
+    what `git status --porcelain --untracked-files=all --ignore-submodules=none`
+    says, whatever the person's git config does about untracked files; files
+    git ignores (`.env`, a local database, build output) are not in it and go
+    with the folder, which is the rule: the branch keeps what was committed.
+    The branch is kept in every case, with every commit on it, which is why a
+    clean worktree needs no question. **Archive all done** asks nothing of each
+    worktree: it removes the clean ones nobody else is in and keeps the rest,
+    and its notice counts them (`1 worktree with uncommitted files kept`, `2
+    worktrees kept: other sessions work in them`). A typed `/archive` in the
+    app keeps the worktree, since the agent stays in it. **A session closed
+    with nothing saved** (`⌘W` on the empty session `⌥⌘N` made, closing its
+    workspace, quitting, or an agent that did not start) leaves its worktree
+    nobody's: a clean one is removed with its branch (`abandon`: `git branch
+    -d`, which refuses a branch with a commit), one the person put a file in is
+    kept and counted. Closing a session that saved something leaves the
+    worktree alone. The terminal's `lulu --worktree` does the same when it ends
+    with nothing saved. A saved session whose worktree folder is gone says so in a
+    notice when it is opened (`The worktree of this session is gone (<folder>);
+    it runs in the workspace's folder.`) and runs in the workspace's folder. A
+    worktree is a folder of its own to the fleet (its own MCP capability, its
+    project config read from it) and is forgotten with its last agent.
   - **The view menu, By time and the Archived view.** The button at the search
     row's right opens a menu hung from it (the View menu of the bar and the
     palette's Settings group, `Sidebar › By time` and `Sidebar › Archived`, ask
@@ -1185,6 +1261,10 @@ once:
   opens the match's session at the turn.
 - A session can be put away (Archive, §7): the memory capability's mark, out of
   the lists, kept, found by search and brought back by Restore or by opening it.
+- A session can run in a worktree of its own (§7): `⌥⌘N` makes
+  `<workspace>/.lulu/worktrees/<name>` on `lulu/<name>` and starts the session
+  there. It is listed under its workspace, with its branch on the row, and
+  leaving it asks only when files are not committed.
 
 ### How sessions and workspaces are built
 
@@ -1203,7 +1283,9 @@ Where several sessions and workspaces differ from the first design, and why:
   instances agree), and the window lists, searches and loads through another.
   Each gets an io capability rooted in the folder of its session
   (`LocalIo::with_workspace`), which is how a second workspace's tools, shell and
-  git branch are that folder's, and an MCP capability of its own for each
+  git branch are that folder's (and a session in a worktree's: `Fleet::start`
+  takes the worktree's folder, while the session is listed under the workspace
+  it was made from, `views/shell/trees.rs`), and an MCP capability of its own for each
   folder (a server has one list of roots, set by whichever agent bound the
   capability last, so one for all would hand a folder's servers another's
   folder); the sessions of a folder share theirs, and the Settings window drives
@@ -1334,7 +1416,8 @@ Where several sessions and workspaces differ from the first design, and why:
 - **`⌘1…9`** is the nth row the workspaces' groups draw, in order across
   workspaces (never Needs you's mirror, and not a row the fold hides), and
   opens the session if it is only saved. **`⌘N`** is a session in the workspace
-  of the one in front (the empty one already there if there is one). **`⌘O`**
+  of the one in front (the empty one already there if there is one); **`⌥⌘N`**
+  makes it a worktree's, never reusing an empty one. **`⌘O`**
   is the platform's folder chooser; the folder joins the sidebar with a session
   in it.
 - **Search** (`⇧⌘F`, `/resume`) is the field at the top of the sidebar: titles
@@ -1474,7 +1557,22 @@ Where several sessions and workspaces differ from the first design, and why:
   and that the next launch folds again), the words of rows from dated
   transcripts with no day heading, the rail's list and
   numbers and both toggles, on real memory where a name or a delete must reach
-  it.
+  it. `tests/screenshots/worktrees.rs` walks a session in a worktree: its row,
+  strip and the header's menu on scripted sessions (the Sidebar board has one
+  such row), and on a real repository `⌥⌘N` (the worktree, its branch and the
+  exclude line, the session started in it and listed under the one workspace,
+  the branch read onto the strip and the row, a second beside it with its own
+  copy of a file, the title renaming the branch while it may and not once it has
+  a commit), the refusal outside a repository, what archiving and deleting ask
+  (a clean worktree goes unasked, `Keep the files`, `Remove`, a key that keeps,
+  the branch kept every time), a worktree two sessions are in (saved, or open
+  and not saved) that is never removed, Archive all done with a clean and a
+  dirty worktree and its count, a session closed with nothing saved taking its
+  clean worktree and branch and keeping a touched one, and a saved session
+  whose worktree is gone; `agent::worktree`'s own tests run on a temporary
+  repository (the rule, the git config that hides untracked files, a gone
+  folder), the terminal's `--worktree` and `/resume` delete on the real binary
+  and the app's slash tests.
 
 ## 14. Review
 
@@ -1826,3 +1924,40 @@ How the transcript differs from the first design, and what it adds:
   padding), `app-model-popover` keeps its own (the headless `commands` flow
   asserts the Status sheet has no filter row, that letters jump on it, and that
   Skills has one).
+
+## Sources of the sessions sidebar
+
+What #533 read before deciding how the sidebar lists sessions, archives them and
+gives one a worktree (the design proposal that listed it was folded into §7 and
+§13 and deleted with #538). Where the peers went wrong, so lulu need not: Codex
+lost worktree threads from the project-grouped view for months (a thread in a
+worktree is a thread of its project, and is listed under it, §7); the Claude app
+detaches a pinned session from its project, and users ask for it back; Zed's
+history was once cut loose from its projects.
+
+- Codex app: [overview](https://developers.openai.com/codex/app), [projects
+  and chats](https://learn.chatgpt.com/docs/projects), [changelog](https://developers.openai.com/codex/changelog)
+  (Activity view 2026-07-30, Unread chats 2026-06-11, collapsible sections
+  2026-04-20, archive all in a project 2026-03-24, worktree handoff and
+  cleanup 2026-02-27 to 2026-03-03, PR badges 2026-02-27); worktree threads
+  lost from the project view: openai/codex [#10522](https://github.com/openai/codex/issues/10522),
+  [#25119](https://github.com/openai/codex/issues/25119), [#26875](https://github.com/openai/codex/issues/26875);
+  sort within projects only [#31836](https://upd.dev/openai/codex/issues/31836).
+- Claude app: [desktop docs](https://code.claude.com/docs/en/desktop)
+  (sessions, split view, worktrees, group and sort, archive); the sidebar's
+  own sections and views as this session reads them (Pinned, Routines,
+  Sessions; group by date, project, state, custom; sort by recency, name,
+  created; status active, archived); requests anthropics/claude-code
+  [#98957](https://github.com/anthropics/claude-code/issues/98957) (a running
+  section as a mirror), [#70104](https://github.com/anthropics/claude-code/issues/70104),
+  [#101671](https://github.com/anthropics/claude-code/issues/101671) (pins
+  and group order).
+- Zed: [agent panel](https://zed.dev/docs/ai/agent-panel), [parallel agents](https://zed.dev/docs/ai/parallel-agents);
+  history cut from projects zed-industries/zed [#55005](https://github.com/zed-industries/zed/issues/55005).
+- Conductor: [docs](https://conductor.build/docs), [workspaces and branches](https://conductor.build/docs/concepts/workspaces-and-branches),
+  [workflow](https://conductor.build/docs/concepts/workflow), [changelog](https://conductor.build/changelog)
+  (Pinned 2025-12-05, Mark as unread 2025-12-13, Workspace status 2026-02-11,
+  Group by repo 2026-02-12, Better archiving 2026-02-03, New sidebar
+  2026-03-24).
+- Cursor: [Agents Window](https://cursor.com/docs/agent/agents-window),
+  [the 2.0 parallel agents](https://alternativeto.net/news/2025/10/cursor-2-0-introduces-composer-its-first-coding-model-and-parallel-agent-workflows).

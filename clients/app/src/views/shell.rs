@@ -22,6 +22,7 @@ mod closing;
 mod recent;
 mod rows;
 mod search;
+mod trees;
 
 pub(super) use rows::{
     archived_key, group_key, layer as menu_layer, needs_key, row_key, Renaming, BACK, NEW_BUTTON,
@@ -43,6 +44,7 @@ use gpui_kit::{
     Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window,
 };
 
+use self::trees::Place;
 use super::{settings, sidebar, strip, toast, Link, Tab, Workspace};
 use crate::bridge::Bridge;
 use crate::clock::Clock;
@@ -50,7 +52,7 @@ use crate::directory::{self, Group, GroupBy, Open, State};
 use crate::fleet::{Fleet, Started};
 use crate::keymap::{self, Act, Do};
 use crate::notify::{self, Action, Notice, Poster};
-use crate::sessions::{self, SessionRow};
+use crate::sessions::{self, SessionRow, Tree};
 use crate::settings::Saver;
 use crate::starters;
 use crate::theme::tokens;
@@ -107,6 +109,9 @@ struct Slot {
     /// The workspace group it is listed under, by its place in the list
     /// (groups are only ever added).
     group: usize,
+    /// The worktree its agent works in, when it works in one of its
+    /// workspace's (`agent::worktree`), with the branch last read from it.
+    tree: Option<Tree>,
     last: Glance,
     /// Where its ring stood when the sidebar was last told (see
     /// `Shell::changed`).
@@ -182,6 +187,9 @@ enum Starting {
     /// (it is dragged, others are closed), its folder does not, and a close
     /// ends the start that was on its way.
     New(PathBuf, u64),
+    /// A new session in a worktree made for it, in the workspace of this
+    /// folder (resolved), counted as [`Self::New`] is.
+    NewTree(PathBuf, u64),
 }
 
 /// The window's root view.
@@ -217,6 +225,9 @@ pub struct Shell {
     moving: HashSet<String>,
     /// Which reads of the lists are current (see [`directory::Fence`]).
     fence: directory::Fence,
+    /// Worktrees (workspace, name) whose sessions closed with nothing saved,
+    /// until their agents are stopped and `trees::abandon_all` settles them.
+    abandoning: Vec<(PathBuf, String)>,
     /// A close that waits for your word (see [`closing`]).
     asking: Option<closing::Ask>,
     /// The listener for the ask's keys, up while the ask is.
@@ -288,6 +299,7 @@ impl Shell {
             // What this launch posted does not outlive it.
             cx.on_app_quit(|shell, cx| {
                 shell.dismiss_all(cx);
+                shell.abandon_empty_trees(cx);
                 async {}
             }),
         ];
@@ -349,6 +361,7 @@ impl Shell {
             cycling: None,
             moving: HashSet::new(),
             fence: directory::Fence::default(),
+            abandoning: Vec::new(),
             asking: None,
             asking_keys: None,
             pane_to_restore: Some((kept.pane_open, kept.pane_tab)),
@@ -541,6 +554,7 @@ impl Shell {
                     active: ws
                         .active_at()
                         .or_else(|| ws.current.is_none().then_some(open.opened)),
+                    tree: open.tree.clone(),
                 }
             })
             .collect()
@@ -777,11 +791,16 @@ impl Shell {
             }
         });
         let last = Self::glance(ws.read(cx));
+        // A session whose folder is a worktree under its workspace's.
+        let tree = Some(ws.read(cx).folder())
+            .filter(|folder| agent::worktree::belongs_to(folder, &path))
+            .and_then(Tree::of);
         let watch = cx.observe(&ws, move |shell, _, cx| shell.changed(key, cx));
         self.open.push(Slot {
             key,
             ws,
             group,
+            tree,
             last,
             ring: 0,
             opened: self.clock.stamp(),
@@ -875,10 +894,23 @@ impl Shell {
     /// one in front's, else the first workspace's; none with no workspace
     /// open (a folder is asked for then).
     #[must_use]
-    pub fn new_session_folder(&self, cx: &App) -> Option<PathBuf> {
-        self.front()
-            .map(|ws| ws.read(cx).folder().to_path_buf())
-            .or_else(|| self.groups.first().map(|group| group.path.clone()))
+    pub fn new_session_folder(&self, _cx: &App) -> Option<PathBuf> {
+        // The workspace's, never a worktree's: a session in a worktree is
+        // listed under its workspace and the next one starts there.
+        self.front_group()
+            .or_else(|| self.groups.first())
+            .map(|group| group.path.clone())
+    }
+
+    /// The branch the strip shows (`app.md` §5): the front session's own, a
+    /// worktree's, else its workspace's (the one the sidebar's header shows).
+    #[must_use]
+    pub fn front_branch(&self) -> Option<String> {
+        let slot = self.open.get(self.front)?;
+        match &slot.tree {
+            Some(tree) => tree.branch.clone(),
+            None => self.groups.get(slot.group)?.branch.clone(),
+        }
     }
 
     /// A session in the folder `path`, new: the one already there and empty
@@ -894,7 +926,7 @@ impl Shell {
         }
         let key = self.groups[group].key.clone();
         let marker = Starting::New(key.clone(), self.closes_of(&key));
-        self.start(path, marker, None, window, cx);
+        self.start(path, marker, None, Place::Folder, window, cx);
     }
 
     /// Open the session `id`: in front if it is open, else on an agent
@@ -923,22 +955,27 @@ impl Shell {
         if self.starting.contains(&Starting::Saved(id.clone())) {
             return;
         }
-        // The folder it was saved in: a listed session says so; one found
-        // by search may be in a workspace not listed yet.
-        let known = self
-            .groups
-            .iter()
-            .find(|group| {
-                group
-                    .saved
-                    .iter()
-                    .chain(&group.archived)
-                    .any(|row| row.id == id)
-            })
-            .map(|group| group.path.clone());
-        if let Some(path) = known {
+        // The folder it was saved in: a listed session says so (a session in a
+        // worktree is listed under its workspace and starts in the worktree);
+        // one found by search may be in a workspace not listed yet.
+        let known = self.groups.iter().find_map(|group| {
+            group
+                .saved
+                .iter()
+                .chain(&group.archived)
+                .find(|row| row.id == id)
+                .map(|row| {
+                    (
+                        group.path.clone(),
+                        row.tree
+                            .as_ref()
+                            .map_or(Place::Folder, |tree| Place::Tree(tree.folder.clone())),
+                    )
+                })
+        });
+        if let Some((path, place)) = known {
             let marker = Starting::Saved(id.clone());
-            self.start(path, marker, Some(Resume { id, find }), window, cx);
+            self.start(path, marker, Some(Resume { id, find }), place, window, cx);
             return;
         }
         self.starting.insert(Starting::Saved(id.clone()));
@@ -955,23 +992,30 @@ impl Shell {
                 return;
             };
             let _ = this.update_in(cx, |shell, window, cx| {
-                let path = PathBuf::from(&meta.cwd);
+                let cwd = PathBuf::from(&meta.cwd);
+                // A session saved in a worktree belongs to the workspace that
+                // made it and runs in the worktree.
+                let (path, place) = match agent::worktree::of_cwd(&cwd) {
+                    Some((workspace, _)) => (workspace, Place::Tree(cwd)),
+                    None => (cwd, Place::Folder),
+                };
                 let marker = Starting::Saved(id.clone());
                 // Counted already, above, while the folder was being found.
                 shell.starting.remove(&marker);
-                shell.start(path, marker, Some(Resume { id, find }), window, cx);
+                shell.start(path, marker, Some(Resume { id, find }), place, window, cx);
             });
         })
         .detach();
     }
 
-    /// Start an agent in `path` and adopt it as a session, resuming one if
-    /// asked.
+    /// Start an agent for a session of the workspace `path`, in the folder
+    /// `place` says, and adopt it as a session, resuming one if asked.
     fn start(
         &mut self,
         path: PathBuf,
         marker: Starting,
         resume: Option<Resume>,
+        place: Place,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -987,16 +1031,16 @@ impl Shell {
             return;
         }
         let fleet = env.fleet.clone();
-        let folder = path.clone();
+        let workspace = path.clone();
         // The workspace may be closed while this agent is on its way: the
         // folder's close count tells (see [`closing`]).
         let key = directory::resolve(&path);
         let closes = self.closes_of(&key);
         let started = env
             .bridge
-            .run(async move { fleet.start(folder).await.map_err(|error| error.to_string()) });
+            .run(async move { trees::launch(fleet, workspace, place).await });
         cx.spawn_in(window, async move |this, cx| {
-            let started = match started.await {
+            let (started, note) = match started.await {
                 Ok(Ok(started)) => started,
                 Ok(Err(why)) => return start_failed(&this, &marker, why, cx),
                 Err(failed) => return start_failed(&this, &marker, failed.to_string(), cx),
@@ -1004,7 +1048,11 @@ impl Shell {
             let _ = this.update_in(cx, |shell, window, cx| {
                 shell.starting.remove(&marker);
                 if shell.closes_of(&key) == closes {
-                    shell.adopt_started(started, path, resume, window, cx);
+                    if let Some(ws) = shell.adopt_started(started, path, resume, window, cx) {
+                        if let Some(note) = note {
+                            ws.update(cx, |ws, cx| ws.notice(note, cx));
+                        }
+                    }
                 } else {
                     // Its workspace was closed meanwhile: it does not bring
                     // the workspace back.
@@ -1201,6 +1249,7 @@ impl Shell {
                 Some(path) => self.new_session(path, window, cx),
                 None => self.choose_workspace(window, cx),
             },
+            Act::NewWorktreeSession => self.new_worktree_session_here(window, cx),
             Act::OpenWorkspace => self.choose_workspace(window, cx),
             Act::SearchSessions => self.focus_search(window, cx),
             Act::Switch(n) => self.switch_nth(usize::from(n), window, cx),
@@ -1318,10 +1367,18 @@ impl Shell {
                         return;
                     }
                     if let Some(at) = directory::position(&shell.groups, &path) {
-                        let rows: Vec<SessionRow> = rows
+                        let mut rows: Vec<SessionRow> = rows
                             .into_iter()
                             .filter(|row| !shell.moving.contains(&row.id))
                             .collect();
+                        // A worktree's branch is read apart (below): the one
+                        // known stays until the next reading.
+                        let known = if archived {
+                            &shell.groups[at].archived
+                        } else {
+                            &shell.groups[at].saved
+                        };
+                        sessions::carry_branches(known, &mut rows);
                         if archived {
                             shell.groups[at].archived = rows;
                         } else {
@@ -1350,8 +1407,77 @@ impl Shell {
         self.fence.settle();
     }
 
+    /// Read each worktree's branch, those of the open sessions and those of
+    /// the saved rows, as the workspace-context capability does: a title
+    /// renames the branch and `git switch` changes it, neither of which the
+    /// window is told.
+    fn refresh_tree_branches(&mut self, cx: &mut Context<Self>) {
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        let mut folders: Vec<PathBuf> = self
+            .open
+            .iter()
+            .filter_map(|slot| slot.tree.as_ref())
+            .chain(
+                self.groups
+                    .iter()
+                    .flat_map(|group| group.saved.iter().chain(&group.archived))
+                    .filter_map(|row| row.tree.as_ref()),
+            )
+            .map(|tree| tree.folder.clone())
+            .collect();
+        folders.sort();
+        folders.dedup();
+        for folder in folders {
+            let wanted = folder.clone();
+            let read = env.bridge.run(async move {
+                lulu_sdk::capabilities::workspace_context::git_branch(&wanted).await
+            });
+            cx.spawn(async move |this, cx| {
+                let Ok(branch) = read.await else {
+                    return;
+                };
+                let _ = this.update(cx, |shell, cx| shell.set_tree_branch(&folder, branch, cx));
+            })
+            .detach();
+        }
+    }
+
+    /// The worktree at `folder` is on `branch` (none when `HEAD` is detached or
+    /// the folder is gone): the sessions in it say so.
+    pub fn set_tree_branch(
+        &mut self,
+        folder: &Path,
+        branch: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut changed = false;
+        let trees = self
+            .open
+            .iter_mut()
+            .filter_map(|slot| slot.tree.as_mut())
+            .chain(
+                self.groups
+                    .iter_mut()
+                    .flat_map(|group| group.saved.iter_mut().chain(group.archived.iter_mut()))
+                    .filter_map(|row| row.tree.as_mut()),
+            )
+            .filter(|tree| tree.folder == folder);
+        for tree in trees {
+            if tree.branch != branch {
+                tree.branch.clone_from(&branch);
+                changed = true;
+            }
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
     /// Read each workspace's branch as the workspace-context capability does.
     fn refresh_branches(&mut self, cx: &mut Context<Self>) {
+        self.refresh_tree_branches(cx);
         let Some(env) = self.env.clone() else {
             return;
         };

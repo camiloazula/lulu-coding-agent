@@ -29,6 +29,7 @@ use gpui_kit::{
 };
 
 use super::closing::{Ask, Closing};
+use super::trees::{self, Departure, Removal};
 use super::Shell;
 use crate::directory::{ArchivedRow, Entry, View};
 use crate::icons::Chrome;
@@ -39,6 +40,9 @@ use crate::views::keycap::keycap;
 
 /// The menu's width.
 const WIDTH: f32 = 180.;
+/// A workspace header's menu is wider, to hold `New session in a worktree`; it
+/// stays inside the sidebar.
+const HEADER_WIDTH: f32 = 212.;
 /// One item's height, the separator's, and the sheet's padding.
 const ITEM: f32 = 28.;
 const SEPARATOR: f32 = 11.;
@@ -63,6 +67,8 @@ pub(in crate::views) enum Item {
     Delete,
     /// A workspace header's menu: a session in the workspace.
     NewSession,
+    /// A workspace header's menu: a session in a worktree of its own.
+    NewWorktree,
     /// A workspace header's menu: archive the workspace's idle sessions.
     ArchiveAll,
     /// A workspace header's menu: close the workspace and its sessions.
@@ -87,6 +93,7 @@ impl Item {
             Self::Close => "Close",
             Self::Delete => "Delete…",
             Self::NewSession => "New session",
+            Self::NewWorktree => "New session in a worktree",
             Self::ArchiveAll => "Archive all done",
             Self::CloseWorkspace => "Close workspace",
             Self::ViewWorkspaces => View::Workspaces.words(),
@@ -115,6 +122,7 @@ impl Item {
             Self::Close | Self::CloseWorkspace => Chrome::Remove,
             Self::Delete => Chrome::Delete,
             Self::NewSession => Chrome::NewSession,
+            Self::NewWorktree => Chrome::Branch,
             Self::ViewWorkspaces => Chrome::Folder,
             Self::ViewTime => Chrome::Time,
         }
@@ -269,6 +277,7 @@ fn items(target: &Target) -> Vec<Item> {
     if target.workspace {
         return vec![
             Item::NewSession,
+            Item::NewWorktree,
             Item::Reveal,
             Item::ArchiveAll,
             Item::CloseWorkspace,
@@ -480,7 +489,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let height = menu_height(&target);
+        let (width, height) = (menu_width(&target), menu_height(&target));
         let bounds = window.bounds().size;
         let at = pointer.unwrap_or_else(|| {
             self.row_bounds
@@ -495,7 +504,7 @@ impl Shell {
                     }
                     // The view menu's button: the sheet ends where it does.
                     if key == VIEW_MENU {
-                        return point(row.right() - px(WIDTH), row.bottom() + px(4.));
+                        return point(row.right() - px(width), row.bottom() + px(4.));
                     }
                     // A workspace header's `…` has the new-session button
                     // (24 px and a gap of 8) after it.
@@ -504,11 +513,11 @@ impl Shell {
                     } else {
                         BUTTON_EDGE
                     };
-                    point(row.right() - px(inset + WIDTH), row.bottom())
+                    point(row.right() - px(inset + width), row.bottom())
                 })
         });
         let at = point(
-            at.x.min(bounds.width - px(WIDTH + EDGE)).max(px(EDGE)),
+            at.x.min(bounds.width - px(width + EDGE)).max(px(EDGE)),
             at.y.min(bounds.height - px(height + EDGE)).max(px(EDGE)),
         );
         let (this, own) = (cx.weak_entity(), window.window_handle());
@@ -620,6 +629,15 @@ impl Shell {
                     .map(|group| group.path.clone())
                 {
                     self.new_session(path, window, cx);
+                }
+            }
+            (Item::NewWorktree, _) => {
+                if let Some(path) = self
+                    .groups
+                    .get(target.group)
+                    .map(|group| group.path.clone())
+                {
+                    self.new_worktree_session(path, window, cx);
                 }
             }
             (Item::CloseWorkspace, _) => self.close_workspace(target.group, window, cx),
@@ -841,6 +859,25 @@ impl Shell {
             self.say(&agent::present::session_in_use(id), cx);
             return;
         }
+        // A session in a worktree leaves it: removed when nothing in it is
+        // uncommitted, else after you say (`trees.rs`).
+        self.decide_tree(id, Departure::Delete, window, cx);
+    }
+
+    /// Delete the session `id`, its worktree (if it had one) to be removed as
+    /// `removal` says once the session is gone.
+    pub(super) fn delete_run(
+        &mut self,
+        id: &str,
+        removal: Option<Removal>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The turn may have started while a question was up.
+        if self.session_in_use(id, cx) {
+            self.say(&agent::present::session_in_use(id), cx);
+            return;
+        }
         if self
             .renaming
             .as_ref()
@@ -863,17 +900,31 @@ impl Shell {
             for op_tx in stops {
                 fleet.close(&op_tx).await;
             }
-            agent::sessions::delete(memory.as_ref(), &wanted, false).await
+            let outcome = agent::sessions::delete(memory.as_ref(), &wanted, false).await;
+            // The worktree goes with the session; the branch stays.
+            let freed = match (&outcome, removal) {
+                (agent::sessions::Outcome::Deleted(_), Some(removal)) => {
+                    trees::discard(removal).await
+                }
+                _ => None,
+            };
+            (outcome, freed)
         });
         let gone = id.to_string();
         cx.spawn(async move |this, cx| {
-            let said = match deleted.await {
-                Ok(outcome) => outcome.words().to_string(),
-                Err(failed) => agent::present::session_delete_failed(&failed.to_string()),
+            let (said, freed) = match deleted.await {
+                Ok((outcome, freed)) => (outcome.words().to_string(), freed),
+                Err(failed) => (
+                    agent::present::session_delete_failed(&failed.to_string()),
+                    None,
+                ),
             };
             let _ = this.update(cx, |shell, cx| {
                 shell.end_change(&[gone]);
                 shell.say(&said, cx);
+                if let Some(freed) = freed {
+                    shell.say(&freed, cx);
+                }
                 shell.refresh_groups(cx);
             });
         })
@@ -1031,6 +1082,15 @@ impl Shell {
     }
 }
 
+/// The menu's width.
+fn menu_width(target: &Target) -> f32 {
+    if target.workspace {
+        HEADER_WIDTH
+    } else {
+        WIDTH
+    }
+}
+
 /// The menu's height: its items, the separator, the padding both sides.
 fn menu_height(target: &Target) -> f32 {
     let list = items(target);
@@ -1051,7 +1111,7 @@ pub(in crate::views) fn layer(shell: &Shell, cx: &mut Context<Shell>) -> Option<
         .absolute()
         .left(menu.at.x)
         .top(menu.at.y)
-        .w(px(WIDTH))
+        .w(px(menu_width(&menu.target)))
         .p(px(PADDING))
         .rounded(px(8.))
         .border_1()
@@ -1214,11 +1274,13 @@ mod tests {
             items(&header),
             [
                 Item::NewSession,
+                Item::NewWorktree,
                 Item::Reveal,
                 Item::ArchiveAll,
                 Item::CloseWorkspace
             ]
         );
+        assert_eq!(Item::NewWorktree.words(), "New session in a worktree");
         assert_eq!(Item::ArchiveAll.words(), "Archive all done");
         assert!(Item::ArchiveAll.ends() && !Item::NewSession.ends());
     }

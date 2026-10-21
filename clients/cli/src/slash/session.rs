@@ -224,8 +224,14 @@ pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>,
     }
     let memory = std::sync::Arc::clone(&app.settings.capabilities.memory);
     let in_use = active && app.session_in_use();
+    // Where it ran, for its worktree if it had one (read before it is gone).
+    let folder = memory
+        .session_meta(session_id)
+        .await
+        .map(|meta| std::path::PathBuf::from(meta.cwd));
     let deleted = agent::sessions::delete(memory.as_ref(), session_id, in_use).await;
-    if matches!(deleted, agent::sessions::Outcome::Deleted(_)) {
+    let was_deleted = matches!(deleted, agent::sessions::Outcome::Deleted(_));
+    if was_deleted {
         if let ActivePanel::Session(panel) = &mut app.panel {
             panel.remove_session(session_id);
         }
@@ -249,6 +255,70 @@ pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>,
         }
         agent::sessions::Outcome::Failed(said) => error_msg(app, said),
         other => sys_msg(app, other.words()),
+    }
+    if let (true, Some(folder)) = (was_deleted, folder) {
+        leave_worktree(app, session_id, &folder).await;
+    }
+}
+
+/// A session that ran in a worktree of its own is deleted: the worktree goes
+/// with it by the rule every frontend shares (`agent::worktree`). A clean one
+/// is removed without a word, the branch kept; one this terminal is in, or
+/// another saved session works in, stays and says so; one with files not
+/// committed asks, in the card's words (`enter` deletes it, `esc` keeps it).
+async fn leave_worktree(app: &mut App, session_id: &str, folder: &std::path::Path) {
+    use agent::worktree::{discard, of_cwd, plan, used_elsewhere, Outcome, Plan};
+    let Some((workspace, name)) = of_cwd(folder) else {
+        return;
+    };
+    let memory = std::sync::Arc::clone(&app.settings.capabilities.memory);
+    // This terminal works in it when its own folder is in it.
+    let here = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| of_cwd(&cwd))
+        .is_some_and(|(owner, found)| found == name && owner == workspace);
+    let in_use = here || used_elsewhere(memory.as_ref(), &workspace, &name, &[]).await;
+    let (planned_in, planned_name) = (workspace.clone(), name.clone());
+    let planned =
+        tokio::task::spawn_blocking(move || plan(&planned_in, &planned_name, in_use)).await;
+    match planned {
+        Ok(Plan::Remove | Plan::Gone) => {
+            let done =
+                tokio::task::spawn_blocking(move || discard(&workspace, &name, false, false)).await;
+            if let Ok(done) = done {
+                say_worktree(app, &done);
+            }
+        }
+        Ok(Plan::Ask(changes)) => {
+            app.confirmation = Some(crate::app::Confirmation {
+                question: agent::present::worktree_delete_question(session_id),
+                detail: agent::present::worktree_uncommitted(&changes),
+                action: crate::app::question::Confirmed::RemoveWorktree { workspace, name },
+            });
+        }
+        Ok(Plan::InUse) => say_worktree(app, &Outcome::InUse),
+        Ok(Plan::Failed(refusal)) => say_worktree(app, &Outcome::Failed(refusal)),
+        Err(failed) => error_msg(app, failed.to_string()),
+    }
+}
+
+/// The answer was `enter`: the worktree goes with its uncommitted files, the
+/// branch stays.
+pub(crate) async fn remove_worktree(app: &mut App, workspace: std::path::PathBuf, name: String) {
+    let done = tokio::task::spawn_blocking(move || {
+        agent::worktree::discard(&workspace, &name, true, true)
+    })
+    .await;
+    if let Ok(done) = done {
+        say_worktree(app, &done);
+    }
+}
+
+fn say_worktree(app: &mut App, outcome: &agent::worktree::Outcome) {
+    match (outcome, outcome.words()) {
+        (agent::worktree::Outcome::Failed(_), Some(words)) => error_msg(app, words),
+        (_, Some(words)) => sys_msg(app, words),
+        (_, None) => {}
     }
 }
 

@@ -25,6 +25,7 @@ mod theme;
 mod tui;
 mod turn;
 mod ui_text;
+mod worktree;
 
 use agent::present::Problem;
 use agent::{Agent, AgentOp, AgentTask};
@@ -87,6 +88,15 @@ struct Cli {
         value_parser = parse_permission_mode
     )]
     permission_mode: Option<capability_permission::Mode>,
+
+    /// Work in a git worktree of its own: a checkout of HEAD under
+    /// `.lulu/worktrees/<name>` on a new branch `lulu/<name>`, made from the
+    /// folder lulu starts in. The session runs there, so its files, shell and
+    /// branch are the worktree's and a second `lulu` in the same folder does
+    /// not touch them. The branch is renamed from the session's title while
+    /// it has no commit of its own; the worktree stays when lulu exits.
+    #[arg(long)]
+    worktree: bool,
 
     #[command(subcommand)]
     command: Option<Command>,
@@ -203,6 +213,16 @@ impl Cli {
                 "--one-shot, --session and --model cannot be used with the `keys` subcommand",
             ));
         }
+        if self.worktree && self.command.is_some() {
+            return Err(Self::mode_conflict(
+                "--worktree starts a session and cannot be used with a subcommand",
+            ));
+        }
+        if self.worktree && self.session.is_some() {
+            return Err(Self::mode_conflict(
+                "--worktree cannot be used with --session; a saved session runs in the folder it was saved in",
+            ));
+        }
         if matches!(self.command, Some(Command::Acp)) {
             if self.one_shot.is_some() {
                 return Err(Self::mode_conflict(
@@ -307,6 +327,26 @@ async fn main() -> Result<std::process::ExitCode> {
     if let Err(error) = home::apply(cli.home.as_deref()) {
         eprintln!("lulu: {}", sanitize::sanitize_text(&error));
         return Ok(std::process::ExitCode::from(2));
+    }
+    // `--worktree`: the session lives in a worktree of the folder lulu started
+    // in, so the process moves there before anything reads the working
+    // directory (the project config, the tools' workspace, the saved `cwd`).
+    let mut made_worktree = None;
+    if cli.worktree {
+        match tokio::task::spawn_blocking(worktree::enter).await {
+            Ok(Ok(made)) => {
+                eprintln!(
+                    "lulu: {}",
+                    sanitize::sanitize_text(&worktree::announced(&made))
+                );
+                made_worktree = Some(made);
+            }
+            Ok(Err(refusal)) => {
+                eprintln!("lulu: {}", sanitize::sanitize_text(&refusal));
+                return Ok(std::process::ExitCode::from(2));
+            }
+            Err(error) => return Err(anyhow!("making the worktree failed unexpectedly: {error}")),
+        }
     }
     // Register all terminating signals before startup can create background
     // capability resources. The stream is threaded through every frontend so
@@ -656,6 +696,7 @@ async fn main() -> Result<std::process::ExitCode> {
         let initial_signal = outcome.as_ref().err().copied();
         let (cleanup_outcome, cleanup_signal) =
             await_application_shutdown(agent_task, None, &mut termination, initial_signal).await;
+        worktree::leave_if_empty(made_worktree.as_ref(), session_memory.as_ref()).await;
         return match outcome {
             Ok(outcome) => {
                 if let Err(error) = outcome {
@@ -762,6 +803,7 @@ async fn main() -> Result<std::process::ExitCode> {
         initial_signal,
     )
     .await;
+    worktree::leave_if_empty(made_worktree.as_ref(), session_memory.as_ref()).await;
     match outcome {
         Err(error) => {
             log_cleanup_error(cleanup_outcome);
@@ -1413,6 +1455,30 @@ mod cli_tests {
                 "plain notice"
             ]
         );
+    }
+
+    #[test]
+    fn worktree_starts_a_session_and_goes_with_no_subcommand_or_saved_session() {
+        let plain = Cli::try_parse_validated_from(["lulu", "--worktree"]).expect("a start");
+        assert!(plain.worktree);
+        assert!(
+            !Cli::try_parse_validated_from(["lulu"])
+                .expect("a start")
+                .worktree
+        );
+        let one_shot = Cli::try_parse_validated_from(["lulu", "--worktree", "-1", "hi"])
+            .expect("a one-shot in a worktree");
+        assert!(one_shot.worktree && one_shot.one_shot.is_some());
+        for bad in [
+            vec!["lulu", "--worktree", "acp"],
+            vec!["lulu", "--worktree", "engine", "check"],
+            vec!["lulu", "--worktree", "--session", "abc"],
+        ] {
+            assert!(
+                Cli::try_parse_validated_from(bad.clone()).is_err(),
+                "{bad:?}"
+            );
+        }
     }
 
     #[test]

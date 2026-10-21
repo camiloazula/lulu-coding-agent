@@ -56,6 +56,23 @@ transcript, which a frontend says as "send a message first").
   through the same function. The TUI's `/resume` list, ACP's `/resume list`
   and the app's sidebar and palette show the title.
 
+## A session may run in a worktree
+
+A session's `cwd` (`SessionMeta::cwd`) is the folder its agent worked in. For a
+session in a worktree of its own (`agent::worktree`: the terminal's `lulu
+--worktree`, the app's New session in a worktree) that is
+`<workspace>/.lulu/worktrees/<name>`, on a branch `lulu/<name>`. The memory
+capability stores it like any other `cwd` and knows nothing more; a frontend that
+lists sessions by workspace reads a `cwd` with `.lulu/worktrees/<name>` in it as
+its workspace's (`agent::worktree::of_cwd` and `belongs_to`; the app's
+sidebar folds it, `app.md` §7), whether or not the folder is still there. Titling
+the session renames its branch (`agent::title::set`). The memory capability
+deletes no worktree; what leaving one comes to (another session in it keeps it,
+a clean one goes unasked, one with files not committed asks, a session closed
+with nothing saved takes its clean worktree and branch with it) is
+`agent::worktree`'s one rule, which the app's sidebar and the terminal's
+`/resume` delete follow (`app.md` §7).
+
 ## A session can be archived
 
 `SessionMeta::archived` says a session was put away: out of every list, and

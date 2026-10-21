@@ -260,7 +260,10 @@ pub(crate) fn rig(
                     );
                 }
                 for (at, ws) in sessions.iter().enumerate() {
-                    let path = ws.read(cx).folder().to_path_buf();
+                    // A session in a worktree is listed under its workspace.
+                    let folder = ws.read(cx).folder().to_path_buf();
+                    let path =
+                        agent::worktree::of_cwd(&folder).map_or(folder, |(workspace, _)| workspace);
                     if at == 0 && !scripted {
                         shell.adopt_first(ws.clone(), path, code.clone(), window, cx);
                     } else {

@@ -18,7 +18,7 @@ use agent::capabilities_core::SessionMeta;
 
 use crate::catalog::Catalog;
 use crate::directory::View;
-use crate::keymap;
+use crate::keymap::{self, Act};
 use crate::menus;
 use crate::sections::Section;
 
@@ -66,6 +66,8 @@ pub enum Target {
     Session(String),
     /// Show this list in the sidebar's column.
     View(View),
+    /// Do this item of the window's own (a session in a worktree).
+    Act(Act),
 }
 
 /// What the palette lists.
@@ -360,6 +362,28 @@ fn view_entries() -> Vec<Entry> {
     .collect()
 }
 
+/// The window's own items the palette offers beside the settings, `Sessions ›
+/// New session in a worktree`, with the key the menu bar shows.
+fn act_entries() -> Vec<Entry> {
+    [(
+        Act::NewWorktreeSession,
+        "Start a session in a checkout and a branch of its own",
+    )]
+    .into_iter()
+    .map(|(act, description)| Entry {
+        group: Group::Settings,
+        target: Target::Act(act),
+        label: format!("Sessions › {}", act.name()),
+        key: keymap::for_act(act).map(keymap::Binding::label),
+        description: description.to_string(),
+        aliases: Vec::new(),
+        value: String::new(),
+        words: "worktree branch isolated parallel".to_string(),
+        archived: false,
+    })
+    .collect()
+}
+
 /// Every entry the palette can list: the commands the window offers, the
 /// settings (and the sidebar's views), the skills, and the saved sessions of
 /// every workspace, the archived ones included: a query finds them and marks
@@ -369,6 +393,7 @@ pub fn entries(catalog: &Catalog, values: &SettingValues, sessions: &[SessionMet
     let mut entries: Vec<Entry> = menus::commands().map(Entry::command).collect();
     entries.extend(setting_entries(values));
     entries.extend(view_entries());
+    entries.extend(act_entries());
     entries.extend(catalog.skills.iter().map(|skill| Entry {
         group: Group::Skills,
         target: Target::Skill(skill.name.clone()),

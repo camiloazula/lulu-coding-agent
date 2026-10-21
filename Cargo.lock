@@ -186,6 +186,7 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "unicode-width",
+ "uuid",
 ]
 
 [[package]]

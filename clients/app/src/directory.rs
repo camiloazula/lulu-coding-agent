@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 
 use crate::clock::Zone;
-use crate::sessions::{Age, SessionRow};
+use crate::sessions::{Age, SessionRow, Tree};
 
 /// What a session is doing, from its agent's state (`app.md` §5, §13).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,6 +133,9 @@ pub struct Open {
     /// (it keeps its place), and for one not saved yet, which is as new as the
     /// moment it was made.
     pub active: Option<DateTime<Utc>>,
+    /// The worktree its agent works in, when it has one, with the branch read
+    /// from it: fresher than the saved row's.
+    pub tree: Option<Tree>,
 }
 
 /// One row of the sidebar.
@@ -140,6 +143,9 @@ pub struct Open {
 pub struct Entry {
     /// The id it is saved under; `None` for a session not saved yet.
     pub id: Option<String>,
+    /// The worktree the session runs or ran in: its glyph, when idle, is `⎇`,
+    /// and its meta names the branch (`app.md` §7).
+    pub tree: Option<Tree>,
     /// Which open session it is, when it is open.
     pub slot: Option<usize>,
     pub title: String,
@@ -154,6 +160,49 @@ pub struct Entry {
     /// Its last activity: the newer of when it was saved and when its agent
     /// last did something. What the rows are ordered by.
     pub at: DateTime<Utc>,
+}
+
+/// The most characters of a branch a row's meta shows, the `…` that marks a cut
+/// among them.
+pub const BRANCH_SHOWN: usize = 8;
+
+/// `text` cut from the left to `max` characters, with `…` in front of what is
+/// left (the end of a branch says more than its start: `lulu/`).
+#[must_use]
+pub fn cut_left(text: &str, max: usize) -> String {
+    let count = text.chars().count();
+    if count <= max {
+        return text.to_string();
+    }
+    let tail: String = text.chars().skip(count - max.saturating_sub(1)).collect();
+    format!("…{tail}")
+}
+
+/// The meta of a row that is idle in a worktree: its branch before the time
+/// (`…s-wrap · 2h`); a state's words stand alone, since state wins (`app.md`
+/// §7). The time loses its ` ago` here: the row's title keeps the room.
+fn with_branch(tree: Option<&Tree>, state: State, words: String) -> String {
+    match tree.and_then(|tree| tree.branch.as_deref()) {
+        Some(branch) if state == State::Idle => {
+            let time = words.strip_suffix(" ago").unwrap_or(&words);
+            format!("{} · {time}", cut_left(branch, BRANCH_SHOWN))
+        }
+        _ => words,
+    }
+}
+
+/// A session's worktree from its saved row and from its agent's folder: the
+/// agent's branch is the freshest, the row's the only one a session not open
+/// has.
+fn merged(saved: Option<&Tree>, open: Option<&Tree>) -> Option<Tree> {
+    match (saved, open) {
+        (Some(saved), Some(open)) => Some(Tree {
+            folder: open.folder.clone(),
+            branch: open.branch.clone().or_else(|| saved.branch.clone()),
+        }),
+        (Some(tree), None) | (None, Some(tree)) => Some(tree.clone()),
+        (None, None) => None,
+    }
 }
 
 /// The rows of one workspace in one list, newest activity first (`app.md` §7):
@@ -179,10 +228,14 @@ pub fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec
             id: open.id.clone(),
             slot: Some(open.slot),
             title: open.title.clone(),
-            meta: open
-                .state
-                .words()
-                .map_or_else(|| "now".to_string(), str::to_string),
+            meta: with_branch(
+                open.tree.as_ref(),
+                open.state,
+                open.state
+                    .words()
+                    .map_or_else(|| "now".to_string(), str::to_string),
+            ),
+            tree: open.tree.clone(),
             state: open.state,
             ring: open.ring,
             current: front == Some(open.slot),
@@ -191,13 +244,19 @@ pub fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec
     let listed = saved.iter().map(|row| {
         let open = is_open(row);
         let state = open.map_or(State::Idle, |open| open.state);
+        let tree = merged(row.tree.as_ref(), open.and_then(|open| open.tree.as_ref()));
         Entry {
             id: Some(row.id.clone()),
             slot: open.map(|open| open.slot),
             title: row.title.clone(),
-            meta: state
-                .words()
-                .map_or_else(|| row.when.clone(), str::to_string),
+            meta: with_branch(
+                tree.as_ref(),
+                state,
+                state
+                    .words()
+                    .map_or_else(|| row.when.clone(), str::to_string),
+            ),
+            tree,
             state,
             ring: open.map_or(0, |open| open.ring),
             current: open.is_some_and(|open| front == Some(open.slot)),
@@ -587,6 +646,7 @@ mod tests {
     fn row(id: &str, title: &str, when: &str, saved: &str) -> SessionRow {
         SessionRow {
             id: id.to_string(),
+            tree: None,
             title: title.to_string(),
             when: when.to_string(),
             age: Age::Today,
@@ -607,11 +667,77 @@ mod tests {
             state,
             ring: 0,
             active: None,
+            tree: None,
         }
     }
 
     fn titles(rows: &[Entry]) -> Vec<&str> {
         rows.iter().map(|row| row.title.as_str()).collect()
+    }
+
+    fn tree(branch: Option<&str>) -> Tree {
+        Tree {
+            folder: PathBuf::from("/w/.lulu/worktrees/ab12cd34"),
+            branch: branch.map(str::to_string),
+        }
+    }
+
+    /// A worktree session's idle meta is its branch before the time; a state's
+    /// words stand alone (state wins); the branch is cut from the left when
+    /// long; one with no branch read yet shows the time only.
+    #[test]
+    fn a_session_in_a_worktree_names_its_branch_before_the_time_while_idle() {
+        let mut in_tree = saved_row("a", "chips", "2h ago");
+        in_tree.tree = Some(tree(Some("lulu/chips-wrap")));
+        let mut unread = saved_row("b", "unread", "3h ago");
+        unread.tree = Some(tree(None));
+        let rows = entries(&[in_tree.clone(), unread], &[], None);
+        let chips = rows.iter().find(|row| row.title == "chips").unwrap();
+        assert_eq!(chips.meta, "…ps-wrap · 2h");
+        assert!(chips.tree.is_some(), "the glyph needs no branch");
+        let unread = rows.iter().find(|row| row.title == "unread").unwrap();
+        assert_eq!(unread.meta, "3h ago");
+        assert!(unread.tree.is_some());
+
+        // Open and running: the state alone, and the branch of the agent's
+        // folder, fresher than the row's, is the one kept.
+        let mut running = open(0, Some("a"), "chips", State::Running);
+        running.tree = Some(tree(Some("lulu/renamed")));
+        let rows = entries(&[in_tree], &[running], None);
+        assert_eq!(rows[0].meta, "running");
+        assert_eq!(
+            rows[0]
+                .tree
+                .as_ref()
+                .and_then(|tree| tree.branch.as_deref()),
+            Some("lulu/renamed")
+        );
+
+        // Not saved yet: as new as it is.
+        let mut fresh = open(0, None, "New session", State::Idle);
+        fresh.tree = Some(tree(Some("lulu/ab12cd34")));
+        assert_eq!(entries(&[], &[fresh], Some(0))[0].meta, "…b12cd34 · now");
+
+        let mut long = saved_row("c", "long", "5d ago");
+        long.tree = Some(tree(Some("lulu/a-very-long-branch-name")));
+        assert_eq!(entries(&[long], &[], None)[0].meta, "…ch-name · 5d");
+        assert_eq!(cut_left("short", BRANCH_SHOWN), "short");
+        assert_eq!(cut_left("abcdef", 4), "…def");
+        assert_eq!(cut_left("ab", 0), "…");
+    }
+
+    /// Needs you and By time name the workspace after the state or the time,
+    /// not the branch; the worktree's glyph travels with the row.
+    #[test]
+    fn needs_you_and_by_time_keep_the_worktree_but_not_its_branch_in_the_meta() {
+        let mut row = saved_row("a", "chips", "2h ago");
+        row.tree = Some(tree(Some("lulu/chips")));
+        let mut done = open(0, Some("a"), "chips", State::Done);
+        done.tree = Some(tree(Some("lulu/chips")));
+        let rows = entries(&[row], &[done], None);
+        let needs = needs_you([(0, "lulu", rows.as_slice())]);
+        assert_eq!(needs[0].1.meta, "done · lulu");
+        assert!(needs[0].1.tree.is_some());
     }
 
     #[test]
@@ -891,6 +1017,7 @@ mod tests {
     fn archived_row(id: &str, saved: &str, when: &str, age: Age) -> SessionRow {
         SessionRow {
             id: id.to_string(),
+            tree: None,
             title: format!("Session {id}"),
             when: when.to_string(),
             age,

@@ -341,7 +341,10 @@ impl Fleet {
                 .map(|at| registry.agents.remove(at))
         };
         self.saver.remove_agent(op_tx);
-        let Some(Running { task, memory, .. }) = running else {
+        let Some(Running {
+            task, memory, key, ..
+        }) = running
+        else {
             return;
         };
         let _ = op_tx.send(AgentOp::Cancel).await;
@@ -372,6 +375,12 @@ impl Fleet {
             .is_err()
         {
             tracing::warn!("a closed agent's memory capability did not release in time");
+        }
+        // A worktree is a folder of its own to the fleet (its MCP servers
+        // have its roots, its project config is read from it) that no
+        // workspace in the sidebar closes: it is forgotten with its last agent.
+        if key != self.first && agent::worktree::of_cwd(&key).is_some() {
+            self.forget_folder(&key).await;
         }
     }
 
@@ -895,6 +904,72 @@ mod tests {
         let all = fleet.clone();
         bridge
             .block_on_for(limit, async move { all.shutdown().await })
+            .unwrap();
+    }
+
+    /// A session in a worktree runs on a folder of its own: its project config
+    /// is read from the worktree and its MCP capability is its own, and both
+    /// go with its last agent (no workspace in the sidebar closes a worktree).
+    #[test]
+    fn a_worktrees_folder_is_forgotten_with_its_last_agent() {
+        let bridge = crate::bridge::Bridge::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let storage = StorageDirs::at(dir.path());
+        let a = dir.path().join("a");
+        let tree = a.join(".lulu/worktrees/ab12cd34");
+        std::fs::create_dir_all(tree.join(".lulu")).unwrap();
+        std::fs::write(
+            tree.join(".lulu/config.yaml"),
+            "model: {provider: openai, id: project-model}\n",
+        )
+        .unwrap();
+        let config = config_at(dir.path());
+        let saver = Arc::new(Saver::new(
+            config.clone(),
+            config,
+            agent::config_writer::ConfigWriter::new(dir.path().join("saved.yaml")),
+        ));
+        let fleet = Fleet::new(
+            Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
+            capability_mcp::register(),
+            capability_browser::register(),
+            Arc::clone(&saver),
+            storage,
+            &a,
+        );
+        let limit = Duration::from_mins(2);
+        let (starter, folder) = (fleet.clone(), tree.clone());
+        let one = bridge
+            .block_on_for(limit, async move { starter.start(folder).await })
+            .unwrap()
+            .unwrap();
+        let key = crate::directory::resolve(&tree);
+        let model = || {
+            saver
+                .config_in(&key)
+                .model
+                .as_ref()
+                .map(ToString::to_string)
+        };
+        assert_eq!(model().as_deref(), Some("openai:project-model"));
+        assert_eq!(
+            fleet.mcps.lock().unwrap().len(),
+            2,
+            "the worktree has its own"
+        );
+
+        let closing = (fleet.clone(), one.op_tx);
+        bridge
+            .block_on_for(limit, async move { closing.0.close(&closing.1).await })
+            .unwrap();
+        assert_eq!(
+            model().as_deref(),
+            Some("openai:fake"),
+            "its config is gone"
+        );
+        assert_eq!(fleet.mcps.lock().unwrap().len(), 1, "and its MCP servers");
+        bridge
+            .block_on_for(limit, async move { fleet.shutdown().await })
             .unwrap();
     }
 

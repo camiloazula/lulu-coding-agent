@@ -142,6 +142,7 @@ pub mod turn;
 pub mod typed;
 #[cfg(test)]
 mod window_plan_tests;
+pub mod worktree;
 
 pub use builder::AgentBuilder;
 pub use bundle::{

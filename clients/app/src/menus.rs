@@ -82,6 +82,7 @@ pub fn model() -> Vec<MenuModel> {
             "File",
             vec![
                 item(Act::NewSession),
+                item(Act::NewWorktreeSession),
                 item(Act::OpenWorkspace),
                 item(Act::SearchSessions),
                 Entry::Submenu {

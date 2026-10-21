@@ -911,8 +911,11 @@ fn archived_row(
             number,
             &row.meta,
             Cut::Mirror,
-            false,
-            shown,
+            Say {
+                waiting: false,
+                hidden: shown,
+                mono: None,
+            },
             t,
         ))
         .child(archived_actions(
@@ -1218,7 +1221,16 @@ fn session(
                 .test_support()
                 .w(px(14.))
                 .flex_none()
-                .children(state_icon(entry.state, entry.ring, t)),
+                .children(
+                    state_icon(entry.state, entry.ring, t)
+                        // Idle in a worktree: `⎇`, in `hint`; a state wins.
+                        .or_else(|| {
+                            entry
+                                .tree
+                                .is_some()
+                                .then(|| Chrome::Branch.painted(t.hint).into_any_element())
+                        }),
+                ),
         )
         .child(title)
         .child(meta(
@@ -1232,8 +1244,20 @@ fn session(
             } else {
                 Cut::None
             },
-            waiting,
-            renaming || acts_shown,
+            Say {
+                waiting,
+                hidden: renaming || acts_shown,
+                // The branch is a name in the code's own face: only a row
+                // that says it (idle, in its workspace's list).
+                mono: (!mirror
+                    && !time
+                    && entry.state == State::Idle
+                    && entry
+                        .tree
+                        .as_ref()
+                        .is_some_and(|tree| tree.branch.is_some()))
+                .then(|| mono(cx)),
+            },
             t,
         ))
         .child(actions(
@@ -1287,27 +1311,49 @@ enum Cut {
     Time,
 }
 
+/// How a row's meta is said: in `warn` while the session waits, hidden while
+/// the row's actions take its place, and in the monospace family when it names
+/// a worktree's branch (`…/chips-wrap · 2h ago`).
+struct Say {
+    waiting: bool,
+    hidden: bool,
+    mono: Option<SharedString>,
+}
+
 /// A row's meta, at the right: when it was used or what it is doing. A
 /// mirrored row (Needs you's) and a row of the By time view name their
 /// workspace after it (`waiting on you · coco-mcp`, `2h ago · coco-mcp`): the
 /// state or time words stay whole, and the ` · workspace` after them is what
 /// gives way to `…` so the title, which says which session it is, keeps the
 /// room.
-fn meta(
-    ids: &Ids,
-    number: usize,
-    words: &str,
-    cut: Cut,
-    waiting: bool,
-    hidden: bool,
-    t: &Tokens,
-) -> AnyElement {
+fn meta(ids: &Ids, number: usize, words: &str, cut: Cut, say: Say, t: &Tokens) -> AnyElement {
+    let Say {
+        waiting,
+        hidden,
+        mono,
+    } = say;
     let base = div()
         .id((ids.meta, number))
         .test_support()
         .flex_none()
         .text_size(px(11.))
         .text_color(if waiting { t.warn } else { t.hint });
+    if let (Cut::None, Some(family)) = (cut, &mono) {
+        // A worktree's branch, in the code's own face, then the time.
+        let (branch, time) = words
+            .find(" · ")
+            .map_or((words, ""), |at| words.split_at(at));
+        return base
+            .flex()
+            .child(
+                div()
+                    .font_family(family.clone())
+                    .child(SharedString::from(branch.to_string())),
+            )
+            .child(SharedString::from(time.to_string()))
+            .when(hidden, gpui_kit::Styled::hidden)
+            .into_any_element();
+    }
     if cut == Cut::None {
         return base
             .child(SharedString::from(words.to_string()))

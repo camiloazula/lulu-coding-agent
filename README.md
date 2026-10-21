@@ -152,7 +152,10 @@ prompt `/retry` runs that conversation's last question again.
 `--permission-mode <MODE>` (`default`, `auto` or `bypass`) sets the permission
 mode for one one-shot run without changing the configured default. One-shot
 denies every approval, so `--permission-mode default` keeps a run read-only
-even when the configuration says `bypass`. `--home <PATH>` (or `LULU_HOME`),
+even when the configuration says `bypass`. `--worktree` runs the TUI or a
+one-shot in a git worktree of its own (`.lulu/worktrees/<name>` on a new branch
+`lulu/<name>`, made from the folder `lulu` starts in), so two sessions in one
+repository do not edit the same files. `--home <PATH>` (or `LULU_HOME`),
 also global, moves the config, sessions and logs out of `~/.lulu` (see
 [Running an agent in a sandbox](#running-an-agent-in-a-sandbox)).
 

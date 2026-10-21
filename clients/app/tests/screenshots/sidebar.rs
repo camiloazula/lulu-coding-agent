@@ -211,7 +211,15 @@ fn design_rows() -> Vec<lulu_app::sessions::SessionRow> {
         .iter()
         .map(|(id, title, when)| (id.as_str(), title.as_str(), when.as_str()))
         .collect();
-    saved(&borrowed)
+    let mut rows = saved(&borrowed);
+    // One of them ran in a worktree of its own: `⎇` and its branch on the row.
+    if let Some(row) = rows.iter_mut().find(|row| row.id == "s-t3") {
+        row.tree = Some(lulu_app::sessions::Tree {
+            folder: super::boards::repo_dir().join(".lulu/worktrees/ab12cd34"),
+            branch: Some("lulu/syn-colours".to_string()),
+        });
+    }
+    rows
 }
 
 /// The board of the design "Sessions in the sidebar" (`app.md` §11): Needs you
@@ -317,7 +325,21 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert_eq!(words(2), ("Markdown in the app's own style", "just now"));
     assert_eq!(words(3), ("Sidebar sessions design", "3m ago"));
     assert_eq!(words(4), ("What files did I just link?", "2h ago"));
-    assert_eq!(words(5), ("Chips take syn_* colours", "9h ago"));
+    assert_eq!(
+        words(5),
+        ("Chips take syn_* colours", "…colours · 9h"),
+        "a session that ran in a worktree: its branch before the time"
+    );
+    // The branch gives way so that the title, which says which session it is,
+    // keeps the room: it is wider than the meta, as a mirrored row's is.
+    let (title, meta) = (
+        bounds_of(&mut cx, handle, ("session-title", 5_usize)),
+        bounds_of(&mut cx, handle, ("session-meta", 5_usize)),
+    );
+    assert!(
+        title.size.width > meta.size.width,
+        "the worktree row's title is wider than its meta: {title:?} {meta:?}"
+    );
     assert_eq!(words(6), ("Refactor the bridge", "waiting on you"));
     assert_eq!(words(7), ("What is this project about?", "24 days ago"));
     for at in 0..8_usize {
@@ -1990,6 +2012,7 @@ pub(crate) fn the_workspace_header_swaps_its_branch_for_a_menu(mut cx: HeadlessA
         cx.update(|cx| rig.shell.read(cx).menu_words()),
         [
             "New session",
+            "New session in a worktree",
             "Reveal folder",
             "Archive all done",
             "Close workspace"
@@ -2593,7 +2616,7 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
 /// words.
 fn ask_to_archive_all(cx: &mut HeadlessAppContext, rig: &Rig, group: usize) -> (String, String) {
     right_click(cx, rig.handle, ("group", group));
-    click(cx, rig.handle, ("menu-item", 2_usize));
+    click(cx, rig.handle, ("menu-item", 3_usize));
     wait_for(cx, rig.handle, "the ask", |cx| asked(cx, rig).is_some());
     asked(cx, rig).unwrap()
 }
@@ -2660,7 +2683,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
     });
     // Nothing idle is left in it: a notice, no ask.
     right_click(&mut cx, handle, ("group", 0_usize));
-    click(&mut cx, handle, ("menu-item", 2_usize));
+    click(&mut cx, handle, ("menu-item", 3_usize));
     wait_for(&mut cx, handle, "the notice", |cx| {
         shown_notices(cx, &rig).contains(&"Nothing to archive in lulu-sidebar-wt.".to_string())
     });

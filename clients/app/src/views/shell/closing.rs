@@ -19,6 +19,7 @@
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
@@ -26,6 +27,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, TestSupportExt as _, Window,
 };
 
+use super::trees::{self, Pending, Place};
 use super::{Shell, Starting};
 use crate::directory::State;
 use crate::icons::Glyph;
@@ -49,12 +51,15 @@ pub(super) enum Closing {
     Delete(String),
     /// Archive the idle sessions of the workspace of this folder (resolved).
     ArchiveAll(PathBuf),
+    /// A session is leaving (archived or deleted) and its worktree has files
+    /// not committed: Remove them with it, or Keep the files.
+    Tree(Pending),
 }
 
 impl Closing {
     /// No key answers it: only its button does.
     const fn button_only(&self) -> bool {
-        matches!(self, Self::Delete(_) | Self::ArchiveAll(_))
+        matches!(self, Self::Delete(_) | Self::ArchiveAll(_) | Self::Tree(_))
     }
 }
 
@@ -376,6 +381,10 @@ impl Shell {
         self.asking_keys = None;
         cx.notify();
         if !close {
+            // The session still leaves; only its worktree's files are kept.
+            if let Closing::Tree(pending) = ask.what {
+                self.answer_tree(pending, false, window, cx);
+            }
             return;
         }
         match ask.what {
@@ -383,6 +392,7 @@ impl Shell {
             Closing::Workspace(path) => self.drop_workspace(&path, window, cx),
             Closing::Delete(id) => self.delete_now(&id, window, cx),
             Closing::ArchiveAll(path) => self.archive_all_now(&path, window, cx),
+            Closing::Tree(pending) => self.answer_tree(pending, true, window, cx),
         }
     }
 
@@ -425,6 +435,16 @@ impl Shell {
         let mut gone = Vec::new();
         for &at in places.iter().rev() {
             let slot = self.open.remove(at);
+            // A session in a worktree that saved nothing leaves it nobody's.
+            if let Some(tree) = slot
+                .tree
+                .as_ref()
+                .filter(|_| slot.ws.read(cx).current.is_none())
+            {
+                if let Some(found) = agent::worktree::of_cwd(&tree.folder) {
+                    self.abandoning.push(found);
+                }
+            }
             if let Some(link) = slot.ws.read(cx).link() {
                 stops.push(link.op_tx.clone());
             }
@@ -469,7 +489,11 @@ impl Shell {
         let Some(env) = self.env.clone() else {
             return;
         };
-        let fleet = env.fleet.clone();
+        let (fleet, memory) = (env.fleet.clone(), Arc::clone(&env.memory));
+        // What the sessions closed empty leave behind, once their agents are
+        // stopped: their worktrees, if nothing is in them.
+        let abandoned = std::mem::take(&mut self.abandoning);
+        let open = self.open_trees(None);
         let stopped = env.bridge.run(async move {
             for op_tx in stops {
                 fleet.close(&op_tx).await;
@@ -477,13 +501,23 @@ impl Shell {
             if let Some(folder) = folder {
                 fleet.forget_folder(&folder).await;
             }
+            if abandoned.is_empty() {
+                None
+            } else {
+                trees::abandon_all(memory, abandoned, open).await
+            }
         });
         // The cancelled turn is saved while the agent stops, so the lists are
         // read again once it has, not before: a session closed in its first
         // turn stays listed, and an older one has its new time.
         cx.spawn(async move |this, cx| {
-            let _ = stopped.await;
-            let _ = this.update(cx, Shell::refresh_groups);
+            let words = stopped.await.ok().flatten();
+            let _ = this.update(cx, |shell, cx| {
+                if let Some(words) = words {
+                    shell.say(&words, cx);
+                }
+                shell.refresh_groups(cx);
+            });
         })
         .detach();
     }
@@ -493,7 +527,7 @@ impl Shell {
     fn start_empty_in(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let key = crate::directory::resolve(&path);
         let marker = Starting::New(key.clone(), self.closes_of(&key));
-        self.start(path, marker, None, window, cx);
+        self.start(path, marker, None, Place::Folder, window, cx);
     }
 
     /// The rest of a close: the badge, the notices of what is left, the
