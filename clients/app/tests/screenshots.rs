@@ -350,6 +350,7 @@ mod macos {
                 dark,
                 &golden::named("app-effort-popover", dark),
             );
+            composer::attachments(context(), &out, dark);
             inspector::board(context(), &out, dark, &golden::named("app-context", dark));
             inspector::limits_and_command(context(), &out, dark);
             cards::states_board(context(), &out, dark);
@@ -550,7 +551,7 @@ mod macos {
         a_reader_who_scrolled_up_stays_there();
         capture("app-turn-dark", true);
         capture("app-turn-light", false);
-        composer::run(context, out_dir());
+        composer::run(context);
         files::run(context);
         overlays::run(context);
         settings::run(context, &out_dir());

@@ -111,7 +111,7 @@ pub(super) struct Composer {
     say: Option<(String, u64)>,
     said: u64,
     /// The instant the first `esc` of a clearing pair was pressed.
-    esc_armed: Option<Instant>,
+    pub(super) esc_armed: Option<Instant>,
     /// What was written while a turn ran, sent in order when it ends.
     queue: VecDeque<Submission>,
     /// The session id being reserved, while it is.
@@ -629,7 +629,8 @@ impl Workspace {
     }
 
     /// `esc`, the ladder (tui.md §6.2, `agent::ladder`, the one the TUI walks):
-    /// close the popover; answer an open question with its safe choice, a
+    /// close the palette, the inspector, the file dialog, the lightbox or the
+    /// popover; answer an open question with its safe choice, a
     /// deny; leave the shell card's runs out, then close the aside card; stop
     /// the running turn; clear the text on the second press in a row within
     /// two seconds. Whether it did anything.
@@ -653,6 +654,8 @@ impl Workspace {
                     self.close_inspector(window, cx);
                 } else if self.files_open() {
                     self.close_files(window, cx);
+                } else if self.lightbox_open() {
+                    self.close_lightbox(window, cx);
                 } else {
                     self.close_popover(window, cx);
                 }
@@ -724,6 +727,7 @@ impl Workspace {
     /// Open `which`'s popover over the session; it has the keyboard.
     pub fn open_popover(&mut self, which: Which, window: &mut Window, cx: &mut Context<Self>) {
         self.close_inspector_keeping_focus(cx);
+        self.close_lightbox_keeping_focus(cx);
         self.drop_files(cx);
         let sheet = match which {
             Which::Mode => popovers::mode(self.facts.mode()),
@@ -764,6 +768,7 @@ impl Workspace {
     /// Close the popover when the text already has the keyboard.
     pub(super) fn close_popover_keeping_focus(&mut self, cx: &mut Context<Self>) {
         self.close_inspector_keeping_focus(cx);
+        self.close_lightbox_keeping_focus(cx);
         if self.drop_files(cx) {
             cx.notify();
         }
@@ -1403,14 +1408,25 @@ fn attachments(
             .tooltip(|window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new("Remove").build(window, cx)
             })
-            .on_click(cx.listener(move |ws, _, window, cx| ws.remove_chip(&chip, window, cx)))
+            // The card opens the image on a press; a press here only removes.
+            .on_click(cx.listener(move |ws, _, window, cx| {
+                ws.remove_chip(&chip, window, cx);
+                cx.stop_propagation();
+            }))
             .child(Chrome::Remove.icon())
     };
     let mut cards: Vec<gpui_kit::AnyElement> = Vec::new();
     for attached in images {
         let chip = attached.chip();
+        let opened = attached.clone();
         cards.push(
             card(SharedString::from(format!("attached-{}", attached.id)))
+                .cursor_pointer()
+                .hover(|style| style.border_color(t.hint))
+                .aria_label("Open image")
+                .on_click(cx.listener(move |ws, _, window, cx| {
+                    ws.open_lightbox(&opened, window, cx);
+                }))
                 .child(
                     img(attached.thumbnail.clone())
                         .w(px(40.))

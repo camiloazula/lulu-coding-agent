@@ -19,6 +19,8 @@ use agent::typed::{self, Chip, Look};
 use agent::Part;
 use gpui_kit::{Image, ImageFormat};
 
+use crate::pictures::Picture;
+
 /// An image attached to the message being written.
 #[derive(Clone)]
 pub struct Attached {
@@ -28,6 +30,9 @@ pub struct Attached {
     pub name: String,
     /// The encoded image, as the model gets it.
     pub part: Part,
+    /// The same image as the lightbox draws it. Made once, with the
+    /// attachment: every copy of it shares the hash taken on first use.
+    pub picture: Picture,
     /// What the thumbnail is drawn from.
     pub thumbnail: Arc<Image>,
     /// Its size in bytes, for the label.
@@ -110,29 +115,37 @@ impl Held {
     /// Attach the image in `bytes` as `name`; the chip to put in the text.
     pub fn attach_image(&mut self, name: &str, bytes: Vec<u8>) -> Result<String, ImageLoadError> {
         let loaded = try_load_image_bytes(&bytes)?;
-        Ok(self.attach_loaded(name, bytes, loaded))
+        self.attach_loaded(name, bytes, loaded)
     }
 
-    /// Hold an image the SDK's loader accepted, under a new chip.
-    fn attach_loaded(&mut self, name: &str, bytes: Vec<u8>, loaded: LoadedImage) -> String {
+    /// Hold an image the SDK's loader accepted, under a new chip. The loader
+    /// only ever makes an image part; a part that is not one is refused.
+    fn attach_loaded(
+        &mut self,
+        name: &str,
+        bytes: Vec<u8>,
+        loaded: LoadedImage,
+    ) -> Result<String, ImageLoadError> {
         let format = match loaded.media_type {
             "image/png" => ImageFormat::Png,
             "image/jpeg" => ImageFormat::Jpeg,
             "image/gif" => ImageFormat::Gif,
             _ => ImageFormat::Webp,
         };
+        let picture = Picture::of(&loaded.part).ok_or(ImageLoadError::NotImageData)?;
         let id = self.take_id();
         let size = bytes.len();
         let attached = Attached {
             id,
             name: name.to_string(),
             part: loaded.part,
+            picture,
             thumbnail: Arc::new(Image::from_bytes(format, bytes)),
             bytes: size,
         };
         let chip = attached.chip();
         self.images.push(attached);
-        chip
+        Ok(chip)
     }
 
     /// Attach the image file at `path`. A file that is not an image is the
@@ -143,7 +156,7 @@ impl Held {
             || path.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
         );
-        Ok(self.attach_loaded(&name, bytes, loaded))
+        self.attach_loaded(&name, bytes, loaded)
     }
 
     /// Hold a long paste behind a chip and return the chip; `None` when

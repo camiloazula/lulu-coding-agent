@@ -150,6 +150,7 @@ impl Workspace {
         let free = self.composer.open.is_none()
             && self.palette.is_none()
             && !self.inspector_open()
+            && !self.lightbox_open()
             && self.conversation.waiting.is_none();
         if !free || !self.composer.files.open_dialog(&text, cursor) {
             return;

@@ -41,9 +41,10 @@ pub enum Act {
     ReviewPane,
     /// Commit the session's changes, from the Changes tab (`⌘⏎`).
     Commit,
-    /// Close the palette, the inspector, a popover, the pane's top layer or the
-    /// pane, then the session in front (the window, when it is the only one and
-    /// has said nothing), in that order (`⌘W`).
+    /// Close the palette, the inspector, the file picker, the image lightbox, a
+    /// popover, the pane's top layer or the pane, then the session in front
+    /// (the window, when it is the only one and has said nothing), in that
+    /// order (`⌘W`).
     CloseTop,
     /// Close the session in front: what `⌘W` does once nothing else is open.
     CloseSession,
@@ -522,7 +523,7 @@ pub const BINDINGS: &[Binding] = &[
         Window,
         "",
         "Close",
-        "The palette, the inspector, the file picker, a popover, the pane, then the session, then the window",
+        "The palette, the inspector, the file picker, the image lightbox, a popover, the pane, then the session, then the window",
     )
     .chords(&[chord("cmd-w", Act::CloseTop)]),
     Binding::new(

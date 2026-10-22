@@ -2,14 +2,14 @@
 //! lists, the context inspector with Engine and limits… open and the `@`
 //! picker, each centred on the workspace and inside it, under the strip, at
 //! the window's sizes and at one shorter than the app allows, where the cap
-//! bites and the list is what scrolls; and with the review pane open beside
-//! the conversation.
+//! bites and the list is what scrolls; with the review pane open beside the
+//! conversation; and the lightbox of an attached image, which fits its image.
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{px, size, HeadlessAppContext, SharedString};
+use gpui_kit::{px, size, HeadlessAppContext, SharedString, Window};
 use lulu_app::views::Tab;
 
-use super::composer::{list, loaded};
+use super::composer::{list, loaded, png, settle};
 use super::files::picker_window;
 use super::inspector::scripted;
 
@@ -29,6 +29,106 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
         overlays_stay_in_the_window(context(), (width, height), pane);
     }
     the_palette_takes_the_place_of_a_popover(context());
+    the_lightbox_stays_in_the_window(context());
+}
+
+/// `part` is inside the workspace, under the strip, and centred on the room
+/// both ways: where every overlay sits at the window's sizes.
+fn placed(window: &Window, part: &'static str, height: f32, what: &str) {
+    let panel = window.find(part).bounds();
+    let room = window.find("workspace").bounds();
+    let (top, bottom) = (panel.origin.y.as_f32(), panel.bottom().as_f32());
+    assert!(top >= STRIP + MARGIN - 0.5, "{what} is under the strip");
+    assert!(
+        bottom <= height - MARGIN + 0.5,
+        "{what} is inside the window"
+    );
+    let (left, right) = (panel.origin.x.as_f32(), panel.right().as_f32());
+    assert!(
+        left >= room.origin.x.as_f32() + MARGIN - 0.5,
+        "{what}: left"
+    );
+    assert!(
+        right <= room.right().as_f32() - MARGIN + 0.5,
+        "{what}: right"
+    );
+    let across = f32::midpoint(left, right);
+    assert!(
+        (across - f32::midpoint(room.origin.x.as_f32(), room.right().as_f32())).abs() <= 1.,
+        "{what} is centred across the workspace"
+    );
+    let middle = f32::midpoint(top, bottom);
+    assert!(
+        (middle - f32::midpoint(STRIP, height)).abs() <= 1.,
+        "{what} is centred down the room"
+    );
+}
+
+/// The lightbox of a 1200 × 900 image, opened with the review pane open in
+/// the 1100 × 420 window, the shortest the test uses. Under 1280 px the pane
+/// replaces the transcript, so the lightbox sits over the pane. The image is
+/// larger than the room, so it is drawn smaller: the panel stays under the
+/// strip, inside the window and centred on it; the image fills the room's
+/// height and keeps its proportion; the panel is the image and its padding;
+/// and the title names the image's own size.
+fn the_lightbox_stays_in_the_window(mut cx: HeadlessAppContext) {
+    let (width, height) = (1100., 420.);
+    let (handle, ws) = picker_window(&mut cx, true);
+    let dir = tempfile::tempdir().unwrap();
+    let shot = dir.path().join("big.png");
+    std::fs::write(
+        &shot,
+        png(1200, 900, |x, y| {
+            [(x * 255 / 1200) as u8, 90, (y * 255 / 900) as u8]
+        }),
+    )
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(size(px(width), px(height)));
+        window.bounds_changed(cx);
+        ws.update(cx, |ws, cx| {
+            ws.open_pane(Tab::Changes, window, cx);
+            ws.attach_paths(std::slice::from_ref(&shot), window, cx);
+        });
+        window.render_frame(cx);
+        window.click("attached-1", cx);
+    })
+    .unwrap();
+    settle(&mut cx, handle);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        placed(window, "lightbox", height, "the lightbox at 1100 × 420");
+        let title = window.find("lightbox-title");
+        assert!(
+            title
+                .value()
+                .is_some_and(|facts| facts.contains("1200×900")),
+            "the title names the image's own size"
+        );
+        // The title row is `TITLE_H` tall (`lightbox.rs`).
+        assert!((title.bounds().size.height.as_f32() - 41.).abs() <= 0.5);
+        // The room under the strip, less the margins, the title row, the
+        // picture box's padding (12 px down each side) and the border.
+        let room_h = height - 34. - 2. * 24. - 41. - 2. * 12. - 2.;
+        let image = window.find("lightbox-image").bounds();
+        let (w, h) = (image.size.width.as_f32(), image.size.height.as_f32());
+        assert!(
+            (h - room_h).abs() <= 1.,
+            "the image fills the room's height: {h} of {room_h}"
+        );
+        assert!(
+            w < 1200. && (w / h - 1200. / 900.).abs() < 0.01,
+            "the image is scaled down and keeps its proportion"
+        );
+        let panel = window.find("lightbox").bounds().size.width.as_f32();
+        assert!(panel < 960. + 30., "the panel is not the old 960 px cap");
+        // The panel is the image and its padding (14 px each side) and border.
+        assert!(
+            (panel - (w + 30.)).abs() <= 1.,
+            "the panel hugs the image: {panel} for {w}"
+        );
+    })
+    .unwrap();
 }
 
 /// One overlay at a time: `⌘K` over an open popover closes it, so there is
@@ -106,34 +206,7 @@ fn overlays_stay_in_the_window(
     let inside = |cx: &mut HeadlessAppContext, part: &'static str| {
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
-            let panel = window.find(part).bounds();
-            let room = window.find("workspace").bounds();
-            let what = what(part);
-            let (top, bottom) = (panel.origin.y.as_f32(), panel.bottom().as_f32());
-            assert!(top >= STRIP + MARGIN - 0.5, "{what} is under the strip");
-            assert!(
-                bottom <= height - MARGIN + 0.5,
-                "{what} is inside the window"
-            );
-            let (left, right) = (panel.origin.x.as_f32(), panel.right().as_f32());
-            assert!(
-                left >= room.origin.x.as_f32() + MARGIN - 0.5,
-                "{what}: left"
-            );
-            assert!(
-                right <= room.right().as_f32() - MARGIN + 0.5,
-                "{what}: right"
-            );
-            let across = f32::midpoint(left, right);
-            assert!(
-                (across - f32::midpoint(room.origin.x.as_f32(), room.right().as_f32())).abs() <= 1.,
-                "{what} is centred across the workspace"
-            );
-            let middle = f32::midpoint(top, bottom);
-            assert!(
-                (middle - f32::midpoint(STRIP, height)).abs() <= 1.,
-                "{what} is centred down the room"
-            );
+            placed(window, part, height, &what(part));
         })
         .unwrap();
     };
