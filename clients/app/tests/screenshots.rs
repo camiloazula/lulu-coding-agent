@@ -370,6 +370,7 @@ mod macos {
         sidebar::boards(context(), out, dark, true);
         sidebar::arranging_and_searching(context(), out, dark);
         sidebar::workspace_board(context(), out, dark);
+        sidebar::selection_board(context(), out, dark);
         sidebar::strip_board(context(), out, dark);
         sidebar::archived_board(context(), out, dark);
         sidebar::time_board(context(), out, dark);
@@ -384,6 +385,7 @@ mod macos {
         sidebar::the_strip_is_the_windows_handle(context());
         sidebar::the_strip_says_where_you_are(context());
         sidebar::the_workspace_header_swaps_its_branch_for_a_menu(context());
+        sidebar::a_workspace_collapses_to_its_header(context());
         sidebar::the_list_shows_the_newest_six_and_the_rest_on_request(context());
         sidebar::renaming_and_deleting(context());
         sidebar::renaming_from_the_keyboard(context());
@@ -403,7 +405,20 @@ mod macos {
         sidebar::plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(context());
         sidebar::ctrl_tab_cycles_the_recent_sessions_across_workspaces(context());
         sidebar::the_grouping_survives_a_relaunch(context());
+        sidebar::the_collapse_survives_a_relaunch(context());
+        selection_flows();
         worktree_flows();
+    }
+
+    /// Selecting sessions in the sidebar, and what is done to the selection.
+    fn selection_flows() {
+        sidebar::selecting_rows_with_the_pointer_and_the_keyboard(context());
+        sidebar::a_mirrored_row_is_selected_with_its_session(context());
+        sidebar::ranges_run_over_the_rows_as_drawn_and_replace_each_other(context());
+        sidebar::archiving_the_selection_leaves_a_session_in_use(context());
+        sidebar::closing_the_selection_leaves_a_session_in_use(context());
+        sidebar::deleting_the_selection_asks_once(context());
+        sidebar::selecting_in_the_archived_view(context());
     }
 
     /// A session in a worktree: its row and strip, `⌥⌘N` on a real repository,
@@ -415,6 +430,7 @@ mod macos {
         worktrees::leaving_a_worktree_asks_only_when_files_are_uncommitted(context());
         worktrees::a_worktree_another_session_is_in_is_never_removed(context());
         worktrees::archive_all_done_removes_the_clean_worktrees_and_counts_the_rest(context());
+        worktrees::the_selection_leaves_the_worktrees_as_archive_all_done_does(context());
         worktrees::closing_a_session_that_saved_nothing_removes_its_worktree(context());
         worktrees::opening_a_saved_session_in_a_worktree(context());
     }
@@ -493,6 +509,15 @@ mod macos {
             sidebar::plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(context());
             sidebar::ctrl_tab_cycles_the_recent_sessions_across_workspaces(context());
             sidebar::the_grouping_survives_a_relaunch(context());
+            golden::finish(false);
+            return;
+        }
+        // `-- selection`: the Selection board and what is done to a selection.
+        if std::env::args().nth(1).as_deref() == Some("selection") {
+            for dark in [true, false] {
+                sidebar::selection_board(context(), &out_dir(), dark);
+            }
+            selection_flows();
             golden::finish(false);
             return;
         }

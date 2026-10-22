@@ -1,11 +1,11 @@
 //! What the app keeps between launches (`app.md` §6): the window's size, the
 //! review pane's width, whether it was open and on which tab, the Settings
-//! window's size, whether the sidebar is shown, the workspaces that were open
-//! and how the sidebar groups the sessions (by workspace or by time). A
-//! small JSON file in the Lulu home, written by the app and nothing else: the
-//! sessions themselves are the memory capability's and are not in it, and
-//! neither is how they are arranged (the list is by last activity, the fold
-//! is closed at each launch).
+//! window's size, whether the sidebar is shown, the workspaces that were open,
+//! which of them were collapsed and how the sidebar groups the sessions (by
+//! workspace or by time). A small JSON file in the Lulu home, written by the
+//! app and nothing else: the sessions themselves are the memory capability's
+//! and are not in it, and neither is how they are arranged (the list is by
+//! last activity, the fold is closed at each launch).
 
 use std::path::{Path, PathBuf};
 
@@ -41,6 +41,14 @@ pub struct WindowState {
     /// The workspaces in the sidebar, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workspaces: Vec<PathBuf>,
+    /// The workspaces that were collapsed (header alone, no rows), by path as
+    /// `workspaces` keeps them.
+    #[serde(
+        default,
+        deserialize_with = "lenient_paths",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub collapsed: Vec<PathBuf>,
     /// How the sidebar groups the sessions: by workspace or by time.
     #[serde(
         default,
@@ -63,6 +71,15 @@ fn is_default_group(by: &GroupBy) -> bool {
 fn lenient_group_by<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<GroupBy, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+/// A list of paths this build cannot read (a hand edit) is none: the rest of the
+/// file is kept.
+fn lenient_paths<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<PathBuf>, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
@@ -139,6 +156,7 @@ mod tests {
             settings_size: Some((1100., 760.)),
             sidebar_hidden: true,
             workspaces: vec![PathBuf::from("/a"), PathBuf::from("/b")],
+            collapsed: vec![PathBuf::from("/b")],
             group_by: GroupBy::Time,
         };
         state.save(&path).unwrap();
@@ -185,6 +203,32 @@ mod tests {
         assert_eq!(state.group_by, GroupBy::Workspace);
         state.save(&path).unwrap();
         assert!(!std::fs::read_to_string(&path).unwrap().contains("group_by"));
+    }
+
+    #[test]
+    fn the_collapsed_workspaces_are_kept_and_an_empty_list_is_not_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(&path, r#"{"workspaces":["/a","/b"],"collapsed":["/b"]}"#).unwrap();
+        let state = WindowState::load(&path);
+        assert_eq!(state.collapsed, [PathBuf::from("/b")]);
+        state.save(&path).unwrap();
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("collapsed"));
+        // What cannot be a list of paths is none, and the rest is kept.
+        std::fs::write(&path, r#"{"workspaces":["/a"],"collapsed":"oops"}"#).unwrap();
+        let state = WindowState::load(&path);
+        assert_eq!(state.workspaces, [PathBuf::from("/a")]);
+        assert!(state.collapsed.is_empty());
+        // Absent, it is empty, and an empty list is not written.
+        std::fs::write(&path, r#"{"workspaces":["/a"]}"#).unwrap();
+        let state = WindowState::load(&path);
+        assert!(state.collapsed.is_empty());
+        state.save(&path).unwrap();
+        assert!(!std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("collapsed"));
     }
 
     #[test]

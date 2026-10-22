@@ -22,6 +22,7 @@ mod closing;
 mod recent;
 mod rows;
 mod search;
+mod selecting;
 mod trees;
 
 pub(super) use rows::{
@@ -251,6 +252,15 @@ pub struct Shell {
     row_focus: HashMap<String, rows::RowFocus>,
     /// The row that takes the keyboard at the next frame.
     focus_row: Option<String>,
+    /// The sessions selected in the sidebar, by id, in the order they were
+    /// selected (see [`selecting`]).
+    selection: Vec<String>,
+    /// The row a `⇧`-click or `⇧↓` selects from: the one last clicked or
+    /// toggled, by its row key (a session shown twice has two).
+    anchor: Option<String>,
+    /// The ids the last `⇧` range added to the selection (those the `⌘`-toggled
+    /// rows did not already hold): the next range takes them off first.
+    ranged: Vec<String>,
     /// The strip is pressed: a move now drags the window.
     strip_pressed: bool,
     /// How many double clicks on the strip asked the window to zoom.
@@ -328,7 +338,12 @@ impl Shell {
             .iter()
             .filter(|path| path.is_dir())
             .cloned()
-            .map(Group::new)
+            .map(|path| {
+                let mut group = Group::new(path);
+                // As `workspaces` is kept, so is which of them were collapsed.
+                group.collapsed = kept.collapsed.contains(&group.path);
+                group
+            })
             .collect();
         let mut this = Self {
             sidebar_hidden: kept.sidebar_hidden,
@@ -338,6 +353,9 @@ impl Shell {
             renaming: None,
             row_focus: HashMap::new(),
             focus_row: None,
+            selection: Vec::new(),
+            anchor: None,
+            ranged: Vec::new(),
             strip_pressed: false,
             zoomed: 0,
             row_order: Vec::new(),
@@ -647,7 +665,7 @@ impl Shell {
     }
 
     /// The row that `wanted` accepts, with the workspace it is listed under,
-    /// folded or not.
+    /// hidden by a fold or a collapse or not.
     pub(super) fn find_entry(
         &self,
         cx: &App,
@@ -663,31 +681,14 @@ impl Shell {
 
     /// The rows the sidebar draws, in the order `⌘1…9` counts them: what is on
     /// screen (each workspace's, or each day group's, in the order drawn),
-    /// never Needs you's mirror, so the rail's are the open sessions only.
+    /// never Needs you's mirror, so the rail's are the open sessions only. A
+    /// collapsed workspace draws no rows, so it has no numbers (the rail lists
+    /// the open sessions whatever is collapsed).
     pub(super) fn rows(&self, cx: &App) -> Vec<directory::Entry> {
-        let rail = self.compact && !self.sidebar_hidden;
-        let sidebar = self.sidebar(cx);
-        if self.time_shown() {
-            return sidebar
-                .days
-                .iter()
-                .flat_map(|day| day.shown().iter().map(|(_, entry)| entry.clone()))
-                .collect();
-        }
-        sidebar
-            .groups
+        self.drawn_rows(&self.sidebar(cx))
             .into_iter()
-            .flat_map(|(_, listing)| {
-                if rail {
-                    listing
-                        .entries
-                        .into_iter()
-                        .filter(|entry| entry.slot.is_some())
-                        .collect()
-                } else {
-                    listing.shown().to_vec()
-                }
-            })
+            .filter(|row| !row.mirror)
+            .map(|row| row.entry)
             .collect()
     }
 
@@ -714,6 +715,29 @@ impl Shell {
         };
         group.show_all = !group.show_all;
         cx.notify();
+    }
+
+    /// The workspace at `at` collapses to its header (its rows and its fold
+    /// row are not drawn), or opens again. Kept between launches.
+    pub fn toggle_collapse(&mut self, at: usize, cx: &mut Context<Self>) {
+        let Some(group) = self.groups.get_mut(at) else {
+            return;
+        };
+        group.collapsed = !group.collapsed;
+        self.keep_soon(cx);
+        cx.notify();
+    }
+
+    /// Collapse the workspace at `at` to its header, or open it again, as the
+    /// keyboard's `←` and `→` on its header do; nothing when it is so already.
+    pub fn set_collapsed(&mut self, at: usize, collapsed: bool, cx: &mut Context<Self>) {
+        if self
+            .groups
+            .get(at)
+            .is_some_and(|group| group.collapsed != collapsed)
+        {
+            self.toggle_collapse(at, cx);
+        }
     }
 
     /// `▸ N more` or `▾ Show fewer` on a day group of the By time view. Not
@@ -781,6 +805,9 @@ impl Shell {
         // The first session of a launch gets the pane as it was left; those
         // that come later start with it closed.
         let restore = self.pane_to_restore.take();
+        // ...and a workspace collapsed at the last quit stays so, even when
+        // the session this launch opens in front is in it.
+        let launch_collapse = restore.is_some().then(|| self.groups[group].collapsed);
         ws.update(cx, |ws, cx| {
             ws.shell = Some(weak);
             if let Some(width) = pane {
@@ -808,6 +835,9 @@ impl Shell {
         });
         let at = self.open.len() - 1;
         self.switch_to(at, window, cx);
+        if let Some(collapsed) = launch_collapse {
+            self.groups[group].collapsed = collapsed;
+        }
         self.refresh_groups(cx);
         self.keep_soon(cx);
         at
@@ -836,9 +866,13 @@ impl Shell {
             self.touch_recent(self.open[at].key);
         }
         // The session in front always has its row in sight: a fold that hides
-        // it opens (until it is folded again; it is not kept).
+        // it opens (until it is folded again; it is not kept), and so does the
+        // collapse of its workspace, a session not saved yet included.
         if let Some(id) = self.open[at].ws.read(cx).current.clone() {
             self.unfold_for(&id, cx);
+        }
+        if !self.time_shown() {
+            self.reveal_group(self.open[at].group);
         }
         self.keep_soon(cx);
         self.refocus = true;
@@ -1586,8 +1620,8 @@ impl Shell {
         }));
     }
 
-    /// Write the window's state: its size, the pane's width, the sidebar, and
-    /// the workspaces.
+    /// Write the window's state: its size, the pane's width, the sidebar, the
+    /// workspaces and which of them are collapsed.
     pub fn keep_now(&mut self, cx: &mut Context<Self>) {
         let Some(path) = self.env.as_ref().and_then(|env| env.state_path.clone()) else {
             return;
@@ -1605,6 +1639,12 @@ impl Shell {
             settings_size: settings::kept_size(cx).or(self.kept.settings_size),
             sidebar_hidden: self.sidebar_hidden,
             workspaces: self.groups.iter().map(|group| group.path.clone()).collect(),
+            collapsed: self
+                .groups
+                .iter()
+                .filter(|group| group.collapsed)
+                .map(|group| group.path.clone())
+                .collect(),
             group_by: self.group_by,
         };
         if state != self.kept {

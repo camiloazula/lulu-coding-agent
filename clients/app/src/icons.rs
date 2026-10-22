@@ -189,6 +189,8 @@ pub enum Chrome {
     Delete,
     /// Reveal a folder.
     Folder,
+    /// A workspace's header while it is open (collapsed it is [`Self::Folder`]).
+    FolderOpen,
     /// A git branch.
     Branch,
     /// Put a session away.
@@ -207,7 +209,7 @@ pub enum Chrome {
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
@@ -226,6 +228,7 @@ impl Chrome {
         Self::More,
         Self::Delete,
         Self::Folder,
+        Self::FolderOpen,
         Self::Branch,
         Self::Archive,
         Self::Restore,
@@ -255,6 +258,7 @@ impl Chrome {
             Self::More => IconName::Ellipsis,
             Self::Delete => IconName::Trash,
             Self::Folder => IconName::Folder,
+            Self::FolderOpen => IconName::FolderOpen,
             Self::Branch => IconName::GitBranch,
             Self::Archive => IconName::Archive,
             Self::Restore => IconName::ArchiveRestore,
