@@ -11,6 +11,7 @@ mod files;
 pub mod help;
 mod inspector;
 mod keycap;
+mod lightbox;
 pub mod palette;
 pub mod pane;
 mod popover;
@@ -100,6 +101,8 @@ pub struct Workspace {
     palette_events: Option<Subscription>,
     /// The context inspector over the session, while it is open.
     inspector: Option<inspector::Open>,
+    /// The image lightbox over the session, while it is open.
+    lightbox: Option<lightbox::Open>,
     /// The saved sessions of every workspace, for the palette's Sessions
     /// group: read when the palette opens and again when a session is saved.
     all_sessions: Vec<SessionMeta>,
@@ -191,6 +194,7 @@ impl Workspace {
             palette: None,
             palette_events: None,
             inspector: None,
+            lightbox: None,
             all_sessions: Vec::new(),
             search: None,
             shell: None,
@@ -663,12 +667,13 @@ impl Render for Workspace {
             .children(beside.then(|| pane::render(self, window, cx, true)))
             .children(pane::commit::render(self, cx))
             // The overlays (§9.12), over the conversation and the pane beside
-            // it: a popover, the picker and the inspector are exclusive (each
-            // closes the others as it opens), the palette closes them and
-            // draws above.
+            // it: a popover, the picker, the inspector and the lightbox are
+            // exclusive (each closes the others as it opens), the palette closes
+            // them and draws above.
             .children(popover::render(self, cx))
             .children(files::render(self, cx))
             .children(inspector::render(self, cx))
+            .children(lightbox::render(self, window, cx))
             .children(self.palette.clone())
     }
 }

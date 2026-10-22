@@ -299,8 +299,10 @@ impl Workspace {
     }
 
     /// Open the pane on `tab`, what is in it read: the one way it opens, with
-    /// or without the keyboard.
+    /// or without the keyboard. An overlay that has the keyboard closes first:
+    /// `⇧⌘O` is bound in the workspace, so it reaches here from any of them.
     fn show_pane(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.close_popover_keeping_focus(cx);
         self.pane.open = true;
         self.pane.tab = tab;
         self.pane.notice = None;

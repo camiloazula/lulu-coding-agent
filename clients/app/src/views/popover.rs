@@ -25,13 +25,13 @@ const WIDTH: f32 = 540.;
 const LIST_HEIGHT: f32 = 340.;
 
 /// The room an overlay leaves between its panel and the workspace's edges.
-const MARGIN: f32 = 24.;
+pub(super) const MARGIN: f32 = 24.;
 
 /// Where an overlay's panel sits on its scrim.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Place {
-    /// Centred, both ways: every popover, the inspector, the file dialog and
-    /// the commit dialog.
+    /// Centred, both ways: every popover, the inspector, the image lightbox, the
+    /// file dialog and the commit dialog.
     Centre,
     /// This far below the top, centred across: the palette, whose list grows
     /// downward as you type, so its filter must not move.

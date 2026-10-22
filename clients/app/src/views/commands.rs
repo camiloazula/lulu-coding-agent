@@ -427,6 +427,7 @@ impl Workspace {
             Act::CloseTop if self.palette.is_some() => self.close_palette(window, cx),
             Act::CloseTop if self.inspector_open() => self.close_inspector(window, cx),
             Act::CloseTop if self.files_open() => self.close_files(window, cx),
+            Act::CloseTop if self.lightbox_open() => self.close_lightbox(window, cx),
             Act::CloseTop if self.composer.open.is_some() => self.close_popover(window, cx),
             Act::CloseTop if self.pane_has_layer() => self.close_pane_top(window, cx),
             Act::CloseTop if self.shell().is_some() => {
