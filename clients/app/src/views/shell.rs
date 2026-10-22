@@ -22,6 +22,7 @@ mod closing;
 mod recent;
 mod rows;
 mod search;
+mod selecting;
 mod trees;
 
 pub(super) use rows::{
@@ -251,6 +252,11 @@ pub struct Shell {
     row_focus: HashMap<String, rows::RowFocus>,
     /// The row that takes the keyboard at the next frame.
     focus_row: Option<String>,
+    /// The sessions selected in the sidebar, by id, in the order they were
+    /// selected (see [`selecting`]).
+    selection: Vec<String>,
+    /// The session a `⇧`-click selects from: the one last clicked.
+    anchor: Option<String>,
     /// The strip is pressed: a move now drags the window.
     strip_pressed: bool,
     /// How many double clicks on the strip asked the window to zoom.
@@ -338,6 +344,8 @@ impl Shell {
             renaming: None,
             row_focus: HashMap::new(),
             focus_row: None,
+            selection: Vec::new(),
+            anchor: None,
             strip_pressed: false,
             zoomed: 0,
             row_order: Vec::new(),

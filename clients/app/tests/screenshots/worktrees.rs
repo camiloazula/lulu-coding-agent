@@ -19,7 +19,7 @@ use lulu_app::settings::Saver;
 use lulu_app::views::{Env, Shell};
 
 use super::boards::has;
-use super::cards::{click, press, render, wait_for};
+use super::cards::{click, cmd_click, press, render, wait_for};
 use super::sessions::{folder, rig, saved, session, Rig};
 
 /// The text of the element `id`: its accessible label.
@@ -890,4 +890,85 @@ pub(crate) fn closing_a_session_that_saved_nothing_removes_its_worktree(
         every_notice(cx, &rig).contains(&"1 worktree with uncommitted files kept".to_string())
     });
     assert!(touched.folder.exists() && fx.branch_exists(&touched.name));
+}
+
+/// The number of the row that says `title` in the column.
+fn row_called(cx: &mut HeadlessAppContext, rig: &Rig, title: &str) -> usize {
+    let found = (0..8_usize)
+        .find(|at| label_of(cx, rig.handle, ("session", *at)).as_deref() == Some(title));
+    assert!(found.is_some(), "no row says {title}");
+    found.unwrap_or_default()
+}
+
+/// Archive N and Delete N… leave the worktrees as Archive all done does: a
+/// clean one is removed, one with files not committed is kept and counted in a
+/// notice of its own, a branch stays, and nothing is asked about a worktree.
+pub(crate) fn the_selection_leaves_the_worktrees_as_archive_all_done_does(
+    mut cx: HeadlessAppContext,
+) {
+    for deleting in [false, true] {
+        let fx = fixture(if deleting {
+            "lulu-worktree-select-delete"
+        } else {
+            "lulu-worktree-select-archive"
+        });
+        let clean = agent::worktree::add(&fx.repo, "clean000").unwrap();
+        let dirty = agent::worktree::add(&fx.repo, "dirty000").unwrap();
+        std::fs::write(dirty.folder.join("new.txt"), "x").unwrap();
+        fx.save("t-clean", "Clean work", &clean.folder);
+        fx.save("t-dirty", "Dirty work", &dirty.folder);
+        let rig = fx.window(&mut cx);
+        let handle = rig.handle;
+        wait_for(&mut cx, handle, "both sessions", |cx| {
+            cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 2)
+        });
+        for title in ["Clean work", "Dirty work"] {
+            let at = row_called(&mut cx, &rig, title);
+            cmd_click(&mut cx, handle, ("session", at));
+        }
+        let at = row_called(&mut cx, &rig, "Clean work");
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.right_click(("session", at), cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        render(&mut cx, handle);
+        let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+        if deleting {
+            assert_eq!(words, ["Archive 2 sessions", "Delete 2 sessions…"]);
+            click(&mut cx, handle, ("menu-item", 1_usize));
+            wait_for(&mut cx, handle, "the ask", |cx| asked(cx, &rig).is_some());
+            assert_eq!(
+                asked(&mut cx, &rig),
+                Some((
+                    "Delete 2 sessions?".to_string(),
+                    "Clean work, Dirty work".to_string()
+                ))
+            );
+            click(&mut cx, handle, "close-ask-yes");
+            for id in ["t-clean", "t-dirty"] {
+                wait_for(&mut cx, handle, "the deletions", |_| fx.meta(id).is_none());
+            }
+        } else {
+            click(&mut cx, handle, ("menu-item", 0_usize));
+            for id in ["t-clean", "t-dirty"] {
+                wait_for(&mut cx, handle, "the archives", |_| {
+                    fx.meta(id).is_some_and(|meta| meta.archived)
+                });
+            }
+        }
+        wait_for(&mut cx, handle, "the clean worktree removed", |_| {
+            !fx.tree_exists("clean000")
+        });
+        wait_for(&mut cx, handle, "the count", |cx| {
+            every_notice(cx, &rig).contains(&"1 worktree with uncommitted files kept".to_string())
+        });
+        assert!(fx.tree_exists("dirty000"), "files not committed stay");
+        assert!(fx.branch_exists("clean000") && fx.branch_exists("dirty000"));
+        assert_eq!(
+            asked(&mut cx, &rig),
+            None,
+            "a batch asks once, not for each worktree"
+        );
+    }
 }

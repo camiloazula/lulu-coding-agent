@@ -212,7 +212,7 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     let words = cx.update(|cx| rig.shell.read(cx).menu_words());
     let close = words.iter().position(|word| *word == "Close");
     assert!(
-        close.is_some() && words.last() == Some(&"Delete…"),
+        close.is_some() && words.last().map(String::as_str) == Some("Delete…"),
         "{words:?}"
     );
     click(&mut cx, rig.handle, ("menu-item", close.unwrap()));

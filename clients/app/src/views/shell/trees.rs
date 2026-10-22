@@ -201,7 +201,7 @@ pub(super) async fn abandon_all(
 impl Shell {
     /// The workspace and the name of the worktree the session `id` is in, when
     /// it is in one: from its open session, else its saved row.
-    fn worktree_of(&self, id: &str, cx: &gpui_kit::App) -> Option<(PathBuf, String)> {
+    pub(super) fn worktree_of(&self, id: &str, cx: &gpui_kit::App) -> Option<(PathBuf, String)> {
         let open = self
             .open
             .iter()

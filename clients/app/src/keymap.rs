@@ -425,7 +425,7 @@ pub const BINDINGS: &[Binding] = &[
         Sessions,
         "⌘.",
         "Row menu",
-        "On a row in the sidebar (also the context-menu key and ⇧F10): Rename, Reveal folder, Copy session id, Archive, Close, Delete…; ↑ ↓ ⏎ esc inside it",
+        "On a row in the sidebar (also the context-menu key and ⇧F10): Rename, Reveal folder, Copy session id, Archive, Close, Delete…, or the selection's on one of several rows selected; ↑ ↓ ⏎ esc inside it",
     ),
     Binding::new(
         Sessions,
@@ -443,7 +443,13 @@ pub const BINDINGS: &[Binding] = &[
         Sessions,
         "⌘⌫",
         "Delete session",
-        "On a row in the sidebar; it asks first, and never while a turn runs",
+        "On a row in the sidebar; it asks first, and never while a turn runs. With several rows selected it asks about them all",
+    ),
+    Binding::new(
+        Sessions,
+        "⌘-click ⇧-click",
+        "Select sessions",
+        "In the sidebar: ⌘-click adds a row to the selection or takes it off, ⇧-click selects from the row last clicked; on a row ⇧↓ ⇧↑ extend it, ⌘A selects every row and esc clears it. The row's menu then archives, closes or deletes them together (restores them, in Archived)",
     ),
     Binding::new(ReviewPane, "← →", "Previous or next step", ""),
     Binding::new(ReviewPane, "↑ ↓", "Scroll", "Steps: a step's whole content"),
