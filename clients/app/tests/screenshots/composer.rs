@@ -166,6 +166,49 @@ pub(crate) fn save(
     super::golden::record(&image, out, name);
 }
 
+/// Let a picture's background work finish and draw it: its hash is taken,
+/// then its copy decoded, and each step draws again.
+pub(crate) fn settle(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle) {
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+    }
+}
+
+/// Click the first attached image's card and let its picture draw, so the
+/// lightbox is open and decoded.
+fn open_first_image(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle) {
+    cx.update_window(handle, |_, window, cx| {
+        window.click(gpui_kit::SharedString::from("attached-1"), cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    settle(cx, handle);
+}
+
+/// Press `key` in the window and draw it.
+fn press_key(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle, key: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        window.press(key, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+/// Whether `part` is drawn now.
+fn drawn(
+    cx: &mut HeadlessAppContext,
+    handle: gpui_kit::AnyWindowHandle,
+    part: &'static str,
+) -> bool {
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.try_find(part).is_some()
+    })
+    .unwrap()
+}
+
 /// The Model popover board: the tray's model pressed, the picker over the
 /// composer with providers as groups, the model in use, a provider whose key
 /// is not used linking to Settings, the engine facts on the detail line.
@@ -401,7 +444,7 @@ fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
 
 /// The composer with two images, a long paste and typed text, bypass in the
 /// tray (the States board's composer).
-fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+pub(crate) fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let config = board_config();
     let model = config.model.clone();
     let (handle, ws) = window(&mut cx, Facts::new(config, model), dark);
@@ -457,20 +500,121 @@ fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         &super::golden::named("app-composer-attachments", dark),
     );
 
-    // A remove takes the attachment and its chip out.
+    // A press on the card opens the image whole in the lightbox, drawn at its
+    // own size: 160 × 112 is smaller than the room, so the panel is the
+    // title row's least width (`MIN_WIDTH`, 320 px) with the image centred in
+    // it. esc closes it, and the card is still there.
+    open_first_image(&mut cx, handle);
+    cx.update_window(handle, |_, window, _| {
+        assert!(
+            window.try_find("lightbox-overlay").is_some(),
+            "the lightbox opens"
+        );
+        assert!(window.try_find("lightbox-scrim").is_some());
+        let panel = window.find("lightbox").bounds();
+        assert!(
+            (panel.size.width.as_f32() - 320.).abs() < 0.5,
+            "the panel is its least width: {}",
+            panel.size.width.as_f32()
+        );
+        let image = window.find("lightbox-image").bounds();
+        assert_eq!(
+            (image.size.width.as_f32(), image.size.height.as_f32()),
+            (160., 112.),
+            "the image is drawn at its own size"
+        );
+        assert!(window
+            .find("lightbox-title")
+            .value()
+            .is_some_and(|facts| facts.contains("160×112")));
+    })
+    .unwrap();
+    save(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-composer-image", dark),
+    );
+    press_key(&mut cx, handle, "escape");
+    assert!(!drawn(&mut cx, handle, "lightbox-overlay"), "esc closes it");
+    assert!(drawn(&mut cx, handle, "attached-1"));
+
+    // The other ways out, each from a fresh open of the first image.
+    cx.update(lulu_app::keymap::bind);
+    // A press on the scrim where the panel is not.
+    open_first_image(&mut cx, handle);
+    cx.update_window(handle, |_, window, cx| {
+        window.click_at("lightbox-scrim", gpui_kit::point(px(10.), px(10.)), cx);
+    })
+    .unwrap();
+    assert!(
+        !drawn(&mut cx, handle, "lightbox-overlay"),
+        "a press on the scrim closes it"
+    );
+    // `⌘W`.
+    open_first_image(&mut cx, handle);
+    press_key(&mut cx, handle, "cmd-w");
+    assert!(!drawn(&mut cx, handle, "lightbox-overlay"), "⌘W closes it");
+    // esc gives the keyboard back to the composer's text: a key typed now
+    // is in the text.
+    open_first_image(&mut cx, handle);
+    press_key(&mut cx, handle, "escape");
+    cx.update_window(handle, |_, window, cx| {
+        window.input("!", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(
+        cx.update(|cx| ws.read(cx).draft(cx)).contains('!'),
+        "the composer has the keyboard again"
+    );
+    // `⌘K` over it: the palette takes its place, and esc closes the palette
+    // and not the lightbox, which is already gone.
+    open_first_image(&mut cx, handle);
+    press_key(&mut cx, handle, "cmd-k");
+    assert!(
+        drawn(&mut cx, handle, "palette-overlay"),
+        "⌘K opens the palette"
+    );
+    assert!(
+        !drawn(&mut cx, handle, "lightbox-overlay"),
+        "and the lightbox gives way"
+    );
+    press_key(&mut cx, handle, "escape");
+    assert!(!drawn(&mut cx, handle, "palette-overlay"), "esc closes it");
+    // `⇧⌘O` over it: the pane opens in its place, and a second press closes it.
+    open_first_image(&mut cx, handle);
+    press_key(&mut cx, handle, "cmd-shift-o");
+    assert!(
+        !drawn(&mut cx, handle, "lightbox-overlay"),
+        "⇧⌘O closes the lightbox"
+    );
+    assert!(
+        cx.update(|cx| ws.read(cx).pane_open()),
+        "and opens the pane"
+    );
+    press_key(&mut cx, handle, "cmd-shift-o");
+    assert!(
+        !cx.update(|cx| ws.read(cx).pane_open()),
+        "and a second press closes the pane"
+    );
+
+    // A remove takes the attachment and its chip out, and does not open the
+    // lightbox of the card it is in.
     cx.update_window(handle, |_, window, cx| {
         window.click(gpui_kit::SharedString::from("remove-[Image #2]"), cx);
         window.render_frame(cx);
         assert!(window.try_find("attached-2").is_none(), "the image is gone");
         assert!(window.try_find("attached-1").is_some());
+        assert!(
+            window.try_find("lightbox-overlay").is_none(),
+            "a remove does not open the lightbox"
+        );
     })
     .unwrap();
 }
 
-pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: PathBuf) {
+pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     choosing_changes_the_tray(context());
     the_queue_and_a_question(context());
-    for dark in [true, false] {
-        attachments(context(), &out, dark);
-    }
 }

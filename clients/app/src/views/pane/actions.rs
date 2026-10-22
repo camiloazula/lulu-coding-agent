@@ -575,6 +575,10 @@ impl Workspace {
             self.notice(self.pane_run_notice().to_string(), cx);
             return;
         }
+        // `⌘⏎` is bound in the workspace, so it reaches here with an overlay
+        // open: the overlay closes before the dialog takes the keyboard. It
+        // stays put when the dialog does not open (the guards above).
+        self.close_popover_keeping_focus(cx);
         let message = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .rows(4)

@@ -23,9 +23,11 @@ use image::RgbaImage;
 /// rail under 1180 px, a search with its words marked, the Archived view, By
 /// time, a header with its menu, and the strip's menu), and the three that
 /// show the review pane and the inspector's limits, which the Working, Done
-/// and Context boards of the design drew, the Markdown board (§9.8) and the
-/// Working board with its first turn unfolded.
-pub(crate) const BOARDS: [&str; 29] = [
+/// and Context boards of the design drew, the Markdown board (§9.8), the
+/// Working board with its first turn unfolded, and the image lightbox of the
+/// composer's first attachment (`app-composer-image`, §9.1, §9.12): a panel
+/// that fits its image.
+pub(crate) const BOARDS: [&str; 30] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -41,6 +43,7 @@ pub(crate) const BOARDS: [&str; 29] = [
     "app-context",
     "app-context-limits",
     "app-states",
+    "app-composer-image",
     "app-palette",
     "app-settings-providers",
     "app-settings-editor",
