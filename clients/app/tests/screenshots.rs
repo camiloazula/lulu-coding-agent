@@ -383,6 +383,7 @@ mod macos {
         sidebar::the_strip_is_the_windows_handle(context());
         sidebar::the_strip_says_where_you_are(context());
         sidebar::the_workspace_header_swaps_its_branch_for_a_menu(context());
+        sidebar::a_workspace_folds_to_its_header(context());
         sidebar::the_list_shows_the_newest_six_and_the_rest_on_request(context());
         sidebar::renaming_and_deleting(context());
         sidebar::renaming_from_the_keyboard(context());
@@ -402,6 +403,7 @@ mod macos {
         sidebar::plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(context());
         sidebar::ctrl_tab_cycles_the_recent_sessions_across_workspaces(context());
         sidebar::the_grouping_survives_a_relaunch(context());
+        sidebar::the_collapse_survives_a_relaunch(context());
         worktree_flows();
     }
 

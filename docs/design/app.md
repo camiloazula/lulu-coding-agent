@@ -194,8 +194,8 @@ window, that each icon is 14 px wide and high.
   shape no glyph uses, painted by the control: a search field's magnifier,
   the sidebar's plus, the two panel toggles (a rectangle with a left rule for
   the sidebar, with a right rule for the review pane, `hint`), open in editor,
-  copy (a path, or a session's id), edit (a queued message, and a session's
-  **Rename**: the one pencil), remove, close, a pasted text's file, **Resume**
+  copy (a path, or a session's id), edit (a queued message, and **Rename** in a
+  session's menu: the one pencil), remove, close, a pasted text's file, **Resume**
   on Pick up (a play triangle, `accent`), a starter's arrow (`accent`), and the
   session row's own (#517; the table above): `Chrome::More`, `Delete`, `Folder`
   and `PaneToggle` (Trash and Folder are added in `assets.rs`), and the
@@ -277,7 +277,7 @@ actions (open in editor, copy); every one of them has a key too.
 window is not in front posts a notification with the session's name and,
 for a question, its title and Allow once / Deny; the dock badge counts
 sessions waiting on you. Window size, the pane's width and the sidebar's
-state are kept between launches, and so are whether the pane was open and on
+state (which workspaces are folded among it) are kept between launches, and so are whether the pane was open and on
 which tab (of the session in front when the app was left; it comes back on the
 first session of the next launch) and the Settings window's size. Sound is off
 by default.
@@ -345,7 +345,7 @@ by default.
   session's title and transcript, with the **view menu**'s button (a sliders
   icon, 28 px, `hint`, `accent` while the column is not the workspaces') at its
   right (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
-  then **NEEDS YOU**, then each open workspace as a group, its name and branch
+  then **NEEDS YOU**, then each open workspace as a group, a folder, its name and branch
   and a new-session button, its sessions under it (or, in the By time view
   below, every workspace's sessions under the day groups). A header's branch gives way, under
   the pointer or with the keyboard on it, to `…` in the same place (nothing is
@@ -366,9 +366,29 @@ by default.
   is not kept between launches (search reaches every session either way). A
   session that comes to the front (a click, the palette, a search hit, a
   notification, Needs you's row) always has its row in sight: if the fold hides
-  it, the fold opens (`Shell::switch_to`, as Rename opens it), and the person
-  folds it again if they like. At the bottom: Open workspace…, Settings, Skills,
+  it, the fold opens, and if its workspace is folded away, that opens
+  (`Shell::switch_to`, as Rename opens them), and the person folds them again
+  if they like. At the bottom: Open workspace…, Settings, Skills,
   Help.
+  - **Every workspace folds** (#549). A header begins with a folder icon (14 px,
+    `muted` as the name, `folder-open` while the workspace is open and `folder`,
+    closed, while it is folded) in the column of a row's glyph. A click on the
+    header folds the workspace to it, or opens it: its session rows and its
+    `▸ N more` row are not drawn, the header keeps its gap, its branch, `…` and
+    `+`. The `+` and the `…` are buttons of their own and do not fold; a drag of
+    the header, which arranges the workspaces, folds nothing. From the keyboard,
+    with the header focused, `⏎` and space fold or open, `←` folds and `→` opens;
+    `↑` `↓` `⇥` go on to the next stop, which is the next header while the
+    workspace is folded (the keyboard's order is what is drawn). Needs you still
+    mirrors the workspace's waiting rows (nothing leaves it), and `⌘1…9` counts
+    the rows drawn, so a folded workspace has no number. A session that comes
+    to the front opens its workspace (a row of Needs you, `⌘N`, `⌃⇥`, a search
+    hit, a new session, Rename), except the first session of a launch, which
+    leaves the workspace as it was kept. Which workspaces are folded is kept:
+    `collapsed`, the paths as `workspaces` keeps them, in `app-state.json` (an
+    empty list is not written), and the next launch draws them folded. The By time
+    view has no headers and no folding, and the rail (under 1180 px) lists the open
+    sessions whatever is folded.
   - **Needs you** (`hint`, 11 px, semibold, as every heading, with the count in
     an `accent_soft` pill) is a section above the workspace groups that lists,
     across every workspace, the rows whose state is `waiting on you`, `stopped
@@ -382,9 +402,9 @@ by default.
     the session and the states clear as they always do (`done` when the session
     is in front with the window in front, `stopped early` with the next turn,
     `waiting on you` with the answer), so the row goes with them; the section is
-    not drawn when it is empty. A mirrored row has no pencil and its menu no
+    not drawn when it is empty. A mirrored row's menu has no
     Rename (the title is edited in the row of its workspace, which the fold
-    opens if it hides it); the dock badge is unchanged.
+    or the folded header opens if it hides it); the dock badge is unchanged.
   - **One row.** An open or a saved session is drawn the same: a state glyph
     (§5), its title (what it was named, else its first message) and, at the
     right, its meta: when it was last used or what it is doing (`running`,
@@ -400,8 +420,9 @@ by default.
     on the board). The `⎇` is the icon alone, never repeated in the words; a
     state wins over both (`⠋ running`). The
     row is 30 px and never changes height. Under the pointer, or with
-    the keyboard on the row, the meta is **replaced** (not covered) by two 22 px
-    icon buttons in its column, a pencil (Rename) and `…` (More). The menu, on
+    the keyboard on the row, the meta is **replaced** (not covered) by one 22 px
+    icon button in its column, `…` (More), the one place a row's actions are:
+    the menu holds Rename, so there is no pencil. The menu, on
     `…` and on a right click, is a `surface` sheet with a `line` border, 8 px
     radius, 180 px wide (212 px on a workspace header's, for `New session in a
     worktree`; the key is in the bar, Help and the palette), hung from the row's `…` (its right edge on the
@@ -411,13 +432,14 @@ by default.
     the session the key archives), a separator,
     then Close for an open session (it stops the agent; the row stays as a saved
     one) and Delete… in `err`. A session not saved yet has Reveal folder and
-    Close only, and no pencil (nothing on disk to archive). `↑` `↓` `⏎` and `esc` work in it; a press
+    Close only (nothing on disk to archive). `↑` `↓` `⏎` and `esc` work in it; a press
     elsewhere closes it.
   - **From the keyboard.** `⇥` or `↓` from the search field goes to the first
     row; each row is a tab stop; `↑` `↓` and `⇥` `⇧⇥` move along the rows (past the
     last, to the composer; before the first, to the search field); `⏎` or space
     opens the row's session, `F2` renames, `⌘⌫` asks to delete, `⌘.` (also the
-    context-menu key and `⇧F10`) opens its menu, `esc` goes back to the
+    context-menu key and `⇧F10`) opens its menu (on a workspace's header `⏎`,
+    space, `←` and `→` fold and open it, above), `esc` goes back to the
     composer; with the menu up, `esc` closes it first. Help names each.
   - **Rename** edits the title in the row: it becomes a field with an `accent`
     border, `⏎` saves it through `/title`'s own code (`agent::title::set`),
@@ -555,7 +577,7 @@ by default.
     stays a mirror: its rows are in their day group too. The fold is per day
     group: the newest six, then `▸ N more` (`▾ Show fewer`), not kept between
     launches; a session that comes to the front opens the group that hides it.
-    The row is the workspaces' row (glyph, title, pencil and `…`, the same
+    The row is the workspaces' row (glyph, title, `…`, the same
     menu), so Rename, Archive, Close and Delete… work in it. `⌘1…9` counts the
     rows as drawn, Needs you's never. The rail (under 1180 px) has no view to
     show and lists the open sessions as ever. The choice between By workspace
@@ -574,7 +596,8 @@ by default.
     `← Back to sessions` with `esc` is the first row and Needs you is not drawn.
     A row's menu is Restore, Reveal folder, Copy session id, a separator and
     Delete… (it asks, as in the column); under the pointer or with the keyboard
-    on it the meta gives way to Restore and `…`. Restore puts it back in its
+    on it the meta gives way to `…`, whose menu holds Restore (no button of its
+    own). Restore puts it back in its
     workspace's list (`Restored <title>`); a click on the row opens it, which
     restores it too and returns the column to the grouping it came from (by
     workspace or by time), with the row in sight. `⇥` or `↓` from the search
@@ -615,8 +638,10 @@ by default.
     by its header to another place in the list; the order is the list the
     window keeps (`workspaces` in `app-state.json`). A session is not dragged
     and no order of sessions is kept. `⌘1…9` counts the rows in the order
-    drawn (the workspace groups', or the day groups', the rows the fold shows),
-    never Needs you's, which would count them twice.
+    drawn (the workspace groups', or the day groups', the rows the fold shows,
+    none of a folded workspace), never Needs you's, which would count them
+    twice. Folding a workspace is not arranging it: it is kept as a state of
+    the workspace, not as a place in the list.
   - **No count on a workspace.** The header carries no unread pill: Needs you
     says which session, not how many turns.
   - **The branch of a worktree.** A linked worktree's `.git` is a file whose
@@ -1190,10 +1215,10 @@ Twenty-seven boards, fifty-four references (each board is `app-<name>-dark.png` 
 | Settings window, Editor and notifications | `app-settings-editor-dark.png`, `app-settings-editor-light.png` | 1040 × 720 | The Editor box, the Notifications switch and, under it, the macOS row in its outside-a-bundle state (the headless boards run outside one): notifications need the Lulu app, no button; the other states are asserted, not drawn |
 | Help window | `app-help-dark.png`, `app-help-light.png` | 1040 × 720 | The sections, Keys by context with the key first on each row |
 | File dialog | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the dialog centred on the workspace shaped like the palette, its filter first with `clients/cli/src/` as a muted prefix before `tu`, the names that start with it first, a folder among them, the matched letters in `accent` bold and their folder muted, `folder · 3 files` or a size on the right, two rows checked, and the workspace with `2 selected` on the footer's left and the keys on its right |
-| Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): NEEDS YOU with a session that ended and one that waits, each with its workspace after the state; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; a row under the pointer with its pencil and `…` and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
-| Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, and the pointer on the second workspace's header: its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Archive all done, Close workspace) (§7) |
+| Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): NEEDS YOU with a session that ended and one that waits, each with its workspace after the state; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; each workspace's header with the open folder before its name; a row under the pointer with its `…` alone in the meta's place and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
+| Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, the first workspace folded to its header (the closed folder, its branch, no row) and the pointer on the second workspace's header, which is open (the open folder): its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Archive all done, Close workspace) (§7) |
 | Sidebar, archived | `app-sidebar-archived-dark.png`, `app-sidebar-archived-light.png` | 1440 × 900 | The Archived view (#536, §7), reached from the view menu at the search field: `← Back to sessions` on top, seven archived sessions of both workspaces by time under TODAY, YESTERDAY, LAST 7 DAYS and OLDER, each meta its time and its workspace, Needs you not drawn though a session waits, and a row's menu open (Restore, Reveal folder, Copy session id, Delete…) |
-| Sidebar, by time | `app-sidebar-time-dark.png`, `app-sidebar-time-light.png` | 1440 × 900 | The By time view (#537, §7), reached from the view menu at the search field: Needs you on top with a session that ended and one that waits (a mirror: both are in their day group too), no workspace header, TODAY with its newest six of eight rows and `▸ 2 more` (a session running, one done and one waiting lead because their agents did something, then the saved ones by time), then YESTERDAY, LAST 7 DAYS and OLDER, each row's meta naming its workspace after the time or the state (`2h ago · lulu-coding-agent`, `running · lulu-coding-agent`; the workspace cut to `…`), the session in front marked, the pointer on a row (its pencil and `…` in the meta's place), and the `+` at the search row before the view button |
+| Sidebar, by time | `app-sidebar-time-dark.png`, `app-sidebar-time-light.png` | 1440 × 900 | The By time view (#537, §7), reached from the view menu at the search field: Needs you on top with a session that ended and one that waits (a mirror: both are in their day group too), no workspace header, TODAY with its newest six of eight rows and `▸ 2 more` (a session running, one done and one waiting lead because their agents did something, then the saved ones by time), then YESTERDAY, LAST 7 DAYS and OLDER, each row's meta naming its workspace after the time or the state (`2h ago · lulu-coding-agent`, `running · lulu-coding-agent`; the workspace cut to `…`), the session in front marked, the pointer on a row (its `…` alone in the meta's place), and the `+` at the search row before the view button |
 | Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule: the session's title with its menu open (Rename, Reveal folder, Copy session id, Archive, Close, Delete…), the folder and the branch, and `3 files +184 −15` before the pane's toggle (§7) |
 | Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, Needs you's four rows first with a rule under them, then the workspaces as their initials with their open sessions, a dot for a session with nothing to say (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
@@ -1480,7 +1505,8 @@ Where several sessions and workspaces differ from the first design, and why:
   (`views::settings` remembers it while the app runs; the shell watches that
   and writes it), whether the sidebar is shown, the workspaces and how the sidebar groups the
   sessions (`group_by`: `workspace` or `time`; the default is not written, an
-  unknown value reads as it), in
+  unknown value reads as it), and which workspaces are folded (`collapsed`, the
+  paths of the folded ones; an empty list is not written), in
   `app-state.json` in the Lulu home, written off the window's thread 400 ms
   after a change (the sessions' content, and how they are listed, is the memory
   capability's and none of it is in the file: an `order` or `show_all` that an
@@ -1535,7 +1561,12 @@ Where several sessions and workspaces differ from the first design, and why:
   or waiting session stays and refuses, and on fifty-seven sessions it reaches
   every one past the fold and the sidebar's fifty), the Archived view
   (Restore, Delete…, the keys, the rail) and search finding an archived
-  session, marking it and restoring it on opening, and walks the rail (rows, a click,
+  session, marking it and restoring it on opening, walks a workspace folding (a click on the header, `⏎`, space, `←` and `→`, the
+  `+` and `…` that do not fold, the next header as the keyboard's next stop, Needs you
+  still listing a waiting row of a folded workspace, `⌘1…9` counting what is drawn,
+  a session that comes to the front opening its workspace, Rename too, no folding by
+  time, and `collapsed` kept in `app-state.json` and read at the next launch, not
+  written when empty and not undone by the launch's first session), and walks the rail (rows, a click,
   `⌘B`, the search that opens the palette), the ring (stepped by the headless
   clock: one draw of the sidebar for each step and none of the session in
   front, none at all while idle or hidden), Needs you (nothing, a session that

@@ -91,6 +91,9 @@ pub struct Group {
     /// The fold is open (`▾ Show fewer`): every session is listed, not the
     /// newest [`SHOWN`]. Not kept between launches.
     pub show_all: bool,
+    /// The workspace is collapsed: its header alone, no rows and no fold row
+    /// (Needs you still mirrors its waiting rows). Kept between launches.
+    pub collapsed: bool,
 }
 
 impl Group {
@@ -103,6 +106,7 @@ impl Group {
             saved: Vec::new(),
             archived: Vec::new(),
             show_all: false,
+            collapsed: false,
         }
     }
 

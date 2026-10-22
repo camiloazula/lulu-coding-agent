@@ -423,6 +423,12 @@ pub const BINDINGS: &[Binding] = &[
     ),
     Binding::new(
         Sessions,
+        "← →",
+        "Fold a workspace",
+        "On a workspace's header in the sidebar: ← folds it to the header, → opens it, ⏎ or space does the other (so does a click); Needs you still lists what waits in it",
+    ),
+    Binding::new(
+        Sessions,
         "⌘.",
         "Row menu",
         "On a row in the sidebar (also the context-menu key and ⇧F10): Rename, Reveal folder, Copy session id, Archive, Close, Delete…; ↑ ↓ ⏎ esc inside it",

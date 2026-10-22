@@ -1187,6 +1187,8 @@ pub(crate) fn renaming_from_the_keyboard(mut cx: HeadlessAppContext) {
         has(&mut cx, handle, ("session-more", 1_usize)),
         "actions show"
     );
+    // One `…` per row: Rename is in the menu and on `F2`, no pencil.
+    assert!(!has(&mut cx, handle, ("session-rename-button", 1_usize)));
     press(&mut cx, handle, "f2");
     assert!(has(&mut cx, handle, ("session-rename", 1_usize)));
     assert!(!has(&mut cx, handle, ("session-title", 1_usize)));
@@ -2030,8 +2032,9 @@ pub(crate) fn the_workspace_header_swaps_its_branch_for_a_menu(mut cx: HeadlessA
     assert!(has(&mut cx, handle, ("session-more", 0_usize)));
 }
 
-/// The board of the workspace header: the pointer on the second workspace's
-/// header, its branch replaced by `…` and its menu open.
+/// The board of the workspace header: the first workspace folded to its
+/// header (the closed folder, its branch), the second open with the pointer on
+/// its header, its branch replaced by `…` and its menu open.
 pub(crate) fn workspace_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -2058,6 +2061,17 @@ pub(crate) fn workspace_board(mut cx: HeadlessAppContext, out: &Path, dark: bool
     });
     let handle = rig.handle;
     render(&mut cx, handle);
+    // The first workspace is folded to its header, the closed folder before
+    // its name; the second is open.
+    // (Not by a click: the pointer would stay on its header, and the
+    // header under the pointer shows `…` in its branch's place.)
+    cx.update(|cx| {
+        rig.shell
+            .update(cx, |shell, cx| shell.toggle_collapse(0, cx));
+    });
+    render(&mut cx, handle);
+    assert_eq!(folder_of(&mut cx, handle, 0), "collapsed");
+    assert_eq!(folder_of(&mut cx, handle, 1), "open");
     cx.update_window(handle.into(), |_, window, cx| {
         window.hover(("group", 1_usize), cx);
     })
@@ -2780,8 +2794,9 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     );
     assert!(!has(&mut cx, handle, ("archived-session", 1_usize)));
 
-    // The Restore button, which replaces the meta under the pointer: another
-    // workspace's archived session, put away through the SDK.
+    // The `…` alone replaces the meta under the pointer (no Restore button;
+    // Restore is the menu's first item): another workspace's archived
+    // session, put away through the SDK.
     archive_through_the_sdk(&mut cx, &rig, &memory, "p-1");
     wait_for(&mut cx, handle, "the second archived row", |cx| {
         cx.update(|cx| rig.shell.read(cx).groups()[1].archived.len() == 1)
@@ -2798,7 +2813,14 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     })
     .unwrap();
     render(&mut cx, handle);
-    click(&mut cx, handle, ("archived-restore", 1_usize));
+    assert!(has(&mut cx, handle, ("archived-more", 1_usize)));
+    assert!(!has(&mut cx, handle, ("archived-restore", 1_usize)));
+    click(&mut cx, handle, ("archived-more", 1_usize));
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).menu_words())[0],
+        "Restore"
+    );
+    click(&mut cx, handle, ("menu-item", 0_usize));
     wait_for(&mut cx, handle, "the mark to go", |_| {
         stored_archived(&memory, "p-1") == Some(false)
     });
@@ -3294,7 +3316,7 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 
     // The pointer is on a row of the second workspace: the meta gives way to
-    // the pencil and `…`, as in the workspaces' list.
+    // `…`, as in the workspaces' list.
     cx.update_window(handle.into(), |_, window, cx| {
         window.hover(("session", 7_usize), cx);
     })
@@ -3785,4 +3807,310 @@ pub(crate) fn the_grouping_survives_a_relaunch(mut cx: HeadlessAppContext) {
     assert_eq!(state.group_by, GroupBy::Workspace);
     let text = std::fs::read_to_string(&memory.state).unwrap();
     assert!(!text.contains("group_by"), "{text}");
+}
+
+/// Whether a workspace's folder says it is collapsed (closed) or open.
+fn folder_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, at: usize) -> String {
+    assert_eq!(label_of(cx, handle, ("group-folder", at)), "Folder");
+    value_of(cx, handle, ("group-folder", at))
+}
+
+/// A workspace folds to its header: a click on it, `⏎`, space, `←` and `→`
+/// with the keyboard on it; its rows and its fold row are not drawn, Needs
+/// you still lists what waits in it, `⌘1…9` counts what is drawn, a session
+/// that comes to the front opens it, and the By time view has no headers.
+#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+pub(crate) fn a_workspace_folds_to_its_header(mut cx: HeadlessAppContext) {
+    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![
+            session(window, cx, &lulu, Some("l-1"), None),
+            session(window, cx, &lulu, Some("l-2"), None),
+            session(window, cx, &coco, Some("c-1"), None),
+        ]
+    });
+    let handle = rig.handle;
+    let list: Vec<(String, String, String)> = (1..=8)
+        .map(|n| (format!("l-{n}"), format!("Work {n}"), format!("{n}h ago")))
+        .collect();
+    let borrowed: Vec<(&str, &str, &str)> = list
+        .iter()
+        .map(|(id, title, when)| (id.as_str(), title.as_str(), when.as_str()))
+        .collect();
+    cx.update(|cx| {
+        rig.shell.update(cx, |shell, _| {
+            shell.set_saved(&lulu, saved(&borrowed), Some("main".to_string()));
+            shell.set_saved(
+                &coco,
+                saved(&[
+                    ("c-1", "Refactor the bridge", "2h ago"),
+                    ("c-2", "Old idea", "5h ago"),
+                ]),
+                None,
+            );
+        });
+    });
+    render(&mut cx, handle);
+    let collapsed = |cx: &mut HeadlessAppContext, at: usize| {
+        cx.update(|cx| rig.shell.read(cx).groups()[at].collapsed)
+    };
+
+    // Both are open: a folder open, six rows and the fold row of the first.
+    assert_eq!(folder_of(&mut cx, handle, 0), "open");
+    assert_eq!(folder_of(&mut cx, handle, 1), "open");
+    assert_eq!(titles_from(&mut cx, &rig, 0).len(), 6 + 2);
+    assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "2 more");
+
+    // A click on the header folds it: the closed folder, no row, no fold row;
+    // the header stays, and so does the gap after it.
+    click(&mut cx, handle, ("group", 0_usize));
+    assert_eq!(folder_of(&mut cx, handle, 0), "collapsed");
+    assert!(collapsed(&mut cx, 0));
+    assert!(!has(&mut cx, handle, ("fold", 0_usize)));
+    assert!(has(&mut cx, handle, ("session-end", 0_usize)));
+    assert_eq!(
+        titles_from(&mut cx, &rig, 0),
+        ["Refactor the bridge", "Old idea"],
+        "the second workspace's rows are the ones drawn, from number 0"
+    );
+    // `⌘1…9` counts what is drawn.
+    press(&mut cx, handle, "cmd-1");
+    assert_eq!(
+        rig.front(&mut cx),
+        2,
+        "the first drawn row is the second workspace's"
+    );
+    // The `+` and the `…` are buttons of their own: neither folds or opens.
+    click(&mut cx, handle, ("new-session", 0_usize));
+    assert!(collapsed(&mut cx, 0));
+    click(&mut cx, handle, ("group", 0_usize));
+    assert!(!collapsed(&mut cx, 0));
+    assert_eq!(titles_from(&mut cx, &rig, 0).len(), 6 + 2);
+    assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "2 more");
+    click(&mut cx, handle, ("new-session", 0_usize));
+    assert!(!collapsed(&mut cx, 0));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.hover(("group", 0_usize), cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    click(&mut cx, handle, ("group-more", 0_usize));
+    assert!(cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(!collapsed(&mut cx, 0), "the menu's button does not fold");
+    press(&mut cx, handle, "escape");
+
+    // The keyboard: `⇥` and `↓` reach the first header. `⏎` and space fold
+    // and open, `←` folds, `→` opens, each only when it changes something.
+    press(&mut cx, handle, "cmd-shift-f");
+    press(&mut cx, handle, "tab");
+    press(&mut cx, handle, "down");
+    assert!(
+        has(&mut cx, handle, ("group-more", 0_usize)),
+        "on the header"
+    );
+    for (key, then) in [
+        ("enter", true),
+        ("enter", false),
+        ("space", true),
+        ("left", true),
+        ("right", false),
+        ("right", false),
+        ("left", true),
+    ] {
+        press(&mut cx, handle, key);
+        assert_eq!(collapsed(&mut cx, 0), then, "after {key}");
+        assert_eq!(
+            folder_of(&mut cx, handle, 0),
+            if then { "collapsed" } else { "open" }
+        );
+    }
+    // Folded, the header is a stop of its own: `↓` goes to the next header,
+    // not to a row that is not drawn.
+    press(&mut cx, handle, "down");
+    assert!(
+        has(&mut cx, handle, ("group-more", 1_usize)),
+        "the next header"
+    );
+    assert!(!has(&mut cx, handle, ("group-more", 0_usize)));
+    press(&mut cx, handle, "up");
+    assert!(has(&mut cx, handle, ("group-more", 0_usize)));
+    press(&mut cx, handle, "right");
+    assert!(!collapsed(&mut cx, 0));
+    press(&mut cx, handle, "escape");
+
+    // Needs you mirrors what waits in a folded workspace, and nothing leaves
+    // it: the row is in Needs you and not in the workspace.
+    click(&mut cx, handle, ("group", 1_usize));
+    assert!(collapsed(&mut cx, 1));
+    // The turn ends while the person is in the first session.
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.shell
+            .update(cx, |shell, cx| shell.switch_to(0, window, cx));
+    })
+    .unwrap();
+    finish_turn(&rig, &mut cx, 2, "refactor the bridge");
+    assert_eq!(
+        rig.needs_row(&mut cx, 0),
+        (
+            "Refactor the bridge".to_string(),
+            "done · coco-mcp-inspector".to_string()
+        )
+    );
+    assert_eq!(
+        titles_from(&mut cx, &rig, 0).len(),
+        6,
+        "the first one's, six"
+    );
+    // A click on it brings the session to the front with its row in sight:
+    // the workspace opens.
+    click(&mut cx, handle, ("needs-session", 0_usize));
+    assert_eq!(rig.front(&mut cx), 2);
+    assert!(!collapsed(&mut cx, 1));
+    assert_eq!(folder_of(&mut cx, handle, 1), "open");
+    assert!(titles_from(&mut cx, &rig, 0).contains(&"Refactor the bridge".to_string()));
+
+    // A session that comes to the front opens its workspace, whatever brings
+    // it there (`switch_to`: a row, `⌘N`, `⌃⇥`, a search hit), a session in
+    // the list or not.
+    click(&mut cx, handle, ("group", 0_usize));
+    assert!(collapsed(&mut cx, 0));
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.shell
+            .update(cx, |shell, cx| shell.switch_to(1, window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(rig.front(&mut cx), 1);
+    assert!(!collapsed(&mut cx, 0));
+    assert_eq!(folder_of(&mut cx, handle, 0), "open");
+    // Renaming a session (`F2`, the menu) shows its row too.
+    click(&mut cx, handle, ("group", 0_usize));
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.shell
+            .update(cx, |shell, cx| shell.rename_session("l-3", window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert!(!collapsed(&mut cx, 0));
+    assert!(
+        has(&mut cx, handle, ("session-rename", 2_usize)),
+        "in sight"
+    );
+    press(&mut cx, handle, "escape");
+
+    // By time has no headers and no folding: a collapsed workspace's rows
+    // are all in their day groups.
+    click(&mut cx, handle, ("group", 0_usize));
+    assert!(collapsed(&mut cx, 0));
+    click(&mut cx, handle, "view-menu");
+    click(&mut cx, handle, ("menu-item", 1_usize));
+    assert!(!has(&mut cx, handle, ("group-folder", 0_usize)));
+    assert!(!has(&mut cx, handle, ("group", 0_usize)));
+    assert!(has(&mut cx, handle, ("session", 0_usize)));
+    assert!(collapsed(&mut cx, 0), "the view does not open it");
+    click(&mut cx, handle, "view-menu");
+    click(&mut cx, handle, ("menu-item", 0_usize));
+    assert_eq!(folder_of(&mut cx, handle, 0), "collapsed", "as it was left");
+}
+
+/// What is collapsed is kept in `app-state.json` and read back at the next
+/// launch; opening it again removes the key, and the first session of a
+/// launch does not open the workspace it is in.
+#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+pub(crate) fn the_collapse_survives_a_relaunch(mut cx: HeadlessAppContext) {
+    let memory = memory();
+    let rig = real_rig_at(&mut cx, &memory, 1440.);
+    let handle = rig.handle;
+    let (lulu, coco) = (memory.worktree.clone(), memory.repository.clone());
+    assert!(cx.update(|cx| rig
+        .shell
+        .read(cx)
+        .groups()
+        .iter()
+        .all(|group| !group.collapsed)));
+    click(&mut cx, handle, ("group", 1_usize));
+    assert_eq!(folder_of(&mut cx, handle, 1), "collapsed");
+    cx.update(|cx| rig.shell.update(cx, Shell::keep_now));
+    let place = cx.update(|cx| rig.shell.read(cx).groups()[1].path.clone());
+    let state = wait_for_state(&mut cx, handle, &memory.state, |state| {
+        state.collapsed == [place.clone()]
+    });
+    let text = std::fs::read_to_string(&memory.state).unwrap();
+    assert!(text.contains(r#""collapsed""#), "{text}");
+
+    // The next launch reads it: the second workspace starts folded, with the
+    // first session in the first.
+    let launch = |cx: &mut HeadlessAppContext, in_folder: &Path| {
+        let (state, lulu, coco, in_folder) = (
+            state.clone(),
+            lulu.clone(),
+            coco.clone(),
+            in_folder.to_path_buf(),
+        );
+        let mut made = None;
+        let window = cx
+            .open_window(size(px(1440.), px(900.)), |window, cx| {
+                let first = session(window, cx, &in_folder, Some("w-3"), None);
+                let shell = cx.new(|cx| {
+                    let mut shell = Shell::new(None, state, window, cx);
+                    shell.hold_clock_still();
+                    shell.set_saved(
+                        &lulu,
+                        saved(&[("w-3", "Read the gitdir pointer", "1m ago")]),
+                        None,
+                    );
+                    shell.set_saved(&coco, saved(&[("p-2", "Headless", "4m ago")]), None);
+                    shell.adopt(first, in_folder.clone(), window, cx);
+                    shell
+                });
+                made = Some(shell.clone());
+                cx.new(|cx| Root::new(shell, window, cx))
+            })
+            .unwrap();
+        render(cx, window);
+        (window, made.unwrap())
+    };
+    let (window, again) = launch(&mut cx, &lulu);
+    let flags: Vec<bool> = cx.update(|cx| {
+        again
+            .read(cx)
+            .groups()
+            .iter()
+            .map(|g| g.collapsed)
+            .collect()
+    });
+    assert_eq!(flags, [false, true]);
+    assert_eq!(folder_of(&mut cx, window, 0), "open");
+    assert_eq!(folder_of(&mut cx, window, 1), "collapsed");
+    assert!(has(&mut cx, window, ("session", 0_usize)));
+    assert!(
+        !has(&mut cx, window, ("session", 1_usize)),
+        "folded: no row"
+    );
+
+    // A launch whose first session is in the folded workspace leaves it
+    // folded: the person left it so. A session that comes later opens it.
+    let (window, again) = launch(&mut cx, &coco);
+    assert_eq!(folder_of(&mut cx, window, 1), "collapsed");
+    cx.update_window(window.into(), |_, win, cx| {
+        let later = session(win, cx, &coco, Some("p-9"), None);
+        again.update(cx, |shell, cx| {
+            shell.adopt(later, coco.clone(), win, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx, window);
+    assert_eq!(folder_of(&mut cx, window, 1), "open");
+
+    // Opened again in the window that keeps its state, the key goes: nothing
+    // is written for what is not collapsed.
+    click(&mut cx, handle, ("group", 1_usize));
+    assert_eq!(folder_of(&mut cx, handle, 1), "open");
+    cx.update(|cx| rig.shell.update(cx, Shell::keep_now));
+    let state = wait_for_state(&mut cx, handle, &memory.state, |state| {
+        state.collapsed.is_empty()
+    });
+    assert!(state.collapsed.is_empty());
+    let text = std::fs::read_to_string(&memory.state).unwrap();
+    assert!(!text.contains("collapsed"), "{text}");
 }

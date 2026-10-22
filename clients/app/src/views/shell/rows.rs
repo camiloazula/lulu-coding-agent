@@ -664,9 +664,10 @@ impl Shell {
         self.begin_rename(id, true, window, cx);
     }
 
-    /// Open the fold that lists the session `id` behind it, so that the title
-    /// edited in its row is in sight: the workspace's, or in the By time view
-    /// the day group's.
+    /// Open what hides the row of the session `id`, so that it is in sight
+    /// (the title edited in its row, the session that came to the front): the
+    /// workspace's collapse and its fold, or in the By time view the day
+    /// group's fold.
     pub(in crate::views) fn unfold_for(&mut self, id: &str, cx: &App) {
         let sidebar = self.sidebar(cx);
         if self.time_shown() {
@@ -679,14 +680,17 @@ impl Shell {
             self.unfolded_days.extend(hidden);
             return;
         }
-        let hidden: Vec<usize> = sidebar
-            .groups
-            .iter()
-            .filter(|(_, listing)| listing.hides(id))
-            .map(|(at, _)| *at)
-            .collect();
-        for at in hidden {
-            self.groups[at].show_all = true;
+        for (at, listing) in &sidebar.groups {
+            if listing.hides(id) {
+                self.groups[*at].show_all = true;
+            }
+            if listing
+                .entries
+                .iter()
+                .any(|entry| entry.id.as_deref() == Some(id))
+            {
+                self.groups[*at].collapsed = false;
+            }
         }
     }
 
@@ -967,7 +971,13 @@ impl Shell {
             std::iter::once(VIEW_MENU.to_string())
                 .chain(sidebar.needs.iter().map(|(_, entry)| needs_key(entry)))
                 .chain(sidebar.groups.iter().flat_map(|(at, listing)| {
-                    std::iter::once(group_key(*at)).chain(listing.shown().iter().map(row_key))
+                    // A collapsed workspace is its header alone.
+                    let rows = if self.groups[*at].collapsed {
+                        &[][..]
+                    } else {
+                        listing.shown()
+                    };
+                    std::iter::once(group_key(*at)).chain(rows.iter().map(row_key))
                 }))
                 .collect()
         };
