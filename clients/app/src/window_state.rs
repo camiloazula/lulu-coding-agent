@@ -43,7 +43,11 @@ pub struct WindowState {
     pub workspaces: Vec<PathBuf>,
     /// The workspaces that were collapsed (header alone, no rows), by path as
     /// `workspaces` keeps them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "lenient_paths",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub collapsed: Vec<PathBuf>,
     /// How the sidebar groups the sessions: by workspace or by time.
     #[serde(
@@ -67,6 +71,15 @@ fn is_default_group(by: &GroupBy) -> bool {
 fn lenient_group_by<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<GroupBy, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+/// A list of paths this build cannot read (a hand edit) is none: the rest of the
+/// file is kept.
+fn lenient_paths<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<PathBuf>, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
@@ -203,6 +216,11 @@ mod tests {
         assert!(std::fs::read_to_string(&path)
             .unwrap()
             .contains("collapsed"));
+        // What cannot be a list of paths is none, and the rest is kept.
+        std::fs::write(&path, r#"{"workspaces":["/a"],"collapsed":"oops"}"#).unwrap();
+        let state = WindowState::load(&path);
+        assert_eq!(state.workspaces, [PathBuf::from("/a")]);
+        assert!(state.collapsed.is_empty());
         // Absent, it is empty, and an empty list is not written.
         std::fs::write(&path, r#"{"workspaces":["/a"]}"#).unwrap();
         let state = WindowState::load(&path);

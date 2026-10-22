@@ -923,6 +923,15 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
             .collect()
     });
     assert_eq!(names, ["coco-sidebar-repo", "lulu-sidebar-wt"]);
+    assert!(
+        cx.update(|cx| rig
+            .shell
+            .read(cx)
+            .groups()
+            .iter()
+            .all(|group| !group.collapsed)),
+        "a drag of a header collapses nothing"
+    );
     assert_eq!(
         titles(cx, rig, 5),
         [
@@ -3861,12 +3870,14 @@ fn folder_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, at: usize)
     value_of(cx, handle, ("group-folder", at))
 }
 
-/// A workspace folds to its header: a click on it, `⏎`, space, `←` and `→`
+/// A workspace collapses to its header: a click on it, `⏎`, space, `←` and `→`
 /// with the keyboard on it; its rows and its fold row are not drawn, Needs
-/// you still lists what waits in it, `⌘1…9` counts what is drawn, a session
-/// that comes to the front opens it, and the By time view has no headers.
+/// you still lists what waits in it, `⌘1…9` and `⌘A` count what is drawn, a
+/// selection loses the rows it hides, a session that comes to the front opens
+/// it, and the By time view has no headers (coming back from it opens the
+/// workspace of the session in front).
 #[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
-pub(crate) fn a_workspace_folds_to_its_header(mut cx: HeadlessAppContext) {
+pub(crate) fn a_workspace_collapses_to_its_header(mut cx: HeadlessAppContext) {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
         vec![
@@ -3926,6 +3937,36 @@ pub(crate) fn a_workspace_folds_to_its_header(mut cx: HeadlessAppContext) {
         2,
         "the first drawn row is the second workspace's"
     );
+    // So does `⌘A`: only the rows drawn, none of the collapsed workspace's.
+    tab_to_row(&mut cx, handle, 1);
+    press(&mut cx, handle, "cmd-a");
+    assert_eq!(selected_now(&mut cx, &rig), ["c-1", "c-2"]);
+    assert!(
+        selected_now(&mut cx, &rig)
+            .iter()
+            .all(|id| !id.starts_with("l-")),
+        "nothing of what is not drawn"
+    );
+    press(&mut cx, handle, "escape");
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+    // A row selected and then collapsed away leaves the selection.
+    cmd_click(&mut cx, handle, ("session", 0_usize));
+    assert_eq!(selected_now(&mut cx, &rig), ["c-1"]);
+    click(&mut cx, handle, ("group", 1_usize));
+    assert!(collapsed(&mut cx, 1));
+    assert_eq!(
+        selected_now(&mut cx, &rig),
+        Vec::<String>::new(),
+        "its workspace collapsed: the row is not drawn"
+    );
+    click(&mut cx, handle, ("group", 1_usize));
+    assert!(!collapsed(&mut cx, 1));
+    // `⌘`-click and `⇧`-click are the selection's gestures: not the header's.
+    cmd_click(&mut cx, handle, ("group", 0_usize));
+    assert!(collapsed(&mut cx, 0));
+    shift_click(&mut cx, handle, ("group", 0_usize));
+    assert!(collapsed(&mut cx, 0));
+    assert!(!collapsed(&mut cx, 1));
     // The `+` and the `…` are buttons of their own: neither folds or opens.
     click(&mut cx, handle, ("new-session", 0_usize));
     assert!(collapsed(&mut cx, 0));
@@ -4047,16 +4088,22 @@ pub(crate) fn a_workspace_folds_to_its_header(mut cx: HeadlessAppContext) {
     // By time has no headers and no folding: a collapsed workspace's rows
     // are all in their day groups.
     click(&mut cx, handle, ("group", 0_usize));
+    click(&mut cx, handle, ("group", 1_usize));
     assert!(collapsed(&mut cx, 0));
+    assert!(collapsed(&mut cx, 1));
     click(&mut cx, handle, "view-menu");
     click(&mut cx, handle, ("menu-item", 1_usize));
     assert!(!has(&mut cx, handle, ("group-folder", 0_usize)));
     assert!(!has(&mut cx, handle, ("group", 0_usize)));
     assert!(has(&mut cx, handle, ("session", 0_usize)));
     assert!(collapsed(&mut cx, 0), "the view does not open it");
+    // Back to By workspace, the workspace of the session in front is open, so
+    // its row is in sight; the other is as it was left.
     click(&mut cx, handle, "view-menu");
     click(&mut cx, handle, ("menu-item", 0_usize));
-    assert_eq!(folder_of(&mut cx, handle, 0), "collapsed", "as it was left");
+    assert_eq!(rig.front(&mut cx), 1);
+    assert_eq!(folder_of(&mut cx, handle, 0), "open");
+    assert_eq!(folder_of(&mut cx, handle, 1), "collapsed", "as it was left");
 }
 
 /// What is collapsed is kept in `app-state.json` and read back at the next
@@ -4437,6 +4484,94 @@ pub(crate) fn a_mirrored_row_is_selected_with_its_session(mut cx: HeadlessAppCon
     );
 }
 
+/// A session that waits is two rows, in Needs you and in its workspace, and a
+/// range counts each as a place of its own: a `⇧`-click and `⇧↓` from the row
+/// in the workspace run over the workspace's rows, not over Needs you's, and
+/// the keyboard lands on the workspace's row. A range replaces the one before
+/// it, the rows toggled with `⌘` stay, `⇧↑` after `⇧↓` shrinks it, and on a
+/// session not saved yet the keyboard moves on without selecting it.
+#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+pub(crate) fn ranges_run_over_the_rows_as_drawn_and_replace_each_other(mut cx: HeadlessAppContext) {
+    let rig = states(&mut cx, 1440.);
+    let handle = rig.handle;
+    render(&mut cx, handle);
+    // The workspaces' rows, as the rail's board lists them: the empty session
+    // that is not saved, then `s-run`, `s-1`, `s-2`, and the coco workspace's
+    // `s-bridge` (waiting, so in Needs you too) and `s-3`.
+    let rows: Vec<String> = (0..6).map(|at| rig.row(&mut cx, at).0).collect();
+    assert_eq!(rows[4], "Refactor the bridge", "{rows:?}");
+
+    // A plain click, then `⇧`-click on the waiting session's row in its
+    // workspace: the rows between them in the workspace, `s-1` and `s-2`
+    // among them, and nothing of what Needs you lists after it.
+    click(&mut cx, handle, ("session", 1_usize));
+    shift_click(&mut cx, handle, ("session", 4_usize));
+    assert_eq!(
+        selected_now(&mut cx, &rig),
+        ["s-run", "s-1", "s-2", "s-bridge"]
+    );
+
+    // A range replaces the one before it.
+    shift_click(&mut cx, handle, ("session", 2_usize));
+    assert_eq!(selected_now(&mut cx, &rig), ["s-run", "s-1"]);
+
+    // The rows toggled with `⌘` stay when the range moves.
+    click(&mut cx, handle, ("session", 1_usize));
+    cmd_click(&mut cx, handle, ("session", 5_usize));
+    shift_click(&mut cx, handle, ("session", 1_usize));
+    assert_eq!(
+        selected_now(&mut cx, &rig),
+        ["s-3", "s-run", "s-1", "s-2", "s-bridge"],
+        "from the row toggled to the one clicked"
+    );
+    shift_click(&mut cx, handle, ("session", 3_usize));
+    assert_eq!(
+        selected_now(&mut cx, &rig),
+        ["s-3", "s-2", "s-bridge"],
+        "the range is the toggled row's to this one"
+    );
+    click(&mut cx, handle, ("session", 1_usize));
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+
+    // `⇧↓` from the waiting session's row in its workspace goes to the next
+    // row of that workspace, not to Needs you's.
+    cx.update(|cx| {
+        rig.shell
+            .update(cx, |shell, cx| shell.focus_session_row("s-bridge", cx));
+    });
+    render(&mut cx, handle);
+    press(&mut cx, handle, "shift-down");
+    assert_eq!(selected_now(&mut cx, &rig), ["s-bridge", "s-3"]);
+    let focused = |cx: &mut HeadlessAppContext, key: &str| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            rig.shell.read(cx).row_is_focused(key, window)
+        })
+        .unwrap()
+    };
+    assert!(
+        focused(&mut cx, "s-3"),
+        "the workspace's row, not Needs you's"
+    );
+    // `⇧↑` takes it back.
+    press(&mut cx, handle, "shift-up");
+    assert_eq!(selected_now(&mut cx, &rig), ["s-bridge"], "it shrinks");
+    assert!(focused(&mut cx, "s-bridge"));
+    press(&mut cx, handle, "escape");
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+
+    // On a session not saved yet nothing is selected, and the keyboard goes on
+    // to the next row that can be.
+    cx.update(|cx| {
+        rig.shell
+            .update(cx, |shell, cx| shell.focus_session_row("open-0", cx));
+    });
+    render(&mut cx, handle);
+    assert!(focused(&mut cx, "open-0"));
+    press(&mut cx, handle, "shift-down");
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+    assert!(focused(&mut cx, "s-run"), "it moved on");
+}
+
 /// The words of the menu of the row at `at` of the column, opened with a
 /// right click.
 fn menu_of_row(cx: &mut HeadlessAppContext, rig: &Rig, at: usize) -> Vec<String> {
@@ -4567,7 +4702,7 @@ pub(crate) fn closing_the_selection_leaves_a_session_in_use(mut cx: HeadlessAppC
     assert_eq!(asked(&mut cx, &rig), None, "Close asks nothing");
     assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
     wait_for(&mut cx, handle, "the words", |cx| {
-        shown_notices(cx, &rig).contains(&"Closed 1 session; 1 in use stays.".to_string())
+        shown_notices(cx, &rig).contains(&"Closed 1 session; 1 session in use stays.".to_string())
     });
     assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 1);
     // Closing leaves them saved and listed.

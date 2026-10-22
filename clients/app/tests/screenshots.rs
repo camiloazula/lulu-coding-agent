@@ -385,7 +385,7 @@ mod macos {
         sidebar::the_strip_is_the_windows_handle(context());
         sidebar::the_strip_says_where_you_are(context());
         sidebar::the_workspace_header_swaps_its_branch_for_a_menu(context());
-        sidebar::a_workspace_folds_to_its_header(context());
+        sidebar::a_workspace_collapses_to_its_header(context());
         sidebar::the_list_shows_the_newest_six_and_the_rest_on_request(context());
         sidebar::renaming_and_deleting(context());
         sidebar::renaming_from_the_keyboard(context());
@@ -414,6 +414,7 @@ mod macos {
     fn selection_flows() {
         sidebar::selecting_rows_with_the_pointer_and_the_keyboard(context());
         sidebar::a_mirrored_row_is_selected_with_its_session(context());
+        sidebar::ranges_run_over_the_rows_as_drawn_and_replace_each_other(context());
         sidebar::archiving_the_selection_leaves_a_session_in_use(context());
         sidebar::closing_the_selection_leaves_a_session_in_use(context());
         sidebar::deleting_the_selection_asks_once(context());

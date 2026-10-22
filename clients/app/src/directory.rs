@@ -330,8 +330,8 @@ pub fn listing(entries: Vec<Entry>, all: bool) -> Listing {
 /// the rows whose state is `waiting on you`, `stopped early` or `done`,
 /// newest activity first, each as `(its workspace, the row)` with the
 /// workspace's name after the state in its meta (`waiting on you · coco-mcp`).
-/// The rows stay in their workspaces too, folded or not. `groups` gives each
-/// workspace's place, name and every row.
+/// The rows stay in their workspaces too, whether a fold or a collapse hides
+/// them or not. `groups` gives each workspace's place, name and every row.
 #[must_use]
 pub fn needs_you<'a>(
     groups: impl IntoIterator<Item = (usize, &'a str, &'a [Entry])>,

@@ -6,11 +6,14 @@
 //!
 //! The selection is kept by session id, in the order it was made, and is
 //! never more than the rows drawn: a session that leaves the lists, a fold
-//! that hides it, a search, another view and the rail all take it out of the
-//! selection, so nothing is done to a row you cannot see. Only a saved session
-//! (a row with an id) can be selected, and a session shown twice (Needs you's
-//! mirror and its workspace's row) is selected once and drawn selected in
-//! both.
+//! or a collapsed workspace that hides it, a search, another view and the rail
+//! all take it out of the selection, so nothing is done to a row you cannot
+//! see. Only a saved session (a row with an id) can be selected, and a session
+//! shown twice (Needs you's mirror and its workspace's row) is selected once
+//! and drawn selected in both. A `⇧` range runs over the rows as drawn, the
+//! mirror and the row each a place of their own, from the row (not the
+//! session) last clicked, and replaces the range before it; the rows toggled
+//! with `⌘` stay.
 //!
 //! Every action names its sessions when the menu opens and clears the
 //! selection when it is chosen. What it does to each one is the single
@@ -26,7 +29,7 @@ use std::sync::Arc;
 use gpui_kit::{App, Context, Window};
 
 use super::closing::{in_use_stay, sessions, Ask, Closing};
-use super::{archived_key, needs_key, row_key, Shell};
+use super::{archived_key, Shell};
 
 /// The sessions a menu is for when it is opened on one of several selected.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +40,13 @@ pub(in crate::views) struct Picked {
     pub open: usize,
 }
 
+/// A row a selection may be made over: its key, and the id of its session
+/// when it is saved.
+struct Pickable {
+    key: String,
+    id: Option<String>,
+}
+
 /// How many titles the Delete ask names before `and N more`.
 const NAMED: usize = 3;
 
@@ -45,10 +55,7 @@ fn closed_words(closed: usize, staying: usize) -> String {
     match (closed, staying) {
         (0, staying) => in_use_stay(staying),
         (closed, 0) => format!("Closed {}", sessions(closed)),
-        (closed, staying) => {
-            let verb = if staying == 1 { "stays" } else { "stay" };
-            format!("Closed {}; {staying} in use {verb}.", sessions(closed))
-        }
+        (closed, staying) => format!("Closed {}; {}", sessions(closed), in_use_stay(staying)),
     }
 }
 
@@ -82,45 +89,33 @@ impl Shell {
         id.is_some_and(|id| self.selection.iter().any(|picked| picked == id))
     }
 
-    /// The rows a selection may hold, in the order they are drawn: the id of
-    /// each saved session once and the key of the row that draws it first
-    /// (Needs you's mirror comes before its workspace's row). Nothing in the
-    /// rail, the search's results, or a row the fold hides.
-    fn selectable(&self, cx: &App) -> Vec<(String, String)> {
+    /// The rows a selection may be made over, in the order they are drawn
+    /// (`drawn_rows`, or the Archived view's rows): each row by its key, with
+    /// the id of its session when it is saved. Needs you's mirror of a session
+    /// and its row in the workspace are two entries with one id. Nothing in
+    /// the rail or the search's results.
+    fn selectable(&self, cx: &App) -> Vec<Pickable> {
         if self.compact || !self.search.query.trim().is_empty() {
             return Vec::new();
         }
-        let mut rows: Vec<(String, String)> = Vec::new();
         if self.archived_shown() {
-            for (_, group) in self.archived_view() {
-                rows.extend(group.iter().map(|row| (row.id.clone(), archived_key(row))));
-            }
-            return rows;
+            return self
+                .archived_view()
+                .iter()
+                .flat_map(|(_, rows)| rows.iter())
+                .map(|row| Pickable {
+                    key: archived_key(row),
+                    id: Some(row.id.clone()),
+                })
+                .collect();
         }
-        let sidebar = self.sidebar(cx);
-        let mut seen = HashSet::new();
-        let mut add = |entry: &crate::directory::Entry, key: String| {
-            if let Some(id) = entry.id.as_ref().filter(|id| seen.insert((*id).clone())) {
-                rows.push((id.clone(), key));
-            }
-        };
-        for (_, entry) in &sidebar.needs {
-            add(entry, needs_key(entry));
-        }
-        if self.time_shown() {
-            for day in &sidebar.days {
-                for (_, entry) in day.shown() {
-                    add(entry, row_key(entry));
-                }
-            }
-        } else {
-            for (_, listing) in &sidebar.groups {
-                for entry in listing.shown() {
-                    add(entry, row_key(entry));
-                }
-            }
-        }
-        rows
+        self.drawn_rows(&self.sidebar(cx))
+            .into_iter()
+            .map(|row| Pickable {
+                key: row.key,
+                id: row.entry.id,
+            })
+            .collect()
     }
 
     /// Take out of the selection what the sidebar does not draw as a row any
@@ -129,8 +124,13 @@ impl Shell {
         if self.selection.is_empty() {
             return;
         }
-        let drawn: HashSet<String> = self.selectable(cx).into_iter().map(|(id, _)| id).collect();
+        let drawn: HashSet<String> = self
+            .selectable(cx)
+            .into_iter()
+            .filter_map(|row| row.id)
+            .collect();
         self.selection.retain(|id| drawn.contains(id));
+        self.ranged.retain(|id| drawn.contains(id));
     }
 
     /// Clear the selection and the row it grows from; whether there was a
@@ -138,6 +138,7 @@ impl Shell {
     pub(in crate::views) fn clear_selection(&mut self, cx: &mut Context<Self>) -> bool {
         let had = !self.selection.is_empty();
         self.selection.clear();
+        self.ranged.clear();
         self.anchor = None;
         if had {
             cx.notify();
@@ -145,17 +146,27 @@ impl Shell {
         had
     }
 
-    /// A plain click on a row: the selection goes, and the row is where a
-    /// `⇧`-click selects from.
-    pub(in crate::views) fn click_row(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
+    /// A plain click on the row `key`: the selection goes, and the row is
+    /// where a `⇧`-click selects from.
+    pub(in crate::views) fn click_row(&mut self, key: &str, cx: &mut Context<Self>) {
         self.clear_selection(cx);
-        self.anchor = id.map(str::to_string);
+        self.anchor = Some(key.to_string());
     }
 
-    /// `⌘`-click: the session `id` joins the selection, or leaves it; it is
-    /// where a `⇧`-click selects from.
-    pub(in crate::views) fn toggle_selected(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.selectable(cx).iter().all(|(row, _)| row != id) {
+    /// `⌘`-click on the row `key` of the session `id`: it joins the selection,
+    /// or leaves it; the row is where a `⇧`-click selects from, and the range
+    /// before it is the selection's own from now on.
+    pub(in crate::views) fn toggle_selected(
+        &mut self,
+        key: &str,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .selectable(cx)
+            .iter()
+            .all(|row| row.id.as_deref() != Some(id))
+        {
             return;
         }
         if self.is_selected(Some(id)) {
@@ -163,82 +174,100 @@ impl Shell {
         } else {
             self.selection.push(id.to_string());
         }
-        self.anchor = Some(id.to_string());
+        self.ranged.clear();
+        self.anchor = Some(key.to_string());
         cx.notify();
     }
 
-    /// `⇧`-click: every row from the one last clicked to `id`, as drawn, joins
-    /// the selection. With no row clicked yet it selects `id` alone.
-    pub(in crate::views) fn select_to(&mut self, id: &str, cx: &mut Context<Self>) {
+    /// Make the rows `from` to `to` of `order` the selection's range: what the
+    /// range before held and the `⌘`-toggled rows did not is taken off, and
+    /// every saved row from one to the other joins. A range replaces the one
+    /// before it, as Finder's does.
+    fn select_range(&mut self, order: &[Pickable], from: usize, to: usize) {
+        let before = std::mem::take(&mut self.ranged);
+        self.selection.retain(|id| !before.contains(id));
+        for row in &order[from.min(to)..=from.max(to)] {
+            if let Some(id) = row.id.as_ref().filter(|id| !self.is_selected(Some(id))) {
+                self.selection.push(id.clone());
+                self.ranged.push(id.clone());
+            }
+        }
+    }
+
+    /// `⇧`-click on the row `key`: the range from the row last clicked to this
+    /// one, as drawn, is selected, and replaces the range before it. With no
+    /// row clicked yet it selects the row alone.
+    pub(in crate::views) fn select_to(&mut self, key: &str, cx: &mut Context<Self>) {
         let order = self.selectable(cx);
-        let Some(to) = order.iter().position(|(row, _)| row == id) else {
+        let Some(to) = order.iter().position(|row| row.key == key) else {
             return;
         };
         let from = self
             .anchor
             .as_deref()
-            .and_then(|anchor| order.iter().position(|(row, _)| row == anchor));
-        let Some(from) = from else {
-            self.anchor = Some(id.to_string());
-            if !self.is_selected(Some(id)) {
-                self.selection.push(id.to_string());
-            }
-            cx.notify();
-            return;
-        };
-        let (low, high) = (from.min(to), from.max(to));
-        for (row, _) in &order[low..=high] {
-            if !self.is_selected(Some(row)) {
-                self.selection.push(row.clone());
-            }
-        }
+            .and_then(|anchor| order.iter().position(|row| row.key == anchor));
+        let from = from.unwrap_or_else(|| {
+            self.anchor = Some(key.to_string());
+            to
+        });
+        self.select_range(&order, from, to);
         cx.notify();
     }
 
     /// `⌘A` on a row: every row drawn.
     pub(in crate::views) fn select_all(&mut self, cx: &mut Context<Self>) {
         let order = self.selectable(cx);
-        for (row, _) in &order {
-            if !self.is_selected(Some(row)) {
-                self.selection.push(row.clone());
+        for id in order.iter().filter_map(|row| row.id.as_ref()) {
+            if !self.is_selected(Some(id)) {
+                self.selection.push(id.clone());
             }
         }
+        self.ranged.clear();
         if self.anchor.is_none() {
-            self.anchor = order.first().map(|(row, _)| row.clone());
+            self.anchor = order.first().map(|row| row.key.clone());
         }
         cx.notify();
     }
 
-    /// `⇧↓` and `⇧↑` on the row of the session `id`: it joins the selection
-    /// first, then the keyboard moves `by` rows among those that can be
-    /// selected and that row joins too.
+    /// `⇧↓` and `⇧↑` on the row `key`: the keyboard moves `by` rows, to the
+    /// next that has a saved session, and the range from the row the
+    /// selection grows from to it is selected, replacing the range before it
+    /// (so `⇧↑` after `⇧↓` shrinks). With nothing selected the row the
+    /// keyboard is on is where it grows from. On a row not saved yet, with
+    /// nothing to extend, the keyboard moves on without selecting it.
     pub(in crate::views) fn extend_selection(
         &mut self,
-        id: Option<&str>,
+        key: &str,
         by: isize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(id) = id else {
-            return;
-        };
         let order = self.selectable(cx);
-        let Some(at) = order.iter().position(|(row, _)| row == id) else {
+        let Some(at) = order.iter().position(|row| row.key == key) else {
             return;
         };
-        if self.selection.is_empty() || self.anchor.is_none() {
-            self.anchor = Some(id.to_string());
-        }
-        if !self.is_selected(Some(id)) {
-            self.selection.push(id.to_string());
-        }
-        if let Some((row, key)) = at.checked_add_signed(by).and_then(|to| order.get(to)) {
-            if !self.is_selected(Some(row)) {
-                self.selection.push(row.clone());
+        let saved = |row: &Pickable| row.id.is_some();
+        let target = if by < 0 {
+            (0..at).rev().find(|to| saved(&order[*to]))
+        } else {
+            (at + 1..order.len()).find(|to| saved(&order[*to]))
+        };
+        let from = self
+            .anchor
+            .as_deref()
+            .filter(|_| !self.selection.is_empty());
+        let from = from.and_then(|anchor| order.iter().position(|row| row.key == anchor));
+        match from {
+            Some(from) => self.select_range(&order, from, target.unwrap_or(at)),
+            // Nothing to extend from a row that cannot be selected.
+            None if !saved(&order[at]) => {}
+            None => {
+                self.anchor = Some(key.to_string());
+                self.select_range(&order, at, target.unwrap_or(at));
             }
-            if let Some(handle) = self.row_handle(key) {
-                window.focus(handle, cx);
-            }
+        }
+        if let Some(handle) = target.and_then(|to| self.row_handle(&order[to].key)) {
+            window.focus(handle, cx);
         }
         cx.notify();
     }
@@ -274,26 +303,12 @@ impl Shell {
         }
     }
 
-    /// The name of a session in the lists, saved or archived: its id when no
-    /// list has it.
-    fn title_listed(&self, id: &str) -> String {
-        self.groups
-            .iter()
-            .flat_map(|group| group.saved.iter().chain(&group.archived))
-            .find(|row| row.id == id)
-            .map_or_else(|| id.to_string(), |row| row.title.clone())
-    }
-
-    /// The worktrees the sessions `ids` are in, as `(workspace, name)`, each
-    /// once.
+    /// The worktrees the sessions `ids` are in, as `(workspace, name)`;
+    /// `leave_window` takes each once.
     fn trees_of(&self, ids: &[String], cx: &App) -> Vec<(PathBuf, String)> {
-        let mut found: Vec<(PathBuf, String)> = ids
-            .iter()
+        ids.iter()
             .filter_map(|id| self.worktree_of(id, cx))
-            .collect();
-        found.sort();
-        found.dedup();
-        found
+            .collect()
     }
 
     /// Of `ids`, the sessions a turn runs or waits in, and the others.
@@ -363,7 +378,21 @@ impl Shell {
             }
             return;
         }
-        let titles: Vec<String> = idle.iter().map(|id| self.title_listed(id)).collect();
+        // What the sidebar calls each, else its saved or archived name: an open
+        // session saved since the lists were read is still its first message.
+        let entries = self.all_entries(cx);
+        let titles: Vec<String> = idle
+            .iter()
+            .map(|id| {
+                entries
+                    .iter()
+                    .flat_map(|(_, listed)| listed)
+                    .find(|entry| entry.id.as_deref() == Some(id))
+                    .map(|entry| entry.title.clone())
+                    .or_else(|| self.title_of_saved(id))
+                    .unwrap_or_else(|| id.clone())
+            })
+            .collect();
         let ask = Ask {
             title: format!("Delete {}?", sessions(idle.len())),
             body: delete_body(&titles, staying),
@@ -471,8 +500,14 @@ mod tests {
     fn close_says_how_many_closed_and_how_many_in_use_stay() {
         assert_eq!(closed_words(2, 0), "Closed 2 sessions");
         assert_eq!(closed_words(1, 0), "Closed 1 session");
-        assert_eq!(closed_words(2, 1), "Closed 2 sessions; 1 in use stays.");
-        assert_eq!(closed_words(1, 2), "Closed 1 session; 2 in use stay.");
+        assert_eq!(
+            closed_words(2, 1),
+            "Closed 2 sessions; 1 session in use stays."
+        );
+        assert_eq!(
+            closed_words(1, 2),
+            "Closed 1 session; 2 sessions in use stay."
+        );
         assert_eq!(closed_words(0, 2), "2 sessions in use stay.");
     }
 

@@ -79,10 +79,17 @@ impl Shell {
     /// Show `view` in the sidebar's column. Every view brings the sidebar back
     /// if it was hidden and leaves the search, whose results would hide it; the
     /// Archived view reads its lists. A way of grouping is kept between
-    /// launches, the Archived view is not.
+    /// launches, the Archived view is not. By time has no headers, so a
+    /// workspace may have been collapsed under the session in front: coming
+    /// back to By workspace opens its workspace, and its row is in sight.
     pub fn show_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menu(cx);
         self.clear_selection(cx);
+        if view == View::Workspaces && self.view != View::Workspaces {
+            if let Some(group) = self.open.get(self.front).map(|slot| slot.group) {
+                self.reveal_group(group);
+            }
+        }
         self.view = view;
         if let Some(by) = view.group_by() {
             self.group_by = by;
@@ -530,11 +537,14 @@ impl Shell {
             .collect();
         places.sort_unstable();
         let front_goes = places.contains(&self.front);
-        let landing = self
-            .open
-            .get(self.front)
-            .and_then(|slot| self.groups.get(slot.group))
+        let landing_group = self.open.get(self.front).map(|slot| slot.group);
+        let landing = landing_group
+            .and_then(|group| self.groups.get(group))
             .map(|group| group.path.clone());
+        // Which workspaces are collapsed is the person's: the one the window
+        // lands in opens, and no other does for the session that is in front
+        // on the way there.
+        let collapsed: Vec<bool> = self.groups.iter().map(|group| group.collapsed).collect();
         self.begin_change(ids);
         if self
             .renaming
@@ -551,6 +561,14 @@ impl Shell {
         };
         if let Some(path) = landing.filter(|_| front_goes) {
             self.new_session(path, window, cx);
+            for (at, was) in collapsed.into_iter().enumerate() {
+                if Some(at) != landing_group {
+                    if let Some(group) = self.groups.get_mut(at) {
+                        group.collapsed = was;
+                    }
+                }
+            }
+            self.keep_soon(cx);
         }
         self.after_close(cx);
         // The sessions still open (a running one stays) keep the worktrees they

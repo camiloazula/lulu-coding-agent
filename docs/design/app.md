@@ -174,6 +174,7 @@ window, that each icon is 14 px wide and high.
 | none | three dots (`ellipsis`), the button's colour | a session row's menu (§7) |
 | none | a trash can (`trash`), `err` in the menu | Delete a session (§7) |
 | none | a folder (`folder`), the button's colour | Reveal a session's folder (§7) |
+| none | a folder, closed (`folder`) or open (`folder-open`), `muted` | a workspace's header, collapsed or open (§7) |
 | none | a git branch (`git-branch`), `hint` | the branch in the strip (§7); the idle glyph of a session in a worktree, `⎇` (§7) |
 
 - **The ring turns with the window's tick**, not with an animation of its
@@ -197,14 +198,15 @@ window, that each icon is 14 px wide and high.
   copy (a path, or a session's id), edit (a queued message, and **Rename** in a
   session's menu: the one pencil), remove, close, a pasted text's file, **Resume**
   on Pick up (a play triangle, `accent`), a starter's arrow (`accent`), and the
-  session row's own (#517; the table above): `Chrome::More`, `Delete`, `Folder`
-  and `PaneToggle` (Trash and Folder are added in `assets.rs`), and the
+  session row's own (#517; the table above): `Chrome::More`, `Delete`, `Folder`,
+  `FolderOpen` and `PaneToggle` (Trash, Folder and FolderOpen, the open folder of a workspace's header, are added in `assets.rs`), and the
   archive's (#536): `Chrome::Archive` (a box), `Restore` (the box with an arrow
   out of it), `Back` (a left arrow, the Archived view's way back), `View` (the
   view menu's sliders, at the right of the search) and `Checked` (the view in
   use, in that menu) and `Time` (By time's calendar, in that menu; Lucide's, added in `assets.rs`). `▸ N more` and
   `▾ Show fewer` use the fold's chevrons, right while the list is folded to the
-  newest six and down once it lists all, as a turn's do.
+  newest six and down once it lists all, as a turn's do. (The list folds; a
+  workspace collapses, and shows it with its folder, not a chevron.)
   The tick in a checked box is 10 px.
 
 The sidebar uses the same icons for a session's state. Every icon-only
@@ -277,7 +279,7 @@ actions (open in editor, copy); every one of them has a key too.
 window is not in front posts a notification with the session's name and,
 for a question, its title and Allow once / Deny; the dock badge counts
 sessions waiting on you. Window size, the pane's width and the sidebar's
-state (which workspaces are folded among it) are kept between launches, and so are whether the pane was open and on
+state, which workspaces are collapsed among it, are kept between launches, and so are whether the pane was open and on
 which tab (of the session in front when the app was left; it comes back on the
 first session of the next launch) and the Settings window's size. Sound is off
 by default.
@@ -345,7 +347,7 @@ by default.
   session's title and transcript, with the **view menu**'s button (a sliders
   icon, 28 px, `hint`, `accent` while the column is not the workspaces') at its
   right (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
-  then **NEEDS YOU**, then each open workspace as a group, a folder, its name and branch
+  then **NEEDS YOU**, then each open workspace as a group, a folder icon, its name and branch
   and a new-session button, its sessions under it (or, in the By time view
   below, every workspace's sessions under the day groups). A header's branch gives way, under
   the pointer or with the keyboard on it, to `…` in the same place (nothing is
@@ -365,30 +367,39 @@ by default.
   the fold's chevron that lists the rest and says `▾ Show fewer`; the choice
   is not kept between launches (search reaches every session either way). A
   session that comes to the front (a click, the palette, a search hit, a
-  notification, Needs you's row) always has its row in sight: if the fold hides
-  it, the fold opens, and if its workspace is folded away, that opens
-  (`Shell::switch_to`, as Rename opens them), and the person folds them again
-  if they like. At the bottom: Open workspace…, Settings, Skills,
+  notification, Needs you's row) always has its row in sight: if the list's fold hides
+  it, the fold opens, and if its workspace is collapsed, that opens
+  (`Shell::switch_to`, as Rename opens them), and the person folds or collapses
+  them again if they like. At the bottom: Open workspace…, Settings, Skills,
   Help.
-  - **Every workspace folds** (#549). A header begins with a folder icon (14 px,
+  - **Every workspace collapses** (#549). (The word is the workspace's: the
+    list of sessions *folds*, `▸ N more`; a workspace *collapses* to its
+    header.) A header begins with a folder icon (14 px,
     `muted` as the name, `folder-open` while the workspace is open and `folder`,
-    closed, while it is folded) in the column of a row's glyph. A click on the
-    header folds the workspace to it, or opens it: its session rows and its
+    closed, while it is collapsed) in the column of a row's glyph. A click on the
+    header collapses the workspace to it, or opens it: its session rows and its
     `▸ N more` row are not drawn, the header keeps its gap, its branch, `…` and
-    `+`. The `+` and the `…` are buttons of their own and do not fold; a drag of
-    the header, which arranges the workspaces, folds nothing. From the keyboard,
-    with the header focused, `⏎` and space fold or open, `←` folds and `→` opens;
+    `+`. The `+` and the `…` are buttons of their own and do not collapse, and
+    neither does a `⌘`- or `⇧`-click, which is the selection's; a drag of
+    the header, which arranges the workspaces, collapses nothing. From the keyboard,
+    with the header focused, `⏎` and space collapse or open, `←` collapses and `→` opens;
     `↑` `↓` `⇥` go on to the next stop, which is the next header while the
-    workspace is folded (the keyboard's order is what is drawn). Needs you still
+    workspace is collapsed (the keyboard's order is what is drawn), and `esc`
+    clears a selection before it leaves the rows. Needs you still
     mirrors the workspace's waiting rows (nothing leaves it), and `⌘1…9` counts
-    the rows drawn, so a folded workspace has no number. A session that comes
+    the rows drawn, so a collapsed workspace has no number. A session that comes
     to the front opens its workspace (a row of Needs you, `⌘N`, `⌃⇥`, a search
     hit, a new session, Rename), except the first session of a launch, which
-    leaves the workspace as it was kept. Which workspaces are folded is kept:
+    leaves the workspace as it was kept; archiving or deleting the session in
+    front opens only the workspace the window lands in, never another it passes
+    through. Which workspaces are collapsed is kept:
     `collapsed`, the paths as `workspaces` keeps them, in `app-state.json` (an
-    empty list is not written), and the next launch draws them folded. The By time
-    view has no headers and no folding, and the rail (under 1180 px) lists the open
-    sessions whatever is folded.
+    empty list is not written, and one that cannot be read is none: the rest of
+    the file is kept), and the next launch draws them collapsed. The By time
+    view has no headers and nothing to collapse, so the session in front may be
+    in a workspace that was collapsed before; coming back to By workspace opens
+    that workspace. The rail (under 1180 px) lists the open
+    sessions whatever is collapsed.
   - **Needs you** (`hint`, 11 px, semibold, as every heading, with the count in
     an `accent_soft` pill) is a section above the workspace groups that lists,
     across every workspace, the rows whose state is `waiting on you`, `stopped
@@ -398,13 +409,13 @@ by default.
     title, which says which session wants you, has the room). A mirrored row never
     carries the `accent` bar: it marks the one session in front, in its
     workspace's row. It **mirrors** them: each row is in
-    its workspace too, folded away or not, and nothing leaves it. A click opens
+    its workspace too, collapsed or not, and nothing leaves it. A click opens
     the session and the states clear as they always do (`done` when the session
     is in front with the window in front, `stopped early` with the next turn,
     `waiting on you` with the answer), so the row goes with them; the section is
     not drawn when it is empty. A mirrored row's menu has no
     Rename (the title is edited in the row of its workspace, which the fold
-    or the folded header opens if it hides it); the dock badge is unchanged.
+    or the collapse opens if it hides it); the dock badge is unchanged.
   - **One row.** An open or a saved session is drawn the same: a state glyph
     (§5), its title (what it was named, else its first message) and, at the
     right, its meta: when it was last used or what it is doing (`running`,
@@ -439,7 +450,7 @@ by default.
     last, to the composer; before the first, to the search field); `⏎` or space
     opens the row's session, `F2` renames, `⌘⌫` asks to delete, `⌘.` (also the
     context-menu key and `⇧F10`) opens its menu (on a workspace's header `⏎`,
-    space, `←` and `→` fold and open it, above), `⇧↓` `⇧↑` and `⌘A` select
+    space, `←` and `→` collapse and open it, above), `⇧↓` `⇧↑` and `⌘A` select
     (below), `esc` goes back to the composer; with the menu up, `esc` closes it
     first, and with rows selected it clears them first. Help names each.
   - **Rename** edits the title in the row: it becomes a field with an `accent`
@@ -480,18 +491,26 @@ by default.
     archive it says `Nothing to archive in <workspace>.` and asks nothing.
   - **Select** (#549) several sessions and act on them together. `⌘`-click on a
     row adds it to the selection or takes it off; `⇧`-click selects from the row
-    last clicked (plainly or with `⌘`) to this one, over the rows as drawn
-    (Needs you's mirrors first, each session once); a plain click opens the
-    session as it does and clears the selection. With a row's keys: `⇧↓` and
-    `⇧↑` put the row in the selection and extend it as they move, `⌘A` selects
+    last clicked (plainly or with `⌘`: the row, not the session) to this one,
+    over the rows as drawn, Needs you's mirrors first, a mirror and its
+    workspace's row each a place of their own. **A `⇧` range replaces the
+    previous one** (Finder's rule): the selection is the rows toggled with `⌘`
+    plus the range from the row it grows from to here, so `⇧`-click on A to E
+    and then on C leaves A to C and whatever was toggled. A plain click opens
+    the session as it does and clears the selection. With a row's keys: `⇧↓`
+    and `⇧↑` move the keyboard to the next row that can be selected and make the
+    range from where it began to there the range, so `⇧↑` after `⇧↓` shrinks
+    it; on a row that has said nothing, with nothing to extend, they move the
+    keyboard on and select nothing. `⌘A` selects
     every row drawn, `esc` clears the selection when there is one and otherwise
-    goes back to the composer. Only a saved session can be selected: `⌘`-click
+    goes back to the composer (on a header and at the search row's buttons too).
+    Only a saved session can be selected: `⌘`-click
     on a row that has said nothing does nothing, and a range skips it. The
     selection is kept by id, so a session in Needs you and in its workspace is
     selected in both rows; a selected row is `accent_soft` (the row in front
     alone is `raised`), and a selection is never more than the rows drawn: a
-    session that is archived or deleted, a fold that hides it, a search, another
-    view, and the rail (under 1180 px) take it out. With two or more selected,
+    session that is archived or deleted, a fold that hides it, a collapsed
+    workspace, a search, another view, and the rail (under 1180 px) take it out. With two or more selected,
     the menu of a selected row (`…`, a right click, `⌘.`) is the selection's:
     `Archive 3 sessions`, `Close 2 sessions` (the open ones, only when one is
     open), a separator and `Delete 3 sessions…` in `err`; a right click on a row
@@ -502,7 +521,7 @@ by default.
     uncommitted is removed and the rest are kept and counted; the notice is
     `Archived 3 sessions`. **Close N** closes the open sessions that are idle,
     through the Close path and without asking, and says how many stay
-    (`Closed 2 sessions; 1 in use stays.`). **Delete N…** asks once on the Close
+    (`Closed 2 sessions; 1 session in use stays.`). **Delete N…** asks once on the Close
     ask's card, `Delete 3 sessions?` over the first three titles and `and 2
     more` (and `1 session in use stays.` when one runs, which is left out),
     Delete and Keep; only its button deletes (`⏎`, `esc` and the close keys
@@ -613,6 +632,9 @@ by default.
     stays a mirror: its rows are in their day group too. The fold is per day
     group: the newest six, then `▸ N more` (`▾ Show fewer`), not kept between
     launches; a session that comes to the front opens the group that hides it.
+    By time has no headers, so it has nothing to collapse either; coming back
+    to By workspace opens the workspace of the session in front, if it was
+    collapsed, so its row is in sight.
     The row is the workspaces' row (glyph, title, `…`, the same
     menu), so Rename, Archive, Close and Delete… work in it. `⌘1…9` counts the
     rows as drawn, Needs you's never. The rail (under 1180 px) has no view to
@@ -676,8 +698,8 @@ by default.
     window keeps (`workspaces` in `app-state.json`). A session is not dragged
     and no order of sessions is kept. `⌘1…9` counts the rows in the order
     drawn (the workspace groups', or the day groups', the rows the fold shows,
-    none of a folded workspace), never Needs you's, which would count them
-    twice. Folding a workspace is not arranging it: it is kept as a state of
+    none of a collapsed workspace), never Needs you's, which would count them
+    twice. Collapsing a workspace is not arranging it: it is kept as a state of
     the workspace, not as a place in the list.
   - **No count on a workspace.** The header carries no unread pill: Needs you
     says which session, not how many turns.
@@ -1214,7 +1236,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the twenty-nine boards again and writes the references that no longer match
+renders the thirty boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -1233,7 +1255,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Twenty-nine boards, fifty-eight references (each board is `app-<name>-dark.png` and
+Thirty boards, sixty references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -1259,7 +1281,7 @@ Twenty-nine boards, fifty-eight references (each board is `app-<name>-dark.png` 
 | Help window | `app-help-dark.png`, `app-help-light.png` | 1040 × 720 | The sections, Keys by context with the key first on each row |
 | File dialog | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the dialog centred on the workspace shaped like the palette, its filter first with `clients/cli/src/` as a muted prefix before `tu`, the names that start with it first, a folder among them, the matched letters in `accent` bold and their folder muted, `folder · 3 files` or a size on the right, two rows checked, and the workspace with `2 selected` on the footer's left and the keys on its right |
 | Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): NEEDS YOU with a session that ended and one that waits, each with its workspace after the state; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; each workspace's header with the open folder before its name; a row under the pointer with its `…` alone in the meta's place and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
-| Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, the first workspace folded to its header (the closed folder, its branch, no row) and the pointer on the second workspace's header, which is open (the open folder): its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Archive all done, Close workspace) (§7) |
+| Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, the first workspace collapsed to its header (the closed folder, its branch, no row) and the pointer on the second workspace's header, which is open (the open folder): its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Archive all done, Close workspace) (§7) |
 | Sidebar, selection | `app-sidebar-selection-dark.png`, `app-sidebar-selection-light.png` | 1440 × 900 | The Sidebar board's window with two open sessions selected (#549, §7): the one that ended and the one in front, `accent_soft` in their rows and the first also in Needs you, each workspace's header with its open folder, the pointer on one of them and the selection's menu open (Archive 2 sessions, Close 2 sessions, a separator, Delete 2 sessions… in `err`) |
 | Sidebar, archived | `app-sidebar-archived-dark.png`, `app-sidebar-archived-light.png` | 1440 × 900 | The Archived view (#536, §7), reached from the view menu at the search field: `← Back to sessions` on top, seven archived sessions of both workspaces by time under TODAY, YESTERDAY, LAST 7 DAYS and OLDER, each meta its time and its workspace, Needs you not drawn though a session waits, and a row's menu open (Restore, Reveal folder, Copy session id, Delete…) |
 | Sidebar, by time | `app-sidebar-time-dark.png`, `app-sidebar-time-light.png` | 1440 × 900 | The By time view (#537, §7), reached from the view menu at the search field: Needs you on top with a session that ended and one that waits (a mirror: both are in their day group too), no workspace header, TODAY with its newest six of eight rows and `▸ 2 more` (a session running, one done and one waiting lead because their agents did something, then the saved ones by time), then YESTERDAY, LAST 7 DAYS and OLDER, each row's meta naming its workspace after the time or the state (`2h ago · lulu-coding-agent`, `running · lulu-coding-agent`; the workspace cut to `…`), the session in front marked, the pointer on a row (its `…` alone in the meta's place), and the `+` at the search row before the view button |
@@ -1483,7 +1505,7 @@ Where several sessions and workspaces differ from the first design, and why:
   reaches the window from a sidebar row (`⌘W`) is handed to the session after
   the window's update ends.
 - **`⌘1…9`** is the nth row the workspaces' groups draw, in order across
-  workspaces (never Needs you's mirror, and not a row the fold hides), and
+  workspaces (never Needs you's mirror, and not a row a fold or a collapse hides), and
   opens the session if it is only saved. **`⌘N`** is a session in the workspace
   of the one in front (the empty one already there if there is one); **`⌥⌘N`**
   makes it a worktree's, never reusing an empty one. **`⌘O`**
@@ -1549,8 +1571,8 @@ Where several sessions and workspaces differ from the first design, and why:
   (`views::settings` remembers it while the app runs; the shell watches that
   and writes it), whether the sidebar is shown, the workspaces and how the sidebar groups the
   sessions (`group_by`: `workspace` or `time`; the default is not written, an
-  unknown value reads as it), and which workspaces are folded (`collapsed`, the
-  paths of the folded ones; an empty list is not written), in
+  unknown value reads as it), and which workspaces are collapsed (`collapsed`, the
+  paths of the collapsed ones, read leniently like `group_by`; an empty list is not written), in
   `app-state.json` in the Lulu home, written off the window's thread 400 ms
   after a change (the sessions' content, and how they are listed, is the memory
   capability's and none of it is in the file: an `order` or `show_all` that an
@@ -1605,13 +1627,15 @@ Where several sessions and workspaces differ from the first design, and why:
   or waiting session stays and refuses, and on fifty-seven sessions it reaches
   every one past the fold and the sidebar's fifty), the Archived view
   (Restore, Delete…, the keys, the rail) and search finding an archived
-  session, marking it and restoring it on opening, walks a workspace folding (a click on the header, `⏎`, space, `←` and `→`, the
-  `+` and `…` that do not fold, the next header as the keyboard's next stop, Needs you
-  still listing a waiting row of a folded workspace, `⌘1…9` counting what is drawn,
-  a session that comes to the front opening its workspace, Rename too, no folding by
-  time, and `collapsed` kept in `app-state.json` and read at the next launch, not
-  written when empty and not undone by the launch's first session), walks selecting (`⌘`-click
-  and `⇧`-click over the rows as drawn, a plain click, `esc`, `⌘A` and `⇧↓` clearing and extending, a session not saved
+  session, marking it and restoring it on opening, walks a workspace collapsing (a click on the header, `⏎`, space, `←` and `→`, the
+  `+` and `…` and the `⌘`- and `⇧`-click that do not collapse, a drag of a header that collapses
+  nothing, the next header as the keyboard's next stop, Needs you
+  still listing a waiting row of a collapsed workspace, `⌘1…9` and `⌘A` counting what is drawn,
+  a selection losing the rows a collapse hides, a session that comes to the front opening its workspace, Rename too, no collapsing by
+  time and the way back from it opening the workspace in front, and `collapsed` kept in `app-state.json` and read at the next launch, not
+  written when empty, not undone by the launch's first session, and read leniently), walks selecting (`⌘`-click
+  and `⇧`-click over the rows as drawn, a range that replaces the one before it, a session that waits and is two rows,
+  a plain click, `esc`, `⌘A` and `⇧↓` `⇧↑` clearing and extending, a row not saved that the keyboard moves past, a session not saved
   that cannot be selected, the selection gone with the view and the search, a
   mirrored row selected with its session, the menu on a selected row and on one
   that is not, Archive N, Close N and Delete N… on real memory with a session
@@ -1621,7 +1645,7 @@ Where several sessions and workspaces differ from the first design, and why:
   clock: one draw of the sidebar for each step and none of the session in
   front, none at all while idle or hidden), Needs you (nothing, a session that
   ended in each workspace, a click that clears the row, the section gone
-  when empty, `⌘1…9` never counting it, a waiting row the fold hides), that
+  when empty, `⌘1…9` never counting it, a waiting row the fold or a collapse hides), that
   a click moves no row and a turn started puts a session on top,
   and, on real memory, a worktree's branch, a drag of a workspace that moves
   no session, and what `app-state.json` keeps of it (no `order`, no

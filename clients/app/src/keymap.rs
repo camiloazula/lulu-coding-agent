@@ -425,8 +425,8 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(
         Sessions,
         "← →",
-        "Fold a workspace",
-        "On a workspace's header in the sidebar: ← folds it to the header, → opens it, ⏎ or space does the other (so does a click); Needs you still lists what waits in it",
+        "Collapse a workspace",
+        "On a workspace's header in the sidebar: ← collapses it to its header, → opens it, ⏎ or space (or a click) collapses or opens it; Needs you still lists what waits in it",
     ),
     Binding::new(
         Sessions,
@@ -456,7 +456,7 @@ pub const BINDINGS: &[Binding] = &[
         Sessions,
         "⌘-click ⇧-click",
         "Select sessions",
-        "In the sidebar: ⌘-click adds a row to the selection or takes it off, ⇧-click selects from the row last clicked; on a row ⇧↓ ⇧↑ extend it, ⌘A selects every row and esc clears it. The row's menu then archives, closes or deletes them together (restores them, in Archived)",
+        "In the sidebar: ⌘-click adds a row to the selection or takes it off; ⇧-click, or ⇧↓ ⇧↑ on a row, selects the rows from the one last clicked to here, and the next ⇧ range replaces that one (the ⌘-clicked rows stay, and ⇧↑ after ⇧↓ shrinks it); ⌘A selects every row and esc clears it. The row's menu then archives, closes or deletes them together (restores them, in Archived)",
     ),
     Binding::new(ReviewPane, "← →", "Previous or next step", ""),
     Binding::new(ReviewPane, "↑ ↓", "Scroll", "Steps: a step's whole content"),

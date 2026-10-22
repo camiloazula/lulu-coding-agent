@@ -245,7 +245,7 @@ fn new_button(
                     match (stroke.key.as_str(), plain) {
                         ("up", true) => shell.move_row_focus(NEW_BUTTON, -1, window, cx),
                         ("down", true) => shell.move_row_focus(NEW_BUTTON, 1, window, cx),
-                        ("escape", true) => shell.leave_rows(cx),
+                        ("escape", true) => shell.escape_rows(cx),
                         _ => return,
                     }
                     window.prevent_default();
@@ -304,7 +304,7 @@ fn view_button(
                     match (stroke.key.as_str(), stroke.modifiers.platform, plain) {
                         ("up", _, true) => shell.move_row_focus(VIEW_MENU, -1, window, cx),
                         ("down", _, true) => shell.move_row_focus(VIEW_MENU, 1, window, cx),
-                        ("escape", _, true) => shell.leave_rows(cx),
+                        ("escape", _, true) => shell.escape_rows(cx),
                         ("menu" | "f10", _, _) | (".", true, _) => {
                             shell.open_view_menu(None, window, cx);
                         }
@@ -539,7 +539,7 @@ fn header(
                                 let by = if stroke.modifiers.shift { -1 } else { 1 };
                                 shell.move_row_focus(&key, by, window, cx);
                             }
-                            ("escape", _, true) => shell.leave_rows(cx),
+                            ("escape", _, true) => shell.escape_rows(cx),
                             ("left", _, true) => shell.set_collapsed(at, true, cx),
                             ("right", _, true) => shell.set_collapsed(at, false, cx),
                             // The context-menu key, `⇧F10` and `⌘.`.
@@ -617,25 +617,12 @@ fn header(
         }))
         // In the branch's place: the workspace's menu.
         .children(shown.then(|| {
-            div()
-                .id(("group-more", at))
-                .test_support()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(22.))
-                .rounded(px(4.))
-                .cursor_pointer()
-                .text_color(if menu_here { text } else { muted })
-                .when(menu_here, |button| button.bg(raised))
-                .hover(move |button| button.bg(raised).text_color(text))
-                .aria_label(more_label)
-                .child(Chrome::More.icon())
-                .on_click(cx.listener(move |shell, _: &ClickEvent, window, cx| {
+            more_button("group-more", at, menu_here, more_label, t).on_click(cx.listener(
+                move |shell, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     shell.open_group_menu(at, None, window, cx);
-                }))
+                },
+            ))
         }))
         .child(
             div()
@@ -660,7 +647,9 @@ fn header(
         // The header's own click, which `⏎` and space make too when the
         // keyboard is on it; the buttons above stop theirs.
         .on_click(cx.listener(move |shell, event: &ClickEvent, _, cx| {
-            if !event.is_right_click() {
+            // A `⌘`- or `⇧`-click is the selection's gesture, not the header's.
+            let keys = event.modifiers();
+            if !event.is_right_click() && !keys.platform && !keys.shift {
                 shell.toggle_collapse(at, cx);
             }
         }))
@@ -829,7 +818,11 @@ fn back_row(
                     match (stroke.key.as_str(), plain) {
                         ("up", true) => shell.move_row_focus(BACK, -1, window, cx),
                         ("down", true) => shell.move_row_focus(BACK, 1, window, cx),
-                        ("escape", true) => shell.leave_archived(cx),
+                        ("escape", true) => {
+                            if !shell.clear_selection(cx) {
+                                shell.leave_archived(cx);
+                            }
+                        }
                         _ => return,
                     }
                     window.prevent_default();
@@ -856,6 +849,7 @@ fn archived_row(
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let key = archived_key(row);
+    let click_key = key.clone();
     let handle = shell.row_handle(&key).cloned();
     let shown = handle
         .as_ref()
@@ -893,7 +887,7 @@ fn archived_row(
                     move |shell, event: &KeyDownEvent, window, cx| {
                         let stroke = &event.keystroke;
                         let plain = !stroke.modifiers.modified();
-                        if select_key(shell, stroke, Some(&keyed.id), window, cx) {
+                        if select_key(shell, stroke, &key, window, cx) {
                             window.prevent_default();
                             cx.stop_propagation();
                             return;
@@ -975,10 +969,12 @@ fn archived_row(
         ))
         .child(archived_actions(number, row, shown, menu_here, t, cx))
         .on_click(cx.listener(move |shell, event: &ClickEvent, window, cx| {
-            if event.is_right_click() || select_click(shell, event, Some(&opened.id), cx) {
+            if event.is_right_click()
+                || select_click(shell, event, &click_key, Some(&opened.id), cx)
+            {
                 return;
             }
-            shell.click_row(Some(&opened.id), cx);
+            shell.click_row(&click_key, cx);
             shell.open_archived(&opened.id, window, cx);
         }))
 }
@@ -1002,7 +998,7 @@ fn archived_actions(
         .mr(px(-4.))
         .when(shown, gpui_kit::Styled::flex)
         .child(
-            more_button(ARCHIVED.more, number, menu_here, t).on_click(cx.listener(
+            more_button(ARCHIVED.more, number, menu_here, "More", t).on_click(cx.listener(
                 move |shell, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     shell.open_archived_menu(&menu_row, None, window, cx);
@@ -1106,6 +1102,7 @@ impl Place {
 fn select_click(
     shell: &mut Shell,
     event: &ClickEvent,
+    key: &str,
     id: Option<&str>,
     cx: &mut Context<Shell>,
 ) -> bool {
@@ -1115,27 +1112,27 @@ fn select_click(
     }
     if let Some(id) = id {
         if keys.platform {
-            shell.toggle_selected(id, cx);
+            shell.toggle_selected(key, id, cx);
         } else {
-            shell.select_to(id, cx);
+            shell.select_to(key, cx);
         }
     }
     true
 }
 
-/// A key of a row that selects: `⇧↓` and `⇧↑` extend the selection from the
-/// row, `⌘A` selects every row drawn. Whether it was one.
+/// A key of the row `key` that selects: `⇧↓` and `⇧↑` extend the selection
+/// from the row, `⌘A` selects every row drawn. Whether it was one.
 fn select_key(
     shell: &mut Shell,
     stroke: &Keystroke,
-    id: Option<&str>,
+    key: &str,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> bool {
     let keys = stroke.modifiers;
     match stroke.key.as_str() {
-        key @ ("up" | "down") if keys.shift && !keys.platform && !keys.control && !keys.alt => {
-            shell.extend_selection(id, if key == "up" { -1 } else { 1 }, window, cx);
+        which @ ("up" | "down") if keys.shift && !keys.platform && !keys.control && !keys.alt => {
+            shell.extend_selection(key, if which == "up" { -1 } else { 1 }, window, cx);
             true
         }
         "a" if keys.platform && !keys.shift && !keys.control && !keys.alt => {
@@ -1171,6 +1168,7 @@ fn session(
     let raised = t.raised;
     let accent_soft = t.accent_soft;
     let key = place.key(&entry);
+    let click_key = key.clone();
     let renaming = !mirror
         && shell
             .renaming()
@@ -1239,7 +1237,7 @@ fn session(
                         let stroke = &event.keystroke;
                         let id = entry.id.as_deref();
                         let plain = !stroke.modifiers.modified();
-                        if select_key(shell, stroke, id, window, cx) {
+                        if select_key(shell, stroke, &key, window, cx) {
                             window.prevent_default();
                             cx.stop_propagation();
                             return;
@@ -1248,11 +1246,7 @@ fn session(
                             ("up", _, true) => shell.move_row_focus(&key, -1, window, cx),
                             ("down", _, true) => shell.move_row_focus(&key, 1, window, cx),
                             // `esc` clears a selection first.
-                            ("escape", _, true) => {
-                                if !shell.clear_selection(cx) {
-                                    shell.leave_rows(cx);
-                                }
-                            }
+                            ("escape", _, true) => shell.escape_rows(cx),
                             // `⏎` and space open it: the click GPUI makes of them.
                             ("f2", _, true) if !mirror => {
                                 if let Some(id) = id {
@@ -1367,10 +1361,10 @@ fn session(
                 return;
             }
             // `⌘`-click and `⇧`-click select; only a saved session can be.
-            if select_click(shell, event, id.as_deref(), cx) {
+            if select_click(shell, event, &click_key, id.as_deref(), cx) {
                 return;
             }
-            shell.click_row(id.as_deref(), cx);
+            shell.click_row(&click_key, cx);
             match (slot, id.clone()) {
                 (Some(at), _) => shell.switch_to(at, window, cx),
                 (None, Some(id)) => shell.open_session(&id, None, window, cx),
@@ -1563,7 +1557,7 @@ fn actions(
         .mr(px(-4.))
         .when(shown && !renaming, gpui_kit::Styled::flex)
         .child(
-            more_button(ids.more, number, menu_here, t).on_click(cx.listener(
+            more_button(ids.more, number, menu_here, "More", t).on_click(cx.listener(
                 move |shell, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     shell.open_menu(group, &menu_entry, mirror, None, window, cx);
@@ -1572,12 +1566,14 @@ fn actions(
         )
 }
 
-/// A row's `…`: 22 px, in `muted` (`text` on `raised` while its menu is open
-/// or under the pointer).
+/// A `…`: 22 px, in `muted` (`text` on `raised` while its menu is open or under
+/// the pointer), named `label` to a screen reader. A row's and a workspace
+/// header's are this one.
 fn more_button(
     id: &'static str,
     number: usize,
     on: bool,
+    label: impl Into<SharedString>,
     t: &Tokens,
 ) -> impl gpui_kit::StatefulInteractiveElement + IntoElement {
     let (raised, muted, text) = (t.raised, t.muted, t.text);
@@ -1585,6 +1581,7 @@ fn more_button(
         .id((id, number))
         .test_support()
         .flex()
+        .flex_none()
         .items_center()
         .justify_center()
         .size(px(22.))
@@ -1593,7 +1590,7 @@ fn more_button(
         .text_color(if on { text } else { muted })
         .when(on, |button| button.bg(raised))
         .hover(move |button| button.bg(raised).text_color(text))
-        .aria_label("More")
+        .aria_label(label)
         .child(Chrome::More.icon())
 }
 

@@ -33,7 +33,7 @@ use gpui_kit::{
 use super::closing::{sessions, Ask, Closing};
 use super::selecting::Picked;
 use super::trees::{self, Departure, Removal};
-use super::Shell;
+use super::{Shell, Sidebar};
 use crate::directory::{ArchivedRow, Entry, View};
 use crate::icons::Chrome;
 use crate::keymap::{self, Act};
@@ -276,6 +276,19 @@ pub(in crate::views) fn needs_key(entry: &Entry) -> String {
     format!("needs-{}", row_key(entry))
 }
 
+/// A session's row as the sidebar draws it (see [`Shell::drawn_rows`]).
+#[derive(Debug, Clone)]
+pub(in crate::views) struct Drawn {
+    /// The key its handle is kept under: [`row_key`], or [`needs_key`] for
+    /// Needs you's mirror.
+    pub key: String,
+    /// The workspace that lists the session.
+    pub group: usize,
+    /// The row is Needs you's mirror of a session its workspace draws too.
+    pub mirror: bool,
+    pub entry: Entry,
+}
+
 /// The key the strip's title's bounds are kept under.
 pub(in crate::views) const STRIP_TITLE: &str = "strip-title";
 
@@ -361,6 +374,69 @@ impl Shell {
     /// Where the rows are laid out, for the sidebar to write.
     pub(in crate::views) fn row_bounds(&self) -> Rc<RefCell<HashMap<String, Bounds<Pixels>>>> {
         Rc::clone(&self.row_bounds)
+    }
+
+    /// The session rows `sidebar` draws, in the order it draws them, with
+    /// what hides a row taken out: Needs you's mirrors first (a collapsed
+    /// workspace still has its waiting rows there), then each workspace's
+    /// rows, or each day group's in the By time view, but none of a collapsed
+    /// workspace or of what a list's fold hides. The rail lists the open
+    /// sessions alone, whatever is collapsed, and no mirror. The one place
+    /// "the rows drawn" is enumerated: the keyboard's stops, `⌘1…9` and the
+    /// selection all derive from it. The Archived view's rows are
+    /// [`Shell::archived_view`]'s.
+    pub(in crate::views) fn drawn_rows(&self, sidebar: &Sidebar) -> Vec<Drawn> {
+        let drawn = |group: usize, entry: &Entry, mirror: bool| Drawn {
+            key: if mirror {
+                needs_key(entry)
+            } else {
+                row_key(entry)
+            },
+            group,
+            mirror,
+            entry: entry.clone(),
+        };
+        if self.compact && !self.sidebar_hidden {
+            return sidebar
+                .groups
+                .iter()
+                .flat_map(|(at, listing)| {
+                    listing
+                        .entries
+                        .iter()
+                        .filter(|entry| entry.slot.is_some())
+                        .map(|entry| drawn(*at, entry, false))
+                })
+                .collect();
+        }
+        let mut rows: Vec<Drawn> = sidebar
+            .needs
+            .iter()
+            .map(|(at, entry)| drawn(*at, entry, true))
+            .collect();
+        if self.time_shown() {
+            for day in &sidebar.days {
+                rows.extend(
+                    day.shown()
+                        .iter()
+                        .map(|(at, entry)| drawn(*at, entry, false)),
+                );
+            }
+        } else {
+            for (at, listing) in &sidebar.groups {
+                if !self.groups[*at].collapsed {
+                    rows.extend(listing.shown().iter().map(|entry| drawn(*at, entry, false)));
+                }
+            }
+        }
+        rows
+    }
+
+    /// Open the workspace at `at` if it is collapsed, so its rows are drawn.
+    pub(in crate::views) fn reveal_group(&mut self, at: usize) {
+        if let Some(group) = self.groups.get_mut(at) {
+            group.collapsed = false;
+        }
     }
 
     /// The title being edited, while one is.
@@ -749,7 +825,7 @@ impl Shell {
 
     /// Open what hides the row of the session `id`, so that it is in sight
     /// (the title edited in its row, the session that came to the front): the
-    /// workspace's collapse and its fold, or in the By time view the day
+    /// workspace's collapse and the list's fold, or in the By time view the day
     /// group's fold.
     pub(in crate::views) fn unfold_for(&mut self, id: &str, cx: &App) {
         let sidebar = self.sidebar(cx);
@@ -772,7 +848,7 @@ impl Shell {
                 .iter()
                 .any(|entry| entry.id.as_deref() == Some(id))
             {
-                self.groups[*at].collapsed = false;
+                self.reveal_group(*at);
             }
         }
     }
@@ -900,11 +976,11 @@ impl Shell {
         .detach();
     }
 
-    /// The name of the saved session `id`: what its row says.
+    /// The name of the saved session `id`, archived or not: what its row says.
     pub(super) fn title_of_saved(&self, id: &str) -> Option<String> {
         self.groups
             .iter()
-            .flat_map(|group| group.saved.iter())
+            .flat_map(|group| group.saved.iter().chain(&group.archived))
             .find(|row| row.id == id)
             .map(|row| row.title.clone())
     }
@@ -1025,8 +1101,8 @@ impl Shell {
     pub(super) fn sync_row_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The selection is never more than the rows drawn.
         self.prune_selection(cx);
-        // Needs you's rows, then each workspace's header and its rows, in the
-        // order they are drawn.
+        // The stops in the order they are drawn: the view's button, Needs you's
+        // rows, then each workspace's header and its rows.
         let keys: Vec<String> = if self.archived_shown() {
             // The Archived view: the way back, then its rows by time.
             [VIEW_MENU.to_string(), BACK.to_string()]
@@ -1037,34 +1113,33 @@ impl Shell {
                         .flat_map(|(_, rows)| rows.iter().map(archived_key)),
                 )
                 .collect()
-        } else if self.time_shown() {
-            // By time: the view button and the `+` before it, Needs you's rows,
-            // then every day group's rows.
-            let sidebar = self.sidebar(cx);
-            [NEW_BUTTON.to_string(), VIEW_MENU.to_string()]
-                .into_iter()
-                .chain(sidebar.needs.iter().map(|(_, entry)| needs_key(entry)))
-                .chain(
-                    sidebar
-                        .days
-                        .iter()
-                        .flat_map(|day| day.shown().iter().map(|(_, entry)| row_key(entry))),
-                )
-                .collect()
         } else {
             let sidebar = self.sidebar(cx);
-            std::iter::once(VIEW_MENU.to_string())
-                .chain(sidebar.needs.iter().map(|(_, entry)| needs_key(entry)))
-                .chain(sidebar.groups.iter().flat_map(|(at, listing)| {
-                    // A collapsed workspace is its header alone.
-                    let rows = if self.groups[*at].collapsed {
-                        &[][..]
-                    } else {
-                        listing.shown()
-                    };
-                    std::iter::once(group_key(*at)).chain(rows.iter().map(row_key))
-                }))
-                .collect()
+            let drawn = self.drawn_rows(&sidebar);
+            let rows = |mirror: bool, group: Option<usize>| {
+                drawn
+                    .iter()
+                    .filter(move |row| {
+                        row.mirror == mirror && group.is_none_or(|at| row.group == at)
+                    })
+                    .map(|row| row.key.clone())
+                    .collect::<Vec<_>>()
+            };
+            if self.time_shown() {
+                // By time: the `+` and the view button, then every row; it has
+                // no headers.
+                [NEW_BUTTON.to_string(), VIEW_MENU.to_string()]
+                    .into_iter()
+                    .chain(drawn.iter().map(|row| row.key.clone()))
+                    .collect()
+            } else {
+                std::iter::once(VIEW_MENU.to_string())
+                    .chain(rows(true, None))
+                    .chain(sidebar.groups.iter().flat_map(|(at, _)| {
+                        std::iter::once(group_key(*at)).chain(rows(false, Some(*at)))
+                    }))
+                    .collect()
+            }
         };
         self.row_focus.retain(|key, _| keys.contains(key));
         self.row_order.clone_from(&keys);
@@ -1138,6 +1213,14 @@ impl Shell {
     pub(in crate::views) fn leave_rows(&mut self, cx: &mut Context<Self>) {
         self.refocus = true;
         cx.notify();
+    }
+
+    /// `esc` on a row: the selection goes first, and the keyboard leaves the
+    /// rows second.
+    pub(in crate::views) fn escape_rows(&mut self, cx: &mut Context<Self>) {
+        if !self.clear_selection(cx) {
+            self.leave_rows(cx);
+        }
     }
 
     /// The pointer is on the row `key`, or has left it.

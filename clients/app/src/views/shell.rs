@@ -255,8 +255,12 @@ pub struct Shell {
     /// The sessions selected in the sidebar, by id, in the order they were
     /// selected (see [`selecting`]).
     selection: Vec<String>,
-    /// The session a `⇧`-click selects from: the one last clicked.
+    /// The row a `⇧`-click or `⇧↓` selects from: the one last clicked or
+    /// toggled, by its row key (a session shown twice has two).
     anchor: Option<String>,
+    /// The ids the last `⇧` range added to the selection (those the `⌘`-toggled
+    /// rows did not already hold): the next range takes them off first.
+    ranged: Vec<String>,
     /// The strip is pressed: a move now drags the window.
     strip_pressed: bool,
     /// How many double clicks on the strip asked the window to zoom.
@@ -351,6 +355,7 @@ impl Shell {
             focus_row: None,
             selection: Vec::new(),
             anchor: None,
+            ranged: Vec::new(),
             strip_pressed: false,
             zoomed: 0,
             row_order: Vec::new(),
@@ -660,7 +665,7 @@ impl Shell {
     }
 
     /// The row that `wanted` accepts, with the workspace it is listed under,
-    /// folded or not.
+    /// hidden by a fold or a collapse or not.
     pub(super) fn find_entry(
         &self,
         cx: &App,
@@ -680,31 +685,10 @@ impl Shell {
     /// collapsed workspace draws no rows, so it has no numbers (the rail lists
     /// the open sessions whatever is collapsed).
     pub(super) fn rows(&self, cx: &App) -> Vec<directory::Entry> {
-        let rail = self.compact && !self.sidebar_hidden;
-        let sidebar = self.sidebar(cx);
-        if self.time_shown() {
-            return sidebar
-                .days
-                .iter()
-                .flat_map(|day| day.shown().iter().map(|(_, entry)| entry.clone()))
-                .collect();
-        }
-        sidebar
-            .groups
+        self.drawn_rows(&self.sidebar(cx))
             .into_iter()
-            .flat_map(|(at, listing)| {
-                if rail {
-                    listing
-                        .entries
-                        .into_iter()
-                        .filter(|entry| entry.slot.is_some())
-                        .collect()
-                } else if self.groups[at].collapsed {
-                    Vec::new()
-                } else {
-                    listing.shown().to_vec()
-                }
-            })
+            .filter(|row| !row.mirror)
+            .map(|row| row.entry)
             .collect()
     }
 
@@ -733,7 +717,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// The workspace at `at` folds away to its header (its rows and its fold
+    /// The workspace at `at` collapses to its header (its rows and its fold
     /// row are not drawn), or opens again. Kept between launches.
     pub fn toggle_collapse(&mut self, at: usize, cx: &mut Context<Self>) {
         let Some(group) = self.groups.get_mut(at) else {
@@ -744,8 +728,8 @@ impl Shell {
         cx.notify();
     }
 
-    /// Open the workspace at `at` if it is collapsed (and in the keyboard's
-    /// order, a header only): its `→`.
+    /// Collapse the workspace at `at` to its header, or open it again, as the
+    /// keyboard's `←` and `→` on its header do; nothing when it is so already.
     pub fn set_collapsed(&mut self, at: usize, collapsed: bool, cx: &mut Context<Self>) {
         if self
             .groups
@@ -888,8 +872,7 @@ impl Shell {
             self.unfold_for(&id, cx);
         }
         if !self.time_shown() {
-            let group = self.open[at].group;
-            self.groups[group].collapsed = false;
+            self.reveal_group(self.open[at].group);
         }
         self.keep_soon(cx);
         self.refocus = true;
