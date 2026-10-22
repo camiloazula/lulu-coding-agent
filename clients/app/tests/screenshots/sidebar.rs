@@ -22,7 +22,7 @@ use lulu_app::views::{Env, Shell, Workspace};
 use lulu_app::window_state::{self, WindowState};
 
 use super::boards::{capture, has, value_of};
-use super::cards::{click, press, render, wait_for};
+use super::cards::{click, cmd_click, press, render, shift_click, wait_for};
 use super::sessions::{bridge_question, folder, rig, saved, session, Rig};
 
 /// The text of the element `id`: its accessible label.
@@ -222,21 +222,14 @@ fn design_rows() -> Vec<lulu_app::sessions::SessionRow> {
     rows
 }
 
-/// The board of the design "Sessions in the sidebar" (`app.md` §11): Needs you
-/// on top (a session that ended and one that waits, each with its workspace),
-/// then the first workspace's sessions in one list by last activity (the one
-/// running and the one that ended first, the one in front after them, one being
-/// renamed in its row) with the newest six and `▸ 38 more`, the second
-/// workspace with its waiting session, a row with the pointer on it and its
-/// menu open on Delete…, both panel toggles in the window's corners and the
-/// review pane's tooltip showing.
-#[allow(clippy::too_many_lines, reason = "one board, read top to bottom")]
-fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
-    if !dark {
-        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
-    }
+/// The window of the Sidebar board: Needs you with a session that ended and
+/// one that waits, the first workspace's sessions (one running, one ended, the
+/// one in front) with the newest six and `▸ 38 more`, the second workspace's
+/// with its waiting session, and the window behind, so that no card is over
+/// the sidebar.
+fn design_rig(cx: &mut HeadlessAppContext) -> Rig {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
-    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+    let rig = rig(cx, 1440., 0, true, None, |window, cx| {
         vec![
             session(window, cx, &lulu, Some("s-md"), None),
             session(window, cx, &lulu, Some("s-explain"), None),
@@ -257,9 +250,9 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             );
         });
     });
-    rig.begin(&mut cx, 1, "explain capabilities");
+    rig.begin(cx, 1, "explain capabilities");
     rig.play(
-        &mut cx,
+        cx,
         1,
         vec![super::boards::read("c1", super::cards::SHELL_RS)],
     );
@@ -270,16 +263,34 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         rig.shell
             .update(cx, |shell, cx| shell.set_active(false, cx));
     });
-    rig.begin(&mut cx, 2, "refactor the bridge");
-    rig.play(&mut cx, 2, bridge_question(3));
+    rig.begin(cx, 2, "refactor the bridge");
+    rig.play(cx, 2, bridge_question(3));
     // A fourth session ended while nobody looked.
-    finish_turn(&rig, &mut cx, 3, "say skip, not leave out");
+    finish_turn(&rig, cx, 3, "say skip, not leave out");
     let handle = rig.handle;
-    render(&mut cx, handle);
+    render(cx, handle);
     assert!(
         cx.update(|cx| rig.shell.read(cx).announced().is_empty()),
         "no card over the board"
     );
+    rig
+}
+
+/// The board of the design "Sessions in the sidebar" (`app.md` §11): Needs you
+/// on top (a session that ended and one that waits, each with its workspace),
+/// then the first workspace's sessions in one list by last activity (the one
+/// running and the one that ended first, the one in front after them, one being
+/// renamed in its row) with the newest six and `▸ 38 more`, the second
+/// workspace with its waiting session, a row with the pointer on it and its
+/// menu open on Delete…, both panel toggles in the window's corners and the
+/// review pane's tooltip showing.
+#[allow(clippy::too_many_lines, reason = "one board, read top to bottom")]
+fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let rig = design_rig(&mut cx);
+    let handle = rig.handle;
 
     // Needs you: the session that ended and the one that waits, each with its
     // workspace after the state; a mirror, so both stay in their workspaces.
@@ -1353,8 +1364,11 @@ pub(crate) fn renaming_and_deleting(mut cx: HeadlessAppContext) {
     })
     .unwrap();
     let words = cx.update(|cx| rig.shell.read(cx).menu_words());
-    assert_eq!(words.last(), Some(&"Delete…"));
-    assert!(words.contains(&"Close"), "an open session can be closed");
+    assert_eq!(words.last().map(String::as_str), Some("Delete…"));
+    assert!(
+        words.iter().any(|word| word == "Close"),
+        "an open session can be closed"
+    );
     click(&mut cx, handle, ("menu-item", words.len() - 1));
     assert_eq!(asked(&mut cx, &rig), None, "nothing is asked");
     let notices = cx.update(|cx| rig.sessions[0].read(cx).notices.clone());
@@ -2094,6 +2108,38 @@ pub(crate) fn workspace_board(mut cx: HeadlessAppContext, out: &Path, dark: bool
         handle,
         out,
         &super::golden::named("app-sidebar-workspace", dark),
+    );
+}
+
+/// The board of a selection (`app.md` §11): the Sidebar board's window with two
+/// open sessions selected (the one that ended and the one in front, the first
+/// also in Needs you), the pointer on one of them and the selection's menu
+/// open: Archive 2 sessions, Close 2 sessions, Delete 2 sessions….
+pub(crate) fn selection_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let rig = design_rig(&mut cx);
+    let handle = rig.handle;
+    assert_eq!(rig.row(&mut cx, 1).0, "Shell card says esc skip");
+    assert_eq!(rig.row(&mut cx, 2).0, "Markdown in the app's own style");
+    cmd_click(&mut cx, handle, ("session", 1_usize));
+    cmd_click(&mut cx, handle, ("session", 2_usize));
+    assert_eq!(selected_now(&mut cx, &rig), ["s-t2", "s-md"]);
+    right_click(&mut cx, handle, ("session", 2_usize));
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        [
+            "Archive 2 sessions",
+            "Close 2 sessions",
+            "Delete 2 sessions…"
+        ]
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-sidebar-selection", dark),
     );
 }
 
@@ -4113,4 +4159,648 @@ pub(crate) fn the_collapse_survives_a_relaunch(mut cx: HeadlessAppContext) {
     assert!(state.collapsed.is_empty());
     let text = std::fs::read_to_string(&memory.state).unwrap();
     assert!(!text.contains("collapsed"), "{text}");
+}
+
+// -- selecting sessions (`app.md` §7, §13) -----------------------------------
+
+/// The saved sessions of [`memory`] by the title their row says.
+const SELECTABLE: [(&str, &str); 5] = [
+    ("Plan the sidebar rail", "w-1"),
+    ("Count unread turns", "w-2"),
+    ("Read the gitdir pointer", "w-3"),
+    ("Refactor the bridge", "p-1"),
+    ("Headless screenshot flows", "p-2"),
+];
+
+/// The id of the session whose row says `title`.
+fn id_called(title: &str) -> Option<&'static str> {
+    SELECTABLE
+        .iter()
+        .find(|(called, _)| *called == title)
+        .map(|(_, id)| *id)
+}
+
+/// The numbers of the rows that say `wanted`, among the first `count` rows
+/// drawn now.
+fn rows_called(
+    cx: &mut HeadlessAppContext,
+    rig: &Rig,
+    count: usize,
+    wanted: &[&str],
+) -> Vec<usize> {
+    let drawn = titles(cx, rig, count);
+    wanted
+        .iter()
+        .map(|title| {
+            let at = drawn.iter().position(|row| row == title);
+            assert!(at.is_some(), "no row says {title}: {drawn:?}");
+            at.unwrap_or_default()
+        })
+        .collect()
+}
+
+/// `⌘`-click the rows that say `wanted`, one after the other.
+fn select_rows(cx: &mut HeadlessAppContext, rig: &Rig, count: usize, wanted: &[&str]) {
+    for at in rows_called(cx, rig, count, wanted) {
+        cmd_click(cx, rig.handle, ("session", at));
+    }
+}
+
+/// The ids selected now, in the order they were selected.
+fn selected_now(cx: &mut HeadlessAppContext, rig: &Rig) -> Vec<String> {
+    cx.update(|cx| rig.shell.read(cx).selected_ids().to_vec())
+}
+
+/// The ids of the saved sessions the first `count` rows say, in the order
+/// drawn: what `⌘A` selects.
+fn drawn_ids(cx: &mut HeadlessAppContext, rig: &Rig, count: usize) -> Vec<String> {
+    titles(cx, rig, count)
+        .iter()
+        .filter_map(|title| id_called(title).map(str::to_string))
+        .collect()
+}
+
+/// Selecting rows on real memory: `⌘`-click adds and takes off, `⇧`-click
+/// selects from the row last clicked over the rows as drawn, a plain click and
+/// `esc` clear, `⌘A` selects every row and `⇧↓` extends from the row the
+/// keyboard is on; a session not saved yet cannot be selected; and the menu on
+/// a selected row is the selection's, on a row that is not it is the row's own.
+#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+pub(crate) fn selecting_rows_with_the_pointer_and_the_keyboard(mut cx: HeadlessAppContext) {
+    let memory = memory();
+    let (worktree, repository) = (memory.worktree.clone(), memory.repository.clone());
+    // The two open sessions, and a third that has said nothing: not saved.
+    let rig = rig_with_env(&mut cx, &memory, |window, cx| {
+        vec![
+            session(window, cx, &worktree, Some("w-3"), None),
+            session(window, cx, &repository, Some("p-2"), None),
+            session(window, cx, &worktree, None, None),
+        ]
+    });
+    let handle = rig.handle;
+    wait_for(&mut cx, handle, "the lists", |cx| {
+        cx.update(|cx| {
+            let shell = rig.shell.read(cx);
+            shell.groups()[0].saved.len() == 3 && shell.groups()[1].saved.len() >= 2
+        })
+    });
+    let rows = 6;
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+    let unsaved = titles(&mut cx, &rig, rows)
+        .iter()
+        .position(|title| id_called(title).is_none())
+        .expect("the session that has said nothing has a row");
+
+    // `⌘`-click selects two rows, in the order they were clicked, and the
+    // menu on either is the selection's: neither is open, so no Close.
+    select_rows(
+        &mut cx,
+        &rig,
+        rows,
+        &["Plan the sidebar rail", "Count unread turns"],
+    );
+    assert_eq!(selected_now(&mut cx, &rig), ["w-1", "w-2"]);
+    let rail = rows_called(&mut cx, &rig, rows, &["Plan the sidebar rail"])[0];
+    right_click(&mut cx, handle, ("session", rail));
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        ["Archive 2 sessions", "Delete 2 sessions…"]
+    );
+    press(&mut cx, handle, "escape");
+    assert_eq!(
+        selected_now(&mut cx, &rig),
+        ["w-1", "w-2"],
+        "esc closed the menu only"
+    );
+
+    // A right click on a row that is not selected opens its own menu and
+    // leaves the selection alone.
+    let bridge = rows_called(&mut cx, &rig, rows, &["Refactor the bridge"])[0];
+    right_click(&mut cx, handle, ("session", bridge));
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).menu_words())
+            .first()
+            .map(String::as_str),
+        Some("Rename")
+    );
+    assert_eq!(selected_now(&mut cx, &rig), ["w-1", "w-2"]);
+    press(&mut cx, handle, "escape");
+
+    // `⌘`-click on a selected row takes it off; one row alone has its own
+    // menu; a session not saved yet cannot be selected.
+    select_rows(&mut cx, &rig, rows, &["Count unread turns"]);
+    assert_eq!(selected_now(&mut cx, &rig), ["w-1"]);
+    cmd_click(&mut cx, handle, ("session", unsaved));
+    assert_eq!(
+        selected_now(&mut cx, &rig),
+        ["w-1"],
+        "nothing was saved to select"
+    );
+    right_click(&mut cx, handle, ("session", rail));
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).menu_words())
+            .first()
+            .map(String::as_str),
+        Some("Rename"),
+        "one row is no selection"
+    );
+    press(&mut cx, handle, "escape");
+
+    // A plain click opens the session as it does and clears the selection;
+    // it is where `⇧`-click selects from: every saved row down to the one
+    // clicked, as drawn, the session not saved skipped.
+    let flows = rows_called(&mut cx, &rig, rows, &["Headless screenshot flows"])[0];
+    click(&mut cx, handle, ("session", flows));
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+    let gitdir = rows_called(&mut cx, &rig, rows, &["Read the gitdir pointer"])[0];
+    shift_click(&mut cx, handle, ("session", gitdir));
+    let drawn = titles(&mut cx, &rig, rows);
+    let (low, high) = (flows.min(gitdir), flows.max(gitdir));
+    let range: Vec<String> = drawn[low..=high]
+        .iter()
+        .filter_map(|title| id_called(title))
+        .map(str::to_string)
+        .collect();
+    assert!(range.len() >= 2, "{drawn:?}");
+    assert_eq!(
+        selected_now(&mut cx, &rig),
+        range,
+        "the rows from one to the other, as drawn: {drawn:?}"
+    );
+    click(&mut cx, handle, ("session", flows));
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+
+    // The keyboard: `⌘A` on a row selects every saved row, `esc` clears them
+    // and the next one goes back to the composer.
+    let first = titles(&mut cx, &rig, rows)
+        .iter()
+        .position(|title| id_called(title).is_some())
+        .unwrap();
+    tab_to_row(&mut cx, handle, first);
+    press(&mut cx, handle, "cmd-a");
+    assert_eq!(selected_now(&mut cx, &rig), drawn_ids(&mut cx, &rig, rows));
+    assert_eq!(
+        selected_now(&mut cx, &rig).len(),
+        5,
+        "the unsaved one is not"
+    );
+    press(&mut cx, handle, "escape");
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+
+    // `⇧↓` puts the row the keyboard is on in the selection first, then moves
+    // and takes the next row too.
+    press(&mut cx, handle, "shift-down");
+    let order = drawn_ids(&mut cx, &rig, rows);
+    assert_eq!(selected_now(&mut cx, &rig), order[..2]);
+    press(&mut cx, handle, "shift-down");
+    assert_eq!(selected_now(&mut cx, &rig), order[..3]);
+    press(&mut cx, handle, "escape");
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+
+    // The selection goes with the view and with a search.
+    select_rows(
+        &mut cx,
+        &rig,
+        rows,
+        &["Plan the sidebar rail", "Count unread turns"],
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.shell.update(cx, |shell, cx| {
+            shell.show_view(lulu_app::directory::View::Time, window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(
+        selected_now(&mut cx, &rig),
+        Vec::<String>::new(),
+        "another view"
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.shell.update(cx, |shell, cx| {
+            shell.show_view(lulu_app::directory::View::Workspaces, window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    select_rows(
+        &mut cx,
+        &rig,
+        rows,
+        &["Plan the sidebar rail", "Count unread turns"],
+    );
+    assert_eq!(selected_now(&mut cx, &rig).len(), 2);
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.shell.update(cx, |shell, cx| {
+            shell.set_query("rail".to_string(), window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(
+        selected_now(&mut cx, &rig),
+        Vec::<String>::new(),
+        "a search"
+    );
+}
+
+/// Needs you's mirror and the row in its workspace are one session: selected
+/// by id, so either takes it in and out, and the menu on a mirror is the
+/// selection's.
+pub(crate) fn a_mirrored_row_is_selected_with_its_session(mut cx: HeadlessAppContext) {
+    let rig = states(&mut cx, 1440.);
+    let handle = rig.handle;
+    render(&mut cx, handle);
+    // Needs you's first two rows: both sessions are open.
+    cmd_click(&mut cx, handle, ("needs-session", 0_usize));
+    let first = selected_now(&mut cx, &rig);
+    assert_eq!(first.len(), 1);
+    // The same session's row in its workspace takes it off again.
+    let title = rig.needs_row(&mut cx, 0).0;
+    let drawn: Vec<String> = titles(&mut cx, &rig, 8);
+    let own = drawn.iter().position(|row| *row == title).unwrap();
+    cmd_click(&mut cx, handle, ("session", own));
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+    cmd_click(&mut cx, handle, ("session", own));
+    assert_eq!(selected_now(&mut cx, &rig), first, "by id, from either row");
+    cmd_click(&mut cx, handle, ("needs-session", 1_usize));
+    assert_eq!(selected_now(&mut cx, &rig).len(), 2);
+    right_click(&mut cx, handle, ("needs-session", 1_usize));
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        [
+            "Archive 2 sessions",
+            "Close 2 sessions",
+            "Delete 2 sessions…"
+        ],
+        "both are open: Close is offered, by the number of open ones"
+    );
+}
+
+/// The words of the menu of the row at `at` of the column, opened with a
+/// right click.
+fn menu_of_row(cx: &mut HeadlessAppContext, rig: &Rig, at: usize) -> Vec<String> {
+    right_click(cx, rig.handle, ("session", at));
+    cx.update(|cx| rig.shell.read(cx).menu_words())
+}
+
+/// Archive N on real memory: it asks nothing, the rows leave at once, the
+/// sessions are marked on disk, an open one closes (the window lands on an
+/// empty session of its workspace) and a session in use stays and is counted.
+#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+pub(crate) fn archiving_the_selection_leaves_a_session_in_use(mut cx: HeadlessAppContext) {
+    let memory = memory();
+    let rig = real_rig_at(&mut cx, &memory, 1440.);
+    let handle = rig.handle;
+    // The repository's open session runs: it stays.
+    rig.begin(&mut cx, 1, "keep running");
+    select_rows(
+        &mut cx,
+        &rig,
+        5,
+        &[
+            "Plan the sidebar rail",
+            "Read the gitdir pointer",
+            "Headless screenshot flows",
+        ],
+    );
+    assert_eq!(selected_now(&mut cx, &rig), ["w-1", "w-3", "p-2"]);
+    let first = rows_called(&mut cx, &rig, 5, &["Plan the sidebar rail"])[0];
+    assert_eq!(
+        menu_of_row(&mut cx, &rig, first),
+        [
+            "Archive 3 sessions",
+            "Close 2 sessions",
+            "Delete 3 sessions…"
+        ]
+    );
+    click(&mut cx, handle, ("menu-item", 0_usize));
+    assert_eq!(asked(&mut cx, &rig), None, "Archive asks nothing");
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+    // Gone from the column at once; the one that runs stays in it.
+    let drawn = titles(&mut cx, &rig, 5);
+    assert!(
+        !drawn
+            .iter()
+            .any(|title| title == "Plan the sidebar rail" || title == "Read the gitdir pointer"),
+        "{drawn:?}"
+    );
+    assert!(drawn
+        .iter()
+        .any(|title| title == "Headless screenshot flows"));
+    for id in ["w-1", "w-3"] {
+        wait_for(&mut cx, handle, "the marks", |_| {
+            stored_archived(&memory, id) == Some(true)
+        });
+    }
+    assert_eq!(stored_archived(&memory, "p-2"), Some(false), "it runs");
+    wait_for(&mut cx, handle, "the words", |cx| {
+        let said = shown_notices(cx, &rig);
+        said.contains(&"Archived 2 sessions".to_string())
+            && said.contains(&"1 session in use stays.".to_string())
+    });
+    // The session in front went: the window lands on an empty session of the
+    // workspace, and the one that runs is still open.
+    wait_for(&mut cx, handle, "an empty session of the workspace", |cx| {
+        cx.update(|cx| {
+            let shell = rig.shell.read(cx);
+            let Some(front) = shell.front() else {
+                return false;
+            };
+            shell.open_count() == 2
+                && front.read(cx).current.is_none()
+                && shell
+                    .front_group()
+                    .is_some_and(|group| group.name() == "lulu-sidebar-wt")
+        })
+    });
+    // A session in use and one that is idle: the idle one goes.
+    select_rows(
+        &mut cx,
+        &rig,
+        4,
+        &["Headless screenshot flows", "Refactor the bridge"],
+    );
+    let flows = rows_called(&mut cx, &rig, 4, &["Headless screenshot flows"])[0];
+    assert_eq!(
+        menu_of_row(&mut cx, &rig, flows),
+        [
+            "Archive 2 sessions",
+            "Close 1 session",
+            "Delete 2 sessions…"
+        ]
+    );
+    click(&mut cx, handle, ("menu-item", 0_usize));
+    wait_for(&mut cx, handle, "the mark", |_| {
+        stored_archived(&memory, "p-1") == Some(true)
+    });
+    assert_eq!(stored_archived(&memory, "p-2"), Some(false));
+}
+
+/// Close N: the open sessions that are idle close without asking, one in use
+/// stays and is counted, and a session that is not open is left as it is.
+pub(crate) fn closing_the_selection_leaves_a_session_in_use(mut cx: HeadlessAppContext) {
+    let memory = memory();
+    let rig = real_rig_at(&mut cx, &memory, 1440.);
+    let handle = rig.handle;
+    rig.begin(&mut cx, 1, "keep running");
+    select_rows(
+        &mut cx,
+        &rig,
+        5,
+        &[
+            "Read the gitdir pointer",
+            "Headless screenshot flows",
+            "Plan the sidebar rail",
+        ],
+    );
+    let first = rows_called(&mut cx, &rig, 5, &["Read the gitdir pointer"])[0];
+    assert_eq!(
+        menu_of_row(&mut cx, &rig, first),
+        [
+            "Archive 3 sessions",
+            "Close 2 sessions",
+            "Delete 3 sessions…"
+        ]
+    );
+    click(&mut cx, handle, ("menu-item", 1_usize));
+    assert_eq!(asked(&mut cx, &rig), None, "Close asks nothing");
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+    wait_for(&mut cx, handle, "the words", |cx| {
+        shown_notices(cx, &rig).contains(&"Closed 1 session; 1 in use stays.".to_string())
+    });
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 1);
+    // Closing leaves them saved and listed.
+    for id in ["w-1", "w-3", "p-2"] {
+        assert_eq!(stored_archived(&memory, id), Some(false), "{id}");
+    }
+    assert_eq!(titles(&mut cx, &rig, 5).len(), 5);
+    assert!(titles(&mut cx, &rig, 5)
+        .iter()
+        .any(|title| title == "Read the gitdir pointer"));
+}
+
+/// Delete N…: one ask on the Close ask's card, the title counting them and
+/// the body naming the first three and the rest; `esc` keeps, and so do `⏎` and
+/// the close keys; `⌘⌫` on a selected row asks the same; the button deletes each
+/// as one is deleted (an open one closes first), a session in use is counted
+/// in the ask and left out.
+#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+pub(crate) fn deleting_the_selection_asks_once(mut cx: HeadlessAppContext) {
+    let memory = memory();
+    let rig = real_rig_at(&mut cx, &memory, 1440.);
+    let handle = rig.handle;
+    select_rows(
+        &mut cx,
+        &rig,
+        5,
+        &[
+            "Plan the sidebar rail",
+            "Count unread turns",
+            "Refactor the bridge",
+            "Read the gitdir pointer",
+        ],
+    );
+    let first = rows_called(&mut cx, &rig, 5, &["Plan the sidebar rail"])[0];
+    let words = menu_of_row(&mut cx, &rig, first);
+    assert_eq!(
+        words,
+        [
+            "Archive 4 sessions",
+            "Close 1 session",
+            "Delete 4 sessions…"
+        ]
+    );
+    click(&mut cx, handle, ("menu-item", words.len() - 1));
+    assert_eq!(
+        asked(&mut cx, &rig),
+        Some((
+            "Delete 4 sessions?".to_string(),
+            "Plan the sidebar rail, Count unread turns, Refactor the bridge and 1 more".to_string()
+        ))
+    );
+    assert_eq!(label_of(&mut cx, handle, "close-ask-yes"), "Delete");
+    assert_eq!(label_of(&mut cx, handle, "close-ask-no"), "Keep");
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+    // `⏎`, `esc` and the close keys keep everything.
+    press(&mut cx, handle, "escape");
+    assert_eq!(asked(&mut cx, &rig), None);
+
+    // `⌘⌫` on a selected row asks the same, about the selection.
+    select_rows(
+        &mut cx,
+        &rig,
+        5,
+        &["Count unread turns", "Plan the sidebar rail"],
+    );
+    let plan = rows_called(&mut cx, &rig, 5, &["Plan the sidebar rail"])[0];
+    tab_to_row(&mut cx, handle, plan);
+    press(&mut cx, handle, "cmd-backspace");
+    assert_eq!(
+        asked(&mut cx, &rig),
+        Some((
+            "Delete 2 sessions?".to_string(),
+            "Count unread turns, Plan the sidebar rail".to_string()
+        ))
+    );
+    press(&mut cx, handle, "cmd-w");
+    assert_eq!(asked(&mut cx, &rig), None, "⌘W keeps them");
+    for id in ["w-1", "w-2", "w-3", "p-1", "p-2"] {
+        assert_eq!(stored_archived(&memory, id), Some(false), "{id} is kept");
+    }
+
+    // A session in use is counted in the ask and left out; an open one that
+    // is idle goes, and the window lands on an empty session of its workspace.
+    rig.begin(&mut cx, 1, "keep running");
+    select_rows(
+        &mut cx,
+        &rig,
+        5,
+        &[
+            "Plan the sidebar rail",
+            "Read the gitdir pointer",
+            "Headless screenshot flows",
+        ],
+    );
+    let plan = rows_called(&mut cx, &rig, 5, &["Plan the sidebar rail"])[0];
+    right_click(&mut cx, handle, ("session", plan));
+    click(&mut cx, handle, ("menu-item", 2_usize));
+    assert_eq!(
+        asked(&mut cx, &rig),
+        Some((
+            "Delete 2 sessions?".to_string(),
+            "Plan the sidebar rail, Read the gitdir pointer. 1 session in use stays.".to_string()
+        ))
+    );
+    click(&mut cx, handle, "close-ask-yes");
+    assert_eq!(asked(&mut cx, &rig), None);
+    for id in ["w-1", "w-3"] {
+        wait_for(&mut cx, handle, "the deletions", |_| {
+            stored_archived(&memory, id).is_none()
+        });
+    }
+    assert_eq!(stored_archived(&memory, "p-2"), Some(false), "it runs");
+    assert_eq!(stored_archived(&memory, "w-2"), Some(false), "not selected");
+    wait_for(&mut cx, handle, "the words", |cx| {
+        shown_notices(cx, &rig).contains(&"Deleted 2 sessions".to_string())
+    });
+    wait_for(&mut cx, handle, "an empty session of the workspace", |cx| {
+        cx.update(|cx| {
+            let shell = rig.shell.read(cx);
+            shell
+                .front()
+                .is_some_and(|front| front.read(cx).current.is_none())
+                && shell
+                    .front_group()
+                    .is_some_and(|group| group.name() == "lulu-sidebar-wt")
+        })
+    });
+    wait_for(&mut cx, handle, "the lists", |cx| {
+        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 1)
+    });
+}
+
+/// The Archived view's selection: `⌘`-click and `⌘A` select, `esc` clears
+/// without leaving, the menu is Restore N and Delete N…, Restore brings them
+/// back with its words, and Delete… asks as it does in the column.
+#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+pub(crate) fn selecting_in_the_archived_view(mut cx: HeadlessAppContext) {
+    let memory = memory();
+    let rig = real_rig_at(&mut cx, &memory, 1440.);
+    let handle = rig.handle;
+    archive_through_the_sdk(&mut cx, &rig, &memory, "w-1");
+    archive_through_the_sdk(&mut cx, &rig, &memory, "w-2");
+    wait_for(&mut cx, handle, "the lists", |cx| {
+        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 1)
+    });
+    click(&mut cx, handle, "view-menu");
+    click(&mut cx, handle, ("menu-item", 2_usize));
+    wait_for(&mut cx, handle, "the archived lists", |cx| {
+        cx.update(|cx| rig.shell.read(cx).groups()[0].archived.len() == 2)
+    });
+
+    // Newest first: Count unread turns, then Plan the sidebar rail.
+    cmd_click(&mut cx, handle, ("archived-session", 0_usize));
+    shift_click(&mut cx, handle, ("archived-session", 1_usize));
+    assert_eq!(selected_now(&mut cx, &rig), ["w-2", "w-1"]);
+    right_click(&mut cx, handle, ("archived-session", 1_usize));
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        ["Restore 2 sessions", "Delete 2 sessions…"]
+    );
+    press(&mut cx, handle, "escape");
+
+    // `⌘A` on a row, then `esc` clears and stays in the view.
+    press(&mut cx, handle, "cmd-shift-f");
+    press(&mut cx, handle, "tab");
+    press(&mut cx, handle, "down");
+    press(&mut cx, handle, "down");
+    press(&mut cx, handle, "cmd-a");
+    assert_eq!(selected_now(&mut cx, &rig).len(), 2);
+    press(&mut cx, handle, "escape");
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).view()),
+        lulu_app::directory::View::Archived,
+        "esc cleared the selection and nothing else"
+    );
+
+    // Delete… asks once, and `esc` keeps.
+    cmd_click(&mut cx, handle, ("archived-session", 0_usize));
+    cmd_click(&mut cx, handle, ("archived-session", 1_usize));
+    right_click(&mut cx, handle, ("archived-session", 0_usize));
+    click(&mut cx, handle, ("menu-item", 1_usize));
+    assert_eq!(
+        asked(&mut cx, &rig),
+        Some((
+            "Delete 2 sessions?".to_string(),
+            "Count unread turns, Plan the sidebar rail".to_string()
+        ))
+    );
+    press(&mut cx, handle, "escape");
+    assert_eq!(stored_archived(&memory, "w-1"), Some(true));
+
+    // Restore N: back in the workspace's list, said once.
+    cmd_click(&mut cx, handle, ("archived-session", 0_usize));
+    cmd_click(&mut cx, handle, ("archived-session", 1_usize));
+    right_click(&mut cx, handle, ("archived-session", 1_usize));
+    click(&mut cx, handle, ("menu-item", 0_usize));
+    assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
+    for id in ["w-1", "w-2"] {
+        wait_for(&mut cx, handle, "the marks to go", |_| {
+            stored_archived(&memory, id) == Some(false)
+        });
+    }
+    wait_for(&mut cx, handle, "the words", |cx| {
+        notices_of(cx, &rig, 0).last().map(String::as_str) == Some("Restored 2 sessions")
+    });
+    wait_for(&mut cx, handle, "the lists", |cx| {
+        cx.update(|cx| {
+            let group = &rig.shell.read(cx).groups()[0];
+            group.saved.len() == 3 && group.archived.is_empty()
+        })
+    });
+
+    // Put away again, then deleted from the view: the button deletes both.
+    archive_through_the_sdk(&mut cx, &rig, &memory, "w-1");
+    archive_through_the_sdk(&mut cx, &rig, &memory, "w-2");
+    wait_for(&mut cx, handle, "the archived lists", |cx| {
+        cx.update(|cx| rig.shell.read(cx).groups()[0].archived.len() == 2)
+    });
+    cmd_click(&mut cx, handle, ("archived-session", 0_usize));
+    cmd_click(&mut cx, handle, ("archived-session", 1_usize));
+    right_click(&mut cx, handle, ("archived-session", 0_usize));
+    click(&mut cx, handle, ("menu-item", 1_usize));
+    click(&mut cx, handle, "close-ask-yes");
+    for id in ["w-1", "w-2"] {
+        wait_for(&mut cx, handle, "the deletions", |_| {
+            stored_archived(&memory, id).is_none()
+        });
+    }
+    wait_for(&mut cx, handle, "the words", |cx| {
+        notices_of(cx, &rig, 0).last().map(String::as_str) == Some("Deleted 2 sessions")
+    });
+    wait_for(&mut cx, handle, "the lists", |cx| {
+        cx.update(|cx| rig.shell.read(cx).groups()[0].archived.is_empty())
+    });
 }

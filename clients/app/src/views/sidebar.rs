@@ -33,7 +33,7 @@ use gpui_kit::component::{h_flex, v_flex, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, AppContext as _, ClickEvent, Context, FontWeight, HighlightStyle,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledText, TestSupportExt as _, Window,
 };
@@ -864,6 +864,8 @@ fn archived_row(
         || shell.menu_is_for(&key);
     let menu_here = shell.menu_is_for(&key);
     let raised = t.raised;
+    let accent_soft = t.accent_soft;
+    let selected = shell.is_selected(Some(&row.id));
     let (opened, menu_row, keyed) = (row.clone(), row.clone(), row.clone());
     h_flex()
         .id(("archived-session", number))
@@ -876,8 +878,9 @@ fn archived_row(
         .gap(px(8.))
         .rounded(px(4.))
         .cursor_pointer()
-        .when(menu_here, |el| el.bg(raised))
-        .hover(move |row| row.bg(raised))
+        .when(selected, |el| el.bg(accent_soft))
+        .when(!selected && menu_here, |el| el.bg(raised))
+        .hover(move |row| row.bg(if selected { accent_soft } else { raised }))
         .on_hover(cx.listener({
             let key = key.clone();
             move |shell, on: &bool, _, cx| shell.hover_row(&key, *on, cx)
@@ -890,12 +893,22 @@ fn archived_row(
                     move |shell, event: &KeyDownEvent, window, cx| {
                         let stroke = &event.keystroke;
                         let plain = !stroke.modifiers.modified();
+                        if select_key(shell, stroke, Some(&keyed.id), window, cx) {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            return;
+                        }
                         match (stroke.key.as_str(), stroke.modifiers.platform, plain) {
                             ("up", _, true) => shell.move_row_focus(&key, -1, window, cx),
                             ("down", _, true) => shell.move_row_focus(&key, 1, window, cx),
-                            ("escape", _, true) => shell.leave_archived(cx),
+                            // `esc` clears a selection first.
+                            ("escape", _, true) => {
+                                if !shell.clear_selection(cx) {
+                                    shell.leave_archived(cx);
+                                }
+                            }
                             ("backspace" | "delete", true, _) => {
-                                shell.delete_session(&keyed.id, window, cx);
+                                shell.delete_row(&keyed.id, window, cx);
                             }
                             // The context-menu key, `⇧F10` and `⌘.`.
                             ("menu" | "f10", _, _) | (".", true, _) => {
@@ -962,9 +975,11 @@ fn archived_row(
         ))
         .child(archived_actions(number, row, shown, menu_here, t, cx))
         .on_click(cx.listener(move |shell, event: &ClickEvent, window, cx| {
-            if !event.is_right_click() {
-                shell.open_archived(&opened.id, window, cx);
+            if event.is_right_click() || select_click(shell, event, Some(&opened.id), cx) {
+                return;
             }
+            shell.click_row(Some(&opened.id), cx);
+            shell.open_archived(&opened.id, window, cx);
         }))
 }
 
@@ -1084,6 +1099,53 @@ impl Place {
     }
 }
 
+/// A click that selects instead of opening (`app.md` §7): `⌘`-click takes the
+/// row in or out of the selection, `⇧`-click selects from the row last clicked.
+/// Whether it was one; on a row with no id (a session not saved yet) it does
+/// nothing, and is still the selection's.
+fn select_click(
+    shell: &mut Shell,
+    event: &ClickEvent,
+    id: Option<&str>,
+    cx: &mut Context<Shell>,
+) -> bool {
+    let keys = event.modifiers();
+    if !keys.platform && !keys.shift {
+        return false;
+    }
+    if let Some(id) = id {
+        if keys.platform {
+            shell.toggle_selected(id, cx);
+        } else {
+            shell.select_to(id, cx);
+        }
+    }
+    true
+}
+
+/// A key of a row that selects: `⇧↓` and `⇧↑` extend the selection from the
+/// row, `⌘A` selects every row drawn. Whether it was one.
+fn select_key(
+    shell: &mut Shell,
+    stroke: &Keystroke,
+    id: Option<&str>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> bool {
+    let keys = stroke.modifiers;
+    match stroke.key.as_str() {
+        key @ ("up" | "down") if keys.shift && !keys.platform && !keys.control && !keys.alt => {
+            shell.extend_selection(id, if key == "up" { -1 } else { 1 }, window, cx);
+            true
+        }
+        "a" if keys.platform && !keys.shift && !keys.control && !keys.alt => {
+            shell.select_all(cx);
+            true
+        }
+        _ => false,
+    }
+}
+
 /// One session's row, in the workspace at `place.group`: its state's glyph,
 /// its title and, at the right, its meta; under the pointer or with the
 /// keyboard on it the meta gives way to `…` (the row keeps its height), and
@@ -1107,6 +1169,7 @@ fn session(
     let (slot, id) = (entry.slot, entry.id.clone());
     let waiting = entry.state == State::Waiting;
     let raised = t.raised;
+    let accent_soft = t.accent_soft;
     let key = place.key(&entry);
     let renaming = !mirror
         && shell
@@ -1119,6 +1182,7 @@ fn session(
         || shell.is_hovered(&key)
         || shell.menu_is_for(&key);
     let menu_here = shell.menu_is_for(&key);
+    let selected = shell.is_selected(id.as_deref());
     let title = if renaming {
         shell
             .renaming()
@@ -1151,9 +1215,13 @@ fn session(
         .gap(px(8.))
         .rounded(px(4.))
         .cursor_pointer()
-        // The current row is `raised` alone (§5: no glyph for focus).
-        .when(entry.current || menu_here, |el| el.bg(t.raised))
-        .hover(move |row| row.bg(raised))
+        // The current row is `raised` alone (§5: no glyph for focus); a
+        // selected row is `accent_soft`, current or not.
+        .when(selected, |el| el.bg(accent_soft))
+        .when(!selected && (entry.current || menu_here), |el| {
+            el.bg(t.raised)
+        })
+        .hover(move |row| row.bg(if selected { accent_soft } else { raised }))
         .on_hover(cx.listener({
             let key = key.clone();
             move |shell, on: &bool, _, cx| shell.hover_row(&key, *on, cx)
@@ -1171,10 +1239,20 @@ fn session(
                         let stroke = &event.keystroke;
                         let id = entry.id.as_deref();
                         let plain = !stroke.modifiers.modified();
+                        if select_key(shell, stroke, id, window, cx) {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            return;
+                        }
                         match (stroke.key.as_str(), stroke.modifiers.platform, plain) {
                             ("up", _, true) => shell.move_row_focus(&key, -1, window, cx),
                             ("down", _, true) => shell.move_row_focus(&key, 1, window, cx),
-                            ("escape", _, true) => shell.leave_rows(cx),
+                            // `esc` clears a selection first.
+                            ("escape", _, true) => {
+                                if !shell.clear_selection(cx) {
+                                    shell.leave_rows(cx);
+                                }
+                            }
                             // `⏎` and space open it: the click GPUI makes of them.
                             ("f2", _, true) if !mirror => {
                                 if let Some(id) = id {
@@ -1183,7 +1261,7 @@ fn session(
                             }
                             ("backspace" | "delete", true, _) => {
                                 if let Some(id) = id {
-                                    shell.delete_session(id, window, cx);
+                                    shell.delete_row(id, window, cx);
                                 }
                             }
                             // The context-menu key, `⇧F10` and `⌘.`.
@@ -1288,6 +1366,11 @@ fn session(
             {
                 return;
             }
+            // `⌘`-click and `⇧`-click select; only a saved session can be.
+            if select_click(shell, event, id.as_deref(), cx) {
+                return;
+            }
+            shell.click_row(id.as_deref(), cx);
             match (slot, id.clone()) {
                 (Some(at), _) => shell.switch_to(at, window, cx),
                 (None, Some(id)) => shell.open_session(&id, None, window, cx),

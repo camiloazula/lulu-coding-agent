@@ -439,8 +439,9 @@ by default.
     last, to the composer; before the first, to the search field); `⏎` or space
     opens the row's session, `F2` renames, `⌘⌫` asks to delete, `⌘.` (also the
     context-menu key and `⇧F10`) opens its menu (on a workspace's header `⏎`,
-    space, `←` and `→` fold and open it, above), `esc` goes back to the
-    composer; with the menu up, `esc` closes it first. Help names each.
+    space, `←` and `→` fold and open it, above), `⇧↓` `⇧↑` and `⌘A` select
+    (below), `esc` goes back to the composer; with the menu up, `esc` closes it
+    first, and with rows selected it clears them first. Help names each.
   - **Rename** edits the title in the row: it becomes a field with an `accent`
     border, `⏎` saves it through `/title`'s own code (`agent::title::set`),
     `esc` leaves it, and the keyboard goes back to the row. **Delete…** asks
@@ -477,6 +478,41 @@ by default.
     already there, else a new one), as closing the last one does; the notice is
     `Archived 12 sessions`, or the first thing that went wrong. With nothing to
     archive it says `Nothing to archive in <workspace>.` and asks nothing.
+  - **Select** (#549) several sessions and act on them together. `⌘`-click on a
+    row adds it to the selection or takes it off; `⇧`-click selects from the row
+    last clicked (plainly or with `⌘`) to this one, over the rows as drawn
+    (Needs you's mirrors first, each session once); a plain click opens the
+    session as it does and clears the selection. With a row's keys: `⇧↓` and
+    `⇧↑` put the row in the selection and extend it as they move, `⌘A` selects
+    every row drawn, `esc` clears the selection when there is one and otherwise
+    goes back to the composer. Only a saved session can be selected: `⌘`-click
+    on a row that has said nothing does nothing, and a range skips it. The
+    selection is kept by id, so a session in Needs you and in its workspace is
+    selected in both rows; a selected row is `accent_soft` (the row in front
+    alone is `raised`), and a selection is never more than the rows drawn: a
+    session that is archived or deleted, a fold that hides it, a search, another
+    view, and the rail (under 1180 px) take it out. With two or more selected,
+    the menu of a selected row (`…`, a right click, `⌘.`) is the selection's:
+    `Archive 3 sessions`, `Close 2 sessions` (the open ones, only when one is
+    open), a separator and `Delete 3 sessions…` in `err`; a right click on a row
+    that is not selected opens that row's own menu and leaves the selection
+    alone. **Archive N** asks nothing (Archived brings them back) and is Archive
+    all done's own code: the open ones close, a session in use stays and is said
+    (`1 session in use stays.`), a worktree nobody else is in and with nothing
+    uncommitted is removed and the rest are kept and counted; the notice is
+    `Archived 3 sessions`. **Close N** closes the open sessions that are idle,
+    through the Close path and without asking, and says how many stay
+    (`Closed 2 sessions; 1 in use stays.`). **Delete N…** asks once on the Close
+    ask's card, `Delete 3 sessions?` over the first three titles and `and 2
+    more` (and `1 session in use stays.` when one runs, which is left out),
+    Delete and Keep; only its button deletes (`⏎`, `esc` and the close keys
+    keep); `⌘⌫` on a selected row asks the same. Each deletion is a single
+    one's (the agent stopped first, `agent::sessions::delete`), the worktrees as
+    Archive all done leaves them, never asked about one by one; the notice is
+    `Deleted 3 sessions`, and the worktrees kept are counted. In the Archived
+    view the selection is the same (`⌘`-click, `⇧`-click, `⌘A`, `esc`) and its
+    menu is `Restore 2 sessions` and `Delete 2 sessions…`; Restore says
+    `Restored 2 sessions`. The selection clears when one of these is chosen.
   - **A session in a worktree** (#538). Every session of a workspace shares its
     working tree and its branch, so two of them edit the same files; a worktree
     gives a session a checkout and a branch of its own. **New session in a
@@ -602,7 +638,8 @@ by default.
     restores it too and returns the column to the grouping it came from (by
     workspace or by time), with the row in sight. `⇥` or `↓` from the search
     field reaches the rows (the way back first), `↑` `↓` move, `esc` on a row
-    or the way back goes back, `⌘.` opens a row's menu and `⌘⌫` asks to delete.
+    or the way back goes back (it clears a selection first), `⌘.` opens a row's menu
+    and `⌘⌫` asks to delete.
     The Archived view is not kept between launches (it is a place to look, not
     a way of grouping) and the rail (under 1180 px) has no view to show.
     A workspace's archived sessions are read
@@ -1172,7 +1209,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the twenty-seven boards again and writes the references that no longer match
+renders the twenty-nine boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -1191,7 +1228,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Twenty-seven boards, fifty-four references (each board is `app-<name>-dark.png` and
+Twenty-nine boards, fifty-eight references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -1217,6 +1254,7 @@ Twenty-seven boards, fifty-four references (each board is `app-<name>-dark.png` 
 | File dialog | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the dialog centred on the workspace shaped like the palette, its filter first with `clients/cli/src/` as a muted prefix before `tu`, the names that start with it first, a folder among them, the matched letters in `accent` bold and their folder muted, `folder · 3 files` or a size on the right, two rows checked, and the workspace with `2 selected` on the footer's left and the keys on its right |
 | Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): NEEDS YOU with a session that ended and one that waits, each with its workspace after the state; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; each workspace's header with the open folder before its name; a row under the pointer with its `…` alone in the meta's place and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
 | Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, the first workspace folded to its header (the closed folder, its branch, no row) and the pointer on the second workspace's header, which is open (the open folder): its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Archive all done, Close workspace) (§7) |
+| Sidebar, selection | `app-sidebar-selection-dark.png`, `app-sidebar-selection-light.png` | 1440 × 900 | The Sidebar board's window with two open sessions selected (#549, §7): the one that ended and the one in front, `accent_soft` in their rows and the first also in Needs you, each workspace's header with its open folder, the pointer on one of them and the selection's menu open (Archive 2 sessions, Close 2 sessions, a separator, Delete 2 sessions… in `err`) |
 | Sidebar, archived | `app-sidebar-archived-dark.png`, `app-sidebar-archived-light.png` | 1440 × 900 | The Archived view (#536, §7), reached from the view menu at the search field: `← Back to sessions` on top, seven archived sessions of both workspaces by time under TODAY, YESTERDAY, LAST 7 DAYS and OLDER, each meta its time and its workspace, Needs you not drawn though a session waits, and a row's menu open (Restore, Reveal folder, Copy session id, Delete…) |
 | Sidebar, by time | `app-sidebar-time-dark.png`, `app-sidebar-time-light.png` | 1440 × 900 | The By time view (#537, §7), reached from the view menu at the search field: Needs you on top with a session that ended and one that waits (a mirror: both are in their day group too), no workspace header, TODAY with its newest six of eight rows and `▸ 2 more` (a session running, one done and one waiting lead because their agents did something, then the saved ones by time), then YESTERDAY, LAST 7 DAYS and OLDER, each row's meta naming its workspace after the time or the state (`2h ago · lulu-coding-agent`, `running · lulu-coding-agent`; the workspace cut to `…`), the session in front marked, the pointer on a row (its `…` alone in the meta's place), and the `+` at the search row before the view button |
 | Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule: the session's title with its menu open (Rename, Reveal folder, Copy session id, Archive, Close, Delete…), the folder and the branch, and `3 files +184 −15` before the pane's toggle (§7) |
@@ -1237,8 +1275,8 @@ chooses the Lulu home, which a process does once. Beside them the suite checks, 
 picture: that the theme's roles agree (§4), the icons (§5), that `auto` follows
 the system, and the flows each section of this file describes.
 
-Partial runs, `cargo test -p lulu-app --test screenshots -- settings`, `-- sessions`, `-- archive`
-and `-- live`, run one window's checks and compare the boards they render.
+Partial runs, `cargo test -p lulu-app --test screenshots -- settings`, `-- sessions`, `-- archive`,
+`-- selection` and `-- live`, run one window's checks and compare the boards they render.
 
 ## 12. What the window adds, and what it does not
 
@@ -1566,8 +1604,14 @@ Where several sessions and workspaces differ from the first design, and why:
   still listing a waiting row of a folded workspace, `⌘1…9` counting what is drawn,
   a session that comes to the front opening its workspace, Rename too, no folding by
   time, and `collapsed` kept in `app-state.json` and read at the next launch, not
-  written when empty and not undone by the launch's first session), and walks the rail (rows, a click,
-  `⌘B`, the search that opens the palette), the ring (stepped by the headless
+  written when empty and not undone by the launch's first session), walks selecting (`⌘`-click
+  and `⇧`-click over the rows as drawn, a plain click, `esc`, `⌘A` and `⇧↓` clearing and extending, a session not saved
+  that cannot be selected, the selection gone with the view and the search, a
+  mirrored row selected with its session, the menu on a selected row and on one
+  that is not, Archive N, Close N and Delete N… on real memory with a session
+  in use left out and counted, the Archived view's Restore N and Delete N…, and
+  the worktrees left as Archive all done leaves them) and walks the rail (rows,
+  a click, `⌘B`, the search that opens the palette), the ring (stepped by the headless
   clock: one draw of the sidebar for each step and none of the session in
   front, none at all while idle or hidden), Needs you (nothing, a session that
   ended in each workspace, a click that clears the row, the section gone

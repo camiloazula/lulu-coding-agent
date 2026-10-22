@@ -126,6 +126,75 @@ pub(crate) fn click(
     render(cx, handle);
 }
 
+/// A click on the element `id` with `keys` held: the support's `click` sends
+/// none, so the press and the release are sent here with them.
+pub(crate) fn click_holding(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+    keys: gpui_kit::Modifiers,
+) {
+    use gpui_kit::{InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
+    let id = id.into();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let position = window.find(id).bounds().center();
+        window.dispatch_event(
+            MouseMoveEvent {
+                position,
+                pressed_button: None,
+                modifiers: keys,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: keys,
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+        window.dispatch_event(
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: keys,
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+    })
+    .unwrap();
+    render(cx, handle);
+}
+
+/// `⌘`-click.
+pub(crate) fn cmd_click(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) {
+    click_holding(cx, handle, id, gpui_kit::Modifiers::command());
+}
+
+/// `⇧`-click.
+pub(crate) fn shift_click(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) {
+    click_holding(cx, handle, id, gpui_kit::Modifiers::shift());
+}
+
 /// Keep rendering and running what is parked until `ready`.
 pub(crate) fn wait_for(
     cx: &mut HeadlessAppContext,

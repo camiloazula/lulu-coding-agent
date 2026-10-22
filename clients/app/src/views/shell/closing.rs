@@ -14,8 +14,9 @@
 //! `esc` or Keep open leave everything as it was. Nothing answers a waiting
 //! question for you: closing stops the turn it belonged to. Deleting a
 //! saved session asks on the same card, in the TUI's words (Delete / Keep),
-//! and only its button deletes: no key closes it. Archive all done asks there
-//! too (Archive / Keep), by its button alone.
+//! and only its button deletes: no key closes it, and so with deleting
+//! several selected sessions (`selecting.rs`). Archive all done asks there too
+//! (Archive / Keep), by its button alone.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -49,6 +50,8 @@ pub(super) enum Closing {
     Workspace(PathBuf),
     /// Delete the saved session with this id.
     Delete(String),
+    /// Delete the saved sessions with these ids, the selection's.
+    DeleteMany(Vec<String>),
     /// Archive the idle sessions of the workspace of this folder (resolved).
     ArchiveAll(PathBuf),
     /// A session is leaving (archived or deleted) and its worktree has files
@@ -59,7 +62,10 @@ pub(super) enum Closing {
 impl Closing {
     /// No key answers it: only its button does.
     const fn button_only(&self) -> bool {
-        matches!(self, Self::Delete(_) | Self::ArchiveAll(_) | Self::Tree(_))
+        matches!(
+            self,
+            Self::Delete(_) | Self::DeleteMany(_) | Self::ArchiveAll(_) | Self::Tree(_)
+        )
     }
 }
 
@@ -154,6 +160,12 @@ pub(super) fn sessions(n: usize) -> String {
     }
 }
 
+/// How many sessions in use stay, in a sentence: `1 session in use stays.`
+pub(super) fn in_use_stay(n: usize) -> String {
+    let verb = if n == 1 { "stays" } else { "stay" };
+    format!("{} in use {verb}.", sessions(n))
+}
+
 impl Shell {
     /// Whether a close is waiting for your word.
     #[must_use]
@@ -243,7 +255,7 @@ impl Shell {
     }
 
     /// Take the session with this key out of the window and stop its agent.
-    fn drop_session(&mut self, key: u64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn drop_session(&mut self, key: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(at) = self.slot_of_key(key) else {
             return;
         };
@@ -391,6 +403,7 @@ impl Shell {
             Closing::Session(key) => self.drop_session(key, window, cx),
             Closing::Workspace(path) => self.drop_workspace(&path, window, cx),
             Closing::Delete(id) => self.delete_now(&id, window, cx),
+            Closing::DeleteMany(ids) => self.delete_many_now(&ids, window, cx),
             Closing::ArchiveAll(path) => self.archive_all_now(&path, window, cx),
             Closing::Tree(pending) => self.answer_tree(pending, true, window, cx),
         }

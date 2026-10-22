@@ -86,6 +86,7 @@ impl Shell {
         self.search.found.clear();
         self.search.query.clone_from(&query);
         if !query.trim().is_empty() {
+            self.clear_selection(cx);
             self.refresh_all(cx);
             self.search_transcripts(query, window, cx);
         }
