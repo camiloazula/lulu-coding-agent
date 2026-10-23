@@ -287,7 +287,11 @@ fn sentence(why: &str) -> String {
 }
 
 /// The inspector over the session, if it is open.
-pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+pub(super) fn render(
+    ws: &Workspace,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> Option<AnyElement> {
     let open = ws.inspector.as_ref()?;
     let t = *tokens(cx);
     let ready = match &open.state {
@@ -370,6 +374,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         Place::Centre,
         panel,
         &t,
+        window,
         cx.listener(|ws, _, window, cx| ws.close_inspector(window, cx)),
     ))
 }

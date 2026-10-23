@@ -1805,11 +1805,11 @@ impl Render for Shell {
                                     .into_any_element(),
                                 None => nothing_open(&t).into_any_element(),
                             })
-                            .children(recent::chooser(self, cx)),
+                            .children(recent::chooser(self, window, cx)),
                     ),
             )
             .children(toast::render(self, cx))
-            .children(closing::render(self, cx))
+            .children(closing::render(self, window, cx))
             .children(menu_layer(self, cx))
     }
 }

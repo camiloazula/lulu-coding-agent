@@ -13,7 +13,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, Context, Entity, FontWeight, InteractiveElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
 use super::widgets::{button, Look};
@@ -37,7 +37,11 @@ pub(super) struct Commit {
 }
 
 /// The dialog over a scrim, while it is open.
-pub(in crate::views) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+pub(in crate::views) fn render(
+    ws: &Workspace,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> Option<AnyElement> {
     let commit = ws.pane.commit.as_ref()?;
     let t = *tokens(cx);
     let chosen = commit.files.iter().filter(|(_, checked)| *checked).count();
@@ -157,6 +161,7 @@ pub(in crate::views) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> O
         Place::Centre,
         card,
         &t,
+        window,
         cx.listener(|ws, _, window, cx| ws.close_pane_top(window, cx)),
     ))
 }

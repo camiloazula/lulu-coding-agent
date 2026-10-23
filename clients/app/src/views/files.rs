@@ -1,5 +1,5 @@
 //! The `@` file dialog (`app.md` §9.14): an overlay on the shell of §9.12,
-//! centred over the session and shaped like the palette (§9.13): the filter
+//! centred in the window and shaped like the palette (§9.13): the filter
 //! first and largest, a search icon and the folder it is in as a muted prefix,
 //! then a checkbox column, and a footer with the workspace and what is
 //! selected on the left and the keys on the right. Each row is a path, the
@@ -332,7 +332,11 @@ fn position_of(done: &Completion) -> Position {
 }
 
 /// The dialog over the session, if it is open.
-pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+pub(super) fn render(
+    ws: &Workspace,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> Option<AnyElement> {
     let view = ws.composer.files_view.as_ref()?;
     let picker = &ws.composer.files;
     let t = *tokens(cx);
@@ -402,6 +406,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         Place::Centre,
         panel,
         &t,
+        window,
         cx.listener(|ws, _, window, cx| ws.close_files(window, cx)),
     ))
 }

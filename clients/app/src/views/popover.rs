@@ -1,5 +1,5 @@
 //! A popover from the tray (`app.md` §9.12): 540 px, `surface`, a `hint`
-//! border (it has the keyboard), centred over the session on a scrim. A title row
+//! border (it has the keyboard), centred in the window on a scrim. A title row
 //! with its scope and `⌘S` where a save applies, a filter only where the list
 //! is open-ended (the model list, the skills), rows in groups, a
 //! detail line for the focused row and a keys row. What it shows is a
@@ -8,9 +8,10 @@
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, BoxShadow, Context, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    anchored, deferred, div, point, px, AnyElement, App, BoxShadow, Context, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, Window,
 };
 
 use super::composer::Open;
@@ -24,7 +25,7 @@ const WIDTH: f32 = 540.;
 /// The most the list shows before it scrolls.
 const LIST_HEIGHT: f32 = 340.;
 
-/// The room an overlay leaves between its panel and the workspace's edges.
+/// The room an overlay leaves between its panel and the window's edges.
 pub(super) const MARGIN: f32 = 24.;
 
 /// Where an overlay's panel sits on its scrim.
@@ -33,15 +34,17 @@ pub(super) enum Place {
     /// Centred, both ways: every popover, the inspector, the image lightbox, the
     /// file dialog and the commit dialog.
     Centre,
-    /// This far below the top, centred across: the palette, whose list grows
-    /// downward as you type, so its filter must not move.
-    Top(f32),
+    /// Centred across, and down as if it were this tall, its tallest: the
+    /// palette, whose list shrinks as you type, so it is in the middle when
+    /// it opens and its filter does not move as the list below it shrinks.
+    Steady(f32),
 }
 
-/// The shell every overlay shares (`app.md` §9.12): a scrim over the
-/// workspace and `panel` on it at `place`. The panel is `surface` with a
-/// `hint` border (it has the keyboard), rounded, shadowed; centred it is
-/// never taller than the workspace less a margin, and its list is the part
+/// The shell every overlay shares (`app.md` §9.12): a scrim over the whole
+/// window, the sidebar and the strip too, and `panel` on it at `place`,
+/// wherever in the window the overlay is drawn from. The panel is `surface`
+/// with a `hint` border (it has the keyboard), rounded, shadowed; centred it
+/// is never taller than the window less a margin, and its list is the part
 /// that scrolls. The scrim blocks what is under it, and a press on it is
 /// `close`. The caller adds the panel's key context, its focus and its rows.
 pub(super) fn overlay(
@@ -49,18 +52,23 @@ pub(super) fn overlay(
     place: Place,
     panel: impl IntoElement,
     t: &Tokens,
+    window: &Window,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let seat = div().absolute().flex().justify_center();
     let seat = match place {
         Place::Centre => seat.inset_0().p(px(MARGIN)).items_center(),
-        Place::Top(top) => seat.top(px(top)).left_0().right_0(),
+        Place::Steady(tallest) => {
+            let top = (window.viewport_size().height.as_f32() - tallest) / 2.;
+            seat.top(px(top.max(MARGIN))).left_0().right_0()
+        }
     };
-    div()
+    let layer = div()
         .id(SharedString::from(format!("{id}-overlay")))
         .test_support()
-        .absolute()
-        .inset_0()
+        .relative()
+        .w(window.viewport_size().width)
+        .h(window.viewport_size().height)
         .child(
             div()
                 .id(SharedString::from(format!("{id}-scrim")))
@@ -74,8 +82,11 @@ pub(super) fn overlay(
                 .occlude()
                 .on_mouse_down(MouseButton::Left, close),
         )
-        .child(seat.child(panel))
-        .into_any_element()
+        .child(seat.child(panel));
+    // Deferred, so it is drawn above everything else in the window, and
+    // anchored at the window's corner, so it covers the window whichever
+    // view draws it.
+    deferred(anchored().position(point(px(0.), px(0.))).child(layer)).into_any_element()
 }
 
 /// The panel of an overlay: a column `width` wide that gives way, list
@@ -91,7 +102,7 @@ pub(super) fn shell(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::State
         .rounded(px(10.))
         .shadow(vec![BoxShadow {
             color: t.shadow(),
-            offset: gpui_kit::point(px(0.), px(20.)),
+            offset: point(px(0.), px(20.)),
             blur_radius: px(60.),
             spread_radius: px(0.),
             inset: false,
@@ -102,7 +113,11 @@ pub(super) fn shell(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::State
 }
 
 /// The popover over the session, if one is open.
-pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+pub(super) fn render(
+    ws: &Workspace,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> Option<AnyElement> {
     let open = ws.composer.open.as_ref()?;
     let t = *tokens(cx);
     let sheet = &open.sheet;
@@ -122,6 +137,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         Place::Centre,
         panel,
         &t,
+        window,
         cx.listener(|ws, _, window, cx| ws.close_popover(window, cx)),
     ))
 }

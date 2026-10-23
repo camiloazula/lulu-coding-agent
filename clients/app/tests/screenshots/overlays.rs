@@ -1,7 +1,7 @@
 //! The overlays of `app.md` §9.12, headless: the model popover with its
 //! lists, the context inspector with Engine and limits… open and the `@`
-//! picker, each centred on the workspace and inside it, under the strip, at
-//! the window's sizes and at one shorter than the app allows, where the cap
+//! picker, each centred on the window and inside it, over the sidebar and
+//! the strip, at the window's sizes and at one shorter than the app allows, where the cap
 //! bites and the list is what scrolls; with the review pane open beside the
 //! conversation; and the lightbox of an attached image, which fits its image.
 
@@ -13,9 +13,8 @@ use super::composer::{list, loaded, png, settle};
 use super::files::picker_window;
 use super::inspector::scripted;
 
-/// The room an overlay leaves around its panel, and the strip above it.
+/// The room an overlay leaves around its panel.
 const MARGIN: f32 = 24.;
-const STRIP: f32 = 34.;
 
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     // The window's minimum, a roomy one, and one shorter than the app
@@ -32,43 +31,33 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     the_lightbox_stays_in_the_window(context());
 }
 
-/// `part` is inside the workspace, under the strip, and centred on the room
-/// both ways: where every overlay sits at the window's sizes.
+/// `part` is inside the window less a margin and centred on it both ways,
+/// the sidebar and the strip under its scrim: where every overlay sits at the
+/// window's sizes, whichever view draws it.
 fn placed(window: &Window, part: &'static str, height: f32, what: &str) {
     let panel = window.find(part).bounds();
-    let room = window.find("workspace").bounds();
+    let width = window.viewport_size().width.as_f32();
     let (top, bottom) = (panel.origin.y.as_f32(), panel.bottom().as_f32());
-    assert!(top >= STRIP + MARGIN - 0.5, "{what} is under the strip");
-    assert!(
-        bottom <= height - MARGIN + 0.5,
-        "{what} is inside the window"
-    );
+    assert!(top >= MARGIN - 0.5, "{what}: top");
+    assert!(bottom <= height - MARGIN + 0.5, "{what}: bottom");
     let (left, right) = (panel.origin.x.as_f32(), panel.right().as_f32());
+    assert!(left >= MARGIN - 0.5, "{what}: left");
+    assert!(right <= width - MARGIN + 0.5, "{what}: right");
     assert!(
-        left >= room.origin.x.as_f32() + MARGIN - 0.5,
-        "{what}: left"
+        (f32::midpoint(left, right) - width / 2.).abs() <= 1.,
+        "{what} is centred across the window"
     );
     assert!(
-        right <= room.right().as_f32() - MARGIN + 0.5,
-        "{what}: right"
-    );
-    let across = f32::midpoint(left, right);
-    assert!(
-        (across - f32::midpoint(room.origin.x.as_f32(), room.right().as_f32())).abs() <= 1.,
-        "{what} is centred across the workspace"
-    );
-    let middle = f32::midpoint(top, bottom);
-    assert!(
-        (middle - f32::midpoint(STRIP, height)).abs() <= 1.,
-        "{what} is centred down the room"
+        (f32::midpoint(top, bottom) - height / 2.).abs() <= 1.,
+        "{what} is centred down the window"
     );
 }
 
 /// The lightbox of a 1200 × 900 image, opened with the review pane open in
 /// the 1100 × 420 window, the shortest the test uses. Under 1280 px the pane
-/// replaces the transcript, so the lightbox sits over the pane. The image is
-/// larger than the room, so it is drawn smaller: the panel stays under the
-/// strip, inside the window and centred on it; the image fills the room's
+/// replaces the transcript, and the lightbox sits over it and the sidebar.
+/// The image is larger than the room, so it is drawn smaller: the panel stays
+/// inside the window and centred on it; the image fills the room's
 /// height and keeps its proportion; the panel is the image and its padding;
 /// and the title names the image's own size.
 fn the_lightbox_stays_in_the_window(mut cx: HeadlessAppContext) {
@@ -107,9 +96,9 @@ fn the_lightbox_stays_in_the_window(mut cx: HeadlessAppContext) {
         );
         // The title row is `TITLE_H` tall (`lightbox.rs`).
         assert!((title.bounds().size.height.as_f32() - 41.).abs() <= 0.5);
-        // The room under the strip, less the margins, the title row, the
-        // picture box's padding (12 px down each side) and the border.
-        let room_h = height - 34. - 2. * 24. - 41. - 2. * 12. - 2.;
+        // The window's height, less the margins, the title row, the picture
+        // box's padding (12 px down each side) and the border.
+        let room_h = height - 2. * 24. - 41. - 2. * 12. - 2.;
         let image = window.find("lightbox-image").bounds();
         let (w, h) = (image.size.width.as_f32(), image.size.height.as_f32());
         assert!(
@@ -202,7 +191,7 @@ fn overlays_stay_in_the_window(
     .unwrap();
     let what = |part: &str| format!("{part} at {width} × {height}, pane {pane}");
 
-    // Inside the workspace, under the strip, centred on it both ways.
+    // Inside the window, centred on it both ways.
     let inside = |cx: &mut HeadlessAppContext, part: &'static str| {
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);

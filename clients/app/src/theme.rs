@@ -763,7 +763,15 @@ mod tests {
             ".theme()",
             "ActiveTheme",
         ];
-        if WAYS.iter().any(|way| code.contains(way)) {
+        // A way that starts a name matches only where a name starts:
+        // `anchored()` does not hold `red()`.
+        let named = |way: &str| {
+            code.match_indices(way).any(|(at, _)| {
+                !way.starts_with(|ch: char| ch.is_ascii_alphabetic())
+                    || !code[..at].ends_with(|ch: char| ch.is_ascii_alphanumeric() || ch == '_')
+            })
+        };
+        if WAYS.iter().any(|way| named(way)) {
             return true;
         }
         // `"#1c1d20"`, `"#fff"`: a hex colour in a string.
@@ -804,6 +812,7 @@ mod tests {
             "\"#1\" is a turn",
             "\"#heading\"",
             "let colour = if near_full { t.warn } else { t.accent };",
+            "deferred(anchored().child(layer))",
         ] {
             assert!(!makes_a_colour(fine), "{fine}");
         }
