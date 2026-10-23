@@ -37,7 +37,7 @@ pub struct Booted {
     pub facts: Facts,
     /// What saves a choice as the default (`⌘S` in a popover).
     pub saver: Arc<Saver>,
-    /// What the Settings window's integration pages act on.
+    /// What the Settings sheet's integration pages act on.
     pub integrations: Integrations,
     /// The skills and tools the palette and Help list.
     pub catalog: Catalog,

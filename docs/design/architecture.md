@@ -82,7 +82,7 @@ The seam to understand first is **agent -> capabilities**.
   - `boot_keys` - the keyring at boot and the notices about keys.
   - `capability_rows`, `mcp_config` and `settings_fields` - the rows of the
     capabilities, MCP and browser/logging settings, shared by the TUI's sheets
-    and the app's Settings window.
+    and the app's Settings sheet.
   - `commands::plan` - what a typed `/effort`, `/thinking`, `/profile` or
     `/resume` asks (`/mode` needs the permission capability, which the SDK
     does not use); `commands::fuzzy` - the palette's matching.
@@ -134,7 +134,7 @@ The seam to understand first is **agent -> capabilities**.
     (`menus.rs`), the palette and Help.
   - `views/` draws: the transcript (over `agent::turn`), the composer and tray
     and their popovers, the question, shell and aside cards, the context
-    inspector, the review pane (Steps and Changes), the Settings window, the
+    inspector, the review pane (Steps and Changes), the Settings sheet, the
     palette and Help.
   - Tests: unit tests, and the screenshot tests of `tests/screenshots/` whose
     references are `docs/design/app-screens/` ([app.md](app.md) §11).

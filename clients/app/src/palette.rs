@@ -225,7 +225,7 @@ pub struct SettingValues {
     pub profile: String,
 }
 
-/// One row of the Settings window as the palette lists it, `Section › Row`.
+/// One row of the Settings sheet as the palette lists it, `Section › Row`.
 struct Setting {
     /// One of `app.md` §10's sections.
     section: &'static str,
@@ -236,7 +236,7 @@ struct Setting {
 }
 
 /// The Settings group: a row for each of `app.md` §10's twelve sections,
-/// with the value it holds where the tray knows it. The Settings window
+/// with the value it holds where the tray knows it. The Settings sheet
 /// reads its section names from `crate::sections`.
 const SETTINGS: [Setting; 12] = [
     Setting {

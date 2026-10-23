@@ -16,7 +16,7 @@
 //! - **MCP**: a server has one list of roots (the folders it may reach), set
 //!   from the workspace the capability was bound to last. So each folder gets
 //!   an MCP capability of its own ([`Fleet::mcp_for`]), with its own servers;
-//!   the sessions of one folder share it. The Settings window drives the first
+//!   the sessions of one folder share it. The Settings sheet drives the first
 //!   folder's.
 //! - **Session memory**: an agent's session boundary drops the claims on ids
 //!   its memory capability reserved and never saved, all of them. Each agent
@@ -135,7 +135,7 @@ pub struct Fleet {
     /// The window's own, for listing, searching and loading.
     memory: Arc<capability_memory::MemoryCapability>,
     /// One MCP capability for each folder an agent works in, by the folder
-    /// resolved; the first is the Settings window's.
+    /// resolved; the first is the Settings sheet's.
     mcps: Arc<Mutex<Mcps>>,
     browser: Arc<capability_browser::BrowserCapability>,
     saver: Arc<Saver>,
@@ -388,7 +388,7 @@ impl Fleet {
     /// or being started (it may have been opened again while its sessions were
     /// settling), its project config is forgotten, it will be told its notices
     /// again when it is reopened, and its MCP capability is forgotten and its
-    /// servers stopped, unless it is the first folder's (the Settings window
+    /// servers stopped, unless it is the first folder's (the Settings sheet
     /// drives that one).
     pub async fn forget_folder(&self, key: &std::path::Path) {
         let mcp = {

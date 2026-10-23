@@ -1,8 +1,9 @@
 //! What the app keeps between launches (`app.md` §6, §7), through the state
-//! file: the review pane's width, whether it was open and on which tab, and
-//! the Settings window's size. A first launch leaves the state in a file of a
-//! temporary home; a second app, a fresh context over the same file, comes up
-//! as it was left.
+//! file: the review pane's width, whether it was open and on which tab. A
+//! first launch leaves the state in a file of a temporary home; a second app,
+//! a fresh context over the same file, comes up as it was left. The Settings
+//! sheet keeps no size of its own, and a file an earlier build wrote with one
+//! still loads.
 
 #![allow(
     clippy::panic,
@@ -63,34 +64,16 @@ fn wait_until(cx: &mut HeadlessAppContext, what: &str, mut done: impl FnMut() ->
     }
 }
 
-/// The Settings window of `cx`: the one window that is not `shell`'s.
-fn settings_window(cx: &mut HeadlessAppContext, shell: WindowHandle<Root>) -> WindowHandle<Root> {
-    cx.update(|cx| {
-        cx.windows()
-            .into_iter()
-            .find(|window| *window != shell.into())
-            .and_then(|window| window.downcast::<Root>())
-    })
-    .expect("the Settings window is open")
-}
-
-fn size_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> (f32, f32) {
-    cx.update_window(handle.into(), |_, window, _| {
-        let size = window.bounds().size;
-        (f32::from(size.width), f32::from(size.height))
-    })
-    .unwrap()
-}
-
-/// The pane's width, whether it was open and on which tab, and the Settings
-/// window's size are in the file after a launch, and come back in the next.
+/// The pane's width, whether it was open and on which tab are in the file
+/// after a launch, and come back in the next. Settings is a sheet over the
+/// window, so there is no size of its own to keep.
 pub(crate) fn what_was_left_comes_back(context: impl Fn() -> HeadlessAppContext) {
     let home = tempfile::tempdir().unwrap();
     let state_path = home.path().join(FILE);
     let folder = super::sessions::folder("kept-state");
 
     // The first launch: nothing is kept yet. The pane is opened on Changes
-    // and made wider, and Settings is dragged to a size of its own.
+    // and made wider, and Settings is opened over the window.
     {
         let mut cx = context();
         let bridge = Bridge::new().unwrap();
@@ -122,7 +105,6 @@ pub(crate) fn what_was_left_comes_back(context: impl Fn() -> HeadlessAppContext)
         let (handle, shell, ws) = launch(&mut cx, Some(env), first, &folder);
         cx.update(|cx| {
             assert!(!ws.read(cx).pane_open(), "the pane starts closed");
-            assert_eq!(settings::kept_size(cx), None);
         });
         cx.update_window(handle.into(), |_, window, cx| {
             ws.update(cx, |ws, cx| {
@@ -136,29 +118,24 @@ pub(crate) fn what_was_left_comes_back(context: impl Fn() -> HeadlessAppContext)
         cx.update(|cx| {
             settings::open_with(backend, Show::default(), cx).expect("Settings opens");
         });
-        let window = settings_window(&mut cx, handle);
-        cx.update_window(window.into(), |_, window, cx| {
-            window.resize(size(px(1180.), px(790.)));
-            // What the platform tells the window when the user drags its edge.
-            window.bounds_changed(cx);
-        })
-        .unwrap();
-        cx.run_until_parked();
-        assert_eq!(size_of(&mut cx, window), (1180., 790.), "it was resized");
         // The shell keeps the state a moment after a change; the test asks for it
         // at once.
         cx.update(|cx| shell.update(cx, Shell::keep_now));
         wait_until(&mut cx, "the state to be written", || {
-            let kept = WindowState::load(&state_path);
-            kept.pane_open && kept.settings_size == Some((1180., 790.))
+            WindowState::load(&state_path).pane_open
         });
         let kept = WindowState::load(&state_path);
         assert_eq!(kept.pane_width, Some(600.));
         assert_eq!(kept.pane_tab, Tab::Changes);
+        let text = std::fs::read_to_string(&state_path).unwrap();
+        assert!(
+            !text.contains("settings_size"),
+            "the sheet keeps no size: {text}"
+        );
     }
 
     // The next launch reads the file: the pane comes back open on Changes at
-    // its width, and Settings opens at the size it had.
+    // its width.
     let mut cx = context();
     let kept = WindowState::load(&state_path);
     let (handle, shell, ws) = launch(&mut cx, None, kept, &folder);
@@ -183,18 +160,11 @@ pub(crate) fn what_was_left_comes_back(context: impl Fn() -> HeadlessAppContext)
         made.unwrap()
     };
     cx.update(|cx| assert!(!later.read(cx).pane_open(), "a later session starts closed"));
-    // Settings, from the app's state, opens at the size it had.
-    let dir = tempfile::tempdir().unwrap();
-    let (backend, _) = super::settings::backend(&agent::Config::default(), dir.path());
-    cx.update(|cx| {
-        settings::open_with(backend, Show::default(), cx).expect("Settings opens");
-    });
-    let window = settings_window(&mut cx, handle);
-    assert_eq!(
-        size_of(&mut cx, window),
-        (1180., 790.),
-        "Settings opens at the size it had"
-    );
+    // A file an earlier build wrote, with the Settings sheet's size in it,
+    // still loads; the key is dropped at the next write.
+    let old = home.path().join("earlier.json");
+    std::fs::write(&old, r#"{"pane_open":true,"settings_size":[1180.0,790.0]}"#).unwrap();
+    assert!(WindowState::load(&old).pane_open);
 }
 
 /// A pane that was closed stays closed, on the tab it was left on.

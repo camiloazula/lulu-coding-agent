@@ -1,6 +1,7 @@
-//! The Settings window board (`app.md` §11), headless: Providers, with Groq's
-//! form open, a key that is not used and Test connection answered. Renders to
-//! `target/screenshots/` and asserts what the board shows is there.
+//! The Settings sheet board (`app.md` §11), headless: Providers, with Groq's
+//! form open, a key that is not used and Test connection answered, drawn on
+//! the main window. Renders to `target/screenshots/` and asserts what the
+//! board shows is there.
 
 #![allow(
     clippy::panic,
@@ -22,7 +23,7 @@ use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHand
 use lulu_app::bridge::Bridge;
 use lulu_app::sections::Section;
 use lulu_app::settings::Saver;
-use lulu_app::views::settings::{Backend, SettingsWindow, Show};
+use lulu_app::views::settings::{self, Backend, SettingsSheet, Show};
 
 pub(crate) fn name(who: &str) -> ProviderName {
     ProviderName::new(who).unwrap()
@@ -89,28 +90,19 @@ pub(crate) fn backend_keeping(
     (backend, saver)
 }
 
+/// The main window, over a finished turn, with Settings opened on it as the
+/// sheet: the window's handle and the sheet.
 pub(crate) fn open_settings(
     cx: &mut HeadlessAppContext,
     backend: Backend,
     show: Show,
-) -> (WindowHandle<Root>, Entity<SettingsWindow>) {
-    let mut entity = None;
-    let handle = cx
-        .open_window(
-            size(
-                px(lulu_app::views::settings::SIZE.0),
-                px(lulu_app::views::settings::SIZE.1),
-            ),
-            |window, cx| {
-                let section = show.section.unwrap_or(Section::Providers);
-                let settings =
-                    cx.new(|cx| SettingsWindow::new(backend, section, &show, window, cx));
-                entity = Some(settings.clone());
-                cx.new(|cx| Root::new(settings, window, cx))
-            },
-        )
-        .unwrap();
-    (handle, entity.unwrap())
+) -> (WindowHandle<Root>, Entity<SettingsSheet>) {
+    cx.update(lulu_app::keymap::bind);
+    let (handle, _) = super::palette_help::workspace(cx);
+    let settings = cx
+        .update(|cx| settings::open_with(backend, show, cx))
+        .expect("Settings opens on the main window");
+    (handle, settings)
 }
 
 fn frame(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
@@ -127,7 +119,7 @@ fn save(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, out: &Path, nam
     super::golden::record(&image, out, name);
 }
 
-/// The Settings window board: Providers, Groq's form, its key not used, Test
+/// The Settings sheet board: Providers, Groq's form, its key not used, Test
 /// connection answered.
 pub(crate) fn providers(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
@@ -291,7 +283,7 @@ fn press(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
 fn type_into(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    settings: &Entity<SettingsWindow>,
+    settings: &Entity<SettingsSheet>,
     id: &str,
     text: &str,
 ) {
@@ -539,7 +531,7 @@ pub(crate) fn appearance_and_editor_are_saved(mut cx: HeadlessAppContext) {
     assert_eq!(saver.config().app.editor(), Some("Zed"));
     cx.update(|cx| {
         let (tone, _) = settings.read(cx).status().cloned().expect("it says why");
-        assert_eq!(tone, lulu_app::views::settings::kit::Tone::Err);
+        assert_eq!(tone, settings::kit::Tone::Err);
     });
     saver.change(|cfg| cfg.app.editor = None);
 }
@@ -551,14 +543,14 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     a_project_that_moves_the_address_shows_the_same_words(context());
     every_section_has_its_page(context());
     delete_asks_first(context());
-    a_key_job_finishes_when_its_window_closes(context());
+    a_key_job_finishes_when_its_sheet_closes(context());
     pressing_create_saves_the_field_being_typed(context());
     appearance_and_editor_are_saved(context());
     the_macos_row_follows_what_macos_says(context());
     for dark in [true, false] {
         the_other_sections(context(), out, dark);
     }
-    esc_leaves_a_field_then_closes_the_window(context());
+    esc_leaves_a_field_then_closes_the_sheet(context());
     commands_open_their_section(context());
     an_http_servers_bearer_token_is_masked_and_saved(context());
     a_servers_failure_is_said_in_its_list_and_form(context(), out);
@@ -620,7 +612,7 @@ fn groq_without_key() -> Config {
 /// The placeholder of the box `id`, as the window shows it now.
 fn placeholder_of(
     cx: &mut HeadlessAppContext,
-    settings: &Entity<SettingsWindow>,
+    settings: &Entity<SettingsSheet>,
     id: &str,
 ) -> String {
     cx.update(|cx| {
@@ -631,10 +623,10 @@ fn placeholder_of(
     })
 }
 
-/// A key job runs whole when its window closes: the keyring's entry and the
-/// file's mark both land, a window opened meanwhile sees the busy state, and
+/// A key job runs whole when its sheet closes: the keyring's entry and the
+/// file's mark both land, a sheet opened meanwhile sees the busy state, and
 /// the key field says `saving…`, then `•••••••• set`.
-pub(crate) fn a_key_job_finishes_when_its_window_closes(mut cx: HeadlessAppContext) {
+pub(crate) fn a_key_job_finishes_when_its_sheet_closes(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let groq = name("Groq");
     let gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
@@ -656,16 +648,16 @@ pub(crate) fn a_key_job_finishes_when_its_window_closes(mut cx: HeadlessAppConte
     });
     frame(&mut cx, handle);
     assert_eq!(placeholder_of(&mut cx, &settings, "p.key"), "saving…");
-    // The window closes while the keyring has not answered.
-    cx.update_window(handle.into(), |_, window, _| window.remove_window())
-        .unwrap();
+    // The sheet closes while the keyring has not answered.
+    press(&mut cx, handle, "cmd-w");
     cx.run_until_parked();
-    // A window opened meanwhile sees it, and starts nothing over it.
+    cx.update(|cx| assert!(settings::current(cx).is_none(), "the sheet is gone"));
+    // A sheet opened meanwhile sees it, and starts nothing over it.
     let (reopened_handle, reopened) = open_settings(&mut cx, backend, Show::provider(groq.clone()));
     cx.update(|cx| assert!(reopened.read(cx).saving_key()));
     frame(&mut cx, reopened_handle);
     assert_eq!(placeholder_of(&mut cx, &reopened, "p.key"), "saving…");
-    // The keyring answers: the job ends whole with no window of its own.
+    // The keyring answers: the job ends whole with no sheet of its own.
     {
         let (lock, wake) = &*gate;
         *lock.lock().unwrap() = true;
@@ -748,7 +740,7 @@ pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: b
     let mut cfg = board_config();
     cfg.model = Some("Local Ollama:qwen3-coder".parse().unwrap());
     let (mut backend, saver) = backend(&cfg, dir.path());
-    backend.integrations = Some(lulu_app::views::settings::Integrations {
+    backend.integrations = Some(settings::Integrations {
         registry,
         mcp,
         browser,
@@ -796,7 +788,7 @@ pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: b
 }
 
 /// Each slash command that opens a section opens it, through the one
-/// dispatcher, in one window; a palette row of Settings does too.
+/// dispatcher, on the main window; a palette row of Settings does too.
 pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
     use lulu_app::facts::Facts;
     use lulu_app::views::{settings, Link, Workspace};
@@ -852,7 +844,15 @@ pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
             let open = settings::current(cx).unwrap_or_else(|| panic!("{line} opens Settings"));
             assert_eq!(open.read(cx).section(), section, "{line}");
         });
-        assert_eq!(windows(&mut cx), before + 1, "{line}: one Settings window");
+        assert_eq!(
+            windows(&mut cx),
+            before,
+            "{line}: a sheet, no window of its own"
+        );
+        // The sheet has the keyboard; closing it gives the composer the next line.
+        press(&mut cx, handle, "cmd-w");
+        frame(&mut cx, handle);
+        cx.update(|cx| assert!(settings::current(cx).is_none(), "{line}: closed"));
     }
     // A row of the palette's Settings group opens its section as well.
     cx.update_window(handle.into(), |_, window, cx| {
@@ -868,20 +868,21 @@ pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
     frame(&mut cx, handle);
     press(&mut cx, handle, "enter");
     cx.update(|cx| {
-        let open = settings::current(cx).expect("still open");
+        let open = settings::current(cx).expect("the row opened it");
         assert_eq!(open.read(cx).section(), Section::Appearance);
     });
+    assert_eq!(windows(&mut cx), before, "no window of its own");
 }
 
 /// `esc` in Settings (§6): a field being edited is left first, and saved as
-/// any leaving saves it; the next `esc` closes the window. With no field being
+/// any leaving saves it; the next `esc` closes the sheet. With no field being
 /// edited, the first `esc` closes it.
-pub(crate) fn esc_leaves_a_field_then_closes_the_window(mut cx: HeadlessAppContext) {
+pub(crate) fn esc_leaves_a_field_then_closes_the_sheet(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
     let (first, saver) = backend(&board_config(), dir.path());
     let (handle, settings) = open_settings(&mut cx, first.clone(), Show::section(Section::Editor));
-    let open = |cx: &mut HeadlessAppContext| cx.update_window(handle.into(), |_, _, _| ()).is_ok();
+    let open = |cx: &mut HeadlessAppContext| cx.update(|cx| settings::current(cx).is_some());
     frame(&mut cx, handle);
     let input = cx
         .update(|cx| settings.read(cx).input_of("a.editor"))
@@ -911,23 +912,23 @@ pub(crate) fn esc_leaves_a_field_then_closes_the_window(mut cx: HeadlessAppConte
         "and saved what was typed"
     );
     press(&mut cx, handle, "escape");
-    assert!(!open(&mut cx), "the next esc closes the window");
+    assert!(!open(&mut cx), "the next esc closes the sheet");
 
     // With nothing being edited the first `esc` closes it.
     let (handle, _) = open_settings(&mut cx, first, Show::section(Section::Appearance));
     frame(&mut cx, handle);
     press(&mut cx, handle, "escape");
     assert!(
-        cx.update_window(handle.into(), |_, _, _| ()).is_err(),
-        "esc closes a window with no field being edited"
+        cx.update(|cx| settings::current(cx).is_none()),
+        "esc closes a sheet with no field being edited"
     );
 
-    // The window's own lists and questions go before the window: the Protocol
+    // The sheet's own lists and questions go before the sheet: the Protocol
     // list, then a delete question.
     let dir = tempfile::tempdir().unwrap();
     let (second, saver) = backend(&board_config(), dir.path());
     let (handle, _) = open_settings(&mut cx, second, Show::provider(name("openai")));
-    let open = |cx: &mut HeadlessAppContext| cx.update_window(handle.into(), |_, _, _| ()).is_ok();
+    let open = |cx: &mut HeadlessAppContext| cx.update(|cx| settings::current(cx).is_some());
     let found = |cx: &mut HeadlessAppContext, id: &'static str| {
         cx.update_window(handle.into(), |_, window, _| window.try_find(id).is_some())
             .unwrap()
@@ -947,7 +948,7 @@ pub(crate) fn esc_leaves_a_field_then_closes_the_window(mut cx: HeadlessAppConte
     );
     press(&mut cx, handle, "escape");
     frame(&mut cx, handle);
-    assert!(open(&mut cx), "esc closes the list, not the window");
+    assert!(open(&mut cx), "esc closes the list, not the sheet");
     assert!(
         cx.update_window(handle.into(), |_, window, _| {
             window.try_find(("protocol-choice", 0usize)).is_none()
@@ -963,14 +964,14 @@ pub(crate) fn esc_leaves_a_field_then_closes_the_window(mut cx: HeadlessAppConte
     assert!(found(&mut cx, "provider-delete-ask"), "it asks");
     press(&mut cx, handle, "escape");
     frame(&mut cx, handle);
-    assert!(open(&mut cx), "esc answers the question, not the window");
+    assert!(open(&mut cx), "esc answers the question, not the sheet");
     assert!(!found(&mut cx, "provider-delete-ask"), "kept");
     assert!(saver.config().providers.contains_key(&name("openai")));
     press(&mut cx, handle, "escape");
     assert!(!open(&mut cx), "and then it closes");
 
     // A field left by clicking another section does not keep the keyboard: the
-    // first `esc` closes the window.
+    // first `esc` closes the sheet.
     let dir = tempfile::tempdir().unwrap();
     let (backend, _) = backend(&board_config(), dir.path());
     let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Editor));
@@ -994,13 +995,13 @@ pub(crate) fn esc_leaves_a_field_then_closes_the_window(mut cx: HeadlessAppConte
     .unwrap();
     press(&mut cx, handle, "escape");
     assert!(
-        cx.update_window(handle.into(), |_, _, _| ()).is_err(),
+        cx.update(|cx| settings::current(cx).is_none()),
         "esc closes it after a section was chosen from a field"
     );
 }
 
 /// The value of the box `id`, as the window shows it now.
-fn value_of(cx: &mut HeadlessAppContext, settings: &Entity<SettingsWindow>, id: &str) -> String {
+fn value_of(cx: &mut HeadlessAppContext, settings: &Entity<SettingsSheet>, id: &str) -> String {
     cx.update(|cx| {
         settings
             .read(cx)
@@ -1071,7 +1072,7 @@ pub(crate) fn an_http_servers_bearer_token_is_masked_and_saved(mut cx: HeadlessA
     assert_eq!(
         said,
         Some((
-            lulu_app::views::settings::kit::Tone::Err,
+            settings::kit::Tone::Err,
             mcp_config::NOT_A_VARIABLE.to_string()
         ))
     );
@@ -1112,7 +1113,7 @@ pub(crate) fn a_servers_failure_is_said_in_its_list_and_form(
         [memory, mcp.clone(), browser.clone()];
     let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
     let (mut backend, saver) = backend(&board_config(), dir.path());
-    backend.integrations = Some(lulu_app::views::settings::Integrations {
+    backend.integrations = Some(settings::Integrations {
         registry,
         mcp: mcp.clone(),
         browser,

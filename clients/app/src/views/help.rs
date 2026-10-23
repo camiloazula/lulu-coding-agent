@@ -1,5 +1,6 @@
-//! The Help window (`app.md` §10): a window of its own, 1040 × 720, with
-//! four sections on the left and the section's list on the right. Keys
+//! The Help sheet (`app.md` §10): four sections on the left and the
+//! section's list on the right, drawn inside the sheet the window hosts
+//! (`views::shell`'s `sheet`). Keys
 //! (every binding by context, the key first on each row) and Commands
 //! (every slash command with its key, alias and description) take a filter;
 //! What each tool does lists each tool's label and description from its own
@@ -8,131 +9,113 @@
 //! What it lists is `crate::help`'s, read from the keymap, the command enum
 //! and the started agent's tools; this draws it.
 
-use gpui_kit::component::input::{Escape, Input, InputState};
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, size, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity,
-    FontWeight, Global, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    div, px, AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
+    FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
-    WindowOptions,
 };
 
 use gpui::uniform_list;
-use gpui_kit::WeakEntity;
 
 use super::keycap::keycap;
+use super::shell::{self, Close, SECTIONS_WIDTH};
 use crate::catalog::Catalog;
 use crate::help::{self, Section};
 use crate::theme::{mono, tokens, Tokens};
-
-/// The window's size (`app.md` §10).
-pub const SIZE: (f32, f32) = (1040., 720.);
-/// The section list's width.
-const SECTIONS_WIDTH: f32 = 220.;
 /// The width the key at the head of a row is given, so the words line up.
 const KEY_WIDTH: f32 = 64.;
 /// The height of a row of the notices list.
 const ROW_HEIGHT: f32 = 17.;
 
-/// The one Help window, once it is open.
-struct Open {
-    window: AnyWindowHandle,
-    view: WeakEntity<HelpWindow>,
-}
-
-impl Global for Open {}
-
-/// The window's options: the transparent title bar the rest of the app
-/// uses, at Help's size.
-fn options(cx: &App) -> WindowOptions {
-    WindowOptions {
-        window_bounds: Some(gpui_kit::WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(SIZE.0), px(SIZE.1)),
-            cx,
-        ))),
-        window_min_size: Some(size(px(SIZE.0), px(SIZE.1))),
-        ..TitleBar::window_options()
-    }
-}
-
-/// Open the Help window on `section`, or bring the open one forward and
-/// show `section` in it.
+/// Open the Help sheet on `section` over the main window, or show `section`
+/// in the one that is up (replacing Settings if it is the sheet up). Done once
+/// the update that asked is over: the asking may be the window's own.
 pub fn open(section: Section, cx: &mut App) {
-    if let Some(open) = cx.try_global::<Open>() {
-        let (window, view) = (open.window, open.view.clone());
-        let shown = window.update(cx, |_, window, cx| {
-            let _ = view.update(cx, |help, cx| help.show(section, window, cx));
-            window.activate_window();
-        });
-        if shown.is_ok() {
-            return;
-        }
-    }
-    let mut view = None;
-    let opened = cx.open_window(options(cx), |window, cx| {
-        let help = cx.new(|cx| HelpWindow::new(section, window, cx));
-        view = Some(help.clone());
-        cx.new(|cx| gpui_kit::component::Root::new(help, window, cx))
-    });
-    match (opened, view) {
-        (Ok(window), Some(view)) => cx.set_global(Open {
-            window: window.into(),
-            view: view.downgrade(),
-        }),
-        (Err(failed), _) => tracing::error!("open the Help window: {failed}"),
-        (Ok(_), None) => {}
-    }
+    cx.defer(move |cx| shell::open_help(section, cx));
 }
 
-pub struct HelpWindow {
+/// The Help sheet, if it is the sheet up.
+#[must_use]
+pub fn current(cx: &App) -> Option<Entity<HelpSheet>> {
+    shell::help_up(cx)
+}
+
+/// The Help page, drawn inside the sheet.
+pub struct HelpSheet {
     section: Section,
     filter: Entity<InputState>,
     query: String,
+    /// Where the keyboard rests on a section with no filter (About): the
+    /// sheet's keys are its own wherever it is.
+    rest: FocusHandle,
     _subscription: Subscription,
 }
 
-impl HelpWindow {
+impl EventEmitter<Close> for HelpSheet {}
+
+impl HelpSheet {
     pub fn new(section: Section, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let filter =
             cx.new(|cx| InputState::new(window, cx).placeholder("type to narrow the list"));
-        // Letters filter from the first key (§6).
-        let focusing = filter.downgrade();
-        window.defer(cx, move |window, cx| {
-            if let Some(filter) = focusing.upgrade() {
-                filter.update(cx, |filter, cx| filter.focus(window, cx));
-            }
-        });
         let subscription = cx.observe(&filter, |this, filter, cx| {
             this.query = filter.read(cx).value().to_string();
             cx.notify();
         });
-        Self {
+        let this = Self {
             section,
             filter,
             query: String::new(),
+            rest: cx.focus_handle(),
             _subscription: subscription,
+        };
+        // Letters filter from the first key (§6).
+        let taking = cx.entity().downgrade();
+        window.defer(cx, move |window, cx| {
+            if let Some(help) = taking.upgrade() {
+                help.update(cx, |help, cx| help.take_keyboard(window, cx));
+            }
+        });
+        this
+    }
+
+    /// The keyboard goes to the filter, or rests on the page where there is
+    /// none, so `esc` and `⌘W` are the sheet's whichever section is on show.
+    fn take_keyboard(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.section.filterable() {
+            self.filter
+                .update(cx, |filter, cx| filter.focus(window, cx));
+        } else {
+            window.focus(&self.rest, cx);
         }
     }
 
     /// Show `section`, with its filter cleared. The filter keeps the keyboard
-    /// it took when the window opened: clicking a section does not move it.
+    /// it took when the sheet opened: clicking a section does not move it.
     pub fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         self.section = section;
         if !self.query.is_empty() {
             self.set_filter("", window, cx);
         }
+        self.take_keyboard(window, cx);
         cx.notify();
     }
 
-    /// `esc`: clear the filter, then close the window (§6.2).
-    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// `esc`: clear the filter, then close the sheet (§6.2).
+    pub(in crate::views) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.query.is_empty() {
-            window.remove_window();
+            self.close(cx);
         } else {
             self.set_filter("", window, cx);
         }
+    }
+
+    /// Close the sheet: it tells the window, which takes it away. `esc`, `⌘W`,
+    /// the `×` and a press on the scrim end here.
+    pub(in crate::views) fn close(&mut self, cx: &mut Context<Self>) {
+        cx.emit(Close);
     }
 
     /// The filter's text, for a test.
@@ -389,7 +372,7 @@ fn notices(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
         .into_any_element()
 }
 
-impl Render for HelpWindow {
+impl Render for HelpSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
         let family = mono(cx);
@@ -429,6 +412,7 @@ impl Render for HelpWindow {
         let panel = v_flex()
             .id("help-panel")
             .test_support()
+            .when(!section.filterable(), |panel| panel.track_focus(&self.rest))
             .flex_1()
             .min_w_0()
             .h_full()
@@ -476,25 +460,15 @@ impl Render for HelpWindow {
                         .child(foot.clone()),
                 )
             });
-        v_flex()
+        // The sheet around it keeps the key context and the keys that close
+        // it (`shell`'s `sheet`).
+        h_flex()
             .id("help")
             .test_support()
-            .key_context(crate::keymap::HELP)
-            .on_action(cx.listener(|help, _: &Escape, window, cx| help.escape(window, cx)))
             .size_full()
-            .bg(t.bg)
             .text_color(t.text)
             .text_size(px(13.))
-            .child(
-                TitleBar::new().bg(t.sunk).border_color(t.line).child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .justify_center()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Help"),
-                ),
-            )
-            .child(h_flex().flex_1().min_h_0().child(sections).child(panel))
+            .child(sections)
+            .child(panel)
     }
 }

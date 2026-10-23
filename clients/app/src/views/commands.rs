@@ -575,10 +575,10 @@ impl Workspace {
     }
 }
 
-/// What an app action does when no window of the app's with a conversation is
-/// in front (the Help window has the keyboard, or no window does): quit,
-/// open Help or Settings, close the window in front. The conversation's window handles
-/// the rest itself.
+/// What an app action does when the keyboard is not in the conversation (the
+/// Settings or Help sheet has it, or nothing does): quit, open Help or
+/// Settings over the main window, close the window in front. The conversation
+/// handles the rest itself, and under a sheet nothing of it is heard.
 pub fn on_app_action(cx: &mut App) {
     cx.on_action(|action: &Do, cx| match action.0 {
         Act::Command(Builtin::Exit) => cx.quit(),

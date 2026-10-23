@@ -27,7 +27,7 @@ use agent::shell::Runs;
 use agent::turn::{Block, Redo};
 use agent::{AgentEvent, AgentOp, Part};
 use futures::channel::oneshot;
-use gpui_kit::{AnyElement, Context, FocusHandle, SharedString, Window};
+use gpui_kit::{AnyElement, App, Context, FocusHandle, SharedString, Window};
 
 use super::diff::EditInfo;
 use crate::theme::Tokens;
@@ -159,7 +159,7 @@ pub(super) fn sync(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Wor
         ws.close_pane(window, cx);
     }
     let editor = ws.composer_editor();
-    let surface = ws.surface_open();
+    let surface = ws.surface_open(cx);
     let asked = ws.conversation.question.as_ref();
     let cards = &mut ws.transcript.cards;
     if let Some(prompt) = asked {
@@ -208,16 +208,24 @@ impl Workspace {
 
     /// Whether something is open over the conversation that `esc` closes
     /// before it answers a question (tui.md §6.2, rungs 1 and 2): the palette,
-    /// a tray popover, the file dialog, the inspector, the lightbox, the pane. The keys of a
-    /// question are not read while one is open: a letter typed into a filter
-    /// must never answer it.
-    pub(in crate::views) fn surface_open(&self) -> bool {
+    /// a tray popover, the file dialog, the inspector, the lightbox, the pane,
+    /// and the window's sheet of Settings or Help, which the window is asked.
+    /// The keys of a question are not read while one is open: a letter typed
+    /// into a filter must never answer it.
+    pub(in crate::views) fn surface_open(&self, cx: &App) -> bool {
         self.palette.is_some()
             || self.composer.open.is_some()
             || self.files_open()
             || self.inspector_open()
             || self.lightbox_open()
             || self.pane_covers()
+            || self.sheet_open(cx)
+    }
+
+    /// The window this session is one of has Settings or Help up.
+    fn sheet_open(&self, cx: &App) -> bool {
+        self.shell()
+            .is_some_and(|shell| shell.read(cx).sheet_open())
     }
 
     /// The pane is open over a question that is not its own: its run (a

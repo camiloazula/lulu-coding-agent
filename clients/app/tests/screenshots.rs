@@ -63,6 +63,10 @@ mod composer;
 mod settings;
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/sheets.rs"]
+mod sheets;
+
+#[cfg(target_os = "macos")]
 #[path = "screenshots/kept.rs"]
 mod kept;
 
@@ -82,7 +86,7 @@ mod closing;
 mod macos {
     use super::{
         boards, cards, closing, commands, composer, files, golden, inspector, kept, live, markdown,
-        overlays, palette_help, sessions, settings, sidebar, theme, worktrees,
+        overlays, palette_help, sessions, settings, sheets, sidebar, theme, worktrees,
     };
     use std::path::PathBuf;
 
@@ -455,13 +459,14 @@ mod macos {
             golden::finish(true);
             return;
         }
-        // `-- settings`: the Settings window's board and checks.
+        // `-- settings`: the Settings sheet's board and checks, and the sheets'.
         if std::env::args().nth(1).as_deref() == Some("settings") {
             for dark in [true, false] {
                 settings::providers(context(), &out_dir(), dark);
                 settings::editor(context(), &out_dir(), dark);
             }
             settings::run(context, &out_dir());
+            sheets::run(context, &out_dir());
             golden::finish(false);
             return;
         }
@@ -588,6 +593,7 @@ mod macos {
         files::run(context);
         overlays::run(context);
         settings::run(context, &out_dir());
+        sheets::run(context, &out_dir());
         kept::run(context);
         cards::run(context);
         commands::run(context);

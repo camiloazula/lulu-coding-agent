@@ -1,6 +1,6 @@
 //! What the app keeps between launches (`app.md` §6): the window's size, the
-//! review pane's width, whether it was open and on which tab, the Settings
-//! window's size, whether the sidebar is shown, the workspaces that were open,
+//! review pane's width, whether it was open and on which tab, whether the
+//! sidebar is shown, the workspaces that were open,
 //! which of them were collapsed and how the sidebar groups the sessions (by
 //! workspace or by time). A small JSON file in the Lulu home, written by the
 //! app and nothing else: the sessions themselves are the memory capability's
@@ -32,9 +32,6 @@ pub struct WindowState {
     /// The tab the pane was on.
     #[serde(default, deserialize_with = "lenient_tab")]
     pub pane_tab: Tab,
-    /// The Settings window's size in pixels.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settings_size: Option<(f32, f32)>,
     /// `⌘B` hid the sidebar.
     #[serde(default)]
     pub sidebar_hidden: bool,
@@ -127,12 +124,6 @@ impl WindowState {
         {
             self.size = None;
         }
-        if self
-            .settings_size
-            .is_some_and(|(width, height)| !usable(width) || !usable(height))
-        {
-            self.settings_size = None;
-        }
         if self.pane_width.is_some_and(|width| !usable(width)) {
             self.pane_width = None;
         }
@@ -153,7 +144,6 @@ mod tests {
             pane_width: Some(512.),
             pane_open: true,
             pane_tab: Tab::Changes,
-            settings_size: Some((1100., 760.)),
             sidebar_hidden: true,
             workspaces: vec![PathBuf::from("/a"), PathBuf::from("/b")],
             collapsed: vec![PathBuf::from("/b")],
@@ -232,12 +222,12 @@ mod tests {
     }
 
     #[test]
-    fn the_keys_an_earlier_build_kept_for_the_arranged_list_are_read_and_not_written_again() {
+    fn the_keys_an_earlier_build_kept_are_read_and_not_written_again() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
         std::fs::write(
             &path,
-            r#"{"workspaces":["/a"],"show_all":["/a"],"order":["s-2","s-1"]}"#,
+            r#"{"workspaces":["/a"],"show_all":["/a"],"order":["s-2","s-1"],"settings_size":[1100.0,760.0]}"#,
         )
         .unwrap();
         let state = WindowState::load(&path);
@@ -245,8 +235,10 @@ mod tests {
         state.save(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
-            !text.contains("show_all") && !text.contains("order"),
-            "the file has neither key any more: {text}"
+            !text.contains("show_all")
+                && !text.contains("order")
+                && !text.contains("settings_size"),
+            "the file has none of these keys any more: {text}"
         );
     }
 
@@ -265,13 +257,12 @@ mod tests {
         let path = dir.path().join(FILE);
         std::fs::write(
             &path,
-            r#"{"size":[0.0,900.0],"pane_width":-3.0,"settings_size":[800.0,0.0],"pane_open":true,"pane_tab":"changes","sidebar_hidden":true,"workspaces":["/a"]}"#,
+            r#"{"size":[0.0,900.0],"pane_width":-3.0,"pane_open":true,"pane_tab":"changes","sidebar_hidden":true,"workspaces":["/a"]}"#,
         )
         .unwrap();
         let state = WindowState::load(&path);
         assert_eq!(state.size, None);
         assert_eq!(state.pane_width, None);
-        assert_eq!(state.settings_size, None);
         assert!(state.pane_open);
         assert_eq!(state.pane_tab, Tab::Changes);
         assert!(state.sidebar_hidden);

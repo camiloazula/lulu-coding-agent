@@ -24,7 +24,7 @@ use gpui_kit::{
 };
 
 use super::kit::{self, Kind, Tone};
-use super::SettingsWindow;
+use super::SettingsSheet;
 use crate::theme::{mono, Tokens};
 
 /// How often the window looks at a running test for its answer.
@@ -47,7 +47,7 @@ pub(super) struct State {
     pub menu: Option<Menu>,
 }
 
-impl SettingsWindow {
+impl SettingsSheet {
     /// Providers was opened: rest on a provider when none is chosen.
     pub(super) fn enter_providers(&mut self, cx: &mut Context<Self>) {
         let config = self.backend.saver.config();
@@ -576,7 +576,7 @@ impl SettingsWindow {
                         strict,
                         "Strict tool calls",
                         t,
-                        SettingsWindow::on_switch(cx, |settings, _, cx| settings.flip_strict(cx)),
+                        SettingsSheet::on_switch(cx, |settings, _, cx| settings.flip_strict(cx)),
                     ),
                     Some((STRICT_DETAIL.to_string(), Tone::Hint)),
                     t,
@@ -694,7 +694,7 @@ impl SettingsWindow {
     }
 }
 
-impl SettingsWindow {
+impl SettingsSheet {
     /// Show `test` as the form's connection test, for a scripted window (a
     /// board draws the answer without asking a server).
     pub fn set_test(&mut self, test: Test, cx: &mut Context<Self>) {

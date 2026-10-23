@@ -1,10 +1,11 @@
-//! The Settings window (`app.md` §10): a window of its own, 1040 × 720 at
-//! first, its size kept; twelve sections on the left in four groups and the
-//! section's content on the right. Every field saves as you leave it, through
-//! the SDK's operations (`agent::provider_ops`, `agent::provider_form`,
-//! `agent::capability_rows`, `agent::mcp_config`, the config writer), the way
-//! the terminal UI's sheets do, with the same rules and the same words. The
-//! window is the saved config; the tray's popovers are the session's.
+//! The Settings sheet (`app.md` §10): twelve sections on the left in four
+//! groups and the section's content on the right, drawn inside the sheet the
+//! window hosts (`views::shell`'s `sheet`). Every field saves as you leave it,
+//! through the SDK's operations (`agent::provider_ops`,
+//! `agent::provider_form`, `agent::capability_rows`, `agent::mcp_config`, the
+//! config writer), the way the terminal UI's sheets do, with the same rules
+//! and the same words. The sheet is the saved config; the tray's popovers are
+//! the session's.
 
 mod app_prefs;
 mod integrations;
@@ -18,29 +19,23 @@ use std::sync::Arc;
 
 use agent::capabilities_core::Registry;
 use agent::{AgentOp, ProviderName};
-use gpui_kit::component::input::{Escape, InputEvent, InputState};
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, size, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity,
-    FocusHandle, FontWeight, Global, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
-    WeakEntity, Window, WindowOptions,
+    div, px, AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
+    FontWeight, Global, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
+    Window,
 };
 
 use self::kit::Tone;
+use super::shell::{self, Close, SECTIONS_WIDTH};
 use super::{Link, Workspace};
 use crate::bridge::Bridge;
 use crate::sections::{Group, Section};
 use crate::settings::Saver;
 use crate::theme::{tokens, Tokens};
-
-/// The window's first size (`app.md` §10).
-pub const SIZE: (f32, f32) = (1040., 720.);
-/// The least it may be made.
-const MIN_SIZE: (f32, f32) = (860., 560.);
-/// The section list's width.
-const SECTIONS_WIDTH: f32 = 220.;
 
 /// What the integrations pages act on: the registry the capabilities are read
 /// from, and the two capabilities the app holds itself.
@@ -53,8 +48,9 @@ pub struct Integrations {
 
 impl Global for Integrations {}
 
-/// What the Settings window reaches the running app through: set when the
-/// conversation's window opens, read when Settings opens from anywhere.
+/// What the Settings sheet reaches the running app through: set when a
+/// conversation's session is brought to the front, read when Settings opens
+/// from anywhere.
 #[derive(Clone)]
 pub struct Hub {
     pub link: Link,
@@ -63,7 +59,7 @@ pub struct Hub {
 
 impl Global for Hub {}
 
-/// The conversation's window opened: Settings may reach the app through it.
+/// A session came to the front: Settings may reach the app through it.
 pub(super) fn register(link: &Link, workspace: WeakEntity<Workspace>, cx: &mut App) {
     cx.set_global(Hub {
         link: link.clone(),
@@ -71,16 +67,16 @@ pub(super) fn register(link: &Link, workspace: WeakEntity<Workspace>, cx: &mut A
     });
 }
 
-/// Everything the window saves and reloads through.
+/// Everything the sheet saves and reloads through.
 #[derive(Clone)]
 pub struct Backend {
     pub saver: Arc<Saver>,
     pub bridge: Bridge,
-    /// The agent, to rebuild from the saved config. Absent in a window with no
+    /// The agent, to rebuild from the saved config. Absent in a sheet with no
     /// agent behind it (a test's).
     pub op_tx: Option<tokio::sync::mpsc::Sender<AgentOp>>,
     pub integrations: Option<Integrations>,
-    /// The conversation's window, whose tray follows a saved change.
+    /// The session in front, whose tray follows a saved change.
     pub workspace: Option<WeakEntity<Workspace>>,
     /// The Lulu home as the UI names it (`~/.lulu`).
     pub home: String,
@@ -111,7 +107,7 @@ impl Backend {
             .unwrap_or_default()
     }
 
-    /// Hand the conversation's window the config that was just saved.
+    /// Hand the session in front the config that was just saved.
     fn config_saved(&self, config: &agent::Config, cx: &mut App) {
         crate::settings::Editor::remember(config, cx);
         if let Some(workspace) = &self.workspace {
@@ -154,12 +150,12 @@ fn outcome_words(reloaded: &jobs::Reloaded, message: Option<String>) -> Option<(
     message.map(|words| (Tone::Muted, words))
 }
 
-/// A key job ended (or its task was lost): tell the tray and, if the window
-/// that started it is still open, the window.
+/// A key job ended (or its task was lost): tell the tray and, if the sheet
+/// that started it is still up, the sheet.
 fn land_key(
     outcome: Result<jobs::KeyRun, crate::bridge::Failed>,
     backend: &Backend,
-    window: &WeakEntity<SettingsWindow>,
+    window: &WeakEntity<SettingsSheet>,
     cx: &mut App,
 ) {
     let run = match outcome {
@@ -195,78 +191,24 @@ struct Field {
     _subscription: Subscription,
 }
 
-/// The one Settings window, once it is open, and the section last shown.
-struct Open {
-    window: AnyWindowHandle,
-    view: WeakEntity<SettingsWindow>,
-}
-
-impl Global for Open {}
-
-/// The section the window showed last, and the size it had. The shell
-/// watches it to keep the size between launches.
+/// The section the sheet showed last: the one it opens on when it is asked
+/// for with none (`/settings`, `⌘,`). Kept for the run, not between launches.
 #[derive(Clone, Copy)]
-pub(in crate::views) struct Remembered {
+struct Remembered {
     section: Section,
-    size: Option<(f32, f32)>,
 }
 
 impl Global for Remembered {}
-
-/// The size the window was last left at, if it has been.
-#[must_use]
-pub fn kept_size(cx: &App) -> Option<(f32, f32)> {
-    remembered(cx).size
-}
-
-/// The window opens at `size`: what the last launch left, read from the
-/// app's state.
-pub(in crate::views) fn keep_size(size: (f32, f32), cx: &mut App) {
-    let mut now = remembered(cx);
-    now.size = Some(size);
-    cx.set_global(now);
-}
 
 fn remembered(cx: &App) -> Remembered {
     cx.try_global::<Remembered>()
         .copied()
         .unwrap_or(Remembered {
             section: Section::Providers,
-            size: None,
         })
 }
 
-/// `kept` as the window may open: not under its least, and not larger than
-/// the screen it opens on (a size kept on a larger display).
-fn fitted(kept: (f32, f32), screen: Option<(f32, f32)>) -> (f32, f32) {
-    let (mut width, mut height) = (kept.0.max(MIN_SIZE.0), kept.1.max(MIN_SIZE.1));
-    if let Some((room_w, room_h)) = screen {
-        width = width.min(room_w.max(MIN_SIZE.0));
-        height = height.min(room_h.max(MIN_SIZE.1));
-    }
-    (width, height)
-}
-
-/// The window's options: the transparent title bar the rest of the app
-/// uses, at the size it had, or Settings' first.
-fn options(cx: &App) -> WindowOptions {
-    let screen = cx.primary_display().map(|display| {
-        let size = display.bounds().size;
-        (f32::from(size.width), f32::from(size.height))
-    });
-    let (width, height) = fitted(remembered(cx).size.unwrap_or(SIZE), screen);
-    WindowOptions {
-        window_bounds: Some(gpui_kit::WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(width), px(height)),
-            cx,
-        ))),
-        window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
-        ..TitleBar::window_options()
-    }
-}
-
-/// What opens the window on a section: `None` is the one last shown
+/// What opens the sheet on a section: `None` is the one last shown
 /// (`/settings`, `⌘,`), and `provider` is the one to show in Providers (the
 /// model popover's link).
 #[derive(Debug, Clone, Default)]
@@ -293,60 +235,40 @@ impl Show {
     }
 }
 
-/// Open the Settings window on `show`, or bring the open one forward and show
-/// it there. Needs the running app (`Hub`), set when the conversation's
-/// window opened.
+/// Open the Settings sheet on `show` over the main window, or show `show` in
+/// the one that is up (replacing Help if it is the sheet up). Needs the
+/// running app (`Hub`), set when a session came to the front. Done once the
+/// update that asked is over: the asking may be the window's own.
 pub fn open(show: Show, cx: &mut App) {
-    let Some(hub) = cx.try_global::<Hub>() else {
-        tracing::warn!("Settings was asked for before the app started");
-        return;
-    };
-    let integrations = cx.try_global::<Integrations>().cloned();
-    let backend = Backend::of(hub, integrations);
-    open_with(backend, show, cx);
-}
-
-/// [`open`] over `backend`: a test's window has none of the app's.
-pub fn open_with(backend: Backend, show: Show, cx: &mut App) -> Option<Entity<SettingsWindow>> {
-    if let Some(open) = cx.try_global::<Open>() {
-        let (window, view) = (open.window, open.view.clone());
-        let shown = window.update(cx, |_, window, cx| {
-            let _ = view.update(cx, |settings, cx| settings.show(&show, window, cx));
-            window.activate_window();
-        });
-        if shown.is_ok() {
-            return view.upgrade();
-        }
-    }
-    let section = show.section.unwrap_or_else(|| remembered(cx).section);
-    let mut made = None;
-    let opened = cx.open_window(options(cx), |window, cx| {
-        let settings = cx.new(|cx| SettingsWindow::new(backend, section, &show, window, cx));
-        made = Some(settings.clone());
-        cx.new(|cx| gpui_kit::component::Root::new(settings, window, cx))
+    cx.defer(move |cx| {
+        let Some(hub) = cx.try_global::<Hub>() else {
+            tracing::warn!("Settings was asked for before the app started");
+            return;
+        };
+        let integrations = cx.try_global::<Integrations>().cloned();
+        let backend = Backend::of(hub, integrations);
+        let _ = open_with(backend, show, cx);
     });
-    match (opened, made) {
-        (Ok(window), Some(view)) => {
-            cx.set_global(Open {
-                window: window.into(),
-                view: view.downgrade(),
-            });
-            Some(view)
-        }
-        (Err(failed), _) => {
-            tracing::error!("open the Settings window: {failed}");
-            None
-        }
-        (Ok(_), None) => None,
-    }
 }
 
-pub struct SettingsWindow {
+/// [`open`] over `backend`, at once: a test's sheet has none of the app's.
+pub fn open_with(backend: Backend, show: Show, cx: &mut App) -> Option<Entity<SettingsSheet>> {
+    shell::open_settings(backend, show, cx)
+}
+
+/// The Settings sheet, if it is the sheet up.
+#[must_use]
+pub fn current(cx: &App) -> Option<Entity<SettingsSheet>> {
+    shell::settings_up(cx)
+}
+
+/// The Settings page, drawn inside the sheet.
+pub struct SettingsSheet {
     section: Section,
     backend: Backend,
     fields: HashMap<String, Field>,
     /// The fields the last draw put on the page: one that has the keyboard
-    /// and is not among them is gone, and the keyboard goes back to the window.
+    /// and is not among them is gone, and the keyboard goes back to the sheet.
     drawn: HashSet<String>,
     /// Fields to show the config's value in at the next draw, whatever they
     /// hold (a refusal puts the saved value back; a key typed is cleared).
@@ -354,31 +276,18 @@ pub struct SettingsWindow {
     providers: providers::State,
     models: model_pages::State,
     integrations: integrations::State,
-    /// The last words the window said, and how.
+    /// The last words the sheet said, and how.
     status: Option<(Tone, String)>,
     /// Takes the keyboard when a field is left with `esc`, so the next `esc`
-    /// is the window's.
+    /// is the sheet's.
     focus: FocusHandle,
-    _subscriptions: Vec<Subscription>,
 }
 
-impl SettingsWindow {
-    pub fn new(
-        backend: Backend,
-        section: Section,
-        show: &Show,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        // The size the window has now is the size it opens at next time.
-        let resized = cx.observe_window_bounds(window, |_, window, cx| {
-            let bounds = window.bounds();
-            let mut now = remembered(cx);
-            now.size = Some((f32::from(bounds.size.width), f32::from(bounds.size.height)));
-            cx.set_global(now);
-        });
+impl SettingsSheet {
+    /// The sheet on `show`: the section it names, else the one last shown.
+    pub fn new(backend: Backend, show: &Show, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
-            section,
+            section: remembered(cx).section,
             backend,
             fields: HashMap::new(),
             drawn: HashSet::new(),
@@ -388,16 +297,9 @@ impl SettingsWindow {
             integrations: integrations::State::default(),
             status: None,
             focus: cx.focus_handle(),
-            _subscriptions: vec![resized],
         };
-        // The close button with a field mid-edit saves it first.
-        let closing = cx.entity().downgrade();
-        window.on_window_should_close(cx, move |window, cx| {
-            let _ = closing.update(cx, |settings, cx| settings.leave_for_close(window, cx));
-            true
-        });
         this.show(show, window, cx);
-        // The window has the keyboard from the start, so `esc` is its own
+        // The sheet has the keyboard from the start, so `esc` is its own
         // before any field is.
         window.focus(&this.focus, cx);
         this
@@ -432,7 +334,7 @@ impl SettingsWindow {
 
     fn go(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         // A field of the page being left may have the keyboard; it is not drawn
-        // on the next page, and `esc` must still be the window's.
+        // on the next page, and `esc` must still be the sheet's.
         window.focus(&self.focus, cx);
         if self.section != section {
             self.status = None;
@@ -578,7 +480,7 @@ impl SettingsWindow {
 
     /// A config change was handed to the writer: tell the tray, write the file
     /// off this thread, and rebuild the agent from it, saying `message` when it
-    /// has. The work holds no window: it ends whether or not this one is open.
+    /// has. The work holds no sheet: it ends whether or not this one is up.
     fn saved(
         &mut self,
         message: Option<String>,
@@ -635,9 +537,9 @@ impl SettingsWindow {
     /// Run a key job to its end, whole: the keyring's step on a thread of its
     /// own (it can wait as long as the person does), the config's half, the
     /// steps the keyring still owes, the file and the agent's rebuild, all on
-    /// the runtime holding no window (`jobs`). Nothing else changes meanwhile,
-    /// in this window or one opened later (`Saver::begin_key`); the window, if
-    /// it is open when the job ends, is told the outcome.
+    /// the runtime holding no sheet (`jobs`). Nothing else changes meanwhile,
+    /// in this sheet or one opened later (`Saver::begin_key`); the sheet, if
+    /// it is up when the job ends, is told the outcome.
     fn write_key(&mut self, job: agent::provider_ops::KeyJob, cx: &mut Context<Self>) {
         if !self.backend.saver.begin_key(job.provider()) {
             self.say(
@@ -666,7 +568,7 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    /// A switch's handler that changes this window.
+    /// A switch's handler that changes this sheet.
     pub(super) fn on_switch(
         cx: &mut Context<Self>,
         change: impl Fn(&mut Self, bool, &mut Context<Self>) + 'static,
@@ -747,7 +649,7 @@ impl SettingsWindow {
     }
 }
 
-impl Render for SettingsWindow {
+impl Render for SettingsSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
         self.drawn.clear();
@@ -768,58 +670,37 @@ impl Render for SettingsWindow {
         self.release_gone_fields(window, cx);
         let nav = self.nav(&t, cx);
         let status = self.status_line(&t);
-        v_flex()
+        // The sheet around it keeps the key context and the keys that close
+        // it (`shell`'s `sheet`).
+        h_flex()
             .id("settings")
             .test_support()
-            .key_context(crate::keymap::SETTINGS)
             .track_focus(&self.focus)
-            .on_action(cx.listener(|settings, _: &Escape, window, cx| {
-                settings.escape(window, cx);
-            }))
             .capture_any_mouse_down(cx.listener(
                 |settings, event: &gpui_kit::MouseDownEvent, window, cx| {
                     settings.leave_focused(event.position, window, cx);
                 },
             ))
-            .on_action(
-                cx.listener(|settings, action: &crate::keymap::Do, window, cx| {
-                    if action.0 == crate::keymap::Act::CloseTop {
-                        settings.close(window, cx);
-                    } else {
-                        cx.propagate();
-                    }
-                }),
-            )
             .size_full()
-            .bg(t.bg)
             .text_color(t.text)
             .text_size(px(13.))
+            .child(nav)
             .child(
-                TitleBar::new().bg(t.sunk).border_color(t.line).child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .justify_center()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Settings"),
-                ),
-            )
-            .child(
-                h_flex().flex_1().min_h_0().child(nav).child(
-                    v_flex()
-                        .id("settings-content")
-                        .test_support()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .child(div().flex_1().min_h_0().child(content))
-                        .children(status),
-                ),
+                v_flex()
+                    .id("settings-content")
+                    .test_support()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(div().flex_1().min_h_0().child(content))
+                    .children(status),
             )
     }
 }
 
-impl SettingsWindow {
+impl EventEmitter<Close> for SettingsSheet {}
+
+impl SettingsSheet {
     /// A config change was handed to the writer and needs no rebuild of the
     /// agent (the app's own preferences, the logs, the browser): tell the tray
     /// and write the file off this thread, saying `message` when it is there.
@@ -852,7 +733,7 @@ impl SettingsWindow {
     }
 }
 
-impl SettingsWindow {
+impl SettingsSheet {
     /// The input box `id` (`p.key`, `a.editor`), once a frame has drawn it; for
     /// a test that types into it.
     #[must_use]
@@ -861,13 +742,7 @@ impl SettingsWindow {
     }
 }
 
-/// The open Settings window, if there is one.
-#[must_use]
-pub fn current(cx: &App) -> Option<Entity<SettingsWindow>> {
-    cx.try_global::<Open>()?.view.upgrade()
-}
-
-impl SettingsWindow {
+impl SettingsSheet {
     /// Something was pressed outside the fields being typed in: leave every one
     /// that holds what it did not show, so a button or a row sees the typed
     /// values (Create provider with the key just typed, Test connection, a
@@ -883,13 +758,13 @@ impl SettingsWindow {
         self.leave_dirty(Some(at), window, cx);
     }
 
-    /// `esc`, the window's ladder (§6): an open list, then an open delete
+    /// `esc`, the sheet's ladder (§6): an open list, then an open delete
     /// question, then a field that has the keyboard (left, and saved as any
-    /// leaving saves it), then the window. A widget with an `esc` of its own
+    /// leaving saves it), then the sheet. A widget with an `esc` of its own
     /// has taken it before this.
-    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::views) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The Protocol and Engine lists and the delete questions are drawn
-        // by the window, with no keyboard of their own: they go first.
+        // by the sheet, with no keyboard of their own: they go first.
         if self.providers.menu.take().is_some() {
             cx.notify();
         } else if self.providers.asking_delete || self.integrations.asking_delete {
@@ -906,7 +781,7 @@ impl SettingsWindow {
     }
 
     /// A field that has the keyboard and was not drawn this time (its page
-    /// is gone) gives it back to the window, so `esc` is the window's.
+    /// is gone) gives it back to the sheet, so `esc` is the sheet's.
     fn release_gone_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let gone = self.fields.iter().any(|(id, field)| {
             !self.drawn.contains(id)
@@ -925,14 +800,21 @@ impl SettingsWindow {
             .any(|field| gpui_kit::Focusable::focus_handle(&field.state, cx).is_focused(window))
     }
 
-    /// Close the window, saving a field mid-edit first.
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Close the sheet (it tells the window, which takes it away), saving a
+    /// field mid-edit first: `esc`, `⌘W`, the `×` and a press on the scrim end
+    /// here.
+    pub(in crate::views) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_for_close(window, cx);
-        window.remove_window();
+        cx.emit(Close);
     }
 
-    /// `⌘W` or the close button with a field mid-edit: save it first.
-    fn leave_for_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The sheet is closing or giving way to Help, with a field mid-edit: save
+    /// it first, as leaving it does.
+    pub(in crate::views) fn leave_for_close(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.leave_dirty(None, window, cx);
     }
 
@@ -963,32 +845,11 @@ impl SettingsWindow {
     }
 }
 
-impl SettingsWindow {
-    /// The words box `id` shows when it is empty, as the window last set them;
+impl SettingsSheet {
+    /// The words box `id` shows when it is empty, as the sheet last set them;
     /// for a test.
     #[must_use]
     pub fn placeholder_of(&self, id: &str) -> Option<String> {
         self.fields.get(id).map(|field| field.placeholder.clone())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_kept_size_is_fitted_to_the_least_and_to_the_screen() {
-        assert_eq!(fitted((1100., 760.), None), (1100., 760.));
-        assert_eq!(fitted((300., 200.), None), MIN_SIZE, "not under its least");
-        assert_eq!(
-            fitted((2400., 1500.), Some((1440., 900.))),
-            (1440., 900.),
-            "not larger than the screen"
-        );
-        assert_eq!(
-            fitted((1100., 760.), Some((800., 500.))),
-            MIN_SIZE,
-            "a screen under the least still gets the least"
-        );
     }
 }

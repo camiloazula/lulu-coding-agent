@@ -1,5 +1,5 @@
-//! The Palette and Help window boards (`app.md` §11), headless: `⌘K` over
-//! `mo`, the keys that reach the palette and Help, and the Help window's
+//! The Palette and Help sheet boards (`app.md` §11), headless: `⌘K` over
+//! `mo`, the keys that reach the palette and Help, and the Help sheet's
 //! four sections. Each render goes to `target/screenshots/` for review.
 
 use std::path::Path;
@@ -14,7 +14,7 @@ use lulu_app::facts::Facts;
 use lulu_app::help::Section;
 use lulu_app::palette::Group;
 use lulu_app::sessions::SessionRow;
-use lulu_app::views::help::HelpWindow;
+use lulu_app::views::help as help_sheet;
 use lulu_app::views::{Which, Workspace};
 
 /// What the started agent would give: a skill and a few tools.
@@ -91,7 +91,7 @@ fn sessions() -> Vec<SessionMeta> {
 }
 
 /// The window the Palette board draws over: a finished turn and the tray.
-fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
+pub(crate) fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
     let model: agent::ModelRef = "openai:nemotron-3.5-lightning".parse().unwrap();
     let facts = Facts::new(agent::Config::default(), Some(model));
     let mut entity = None;
@@ -456,11 +456,22 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     let after_menu = cx.update(|cx| ws.read(cx).facts.mode());
     assert_ne!(after_menu, after_key, "the menu item cycled it once more");
 
-    // `?` on an empty composer opens Help, and is not typed.
+    // `?` on an empty composer opens Help, over the window, and is not typed.
     let before = windows(&mut cx);
     type_text(&mut cx, handle, "?");
     cx.update(|cx| assert_eq!(ws.read(cx).composer_text(cx), ""));
-    assert_eq!(windows(&mut cx), before + 1, "the Help window opened");
+    cx.update(|cx| assert!(help_sheet::current(cx).is_some(), "the Help sheet opened"));
+    assert_eq!(windows(&mut cx), before, "no window of its own");
+    // `esc` closes it (with the filter empty), and the composer has the keys
+    // back.
+    press(&mut cx, handle, "escape");
+    frame(&mut cx, handle);
+    cx.update(|cx| {
+        assert!(
+            help_sheet::current(cx).is_none(),
+            "esc closed the Help sheet"
+        );
+    });
 
     // `/` in the middle of a message is typed.
     type_text(&mut cx, handle, "see a/b");
@@ -472,7 +483,7 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     // Elsewhere `?` is typed.
     type_text(&mut cx, handle, "?");
     cx.update(|cx| assert_eq!(ws.read(cx).composer_text(cx), "see a/b?"));
-    assert_eq!(windows(&mut cx), before + 1, "no second window");
+    cx.update(|cx| assert!(help_sheet::current(cx).is_none(), "no sheet"));
 
     // `⌘B` hides the sidebar and shows it again.
     press(&mut cx, handle, "cmd-b");
@@ -498,9 +509,7 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
         assert_eq!(says.len(), 1, "{says:?}");
     });
 
-    // The sidebar's foot has the Help item (a second `open` would bring
-    // the window forward; the headless platform leaks a handle when it
-    // activates a window, so only the control is checked here).
+    // The sidebar's foot has the Help item.
     cx.update_window(handle.into(), |_, window, _| {
         assert!(window.try_find(("nav", 3usize)).is_some());
     })
@@ -519,20 +528,9 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
             "⌘W closes the palette first"
         );
     });
-
-    // `esc` in the Help window closes it (with the filter empty).
-    let help = cx.update(|cx| {
-        cx.windows()
-            .into_iter()
-            .find(|window| *window != handle.into())
-            .expect("the Help window")
-    });
-    cx.update_window(help, |_, window, cx| window.press("escape", cx))
-        .unwrap();
-    assert_eq!(windows(&mut cx), 1, "esc closed the Help window");
 }
 
-/// The Help board and its sections.
+/// The Help board and its sections, on the main window.
 pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update(|cx| {
         lulu_app::keymap::bind(cx);
@@ -541,21 +539,12 @@ pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             lulu_app::theme::set_dark(false, None, cx);
         }
     });
-    let mut entity = None;
-    let handle = cx
-        .open_window(
-            size(
-                px(lulu_app::views::help::SIZE.0),
-                px(lulu_app::views::help::SIZE.1),
-            ),
-            |window, cx| {
-                let help = cx.new(|cx| HelpWindow::new(Section::Keys, window, cx));
-                entity = Some(help.clone());
-                cx.new(|cx| Root::new(help, window, cx))
-            },
-        )
-        .unwrap();
-    let help = entity.unwrap();
+    let (handle, _) = workspace(&mut cx);
+    cx.update(|cx| help_sheet::open(Section::Keys, cx));
+    frame(&mut cx, handle);
+    let help = cx
+        .update(|cx| help_sheet::current(cx))
+        .expect("Help opens on the main window");
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, _| {
         for part in ["help", "help-sections", "help-filter", "help-list"] {
