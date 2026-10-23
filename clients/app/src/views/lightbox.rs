@@ -1,5 +1,5 @@
 //! The image lightbox (`app.md` §9.1, §9.12): a press on an attached image's
-//! card opens the image whole in an overlay, centred on the workspace on the
+//! card opens the image whole in an overlay, centred in the window on the
 //! one shell every overlay shares. Its title row says what the image is (the
 //! attachment's name, then the format, the size once decoded and the weight,
 //! as the pane's picture row says them). The image is decoded at full size
@@ -11,7 +11,7 @@
 //! drawn after the inspector) because it is the same kind of thing: one
 //! overlay at a time, with the keyboard while it is open.
 
-use gpui_kit::component::{h_flex, TITLE_BAR_HEIGHT};
+use gpui_kit::component::h_flex;
 use gpui_kit::{
     div, img, px, AnyElement, Context, FocusHandle, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, KeyDownEvent, ObjectFit, ParentElement as _, StatefulInteractiveElement as _,
@@ -136,17 +136,12 @@ pub(super) fn render(
                 .text_color(t.hint)
                 .child(facts),
         );
-    // The room the panel has for the picture box: the workspace less the
-    // margins, the box's padding and the panel's border; and under the strip,
-    // less the title row as well.
+    // The room the panel has for the picture box: the window less the
+    // margins, the box's padding and the panel's border; and down it, less
+    // the title row as well.
     let viewport = window.viewport_size();
-    let room_w = viewport.width.as_f32() - ws.sidebar_width() - 2. * MARGIN - 2. * PAD_X - 2.;
-    let room_h = viewport.height.as_f32()
-        - TITLE_BAR_HEIGHT.as_f32()
-        - 2. * MARGIN
-        - TITLE_H
-        - 2. * PAD_Y
-        - 2.;
+    let room_w = viewport.width.as_f32() - 2. * MARGIN - 2. * PAD_X - 2.;
+    let room_h = viewport.height.as_f32() - 2. * MARGIN - TITLE_H - 2. * PAD_Y - 2.;
     let shown: AnyElement = match slot {
         Slot::Ready(decoded) => {
             // The bitmap is one point a pixel (`assets`), and it is the cut
@@ -199,6 +194,7 @@ pub(super) fn render(
         Place::Centre,
         panel,
         &t,
+        window,
         cx.listener(|ws, _, window, cx| ws.close_lightbox(window, cx)),
     ))
 }

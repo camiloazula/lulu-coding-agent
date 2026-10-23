@@ -158,6 +158,32 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     press(&mut cx, rig.handle, "enter");
     assert_eq!(asked(&mut cx, &rig), None, "⏎ keeps it");
     assert_eq!(open_count(&mut cx, &rig), 3);
+    // The card is centred in the window on a scrim over all of it, the
+    // sidebar too; a press on the scrim keeps, and what is under it is not
+    // pressed.
+    press(&mut cx, rig.handle, "cmd-w");
+    cx.update_window(rig.handle.into(), |_, window, _| {
+        let card = window.find("close-ask").bounds().center();
+        let size = window.viewport_size();
+        assert!(
+            (card.x.as_f32() - size.width.as_f32() / 2.).abs() <= 1.,
+            "centred across"
+        );
+        assert!(
+            (card.y.as_f32() - size.height.as_f32() / 2.).abs() <= 1.,
+            "centred down"
+        );
+        assert!(window.try_find("close-ask-scrim").is_some(), "on a scrim");
+    })
+    .unwrap();
+    // The sidebar's toggle is under the scrim.
+    click(&mut cx, rig.handle, "sidebar-toggle");
+    assert_eq!(asked(&mut cx, &rig), None, "a press on the scrim keeps it");
+    assert_eq!(open_count(&mut cx, &rig), 3);
+    assert!(
+        has(&mut cx, rig.handle, "sidebar"),
+        "and the toggle under the scrim was not pressed"
+    );
     // The workspace's key, with the session's ask up, asks about the
     // workspace instead.
     press(&mut cx, rig.handle, "cmd-w");

@@ -246,23 +246,39 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 
     // `⌘K` opens it over a scrim; the filter has the keyboard.
     press(&mut cx, handle, "cmd-k");
-    cx.update_window(handle.into(), |_, window, _| {
-        assert!(window.try_find("palette-overlay").is_some(), "the overlay");
-        assert!(window.try_find("palette-scrim").is_some(), "the scrim");
-        let panel = window.find("palette-panel").bounds();
-        assert_eq!(panel.size.width, px(lulu_app::views::palette::WIDTH));
-        // Over the session, under the window's strip (34 px, like the
-        // sidebar's title row).
-        assert_eq!(panel.origin.y, px(lulu_app::views::palette::TOP + 34.));
-        // The filter is the first thing in it, one 15 px line plus padding.
-        let filter = window.find("palette-filter").bounds();
-        assert!(filter.top() <= panel.top() + px(2.), "the filter is first");
-        assert!(
-            filter.size.height >= px(lulu_app::theme::FILTER_SIZE),
-            "it holds a line of 15 px text"
-        );
-    })
-    .unwrap();
+    let top = cx
+        .update_window(handle.into(), |_, window, _| {
+            assert!(window.try_find("palette-overlay").is_some(), "the overlay");
+            assert!(window.try_find("palette-scrim").is_some(), "the scrim");
+            let panel = window.find("palette-panel").bounds();
+            assert_eq!(panel.size.width, px(lulu_app::views::palette::WIDTH));
+            // Centred in the window both ways, over the strip and the sidebar,
+            // at its tallest: the list of every command fills it.
+            assert_eq!(panel.size.height, px(lulu_app::views::palette::TALLEST));
+            assert!(
+                ((panel.top() + panel.bottom()).as_f32() / 2.
+                    - window.viewport_size().height.as_f32() / 2.)
+                    .abs()
+                    <= 1.,
+                "centred down the window"
+            );
+            assert!(
+                ((panel.left() + panel.right()).as_f32() / 2.
+                    - window.viewport_size().width.as_f32() / 2.)
+                    .abs()
+                    <= 1.,
+                "centred across the window"
+            );
+            // The filter is the first thing in it, one 15 px line plus padding.
+            let filter = window.find("palette-filter").bounds();
+            assert!(filter.top() <= panel.top() + px(2.), "the filter is first");
+            assert!(
+                filter.size.height >= px(lulu_app::theme::FILTER_SIZE),
+                "it holds a line of 15 px text"
+            );
+            panel.top()
+        })
+        .unwrap();
     // Empty, it lists every group: the commands, the settings, the skills,
     // and the five newest sessions at most.
     let everything = listed(&mut cx, &ws);
@@ -312,6 +328,17 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             .map(|row| row.label.clone());
         assert_eq!(focused.as_deref(), Some("/mode"));
     });
+    // The list is shorter now, and the filter has not moved.
+    cx.update_window(handle.into(), |_, window, _| {
+        let panel = window.find("palette-panel").bounds();
+        assert!(
+            panel.size.height < px(lulu_app::views::palette::TALLEST),
+            "shorter: {:?}",
+            panel.size.height
+        );
+        assert_eq!(panel.top(), top, "the filter did not move");
+    })
+    .unwrap();
     save(
         &mut cx,
         handle,

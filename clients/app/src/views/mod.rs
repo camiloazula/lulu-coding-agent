@@ -665,14 +665,14 @@ impl Render for Workspace {
             )
             .child(centre)
             .children(beside.then(|| pane::render(self, window, cx, true)))
-            .children(pane::commit::render(self, cx))
+            .children(pane::commit::render(self, window, cx))
             // The overlays (§9.12), over the conversation and the pane beside
             // it: a popover, the picker, the inspector and the lightbox are
             // exclusive (each closes the others as it opens), the palette closes
             // them and draws above.
-            .children(popover::render(self, cx))
-            .children(files::render(self, cx))
-            .children(inspector::render(self, cx))
+            .children(popover::render(self, window, cx))
+            .children(files::render(self, window, cx))
+            .children(inspector::render(self, window, cx))
             .children(lightbox::render(self, window, cx))
             .children(self.palette.clone())
     }

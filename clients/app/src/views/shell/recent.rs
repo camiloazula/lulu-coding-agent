@@ -170,11 +170,15 @@ struct Chosen {
 }
 
 /// The chooser, while a cycle runs: the overlay shell of `app.md` §9.12,
-/// centred on the workspace, a row for each open session in the order they
+/// centred in the window, a row for each open session in the order they
 /// were last in front, the one reached marked with the `accent` bar and
 /// `raised`. A press on the scrim closes it and leaves the session reached in
 /// front.
-pub(in crate::views) fn chooser(shell_view: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+pub(in crate::views) fn chooser(
+    shell_view: &Shell,
+    window: &Window,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
     let (rows, current) = shell_view.chooser_rows(cx)?;
     let t = *tokens(cx);
     let list = rows.iter().enumerate().map(|(at, row)| {
@@ -247,6 +251,7 @@ pub(in crate::views) fn chooser(shell_view: &Shell, cx: &mut Context<Shell>) -> 
         Place::Centre,
         panel,
         &t,
+        window,
         cx.listener(|shell, _: &MouseDownEvent, _, cx| shell.end_cycle(cx)),
     ))
 }

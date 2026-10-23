@@ -31,9 +31,15 @@ use crate::theme::{tokens, Tokens, FILTER_SIZE};
 
 /// How tall the list may grow before it scrolls.
 const LIST_HEIGHT: f32 = 430.;
-/// The panel's width and its distance from the window's top (§9.13).
+/// The panel's width (§9.13).
 pub const WIDTH: f32 = 640.;
-pub const TOP: f32 = 120.;
+/// The filter row's and the keys row's heights.
+const FILTER_ROW: f32 = 27.;
+const KEYS_ROW: f32 = 40.;
+/// The panel's height with its list at `LIST_HEIGHT`, its rows and its
+/// border: it is centred in the window at this height, and a shorter list
+/// keeps its top, so the filter does not move as you type.
+pub const TALLEST: f32 = FILTER_ROW + LIST_HEIGHT + KEYS_ROW + 2.;
 
 /// What the palette asks the window to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -315,6 +321,7 @@ fn filter_row(input: &Entity<InputState>, t: &Tokens) -> impl IntoElement {
         .id("palette-filter")
         .test_support()
         .flex_none()
+        .h(px(FILTER_ROW))
         .px(px(14.))
         .border_b_1()
         .border_color(t.line)
@@ -331,8 +338,11 @@ fn filter_row(input: &Entity<InputState>, t: &Tokens) -> impl IntoElement {
 /// The keys row under the list: the palette's own keys, from the keymap.
 fn keys_row(t: &Tokens) -> impl IntoElement {
     h_flex()
+        .id("palette-keys")
+        .test_support()
+        .flex_none()
+        .h(px(KEYS_ROW))
         .px(px(14.))
-        .py(px(10.))
         .gap(px(18.))
         .border_t_1()
         .border_color(t.line)
@@ -464,6 +474,6 @@ impl Render for Palette {
                 .on_cancel(on_cancel)
                 .footer(move |_, _, _| keys_row(&t)),
         );
-        overlay("palette", Place::Top(TOP), panel, &t, close)
+        overlay("palette", Place::Steady(TALLEST), panel, &t, window, close)
     }
 }

@@ -9,8 +9,8 @@
 //! the others) and takes the session out of the window. The session itself is
 //! the memory capability's and stays in its history.
 //!
-//! A turn running or a question waiting asks first, on a card of the window's
-//! (not a dialog): the close happens on `⌘W` again or its button, and `⏎`,
+//! A turn running or a question waiting asks first, on a card centred in the
+//! window on a scrim (an overlay, not a system dialog): the close happens on `⌘W` again or its button, and `⏎`,
 //! `esc` or Keep open leave everything as it was. Nothing answers a waiting
 //! question for you: closing stops the turn it belonged to. Deleting a
 //! saved session asks on the same card, in the TUI's words (Delete / Keep),
@@ -24,8 +24,9 @@ use std::sync::Arc;
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, point, px, BoxShadow, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, TestSupportExt as _, Window,
+    div, point, px, AnyElement, BoxShadow, Context, FontWeight, InteractiveElement as _,
+    IntoElement, MouseDownEvent, ParentElement as _, SharedString, Styled as _,
+    TestSupportExt as _, Window,
 };
 
 use super::trees::{self, Pending, Place};
@@ -35,6 +36,7 @@ use crate::icons::Glyph;
 use crate::keymap::Act;
 use crate::theme::{tokens, Tokens};
 use crate::views::keycap::keycap;
+use crate::views::popover::{overlay, Place as OverlayPlace};
 use crate::views::transcript::pill;
 use crate::views::Workspace;
 
@@ -555,24 +557,25 @@ impl Shell {
     }
 }
 
-/// The card, over the top of the window.
-pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl IntoElement> {
+/// The card, centred in the window on the scrim every overlay has; a press
+/// on the scrim keeps, as `esc` does.
+pub(super) fn render(
+    shell: &Shell,
+    window: &Window,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
     let ask = shell.asking.clone()?;
     let t = *tokens(cx);
     let entity = cx.entity();
     let (yes, no) = (entity.clone(), entity);
-    Some(
-        div()
-            .id("close-ask-layer")
-            .test_support()
-            .absolute()
-            .top(px(52.))
-            .left_0()
-            .w_full()
-            .flex()
-            .justify_center()
-            .child(card(&ask, &t, yes, no)),
-    )
+    Some(overlay(
+        "close-ask",
+        OverlayPlace::Centre,
+        card(&ask, &t, yes, no),
+        &t,
+        window,
+        cx.listener(|shell, _: &MouseDownEvent, window, cx| shell.answer_close(false, window, cx)),
+    ))
 }
 
 fn card(
