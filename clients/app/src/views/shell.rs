@@ -1294,8 +1294,13 @@ impl Shell {
 
     // -- the acts -------------------------------------------------------
 
-    /// Do what a key, a menu item, the palette or a button asked for.
-    pub fn run(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+    /// Do what a key, a menu item, the palette or a button asked for. Whether
+    /// the window took it: with no session in front, an act only a session
+    /// does is nobody's here, and goes on to the app's own ([`on_app_action`]
+    /// quits, opens Help and Settings and closes the window).
+    ///
+    /// [`on_app_action`]: super::on_app_action
+    pub fn run(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match act {
             Act::NewSession => match self.new_session_folder(cx) {
                 Some(path) => self.new_session(path, window, cx),
@@ -1326,11 +1331,12 @@ impl Shell {
             // the key: it takes it once this update is over (it asks the
             // window whether a close waits, which this update holds).
             Act::CloseTop => {
-                if let Some(front) = self.front().cloned() {
-                    window.defer(cx, move |window, cx| {
-                        front.update(cx, |ws, cx| ws.run(Act::CloseTop, window, cx));
-                    });
-                }
+                let Some(front) = self.front().cloned() else {
+                    return false;
+                };
+                window.defer(cx, move |window, cx| {
+                    front.update(cx, |ws, cx| ws.run(Act::CloseTop, window, cx));
+                });
             }
             Act::ArchiveSession => self.archive_front(window, cx),
             Act::View(view) => self.show_view(view, window, cx),
@@ -1344,11 +1350,13 @@ impl Shell {
                 cx.notify();
             }
             other => {
-                if let Some(front) = self.front().cloned() {
-                    front.update(cx, |ws, cx| ws.run(other, window, cx));
-                }
+                let Some(front) = self.front().cloned() else {
+                    return false;
+                };
+                front.update(cx, |ws, cx| ws.run(other, window, cx));
             }
         }
+        true
     }
 
     /// `⌘1…9`: the session in the sidebar's `n`th place, opened if it is
@@ -1365,7 +1373,9 @@ impl Shell {
     }
 
     fn on_do(&mut self, action: &Do, window: &mut Window, cx: &mut Context<Self>) {
-        self.run(action.0, window, cx);
+        if !self.run(action.0, window, cx) {
+            cx.propagate();
+        }
     }
 
     // -- the sidebar's lists --------------------------------------------
