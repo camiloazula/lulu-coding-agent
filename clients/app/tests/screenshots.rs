@@ -103,6 +103,14 @@ mod macos {
         cx.update(|cx| {
             gpui_kit::init(cx);
             lulu_app::theme::install(cx).unwrap();
+            // The app's scrollbars fade out on the real clock after a
+            // scroll, so a board would catch one shown or gone by how fast
+            // the test ran. Shown only under the pointer, which moves only
+            // when a test presses something, they are the same every run.
+            gpui_kit::component::Theme::set_scrollbar_mode(
+                gpui_kit::component::scroll::ScrollbarMode::Hover,
+                cx,
+            );
         });
         cx
     }

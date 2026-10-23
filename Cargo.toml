@@ -216,6 +216,14 @@ sha2          = { version = "0.11" }
 grep-searcher = { version = "0.1" }
 grep-regex    = { version = "0.1" }
 
+# Libraries are compiled optimised in development builds (`cargo build`,
+# `cargo test`, `just verify`'s coverage build); our own crates are not, so they
+# still build fast and debug well. Most of what the tests run is library code
+# (GPUI's layout and text, image encoding, parsing), so this is what makes the
+# app's screenshot test fast. Libraries rebuild only when a dependency changes.
+[profile.dev.package."*"]
+opt-level = 2
+
 # The desktop app's bundle (`just bundle`) is built with this profile, not
 # `release`: `cargo install lulu` and every other release build keep their
 # symbols and their build speed. Thin LTO and one codegen unit trade build
