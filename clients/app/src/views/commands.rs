@@ -188,14 +188,24 @@ impl Workspace {
     }
 
     /// Close what is open over the conversation, as `esc` would, each in turn:
-    /// the palette, a tray popover, the inspector, the lightbox and the `@`
-    /// dialog. The window's sheet opens over all of them and takes the
-    /// keyboard, so one left up would be stranded behind it.
+    /// the palette (from `/`, its line goes back to the composer), the `@`
+    /// dialog (what its filter holds goes back too), a tray popover, the
+    /// inspector, the lightbox, and the pane's commit dialog or question. The
+    /// window's sheet opens over all of them and takes the keyboard, so one
+    /// left up would be stranded behind it.
     pub(in crate::views) fn close_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.palette.is_some() {
+        if let Some(palette) = self.palette.clone() {
+            let closing = palette.read(cx).closing();
             self.close_palette(window, cx);
+            if let PaletteEvent::Close { typed: Some(typed) } = closing {
+                self.set_text(&typed, window, cx);
+            }
+        }
+        if self.files_open() {
+            self.close_files(window, cx);
         }
         self.close_popover_keeping_focus(cx);
+        self.close_pane_dialog_keeping_focus(cx);
     }
 
     fn on_palette_event(

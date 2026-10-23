@@ -431,6 +431,50 @@ fn a_sheet_closes_the_overlays_of_the_session_first(mut cx: HeadlessAppContext) 
         );
     });
     typed_after(&rig, &mut cx, "popover");
+
+    // What was typed is kept as `esc` keeps it: the palette's line from `/`,
+    // and the `@` dialog's filter, go back to the composer.
+    let typed = |cx: &mut HeadlessAppContext, text: &str| {
+        cx.update_window(rig.handle.into(), |_, window, cx| window.input(text, cx))
+            .unwrap();
+        rig.frame(cx);
+    };
+    let left_for_the_sheet = |cx: &mut HeadlessAppContext, why: &str| {
+        rig.press(cx, "cmd-,");
+        assert!(rig.settings_up(cx), "{why}");
+        rig.press(cx, "escape");
+        assert!(!rig.up(cx), "{why}: esc closed the sheet");
+        rig.frame(cx);
+    };
+    typed(&mut cx, "/");
+    typed(&mut cx, "mo");
+    cx.update(|cx| assert!(rig.ws.read(cx).palette().is_some()));
+    left_for_the_sheet(&mut cx, "the palette from /");
+    cx.update(|cx| {
+        assert!(rig.ws.read(cx).palette().is_none());
+        assert_eq!(
+            rig.ws.read(cx).composer_text(cx),
+            "/mo",
+            "the line came back"
+        );
+    });
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        rig.ws
+            .update(cx, |ws, cx| ws.set_composer_text("", window, cx));
+    })
+    .unwrap();
+    typed(&mut cx, "@");
+    typed(&mut cx, "READ");
+    cx.update(|cx| assert!(rig.ws.read(cx).files_open()));
+    left_for_the_sheet(&mut cx, "the @ dialog");
+    cx.update(|cx| {
+        assert!(!rig.ws.read(cx).files_open());
+        assert_eq!(
+            rig.ws.read(cx).composer_text(cx),
+            "@READ",
+            "the filter came back"
+        );
+    });
 }
 
 /// The window's own transients close too: a row's menu, the `ctrl-tab` chooser
