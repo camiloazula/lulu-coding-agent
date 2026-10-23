@@ -27,15 +27,19 @@ use crate::theme::Tokens;
 #[derive(Default)]
 pub(super) struct State {
     /// The MCP server whose form is open.
-    server: Option<String>,
+    pub(super) server: Option<String>,
     /// Delete was pressed on that server and is waiting to be confirmed.
     pub(super) asking_delete: bool,
     /// The capability whose settings are shown under its row.
     expanded: Option<String>,
 }
 
-/// The id a typed MCP field's input box has.
-fn mcp_key(field: Field) -> &'static str {
+/// The id of an MCP form's trust row.
+pub(super) const MCP_TRUSTED: &str = "mcp.trusted";
+
+/// The id a typed MCP field's box and its row have, the same whichever
+/// transport the form is for (its input's key is this with `i.` before it).
+pub(super) fn mcp_key(field: Field) -> &'static str {
     match field {
         Field::Name => "mcp.name",
         Field::Primary => "mcp.primary",
@@ -306,6 +310,7 @@ impl SettingsSheet {
     ) -> AnyElement {
         let Some(integ) = self.backend.integrations.clone() else {
             return kit::page(
+                &self.scroll,
                 "capabilities",
                 "Capabilities",
                 vec![kit::note(
@@ -432,7 +437,7 @@ impl SettingsSheet {
         if !listed.is_empty() {
             body.push(kit::rows(listed, t));
         }
-        kit::page("capabilities", "Capabilities", body)
+        kit::page(&self.scroll, "capabilities", "Capabilities", body)
     }
 
     // -- Web search -----------------------------------------------------
@@ -445,6 +450,7 @@ impl SettingsSheet {
     ) -> AnyElement {
         let Some(integ) = self.backend.integrations.clone() else {
             return kit::page(
+                &self.scroll,
                 "web-search",
                 "Web search",
                 vec![kit::note(
@@ -510,7 +516,7 @@ impl SettingsSheet {
             }
         }
         let _ = setting_id;
-        kit::page("web-search", "Web search", body)
+        kit::page(&self.scroll, "web-search", "Web search", body)
     }
 
     // -- Browser --------------------------------------------------------
@@ -523,6 +529,7 @@ impl SettingsSheet {
     ) -> AnyElement {
         let Some(integ) = self.backend.integrations.clone() else {
             return kit::page(
+                &self.scroll,
                 "browser",
                 browser::TITLE,
                 vec![kit::note(
@@ -618,7 +625,7 @@ impl SettingsSheet {
                 ))
                 .into_any_element(),
         ];
-        kit::page("browser", browser::TITLE, body)
+        kit::page(&self.scroll, "browser", browser::TITLE, body)
     }
 
     fn browser_restart(&mut self, cx: &mut Context<Self>) {
@@ -684,7 +691,7 @@ impl SettingsSheet {
         self.mcp_changed(mcp_config::added_notice(&id), cx);
     }
 
-    fn open_mcp(&mut self, id: String, cx: &mut Context<Self>) {
+    pub(super) fn open_mcp(&mut self, id: String, cx: &mut Context<Self>) {
         self.integrations.server = Some(id);
         self.integrations.asking_delete = false;
         self.resync_fields("i.mcp");
@@ -958,7 +965,7 @@ impl SettingsSheet {
                         cx,
                     );
                     fields.push(kit::field(
-                        ("mcp-field", at),
+                        mcp_key(*typed),
                         &field.label,
                         kit::input_box(&state, field.label.clone()),
                         (!field.detail.is_empty()).then(|| (field.detail.clone(), Tone::Hint)),
@@ -992,7 +999,7 @@ impl SettingsSheet {
                     let id = form.id.clone();
                     fields.push(kit::rows(
                         vec![kit::row(
-                            ("mcp-field", at),
+                            MCP_TRUSTED,
                             &field.label,
                             kit::switch(
                                 ("mcp-trusted", at),
@@ -1030,7 +1037,7 @@ impl SettingsSheet {
                         cx,
                     );
                     fields.push(kit::field(
-                        ("mcp-field", at),
+                        mcp_key(*typed),
                         &format!("{} ({})", field.label, mcp_config::SECONDS_UNIT),
                         kit::input_box(&state, field.label.clone()),
                         Some((field.detail.clone(), Tone::Hint)),
@@ -1085,6 +1092,7 @@ impl SettingsSheet {
             .py(px(22.))
             .gap(px(14.))
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .child(kit::title(mcp_config::form_title(&form.id)))
             .children(failing.map(|words| kit::note("mcp-form-error", words, Tone::Err, t)))
             .child(v_flex().gap(px(12.)).children(fields))

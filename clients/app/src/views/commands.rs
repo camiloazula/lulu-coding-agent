@@ -95,6 +95,21 @@ impl Workspace {
             reasoning: self.facts.reasoning(),
             profile: self.facts.profile().to_string(),
         };
+        // The Settings sheet's own index: the sheet lists its servers from the
+        // user's config and the capabilities from the registry.
+        let config = self.facts.config();
+        let global = cx
+            .try_global::<settings::Hub>()
+            .map_or_else(|| config.clone(), |hub| hub.link.saver.global());
+        let registry = cx
+            .try_global::<settings::Integrations>()
+            .map(|i| i.registry.clone());
+        let settings = settings::index::settings(
+            config,
+            &global,
+            registry.as_deref(),
+            &crate::settings::home_label(),
+        );
         let now = self.clock.now_utc();
         let whens = self
             .all_sessions
@@ -107,7 +122,7 @@ impl Workspace {
             })
             .collect();
         (
-            listing::entries(&catalog, &values, &self.all_sessions),
+            listing::entries(&catalog, &values, &settings, &self.all_sessions),
             whens,
         )
     }
@@ -238,16 +253,7 @@ impl Workspace {
                         self.set_text(&format!("/{name} "), window, cx);
                     }
                     Target::Skill(name) => self.dispatch_slash(name, arg, window, cx),
-                    Target::Setting { section, .. } => {
-                        let section = Section::named(section);
-                        settings::open(
-                            settings::Show {
-                                section,
-                                provider: None,
-                            },
-                            cx,
-                        );
-                    }
+                    Target::Setting(show) => settings::open((**show).clone(), cx),
                     Target::Session(id) => self.open_in_shell(id, window, cx),
                     Target::View(view) => self.ask_shell(Act::View(*view), window, cx),
                     Target::Act(act) => self.ask_shell(*act, window, cx),
@@ -477,7 +483,7 @@ impl Workspace {
             | Builtin::Telemetry => settings::open(
                 settings::Show {
                     section: Section::opened_by(builtin),
-                    provider: None,
+                    place: settings::Place::Top,
                 },
                 cx,
             ),
@@ -610,7 +616,7 @@ pub fn on_app_action(cx: &mut App) {
             settings::open(
                 settings::Show {
                     section,
-                    provider: None,
+                    place: settings::Place::Top,
                 },
                 cx,
             );

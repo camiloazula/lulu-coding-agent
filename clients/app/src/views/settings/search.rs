@@ -1,23 +1,27 @@
 //! The Settings sheet's search (`app.md` §10): a field at the head of the
-//! section list that matches the palette's `Section › Row` index with the
-//! palette's rules (`crate::palette::find_settings`). With text in it the
+//! section list that matches every row the pages draw (`super::index`) with
+//! the palette's rules (`crate::palette::find_settings`). With text in it the
 //! section list gives way to the rows found, grouped by section; `↑ ↓` move
-//! over them, `enter` or a click opens the row's section and the field
+//! over them, scrolling the list to the marked one, and `enter` or a click
+//! takes the sheet to the row (the section, the provider or server, the row
+//! brought into view and its text box given the keyboard) and the field
 //! clears.
 //!
 //! The field is not one of the page's (`SettingsSheet::fields`): it saves
 //! nothing, and is never "being edited" in the sheet's `esc` ladder's sense.
 
+use std::cell::Cell;
+
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, AppContext as _, Context, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, Subscription, TestSupportExt as _, Window,
+    div, point, px, AnyElement, App, AppContext as _, Context, Entity, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
 };
 
-use super::SettingsSheet;
+use super::{index, SettingsSheet};
 use crate::palette::{find_settings, SettingHit};
 use crate::theme::Tokens;
 use crate::views::palette::marked;
@@ -28,6 +32,12 @@ pub(super) struct State {
     query: String,
     /// The row of the list found that `enter` opens.
     at: usize,
+    /// The list's scroll.
+    pub(super) scroll: ScrollHandle,
+    /// The marked row moved by this much (`-1`: up, or a new search): the
+    /// next draw scrolls the list to it, once, so a wheel scroll stays where
+    /// it was put.
+    follow: Cell<Option<isize>>,
     _typing: Subscription,
     _entering: Subscription,
 }
@@ -39,7 +49,7 @@ impl State {
             let query = input.read(cx).value().to_string();
             if settings.search.query != query {
                 settings.search.query = query;
-                settings.search.at = 0;
+                settings.search.restart();
             }
             cx.notify();
         });
@@ -57,9 +67,20 @@ impl State {
             input,
             query: String::new(),
             at: 0,
+            scroll: ScrollHandle::new(),
+            follow: Cell::new(None),
             _typing: typing,
             _entering: entering,
         }
+    }
+}
+
+impl State {
+    /// A new query: the first row is marked and the list starts at its top.
+    fn restart(&mut self) {
+        self.at = 0;
+        self.scroll.set_offset(point(px(0.), px(0.)));
+        self.follow.set(Some(-1));
     }
 }
 
@@ -92,7 +113,7 @@ impl SettingsSheet {
     /// Search for `query`, as typing in the field does.
     pub fn set_search(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.search.query = query.to_string();
-        self.search.at = 0;
+        self.search.restart();
         self.search
             .input
             .update(cx, |input, cx| input.set_value(query, window, cx));
@@ -108,9 +129,21 @@ impl SettingsSheet {
         true
     }
 
-    /// The rows the field finds now.
-    fn found(&self) -> Vec<SettingHit> {
-        find_settings(&self.search.query)
+    /// The rows the field finds now: every row of the pages, and the config's
+    /// providers, servers, capabilities and Web search members.
+    pub fn found(&self) -> Vec<SettingHit> {
+        let registry = self
+            .backend
+            .integrations
+            .as_ref()
+            .map(|integrations| integrations.registry.clone());
+        let settings = index::settings(
+            &self.backend.saver.config(),
+            &self.backend.saver.global(),
+            registry.as_deref(),
+            &self.backend.home,
+        );
+        find_settings(&settings, &self.search.query)
     }
 
     /// Whether the field holds a search: the section list gives way to its
@@ -126,20 +159,21 @@ impl SettingsSheet {
             return false;
         }
         self.search.at = self.search.at.saturating_add_signed(by).min(count - 1);
+        self.search.follow.set(Some(by));
         cx.notify();
         true
     }
 
-    /// Open the section of row `at` of the list found and clear the field,
-    /// which keeps the keyboard if it had it. The pages expose no anchor per
-    /// row (the palette's index is one row for each section), so the section
-    /// opens at its top.
+    /// Take the sheet to row `at` of the list found and clear the field, which
+    /// keeps the keyboard unless the row has a text box of its own: the
+    /// section, the provider or server it names, or the row itself brought
+    /// into view.
     pub fn open_found(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(hit) = self.found().into_iter().nth(at) else {
             return;
         };
         self.set_search("", window, cx);
-        self.go(hit.section, window, cx);
+        self.show(&hit.show, window, cx);
     }
 
     /// The rows found, grouped by section, in the place of the section list:
@@ -157,10 +191,12 @@ impl SettingsSheet {
                 .into_any_element()];
         }
         let at = self.search.at.min(found.len() - 1);
+        let follow = self.search.follow.take();
         let mut list = Vec::with_capacity(found.len() * 2);
         let mut section = None;
         for (index, hit) in found.iter().enumerate() {
-            if section != Some(hit.section) {
+            let starts = section != Some(hit.section);
+            if starts {
                 section = Some(hit.section);
                 list.push(
                     div()
@@ -179,6 +215,16 @@ impl SettingsSheet {
                 );
             }
             let here = index == at;
+            if let Some(by) = follow.filter(|_| here) {
+                // The row, and its section's heading too when it starts the
+                // section and the way is up.
+                let child = if starts && by <= 0 {
+                    list.len() - 1
+                } else {
+                    list.len()
+                };
+                self.search.scroll.scroll_to_item(child);
+            }
             list.push(
                 v_flex()
                     .id(("settings-found", index))

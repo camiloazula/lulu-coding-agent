@@ -681,6 +681,7 @@ impl SettingsSheet {
             .py(px(22.))
             .gap(px(16.))
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .child(kit::title(title))
             .child(fields)
             .child(bar)

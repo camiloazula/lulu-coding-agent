@@ -1,18 +1,176 @@
 //! The small controls the Settings sheet is made of (`app.md` §9.12, §10):
 //! a heading, a text field with its note, a switch row, buttons, a choose-one
 //! list row, a text box. Every colour is a token.
+//!
+//! A heading, a field, a row and a choice are also what the search takes you
+//! to (`index`): the one a search aimed at ([`Aim`]) is marked and reports
+//! where it was laid out, so the page can bring it into view.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, ClickEvent, Entity, FontWeight, Hsla as Paint,
-    InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    div, px, AnyElement, App, Bounds, ClickEvent, Div, ElementId, Entity, FontWeight,
+    Hsla as Paint, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, ScrollHandle,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    Window,
 };
 
 use crate::theme::Tokens;
+
+/// What a page draws that the search can take you to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Heading,
+    Field,
+    Row,
+    Choice,
+}
+
+/// One heading, field, row or choice a page drew, with the id it gave it and
+/// the words it shows for it (a choice's label, a heading's text).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Drawn {
+    pub part: Part,
+    pub id: ElementId,
+    pub label: String,
+}
+
+/// What the page being drawn is told, for the length of the draw.
+#[derive(Default)]
+struct Drawing {
+    /// The element a search sent the person to.
+    aim: Option<Aim>,
+    /// Where a test collects what the page drew.
+    drawn: Option<Vec<Drawn>>,
+}
+
+thread_local! {
+    static DRAWING: RefCell<Drawing> = RefCell::new(Drawing::default());
+}
+
+/// The element a search sent the person to: marked while the page draws it,
+/// and the place it was laid out, which [`Self::reveal`] scrolls into view.
+#[derive(Clone)]
+pub struct Aim {
+    id: ElementId,
+    bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+}
+
+/// How far a page's scroll keeps an element from its edge when it brings it
+/// into view.
+const REVEAL_MARGIN: f32 = 16.;
+/// How far a marked element reaches left of its words, so the mark does not
+/// move them.
+const MARK_BLEED: f32 = 8.;
+
+impl Aim {
+    #[must_use]
+    pub fn new(id: ElementId) -> Self {
+        Self {
+            id,
+            bounds: Rc::default(),
+        }
+    }
+
+    /// Where the element was laid out in the last frame that drew it.
+    #[must_use]
+    pub fn bounds(&self) -> Option<Bounds<Pixels>> {
+        self.bounds.get()
+    }
+
+    /// A child that fills the element and tells where it was laid out.
+    fn sense(&self) -> impl IntoElement {
+        let bounds = self.bounds.clone();
+        gpui_kit::canvas(move |at, _, _| bounds.set(Some(at)), |_, (), _, _| {})
+            .absolute()
+            .size_full()
+    }
+
+    /// Scroll `page` the least it takes to show the element, with a margin
+    /// round it; one taller than the page shows its top. Nothing moves when
+    /// it is not laid out.
+    pub fn reveal(&self, page: &ScrollHandle) {
+        let Some(target) = self.bounds.get() else {
+            return;
+        };
+        let (view, margin) = (page.bounds(), px(REVEAL_MARGIN));
+        let mut offset = page.offset();
+        if target.size.height > view.size.height - margin * 2. || target.top() < view.top() + margin
+        {
+            offset.y += view.top() + margin - target.top();
+        } else if target.bottom() > view.bottom() - margin {
+            offset.y -= target.bottom() - (view.bottom() - margin);
+        }
+        offset.y = offset.y.min(px(0.)).max(-page.max_offset().y);
+        page.set_offset(offset);
+    }
+}
+
+/// Draw with `aim` the element a search sent the person to: the heading, field,
+/// row or choice with its id is marked and reports where it sits.
+pub fn aiming<R>(aim: Option<&Aim>, draw: impl FnOnce() -> R) -> R {
+    let before = DRAWING.with(|drawing| drawing.borrow_mut().aim.take());
+    DRAWING.with(|drawing| drawing.borrow_mut().aim = aim.cloned());
+    let drawn = draw();
+    DRAWING.with(|drawing| drawing.borrow_mut().aim = before);
+    drawn
+}
+
+/// Run `draw` and say which headings, fields, rows and choices it drew: for
+/// the test that keeps the search's index in step with the pages.
+pub fn recording<R>(draw: impl FnOnce() -> R) -> (R, Vec<Drawn>) {
+    let before = DRAWING.with(|drawing| drawing.borrow_mut().drawn.replace(Vec::new()));
+    let result = draw();
+    let drawn = DRAWING.with(|drawing| std::mem::replace(&mut drawing.borrow_mut().drawn, before));
+    (result, drawn.unwrap_or_default())
+}
+
+/// A part of a page, on its way into the tree: told to the test that records,
+/// and, when a search aimed at it, given the sensor and (for a heading, a
+/// field or a row) the mark. A choice is not marked: it is chosen or hovered
+/// already.
+fn reach(
+    element: Stateful<Div>,
+    id: &ElementId,
+    part: Part,
+    label: &str,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let aim = DRAWING.with(|drawing| {
+        let mut drawing = drawing.borrow_mut();
+        if let Some(list) = drawing.drawn.as_mut() {
+            list.push(Drawn {
+                part,
+                id: id.clone(),
+                label: label.to_string(),
+            });
+        }
+        drawing.aim.clone().filter(|aim| aim.id == *id)
+    });
+    let Some(aim) = aim else {
+        return element;
+    };
+    let element = element.relative().child(aim.sense());
+    if part == Part::Choice {
+        return element;
+    }
+    element
+        .bg(t.raised)
+        .rounded(px(6.))
+        .ml(px(-MARK_BLEED))
+        .pl(px(MARK_BLEED))
+}
+
+/// The id of the heading `text`, as the index names it.
+#[must_use]
+pub fn heading_id(text: &str) -> ElementId {
+    (ElementId::from("heading"), text.to_string()).into()
+}
 
 /// How a line of words is meant: the token it takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +204,8 @@ pub fn title(text: impl Into<SharedString>) -> impl IntoElement {
 
 /// A group's heading inside a page: small capitals in `hint`.
 pub fn heading(text: &str, t: &Tokens) -> impl IntoElement {
-    div()
+    let id = heading_id(text);
+    reach(div().id(id.clone()), &id, Part::Heading, text, t)
         .pt(px(6.))
         .text_size(px(11.))
         .font_weight(FontWeight::SEMIBOLD)
@@ -56,7 +215,7 @@ pub fn heading(text: &str, t: &Tokens) -> impl IntoElement {
 
 /// A line of small words: a note under a field, a status, a footer.
 pub fn note(
-    id: impl Into<gpui_kit::ElementId>,
+    id: impl Into<ElementId>,
     text: impl Into<SharedString>,
     tone: Tone,
     t: &Tokens,
@@ -75,15 +234,14 @@ pub fn note(
 /// width less 24 px (`app.md` §9.12), so a long label or note wraps with the
 /// page and not in a column of its own.
 pub fn field(
-    id: impl Into<gpui_kit::ElementId>,
+    id: impl Into<ElementId>,
     label: &str,
     control: impl IntoElement,
     detail: Option<(String, Tone)>,
     t: &Tokens,
 ) -> AnyElement {
     let id = id.into();
-    v_flex()
-        .id(id.clone())
+    reach(v_flex().id(id.clone()), &id, Part::Field, label, t)
         .test_support()
         .gap(px(6.))
         .pr(px(24.))
@@ -106,14 +264,14 @@ pub fn field(
 /// centred (`app.md` §9.12). The row's accessibility label is the name; the
 /// rule between rows is [`rows`]'.
 pub fn row(
-    id: impl Into<gpui_kit::ElementId>,
+    id: impl Into<ElementId>,
     label: &str,
     control: impl IntoElement,
     description: Option<&str>,
     t: &Tokens,
 ) -> AnyElement {
-    h_flex()
-        .id(id)
+    let id = id.into();
+    reach(h_flex().id(id.clone()), &id, Part::Row, label, t)
         .test_support()
         .items_center()
         .gap(px(16.))
@@ -165,7 +323,7 @@ pub enum Kind {
 /// A 30 px button, 6 px radius: `surface` on a `line` border; the primary one
 /// is `accent`; the one that deletes has its word in `err`.
 pub fn button(
-    id: impl Into<gpui_kit::ElementId>,
+    id: impl Into<ElementId>,
     label: &str,
     kind: Kind,
     t: &Tokens,
@@ -214,7 +372,7 @@ pub fn button(
 /// its accessibility label names the row, so it carries no word of its own.
 /// The control of a [`row`].
 pub fn switch(
-    id: impl Into<gpui_kit::ElementId>,
+    id: impl Into<ElementId>,
     on: bool,
     label: &str,
     t: &Tokens,
@@ -242,7 +400,7 @@ pub fn locked_word(t: &Tokens) -> AnyElement {
 /// A row of a choose-one list: `●` chosen, `○` the others, the label, what it
 /// is in `muted`; the focused one is `raised`.
 pub fn choice(
-    id: impl Into<gpui_kit::ElementId>,
+    id: impl Into<ElementId>,
     label: &str,
     description: &str,
     chosen: bool,
@@ -250,8 +408,8 @@ pub fn choice(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let raised = t.raised;
-    h_flex()
-        .id(id)
+    let id = id.into();
+    reach(h_flex().id(id.clone()), &id, Part::Choice, label, t)
         .test_support()
         .items_baseline()
         .gap(px(10.))
@@ -288,12 +446,7 @@ pub fn choice(
 }
 
 /// A row that is there and cannot be changed: `locked` in italic `hint`.
-pub fn locked(
-    id: impl Into<gpui_kit::ElementId>,
-    label: &str,
-    description: &str,
-    t: &Tokens,
-) -> AnyElement {
+pub fn locked(id: impl Into<ElementId>, label: &str, description: &str, t: &Tokens) -> AnyElement {
     h_flex()
         .id(id)
         .test_support()
@@ -329,8 +482,14 @@ pub fn input_box(state: &Entity<InputState>, id: impl Into<SharedString>) -> imp
         .child(Input::new(state).accessibility_id(id.into()))
 }
 
-/// A section's page: its title, then what it holds, scrolling.
-pub fn page(id: &'static str, heading_text: &str, body: Vec<AnyElement>) -> AnyElement {
+/// A section's page: its title, then what it holds, scrolling with `scroll`,
+/// which a search moves to bring a setting into view.
+pub fn page(
+    scroll: &ScrollHandle,
+    id: &'static str,
+    heading_text: &str,
+    body: Vec<AnyElement>,
+) -> AnyElement {
     v_flex()
         .id(id)
         .test_support()
@@ -339,6 +498,7 @@ pub fn page(id: &'static str, heading_text: &str, body: Vec<AnyElement>) -> AnyE
         .py(px(22.))
         .gap(px(14.))
         .overflow_y_scroll()
+        .track_scroll(scroll)
         .child(title(heading_text.to_string()))
         .children(body)
         .into_any_element()

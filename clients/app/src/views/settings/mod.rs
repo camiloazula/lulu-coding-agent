@@ -9,6 +9,7 @@
 //! the session's.
 
 mod app_prefs;
+pub mod index;
 mod integrations;
 pub mod jobs;
 pub mod kit;
@@ -20,17 +21,19 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use agent::capabilities_core::Registry;
+use agent::mcp_config;
 use agent::{AgentOp, ProviderName};
 use gpui_kit::component::input::{InputEvent, InputState, MoveDown, MoveUp};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
+    div, point, px, AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
     FontWeight, Global, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
-    Window,
+    ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
+    WeakEntity, Window,
 };
 
+pub use self::index::{Place, Spot};
 use self::kit::Tone;
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use super::{Link, Workspace};
@@ -211,12 +214,12 @@ fn remembered(cx: &App) -> Remembered {
 }
 
 /// What opens the sheet on a section: `None` is the one last shown
-/// (`/settings`, `⌘,`), and `provider` is the one to show in Providers (the
-/// model popover's link).
-#[derive(Debug, Clone, Default)]
+/// (`/settings`, `⌘,`), and `place` is where in it: a provider's form (the
+/// model popover's link), a server's, or a row a search found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Show {
     pub section: Option<Section>,
-    pub provider: Option<ProviderName>,
+    pub place: Place,
 }
 
 impl Show {
@@ -224,7 +227,7 @@ impl Show {
     pub fn section(section: Section) -> Self {
         Self {
             section: Some(section),
-            provider: None,
+            place: Place::Top,
         }
     }
 
@@ -232,7 +235,7 @@ impl Show {
     pub fn provider(provider: ProviderName) -> Self {
         Self {
             section: Some(Section::Providers),
-            provider: Some(provider),
+            place: Place::Provider(provider),
         }
     }
 }
@@ -277,6 +280,14 @@ pub struct SettingsSheet {
     force: HashSet<String>,
     /// The search field at the head of the section list.
     search: search::State,
+    /// The page's scroll: a search moves it to bring a setting into view.
+    scroll: ScrollHandle,
+    /// The row a search took the sheet to, marked until something else is
+    /// pressed or another section shows.
+    aim: Option<kit::Aim>,
+    /// The sheet has just been taken to a row: the next draw gives its text
+    /// box the keyboard and has the page bring the row into view.
+    arrival: Option<Spot>,
     providers: providers::State,
     models: model_pages::State,
     integrations: integrations::State,
@@ -297,6 +308,9 @@ impl SettingsSheet {
             drawn: HashSet::new(),
             force: HashSet::new(),
             search: search::State::new(window, cx),
+            scroll: ScrollHandle::new(),
+            aim: None,
+            arrival: None,
             providers: providers::State::default(),
             models: model_pages::State::default(),
             integrations: integrations::State::default(),
@@ -310,19 +324,44 @@ impl SettingsSheet {
         this
     }
 
-    /// Show `show.section`, or the one last shown.
+    /// Show `show.section`, or the one last shown, at `show.place`.
     pub fn show(&mut self, show: &Show, window: &mut Window, cx: &mut Context<Self>) {
         let section = show.section.unwrap_or(self.section);
         self.go(section, window, cx);
-        if let Some(provider) = &show.provider {
-            self.select_provider(provider.clone(), cx);
+        match &show.place {
+            Place::Top => {}
+            Place::Provider(provider) => self.select_provider(provider.clone(), cx),
+            Place::Server(id) => self.open_mcp(id.clone(), cx),
+            Place::Row(spot) => self.aim_at(spot.clone(), cx),
         }
+    }
+
+    /// Take the sheet to the row `spot` of the page on show: it is marked, and
+    /// the next draw brings it into view and gives its text box the keyboard.
+    /// A server's fields are in its form, so the first server opens when none
+    /// is.
+    fn aim_at(&mut self, spot: Spot, cx: &mut Context<Self>) {
+        if self.section == Section::Mcp && self.integrations.server.is_none() {
+            let global = self.backend.saver.global();
+            if let Some(first) = mcp_config::server_ids(&global).into_iter().next() {
+                self.open_mcp(first, cx);
+            }
+        }
+        self.aim = Some(kit::Aim::new(spot.id.clone()));
+        self.arrival = Some(spot);
+        cx.notify();
     }
 
     /// The section on show, for a test.
     #[must_use]
     pub fn section(&self) -> Section {
         self.section
+    }
+
+    /// Whether a search marked a row of the page, for a test.
+    #[must_use]
+    pub fn marked(&self) -> bool {
+        self.aim.is_some()
     }
 
     /// The last words said, for a test.
@@ -343,8 +382,11 @@ impl SettingsSheet {
         // goes to the search field, as Help's stays in its own: a section
         // chosen, by a click or by a row found, leaves letters searching.
         self.focus_search(window, cx);
+        self.aim = None;
+        self.arrival = None;
         if self.section != section {
             self.status = None;
+            self.scroll.set_offset(point(px(0.), px(0.)));
         }
         self.section = section;
         let mut now = remembered(cx);
@@ -626,10 +668,12 @@ impl SettingsSheet {
             .child(
                 v_flex()
                     .id("settings-section-list")
+                    .test_support()
                     .flex_1()
                     .min_h_0()
                     .py(px(10.))
                     .overflow_y_scroll()
+                    .track_scroll(&self.search.scroll)
                     .children(list),
             )
             .into_any_element()
@@ -699,7 +743,8 @@ impl Render for SettingsSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
         self.drawn.clear();
-        let content = match self.section {
+        let aim = self.aim.clone();
+        let content = kit::aiming(aim.as_ref(), || match self.section {
             Section::Providers => self.providers_page(&t, window, cx),
             Section::Defaults => self.defaults_page(&t, window, cx),
             Section::Effort => self.effort_page(&t, cx),
@@ -712,8 +757,9 @@ impl Render for SettingsSheet {
             Section::Editor => self.editor_page(&t, window, cx),
             Section::Appearance => self.appearance_page(&t, cx),
             Section::Logs => self.logs_page(&t, window, cx),
-        };
+        });
         self.release_gone_fields(window, cx);
+        self.arrive(window, cx);
         let nav = self.nav(&t, cx);
         let status = self.status_line(&t);
         // The sheet around it keeps the key context and the keys that close
@@ -801,6 +847,10 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The row a search marked is marked until something is pressed.
+        if self.aim.take().is_some() {
+            cx.notify();
+        }
         self.leave_dirty(Some(at), window, cx);
     }
 
@@ -827,6 +877,26 @@ impl SettingsSheet {
         } else {
             self.close(window, cx);
         }
+    }
+
+    /// The row a search took the sheet to has been drawn: its text box takes
+    /// the keyboard, and once the frame has laid it out the page scrolls to
+    /// bring it into view (and draws again).
+    fn arrive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(spot) = self.arrival.take() else {
+            return;
+        };
+        if let Some(field) = spot.field.and_then(|key| self.fields.get(&key)) {
+            field.state.update(cx, |state, cx| state.focus(window, cx));
+        }
+        let (Some(aim), page, sheet) = (self.aim.clone(), self.scroll.clone(), cx.entity_id())
+        else {
+            return;
+        };
+        window.on_next_frame(move |_, cx| {
+            aim.reveal(&page);
+            cx.notify(sheet);
+        });
     }
 
     /// A field that has the keyboard and was not drawn this time (its page

@@ -21,6 +21,8 @@ use crate::directory::View;
 use crate::keymap::{self, Act};
 use crate::menus;
 use crate::sections::Section;
+use crate::views::settings::index::Setting;
+use crate::views::settings::Show;
 
 /// How many sessions an empty query lists.
 pub const RECENT_SESSIONS: usize = 5;
@@ -60,8 +62,8 @@ pub enum Target {
     Command(Builtin),
     /// Run the skill: its name.
     Skill(String),
-    /// Open Settings on this row.
-    Setting { section: String, row: String },
+    /// Open Settings where this shows it.
+    Setting(Box<Show>),
     /// Load this session.
     Session(String),
     /// Show this list in the sidebar's column.
@@ -100,6 +102,11 @@ pub struct Entry {
     /// A session that is archived: found by a query and marked, never listed
     /// by an empty one.
     pub archived: bool,
+    /// A row of the long tail of a group (a setting the Settings sheet holds
+    /// beyond its section's headline): never listed by an empty query, and
+    /// found only by a query held whole in its label, never by letters apart,
+    /// so a short query does not list the whole tail.
+    pub tail: bool,
 }
 
 /// A row after a query: what to draw.
@@ -132,6 +139,7 @@ impl Entry {
             value: String::new(),
             words: format!("{} {}", builtin.description(), builtin.keywords().join(" ")),
             archived: false,
+            tail: false,
         }
     }
 
@@ -155,6 +163,9 @@ impl Entry {
             query
         };
         let name: String = self.label.chars().skip(lead).collect();
+        if self.tail {
+            return fuzzy::within(&name, query).map(|found| (found.rank, found.hits, None));
+        }
         if let Some(found) = fuzzy::fuzzy(&name, query) {
             // The slash is part of what was typed, so it is marked too.
             let mut hits: Vec<usize> = found.hits.iter().map(|at| at + lead).collect();
@@ -225,149 +236,77 @@ pub struct SettingValues {
     pub profile: String,
 }
 
-/// One row of the Settings sheet as the palette lists it, `Section › Row`.
-struct Setting {
-    /// One of `app.md` §10's sections.
-    section: &'static str,
-    row: &'static str,
-    description: &'static str,
-    /// What it holds now, where the tray knows it.
-    value: fn(&SettingValues) -> String,
-}
-
-/// The Settings group: a row for each of `app.md` §10's twelve sections,
-/// with the value it holds where the tray knows it. The Settings sheet
-/// reads its section names from `crate::sections`.
-const SETTINGS: [Setting; 12] = [
-    Setting {
-        section: Section::Providers.name(),
-        row: "Providers",
-        description: "The providers lulu talks to: add, edit or remove one",
-        value: |_| String::new(),
-    },
-    Setting {
-        section: Section::Defaults.name(),
-        row: "Model",
-        description: "The model new sessions use",
-        value: |values| values.model.clone(),
-    },
-    Setting {
-        section: Section::Effort.name(),
-        row: "Reasoning",
-        description: "The reasoning effort, and thinking on or off",
-        value: |values| {
-            if values.reasoning.is_empty() {
-                "none".to_string()
-            } else {
-                values.reasoning.clone()
-            }
-        },
-    },
-    Setting {
-        section: Section::Permissions.name(),
-        row: "Mode",
-        description: "What lulu asks before a write or a command",
-        value: |values| values.mode.clone(),
-    },
-    Setting {
-        section: Section::Profiles.name(),
-        row: "Profile",
-        description: "Which convention files lulu reads",
-        value: |values| values.profile.clone(),
-    },
-    Setting {
-        section: Section::Capabilities.name(),
-        row: "Capabilities",
-        description: "Turn capabilities on or off",
-        value: |_| String::new(),
-    },
-    Setting {
-        section: Section::Mcp.name(),
-        row: "Servers",
-        description: "Servers whose tools lulu may call",
-        value: |_| String::new(),
-    },
-    Setting {
-        section: Section::WebSearch.name(),
-        row: "Provider",
-        description: "The provider it uses and each one's key",
-        value: |_| String::new(),
-    },
-    Setting {
-        section: Section::Browser.name(),
-        row: "Browser",
-        description: "Headless, window size, Chrome path",
-        value: |_| String::new(),
-    },
-    Setting {
-        section: Section::Editor.name(),
-        row: "Editor",
-        description: "Where a path opens, and what the system is told",
-        value: |_| String::new(),
-    },
-    Setting {
-        section: Section::Appearance.name(),
-        row: "Theme",
-        description: "Dark, light, or follow the system",
-        value: |_| String::new(),
-    },
-    Setting {
-        section: Section::Logs.name(),
-        row: "Files",
-        description: "The daily log files and span export",
-        value: |_| String::new(),
-    },
-];
-
-/// The Settings group's entries, with the values the tray holds when it has
-/// them: the Settings sheet's search holds none, and matches no value.
+/// The Settings group: the rows of the Settings sheet's index
+/// (`views::settings::index`). With an empty filter the palette lists each
+/// section's headline row, with the value it holds where the tray knows it;
+/// with text in it, it finds the rest of the index as well, held whole in a
+/// row's `Section › Name`.
 #[must_use]
-pub fn setting_entries(values: Option<&SettingValues>) -> Vec<Entry> {
-    SETTINGS
+pub fn setting_entries(values: &SettingValues, settings: &[Setting]) -> Vec<Entry> {
+    settings
         .iter()
-        .map(|setting| Entry {
-            group: Group::Settings,
-            target: Target::Setting {
-                section: setting.section.to_string(),
-                row: setting.row.to_string(),
-            },
-            label: format!("{} › {}", setting.section, setting.row),
-            key: None,
-            description: setting.description.to_string(),
-            aliases: Vec::new(),
-            value: values.map_or_else(String::new, |values| (setting.value)(values)),
-            words: String::new(),
-            archived: false,
+        .map(|setting| {
+            let mut entry = setting_entry(setting);
+            match setting.listed {
+                Some(value) => entry.value = value(values),
+                None => entry.tail = true,
+            }
+            entry
         })
         .collect()
+}
+
+fn setting_entry(setting: &Setting) -> Entry {
+    Entry {
+        group: Group::Settings,
+        target: Target::Setting(Box::new(setting.show.clone())),
+        label: format!("{} › {}", setting.section.name(), setting.name),
+        key: None,
+        description: setting.description.clone(),
+        aliases: Vec::new(),
+        value: String::new(),
+        words: String::new(),
+        archived: false,
+        tail: false,
+    }
 }
 
 /// What the label of a setting puts between its section and its row, ` › `,
 /// in characters.
 const LABEL_JOINT: usize = 3;
 
-/// A setting row the Settings sheet's search found (`app.md` §10): the same
+/// A setting the Settings sheet's search found (`app.md` §10): the same
 /// `Section › Row` the palette lists, matched by the palette's rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingHit {
     pub section: Section,
     pub row: String,
     pub description: String,
+    /// Where `enter` takes the sheet.
+    pub show: Show,
     /// The characters of the section's name the query matched.
     pub section_hits: Vec<usize>,
     /// The characters of the row's name the query matched.
     pub row_hits: Vec<usize>,
 }
 
-/// The settings `query` finds, the palette's way (`matching` over
-/// [`setting_entries`]): best match first, the rows of one section together,
-/// the sections in the order their best row came. Nothing for an empty query.
+/// The settings among `settings` that `query` finds, the palette's way
+/// (`matching`: letters apart included, and a word of the description): best
+/// match first, the rows of one section together, the sections in the order
+/// their best row came. Nothing for an empty query. The sheet holds no value
+/// to match, only names and descriptions.
 #[must_use]
-pub fn find_settings(query: &str) -> Vec<SettingHit> {
+pub fn find_settings(settings: &[Setting], query: &str) -> Vec<SettingHit> {
     if query.trim().is_empty() {
         return Vec::new();
     }
-    let entries = setting_entries(None);
+    let entries: Vec<Entry> = settings
+        .iter()
+        .map(|setting| Entry {
+            words: setting.description.clone(),
+            ..setting_entry(setting)
+        })
+        .collect();
     let (rows, _) = matching(
         &entries,
         query,
@@ -378,10 +317,11 @@ pub fn find_settings(query: &str) -> Vec<SettingHit> {
     let mut hits: Vec<SettingHit> = rows
         .into_iter()
         .filter_map(|row| {
-            let Target::Setting { section, row: name } = row.target else {
+            let Target::Setting(show) = row.target else {
                 return None;
             };
-            let section = Section::named(&section)?;
+            let show = *show;
+            let section = show.section?;
             let joint = section.name().chars().count() + LABEL_JOINT;
             let section_hits = row.hits.iter().copied().filter(|at| *at < joint).collect();
             let row_hits = row
@@ -391,8 +331,9 @@ pub fn find_settings(query: &str) -> Vec<SettingHit> {
                 .collect();
             Some(SettingHit {
                 section,
-                row: name,
+                row: row.label.chars().skip(joint).collect(),
                 description: row.description,
+                show,
                 section_hits,
                 row_hits,
             })
@@ -427,6 +368,7 @@ fn view_entries() -> Vec<Entry> {
         value: String::new(),
         words: String::new(),
         archived: false,
+        tail: false,
     })
     .collect()
 }
@@ -449,6 +391,7 @@ fn act_entries() -> Vec<Entry> {
         value: String::new(),
         words: "worktree branch isolated parallel".to_string(),
         archived: false,
+        tail: false,
     })
     .collect()
 }
@@ -458,9 +401,14 @@ fn act_entries() -> Vec<Entry> {
 /// every workspace, the archived ones included: a query finds them and marks
 /// them, an empty one lists the others.
 #[must_use]
-pub fn entries(catalog: &Catalog, values: &SettingValues, sessions: &[SessionMeta]) -> Vec<Entry> {
+pub fn entries(
+    catalog: &Catalog,
+    values: &SettingValues,
+    settings: &[Setting],
+    sessions: &[SessionMeta],
+) -> Vec<Entry> {
     let mut entries: Vec<Entry> = menus::commands().map(Entry::command).collect();
-    entries.extend(setting_entries(Some(values)));
+    entries.extend(setting_entries(values, settings));
     entries.extend(view_entries());
     entries.extend(act_entries());
     entries.extend(catalog.skills.iter().map(|skill| Entry {
@@ -473,6 +421,7 @@ pub fn entries(catalog: &Catalog, values: &SettingValues, sessions: &[SessionMet
         value: String::new(),
         words: skill.description.clone(),
         archived: false,
+        tail: false,
     }));
     entries.extend(sessions.iter().map(|meta| {
         let title = meta
@@ -499,6 +448,7 @@ pub fn entries(catalog: &Catalog, values: &SettingValues, sessions: &[SessionMet
             value: String::new(),
             words: String::new(),
             archived: meta.archived,
+            tail: false,
         }
     }));
     entries
@@ -529,8 +479,9 @@ pub fn matching(
         .filter(|(_, entry)| {
             scope == Scope::Everything || matches!(entry.group, Group::Commands | Group::Skills)
         })
-        // Archived sessions are out of the palette's list; a query finds them.
-        .filter(|(_, entry)| !(entry.archived && query.trim().is_empty()))
+        // Archived sessions and the long tail of the settings are out of the
+        // palette's list; a query finds them.
+        .filter(|(_, entry)| !((entry.archived || entry.tail) && query.trim().is_empty()))
         .filter_map(|(at, entry)| {
             let group = Group::ALL
                 .iter()
@@ -573,6 +524,18 @@ pub fn matching(
 mod tests {
     use super::*;
     use crate::catalog::SkillRow;
+    use crate::views::settings::index;
+
+    /// The sheet's index with no provider, server or capability of the
+    /// config's own.
+    fn settings() -> Vec<Setting> {
+        index::settings(
+            &agent::Config::default(),
+            &agent::Config::default(),
+            None,
+            "~/.lulu",
+        )
+    }
 
     fn session(id: &str, cwd: &str, title: &str, turns: usize) -> SessionMeta {
         SessionMeta {
@@ -615,7 +578,7 @@ mod tests {
             session("b", "/w/coco-mcp-inspector", "Refactor the bridge", 8),
             session("c", "/w/x", "Long paste as a chip", 3),
         ];
-        entries(&catalog, &values, &sessions)
+        entries(&catalog, &values, &settings(), &sessions)
     }
 
     /// What the transcripts hold: the memory capability's search answers it.
@@ -722,7 +685,12 @@ mod tests {
         let many: Vec<SessionMeta> = (0..9)
             .map(|n| session(&format!("s{n}"), "/w", &format!("t{n}"), 1))
             .collect();
-        let entries = entries(&Catalog::default(), &SettingValues::default(), &many);
+        let entries = entries(
+            &Catalog::default(),
+            &SettingValues::default(),
+            &settings(),
+            &many,
+        );
         let (rows, _) = matching(&entries, "", Scope::Everything, ago, &HashMap::new());
         assert_eq!(labels(&rows, Group::Sessions).len(), RECENT_SESSIONS);
     }
@@ -735,6 +703,7 @@ mod tests {
         let entries = entries(
             &Catalog::default(),
             &SettingValues::default(),
+            &settings(),
             &[away, kept],
         );
         let (rows, _) = matching(&entries, "", Scope::Everything, ago, &HashMap::new());
@@ -814,36 +783,40 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_are_appmds_sections() {
-        let sections: Vec<&str> = SETTINGS.iter().map(|setting| setting.section).collect();
-        assert_eq!(
-            sections,
-            [
-                "Providers",
-                "Defaults",
-                "Effort and thinking",
-                "Permissions",
-                "Profiles",
-                "Capabilities",
-                "MCP servers",
-                "Web search",
-                "Browser",
-                "Editor and notifications",
-                "Appearance",
-                "Logs and telemetry",
-            ]
+    fn the_rest_of_the_sheets_index_is_found_by_a_query_and_never_listed_by_an_empty_one() {
+        let (rows, _) = find("", Scope::Everything);
+        let listed = labels(&rows, Group::Settings);
+        assert!(listed.contains(&"Appearance › Theme"), "{listed:?}");
+        assert!(
+            !listed.iter().any(|label| label.ends_with("› Sound")),
+            "the palette does not grow a long list: {listed:?}"
         );
+        // Held whole in a row's `Section › Name`, a tail row is found, and
+        // marked; letters apart do not list the tail.
+        let (rows, _) = find("sound", Scope::Everything);
+        let sound = rows
+            .iter()
+            .find(|row| row.label == "Editor and notifications › Sound")
+            .expect("Sound is found");
+        assert_eq!(sound.hits.len(), 5);
+        assert!(
+            matches!(&sound.target, Target::Setting(show) if show.section == Some(Section::Editor))
+        );
+        let (rows, _) = find("api key", Scope::Everything);
+        assert!(labels(&rows, Group::Settings).contains(&"Providers › API key"));
+        let (rows, _) = find("sd", Scope::Everything);
+        assert!(!labels(&rows, Group::Settings).contains(&"Editor and notifications › Sound"));
     }
 
     #[test]
     fn the_settings_sheets_search_lists_the_palettes_setting_rows_by_section() {
         assert!(
-            find_settings("  ").is_empty(),
+            find_settings(&settings(), "  ").is_empty(),
             "nothing typed, nothing listed"
         );
         // A row is found by its name: the palette's rules, so `mode` holds
         // in `Model` too.
-        let hits = find_settings("mode");
+        let hits = find_settings(&settings(), "mode");
         let found: Vec<(Section, &str)> = hits
             .iter()
             .map(|hit| (hit.section, hit.row.as_str()))
@@ -855,19 +828,19 @@ mod tests {
         assert!(mode.section_hits.is_empty());
         assert!(!mode.description.is_empty());
         // A section's name finds its rows, marked in the section.
-        let hits = find_settings("perm");
+        let hits = find_settings(&settings(), "perm");
         assert_eq!(hits[0].section, Section::Permissions);
         assert_eq!(hits[0].section_hits, [0, 1, 2, 3]);
         assert!(hits[0].row_hits.is_empty());
         // Only the sheet's rows: the palette's sidebar views and worktree
         // item are not settings.
-        assert!(find_settings("archived").is_empty());
-        assert!(find_settings("worktree").is_empty());
-        assert!(find_settings("zzzz").is_empty());
+        assert!(find_settings(&settings(), "archived").is_empty());
+        assert!(find_settings(&settings(), "worktree").is_empty());
+        assert!(find_settings(&settings(), "zzzz").is_empty());
         // The sheet holds no values: the palette shows `none` for an empty
         // effort, and the sheet must not find Reasoning by it (letters of
         // `none` found apart in other rows are the palette's rule).
-        assert!(find_settings("none")
+        assert!(find_settings(&settings(), "none")
             .iter()
             .all(|hit| hit.row != "Reasoning"));
     }

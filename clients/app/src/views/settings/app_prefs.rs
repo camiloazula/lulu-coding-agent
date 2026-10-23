@@ -26,6 +26,13 @@ const THEMES: [(ThemeChoice, &str, &str); 3] = [
     (ThemeChoice::Light, "light", "Always light"),
 ];
 
+/// What the Notifications row says it does.
+pub(super) const NOTIFICATIONS_DESCRIPTION: &str =
+    "A finished turn or a waiting question posts a notification while the window is not in front.";
+
+/// What the Sound row says it does.
+pub(super) const SOUND_DESCRIPTION: &str = "Off unless you turn it on.";
+
 /// What the Notifications row says about macOS, and the buttons it offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Standing {
@@ -192,7 +199,7 @@ impl SettingsSheet {
                                 }
                             }),
                         ),
-                        Some("A finished turn or a waiting question posts a notification while the window is not in front."),
+                        Some(NOTIFICATIONS_DESCRIPTION),
                         t,
                     ),
                     kit::field(
@@ -226,14 +233,19 @@ impl SettingsSheet {
                                 settings.written(None, cx);
                             }),
                         ),
-                        Some("Off unless you turn it on."),
+                        Some(SOUND_DESCRIPTION),
                         t,
                     ),
                 ],
                 t,
             ),
         ];
-        kit::page("editor", crate::sections::Section::Editor.name(), body)
+        kit::page(
+            &self.scroll,
+            "editor",
+            crate::sections::Section::Editor.name(),
+            body,
+        )
     }
 
     pub(super) fn appearance_page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
@@ -258,6 +270,7 @@ impl SettingsSheet {
             ));
         }
         kit::page(
+            &self.scroll,
             "appearance",
             crate::sections::Section::Appearance.name(),
             body,
@@ -412,7 +425,12 @@ impl SettingsSheet {
             Some((logs::EXPERIMENT_NOTE.to_string(), Tone::Hint)),
             t,
         ));
-        kit::page("logs", crate::sections::Section::Logs.name(), body)
+        kit::page(
+            &self.scroll,
+            "logs",
+            crate::sections::Section::Logs.name(),
+            body,
+        )
     }
 }
 
