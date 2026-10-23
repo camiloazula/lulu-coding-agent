@@ -589,9 +589,12 @@ pub(crate) fn a_switch_row_has_no_word_and_names_itself(mut cx: HeadlessAppConte
             .find((gpui_kit::ElementId::from("editor-editor"), "note"))
             .bounds();
         assert_eq!(note.left(), field.left(), "the note is under the label");
+        // The page's content ends inside its 28 px padding (`kit::page`).
+        let content = window.find("editor").bounds().right() - px(28.);
+        assert_eq!(field.right(), content, "the field spans the page");
         assert_eq!(
             note.right() + px(24.),
-            field.right(),
+            content,
             "the field is the page's width less 24 px"
         );
         assert!(

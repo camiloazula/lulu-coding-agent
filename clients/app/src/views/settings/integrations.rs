@@ -421,7 +421,7 @@ impl SettingsSheet {
                     );
                     if open {
                         let rows = self.setting_rows(cap, t, window, cx);
-                        entry.push(v_flex().gap(px(10.)).children(rows).into_any_element());
+                        entry.push(kit::rows(rows, t));
                     }
                 }
             }
@@ -501,11 +501,9 @@ impl SettingsSheet {
                 {
                     let rows = self.setting_rows(&cap, t, window, cx);
                     body.push(
-                        v_flex()
+                        div()
                             .pl(px(32.))
-                            .gap(px(10.))
-                            .max_w(px(620.))
-                            .children(rows)
+                            .child(kit::rows(rows, t))
                             .into_any_element(),
                     );
                 }
