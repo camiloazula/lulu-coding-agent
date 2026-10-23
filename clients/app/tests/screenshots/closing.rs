@@ -345,6 +345,15 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
     });
     assert!(has(&mut cx, rig.handle, "no-workspace"));
     assert!(!has(&mut cx, rig.handle, "composer"));
+
+    // With nothing open the window still hears its keys: `⌘O` asks for a
+    // folder.
+    assert!(!cx.update(|cx| rig.shell.read(cx).choosing()));
+    press(&mut cx, rig.handle, "cmd-o");
+    assert!(
+        cx.update(|cx| rig.shell.read(cx).choosing()),
+        "⌘O with no workspace open asks for a folder"
+    );
 }
 
 /// The live part, after the sessions test: closing the second workspace with
