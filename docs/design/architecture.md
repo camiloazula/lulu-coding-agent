@@ -157,18 +157,16 @@ The seam to understand first is **agent -> capabilities**.
 
 ## Gates and the app
 
-GPUI takes minutes and a Mac to compile, so the TUI and ACP gates never pay
-for it. The `justfile` names packages with `-p` and never builds the whole
-workspace: `core` lists every package but `lulu-app`, `just verify`, `msrv`,
-`coverage` and `debt` run on it, and the `cargo lint` alias leaves the app out.
-The app has its own recipes, `just clippy-app`, `test-app`, `run-app`; a change
-to the app runs those too, and so does a change under `sdk/` or `capabilities/`
-(the app builds on both). `clients/cli/tests/architecture.rs` fails when a new
-crate is missing from `core`, a recipe says `--workspace` or `--all`, a gate
-recipe names the app, or any other member reaches a GPUI crate in the resolved
-graph. `just deny` and `just notices-check` read the whole graph, the app's
-included, without building it. [CONTRIBUTING.md](../../CONTRIBUTING.md) lists
-the gates.
+`just verify` is the one gate, and it builds the whole workspace, the app
+included, with the one Rust `rust-toolchain.toml` pins (also `rust-version`,
+the minimum supported version, and CI's): clippy's check pass and one
+instrumented build every test runs from, then the dependency gates and the
+notices. GPUI stays inside the app: `clients/cli/tests/architecture.rs` fails
+when any other member reaches a GPUI crate in the resolved graph, when
+`verify` does not run every gate or clippy or coverage leaves a package out,
+when a recipe picks another compiler, and when the pinned Rust,
+`rust-version` and CI's disagree. [CONTRIBUTING.md](../../CONTRIBUTING.md)
+lists the gates.
 
 ## Dependencies and licences
 

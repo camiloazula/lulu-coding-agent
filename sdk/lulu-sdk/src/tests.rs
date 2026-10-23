@@ -223,6 +223,7 @@ impl Parrot {
     )]
     #[allow(
         clippy::unused_async,
+        clippy::unused_async_trait_impl,
         reason = "`#[tool]` takes an async method; this one has nothing to wait for"
     )]
     async fn echo(&self, args: Echo) -> Result<Echoed, String> {

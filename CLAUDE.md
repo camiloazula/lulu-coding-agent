@@ -11,7 +11,7 @@
 7. `capability-compaction` compacts a long conversation in memory's store as it nears the context window.
 8. `capability-permission` gates tool calls; `capability-io` is the local file system and shell backend.
 9. `capability-workspace-context` adds the date, working directory and git branch to each request, and names the profile's guide file (this one) without inlining it.
-10. `cli` is the `lulu` terminal UI, `acp` serves editors over the Agent Client Protocol, and `app` is the desktop window (GPUI) on `sdk/` and `capabilities/` only; the gates never build `app`, which has its own (`just clippy-app`, `test-app`).
+10. `cli` is the `lulu` terminal UI, `acp` serves editors over the Agent Client Protocol, and `app` is the desktop window (GPUI) on `sdk/` and `capabilities/` only; `just verify` is the one gate and builds the whole workspace, `app` included, with the one Rust `rust-toolchain.toml` pins.
 
 ## Before you change code
 

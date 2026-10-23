@@ -657,11 +657,10 @@ async fn main() -> Result<std::process::ExitCode> {
                 }
                 if let Some(signal) = cleanup_signal {
                     log_cleanup_error(cleanup_outcome);
-                    hard_exit(signal.exit_code())
-                } else {
-                    cleanup_outcome?;
-                    Ok(std::process::ExitCode::SUCCESS)
+                    hard_exit(signal.exit_code());
                 }
+                cleanup_outcome?;
+                Ok(std::process::ExitCode::SUCCESS)
             }
             Err(signal) => {
                 // Cleanup failures must not rewrite a conventional signal code
@@ -705,11 +704,10 @@ async fn main() -> Result<std::process::ExitCode> {
                 }
                 if let Some(signal) = cleanup_signal {
                     log_cleanup_error(cleanup_outcome);
-                    hard_exit(signal.exit_code())
-                } else {
-                    cleanup_outcome?;
-                    Ok(std::process::ExitCode::SUCCESS)
+                    hard_exit(signal.exit_code());
                 }
+                cleanup_outcome?;
+                Ok(std::process::ExitCode::SUCCESS)
             }
             Err(signal) => {
                 log_cleanup_error(cleanup_outcome);
@@ -816,11 +814,10 @@ async fn main() -> Result<std::process::ExitCode> {
         Ok(runtime::RunOutcome::Completed) => {
             if let Some(signal) = cleanup_signal {
                 log_cleanup_error(cleanup_outcome);
-                hard_exit(signal.exit_code())
-            } else {
-                cleanup_outcome?;
-                Ok(std::process::ExitCode::SUCCESS)
+                hard_exit(signal.exit_code());
             }
+            cleanup_outcome?;
+            Ok(std::process::ExitCode::SUCCESS)
         }
     }
 }

@@ -38,6 +38,7 @@ cast_possible_wrap = "allow"         # we target 64-bit; usize→u32 wrap is moo
 struct_excessive_bools = "allow"     # config flags don't benefit from an enum
 items_after_statements = "allow"     # localised helper fns inside callers are fine
 match_wildcard_for_single_variants = "allow"  # forwards-compat against new variants
+assert_is_empty = "allow"            # new in 1.99: `assert!(v.is_empty())` would become `assert_eq!(v, [] as [T; 0])`, which reads worse
 needless_continue = "allow"          # explicit `continue` reads cleaner in long loops
 needless_pass_by_value = "allow"     # we pass owned data into builders by design
 struct_field_names = "allow"         # repeated prefixes match domain vocabulary
@@ -112,7 +113,7 @@ edition = "2021"
 authors = ["Camilo Azula"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/camiloazula/lulu-coding-agent"
-rust-version = "1.95"
+rust-version = "1.99"
 
 [workspace.dependencies]
 # async
@@ -214,6 +215,14 @@ sha2          = { version = "0.11" }
 # matcher. The `ignore` walker (gitignore-respecting tree) lives in capability-io.
 grep-searcher = { version = "0.1" }
 grep-regex    = { version = "0.1" }
+
+# Libraries are compiled optimised in development builds (`cargo build`,
+# `cargo test`, `just verify`'s coverage build); our own crates are not, so they
+# still build fast and debug well. Most of what the tests run is library code
+# (GPUI's layout and text, image encoding, parsing), so this is what makes the
+# app's screenshot test fast. Libraries rebuild only when a dependency changes.
+[profile.dev.package."*"]
+opt-level = 2
 
 # The desktop app's bundle (`just bundle`) is built with this profile, not
 # `release`: `cargo install lulu` and every other release build keep their

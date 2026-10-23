@@ -103,7 +103,7 @@ file no longer matches.
 | crossterm | 0.29.0 | MIT |
 | crypto-common | 0.1.7 | MIT OR Apache-2.0 |
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 |
-| ctutils | 0.4.3 | Apache-2.0 OR MIT |
+| ctutils | 0.4.5 | Apache-2.0 OR MIT |
 | darling | 0.24.1 | MIT |
 | darling_core | 0.24.1 | MIT |
 | darling_macro | 0.24.1 | MIT |
@@ -360,7 +360,7 @@ file no longer matches.
 | time-core | 0.1.9 | MIT OR Apache-2.0 |
 | time-macros | 0.2.32 | MIT OR Apache-2.0 |
 | tinystr | 0.8.4 | Unicode-3.0 |
-| tokio | 1.53.1 | MIT |
+| tokio | 1.54.1 | MIT |
 | tokio-macros | 2.7.2 | MIT |
 | tokio-rustls | 0.26.5 | MIT OR Apache-2.0 |
 | tokio-stream | 0.1.19 | MIT |
@@ -5285,7 +5285,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- ctutils 0.4.3
+- ctutils 0.4.5
 
 ```text
 Copyright (c) 2025-2026 The RustCrypto Project Developers
@@ -6559,7 +6559,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 Used by:
 - tokio-stream 0.1.19
 - tokio-util 0.7.19
-- tokio 1.53.1
+- tokio 1.54.1
 
 ```text
 MIT License

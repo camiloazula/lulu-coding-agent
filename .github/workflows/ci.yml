@@ -1,8 +1,11 @@
-# One job, on the cheapest runner, that verifies the tree the way `just
-# verify` does locally, plus the dependency gates. Installation is `cargo
-# install` on the user's own machine, so nothing here builds for a platform
-# or produces an artefact. Advisories run as their own job because they
-# change without a commit and must not be confused with a code failure.
+# One job that runs the gate the way it runs locally: `just verify` (format,
+# clippy, every test with coverage, the dependency gates and the notices),
+# over the whole workspace, the desktop app included. The app is built on
+# GPUI and its screenshot test is macOS only, so the job runs on macOS.
+# Installation is `cargo install` on the user's own machine, so nothing here
+# builds for a platform or produces an artefact. Advisories also run as their
+# own job, because they change without a commit and must not be confused with
+# a code failure.
 name: CI
 
 on:
@@ -23,30 +26,34 @@ env:
   CARGO_TERM_COLOR: always
   # Outranks rust-toolchain.toml, which the install action's `rustup default`
   # would otherwise silently lose. Keep this, the action's `toolchain:` input
-  # and rust-toolchain.toml in sync; the MSRV step overrides it inline.
-  RUSTUP_TOOLCHAIN: "1.97.1"
-  # No debuginfo: linking ~47 test binaries with full debuginfo starves the
-  # 2-core/7 GB runner on cold builds. Test failures still name the assertion.
+  # and rust-toolchain.toml on the same version (clients/cli/tests/architecture.rs
+  # checks it).
+  RUSTUP_TOOLCHAIN: "1.99.1"
+  # No debuginfo: linking every test binary with full debuginfo starves the
+  # runner on cold builds. Test failures still name the assertion.
   CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_BUILD_JOBS: "2"
 
 jobs:
   verify:
     name: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
+    runs-on: macos-latest
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       # Actions are pinned to commit SHAs so a moved tag cannot change what
       # runs here; dtolnay/rust-toolchain therefore needs the explicit
       # `toolchain:` input.
-      - name: Install Rust 1.97.1 and 1.95
+      - name: Install Rust 1.99.1
         uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master
         with:
-          toolchain: "1.97.1"
-          components: rustfmt, clippy
-      - run: rustup toolchain install 1.95 --profile minimal
+          toolchain: "1.99.1"
+          components: rustfmt, clippy, llvm-tools-preview
+
+      - name: Install cargo-llvm-cov, cargo-deny and cargo-about
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov,cargo-deny,cargo-about@0.9.2
 
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
@@ -56,24 +63,8 @@ jobs:
 
       - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3
 
-      - run: just format-check
-      - run: just lint
-        timeout-minutes: 25
-      - run: just test
-        timeout-minutes: 90
-
-      # README and Cargo.toml promise MSRV 1.95; `cargo check` compiles
-      # everything on it but links nothing.
-      - name: MSRV check (1.95)
-        run: just msrv
-        timeout-minutes: 35
-        env:
-          RUSTUP_TOOLCHAIN: "1.95"
-
-      - name: Licences, bans and sources
-        uses: EmbarkStudios/cargo-deny-action@bb137d7af7e4fb67e5f82a49c4fce4fad40782fe # v2
-        with:
-          command: check licenses bans sources
+      - run: just verify
+        timeout-minutes: 140
 
   advisories:
     name: advisories

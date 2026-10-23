@@ -1248,7 +1248,7 @@ file, so two runs take turns and a waiting run names the one it waits for. The
 run checks both guards before it draws a board. To see two runs take turns:
 
 ```sh
-just test-app & just test-app; wait
+cargo test -p lulu-app --test screenshots & cargo test -p lulu-app --test screenshots; wait
 ```
 
 Both pass; one prints that it waits. The
