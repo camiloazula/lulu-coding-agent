@@ -40,9 +40,9 @@ use std::time::Duration;
 use agent::capabilities_core::{SessionMemory, SessionMeta};
 use gpui_kit::component::input::InputState;
 use gpui_kit::{
-    div, App, AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement,
-    ModifiersChangedEvent, ParentElement as _, PathPromptOptions, Pixels, Render, StyleRefinement,
-    Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window,
+    div, App, AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, ModifiersChangedEvent, ParentElement as _, PathPromptOptions, Pixels, Render,
+    StyleRefinement, Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window,
 };
 
 use self::trees::Place;
@@ -280,6 +280,11 @@ pub struct Shell {
     active: bool,
     /// The front session's composer takes the keyboard at the next frame.
     refocus: bool,
+    /// The platform's folder chooser is up (`⌘O`): another waits for it.
+    choosing: bool,
+    /// The keyboard when nothing in the window has it, as when every
+    /// workspace is closed: the window's keys still reach the shell.
+    keys: FocusHandle,
     keeping: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -394,6 +399,8 @@ impl Shell {
             clock: Clock::default(),
             active: window.is_window_active(),
             refocus: false,
+            choosing: false,
+            keys: cx.focus_handle(),
             keeping: None,
             _subscriptions: subscriptions,
         };
@@ -1236,6 +1243,10 @@ impl Shell {
     /// Open another folder as a workspace (`⌘O`), through the platform's
     /// chooser.
     pub fn choose_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.choosing {
+            return;
+        }
+        self.choosing = true;
         let chosen = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -1243,17 +1254,24 @@ impl Shell {
             prompt: Some("Open".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
+            let path = match chosen.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                _ => None,
             };
             let _ = this.update_in(cx, |shell, window, cx| {
-                shell.open_workspace(path, window, cx);
+                shell.choosing = false;
+                if let Some(path) = path {
+                    shell.open_workspace(path, window, cx);
+                }
             });
         })
         .detach();
+    }
+
+    /// The folder chooser is up.
+    #[must_use]
+    pub fn choosing(&self) -> bool {
+        self.choosing
     }
 
     /// Add `path` to the sidebar and put a session in it in front.
@@ -1763,6 +1781,12 @@ impl Render for Shell {
             });
         }
         self.sync_row_focus(window, cx);
+        // Nothing has the keyboard (the last workspace closed with it): a key,
+        // or a button that asks for what a key does, would be heard by the
+        // window's root alone, never by the shell under it.
+        if window.focused(cx).is_none() {
+            window.focus(&self.keys, cx);
+        }
         let sidebar = (!self.sidebar_hidden).then(|| sidebar::render(self, window, cx));
         let strip = strip::render(self, cx);
         let front = self.front().cloned();
@@ -1781,6 +1805,10 @@ impl Render for Shell {
                     shell.end_cycle(cx);
                 }
             }))
+            // Where the shell's own keyboard is: an empty child, under the
+            // shell's actions, that no press lands on (a focusable element
+            // takes the keyboard from whatever a press inside it lands on).
+            .child(div().absolute().size_0().track_focus(&self.keys))
             .children(sidebar)
             .child(
                 // The strip over the session in front.

@@ -1429,7 +1429,10 @@ Where several sessions and workspaces differ from the first design, and why:
   in its workspace, and the nearest session of the workspace comes to the front
   when the one in front closes. `⌘W` on the only session, when it has said
   nothing, closes the window as it did; closing the last workspace leaves the
-  window saying `No workspace is open` with `⌘O`.
+  window saying `No workspace is open` with `⌘O`. With nothing left to hold
+  the keyboard the shell takes it (an empty element of its own, so a press
+  never moves the keyboard there), and `⌘O` and the sidebar's Open workspace
+  still reach it; a second `⌘O` while the chooser is up does nothing.
 - **Each session is a `Workspace` entity** with its own agent, conversation,
   transcript list, pane (and its width), composer text, queue, popovers, facts
   and question, so switching loses nothing and a turn goes on behind. `Shell`
