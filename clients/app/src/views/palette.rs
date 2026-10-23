@@ -210,7 +210,7 @@ impl Palette {
     }
 
     /// What closing says: from `/`, the line typed so far.
-    fn closing(&self) -> PaletteEvent {
+    pub(super) fn closing(&self) -> PaletteEvent {
         PaletteEvent::Close {
             typed: (self.scope == Scope::Commands).then(|| format!("/{}", self.query)),
         }

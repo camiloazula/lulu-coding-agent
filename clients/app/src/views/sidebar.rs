@@ -29,10 +29,10 @@
 //! is never out of sight.
 
 use gpui_kit::component::input::{Escape, IndentInline, Input, MoveDown};
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::{h_flex, v_flex, Icon, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, AppContext as _, ClickEvent, Context, FontWeight, HighlightStyle,
+    div, px, AnyElement, App, AppContext as _, ClickEvent, Context, FontWeight, HighlightStyle,
     InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledText, TestSupportExt as _, Window,
@@ -1950,7 +1950,28 @@ pub(super) fn panel_toggle(
     act: Act,
     t: &Tokens,
 ) -> impl IntoElement {
-    let tip = keymap::tip(label, act);
+    corner_button(
+        id,
+        chrome.icon(),
+        label,
+        keymap::tip(label, act),
+        t,
+        move |_, window, cx| {
+            window.dispatch_action(Box::new(Do(act)), cx);
+        },
+    )
+}
+
+/// The button of [`panel_toggle`] with a press of its own: the sheet's close
+/// `×` is one.
+pub(super) fn corner_button(
+    id: &'static str,
+    icon: Icon,
+    label: &'static str,
+    tip: String,
+    t: &Tokens,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     let (raised, text) = (t.raised, t.text);
     div()
         .id(id)
@@ -1971,10 +1992,8 @@ pub(super) fn panel_toggle(
         .tooltip(move |window, cx| {
             gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
         })
-        .child(chrome.icon())
-        .on_click(move |_, window, cx| {
-            window.dispatch_action(Box::new(Do(act)), cx);
-        })
+        .child(icon)
+        .on_click(on_click)
 }
 
 /// The sidebar's toggle (`⌘B`): in the sidebar's top row, beside the window

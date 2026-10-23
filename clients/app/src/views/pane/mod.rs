@@ -325,16 +325,30 @@ impl Workspace {
 
     /// Close the pane and give the keyboard back to the composer.
     pub fn close_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_pane_keeping_focus(cx);
+        self.composer
+            .editor
+            .update(cx, |state, cx| state.focus(window, cx));
+    }
+
+    /// Close the pane and leave the keyboard where it is: a question gives
+    /// the pane way while the window's sheet has the keyboard.
+    pub(in crate::views) fn close_pane_keeping_focus(&mut self, cx: &mut Context<Self>) {
         self.pane.open = false;
         // An image is looked at once: `⇧⌘O` reopens on the steps.
         self.pane.leave_picture();
         self.pane.find = None;
         self.pane.asking = None;
         self.pane.commit = None;
-        self.composer
-            .editor
-            .update(cx, |state, cx| state.focus(window, cx));
         cx.notify();
+    }
+
+    /// Take away the pane's commit dialog or question, as `esc` does, and
+    /// leave the keyboard where it is: the window's sheet opens over them.
+    pub(in crate::views) fn close_pane_dialog_keeping_focus(&mut self, cx: &mut Context<Self>) {
+        if self.pane.commit.take().is_some() || self.pane.asking.take().is_some() {
+            cx.notify();
+        }
     }
 
     /// `⇧⌘O`: open the pane on the tab it was on, or close it.

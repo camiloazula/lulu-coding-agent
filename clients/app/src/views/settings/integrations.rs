@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 
 use super::kit::{self, Kind, Tone};
-use super::SettingsWindow;
+use super::SettingsSheet;
 use crate::theme::Tokens;
 
 /// What the integration pages keep between draws.
@@ -106,7 +106,7 @@ fn locked_word(t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
-impl SettingsWindow {
+impl SettingsSheet {
     /// MCP servers was opened: rest on the list.
     pub(super) fn enter_mcp(&mut self, cx: &mut Context<Self>) {
         let global = self.backend.saver.global();
@@ -277,7 +277,7 @@ impl SettingsWindow {
                             on,
                             &label,
                             t,
-                            SettingsWindow::on_switch(cx, move |settings, _, cx| {
+                            SettingsSheet::on_switch(cx, move |settings, _, cx| {
                                 settings.flip_setting(&row_id, cx);
                             }),
                         ),
@@ -386,7 +386,7 @@ impl SettingsWindow {
                             slot_on(children),
                             label,
                             t,
-                            SettingsWindow::on_switch(cx, move |settings, _, cx| {
+                            SettingsSheet::on_switch(cx, move |settings, _, cx| {
                                 settings.toggle_slot_of(&slot, cx);
                             }),
                         )
@@ -412,7 +412,7 @@ impl SettingsWindow {
                             cap.enabled,
                             &cap.name,
                             t,
-                            SettingsWindow::on_switch(cx, move |settings, _, cx| {
+                            SettingsSheet::on_switch(cx, move |settings, _, cx| {
                                 settings.toggle_cap(&id, cx);
                             }),
                         )
@@ -602,7 +602,7 @@ impl SettingsWindow {
                         browser::headless(&config),
                         browser::HEADLESS.label,
                         t,
-                        SettingsWindow::on_switch(cx, move |settings, _, cx| {
+                        SettingsSheet::on_switch(cx, move |settings, _, cx| {
                             if settings.refuse_while_busy(cx) {
                                 return;
                             }
@@ -1031,7 +1031,7 @@ impl SettingsWindow {
                             *on,
                             &field.label,
                             t,
-                            SettingsWindow::on_switch(cx, move |settings, _, cx| {
+                            SettingsSheet::on_switch(cx, move |settings, _, cx| {
                                 if settings.refuse_while_busy(cx) {
                                     return;
                                 }

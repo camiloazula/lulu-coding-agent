@@ -7,9 +7,11 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use agent::commands::Builtin;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{Entity, HeadlessAppContext};
 use lulu_app::fleet::Fleet;
+use lulu_app::keymap::{Act, Do};
 use lulu_app::settings::Saver;
 use lulu_app::views::{Shell, Workspace};
 use lulu_app::window_state::WindowState;
@@ -346,8 +348,29 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
     assert!(has(&mut cx, rig.handle, "no-workspace"));
     assert!(!has(&mut cx, rig.handle, "composer"));
 
-    // With nothing open the window still hears its keys: `⌘O` asks for a
-    // folder.
+    // With nothing open the app's own acts are still heard, the way the menu
+    // bar asks for them: Help and About open the sheet over the empty window
+    // (`⌘,` and `⌘Q` take the same road), and `esc` closes it.
+    cx.update(lulu_app::views::on_app_action);
+    for act in [Act::Command(Builtin::Keys), Act::About] {
+        assert!(!cx.update(|cx| rig.shell.read(cx).sheet_open()));
+        cx.update_window(rig.handle.into(), |_, window, cx| {
+            window.dispatch_action(Box::new(Do(act)), cx);
+        })
+        .unwrap();
+        render(&mut cx, rig.handle);
+        assert!(
+            cx.update(|cx| rig.shell.read(cx).sheet_open()),
+            "{act:?} with no workspace open opens the sheet"
+        );
+        press(&mut cx, rig.handle, "escape");
+        assert!(
+            !cx.update(|cx| rig.shell.read(cx).sheet_open()),
+            "esc closed it"
+        );
+    }
+
+    // And the window still hears its keys: `⌘O` asks for a folder.
     assert!(!cx.update(|cx| rig.shell.read(cx).choosing()));
     press(&mut cx, rig.handle, "cmd-o");
     assert!(

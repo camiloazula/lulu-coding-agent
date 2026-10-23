@@ -1155,7 +1155,8 @@ impl Shell {
             };
             self.row_focus.insert(key, focus);
         }
-        if let Some(key) = self.focus_row.take() {
+        // A sheet over the window keeps the keyboard it has.
+        if let Some(key) = self.focus_row.take().filter(|_| self.sheet.is_none()) {
             if let Some(focus) = self.row_focus.get(&key) {
                 window.focus(&focus.handle, cx);
             }

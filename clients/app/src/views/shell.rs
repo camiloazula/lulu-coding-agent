@@ -23,12 +23,14 @@ mod recent;
 mod rows;
 mod search;
 mod selecting;
+mod sheet;
 mod trees;
 
 pub(super) use rows::{
     archived_key, group_key, layer as menu_layer, needs_key, row_key, Renaming, BACK, NEW_BUTTON,
     STRIP_TITLE, VIEW_MENU,
 };
+pub(super) use sheet::{help_up, open_help, open_settings, settings_up, Close, SECTIONS_WIDTH};
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -261,6 +263,8 @@ pub struct Shell {
     /// The ids the last `⇧` range added to the selection (those the `⌘`-toggled
     /// rows did not already hold): the next range takes them off first.
     ranged: Vec<String>,
+    /// Settings or Help over the window, while one is up (see [`sheet`]).
+    sheet: Option<sheet::Sheet>,
     /// The strip is pressed: a move now drags the window.
     strip_pressed: bool,
     /// How many double clicks on the strip asked the window to zoom.
@@ -308,9 +312,6 @@ impl Shell {
                 shell.size = Some((size.width.as_f32(), size.height.as_f32()));
                 shell.keep_soon(cx);
             }),
-            // The Settings window's size, which the window itself keeps while
-            // the app runs, is kept between launches here.
-            cx.observe_global::<settings::Remembered>(Self::keep_soon),
             // What this launch posted does not outlive it.
             cx.on_app_quit(|shell, cx| {
                 shell.dismiss_all(cx);
@@ -318,9 +319,7 @@ impl Shell {
                 async {}
             }),
         ];
-        if let Some(size) = kept.settings_size {
-            settings::keep_size(size, cx);
-        }
+        Self::host_sheets(window, cx);
         let weak = cx.weak_entity();
         let handle = window.window_handle();
         cx.on_system_notification_response(move |response, app| {
@@ -353,6 +352,7 @@ impl Shell {
         let mut this = Self {
             sidebar_hidden: kept.sidebar_hidden,
             compact: false,
+            sheet: None,
             menu: None,
             menu_keys: None,
             renaming: None,
@@ -1294,8 +1294,13 @@ impl Shell {
 
     // -- the acts -------------------------------------------------------
 
-    /// Do what a key, a menu item, the palette or a button asked for.
-    pub fn run(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+    /// Do what a key, a menu item, the palette or a button asked for. Whether
+    /// the window took it: with no session in front, an act only a session
+    /// does is nobody's here, and goes on to the app's own ([`on_app_action`]
+    /// quits, opens Help and Settings and closes the window).
+    ///
+    /// [`on_app_action`]: super::on_app_action
+    pub fn run(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match act {
             Act::NewSession => match self.new_session_folder(cx) {
                 Some(path) => self.new_session(path, window, cx),
@@ -1326,11 +1331,12 @@ impl Shell {
             // the key: it takes it once this update is over (it asks the
             // window whether a close waits, which this update holds).
             Act::CloseTop => {
-                if let Some(front) = self.front().cloned() {
-                    window.defer(cx, move |window, cx| {
-                        front.update(cx, |ws, cx| ws.run(Act::CloseTop, window, cx));
-                    });
-                }
+                let Some(front) = self.front().cloned() else {
+                    return false;
+                };
+                window.defer(cx, move |window, cx| {
+                    front.update(cx, |ws, cx| ws.run(Act::CloseTop, window, cx));
+                });
             }
             Act::ArchiveSession => self.archive_front(window, cx),
             Act::View(view) => self.show_view(view, window, cx),
@@ -1344,11 +1350,13 @@ impl Shell {
                 cx.notify();
             }
             other => {
-                if let Some(front) = self.front().cloned() {
-                    front.update(cx, |ws, cx| ws.run(other, window, cx));
-                }
+                let Some(front) = self.front().cloned() else {
+                    return false;
+                };
+                front.update(cx, |ws, cx| ws.run(other, window, cx));
             }
         }
+        true
     }
 
     /// `⌘1…9`: the session in the sidebar's `n`th place, opened if it is
@@ -1365,7 +1373,9 @@ impl Shell {
     }
 
     fn on_do(&mut self, action: &Do, window: &mut Window, cx: &mut Context<Self>) {
-        self.run(action.0, window, cx);
+        if !self.run(action.0, window, cx) {
+            cx.propagate();
+        }
     }
 
     // -- the sidebar's lists --------------------------------------------
@@ -1557,7 +1567,7 @@ impl Shell {
     }
 
     /// Move the tray of each session whose agent rebuilt in the background
-    /// from a config the Settings window saved (`Saver::land`).
+    /// from a config the Settings sheet saved (`Saver::land`).
     fn watch_reloads(&mut self, cx: &mut Context<Self>) {
         let Some(env) = &self.env else {
             return;
@@ -1654,7 +1664,6 @@ impl Shell {
             pane_width,
             pane_open,
             pane_tab,
-            settings_size: settings::kept_size(cx).or(self.kept.settings_size),
             sidebar_hidden: self.sidebar_hidden,
             workspaces: self.groups.iter().map(|group| group.path.clone()).collect(),
             collapsed: self
@@ -1756,7 +1765,9 @@ impl Render for Shell {
         let t = *tokens(cx);
         self.set_width(window.bounds().size.width.as_f32());
         let width = self.sidebar_width();
-        let refocus = std::mem::take(&mut self.refocus);
+        // A sheet has the keyboard: the session in front takes it back when
+        // the sheet is gone.
+        let refocus = self.sheet.is_none() && std::mem::take(&mut self.refocus);
         if let Some(front) = self.front().cloned() {
             // What Pick up says of its session, read here because the session
             // cannot read the others while it draws.
@@ -1790,55 +1801,66 @@ impl Render for Shell {
         let sidebar = (!self.sidebar_hidden).then(|| sidebar::render(self, window, cx));
         let strip = strip::render(self, cx);
         let front = self.front().cloned();
-        gpui_kit::component::h_flex()
-            .id("shell")
-            .test_support()
-            .key_context(keymap::WORKSPACE)
-            .relative()
+        let sheet = sheet::render(self, window, cx);
+        // The sheet is drawn beside the window's root, not inside it: the
+        // window's chords (`⌘N`, `⌘O`, `⌘1…9`) are bound in the root's key
+        // context and are not heard while the sheet has the keyboard.
+        div()
             .size_full()
-            .bg(t.bg)
-            .text_color(t.text)
-            .on_action(cx.listener(Self::on_do))
-            // `ctrl` let go ends the cycle through the recent sessions.
-            .on_modifiers_changed(cx.listener(|shell, event: &ModifiersChangedEvent, _, cx| {
-                if !event.modifiers.control {
-                    shell.end_cycle(cx);
-                }
-            }))
-            // Where the shell's own keyboard is: an empty child, under the
-            // shell's actions, that no press lands on (a focusable element
-            // takes the keyboard from whatever a press inside it lands on).
-            .child(div().absolute().size_0().track_focus(&self.keys))
-            .children(sidebar)
             .child(
-                // The strip over the session in front.
-                gpui_kit::component::v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .child(strip)
+                gpui_kit::component::h_flex()
+                    .id("shell")
+                    .test_support()
+                    .key_context(keymap::WORKSPACE)
+                    .relative()
+                    .size_full()
+                    .bg(t.bg)
+                    .text_color(t.text)
+                    .on_action(cx.listener(Self::on_do))
+                    // `ctrl` let go ends the cycle through the recent sessions.
+                    .on_modifiers_changed(cx.listener(
+                        |shell, event: &ModifiersChangedEvent, _, cx| {
+                            if !event.modifiers.control {
+                                shell.end_cycle(cx);
+                            }
+                        },
+                    ))
+                    // Where the shell's own keyboard is: an empty child, under the
+                    // shell's actions, that no press lands on (a focusable element
+                    // takes the keyboard from whatever a press inside it lands on).
+                    .child(div().absolute().size_0().track_focus(&self.keys))
+                    .children(sidebar)
                     .child(
-                        div()
-                            .relative()
+                        // The strip over the session in front.
+                        gpui_kit::component::v_flex()
                             .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .child(match front {
-                                // Cached: a notice to the shell (a ring turning
-                                // in the sidebar) draws the sidebar, not the
-                                // session in front again; the session draws
-                                // itself when it is notified.
-                                Some(front) => front
-                                    .cached(StyleRefinement::default().size_full())
-                                    .into_any_element(),
-                                None => nothing_open(&t).into_any_element(),
-                            })
-                            .children(recent::chooser(self, window, cx)),
-                    ),
+                            .min_w_0()
+                            .h_full()
+                            .child(strip)
+                            .child(
+                                div()
+                                    .relative()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .w_full()
+                                    .child(match front {
+                                        // Cached: a notice to the shell (a ring turning
+                                        // in the sidebar) draws the sidebar, not the
+                                        // session in front again; the session draws
+                                        // itself when it is notified.
+                                        Some(front) => front
+                                            .cached(StyleRefinement::default().size_full())
+                                            .into_any_element(),
+                                        None => nothing_open(&t).into_any_element(),
+                                    })
+                                    .children(recent::chooser(self, window, cx)),
+                            ),
+                    )
+                    .children(toast::render(self, cx))
+                    .children(closing::render(self, window, cx))
+                    .children(menu_layer(self, cx)),
             )
-            .children(toast::render(self, cx))
-            .children(closing::render(self, window, cx))
-            .children(menu_layer(self, cx))
+            .children(sheet)
     }
 }
 

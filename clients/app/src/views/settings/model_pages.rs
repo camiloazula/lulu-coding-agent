@@ -15,7 +15,7 @@ use capability_permission::{Mode, PermissionConfigExt as _};
 use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
 
 use super::kit::{self, Kind, Tone};
-use super::SettingsWindow;
+use super::SettingsSheet;
 use crate::facts::Facts;
 use crate::theme::Tokens;
 
@@ -31,7 +31,7 @@ pub(super) struct State {
     scripted: bool,
 }
 
-impl SettingsWindow {
+impl SettingsSheet {
     /// Defaults was opened: ask every provider for its models.
     pub(super) fn enter_defaults(&mut self, cx: &mut Context<Self>) {
         if self.models.scripted {

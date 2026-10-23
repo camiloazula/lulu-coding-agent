@@ -38,6 +38,10 @@ pub(super) enum Place {
     /// palette, whose list shrinks as you type, so it is in the middle when
     /// it opens and its filter does not move as the list below it shrinks.
     Steady(f32),
+    /// Centred, both ways, with this much room round it, none at all when
+    /// it is none: the sheet of Settings and Help, which fills a narrow
+    /// window.
+    Margin(f32),
 }
 
 /// The shell every overlay shares (`app.md` §9.12): a scrim over the whole
@@ -58,6 +62,7 @@ pub(super) fn overlay(
     let seat = div().absolute().flex().justify_center();
     let seat = match place {
         Place::Centre => seat.inset_0().p(px(MARGIN)).items_center(),
+        Place::Margin(room) => seat.inset_0().p(px(room)).items_center(),
         Place::Steady(tallest) => {
             let top = (window.viewport_size().height.as_f32() - tallest) / 2.;
             seat.top(px(top.max(MARGIN))).left_0().right_0()
@@ -100,16 +105,22 @@ pub(super) fn shell(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::State
         .border_1()
         .border_color(t.hint)
         .rounded(px(10.))
-        .shadow(vec![BoxShadow {
-            color: t.shadow(),
-            offset: point(px(0.), px(20.)),
-            blur_radius: px(60.),
-            spread_radius: px(0.),
-            inset: false,
-        }])
+        .shadow(drop_shadow(t))
         .overflow_hidden()
         .occlude()
         .text_size(px(13.))
+}
+
+/// The shadow every overlay's panel casts, the sheet of Settings and Help
+/// too.
+pub(super) fn drop_shadow(t: &Tokens) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: t.shadow(),
+        offset: point(px(0.), px(20.)),
+        blur_radius: px(60.),
+        spread_radius: px(0.),
+        inset: false,
+    }]
 }
 
 /// The popover over the session, if one is open.

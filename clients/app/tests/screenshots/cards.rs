@@ -974,6 +974,89 @@ fn the_keyboard_is_never_the_questions_while_something_is_open(mut cx: HeadlessA
     );
 }
 
+/// A question that arrives while Settings or Help is up does not take the
+/// keyboard from the sheet: a letter typed there answers nothing, `esc` closes
+/// the sheet before it answers anything, and the card has the keys back after.
+fn a_question_never_takes_the_keyboard_from_a_sheet(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = linked(&mut cx, dir.path().to_path_buf());
+    let ws = &agent.ws;
+    cx.update(lulu_app::keymap::bind);
+    agent.begin(&mut cx, "work");
+    for help in [false, true] {
+        // The review pane is open under the sheet, and gives way to the
+        // question: it must not take the keyboard from the sheet on its way out.
+        cx.update_window(agent.handle.into(), |_, window, cx| {
+            ws.update(cx, |ws, cx| {
+                ws.open_pane(lulu_app::views::Tab::Steps, window, cx);
+            });
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.update(|cx| assert!(ws.read(cx).pane_open(), "the pane is open"));
+        // The sheet goes up with the turn running; the question arrives under it.
+        cx.update(|cx| {
+            if help {
+                lulu_app::views::help::open(lulu_app::help::Section::Keys, cx);
+            } else {
+                lulu_app::views::settings::open(lulu_app::views::settings::Show::default(), cx);
+            }
+        });
+        render(&mut cx, agent.handle);
+        let id = if help { 3 } else { 1 };
+        agent.apply(
+            &mut cx,
+            vec![
+                edit(&format!("e{id}"), SHELL_RS),
+                approval(id, &format!("e{id}")),
+            ],
+        );
+        render(&mut cx, agent.handle);
+        render(&mut cx, agent.handle);
+        for key in ["y", "a", "n", "enter"] {
+            press(&mut cx, agent.handle, key);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        let before = agent.seen().len();
+        cx.update(|cx| {
+            assert!(ws.read(cx).question().is_some(), "still waiting");
+            assert!(!ws.read(cx).pane_open(), "the pane gave way");
+            assert_eq!(
+                ws.read(cx).composer_text(cx),
+                "",
+                "the composer took no letters"
+            );
+            assert!(
+                lulu_app::views::settings::current(cx).is_some() != help
+                    && lulu_app::views::help::current(cx).is_some() == help,
+                "the sheet is still up"
+            );
+        });
+        // `esc` closes the sheet, not the question (Help's first clears the
+        // filter the letters went into); then the card answers.
+        for _ in 0..3 {
+            let up = cx.update(|cx| {
+                lulu_app::views::settings::current(cx).is_some()
+                    || lulu_app::views::help::current(cx).is_some()
+            });
+            if !up {
+                break;
+            }
+            press(&mut cx, agent.handle, "escape");
+        }
+        cx.update(|cx| {
+            assert!(lulu_app::views::settings::current(cx).is_none());
+            assert!(lulu_app::views::help::current(cx).is_none());
+        });
+        cx.update(|cx| assert!(ws.read(cx).question().is_some(), "not denied"));
+        assert_eq!(agent.seen().len(), before, "nothing reached the agent");
+        render(&mut cx, agent.handle);
+        render(&mut cx, agent.handle);
+        press(&mut cx, agent.handle, "y");
+        agent.wait_for_seen(&mut cx, before + 1);
+    }
+}
+
 // -- outside a turn, and the pane ----------------------------------------------
 
 /// A question outside a turn (the pane's own revert or commit asks the same
@@ -1395,6 +1478,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     the_aside_is_kept_or_dismissed(context());
     esc_walks_the_ladder(context());
     the_keyboard_is_never_the_questions_while_something_is_open(context());
+    a_question_never_takes_the_keyboard_from_a_sheet(context());
     a_question_outside_a_turn_and_the_pane(context());
     problem_buttons_do_what_the_tui_offers(context());
 }

@@ -27,7 +27,7 @@ use agent::shell::Runs;
 use agent::turn::{Block, Redo};
 use agent::{AgentEvent, AgentOp, Part};
 use futures::channel::oneshot;
-use gpui_kit::{AnyElement, Context, FocusHandle, SharedString, Window};
+use gpui_kit::{AnyElement, App, Context, FocusHandle, SharedString, Window};
 
 use super::diff::EditInfo;
 use crate::theme::Tokens;
@@ -145,7 +145,8 @@ pub(super) fn any(ws: &Workspace) -> bool {
 /// with keys that do nothing. Before a frame is drawn.
 pub(super) fn sync(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
     // A question is answered in the conversation, as the TUI's closes its
-    // detail view for one: the pane gives way when a new one arrives.
+    // detail view for one: the pane gives way when a new one arrives. Under
+    // the window's sheet it gives way without taking the keyboard.
     let arrived = ws
         .conversation
         .question
@@ -156,10 +157,14 @@ pub(super) fn sync(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Wor
         && !ws.pane_run_waits()
         && ws.transcript.cards.met != arrived
     {
-        ws.close_pane(window, cx);
+        if ws.sheet_open(cx) {
+            ws.close_pane_keeping_focus(cx);
+        } else {
+            ws.close_pane(window, cx);
+        }
     }
     let editor = ws.composer_editor();
-    let surface = ws.surface_open();
+    let surface = ws.surface_open(cx);
     let asked = ws.conversation.question.as_ref();
     let cards = &mut ws.transcript.cards;
     if let Some(prompt) = asked {
@@ -208,16 +213,24 @@ impl Workspace {
 
     /// Whether something is open over the conversation that `esc` closes
     /// before it answers a question (tui.md §6.2, rungs 1 and 2): the palette,
-    /// a tray popover, the file dialog, the inspector, the lightbox, the pane. The keys of a
-    /// question are not read while one is open: a letter typed into a filter
-    /// must never answer it.
-    pub(in crate::views) fn surface_open(&self) -> bool {
+    /// a tray popover, the file dialog, the inspector, the lightbox, the pane,
+    /// and the window's sheet of Settings or Help, which the window is asked.
+    /// The keys of a question are not read while one is open: a letter typed
+    /// into a filter must never answer it.
+    pub(in crate::views) fn surface_open(&self, cx: &App) -> bool {
         self.palette.is_some()
             || self.composer.open.is_some()
             || self.files_open()
             || self.inspector_open()
             || self.lightbox_open()
             || self.pane_covers()
+            || self.sheet_open(cx)
+    }
+
+    /// The window this session is one of has Settings or Help up.
+    pub(in crate::views) fn sheet_open(&self, cx: &App) -> bool {
+        self.shell()
+            .is_some_and(|shell| shell.read(cx).sheet_open())
     }
 
     /// The pane is open over a question that is not its own: its run (a
@@ -228,11 +241,16 @@ impl Workspace {
 
     /// What is on screen that `esc` could answer, for the ladder the TUI also
     /// walks (`agent::ladder`).
-    pub(in crate::views) fn ladder_rung(&self, typed: bool) -> ladder::Rung {
+    pub(in crate::views) fn ladder_rung(&self, typed: bool, cx: &App) -> ladder::Rung {
+        // The window's sheet is a surface above all of it: the keys never
+        // reach the conversation under it, but if one does, it answers and
+        // closes nothing.
+        let sheet = self.sheet_open(cx);
         ladder::escape(ladder::Escape {
             // The pane is the TUI's detail view: it closes first.
-            detail: self.pane_covers(),
-            surface: self.palette.is_some()
+            detail: self.pane_covers() && !sheet,
+            surface: sheet
+                || self.palette.is_some()
                 || self.composer.open.is_some()
                 || self.files_open()
                 || self.inspector_open()

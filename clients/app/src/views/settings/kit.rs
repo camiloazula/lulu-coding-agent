@@ -1,4 +1,4 @@
-//! The small controls the Settings window is made of (`app.md` §9.12, §10):
+//! The small controls the Settings sheet is made of (`app.md` §9.12, §10):
 //! a heading, a labelled field row with its note, buttons, a switch with its
 //! word, a choose-one list row, a text box. Every colour is a token.
 

@@ -1,4 +1,4 @@
-//! What the Help window lists (`docs/design/app.md` §10): its four sections
+//! What the Help sheet lists (`docs/design/app.md` §10): its four sections
 //! and their rows, all read from the places that own them: the keymap
 //! ([`crate::keymap::BINDINGS`]), the builtin commands
 //! (`agent::commands::Builtin`), the tools' own metadata
@@ -320,7 +320,7 @@ mod tests {
 
     /// `app.md` §6: every chord of the keymap is an item of the menu bar,
     /// where the system shows its key. (Every row of the keymap is a row of
-    /// the drawn Help window: `tests/screenshots/palette_help.rs`.)
+    /// the drawn Help sheet: `tests/screenshots/palette_help.rs`.)
     #[test]
     fn every_chord_is_an_item_of_the_menu_bar() {
         let in_bar = menus::acts();

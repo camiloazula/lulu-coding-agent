@@ -187,6 +187,27 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Close what is open over the conversation, as `esc` would, each in turn:
+    /// the palette (from `/`, its line goes back to the composer), the `@`
+    /// dialog (what its filter holds goes back too), a tray popover, the
+    /// inspector, the lightbox, and the pane's commit dialog or question. The
+    /// window's sheet opens over all of them and takes the keyboard, so one
+    /// left up would be stranded behind it.
+    pub(in crate::views) fn close_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(palette) = self.palette.clone() {
+            let closing = palette.read(cx).closing();
+            self.close_palette(window, cx);
+            if let PaletteEvent::Close { typed: Some(typed) } = closing {
+                self.set_text(&typed, window, cx);
+            }
+        }
+        if self.files_open() {
+            self.close_files(window, cx);
+        }
+        self.close_popover_keeping_focus(cx);
+        self.close_pane_dialog_keeping_focus(cx);
+    }
+
     fn on_palette_event(
         &mut self,
         _: &Entity<Palette>,
@@ -575,10 +596,10 @@ impl Workspace {
     }
 }
 
-/// What an app action does when no window of the app's with a conversation is
-/// in front (the Help window has the keyboard, or no window does): quit,
-/// open Help or Settings, close the window in front. The conversation's window handles
-/// the rest itself.
+/// What an app action does when the keyboard is not in the conversation (the
+/// Settings or Help sheet has it, or nothing does): quit, open Help or
+/// Settings over the main window, close the window in front. The conversation
+/// handles the rest itself, and under a sheet nothing of it is heard.
 pub fn on_app_action(cx: &mut App) {
     cx.on_action(|action: &Do, cx| match action.0 {
         Act::Command(Builtin::Exit) => cx.quit(),

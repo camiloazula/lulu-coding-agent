@@ -1,4 +1,4 @@
-//! The sections of the Settings window (`app.md` §10): twelve, in four
+//! The sections of the Settings sheet (`app.md` §10): twelve, in four
 //! groups, and the slash commands that open them. The one list the window's
 //! navigation, the palette's Settings rows and the command dispatcher read.
 
@@ -120,7 +120,7 @@ impl Section {
     }
 }
 
-/// Whether a command opens the Settings window.
+/// Whether a command opens the Settings sheet.
 #[must_use]
 pub const fn opens_settings(builtin: Builtin) -> bool {
     matches!(builtin, Builtin::Settings) || Section::opened_by(builtin).is_some()

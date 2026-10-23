@@ -11,7 +11,7 @@ use gpui_kit::component::h_flex;
 use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
 
 use super::kit::{self, Kind, Tone};
-use super::SettingsWindow;
+use super::SettingsSheet;
 use crate::authorization::{self, Authorization};
 use crate::theme::Tokens;
 
@@ -113,7 +113,7 @@ fn check_editor(text: &str) -> Result<Option<String>, String> {
     Ok(Some(text.to_string()))
 }
 
-impl SettingsWindow {
+impl SettingsSheet {
     pub(super) fn save_app_field(&mut self, field: &str, text: &str, cx: &mut Context<Self>) {
         let saver = self.backend.saver.clone();
         match field {
@@ -180,7 +180,7 @@ impl SettingsWindow {
                     app.notifications(),
                     "Notifications",
                     t,
-                    SettingsWindow::on_switch(cx, |settings, on, cx| {
+                    SettingsSheet::on_switch(cx, |settings, on, cx| {
                         settings.backend.saver.change(move |cfg| cfg.app.notifications = Some(on));
                         settings.written(None, cx);
                         // Turned on, it asks macOS at once if macOS has not
@@ -222,7 +222,7 @@ impl SettingsWindow {
                     app.sound(),
                     "Sound",
                     t,
-                    SettingsWindow::on_switch(cx, |settings, on, cx| {
+                    SettingsSheet::on_switch(cx, |settings, on, cx| {
                         settings.backend.saver.change(move |cfg| cfg.app.sound = Some(on));
                         settings.written(None, cx);
                     }),
@@ -298,7 +298,7 @@ impl SettingsWindow {
                     config.logger.enabled(),
                     logs::LOGGING.label,
                     t,
-                    SettingsWindow::on_switch(cx, |settings, _, cx| {
+                    SettingsSheet::on_switch(cx, |settings, _, cx| {
                         settings.backend.saver.with_docs(|cfg, global, writer| {
                             logs::toggle_logging(cfg, global, writer);
                         });
@@ -360,7 +360,7 @@ impl SettingsWindow {
                 telemetry.enabled,
                 logs::TELEMETRY_ENABLED.label,
                 t,
-                SettingsWindow::on_switch(cx, |settings, _, cx| {
+                SettingsSheet::on_switch(cx, |settings, _, cx| {
                     settings.backend.saver.with_docs(|cfg, global, writer| {
                         logs::toggle_telemetry_enabled(cfg, global, writer);
                     });
@@ -378,7 +378,7 @@ impl SettingsWindow {
                 telemetry.capture_payloads,
                 logs::TELEMETRY_PAYLOADS.label,
                 t,
-                SettingsWindow::on_switch(cx, |settings, _, cx| {
+                SettingsSheet::on_switch(cx, |settings, _, cx| {
                     settings.backend.saver.with_docs(|cfg, global, writer| {
                         logs::toggle_capture_payloads(cfg, global, writer);
                     });

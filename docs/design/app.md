@@ -16,8 +16,8 @@ departs from the first design, the section that describes it says how and why.
 | #458 | #477 | several sessions and workspaces, search, notifications, the dock badge, the empty session | §9.16, §13 |
 | #459 | #465 | the io capability's record of a session's writes, with revert | [sessions.md](sessions.md) |
 | #460 | #474 | the review pane: Steps and Changes | §14 |
-| #461 | #470 | the keymap, the menu bar, the palette, the Help window | §6, §9.13, §10 |
-| #462 | #476 | the Settings window | §10 |
+| #461 | #470 | the keymap, the menu bar, the palette, the Help window (a sheet now) | §6, §9.13, §10 |
+| #462 | #476 | the Settings window (a sheet now) | §10 |
 | #463 | #481 | the icon set, the light theme, a reference for every board | §4, §5, §11 |
 | #469 | #480 | a generated third-party notices file for each shipped binary | §10 (About) |
 | #478 | #479 | `just deny`: the zbus advisories ignored until 2026-11-18 | `deny.toml` |
@@ -56,7 +56,7 @@ something; the app changes each:
 | One session per process | `/resume` | Several sessions at once, grouped by workspace, each with its live state; the app holds more than one workspace (§7, §13) |
 | Printed rows cannot change | A flat transcript | Turns fold to one row; steps group under their turn (§9.4) |
 | No second column | `ctrl+o` on the alternate screen | A review pane beside the conversation: Steps, and Changes with per-file diffs, revert, open in editor, commit (§14) |
-| A sheet must replace the screen | The one sheet below the input | The tray's facts open popovers, centred in the window; Settings and Help are windows of their own (§9.12, §10) |
+| A sheet must replace the screen | The one sheet below the input | The tray's facts open popovers, centred in the window; Settings and Help are one sheet over the window (§9.12, §10) |
 | Cells cannot show an image | `[Image #N]` chips | Thumbnails in the composer and drag and drop (§9.1), and in the transcript, in a sent message's turn, a thumbnail under the words that opens in the pane (§9.4, §15) |
 | No pointer | Hint rows | Links on every path, hover actions on rows, buttons on problems, no hint row (§6, §9.10) |
 | No system | The status line | Notifications, a dock badge, a menu bar, `⌘,` settings, window state kept (§6, §13) |
@@ -222,19 +222,23 @@ acts on the focused row. New to the app: `⌘N` a session in the
 current workspace, `⌥⌘N` one in a worktree of its own (§7), `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9`
 switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
 `⌘,` settings, `⇧⌘A` archives the session in front, `⌃⇥` and `⌃⇧⇥` cycle the
-open sessions in the order they were last in front (§7), `⌘W` closes the palette, the context inspector, the `@`
+open sessions in the order they were last in front (§7), `⌘W` closes the Settings or Help sheet when one is up, else the palette, the context inspector, the `@`
 file dialog, a tray popover, the pane's top layer (the commit dialog, the revert question, its
 search) or the pane, then the session in front (the window, when it is the
 only one and has said nothing), in that order, `⇧⌘W` the workspace of the
-session in front with its sessions. The windows of their own have a short
-ladder of theirs: in Settings `esc` closes the Protocol or Engine list that is
+session in front with its sessions. The sheet has a short
+ladder of its own: in Settings `esc` closes the Protocol or Engine list that is
 open, then answers an open delete question (Keep), then leaves the field that
-has the keyboard (saving it, as any leaving does), and then closes the window,
+has the keyboard (saving it, as any leaving does), and then closes the sheet,
 so with none of those open the first one closes it; a widget with an `esc` of its own
-takes it first. `⌘W` closes the
-window at once, saving a field mid-edit. A size kept for Settings opens no
-smaller than its least and no larger than the screen. In Help `esc` clears the filter and then closes
-(§10). Keys are spelled the way the menu
+takes it first. `⌘W`, the `×` and a press on the scrim close
+the sheet at once, saving a field mid-edit as leaving it does. While it is up
+its keys are its own: `⌘,`, `⌘W`, `esc`, `⌘Q` and the menu bar's Settings, Help
+and About still work, and the conversation's chords (`⌘1…9`, `⌘N`, `⌘O`, `⌘K`,
+`⌘B`) are not heard (the sheet is drawn outside the window's key context), and
+`⌘Q` goes through the session's quit guard (§9.12). Opening a sheet closes the
+overlays that are up first (§9.12). In
+Help `esc` clears the filter and then closes (§10). Keys are spelled the way the menu
 bar spells them (`⇧⌘F`, `⇧⌘O`): one spelling, derived from the stroke.
 
 There is no hint row under the composer. A window is discoverable in three
@@ -281,7 +285,7 @@ for a question, its title and Allow once / Deny; the dock badge counts
 sessions waiting on you. Window size, the pane's width and the sidebar's
 state, which workspaces are collapsed among it, are kept between launches, and so are whether the pane was open and on
 which tab (of the session in front when the app was left; it comes back on the
-first session of the next launch) and the Settings window's size. Sound is off
+first session of the next launch). Sound is off
 by default.
 
 ## 7. Layout
@@ -794,8 +798,8 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.9 | Notice | `→ ` and one line in muted | own row |
 | 9.10 | Problem states | A block: glyph and bold title in its colour, the cause, then buttons: Resume / Start over / Try another model…; Try again / Compact the conversation / Cap the context window…; the first is primary. `enter` on an empty composer is still the first button | own block, own button (`cards/button.rs`) |
 | 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter (a revert's question has two, Allow once and Deny: no rule covers a revert, so it never offers to allow it for the session). A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card; the notification is own too (`views/toast.rs`) and, with the window behind, gpui's system one |
-| 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, an **overlay**: centred in the window, both ways, on a scrim (`scrim`) over all of it, the sidebar and the strip too (it is drawn deferred, anchored at the window's corner, so it covers the window whichever view draws it), never taller than the window less a 24 px margin, so its list is what scrolls and it cannot leave the window at any size; a press on the scrim closes it and is not passed to what is under it (the tray's facts and the meter under it cannot be pressed while it is open). Every overlay, the palette, the image lightbox, the commit dialog, the recent sessions chooser and the Close ask too, is this one shell (`popover::overlay`, with a placement: centred, or centred at a fixed tallest height so its top stays put) and shows one at a time; a title row with scope and `⌘S` where a save applies; a filter on the open-ended lists only (the table under "The composer, the tray and the popovers"); rows in groups; a detail line (the focused row's, else the sheet's note, as the TUI's: `/effort` shows its note, `/status` the Warnings note); a keys row (the image lightbox has none: `esc` is its one key). A **window** for Settings and Help (§10): sections on the left, content on the right, fields that save as you leave them. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch beside its word | own popover shell (`views/popover.rs`) over a `popover::Sheet` model; Settings and Help are windows with `TitleBar`, own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input` |
-| 9.13 | Palette | The overlay of §9.12 on its scrim, 640 px, centred in the window at its tallest (a 27 px filter row, the 430 px list, a 40 px keys row: `palette::TALLEST`), and its top stays there as the list shrinks while you type, so the filter never moves (the first design put it 120 px from the top); filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings window on its section: the rows are `Section › Row` over §10's twelve sections, named by `sections::Section`, the one list the window's navigation reads too. The filter is the first and largest thing in it: a search icon in `hint`, the typed text at 15 px (`theme::FILTER_SIZE`, the Files dialog's too) and a placeholder in `hint`, not the first design's `⌘K` label | `Command` (`filterable(false)`, `searchable(false)`, the TUI's rules) under a header of its own: an `Input` at `FILTER_SIZE`, because `Command` fixes the size of the field it draws itself; a bordered key cap of its own (`views/keycap.rs`) |
+| 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, an **overlay**: centred in the window, both ways, on a scrim (`scrim`) over all of it, the sidebar and the strip too (it is drawn deferred, anchored at the window's corner, so it covers the window whichever view draws it), never taller than the window less a 24 px margin, so its list is what scrolls and it cannot leave the window at any size; a press on the scrim closes it and is not passed to what is under it (the tray's facts and the meter under it cannot be pressed while it is open). Every overlay, the palette, the image lightbox, the commit dialog, the recent sessions chooser and the Close ask too, is this one shell (`popover::overlay`, with a placement: centred, or centred at a fixed tallest height so its top stays put) and shows one at a time; a title row with scope and `⌘S` where a save applies; a filter on the open-ended lists only (the table under "The composer, the tray and the popovers"); rows in groups; a detail line (the focused row's, else the sheet's note, as the TUI's: `/effort` shows its note, `/status` the Warnings note); a keys row (the image lightbox has none: `esc` is its one key). A **sheet** for Settings and Help (§10), on the same overlay (`popover::Place::Margin`) drawn by `Shell` (`views/shell/sheet.rs`): centred in the window, 1040 × 720 at most and never nearer than 40 px to its edges, and under 760 px of window width it fills the window with no margin and no rounding; 10 px radius, `surface`, a `line` border and the popovers' shadow; sections on the left (220 px, both pages), content on the right, no title bar, a 24 px close `×` at the page's top right (the panel toggles' button, `sidebar::corner_button`, tooltip `Close  ⌘W`), fields that save as you leave them. One sheet at a time: Settings asked for while Help is up replaces it, and the other way round; asked for again, it shows the section asked for. Overlays show one at a time too, so opening a sheet (the one place `Shell` makes it, whoever asked: `⌘,`, the menu bar, the palette, a link) first closes what else is up, as `esc` would: the session's palette (from `/`, its line goes back to the composer), tray popover, context inspector, image lightbox, `@` dialog (what its filter holds goes back too) and the pane's commit dialog or question, and the shell's own, a row's menu, the `⌃⇥` chooser, a title being renamed, and a Close ask, which is kept, as `esc` keeps it. Nothing is left drawn behind the scrim, and when the sheet closes the keyboard is in the composer. It closes on `esc` (after what is open in it, §6), `⌘W`, the `×` and a press on the scrim, a field in hand being saved or refused as leaving it does (a settings sheet saves as it goes, so a press on the scrim loses nothing). It is modal: it is drawn beside the window's root, outside the key context the conversation's chords are bound in, so `⌘N`, `⌘O`, `⌘1…9`, `⌘K` and `⌘B` are not heard while it is up, and `⌘,`, `⌘W`, `esc`, `⌘Q` and the menu bar's Settings, Help and About are; `⌘Q` goes through the session in front, which guards a revert or a commit queued for the end of the turn (the first `⌘Q` with one queued closes the sheet, so that the guard's notice is seen, and the second quits); a turn goes on underneath, and a question that arrives does not take the keyboard from it, with the review pane open too (the pane gives way without moving the keyboard; the window tells the session, `Workspace::surface_open`, as it does for the palette, and `esc` that did reach the conversation under a sheet denies nothing: the ladder counts the sheet as a surface), while the sidebar's ring and the system notification still say it. `⌘,`, the menu bar and the other openers find the one main window (closing it quits the app), bring it forward and open the sheet on it. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch beside its word | own popover shell (`views/popover.rs`) over a `popover::Sheet` model; Settings and Help are pages of that sheet with their own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input` |
+| 9.13 | Palette | The overlay of §9.12 on its scrim, 640 px, centred in the window at its tallest (a 27 px filter row, the 430 px list, a 40 px keys row: `palette::TALLEST`), and its top stays there as the list shrinks while you type, so the filter never moves (the first design put it 120 px from the top); filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings sheet on its section: the rows are `Section › Row` over §10's twelve sections, named by `sections::Section`, the one list the window's navigation reads too. The filter is the first and largest thing in it: a search icon in `hint`, the typed text at 15 px (`theme::FILTER_SIZE`, the Files dialog's too) and a placeholder in `hint`, not the first design's `⌘K` label | `Command` (`filterable(false)`, `searchable(false)`, the TUI's rules) under a header of its own: an `Input` at `FILTER_SIZE`, because `Command` fixes the size of the field it draws itself; a bordered key cap of its own (`views/keycap.rs`) |
 | 9.14 | File dialog | An overlay on the shell of §9.12, centred in the window (§9.12) and 640 px wide, opened by an `@` that starts a word (the start of the text or after whitespace: `me@home` is an address, not a mention) and that an edit typed or pasted: a caret that moves into a mention already written (`←` after a file was inserted, a click at its end), a message recalled from the history or put in the box by code, and typing on in a mention `esc` closed open nothing. Shaped like the palette (§9.13): the filter is the first row and the largest thing in it, with no `Files` title and no `filter` label: a search icon in `hint`, then the typed text at 15 px (`theme::FILTER_SIZE`) in mono, a 2 px `accent` caret, and the placeholder `a name, or a folder ending in /` in `hint` (13 px) while nothing is typed. The folder it is in is a `hint` prefix before the typed text, like a shell's prompt (`clients/` before `ap`; nothing at the workspace root), so `←` and `→` visibly move it; it is the part of the filter up to its last `/`, so the SDK's picker is told what it always was. The workspace is the footer's, on its left in `hint`: `in ~/Development/lulu-coding-agent · 2 selected` (the count only when something is selected), cut from the left when long (the window's home folder, fixed to `/Users/you` while its clock is held still, so the board reads the same on every machine); the keys are on its right. It takes the keyboard on the frame it opens, so no key reaches the composer first, and has a filter of its own: what was typed after the `@` when it opened is the filter to begin with, and everything typed after goes to the filter, never to the composer, whose text keeps the `@` until the dialog writes over it. Each row has a checkbox (15 px, a `hint` border, filled in `accent` with a tick in the background's colour when selected), then the TUI's row (`agent::file_picker`, which the TUI calls too, its goldens unchanged) in mono 13 px: a path with the folder it sits in muted and the filter's match in `accent` bold as the palette's, and on the right in `hint` `folder · N files` (every file below it) for a folder or the file's size (`4.1 KB`, from `FileEntry::len`, which the one walk reads) for a file, from the SDK's one walk (`workspace_fs::walk_nofollow`: six folders deep, 5,000 entries, hidden files and build folders left out), read off the window's thread each time a mention starts, so a file made a moment ago is found; it lists up to 200 rows (`file_picker::DIALOG_LIMIT`; the terminal's list is 20) and scrolls, to the focused row when it moves and not on every frame, so a wheel scroll stays where it was put. `↑↓` move, `space` (or a press on a row) selects a file or a folder, any number, and the selection stays while the filter changes; `→` goes into the focused folder (the filter becomes `dir/`) and `←` up one folder (from `src/ma` to the top, from `clients/cli/` to `clients/`); `enter` writes every row selected, in the order they were selected, in place of the whole mention (to its end, not only to the caret: opened in the middle of a word, the rest of the word goes) as `@path` mentions separated by a space and followed by one unless a space already follows (a folder with its `/`), the text after it kept and the caret after the last mention, and with nothing selected it writes the focused file (a folder is gone into instead); `tab` writes the focused file alone, the caret against it and no space, as the terminal's `tab` does, whatever is selected (a folder is gone into); a double press on a row writes exactly that row and nothing else selected (the first press selected it, the second lets it go; a folder is gone into); `backspace` edits the filter and on an empty one backs out of the dialog, the `@` kept, so the next `backspace` takes the `@` away. The footer says where the dialog lists from and counts (`in ~/… · 2 selected`) and has the keys (↑↓ move, space select, ← → up or into a folder, enter insert, esc close; `tab` is bound in the dialog's key context but not listed there, the footer having no room for a sixth key). A path's spaces, backslashes and a leading `~` are written escaped as a dropped file's are (`agent::file_picker::mention`, `attach::escape`), so the model reads the file and the composer colours it whole. `esc` or a press on the scrim closes it and writes back exactly what was typed after the `@` (`@READ` stays `@READ`, the caret after it), and it stays closed until the caret leaves that mention (the ladder's first rung, `agent::ladder`'s surface, above a running turn's stop). A popover, the palette or the inspector opening closes it; a question that arrives does not take the keyboard from it (a letter typed in its filter never answers the question: `surface_open` counts the dialog) and has it once `esc` closes the dialog. Help lists its keys under File picker | `popover::overlay` and `views::files` (the presentation and the keys), over `agent::file_picker::Picker`, which holds the dialog's state for every frontend: the filter, the rows, the selection, going into and up out of folders, the text it writes (`started_by_edit`, `open_dialog`, `enter`, `leave`), with its own tests; the terminal drives the same `Picker` inline, one row, and its goldens are unchanged |
 | 9.15 | Detail view | The review pane's Steps tab (§14) | own panel (§14 says why not `Dock`) |
 | 9.16 | Welcome | None. An empty session has the usual layout (§7): the composer and its tray at the bottom of the centre column, where they stay when the first message goes (nothing moves, and no overlay of §9.12 has to cover them). In the middle of the room above it, **Pick up**, the last session as one chip (`Resume … · running`), and **Or begin with**, three chips drawn from the workspace (the files changed since the last session, the gates, a symbol); the chips are as wide as their words, on `surface` with a `line` border and `raised` under the pointer, and wrap within 760 px. One click sends them. They are on the keyboard too: `tab` in the composer of an empty session goes to Pick up, `↑↓` or `←→` move (the one the keys are on has a `hint` border, as any focused box), `enter` runs it and `esc` (or `tab`) returns to the composer; Help lists it under Composer. The first design centred the composer with the starters as 760 px rows under it. No mark, version, tagline or path: those are the app icon and About (§10); the workspace is the sidebar | own |
@@ -937,9 +941,9 @@ why:
   has no filter. `esc` or a press on the scrim closes it, `enter` is Compact
   now, and opening a fact's popover closes it.
 
-### The Settings window
+### The Settings sheet
 
-The window (`clients/app/src/views/settings/`, its sections and commands in
+The sheet (`clients/app/src/views/settings/`, its sections and commands in
 `sections.rs`) differs from the first design, and adds, as follows.
 
 - **Everything the TUI's sheets reach is the SDK's.** The provider form's rows
@@ -1033,15 +1037,18 @@ The window (`clients/app/src/views/settings/`, its sections and commands in
   Settings shows after the next ask or launch. Logs and telemetry are the TUI's
   Logs tab: the switch, the level, the telemetry fields, applied at once, and
   the folder the daily files go to with `Show in Finder`.
-- **The window**: one at a time (opening it again brings it forward and shows
-  the section asked for); `⌘,`, the menu item, the sidebar's Settings, the
-  palette's Settings rows (`Section › Row`, from `sections::Section`) and the
-  eight commands open it (`/settings` on the section last shown, Providers at
-  first); the model popover's `Providers…` link and the row of a provider that
-  lists no model open Providers on that provider. Its size is kept between
-  launches (`app-state.json`, with the pane's), `⌘W` closes it, and `esc`
-  does too, after what is open in it: a list, a delete question, a field in
-  hand (§6).
+- **The sheet**: Settings is a sheet over the window, not a window of its
+  own (below, §9.12): one at a time (opening it again shows the section asked
+  for, and asking for Help replaces it, and whatever else is up closes first);
+  `⌘,`, the menu item, the sidebar's
+  Settings, the palette's Settings rows (`Section › Row`, from
+  `sections::Section`) and the eight commands open it (`/settings` on the
+  section last shown, Providers at first, kept for the run only); the model
+  popover's `Providers…` link and the row of a provider that lists no model
+  open Providers on that provider. It keeps no size, and an `app-state.json` an
+  earlier build wrote with one still loads. `⌘W`, the `×` and a press on the
+  scrim close it, and `esc` does too, after what is open in it: a list, a
+  delete question, a field in hand (§6).
 - **Departures from the TUI that stay the window's**: a text field saves on
   leaving, not on `enter` alone; two edits cannot overlap a key write (`Still
   waiting for API key save; nothing was changed.`); there is no `Still waiting
@@ -1136,8 +1143,7 @@ the menu bar read it; the app advertises what the TUI advertises.
 `/model`, `/mode`, `/effort`, `/thinking`, `/profile` and `/context` open
 the tray's popovers. `/settings`, `/provider`, `/capabilities`, `/mcp`,
 `/browser`, `/websearch`, `/logger` and `/telemetry` open the **Settings
-window** on their section: a window of its own (`⌘,`, 1040 × 720 at
-first), sections on the left in four groups (Model: Providers, Defaults,
+sheet** on their section: a sheet over the window (`⌘,`, §9.12), sections on the left in four groups (Model: Providers, Defaults,
 Effort and thinking; Agent: Permissions, Profiles, Capabilities;
 Integrations: MCP servers, Web search, Browser; App: Editor and
 notifications, Appearance, Logs and telemetry), the section's content on
@@ -1146,17 +1152,18 @@ it, the key goes to the OS keyring and never to the file, Test connection
 answers on its own line, Delete asks. Everything the TUI's sheets say
 (tui.md §9.12, the key and address rules included) holds; only the shape
 changes. `⌘S` and `--save` keep their meaning in the popovers, which are
-session-scoped; the window is the saved config.
+session-scoped; the sheet is the saved config.
 
-`/keys` and `/help` open the **Help window**: Keys (every binding by
+`/keys` and `/help` open the **Help sheet**: Keys (every binding by
 context, the key first on each row, filterable), Commands (every slash
 command with key, alias and description, filterable), What each tool does
 (each tool's label and description, read from the started agent's tools:
 `Catalog`), About (the mark, the version, the tagline `agent::present::TAGLINE`, and under them the app's third-party notices, `THIRD-PARTY-NOTICES-lulu-app.md` embedded at build time, as a list that scrolls).
-One window at a time: opening it again brings it forward. It takes `esc`
+One sheet at a time: opening it again shows the section asked for, and
+asking for Settings replaces it. It takes `esc`
 (clear the filter, then close) and the filter has the keyboard, so letters
 narrow the list; a section starts unfiltered. Every key and every command is
-built, so Keys marks no row and the window has no "not available yet" notice
+built, so Keys marks no row and the sheet has no "not available yet" notice
 for a command, and a command with no arm in
 `Workspace::run_builtin` does not compile. The Help menu, the
 sidebar's Help item and `?` on an empty composer open it too (`?` is typed
@@ -1279,9 +1286,9 @@ Thirty boards, sixty references (each board is `app-<name>-dark.png` and
 | Image lightbox | `app-composer-image-dark.png`, `app-composer-image-light.png` | 1440 × 900 | A press on the first attachment's card in the composer: the lightbox centred in the window over its scrim, a panel that fits its image (the 160 × 112 image drawn at its own size in a box, the panel the title row's least width, 320 px), `Image` in semibold and `shot.png · PNG · 160×112 · weight` in `hint` on its title row (§9.1, §9.12) |
 | States | `app-states-dark.png`, `app-states-light.png` | 1100 × 900 | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray |
 | Palette | `app-palette-dark.png`, `app-palette-light.png` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
-| Settings window | `app-settings-providers-dark.png`, `app-settings-providers-light.png` | 1040 × 720 | The sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
-| Settings window, Editor and notifications | `app-settings-editor-dark.png`, `app-settings-editor-light.png` | 1040 × 720 | The Editor box, the Notifications switch and, under it, the macOS row in its outside-a-bundle state (the headless boards run outside one): notifications need the Lulu app, no button; the other states are asserted, not drawn |
-| Help window | `app-help-dark.png`, `app-help-light.png` | 1040 × 720 | The sections, Keys by context with the key first on each row |
+| Settings sheet | `app-settings-providers-dark.png`, `app-settings-providers-light.png` | 1280 × 820 | The main window under its scrim and the sheet at 1040 × 720 in the middle of it: the sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
+| Settings sheet, Editor and notifications | `app-settings-editor-dark.png`, `app-settings-editor-light.png` | 1280 × 820 | The sheet, with the Editor box, the Notifications switch and, under it, the macOS row in its outside-a-bundle state (the headless boards run outside one): notifications need the Lulu app, no button; the other states are asserted, not drawn |
+| Help sheet | `app-help-dark.png`, `app-help-light.png` | 1280 × 820 | The sheet, with the sections, Keys by context with the key first on each row |
 | File dialog | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the dialog centred in the window shaped like the palette, its filter first with `clients/cli/src/` as a muted prefix before `tu`, the names that start with it first, a folder among them, the matched letters in `accent` bold and their folder muted, `folder · 3 files` or a size on the right, two rows checked, and the workspace with `2 selected` on the footer's left and the keys on its right |
 | Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): NEEDS YOU with a session that ended and one that waits, each with its workspace after the state; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; each workspace's header with the open folder before its name; a row under the pointer with its `…` alone in the meta's place and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
 | Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, the first workspace collapsed to its header (the closed folder, its branch, no row) and the pointer on the second workspace's header, which is open (the open folder): its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Archive all done, Close workspace) (§7) |
@@ -1296,7 +1303,7 @@ Thirty boards, sixty references (each board is `app-<name>-dark.png` and
 
 The stills the suite writes to `target/screenshots/` without comparing them are
 for review, each in dark and light (`-dark`, `-light`): the commit dialog
-(`app-commit-dialog-*`), the Settings window's other sections
+(`app-commit-dialog-*`), the Settings sheet's other sections
 (`app-settings-<section>-*`), Help's Commands, tools and About
 (`app-help-tools-*`, `app-help-about-*`), the composer with attachments
 (`app-composer-attachments-*`), the Done board's image opened in the pane (`app-image-pane-*`), the turn of the first start (`app-turn-*`) and
@@ -1382,7 +1389,7 @@ Where several sessions and workspaces differ from the first design, and why:
   it was made from, `views/shell/trees.rs`), and an MCP capability of its own for each
   folder (a server has one list of roots, set by whichever agent bound the
   capability last, so one for all would hand a folder's servers another's
-  folder); the sessions of a folder share theirs, and the Settings window drives
+  folder); the sessions of a folder share theirs, and the Settings sheet drives
   the first folder's (a change to the server list reaches another folder's
   capability when its agents rebuild). The browser is shared: its Chrome is the
   capability's, each session's page is kept in the session's own state, and a
@@ -1423,7 +1430,7 @@ Where several sessions and workspaces differ from the first design, and why:
   only when no agent of the folder is running or starting, so reopening it while
   its sessions settle loses neither. A workspace
   closed leaves the sidebar, its sessions leave the window, its MCP servers stop
-  (the first folder's are the Settings window's and stay), and `app-state.json`
+  (the first folder's are the Settings sheet's and stay), and `app-state.json`
   forgets it with the next write. The window is never left with no session
   while it has a workspace: closing the last open session starts an empty one
   in its workspace, and the nearest session of the workspace comes to the front
@@ -1432,13 +1439,17 @@ Where several sessions and workspaces differ from the first design, and why:
   window saying `No workspace is open` with `⌘O`. With nothing left to hold
   the keyboard the shell takes it (an empty element of its own, so a press
   never moves the keyboard there), and `⌘O` and the sidebar's Open workspace
-  still reach it; a second `⌘O` while the chooser is up does nothing.
+  still reach it; a second `⌘O` while the chooser is up does nothing. The app's
+  own acts work there too: `⌘,`, `⌘Q`, `⌘W` and the menu bar's Settings, Help
+  and About. The shell, with no session in front to give an act to, lets it
+  go on to the app's handler (`views::on_app_action`), which quits, closes the
+  window or opens the sheet.
 - **Each session is a `Workspace` entity** with its own agent, conversation,
   transcript list, pane (and its width), composer text, queue, popovers, facts
   and question, so switching loses nothing and a turn goes on behind. `Shell`
   (`views/shell.rs`) is the window's root: it draws the sidebar and the
   session in front, lists each workspace's saved sessions and branch, and
-  watches every session. The Settings window acts on the session in front; a
+  watches every session. The Settings sheet acts on the session in front; a
   saved config is handed to every other agent too (`AgentOp::RefreshConfig`, so
   it rebuilds when idle, never under a turn) and a session's tray follows it
   when it comes to the front.
@@ -1574,9 +1585,8 @@ Where several sessions and workspaces differ from the first design, and why:
 - **Kept between launches** (`window_state.rs`): the window's size, the review
   pane's width (its left edge is dragged, 320 to 760 px), whether it is open
   and its tab (the front session's; the first session of the next launch gets
-  them back, a session opened later starts closed), the Settings window's size
-  (`views::settings` remembers it while the app runs; the shell watches that
-  and writes it), whether the sidebar is shown, the workspaces and how the sidebar groups the
+  them back, a session opened later starts closed), whether the sidebar is
+  shown, the workspaces and how the sidebar groups the
   sessions (`group_by`: `workspace` or `time`; the default is not written, an
   unknown value reads as it), and which workspaces are collapsed (`collapsed`, the
   paths of the collapsed ones, read leniently like `group_by`; an empty list is not written), in

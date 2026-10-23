@@ -319,7 +319,7 @@ impl Workspace {
             }
             return;
         }
-        if self.surface_open() {
+        if self.surface_open(cx) {
             return;
         }
         if keystroke.modifiers.control || keystroke.modifiers.alt || keystroke.modifiers.platform {

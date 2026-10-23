@@ -173,7 +173,7 @@ impl Facts {
         self.config = config;
     }
 
-    /// The agent rebuilt from `config` (the Settings window saved a change) and
+    /// The agent rebuilt from `config` (the Settings sheet saved a change) and
     /// answered that it now runs on `resolved`: the facts follow, as the TUI's
     /// status line does when a reload succeeds (a reload that fails never gets
     /// here, so it moves nothing).

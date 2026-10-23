@@ -5,11 +5,11 @@
 //!
 //! [`BINDINGS`] is the table. The chords in it are what [`bind`] hands GPUI;
 //! the menu bar (`menus`) puts each chord's [`Act`] in a menu, where the
-//! system shows its key; the Help window's Keys section lists every row,
+//! system shows its key; the Help sheet's Keys section lists every row,
 //! chorded or typed; a tooltip on a control a key duplicates is built from
 //! it ([`tip`]); and a command's key in the palette and in Help's Commands
 //! section is [`command_key`]. A test walks the table and finds each row in
-//! the menu bar or the Help window.
+//! the menu bar or the Help sheet.
 
 use agent::commands::Builtin;
 use gpui_kit::{App, KeyBinding};
@@ -41,10 +41,10 @@ pub enum Act {
     ReviewPane,
     /// Commit the session's changes, from the Changes tab (`⌘⏎`).
     Commit,
-    /// Close the palette, the inspector, the file picker, the image lightbox, a
-    /// popover, the pane's top layer or the pane, then the session in front
-    /// (the window, when it is the only one and has said nothing), in that
-    /// order (`⌘W`).
+    /// Close the Settings or Help sheet when one is up; else the palette, the
+    /// inspector, the file picker, the image lightbox, a popover, the pane's
+    /// top layer or the pane, then the session in front (the window, when it
+    /// is the only one and has said nothing), in that order (`⌘W`).
     CloseTop,
     /// Close the session in front: what `⌘W` does once nothing else is open.
     CloseSession,
@@ -63,7 +63,7 @@ pub enum Act {
     RecentPrevious,
     /// Show or hide the sidebar (`⌘B`).
     ToggleSidebar,
-    /// The Help window's About section.
+    /// The Help sheet's About section.
     About,
 }
 
@@ -125,9 +125,9 @@ impl Act {
 
 /// The key context of the conversation's window.
 pub const WORKSPACE: &str = "Workspace";
-/// The key context of the Help window.
+/// The key context of the Help sheet.
 pub const HELP: &str = "Help";
-/// The key context of the Settings window.
+/// The key context of the Settings sheet.
 pub const SETTINGS: &str = "Settings";
 /// The key context of the `@` file dialog.
 pub const FILES: &str = "Files";
@@ -341,7 +341,7 @@ pub const BINDINGS: &[Binding] = &[
         "Steps and Changes beside the conversation",
     )
     .chords(&[chord("cmd-shift-o", Act::ReviewPane)]),
-    Binding::new(Composer, "?", "Help", "On an empty composer: this window").command(Builtin::Keys),
+    Binding::new(Composer, "?", "Help", "On an empty composer: this sheet").command(Builtin::Keys),
     Binding::new(
         Composer,
         "esc",
@@ -525,7 +525,7 @@ pub const BINDINGS: &[Binding] = &[
         Window,
         "",
         "Settings",
-        "A window of its own: providers, defaults, permissions, integrations",
+        "A sheet over the window: providers, defaults, permissions, integrations",
     )
     .chords(&[chord("cmd-,", command(Builtin::Settings))])
     .command(Builtin::Settings),
@@ -535,7 +535,7 @@ pub const BINDINGS: &[Binding] = &[
         Window,
         "",
         "Close",
-        "The palette, the inspector, the file picker, the image lightbox, a popover, the pane, then the session, then the window",
+        "Settings or Help, or the palette, the inspector, the file picker, the image lightbox, a popover, the pane, then the session, then the window",
     )
     .chords(&[chord("cmd-w", Act::CloseTop)]),
     Binding::new(
@@ -639,7 +639,7 @@ pub fn bind(cx: &mut App) {
             Some(FILES),
         ),
     ]);
-    // `esc` in the Help window, wherever its keyboard is: the window's own
+    // `esc` in the Help sheet, wherever its keyboard is: the sheet's own
     // ladder (clear the filter, then close).
     cx.bind_keys([KeyBinding::new(
         "escape",
@@ -647,9 +647,8 @@ pub fn bind(cx: &mut App) {
         Some(HELP),
     )]);
     // And in Settings: an open list or delete question goes first, then a
-    // field that is being edited is left, then the window closes (the
-    // window's `escape`). A widget with its own `esc` takes it before this
-    // one, being deeper.
+    // field that is being edited is left, then the sheet closes. A widget
+    // with its own `esc` takes it before this one, being deeper.
     cx.bind_keys([KeyBinding::new(
         "escape",
         gpui_kit::component::input::Escape,
