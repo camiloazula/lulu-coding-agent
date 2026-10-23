@@ -1,10 +1,11 @@
 //! The small controls the Settings sheet is made of (`app.md` §9.12, §10):
-//! a heading, a labelled field row with its note, buttons, a switch with its
-//! word, a choose-one list row, a text box. Every colour is a token.
+//! a heading, a text field with its note, a switch row, buttons, a choose-one
+//! list row, a text box. Every colour is a token.
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, App, ClickEvent, Entity, FontWeight, Hsla as Paint,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -69,8 +70,10 @@ pub fn note(
         .into_any_element()
 }
 
-/// A labelled field: the label in a 140 px column, the control beside it, and
-/// under the control the note (`hint`, or `err` when the field is a warning).
+/// A text field: the label in `muted` over the control, then the note under
+/// it (`hint`, or `err` when the field is a warning). Both are the page's
+/// width less 24 px (`app.md` §9.12), so a long label or note wraps with the
+/// page and not in a column of its own.
 pub fn field(
     id: impl Into<gpui_kit::ElementId>,
     label: &str,
@@ -82,32 +85,71 @@ pub fn field(
     v_flex()
         .id(id.clone())
         .test_support()
-        .gap(px(4.))
+        .gap(px(6.))
+        .pr(px(24.))
+        .child(div().text_color(t.muted).child(label.to_string()))
+        .child(control)
+        .children(detail.map(|(words, tone)| {
+            div()
+                .id((id.clone(), "note"))
+                .test_support()
+                .aria_label(words.clone())
+                .text_size(px(12.))
+                .text_color(tone.colour(t))
+                .child(words)
+        }))
+        .into_any_element()
+}
+
+/// A switch or choice row: the name in `text` over its description in
+/// `muted`, both on the left and wrapping, the control on the right and
+/// centred (`app.md` §9.12). The row's accessibility label is the name; the
+/// rule between rows is [`rows`]'.
+pub fn row(
+    id: impl Into<gpui_kit::ElementId>,
+    label: &str,
+    control: impl IntoElement,
+    description: Option<&str>,
+    t: &Tokens,
+) -> AnyElement {
+    h_flex()
+        .id(id)
+        .test_support()
+        .items_center()
+        .gap(px(16.))
+        .aria_label(label.to_string())
         .child(
-            h_flex()
-                .items_center()
-                .gap(px(16.))
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(2.))
                 .child(
                     div()
-                        .w(px(140.))
-                        .flex_none()
-                        .text_color(t.muted)
+                        .text_color(t.text)
+                        .font_weight(FontWeight::MEDIUM)
                         .child(label.to_string()),
                 )
-                .child(div().flex_1().min_w_0().child(control)),
+                .children(description.map(|words| {
+                    div()
+                        .text_size(px(12.))
+                        .text_color(t.muted)
+                        .child(words.to_string())
+                })),
         )
-        .children(detail.map(|(words, tone)| {
-            h_flex().child(div().w(px(156.)).flex_none()).child(
-                div()
-                    .id((id.clone(), "note"))
-                    .test_support()
-                    .aria_label(words.clone())
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(12.))
-                    .text_color(tone.colour(t))
-                    .child(words),
-            )
+        .child(div().flex_none().child(control))
+        .into_any_element()
+}
+
+/// A run of [`row`]s (or anything else the page lists the same way): padded
+/// alike, with a `line` rule between one and the next and none after the last.
+pub fn rows(items: Vec<AnyElement>, t: &Tokens) -> AnyElement {
+    let last = items.len().saturating_sub(1);
+    v_flex()
+        .children(items.into_iter().enumerate().map(|(at, item)| {
+            div()
+                .py(px(10.))
+                .when(at < last, |item| item.border_b_1().border_color(t.line))
+                .child(item)
         }))
         .into_any_element()
 }
@@ -168,7 +210,9 @@ pub fn button(
         .into_any_element()
 }
 
-/// A switch with its word beside it: `on` in `ok`, `off` in `hint`.
+/// A switch: its colour is the state (`ok` when on, the track when off) and
+/// its accessibility label names the row, so it carries no word of its own.
+/// The control of a [`row`].
 pub fn switch(
     id: impl Into<gpui_kit::ElementId>,
     on: bool,
@@ -176,21 +220,22 @@ pub fn switch(
     t: &Tokens,
     on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    h_flex()
-        .items_center()
-        .gap(px(8.))
-        .child(
-            Switch::new(id)
-                .checked(on)
-                .color(t.ok)
-                .accessibility_label(label.to_string())
-                .on_change(on_change),
-        )
-        .child(
-            div()
-                .text_color(if on { t.ok } else { t.hint })
-                .child(if on { "on" } else { "off" }),
-        )
+    Switch::new(id)
+        .checked(on)
+        .color(t.ok)
+        .accessibility_label(label.to_string())
+        .on_change(on_change)
+        .into_any_element()
+}
+
+/// What a [`row`] holds where its switch would be when it cannot be turned
+/// off: `locked` in italic `hint`.
+pub fn locked_word(t: &Tokens) -> AnyElement {
+    div()
+        .italic()
+        .text_size(px(12.))
+        .text_color(t.hint)
+        .child("locked")
         .into_any_element()
 }
 
@@ -273,14 +318,7 @@ pub fn locked(
                 .text_color(t.muted)
                 .child(description.to_string()),
         )
-        .child(
-            div()
-                .flex_none()
-                .italic()
-                .text_size(px(12.))
-                .text_color(t.hint)
-                .child("locked"),
-        )
+        .child(locked_word(t))
         .into_any_element()
 }
 

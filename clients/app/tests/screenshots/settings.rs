@@ -274,6 +274,20 @@ fn wait_until(
     panic!("waited ten seconds for {what}");
 }
 
+/// Scroll the page `id` to its end, where its buttons are when the form is
+/// taller than the window.
+fn scroll_to_the_end(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: &'static str) {
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.scroll(
+            id,
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-2000.))),
+            cx,
+        );
+    })
+    .unwrap();
+    frame(cx, handle);
+}
+
 fn press(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
     cx.update_window(handle.into(), |_, window, cx| window.press(key, cx))
         .unwrap();
@@ -536,6 +550,87 @@ pub(crate) fn appearance_and_editor_are_saved(mut cx: HeadlessAppContext) {
     saver.change(|cfg| cfg.app.editor = None);
 }
 
+/// A switch row (`app.md` §9.12): the switch is the last thing in its row, at
+/// its right edge and centred, so it has no `on`/`off` word after it; it names
+/// the row to a screen reader, shows its state as `checked`, and a click flips
+/// and saves it. A text field is the page's width less 24 px, its box under
+/// its label.
+pub(crate) fn a_switch_row_has_no_word_and_names_itself(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = backend(&board_config(), dir.path());
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Editor));
+    frame(&mut cx, handle);
+    let rows = [
+        (
+            "editor-notifications",
+            "editor-notifications-switch",
+            "Notifications",
+        ),
+        ("editor-sound", "editor-sound-switch", "Sound"),
+    ];
+    cx.update_window(handle.into(), |_, window, _| {
+        for (row, switch, name) in rows {
+            let (row, switch) = (window.find(row), window.find(switch));
+            assert_eq!(row.label(), Some(name), "{name}: the row is named");
+            assert_eq!(switch.label(), Some(name), "{name}: so is the switch");
+            let (row, switch) = (row.bounds(), switch.bounds());
+            assert_eq!(
+                switch.right(),
+                row.right(),
+                "{name}: nothing, no on/off word, after the switch"
+            );
+            assert!(
+                (switch.center().y - row.center().y).abs() < px(1.),
+                "{name}: the switch is centred in its row"
+            );
+        }
+        let field = window.find("editor-editor").bounds();
+        let note = window
+            .find((gpui_kit::ElementId::from("editor-editor"), "note"))
+            .bounds();
+        assert_eq!(note.left(), field.left(), "the note is under the label");
+        // The page's content ends inside its 28 px padding (`kit::page`).
+        let content = window.find("editor").bounds().right() - px(28.);
+        assert_eq!(field.right(), content, "the field spans the page");
+        assert_eq!(
+            note.right() + px(24.),
+            content,
+            "the field is the page's width less 24 px"
+        );
+        assert!(
+            note.top() > field.top() + px(40.),
+            "label and box come before the note, one over the other"
+        );
+    })
+    .unwrap();
+    let checked = |cx: &mut HeadlessAppContext, id: &'static str| {
+        frame(cx, handle);
+        cx.update_window(handle.into(), |_, window, _| window.find(id).checked())
+            .unwrap()
+    };
+    assert_eq!(checked(&mut cx, "editor-sound-switch"), Some(false));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("editor-sound-switch", cx);
+    })
+    .unwrap();
+    assert!(saver.config().app.sound());
+    assert_eq!(checked(&mut cx, "editor-sound-switch"), Some(true));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("settings-section", Section::Logs as usize), cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        let (row, switch) = (
+            window.find("logs-logging"),
+            window.find("logs-logging-switch"),
+        );
+        assert_eq!(row.label(), Some("Logging"), "the Logs switch row is named");
+        assert_eq!(switch.bounds().right(), row.bounds().right());
+    })
+    .unwrap();
+}
+
 /// Every check of this window but its board, in one go (`cargo test -p lulu-app --test
 /// screenshots -- settings`).
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
@@ -546,6 +641,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     a_key_job_finishes_when_its_sheet_closes(context());
     pressing_create_saves_the_field_being_typed(context());
     appearance_and_editor_are_saved(context());
+    a_switch_row_has_no_word_and_names_itself(context());
     the_macos_row_follows_what_macos_says(context());
     for dark in [true, false] {
         the_other_sections(context(), out, dark);
@@ -711,6 +807,7 @@ pub(crate) fn pressing_create_saves_the_field_being_typed(mut cx: HeadlessAppCon
     }
     // No `enter` on the last one: the press of the button leaves it.
     frame(&mut cx, handle);
+    scroll_to_the_end(&mut cx, handle, "provider-form");
     cx.update_window(handle.into(), |_, window, cx| {
         window.click("provider-create", cx);
     })

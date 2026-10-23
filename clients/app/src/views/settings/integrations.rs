@@ -63,49 +63,6 @@ fn mcp_field(key: &str) -> Option<Field> {
     .find(|field| mcp_key(*field) == key)
 }
 
-/// One row of a list of what the agent has: its name, what it is, a control.
-fn item(
-    id: impl Into<gpui_kit::ElementId>,
-    label: &str,
-    description: &str,
-    control: AnyElement,
-    t: &Tokens,
-) -> AnyElement {
-    h_flex()
-        .id(id)
-        .test_support()
-        .items_center()
-        .gap(px(10.))
-        .px(px(10.))
-        .py(px(6.))
-        .aria_label(label.to_string())
-        .child(
-            div()
-                .w(px(170.))
-                .flex_none()
-                .font_weight(FontWeight::MEDIUM)
-                .child(label.to_string()),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_color(t.muted)
-                .child(description.to_string()),
-        )
-        .child(div().flex_none().child(control))
-        .into_any_element()
-}
-
-fn locked_word(t: &Tokens) -> AnyElement {
-    div()
-        .italic()
-        .text_size(px(12.))
-        .text_color(t.hint)
-        .child("locked")
-        .into_any_element()
-}
-
 impl SettingsSheet {
     /// MCP servers was opened: rest on the list.
     pub(super) fn enter_mcp(&mut self, cx: &mut Context<Self>) {
@@ -269,7 +226,7 @@ impl SettingsSheet {
             match field.kind {
                 SettingFieldKind::Boolean { on } => {
                     let row_id = field.id.clone();
-                    rows.push(kit::field(
+                    rows.push(kit::row(
                         ("setting", at + cap.id.len() * 1000),
                         &label,
                         kit::switch(
@@ -367,7 +324,10 @@ impl SettingsSheet {
             Tone::Muted,
             t,
         )];
+        // A group's rows, closed into one list (rules between them) when the
+        // next group starts or the nodes end.
         let mut group: Option<CapabilityGroup> = None;
+        let mut listed: Vec<AnyElement> = Vec::new();
         for (at, node) in nodes.iter().enumerate() {
             let (this_group, element) = match node {
                 Row::Group {
@@ -378,7 +338,7 @@ impl SettingsSheet {
                     state,
                 } => {
                     let control = if *state == GroupState::Locked {
-                        locked_word(t)
+                        kit::locked_word(t)
                     } else {
                         let slot = (*slot).to_string();
                         kit::switch(
@@ -393,18 +353,18 @@ impl SettingsSheet {
                     };
                     (
                         *group,
-                        item(
+                        kit::row(
                             ("capability", at),
                             label,
-                            capability_rows::SLOT_DESCRIPTION,
                             control,
+                            Some(capability_rows::SLOT_DESCRIPTION),
                             t,
                         ),
                     )
                 }
                 Row::Capability { level: 0, cap } => {
                     let control = if cap.locked {
-                        locked_word(t)
+                        kit::locked_word(t)
                     } else {
                         let id = cap.id.clone();
                         kit::switch(
@@ -419,24 +379,32 @@ impl SettingsSheet {
                     };
                     (
                         cap.group,
-                        item(("capability", at), &cap.name, &cap.description, control, t),
+                        kit::row(
+                            ("capability", at),
+                            &cap.name,
+                            control,
+                            Some(&cap.description),
+                            t,
+                        ),
                     )
                 }
                 // A slot's members are on the Web search page.
                 Row::Capability { .. } => continue,
             };
             if group != Some(this_group) {
+                if !listed.is_empty() {
+                    body.push(kit::rows(std::mem::take(&mut listed), t));
+                }
                 group = Some(this_group);
                 body.push(kit::heading(this_group.as_str(), t).into_any_element());
             }
-            body.push(element);
+            let mut entry = vec![element];
             if let Row::Capability { level: 0, cap } = node {
                 if !cap.locked && !cap.settings.is_empty() {
                     let open = self.integrations.expanded.as_deref() == Some(cap.id.as_str());
                     let id = cap.id.clone();
-                    body.push(
+                    entry.push(
                         div()
-                            .px(px(10.))
                             .child(kit::button(
                                 ("capability-settings", at),
                                 if open { "Hide settings" } else { "Settings" },
@@ -453,17 +421,16 @@ impl SettingsSheet {
                     );
                     if open {
                         let rows = self.setting_rows(cap, t, window, cx);
-                        body.push(
-                            v_flex()
-                                .px(px(10.))
-                                .gap(px(10.))
-                                .max_w(px(620.))
-                                .children(rows)
-                                .into_any_element(),
-                        );
+                        entry.push(kit::rows(rows, t));
                     }
                 }
             }
+            // The row, and under it the button and the fields of its settings,
+            // are one entry of the list.
+            listed.push(v_flex().gap(px(10.)).children(entry).into_any_element());
+        }
+        if !listed.is_empty() {
+            body.push(kit::rows(listed, t));
         }
         kit::page("capabilities", "Capabilities", body)
     }
@@ -534,11 +501,9 @@ impl SettingsSheet {
                 {
                     let rows = self.setting_rows(&cap, t, window, cx);
                     body.push(
-                        v_flex()
+                        div()
                             .pl(px(32.))
-                            .gap(px(10.))
-                            .max_w(px(620.))
-                            .children(rows)
+                            .child(kit::rows(rows, t))
                             .into_any_element(),
                     );
                 }
@@ -593,29 +558,31 @@ impl SettingsSheet {
             kit::note("browser-note", browser::note(running), Tone::Muted, t),
             v_flex()
                 .gap(px(12.))
-                .max_w(px(620.))
-                .child(kit::field(
-                    "browser-headless",
-                    browser::HEADLESS.label,
-                    kit::switch(
-                        "browser-headless-switch",
-                        browser::headless(&config),
+                .child(kit::rows(
+                    vec![kit::row(
+                        "browser-headless",
                         browser::HEADLESS.label,
-                        t,
-                        SettingsSheet::on_switch(cx, move |settings, _, cx| {
-                            if settings.refuse_while_busy(cx) {
-                                return;
-                            }
-                            let browser_cap = browser_cap.clone();
-                            settings.backend.saver.with_docs(|cfg, global, writer| {
-                                browser::toggle_headless(cfg, global, writer, move |c| {
-                                    browser_cap.configure_from(c);
+                        kit::switch(
+                            "browser-headless-switch",
+                            browser::headless(&config),
+                            browser::HEADLESS.label,
+                            t,
+                            SettingsSheet::on_switch(cx, move |settings, _, cx| {
+                                if settings.refuse_while_busy(cx) {
+                                    return;
+                                }
+                                let browser_cap = browser_cap.clone();
+                                settings.backend.saver.with_docs(|cfg, global, writer| {
+                                    browser::toggle_headless(cfg, global, writer, move |c| {
+                                        browser_cap.configure_from(c);
+                                    });
                                 });
-                            });
-                            settings.written(None, cx);
-                        }),
-                    ),
-                    Some((browser::HEADLESS_DESCRIPTION.to_string(), Tone::Hint)),
+                                settings.written(None, cx);
+                            }),
+                        ),
+                        Some(browser::HEADLESS_DESCRIPTION),
+                        t,
+                    )],
                     t,
                 ))
                 .child(kit::field(
@@ -1023,26 +990,29 @@ impl SettingsSheet {
                 }
                 ServerFormKind::Trusted { on } => {
                     let id = form.id.clone();
-                    fields.push(kit::field(
-                        ("mcp-field", at),
-                        &field.label,
-                        kit::switch(
-                            ("mcp-trusted", at),
-                            *on,
+                    fields.push(kit::rows(
+                        vec![kit::row(
+                            ("mcp-field", at),
                             &field.label,
+                            kit::switch(
+                                ("mcp-trusted", at),
+                                *on,
+                                &field.label,
+                                t,
+                                SettingsSheet::on_switch(cx, move |settings, _, cx| {
+                                    if settings.refuse_while_busy(cx) {
+                                        return;
+                                    }
+                                    let saver = settings.backend.saver.clone();
+                                    let words = saver.with_docs(|cfg, global, writer| {
+                                        mcp_config::toggle_trusted(&id, cfg, global, writer)
+                                    });
+                                    settings.mcp_changed(words, cx);
+                                }),
+                            ),
+                            Some(&field.detail),
                             t,
-                            SettingsSheet::on_switch(cx, move |settings, _, cx| {
-                                if settings.refuse_while_busy(cx) {
-                                    return;
-                                }
-                                let saver = settings.backend.saver.clone();
-                                let words = saver.with_docs(|cfg, global, writer| {
-                                    mcp_config::toggle_trusted(&id, cfg, global, writer)
-                                });
-                                settings.mcp_changed(words, cx);
-                            }),
-                        ),
-                        Some((field.detail.clone(), Tone::Hint)),
+                        )],
                         t,
                     ));
                 }
@@ -1117,7 +1087,7 @@ impl SettingsSheet {
             .overflow_y_scroll()
             .child(kit::title(mcp_config::form_title(&form.id)))
             .children(failing.map(|words| kit::note("mcp-form-error", words, Tone::Err, t)))
-            .child(v_flex().gap(px(12.)).max_w(px(620.)).children(fields))
+            .child(v_flex().gap(px(12.)).children(fields))
             .child(bar)
             .into_any_element()
     }

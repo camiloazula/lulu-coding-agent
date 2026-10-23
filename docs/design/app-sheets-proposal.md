@@ -8,7 +8,7 @@ adopted it moves into `app.md` and this file loses that part.
 **Decided 2026-10-23** (Camilo): Settings and Help leave their own windows and
 become sheets over the main window, in the style of the Claude app's settings.
 The sheet itself (the old §3) is built and lives in `app.md` §9.12 and §10; the
-rest (§4 to §6) is a recommendation until he says otherwise.
+rest (§4 and §6) is a recommendation until he says otherwise.
 
 ## 1. What is wrong today
 
@@ -56,24 +56,6 @@ tool does together, grouped by section, so `⌘O` finds its binding and
 clears the field before it closes the sheet. The filters Keys and Commands
 have today on the page go: the one field replaces them.
 
-## 5. Rows
-
-- **A switch or a choice** (Capabilities, Notifications, the headless switch,
-  Logs): the name in `text` over its description in `muted`, both on the left
-  and wrapping, the control on the right, vertically centred, a `line` rule
-  between rows. The switch has no `on`/`off` word: its colour is the state,
-  and its accessibility label names the row. A capability that cannot be
-  turned off keeps `locked` in `hint` where the switch would be.
-- **A text field** (a provider's form, an MCP server's, Web search, the
-  editor): the label over the box, both the page's width less 24 px, the note
-  under the box in its tone; a row of buttons stays as it is. The 140 px label
-  column goes, so a long label or note no longer wraps in a narrow column.
-- **Lists with a form** (Providers, MCP servers) keep their 300 px list and the
-  form beside it; only the form's rows change.
-
-`kit::field`, `kit::switch` and `kit::locked` are where this changes; the
-pages call them (39 calls) and keep their arguments.
-
 ## 6. Icons on the sections
 
 Recommended only if §5 "Icons" has a fitting 16 px icon for each of the
@@ -86,7 +68,7 @@ otherwise none, and the groups' headings carry the list as they do today.
    pages moved into it as they were, `⌘,` and the other openers find the main
    window, the windows' code and Settings' kept size are gone. `app.md` §9.12
    and §10 say so; the Settings and Help boards are drawn on the main window.
-2. **Rows** (§5), with the Settings boards blessed again.
+2. ~~**Rows**~~ (done): switch rows and text fields as `app.md` §9 "The Settings sheet" says, the Settings boards blessed again.
 3. **Search** (§4), in both sheets.
 4. **Icons** (§6), if they pass.
 
