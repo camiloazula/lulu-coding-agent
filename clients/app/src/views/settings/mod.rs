@@ -1,6 +1,7 @@
 //! The Settings sheet (`app.md` §10): twelve sections on the left in four
 //! groups and the section's content on the right, drawn inside the sheet the
-//! window hosts (`views::shell`'s `sheet`). Every field saves as you leave it,
+//! window hosts (`views::shell`'s `sheet`), with a search field over the
+//! section list (`search`). Every field saves as you leave it,
 //! through the SDK's operations (`agent::provider_ops`,
 //! `agent::provider_form`, `agent::capability_rows`, `agent::mcp_config`, the
 //! config writer), the way the terminal UI's sheets do, with the same rules
@@ -13,13 +14,14 @@ pub mod jobs;
 pub mod kit;
 mod model_pages;
 mod providers;
+mod search;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use agent::capabilities_core::Registry;
 use agent::{AgentOp, ProviderName};
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState, MoveDown, MoveUp};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -273,6 +275,8 @@ pub struct SettingsSheet {
     /// Fields to show the config's value in at the next draw, whatever they
     /// hold (a refusal puts the saved value back; a key typed is cleared).
     force: HashSet<String>,
+    /// The search field at the head of the section list.
+    search: search::State,
     providers: providers::State,
     models: model_pages::State,
     integrations: integrations::State,
@@ -292,6 +296,7 @@ impl SettingsSheet {
             fields: HashMap::new(),
             drawn: HashSet::new(),
             force: HashSet::new(),
+            search: search::State::new(window, cx),
             providers: providers::State::default(),
             models: model_pages::State::default(),
             integrations: integrations::State::default(),
@@ -299,9 +304,9 @@ impl SettingsSheet {
             focus: cx.focus_handle(),
         };
         this.show(show, window, cx);
-        // The sheet has the keyboard from the start, so `esc` is its own
-        // before any field is.
-        window.focus(&this.focus, cx);
+        // The search field has the keyboard from the start, as Help's has: a
+        // letter typed finds a setting, and `esc` is the sheet's.
+        this.focus_search(window, cx);
         this
     }
 
@@ -334,8 +339,10 @@ impl SettingsSheet {
 
     fn go(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         // A field of the page being left may have the keyboard; it is not drawn
-        // on the next page, and `esc` must still be the sheet's.
-        window.focus(&self.focus, cx);
+        // on the next page, and `esc` must still be the sheet's. The keyboard
+        // goes to the search field, as Help's stays in its own: a section
+        // chosen, by a click or by a row found, leaves letters searching.
+        self.focus_search(window, cx);
         if self.section != section {
             self.status = None;
         }
@@ -582,20 +589,58 @@ impl SettingsSheet {
 
     // -- drawing --------------------------------------------------------
 
+    /// The left column: the search field over the section list, which gives
+    /// way to the rows the search found while the field holds text.
     fn nav(&self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
-        let current = self.section;
+        let list = if self.searching() {
+            self.found_list(t, cx)
+        } else {
+            self.section_list(t, cx)
+        };
         v_flex()
             .id("settings-sections")
             .test_support()
             .w(px(SECTIONS_WIDTH))
             .flex_none()
             .h_full()
-            .py(px(10.))
             .bg(t.sunk)
             .border_r_1()
             .border_color(t.line)
-            .overflow_y_scroll()
-            .children(Group::ALL.into_iter().map(|group| {
+            // `↑ ↓` walk the rows found; a single-line field has no use for
+            // them.
+            .capture_action(cx.listener(|settings, _: &MoveUp, _, cx| {
+                if settings.move_found(-1, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|settings, _: &MoveDown, _, cx| {
+                if settings.move_found(1, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .child(shell::search_field(
+                "settings-search",
+                &self.search.input,
+                t,
+            ))
+            .child(
+                v_flex()
+                    .id("settings-section-list")
+                    .flex_1()
+                    .min_h_0()
+                    .py(px(10.))
+                    .overflow_y_scroll()
+                    .children(list),
+            )
+            .into_any_element()
+    }
+
+    /// The sections in their four groups.
+    fn section_list(&self, t: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let current = self.section;
+        Group::ALL
+            .into_iter()
+            .map(|group| {
                 v_flex()
                     .child(
                         div()
@@ -625,8 +670,9 @@ impl SettingsSheet {
                                 settings.go(section, window, cx);
                             }))
                     }))
-            }))
-            .into_any_element()
+                    .into_any_element()
+            })
+            .collect()
     }
 
     /// The words under the content: the last thing said.
@@ -758,11 +804,14 @@ impl SettingsSheet {
         self.leave_dirty(Some(at), window, cx);
     }
 
-    /// `esc`, the sheet's ladder (§6): an open list, then an open delete
-    /// question, then a field that has the keyboard (left, and saved as any
-    /// leaving saves it), then the sheet. A widget with an `esc` of its own
-    /// has taken it before this.
+    /// `esc`, the sheet's ladder (§6): the search, then an open list, then an
+    /// open delete question, then a field that has the keyboard (left, and
+    /// saved as any leaving saves it), then the sheet. A widget with an `esc`
+    /// of its own has taken it before this.
     pub(in crate::views) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.clear_search(window, cx) {
+            return;
+        }
         // The Protocol and Engine lists and the delete questions are drawn
         // by the sheet, with no keyboard of their own: they go first.
         if self.providers.menu.take().is_some() {

@@ -30,7 +30,9 @@ pub(super) use rows::{
     archived_key, group_key, layer as menu_layer, needs_key, row_key, Renaming, BACK, NEW_BUTTON,
     STRIP_TITLE, VIEW_MENU,
 };
-pub(super) use sheet::{help_up, open_help, open_settings, settings_up, Close, SECTIONS_WIDTH};
+pub(super) use sheet::{
+    help_up, open_help, open_settings, search_field, settings_up, Close, SECTIONS_WIDTH,
+};
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

@@ -340,6 +340,73 @@ pub fn setting_entries(values: &SettingValues) -> Vec<Entry> {
         .collect()
 }
 
+/// What the label of a setting puts between its section and its row, ` › `,
+/// in characters.
+const LABEL_JOINT: usize = 3;
+
+/// A setting row the Settings sheet's search found (`app.md` §10): the same
+/// `Section › Row` the palette lists, matched by the palette's rules.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingHit {
+    pub section: Section,
+    pub row: String,
+    pub description: String,
+    /// The characters of the section's name the query matched.
+    pub section_hits: Vec<usize>,
+    /// The characters of the row's name the query matched.
+    pub row_hits: Vec<usize>,
+}
+
+/// The settings `query` finds, the palette's way (`matching` over
+/// [`setting_entries`]): best match first, the rows of one section together,
+/// the sections in the order their best row came. Nothing for an empty query.
+#[must_use]
+pub fn find_settings(query: &str) -> Vec<SettingHit> {
+    if query.trim().is_empty() {
+        return Vec::new();
+    }
+    let entries = setting_entries(&SettingValues::default());
+    let (rows, _) = matching(
+        &entries,
+        query,
+        Scope::Everything,
+        |_| String::new(),
+        &HashMap::new(),
+    );
+    let mut hits: Vec<SettingHit> = rows
+        .into_iter()
+        .filter_map(|row| {
+            let Target::Setting { section, row: name } = row.target else {
+                return None;
+            };
+            let section = Section::named(&section)?;
+            let joint = section.name().chars().count() + LABEL_JOINT;
+            let section_hits = row.hits.iter().copied().filter(|at| *at < joint).collect();
+            let row_hits = row
+                .hits
+                .iter()
+                .filter_map(|at| at.checked_sub(joint))
+                .collect();
+            Some(SettingHit {
+                section,
+                row: name,
+                description: row.description,
+                section_hits,
+                row_hits,
+            })
+        })
+        .collect();
+    let mut order: Vec<Section> = Vec::new();
+    for hit in &hits {
+        if !order.contains(&hit.section) {
+            order.push(hit.section);
+        }
+    }
+    // Stable: within a section the best match stays first.
+    hits.sort_by_key(|hit| order.iter().position(|section| *section == hit.section));
+    hits
+}
+
 /// The sidebar's views as the Settings group lists them, `Sidebar › Archived`.
 fn view_entries() -> Vec<Entry> {
     [
@@ -764,5 +831,36 @@ mod tests {
                 "Logs and telemetry",
             ]
         );
+    }
+
+    #[test]
+    fn the_settings_sheets_search_lists_the_palettes_setting_rows_by_section() {
+        assert!(
+            find_settings("  ").is_empty(),
+            "nothing typed, nothing listed"
+        );
+        // A row is found by its name: the palette's rules, so `mode` holds
+        // in `Model` too.
+        let hits = find_settings("mode");
+        let found: Vec<(Section, &str)> = hits
+            .iter()
+            .map(|hit| (hit.section, hit.row.as_str()))
+            .collect();
+        assert!(found.contains(&(Section::Permissions, "Mode")), "{found:?}");
+        assert!(found.contains(&(Section::Defaults, "Model")), "{found:?}");
+        let mode = hits.iter().find(|hit| hit.row == "Mode").unwrap();
+        assert_eq!(mode.row_hits, [0, 1, 2, 3]);
+        assert!(mode.section_hits.is_empty());
+        assert!(!mode.description.is_empty());
+        // A section's name finds its rows, marked in the section.
+        let hits = find_settings("perm");
+        assert_eq!(hits[0].section, Section::Permissions);
+        assert_eq!(hits[0].section_hits, [0, 1, 2, 3]);
+        assert!(hits[0].row_hits.is_empty());
+        // Only the sheet's rows: the palette's sidebar views and worktree
+        // item are not settings.
+        assert!(find_settings("archived").is_empty());
+        assert!(find_settings("worktree").is_empty());
+        assert!(find_settings("zzzz").is_empty());
     }
 }

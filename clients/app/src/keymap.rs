@@ -542,7 +542,7 @@ pub const BINDINGS: &[Binding] = &[
         Window,
         "esc",
         "Close Settings or Help",
-        "Settings leaves a field first; Help clears its filter first",
+        "Both clear their search field first; Settings then leaves a field",
     ),
     Binding::new(Window, "", "Quit", "")
         .chords(&[chord("cmd-q", command(Builtin::Exit))])
@@ -640,15 +640,16 @@ pub fn bind(cx: &mut App) {
         ),
     ]);
     // `esc` in the Help sheet, wherever its keyboard is: the sheet's own
-    // ladder (clear the filter, then close).
+    // ladder (clear the search, then close).
     cx.bind_keys([KeyBinding::new(
         "escape",
         gpui_kit::component::input::Escape,
         Some(HELP),
     )]);
-    // And in Settings: an open list or delete question goes first, then a
-    // field that is being edited is left, then the sheet closes. A widget
-    // with its own `esc` takes it before this one, being deeper.
+    // And in Settings: the search is cleared first, then an open list or
+    // delete question goes, then a field that is being edited is left, then
+    // the sheet closes. A widget with its own `esc` takes it before this one,
+    // being deeper.
     cx.bind_keys([KeyBinding::new(
         "escape",
         gpui_kit::component::input::Escape,

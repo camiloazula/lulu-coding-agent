@@ -547,7 +547,7 @@ pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         .expect("Help opens on the main window");
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, _| {
-        for part in ["help", "help-sections", "help-filter", "help-list"] {
+        for part in ["help", "help-sections", "help-search", "help-list"] {
             assert!(window.try_find(part).is_some(), "{part}");
         }
         // Every binding of the keymap is a row of the drawn Keys section,
@@ -570,29 +570,38 @@ pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     })
     .unwrap();
 
-    // The filter narrows the list to the rows whose words hold it. (The
-    // filter has the keyboard from the first frame; the headless harness
-    // cannot deliver letters to this window, so the text is set.)
+    // The search field has the keyboard from the first frame, so a letter
+    // narrows the lists at once: the rows whose words hold what is typed.
     cx.update_window(handle.into(), |_, window, cx| {
-        assert!(help.read(cx).filter_focused(window, cx), "letters filter");
-        help.update(cx, |help, cx| help.set_filter("review", window, cx));
-        window.render_frame(cx);
+        assert!(help.read(cx).search_focused(window, cx), "letters search");
+    })
+    .unwrap();
+    type_text(&mut cx, handle, "review");
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert_eq!(help.read(cx).query(), "review", "typed in the field");
         assert!(window.try_find(("Composer", 0usize)).is_some());
         assert!(window.try_find(("Question", 0usize)).is_none());
         assert!(window.try_find(("Sessions", 0usize)).is_none());
     })
     .unwrap();
-    // `esc` clears the filter, a section change clears it too.
+    // `esc` clears the search before it closes the sheet; a section change
+    // clears it too.
     press(&mut cx, handle, "escape");
+    frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, cx| {
         assert_eq!(help.read(cx).query(), "");
         assert!(window.try_find(("Question", 0usize)).is_some());
-        help.update(cx, |help, cx| help.set_filter("review", window, cx));
+        help.update(cx, |help, cx| help.set_search("review", window, cx));
         window.click(("help-section", 1usize), cx);
-        assert_eq!(help.read(cx).query(), "", "a section starts unfiltered");
+        assert_eq!(help.read(cx).query(), "", "a section starts unsearched");
         window.click(("help-section", 0usize), cx);
     })
     .unwrap();
+    assert!(
+        cx.update(|cx| help_sheet::current(cx).is_some()),
+        "the first esc cleared the search and left the sheet up"
+    );
     save(
         &mut cx,
         handle,
@@ -605,7 +614,11 @@ pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         window.click(("help-section", 1usize), cx);
         assert_eq!(help.read(cx).section(), Section::Commands);
         assert!(window.try_find(("command", 0usize)).is_some());
-        assert!(window.try_find("help-filter").is_some());
+        assert!(window.try_find("help-search").is_some());
+        assert!(
+            window.try_find("help-filter").is_none(),
+            "the page has no filter of its own: the one search field is the sheet's"
+        );
         window.click(("help-section", 2usize), cx);
         assert_eq!(help.read(cx).section(), Section::Tools);
         assert!(window.try_find(("tool", 2usize)).is_some(), "three tools");
@@ -624,8 +637,8 @@ pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         assert!(window.try_find("mark").is_some(), "the mark");
         assert!(window.try_find("notices").is_some(), "the notices list");
         assert!(
-            window.try_find("help-filter").is_none(),
-            "nothing to filter"
+            window.try_find("help-search").is_some(),
+            "About has the search field too, for the other sections"
         );
     })
     .unwrap();
@@ -634,5 +647,111 @@ pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         handle,
         out,
         &super::golden::named("app-help-about", dark),
+    );
+    a_query_finds_keys_commands_and_tools_together(&mut cx, handle, &help, out, dark);
+}
+
+/// One search narrows Keys, Commands and What each tool does together, each
+/// under its section's heading, whichever section is on show; About is not
+/// searched; `esc` clears the search and then closes the sheet.
+fn a_query_finds_keys_commands_and_tools_together(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    help: &Entity<help_sheet::HelpSheet>,
+    out: &Path,
+    dark: bool,
+) {
+    // The sheet is on About: a search leaves it for the rows it found.
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert_eq!(help.read(cx).section(), Section::About);
+        assert!(window.try_find("about").is_some());
+        help.update(cx, |help, cx| help.set_search("settings", window, cx));
+    })
+    .unwrap();
+    frame(cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(window.try_find("about").is_none(), "About is not searched");
+        // `/settings` and the key that opens Settings, from the one field.
+        let keys = lulu_app::help::key_groups("settings");
+        assert!(!keys.is_empty(), "a key holds the word");
+        for (context, _) in &keys {
+            assert!(
+                window.try_find((context.name(), 0usize)).is_some(),
+                "{} keys are listed",
+                context.name()
+            );
+        }
+        let commands = lulu_app::help::command_rows("settings");
+        let at = commands.iter().position(|row| row.name == "/settings");
+        let at = at.expect("the command holds the word");
+        assert!(window.try_find(("command", at)).is_some(), "/settings");
+        assert!(window.try_find("help-nothing").is_none());
+    })
+    .unwrap();
+
+    // A key by its spelling, a tool by a word of its description.
+    cx.update_window(handle.into(), |_, window, cx| {
+        help.update(cx, |help, cx| help.set_search("⌘O", window, cx));
+    })
+    .unwrap();
+    frame(cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        let keys = lulu_app::help::key_groups("⌘O");
+        assert!(keys
+            .iter()
+            .flat_map(|(_, keys)| keys)
+            .any(|key| key.label() == "⌘O"));
+        assert!(window.try_find((keys[0].0.name(), 0usize)).is_some());
+    })
+    .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        help.update(cx, |help, cx| help.set_search("diff", window, cx));
+    })
+    .unwrap();
+    frame(cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(window.try_find(("tool", 0usize)).is_some(), "Edit: a diff");
+        assert!(window.try_find(("tool", 1usize)).is_none());
+    })
+    .unwrap();
+
+    // Nothing matches: a line says so.
+    cx.update_window(handle.into(), |_, window, cx| {
+        help.update(cx, |help, cx| help.set_search("zzzz", window, cx));
+    })
+    .unwrap();
+    frame(cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(window.try_find("help-nothing").is_some());
+        assert!(window.try_find(("tool", 0usize)).is_none());
+    })
+    .unwrap();
+
+    // The board: the three lists together under their section's heading.
+    cx.update_window(handle.into(), |_, window, cx| {
+        help.update(cx, |help, cx| help.set_search("file", window, cx));
+    })
+    .unwrap();
+    save(
+        cx,
+        handle,
+        out,
+        &super::golden::named("app-help-search", dark),
+    );
+
+    // `esc` clears the search, the About section is back, and the next `esc`
+    // closes the sheet.
+    press(cx, handle, "escape");
+    frame(cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert_eq!(help.read(cx).query(), "");
+        assert!(window.try_find("about").is_some(), "back on About");
+    })
+    .unwrap();
+    assert!(cx.update(|cx| help_sheet::current(cx).is_some()));
+    press(cx, handle, "escape");
+    assert!(
+        cx.update(|cx| help_sheet::current(cx).is_none()),
+        "the second esc closes the sheet"
     );
 }

@@ -2,8 +2,9 @@
 //! and their rows, all read from the places that own them: the keymap
 //! ([`crate::keymap::BINDINGS`]), the builtin commands
 //! (`agent::commands::Builtin`), the tools' own metadata
-//! ([`crate::catalog::Catalog`]) and the product's identity. A filter narrows
-//! the Keys and Commands lists.
+//! ([`crate::catalog::Catalog`]) and the product's identity. A search narrows the
+//! lists of Keys, Commands and What each tool does together; About is not
+//! searched.
 
 use std::sync::OnceLock;
 
@@ -34,12 +35,6 @@ impl Section {
             Self::Tools => "What each tool does",
             Self::About => "About Lulu",
         }
-    }
-
-    /// Whether the section is a list a filter narrows.
-    #[must_use]
-    pub const fn filterable(self) -> bool {
-        !matches!(self, Self::About)
     }
 
     /// The line under the list.
@@ -234,8 +229,28 @@ mod tests {
         );
     }
 
+    /// One query narrows Keys and Commands together: a key by its spelling, a
+    /// command by its name, and both by a word they share.
     #[test]
-    fn a_filter_keeps_the_rows_whose_words_hold_it() {
+    fn one_query_finds_a_key_and_a_command_together() {
+        let open = key_groups("⌘O");
+        assert!(
+            open.iter()
+                .flat_map(|(_, keys)| keys)
+                .any(|key| key.label() == "⌘O"),
+            "a key is found by its spelling"
+        );
+        assert!(command_rows("/settings")
+            .iter()
+            .any(|row| row.name == "/settings"));
+        assert!(!key_groups("settings").is_empty());
+        assert!(command_rows("settings")
+            .iter()
+            .any(|row| row.name == "/settings"));
+    }
+
+    #[test]
+    fn a_query_keeps_the_rows_whose_words_hold_it() {
         let groups = key_groups("review");
         let words: Vec<String> = groups
             .iter()
