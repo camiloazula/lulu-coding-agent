@@ -172,62 +172,64 @@ impl SettingsSheet {
                 )),
                 t,
             ),
-            kit::field(
-                "editor-notifications",
-                "Notifications",
-                kit::switch(
-                    "editor-notifications-switch",
-                    app.notifications(),
-                    "Notifications",
-                    t,
-                    SettingsSheet::on_switch(cx, |settings, on, cx| {
-                        settings.backend.saver.change(move |cfg| cfg.app.notifications = Some(on));
-                        settings.written(None, cx);
-                        // Turned on, it asks macOS at once if macOS has not
-                        // been asked, so the first notice is never the ask.
-                        if on {
-                            authorization::refresh(cx);
-                        }
-                    }),
-                ),
-                Some((
-                    "A finished turn or a waiting question posts a notification while the window is not in front.".to_string(),
-                    Tone::Hint,
-                )),
-                t,
-            ),
-            kit::field(
-                "editor-macos",
-                "macOS",
-                h_flex()
-                    .gap(gpui_kit::px(10.))
-                    .items_center()
-                    .child(kit::note("editor-macos-words", macos.words, macos.tone, t))
-                    .children(macos.buttons.iter().copied().map(|button| {
-                        kit::button(button.id(), button.label(), Kind::Plain, t, move |_, _, cx| {
-                            match button {
-                                Button::Ask => authorization::refresh(cx),
-                                Button::OpenSystemSettings => authorization::open_system_settings(),
-                            }
-                        })
-                    })),
-                None,
-                t,
-            ),
-            kit::field(
-                "editor-sound",
-                "Sound",
-                kit::switch(
-                    "editor-sound-switch",
-                    app.sound(),
-                    "Sound",
-                    t,
-                    SettingsSheet::on_switch(cx, |settings, on, cx| {
-                        settings.backend.saver.change(move |cfg| cfg.app.sound = Some(on));
-                        settings.written(None, cx);
-                    }),
-                ),
-                Some(("Off unless you turn it on.".to_string(), Tone::Hint)),
+            kit::rows(
+                vec![
+                    kit::row(
+                        "editor-notifications",
+                        "Notifications",
+                        kit::switch(
+                            "editor-notifications-switch",
+                            app.notifications(),
+                            "Notifications",
+                            t,
+                            SettingsSheet::on_switch(cx, |settings, on, cx| {
+                                settings.backend.saver.change(move |cfg| cfg.app.notifications = Some(on));
+                                settings.written(None, cx);
+                                // Turned on, it asks macOS at once if macOS has not
+                                // been asked, so the first notice is never the ask.
+                                if on {
+                                    authorization::refresh(cx);
+                                }
+                            }),
+                        ),
+                        Some("A finished turn or a waiting question posts a notification while the window is not in front."),
+                        t,
+                    ),
+                    kit::field(
+                        "editor-macos",
+                        "macOS",
+                        h_flex()
+                            .gap(gpui_kit::px(10.))
+                            .items_center()
+                            .child(kit::note("editor-macos-words", macos.words, macos.tone, t))
+                            .children(macos.buttons.iter().copied().map(|button| {
+                                kit::button(button.id(), button.label(), Kind::Plain, t, move |_, _, cx| {
+                                    match button {
+                                        Button::Ask => authorization::refresh(cx),
+                                        Button::OpenSystemSettings => authorization::open_system_settings(),
+                                    }
+                                })
+                            })),
+                        None,
+                        t,
+                    ),
+                    kit::row(
+                        "editor-sound",
+                        "Sound",
+                        kit::switch(
+                            "editor-sound-switch",
+                            app.sound(),
+                            "Sound",
+                            t,
+                            SettingsSheet::on_switch(cx, |settings, on, cx| {
+                                settings.backend.saver.change(move |cfg| cfg.app.sound = Some(on));
+                                settings.written(None, cx);
+                            }),
+                        ),
+                        Some("Off unless you turn it on."),
+                        t,
+                    ),
+                ],
                 t,
             ),
         ];
@@ -290,22 +292,25 @@ impl SettingsSheet {
         let shown = format!("{}/logs", self.backend.home);
         let mut body = vec![
             kit::note("logs-note", logs::NOTE, Tone::Muted, t),
-            kit::field(
-                "logs-logging",
-                logs::LOGGING.label,
-                kit::switch(
-                    "logs-logging-switch",
-                    config.logger.enabled(),
+            kit::rows(
+                vec![kit::row(
+                    "logs-logging",
                     logs::LOGGING.label,
+                    kit::switch(
+                        "logs-logging-switch",
+                        config.logger.enabled(),
+                        logs::LOGGING.label,
+                        t,
+                        SettingsSheet::on_switch(cx, |settings, _, cx| {
+                            settings.backend.saver.with_docs(|cfg, global, writer| {
+                                logs::toggle_logging(cfg, global, writer);
+                            });
+                            settings.written(None, cx);
+                        }),
+                    ),
+                    Some(&logs::logging_description(&self.backend.home)),
                     t,
-                    SettingsSheet::on_switch(cx, |settings, _, cx| {
-                        settings.backend.saver.with_docs(|cfg, global, writer| {
-                            logs::toggle_logging(cfg, global, writer);
-                        });
-                        settings.written(None, cx);
-                    }),
-                ),
-                Some((logs::logging_description(&self.backend.home), Tone::Hint)),
+                )],
                 t,
             ),
             kit::field(
@@ -352,40 +357,45 @@ impl SettingsSheet {
             Tone::Muted,
             t,
         ));
-        body.push(kit::field(
-            "telemetry-enabled",
-            logs::TELEMETRY_ENABLED.label,
-            kit::switch(
-                "telemetry-enabled-switch",
-                telemetry.enabled,
-                logs::TELEMETRY_ENABLED.label,
-                t,
-                SettingsSheet::on_switch(cx, |settings, _, cx| {
-                    settings.backend.saver.with_docs(|cfg, global, writer| {
-                        logs::toggle_telemetry_enabled(cfg, global, writer);
-                    });
-                    settings.written(None, cx);
-                }),
-            ),
-            None,
-            t,
-        ));
-        body.push(kit::field(
-            "telemetry-payloads",
-            logs::TELEMETRY_PAYLOADS.label,
-            kit::switch(
-                "telemetry-payloads-switch",
-                telemetry.capture_payloads,
-                logs::TELEMETRY_PAYLOADS.label,
-                t,
-                SettingsSheet::on_switch(cx, |settings, _, cx| {
-                    settings.backend.saver.with_docs(|cfg, global, writer| {
-                        logs::toggle_capture_payloads(cfg, global, writer);
-                    });
-                    settings.written(None, cx);
-                }),
-            ),
-            Some((logs::PAYLOADS_DESCRIPTION.to_string(), Tone::Hint)),
+        body.push(kit::rows(
+            vec![
+                kit::row(
+                    "telemetry-enabled",
+                    logs::TELEMETRY_ENABLED.label,
+                    kit::switch(
+                        "telemetry-enabled-switch",
+                        telemetry.enabled,
+                        logs::TELEMETRY_ENABLED.label,
+                        t,
+                        SettingsSheet::on_switch(cx, |settings, _, cx| {
+                            settings.backend.saver.with_docs(|cfg, global, writer| {
+                                logs::toggle_telemetry_enabled(cfg, global, writer);
+                            });
+                            settings.written(None, cx);
+                        }),
+                    ),
+                    None,
+                    t,
+                ),
+                kit::row(
+                    "telemetry-payloads",
+                    logs::TELEMETRY_PAYLOADS.label,
+                    kit::switch(
+                        "telemetry-payloads-switch",
+                        telemetry.capture_payloads,
+                        logs::TELEMETRY_PAYLOADS.label,
+                        t,
+                        SettingsSheet::on_switch(cx, |settings, _, cx| {
+                            settings.backend.saver.with_docs(|cfg, global, writer| {
+                                logs::toggle_capture_payloads(cfg, global, writer);
+                            });
+                            settings.written(None, cx);
+                        }),
+                    ),
+                    Some(logs::PAYLOADS_DESCRIPTION),
+                    t,
+                ),
+            ],
             t,
         ));
         body.push(kit::field(

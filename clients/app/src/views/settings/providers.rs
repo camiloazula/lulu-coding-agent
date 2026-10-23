@@ -524,7 +524,6 @@ impl SettingsSheet {
 
         let fields = v_flex()
             .gap(px(12.))
-            .max_w(px(620.))
             .child(kit::field(
                 "provider-name",
                 "Name",
@@ -568,17 +567,22 @@ impl SettingsSheet {
                 t,
             ))
             .when(is_openai, |column| {
-                column.child(kit::field(
-                    "provider-strict",
-                    "Strict tool calls",
-                    kit::switch(
-                        "provider-strict-switch",
-                        strict,
+                column.child(kit::rows(
+                    vec![kit::row(
+                        "provider-strict",
                         "Strict tool calls",
+                        kit::switch(
+                            "provider-strict-switch",
+                            strict,
+                            "Strict tool calls",
+                            t,
+                            SettingsSheet::on_switch(cx, |settings, _, cx| {
+                                settings.flip_strict(cx);
+                            }),
+                        ),
+                        Some(STRICT_DETAIL),
                         t,
-                        SettingsSheet::on_switch(cx, |settings, _, cx| settings.flip_strict(cx)),
-                    ),
-                    Some((STRICT_DETAIL.to_string(), Tone::Hint)),
+                    )],
                     t,
                 ))
             })
