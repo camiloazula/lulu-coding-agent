@@ -480,6 +480,11 @@ mod macos {
             commands::run(context);
             return;
         }
+        // `-- cards`: the question, shell and aside cards and the esc ladder.
+        if std::env::args().nth(1).as_deref() == Some("cards") {
+            cards::run(context);
+            return;
+        }
         // `-- files`: the `@` file picker's board and flows.
         if std::env::args().nth(1).as_deref() == Some("files") {
             for dark in [true, false] {

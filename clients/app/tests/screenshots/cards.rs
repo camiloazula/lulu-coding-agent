@@ -984,6 +984,16 @@ fn a_question_never_takes_the_keyboard_from_a_sheet(mut cx: HeadlessAppContext) 
     cx.update(lulu_app::keymap::bind);
     agent.begin(&mut cx, "work");
     for help in [false, true] {
+        // The review pane is open under the sheet, and gives way to the
+        // question: it must not take the keyboard from the sheet on its way out.
+        cx.update_window(agent.handle.into(), |_, window, cx| {
+            ws.update(cx, |ws, cx| {
+                ws.open_pane(lulu_app::views::Tab::Steps, window, cx);
+            });
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.update(|cx| assert!(ws.read(cx).pane_open(), "the pane is open"));
         // The sheet goes up with the turn running; the question arrives under it.
         cx.update(|cx| {
             if help {
@@ -1010,6 +1020,12 @@ fn a_question_never_takes_the_keyboard_from_a_sheet(mut cx: HeadlessAppContext) 
         let before = agent.seen().len();
         cx.update(|cx| {
             assert!(ws.read(cx).question().is_some(), "still waiting");
+            assert!(!ws.read(cx).pane_open(), "the pane gave way");
+            assert_eq!(
+                ws.read(cx).composer_text(cx),
+                "",
+                "the composer took no letters"
+            );
             assert!(
                 lulu_app::views::settings::current(cx).is_some() != help
                     && lulu_app::views::help::current(cx).is_some() == help,

@@ -495,6 +495,31 @@ pub(crate) fn then_queue_a_revert_during_a_turn(
         Some("Revert d.txt".to_string()),
         "kept: it is still held"
     );
+    // `⌘Q` under the window's Help sheet goes through the session's quit
+    // guard: it says the revert would be dropped, and the sheet is gone so
+    // that the notice is seen.
+    cx.update(lulu_app::keymap::bind);
+    cx.update(|cx| lulu_app::views::help::open(lulu_app::help::Section::Keys, cx));
+    settle(cx, handle);
+    cx.update(|cx| assert!(lulu_app::views::help::current(cx).is_some(), "Help is up"));
+    cx.update_window(handle, |_, window, cx| window.press("cmd-q", cx))
+        .unwrap();
+    settle(cx, handle);
+    cx.update(|cx| {
+        assert!(
+            lulu_app::views::help::current(cx).is_none(),
+            "the sheet went"
+        );
+        assert!(
+            ws.read(cx)
+                .notices
+                .iter()
+                .any(|notice| notice.contains("quitting drops it: quit again to quit")),
+            "the guard spoke: {:?}",
+            ws.read(cx).notices
+        );
+        assert_eq!(ws.read(cx).queued_run(), Some("Revert d.txt".to_string()));
+    });
     // A message written after the revert was confirmed goes behind it: its
     // turn never runs on the file the person asked to have put back.
     cx.update(|cx| {

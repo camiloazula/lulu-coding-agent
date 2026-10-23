@@ -12,6 +12,7 @@
 //! it is up, and the app's own (`⌘,`, `⌘Q`, `⌘W`, `esc`, the menu bar) still
 //! are. A turn goes on underneath.
 
+use agent::commands::Builtin;
 use gpui_kit::component::input::Escape;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -214,7 +215,7 @@ impl Shell {
             settings.update(cx, |settings, cx| settings.show(show, window, cx));
             return settings;
         }
-        self.give_way(window, cx);
+        self.clear_for_sheet(window, cx);
         let settings = cx.new(|cx| SettingsSheet::new(backend, show, window, cx));
         let closing = cx.subscribe_in(&settings, window, Self::sheet_closed);
         self.sheet = Some(Sheet {
@@ -236,7 +237,7 @@ impl Shell {
             help.update(cx, |help, cx| help.show(section, window, cx));
             return;
         }
-        self.give_way(window, cx);
+        self.clear_for_sheet(window, cx);
         let help = cx.new(|cx| HelpSheet::new(section, window, cx));
         let closing = cx.subscribe_in(&help, window, Self::sheet_closed);
         self.sheet = Some(Sheet {
@@ -246,10 +247,22 @@ impl Shell {
         cx.notify();
     }
 
-    /// The sheet that is up is replaced: what it holds in hand is saved.
-    fn give_way(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// A sheet is about to open, the one place both pages come through:
+    /// overlays show one at a time (§9.12), so what else is up closes first,
+    /// as `esc` would close it, and the sheet that is up (Help for Settings)
+    /// is replaced, what it holds in hand saved. Left up, a palette or a menu
+    /// would be drawn behind the sheet with no keyboard when it closed.
+    fn clear_for_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(sheet) = self.sheet.take() {
             sheet.give_way(window, cx);
+        }
+        self.close_menu(cx);
+        self.end_cycle(cx);
+        self.finish_rename(false, window, cx);
+        // A close that asks is kept, as `esc` keeps it.
+        self.answer_close(false, window, cx);
+        if let Some(front) = self.front().cloned() {
+            front.update(cx, |ws, cx| ws.close_overlays(window, cx));
         }
     }
 
@@ -258,6 +271,21 @@ impl Shell {
         if let Some(sheet) = &self.sheet {
             sheet.close(window, cx);
         }
+    }
+
+    /// `⌘Q` under the sheet goes through the session in front, which guards a
+    /// revert or a commit queued for the end of the turn. The guard speaks in
+    /// the session's notice, behind the scrim: with one queued the sheet goes
+    /// first, so that the notice is seen. Whether a session took it; with none
+    /// the app's own quit does.
+    fn quit_under_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let guarded = self
+            .front()
+            .is_some_and(|front| front.read(cx).queued_run().is_some());
+        if guarded {
+            self.close_sheet(window, cx);
+        }
+        self.run(Act::Command(Builtin::Exit), window, cx)
     }
 
     /// The sheet answered that it is closed: it goes, and the session in front
@@ -350,9 +378,15 @@ pub(super) fn render(
             }
         }))
         .on_action(cx.listener(|shell, action: &Do, window, cx| {
-            if action.0 == Act::CloseTop {
-                shell.close_sheet(window, cx);
-            } else {
+            let heard = match action.0 {
+                Act::CloseTop => {
+                    shell.close_sheet(window, cx);
+                    true
+                }
+                Act::Command(Builtin::Exit) => shell.quit_under_sheet(window, cx),
+                _ => false,
+            };
+            if !heard {
                 cx.propagate();
             }
         }))

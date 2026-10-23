@@ -145,7 +145,8 @@ pub(super) fn any(ws: &Workspace) -> bool {
 /// with keys that do nothing. Before a frame is drawn.
 pub(super) fn sync(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
     // A question is answered in the conversation, as the TUI's closes its
-    // detail view for one: the pane gives way when a new one arrives.
+    // detail view for one: the pane gives way when a new one arrives. Under
+    // the window's sheet it gives way without taking the keyboard.
     let arrived = ws
         .conversation
         .question
@@ -156,7 +157,11 @@ pub(super) fn sync(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Wor
         && !ws.pane_run_waits()
         && ws.transcript.cards.met != arrived
     {
-        ws.close_pane(window, cx);
+        if ws.sheet_open(cx) {
+            ws.close_pane_keeping_focus(cx);
+        } else {
+            ws.close_pane(window, cx);
+        }
     }
     let editor = ws.composer_editor();
     let surface = ws.surface_open(cx);
@@ -223,7 +228,7 @@ impl Workspace {
     }
 
     /// The window this session is one of has Settings or Help up.
-    fn sheet_open(&self, cx: &App) -> bool {
+    pub(in crate::views) fn sheet_open(&self, cx: &App) -> bool {
         self.shell()
             .is_some_and(|shell| shell.read(cx).sheet_open())
     }
@@ -236,11 +241,16 @@ impl Workspace {
 
     /// What is on screen that `esc` could answer, for the ladder the TUI also
     /// walks (`agent::ladder`).
-    pub(in crate::views) fn ladder_rung(&self, typed: bool) -> ladder::Rung {
+    pub(in crate::views) fn ladder_rung(&self, typed: bool, cx: &App) -> ladder::Rung {
+        // The window's sheet is a surface above all of it: the keys never
+        // reach the conversation under it, but if one does, it answers and
+        // closes nothing.
+        let sheet = self.sheet_open(cx);
         ladder::escape(ladder::Escape {
             // The pane is the TUI's detail view: it closes first.
-            detail: self.pane_covers(),
-            surface: self.palette.is_some()
+            detail: self.pane_covers() && !sheet,
+            surface: sheet
+                || self.palette.is_some()
                 || self.composer.open.is_some()
                 || self.files_open()
                 || self.inspector_open()

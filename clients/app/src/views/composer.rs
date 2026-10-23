@@ -636,7 +636,7 @@ impl Workspace {
     /// two seconds. Whether it did anything.
     pub(in crate::views) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         use agent::ladder::Rung;
-        let rung = self.ladder_rung(!self.composer.text(cx).is_empty());
+        let rung = self.ladder_rung(!self.composer.text(cx).is_empty(), cx);
         if rung != Rung::Clear {
             self.composer.esc_armed = None;
         }
@@ -656,9 +656,10 @@ impl Workspace {
                     self.close_files(window, cx);
                 } else if self.lightbox_open() {
                     self.close_lightbox(window, cx);
-                } else {
+                } else if self.composer.open.is_some() {
                     self.close_popover(window, cx);
                 }
+                // Else the window's sheet, which the shell closes.
                 true
             }
             Rung::Deny | Rung::Shell | Rung::Aside => self.escape_card(rung, window, cx),
