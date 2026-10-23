@@ -319,8 +319,10 @@ const SETTINGS: [Setting; 12] = [
     },
 ];
 
+/// The Settings group's entries, with the values the tray holds when it has
+/// them: the Settings sheet's search holds none, and matches no value.
 #[must_use]
-pub fn setting_entries(values: &SettingValues) -> Vec<Entry> {
+pub fn setting_entries(values: Option<&SettingValues>) -> Vec<Entry> {
     SETTINGS
         .iter()
         .map(|setting| Entry {
@@ -333,7 +335,7 @@ pub fn setting_entries(values: &SettingValues) -> Vec<Entry> {
             key: None,
             description: setting.description.to_string(),
             aliases: Vec::new(),
-            value: (setting.value)(values),
+            value: values.map_or_else(String::new, |values| (setting.value)(values)),
             words: String::new(),
             archived: false,
         })
@@ -365,7 +367,7 @@ pub fn find_settings(query: &str) -> Vec<SettingHit> {
     if query.trim().is_empty() {
         return Vec::new();
     }
-    let entries = setting_entries(&SettingValues::default());
+    let entries = setting_entries(None);
     let (rows, _) = matching(
         &entries,
         query,
@@ -458,7 +460,7 @@ fn act_entries() -> Vec<Entry> {
 #[must_use]
 pub fn entries(catalog: &Catalog, values: &SettingValues, sessions: &[SessionMeta]) -> Vec<Entry> {
     let mut entries: Vec<Entry> = menus::commands().map(Entry::command).collect();
-    entries.extend(setting_entries(values));
+    entries.extend(setting_entries(Some(values)));
     entries.extend(view_entries());
     entries.extend(act_entries());
     entries.extend(catalog.skills.iter().map(|skill| Entry {
@@ -862,5 +864,11 @@ mod tests {
         assert!(find_settings("archived").is_empty());
         assert!(find_settings("worktree").is_empty());
         assert!(find_settings("zzzz").is_empty());
+        // The sheet holds no values: the palette shows `none` for an empty
+        // effort, and the sheet must not find Reasoning by it (letters of
+        // `none` found apart in other rows are the palette's rule).
+        assert!(find_settings("none")
+            .iter()
+            .all(|hit| hit.row != "Reasoning"));
     }
 }

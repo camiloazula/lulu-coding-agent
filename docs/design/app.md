@@ -1179,7 +1179,7 @@ provider's form from a link included (it is shown, not entered), so nothing is
 taken from a form, and choosing a section (a click, or a row found) hands the
 keyboard to the field. In Settings it matches the palette's `Section › Row` index, the rows
 `palette::setting_entries` lists (the sidebar's views and the worktree item
-are the palette's, not the sheet's), with the palette's rules
+are the palette's, not the sheet's; the sheet holds none of the values the palette shows at the right of a row, so it matches the name only), with the palette's rules
 (`agent::commands::fuzzy`: starts with, holds, letters apart; `palette::find_settings`
 is `palette::matching` over that index). While the field holds text the
 section list gives way to the rows found, best first and grouped under their
@@ -1297,7 +1297,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the thirty boards again and writes the references that no longer match
+renders the thirty-one boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -1316,7 +1316,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Thirty boards, sixty references (each board is `app-<name>-dark.png` and
+Thirty-one boards, sixty-two references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
