@@ -1,13 +1,12 @@
-# Pins the toolchain rustup uses in this repo to the one CI runs (see
-# .github/workflows/ci.yml). Clippy's lint set changes every release, so a
-# floating `stable` locally and a pinned version in CI produce different
-# `cargo lint` verdicts. Bump this and the `RUSTUP_TOOLCHAIN` values in
-# .github/workflows/ci.yml together; CI sets that env var per job because
-# this file would otherwise override the action's `rustup default` (and the
-# msrv job must stay on 1.95).
+# The one Rust this repo builds with, everywhere: every `cargo` and `just`
+# here, the gates, and CI (which sets `RUSTUP_TOOLCHAIN` to the same version in
+# .github/workflows/{ci,coverage}.yml, because the install action's `rustup
+# default` would otherwise outrank this file). It is also the minimum
+# supported version (`rust-version` in Cargo.toml), so no gate needs a second
+# compiler. Bump all of them together, to the newest stable.
 #
 # Note: a Homebrew-installed rustc/cargo earlier on PATH ignores this file;
 # rustup's ~/.cargo/bin must come first for the pin to take effect.
 [toolchain]
-channel = "1.97.1"
-components = ["rustfmt", "clippy"]
+channel = "1.99.1"
+components = ["rustfmt", "clippy", "llvm-tools-preview"]

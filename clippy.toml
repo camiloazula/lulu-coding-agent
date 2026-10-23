@@ -1,7 +1,6 @@
-# Minimum supported Rust version. Stops clippy from suggesting APIs newer
-# than what we commit to building on, and keeps lint behaviour stable across
-# contributor toolchains.
-msrv = "1.95"
+# The minimum supported Rust version is `rust-version` in Cargo.toml, which
+# clippy reads: it stops clippy suggesting APIs newer than that version, and
+# `incompatible_msrv` fails on any it finds.
 
 # unwrap/expect/panic are idiomatic inside tests — only flag them in
 # production code paths.

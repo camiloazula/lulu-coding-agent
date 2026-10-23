@@ -1,25 +1,24 @@
 # Run `just <target>`. Install just with `brew install just`.
 #
-# Recipes name their packages with `-p`, never `--workspace`: the desktop app
-# (`lulu-app`) is built on GPUI, which takes minutes and a Mac to compile, so
-# only the app's own recipes (`clippy-app`, `test-app`, `run-app`, `bundle`) build it.
-# `clients/cli/tests/architecture.rs` keeps `core` naming every other package.
-
-core := "-p lulu -p acp -p agent -p model -p providers -p capabilities-core -p config -p secure-storage -p credential-store -p keyed-http -p telemetry -p tool-macro -p redaction -p lulu-sdk -p capability-io -p capability-permission -p capability-memory -p sessions -p capability-redaction -p capability-sanitizer -p capability-grounding -p capability-compaction -p capability-workspace-context -p capability-skills -p capability-code -p capability-browser -p capability-mcp -p capability-tool-search -p capability-vision -p capability-web-fetch -p web-search-core -p capability-web-search-ddg -p capability-web-search-exa -p capability-web-search-langsearch -p capability-web-search-tavily -p http-host -p sdk-agent"
-app := "-p lulu-app"
+# Every recipe that builds builds the whole workspace, the desktop app
+# included, with the one Rust in rust-toolchain.toml.
 
 # Plain `just` lists the available recipes.
 _default:
     @just --list --unsorted
 
-# Full local gate: format, lint, test. Never builds the app.
-verify: format-check lint test
+# The gate, and the only one (CONTRIBUTING.md). It compiles twice: clippy's
+# check pass, and one instrumented build of every test, which runs them and
+# measures coverage.
+# Every check: format, clippy, tests with coverage, dependencies, notices.
+verify: format-check lint coverage deny notices-check
 
-# The clippy gate (the `cargo lint` alias in .cargo/config.toml runs the same).
+# The `cargo lint` alias in .cargo/config.toml runs the same.
+# Clippy on the whole workspace, warnings denied.
 lint:
-    cargo clippy {{core}} --all-targets --all-features -- -D warnings
+    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
-# Fail if anything isn't rustfmt-clean (the app included: rustfmt compiles nothing).
+# Fail if anything isn't rustfmt-clean.
 format-check:
     cargo fmt --all --check
 
@@ -27,44 +26,37 @@ format-check:
 format:
     cargo fmt --all
 
-# Tests. `--locked`: fail if Cargo.lock would need updating.
+# `just verify` runs them again in its one instrumented build. `--locked`:
+# fail if Cargo.lock would need updating. The app's screenshot test writes its
+# boards to target/screenshots/ and compares them with docs/design/app-screens/;
+# a change to what the app draws is `cargo test -p lulu-app --test screenshots
+# -- bless`, and the diff read in review.
+# Every test, without coverage: quicker while working.
 test:
-    cargo test {{core}} --all-features --locked
+    cargo test --workspace --all-features --locked
 
-# `cargo check` on the minimum supported Rust version.
-msrv:
-    rustup run 1.95 cargo check {{core}} --all-targets --all-features --locked
+# Raise the floor as coverage lands, never lower it to pass. A failing test
+# fails it too. The app's files are not counted: its views are checked by its
+# screenshot test, not by lines. Only the last run's coverage data is removed,
+# not the build (`--no-clean`): cargo rebuilds what changed, so a run after a
+# small change does not compile the whole workspace again.
+# Every test, run once in an instrumented build, with the line-coverage floor.
+coverage:
+    cargo llvm-cov clean --profraw-only
+    cargo llvm-cov --no-clean --workspace --all-features --locked --ignore-filename-regex 'clients/app/' --fail-under-lines 70
 
-# Dependency gates: licences, bans, sources and RustSec advisories (deny.toml),
-# over the whole graph, the app's included (metadata only, no build).
+# Metadata only, no build.
+# Dependency gates (deny.toml): licences, bans, sources, RustSec advisories.
 deny:
     cargo deny check
 
-# Line coverage, with the floor main must keep. The app is not counted: its
-# views are checked by its own screenshot test.
-# Needs `cargo install cargo-llvm-cov` and `rustup component add llvm-tools-preview`.
-coverage:
-    cargo llvm-cov {{core}} --all-features --locked --fail-under-lines 70
-
 # See the ratcheted unwrap()/expect() debt that the gate currently defers.
 debt:
-    cargo clippy {{core}} --all-targets --all-features 2>&1 | grep -c '^warning:' || true
-
-# Clippy for the desktop app, warnings denied. Slow (GPUI); run on its own.
-clippy-app:
-    cargo clippy {{app}} --all-targets -- -D warnings
-
-# The desktop app's tests: its unit tests, and the headless screenshot test
-# (macOS), which renders each board of docs/design/app.md §11, dark and light,
-# into target/screenshots/ and compares it with docs/design/app-screens/ (a
-# change to what the app draws is `cargo test -p lulu-app --test screenshots --
-# bless`, and the diff read in review). Slow (GPUI); run on its own.
-test-app:
-    cargo test {{app}} --locked
+    cargo clippy --workspace --all-targets --all-features 2>&1 | grep -c '^warning:' || true
 
 # Open the desktop app on the configured model.
 run-app:
-    cargo run {{app}}
+    cargo run -p lulu-app
 
 # The bundle is also what lets the system deliver notifications (CONTRIBUTING.md,
 # "The app bundle"). macOS only; needs Xcode's command line tools (`sips`,
@@ -75,7 +67,7 @@ run-app:
 # count), never from a path it assumes.
 # Build the desktop app as <target>/bundle/Lulu.app, with an ad hoc seal and no developer.
 bundle target=`cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p'`:
-    cargo build {{app}} --profile dist --locked
+    cargo build -p lulu-app --profile dist --locked
     just _assemble {{target}}/dist/lulu-app {{ `cargo pkgid -p lulu-app | sed 's/.*@//'` }} {{target}}/bundle
 
 # Assemble `out`/Lulu.app around the binary `bin`: the Info.plist of

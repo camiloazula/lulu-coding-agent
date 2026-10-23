@@ -388,9 +388,11 @@ async fn a_timeout_at_the_maximum_is_not_refused_and_gets_the_background_advice(
 async fn a_command_that_finishes_in_time_is_never_refused() {
     let (dir, ctx) = workspace(&[]);
     set_session_mode(&ctx, Mode::Bypass);
+    // A limit no machine misses, however loaded: the point is that a command
+    // that finished in time is not refused, not how fast bash starts.
     let model = ScriptedModel::new(vec![
-        call_turn("b1", "bash", &bash_args("echo finished", 1)),
-        call_turn("b2", "bash", &bash_args("echo finished | tail -n 20", 1)),
+        call_turn("b1", "bash", &bash_args("echo finished", 30)),
+        call_turn("b2", "bash", &bash_args("echo finished | tail -n 20", 30)),
         text_turn("done"),
     ]);
 

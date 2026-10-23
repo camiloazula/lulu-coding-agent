@@ -664,7 +664,7 @@ badge and its notifications are written against the Metal path.
   two Apple targets and `x86_64-unknown-linux-gnu`, not Windows. *From:* epic
   #449, #451 (PR #468), #458 (PR #477). *Where:* `clients/app`, `deny.toml`'s
   `[graph]`, `THIRD-PARTY-NOTICES-lulu-app.md` (the union of the three
-  audited platforms). *Done when:* `just clippy-app` and `just test-app` pass on
+  audited platforms). *Done when:* `just verify` passes on
   Linux (the boards compared, or a Linux set of references) and on Windows, and
   the opener, the sound and the badge have a platform each.
 - **Re-check the zbus advisories on 2026-11-18.** `deny.toml` ignores

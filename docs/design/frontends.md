@@ -229,7 +229,7 @@ an incomplete turn; it prints no steps and no footer.
   (`sdk/agent/src/turn/tests`).
 - The app is tested by its **screenshot tests** (`clients/app/tests/screenshots.rs`
   and `tests/screenshots/`; `harness = false`, macOS only, run by `just
-  test-app`). A scripted session on a held clock is rendered headlessly, dark
+  verify`). A scripted session on a held clock is rendered headlessly, dark
   and light, and compared with a reference in `docs/design/app-screens/`
   (`golden.rs`; `-- bless` writes the ones that changed). The same files assert
   on rows by id, their `aria` label and value, and what a click or a key does

@@ -367,6 +367,10 @@ async fn a_bearer_token_value_reaches_the_server_as_an_authorization_header() {
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(std::sync::Mutex::new(String::new()));
     let seen_by_server = Arc::clone(&seen);
+    // The server says when the header arrives: the test waits for that, not
+    // for discovery to give up on the 401, whose pace is the client's.
+    let arrived = Arc::new(tokio::sync::Notify::new());
+    let arrived_at_server = Arc::clone(&arrived);
     tokio::spawn(async move {
         loop {
             let Ok((mut stream, _)) = listener.accept().await else {
@@ -377,6 +381,7 @@ async fn a_bearer_token_value_reaches_the_server_as_an_authorization_header() {
             let request = String::from_utf8_lossy(&buf[..read]).to_lowercase();
             if request.contains("authorization:") {
                 *seen_by_server.lock().unwrap() = request;
+                arrived_at_server.notify_one();
             }
             let _ = stream
                 .write_all(
@@ -405,7 +410,9 @@ capabilities:
         capability.state.clone(),
         false,
     );
-    wait_for_refresh(&capability.state).await;
+    tokio::time::timeout(Duration::from_secs(30), arrived.notified())
+        .await
+        .expect("the server saw no Authorization header");
     let request = seen.lock().unwrap().clone();
     assert!(
         request.contains("authorization: bearer coco_secret\r\n"),

@@ -394,7 +394,7 @@ It measures one model with one prompt: it is how the verification of an engine
 ## Install
 
 LULU is built from source on your machine; there are no prebuilt
-binaries, installers or store listings. With Cargo (Rust 1.95 or newer):
+binaries, installers or store listings. With Cargo (Rust 1.99 or newer):
 
 ```bash
 cargo install --locked --git https://github.com/camiloazula/lulu-coding-agent lulu
@@ -415,7 +415,7 @@ just bundle
 open target/bundle/Lulu.app
 ```
 
-`just bundle` needs Rust 1.95, [`just`](https://github.com/casey/just) and
+`just bundle` needs Rust 1.99, [`just`](https://github.com/casey/just) and
 Xcode's command line tools; GPUI takes a few minutes to compile. It builds with
 its own `dist` profile, so the `lulu` that `cargo install` makes is unchanged.
 Drag `Lulu.app` to `/Applications` to keep it. The bundle is sealed ad hoc, with
@@ -569,12 +569,12 @@ project's config gives is refused until you set the address in your own config.
 
 ```bash
 just            # list recipes
-just verify     # format check, clippy, tests
+just verify     # the gate: format, clippy, tests with coverage, licences, notices
 just screenshots # regenerate docs/tour.gif and the stills from the headless UI tests
 ```
 
-The other gates (`just msrv`, `just deny`, `just coverage`) and the tools they
-need are in [CONTRIBUTING.md](CONTRIBUTING.md#the-gates).
+What `just verify` runs and the tools it needs are in
+[CONTRIBUTING.md](CONTRIBUTING.md#the-gates).
 
 Architecture and conventions are in [GUIDELINES.md](GUIDELINES.md); how to
 contribute is in [CONTRIBUTING.md](CONTRIBUTING.md); how to report a

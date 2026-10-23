@@ -247,7 +247,7 @@ pub fn decode(picture: &Picture, size: Size) -> Result<Decoded, String> {
     };
     let mut pixels = shown.into_rgba8();
     // GPUI draws BGRA.
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     let bytes = pixels.as_raw().len();

@@ -38,6 +38,7 @@ cast_possible_wrap = "allow"         # we target 64-bit; usize→u32 wrap is moo
 struct_excessive_bools = "allow"     # config flags don't benefit from an enum
 items_after_statements = "allow"     # localised helper fns inside callers are fine
 match_wildcard_for_single_variants = "allow"  # forwards-compat against new variants
+assert_is_empty = "allow"            # new in 1.99: `assert!(v.is_empty())` would become `assert_eq!(v, [] as [T; 0])`, which reads worse
 needless_continue = "allow"          # explicit `continue` reads cleaner in long loops
 needless_pass_by_value = "allow"     # we pass owned data into builders by design
 struct_field_names = "allow"         # repeated prefixes match domain vocabulary
@@ -112,7 +113,7 @@ edition = "2021"
 authors = ["Camilo Azula"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/camiloazula/lulu-coding-agent"
-rust-version = "1.95"
+rust-version = "1.99"
 
 [workspace.dependencies]
 # async

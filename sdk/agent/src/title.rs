@@ -79,7 +79,6 @@ async fn name_branch(memory: &dyn SessionMemory, session_id: &str, title: &str) 
 mod tests {
     use std::path::Path;
 
-    use capabilities_core::SessionMemory as _;
     use capability_memory::FileMemory;
     use model::Message;
 

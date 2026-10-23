@@ -25,12 +25,14 @@
 //! The scan follows each crate's module tree from its library and binary
 //! roots and skips `#[cfg(test)]` items, so test doubles are fine.
 //!
-//! Third rule: the gates never build the desktop app. Only [`APP`] depends
-//! on GPUI, and the `justfile`'s `core` list, which every gate but the app's
-//! own recipes runs on, names every other package with `-p`; no recipe says
-//! `--workspace` or `--all`, no gate recipe names the app or runs one of its
-//! recipes, the `cargo lint` alias leaves the app out, and no other member
-//! reaches a GPUI crate anywhere in the resolved graph.
+//! Third rule: one Rust and one gate. `rust-toolchain.toml` pins the one
+//! Rust everything builds with; `rust-version` in `Cargo.toml` (the minimum
+//! supported version) and CI's `RUSTUP_TOOLCHAIN` say the same version, and no
+//! recipe picks another compiler. `just verify` runs every gate (format,
+//! clippy, every test with coverage, the dependency gates, the notices), and
+//! clippy, coverage and the `cargo lint` alias cover the whole workspace, the
+//! desktop app included. Only [`APP`] reaches a GPUI crate anywhere in the
+//! resolved graph, so the SDK and the other clients stay free of it.
 
 #![allow(
     clippy::expect_used,
@@ -72,7 +74,7 @@ const UMBRELLA: &str = "lulu-sdk";
 /// The example agent that proves an agent builds on [`UMBRELLA`] alone.
 const SDK_EXAMPLE: &str = "sdk-agent";
 
-/// The desktop app: the one package built on GPUI, by its own recipes only.
+/// The desktop app: the one package built on GPUI.
 const APP: &str = "lulu-app";
 
 #[test]
@@ -106,34 +108,15 @@ fn the_sdk_example_depends_on_lulu_sdk_alone() {
 }
 
 #[test]
-fn the_gates_never_build_the_app() {
+fn just_verify_runs_every_gate_on_the_whole_workspace() {
     let workspace = load_workspace();
-    let justfile = fs::read_to_string(workspace.root.join("justfile")).expect("read the justfile");
-    let mut wanted: Vec<&str> = workspace
-        .packages
-        .iter()
-        .map(|p| p.name.as_str())
-        .filter(|name| *name != APP)
-        .collect();
-    wanted.sort_unstable();
-    let mut core = core_packages(&justfile);
-    core.sort_unstable();
-    assert_eq!(
-        core, wanted,
-        "the justfile's `core` must name every package but `{APP}` with `-p`"
-    );
-    let violations = gate_violations(&justfile);
+    let read = |path: &str| fs::read_to_string(workspace.root.join(path)).expect(path);
+    let violations = gate_violations(&read("justfile"), &read(".cargo/config.toml"));
     assert!(violations.is_empty(), "{}", violations.join("\n"));
-    let alias = fs::read_to_string(workspace.root.join(".cargo/config.toml")).expect("read config");
-    let lint = alias
-        .lines()
-        .find(|line| line.trim_start().starts_with("lint ="))
-        .expect("the `cargo lint` alias");
-    let whole = lint.contains("--workspace") || lint.split_whitespace().any(|w| w == "--all");
-    assert!(
-        !whole || lint.contains(&format!("--exclude {APP}")),
-        "`cargo lint` builds the app: {lint}"
-    );
+}
+
+#[test]
+fn only_the_app_reaches_gpui() {
     let reaching = members_reaching_gpui();
     assert!(
         reaching.is_empty(),
@@ -142,20 +125,45 @@ fn the_gates_never_build_the_app() {
     );
 }
 
-/// The recipes the gates run (`verify` and each gate of CONTRIBUTING.md),
-/// which must never build the app.
-const GATE_RECIPES: &[&str] = &[
-    "verify",
-    "format-check",
-    "lint",
-    "test",
-    "msrv",
-    "coverage",
-    "debt",
-];
+#[test]
+fn one_rust_everywhere() {
+    let workspace = load_workspace();
+    let read = |path: &str| fs::read_to_string(workspace.root.join(path)).expect(path);
+    let quoted = |file: &str, key: &str| -> Vec<String> {
+        read(file)
+            .lines()
+            .filter(|line| line.trim_start().starts_with(key))
+            .filter_map(|line| line.split('"').nth(1).map(str::to_string))
+            .collect()
+    };
+    let channel = quoted("rust-toolchain.toml", "channel");
+    assert_eq!(channel.len(), 1, "one `channel` in rust-toolchain.toml");
+    let pinned = &channel[0];
+    let minor = pinned
+        .rsplit_once('.')
+        .map_or(pinned.as_str(), |(minor, _)| minor);
+    assert_eq!(
+        quoted("Cargo.toml", "rust-version"),
+        [minor],
+        "`rust-version` is the pinned Rust ({pinned})"
+    );
+    let workflows = fs::read_dir(workspace.root.join(".github/workflows")).expect("workflows");
+    for workflow in workflows.filter_map(Result::ok) {
+        let path = format!(
+            ".github/workflows/{}",
+            workflow.file_name().to_string_lossy()
+        );
+        let versions = quoted(&path, "RUSTUP_TOOLCHAIN:")
+            .into_iter()
+            .chain(quoted(&path, "toolchain:"));
+        for version in versions {
+            assert_eq!(&version, pinned, "{path} runs Rust {version}, not {pinned}");
+        }
+    }
+}
 
-/// The app's own recipes: the only ones that build it.
-const APP_RECIPES: &[&str] = &["clippy-app", "test-app", "run-app", "bundle"];
+/// The recipes `just verify` runs, in order: every gate.
+const VERIFY: &[&str] = &["format-check", "lint", "coverage", "deny", "notices-check"];
 
 /// One recipe of a justfile: its name, the recipes it depends on, its body.
 struct Recipe<'a> {
@@ -197,109 +205,98 @@ fn recipes(justfile: &str) -> Vec<Recipe<'_>> {
     out
 }
 
-/// What in `justfile` would build the app outside its own recipes: a recipe
-/// that builds the whole workspace (`--workspace`, `--all`), or a gate
-/// recipe that names the app or runs one of its recipes, directly or
-/// through the recipes it depends on.
-fn gate_violations(justfile: &str) -> Vec<String> {
+/// What in `justfile` and the `cargo lint` alias breaks the one gate:
+/// `verify` not running every gate, clippy or coverage leaving a package
+/// out, or a recipe that picks another compiler.
+fn gate_violations(justfile: &str, cargo_config: &str) -> Vec<String> {
     let all = recipes(justfile);
     let mut violations = Vec::new();
-    for recipe in &all {
-        // rustfmt compiles nothing: `cargo fmt --all` formats the app too.
-        for line in recipe
-            .body
-            .iter()
-            .filter(|line| !line.starts_with("cargo fmt"))
-        {
-            if line
-                .split_whitespace()
-                .any(|w| w == "--workspace" || w == "--all")
-            {
-                violations.push(format!(
-                    "`{}` builds the whole workspace, the app with it: {line}",
-                    recipe.name
-                ));
-            }
+    let body = |name: &str| {
+        all.iter()
+            .find(|recipe| recipe.name == name)
+            .map(|recipe| recipe.body.join("\n"))
+            .unwrap_or_default()
+    };
+    match all.iter().find(|recipe| recipe.name == "verify") {
+        Some(verify) if verify.deps == VERIFY => {}
+        Some(verify) => violations.push(format!(
+            "`verify` runs {:?}, not every gate {VERIFY:?}",
+            verify.deps
+        )),
+        None => violations.push("the justfile has no `verify`".to_string()),
+    }
+    let lint = cargo_config
+        .lines()
+        .find(|line| line.trim_start().starts_with("lint ="))
+        .unwrap_or_default();
+    // Each runs its tool on a line that names `--workspace` and excludes
+    // nothing.
+    for (what, lines, tool) in [
+        ("`lint`", body("lint"), "cargo clippy"),
+        ("`coverage`", body("coverage"), "cargo llvm-cov"),
+        ("the `cargo lint` alias", lint.to_string(), "clippy"),
+    ] {
+        let whole = lines.lines().any(|line| {
+            line.contains(tool)
+                && line.split_whitespace().any(|word| word == "--workspace")
+                && !line.contains("--exclude")
+        });
+        if !whole {
+            violations.push(format!("{what} must cover the whole workspace: {lines}"));
         }
     }
-    for gate in GATE_RECIPES {
-        let mut stack = vec![*gate];
-        let mut seen = BTreeSet::new();
-        while let Some(name) = stack.pop() {
-            if !seen.insert(name) {
-                continue;
+    for recipe in &all {
+        for line in &recipe.body {
+            if line.contains("rustup run") || line.contains("cargo +") {
+                violations.push(format!("`{}` picks another compiler: {line}", recipe.name));
             }
-            if APP_RECIPES.contains(&name) {
-                violations.push(format!(
-                    "the gate `{gate}` runs `{name}`, which builds the app"
-                ));
-                continue;
-            }
-            let Some(recipe) = all.iter().find(|r| r.name == name) else {
-                continue;
-            };
-            for line in &recipe.body {
-                if line.contains("{{app}}") || line.contains(APP) {
-                    violations.push(format!(
-                        "the gate `{gate}` builds the app in `{name}`: {line}"
-                    ));
-                }
-            }
-            stack.extend(recipe.deps.iter().copied());
         }
     }
     violations
 }
 
 #[test]
-fn a_gate_that_would_build_the_app_is_caught() {
-    let fine = "core := \"-p a\"\napp := \"-p lulu-app\"\n\n# Test.\nverify: lint test\nlint:\n    cargo clippy {{core}} --all-targets --all-features\ntest:\n    cargo test {{core}}\ntest-app:\n    cargo test {{app}}\n";
+fn a_gate_that_leaves_something_out_is_caught() {
+    let fine = "verify: format-check lint coverage deny notices-check\nlint:\n    cargo clippy --workspace --all-targets\ncoverage:\n    cargo llvm-cov clean --profraw-only\n    cargo llvm-cov --no-clean --workspace --fail-under-lines 70\n";
+    let alias = "lint = \"clippy --workspace --all-targets\"\n";
     assert!(
-        gate_violations(fine).is_empty(),
+        gate_violations(fine, alias).is_empty(),
         "{:?}",
-        gate_violations(fine)
+        gate_violations(fine, alias)
     );
-    for (planted, why) in [
+    for (planted, config, why) in [
         (
-            fine.replace("verify: lint test", "verify: lint test test-app"),
-            "runs `test-app`",
+            fine.replace(" coverage deny", " deny"),
+            alias.to_string(),
+            "not every gate",
         ),
         (
-            fine.replace("cargo test {{core}}", "cargo test {{core}} {{app}}"),
-            "builds the app in `test`",
+            fine.replace("clippy --workspace", "clippy -p lulu"),
+            alias.to_string(),
+            "`lint` must cover",
         ),
         (
-            fine.replace("cargo test {{core}}", "cargo test --all"),
-            "builds the whole workspace",
+            fine.replace(
+                "--no-clean --workspace",
+                "--no-clean --workspace --exclude lulu-app",
+            ),
+            alias.to_string(),
+            "`coverage` must cover",
         ),
         (
-            fine.replace("cargo test {{app}}", "cargo test --workspace"),
-            "builds the whole workspace",
+            fine.to_string(),
+            alias.replace("--workspace", "--workspace --exclude lulu-app"),
+            "the `cargo lint` alias",
+        ),
+        (
+            format!("{fine}msrv:\n    rustup run 1.95 cargo check --workspace\n"),
+            alias.to_string(),
+            "picks another compiler",
         ),
     ] {
-        let found = gate_violations(&planted);
+        let found = gate_violations(&planted, &config);
         assert!(found.iter().any(|v| v.contains(why)), "{why}: {found:?}");
     }
-}
-
-/// The packages the justfile's `core := "-p a -p b"` names.
-fn core_packages(justfile: &str) -> Vec<&str> {
-    let line = justfile
-        .lines()
-        .find(|line| line.starts_with("core :="))
-        .expect("the justfile defines `core`");
-    let list = line
-        .split_once('"')
-        .and_then(|(_, rest)| rest.rsplit_once('"'))
-        .map_or("", |(list, _)| list);
-    let words: Vec<&str> = list.split_whitespace().collect();
-    words
-        .chunks(2)
-        .map(|pair| {
-            assert_eq!(pair[0], "-p", "`core` is `-p <package>` pairs: {list}");
-            pair[1]
-        })
-        .collect()
 }
 
 /// Every workspace member but [`APP`] that reaches a GPUI crate (a package

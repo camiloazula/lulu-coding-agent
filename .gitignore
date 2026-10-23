@@ -61,7 +61,7 @@ id_ed25519*
 .claude
 inspection
 # Ignore local .cargo state but keep config.toml tracked — it holds the
-# shared `cargo lint` alias CI runs (see .github/workflows/ci.yml). A blanket
+# shared `cargo lint` alias (the clippy step of `just verify`). A blanket
 # `.cargo/` excludes the dir itself, so the `!` negation below can't re-include
 # the file; `.cargo/*` excludes only the contents and lets the negation work.
 .cargo/*

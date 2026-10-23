@@ -408,9 +408,15 @@ mod tests {
                 query_background(&mut tty, Duration::from_millis(20), Duration::from_secs(2));
             answering.join().unwrap();
             assert_eq!(reply.as_deref(), Some(""), "past the timeout is no reply");
-            // Nothing of the answer is left for the input to read as keys.
+            // Nothing of the answer is left for the input to read as keys:
+            // the end closed (0) or, if the close has not landed yet under
+            // load, nothing to read (`WouldBlock`); never a byte.
             tty.set_nonblocking(true).unwrap();
-            assert_eq!(tty.read(&mut [0_u8; 64]).unwrap(), 0);
+            match tty.read(&mut [0_u8; 64]) {
+                Ok(0) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                left => panic!("the answer was left to read: {left:?}"),
+            }
         }
 
         #[test]

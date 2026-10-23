@@ -138,7 +138,7 @@ file no longer matches.
 | crypto-common | 0.1.7 | MIT OR Apache-2.0 |
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 |
 | ctor | 1.0.13 | Apache-2.0 OR MIT |
-| ctutils | 0.4.3 | Apache-2.0 OR MIT |
+| ctutils | 0.4.5 | Apache-2.0 OR MIT |
 | data-encoding | 2.11.1 | MIT |
 | data-url | 0.3.2 | MIT OR Apache-2.0 |
 | deranged | 0.5.8 | MIT OR Apache-2.0 |
@@ -581,7 +581,7 @@ file no longer matches.
 | tiny-skia-path | 0.11.4 | BSD-3-Clause |
 | tinystr | 0.8.4 | Unicode-3.0 |
 | tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT |
-| tokio | 1.53.1 | MIT |
+| tokio | 1.54.1 | MIT |
 | tokio-macros | 2.7.2 | MIT |
 | tokio-rustls | 0.26.5 | MIT OR Apache-2.0 |
 | tokio-stream | 0.1.19 | MIT |
@@ -8494,7 +8494,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- ctutils 0.4.3
+- ctutils 0.4.5
 
 ```text
 Copyright (c) 2025-2026 The RustCrypto Project Developers
@@ -10538,7 +10538,7 @@ SOFTWARE.
 Used by:
 - tokio-stream 0.1.19
 - tokio-util 0.7.19
-- tokio 1.53.1
+- tokio 1.54.1
 
 ```text
 MIT License
