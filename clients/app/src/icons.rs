@@ -605,7 +605,7 @@ mod tests {
         }
         assert!(
             offenders.is_empty(),
-            "an icon is named outside icons.rs; add it to Glyph or Chrome there:\n{}",
+            "an icon is named outside icons.rs; add it to Glyph, Chrome or Page there:\n{}",
             offenders.join("\n")
         );
     }

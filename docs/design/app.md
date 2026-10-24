@@ -1176,7 +1176,7 @@ the menu bar read it; the app advertises what the TUI advertises.
 `/model`, `/mode`, `/effort`, `/thinking`, `/profile` and `/context` open
 the tray's popovers. `/settings`, `/provider`, `/capabilities`, `/mcp`,
 `/browser`, `/websearch`, `/logger` and `/telemetry` open the **Settings
-sheet** on their section: a sheet over the window (`⌘,`, §9.12), sections on the left in four groups (Model: Providers, Defaults,
+sheet** on their section: a sheet over the window (`⌘,`, §9.12), sections on the left in four groups, each with its icon (§5) (Model: Providers, Defaults,
 Effort and thinking; Agent: Permissions, Profiles, Capabilities;
 Integrations: MCP servers, Web search, Browser; App: Editor and
 notifications, Appearance, Logs and telemetry), the section's content on
