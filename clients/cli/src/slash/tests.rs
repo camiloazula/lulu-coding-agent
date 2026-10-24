@@ -1778,7 +1778,12 @@ fn copy_hands_the_clipboard_a_scrubbed_last_response() {
     // showed, nor a bidi override that reverses what the user reads.
     app.conversation.transcript.last_response =
         "echo hi\x1b]0;pwned\x07\n\u{202e}rm -rf /".to_string();
-    assert_eq!(session::clipboard_text(&app), "echo hi]0;pwned\nrm -rf /");
+    match agent::commands::plan::copy("", &app.conversation.transcript) {
+        agent::commands::plan::CopyAsk::Text { text, .. } => {
+            assert_eq!(text, "echo hi]0;pwned\nrm -rf /");
+        }
+        other => panic!("expected text to copy, got {other:?}"),
+    }
 }
 
 /// `/skills` runs the builtin even when the skills capability offers an

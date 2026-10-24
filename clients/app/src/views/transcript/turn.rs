@@ -20,6 +20,12 @@ use crate::pictures::Picture;
 /// What a folded row's words may take of its width.
 const WORDS_SHARE: f32 = 0.36;
 
+/// Where your words start in the message row of a turn that folds again
+/// (`user_bar`): the chevron's 14 px and its 2 px margin, the 10 px gap,
+/// the 3 px bar and the 10 px gap. The rest of an unfolded earlier turn
+/// starts there too, in its band.
+pub(super) const WORDS_INSET: f32 = 14. + 2. + 10. + 3. + 10.;
+
 /// A finished turn as one row: `▸`, your words cut to a third of the width
 /// behind the bar, the summary in muted, `N steps · +A −D · time`.
 pub(super) fn folded(p: &Paint, ix: usize, at: usize, turn: &FrameTurn) -> AnyElement {
@@ -71,10 +77,11 @@ pub(super) fn folded(p: &Paint, ix: usize, at: usize, turn: &FrameTurn) -> AnyEl
 
 /// `3 steps · +4 −2 · 8.1s`: what the turn did, in the words of
 /// `agent::present`; a turn replayed from a saved session did not keep it, and
-/// says `saved words only` instead of a count of nothing.
+/// says nothing rather than a count of nothing (the notice above the saved
+/// turns says why).
 pub(super) fn folded_meta(turn: &FrameTurn) -> String {
     if turn.saved {
-        return present::SAVED_WORDS_ONLY.to_string();
+        return String::new();
     }
     let mut facts = Vec::new();
     if turn.steps > 0 {
@@ -140,9 +147,11 @@ pub(super) fn user_bar(
         }
     }
     let words: SharedString = text.to_string().into();
+    let group: SharedString = format!("user-{ix}").into();
     h_flex()
         .id(("user", ix))
         .test_support()
+        .group(group.clone())
         .items_stretch()
         .gap(px(10.))
         .font_family(p.mono.clone())
@@ -174,6 +183,13 @@ pub(super) fn user_bar(
                 .child(StyledText::new(words).with_highlights(marks))
                 .children((!pictures.is_empty()).then(|| images::row(p, ix, at, pictures, cx))),
         )
+        // Your words alone, at the message's end (§15).
+        .child(div().flex_none().self_end().child(p.copier().control(
+            group,
+            format!("copy-message-{at}").into(),
+            "Copy your message",
+            text.to_string(),
+        )))
         .into_any_element()
 }
 
@@ -235,12 +251,12 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_replayed_from_a_saved_session_says_it_shows_the_words_only() {
+    fn a_turn_replayed_from_a_saved_session_counts_nothing() {
         let saved = FrameTurn {
             saved: true,
             ..turn(0, 0, 0, Some(0))
         };
-        assert_eq!(folded_meta(&saved), "saved words only");
+        assert_eq!(folded_meta(&saved), "", "not `0ms`: it kept no time");
     }
 
     #[test]

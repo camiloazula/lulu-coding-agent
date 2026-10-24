@@ -32,6 +32,8 @@ pub(super) struct Opened {
 pub(super) enum Place {
     /// One of the start's notices, above the conversation.
     Notice(usize),
+    /// What a saved session keeps, said once above its first replayed turn.
+    Saved,
     /// A finished turn folded to one row.
     Folded(usize),
     /// A block of an open turn: `(turn, block)`.
@@ -49,6 +51,22 @@ pub(super) struct Row {
     pub stamp: u64,
     /// The space above it, in pixels.
     pub gap: f32,
+    /// Where it sits in the band of an earlier turn that was unfolded, if it
+    /// is in one.
+    pub band: Option<Band>,
+}
+
+/// A row's part of the band an unfolded earlier turn is drawn in (§15): the
+/// band starts with the turn's first row and ends with its last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Band {
+    /// The turn's first row: the band's top.
+    First,
+    Middle,
+    /// The turn's last row: the band's foot.
+    Last,
+    /// The turn's one row: the whole band.
+    Only,
 }
 
 /// The space between two turns, and above a turn's first row.
@@ -74,20 +92,37 @@ pub(super) fn folded(frame: &Frame, at: usize, opened: &Opened) -> bool {
 /// The rows of the list, top to bottom.
 pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
-    let mut push = |place: Place, stamp: u64, class: Class, prev: &mut Option<Class>| {
-        let gap = prev.map_or(0., |prev| gap_between(prev, class));
-        rows.push(Row { place, stamp, gap });
-        *prev = Some(class);
-    };
+    let push =
+        |rows: &mut Vec<Row>, place: Place, stamp: u64, class: Class, prev: &mut Option<Class>| {
+            let gap = prev.map_or(0., |prev| gap_between(prev, class));
+            rows.push(Row {
+                place,
+                stamp,
+                gap,
+                band: None,
+            });
+            *prev = Some(class);
+        };
     let mut prev = None;
     for at in 0..notices {
-        push(Place::Notice(at), at as u64, Class::Notice, &mut prev);
+        push(
+            &mut rows,
+            Place::Notice(at),
+            at as u64,
+            Class::Notice,
+            &mut prev,
+        );
     }
+    let first_saved = frame.turns.iter().position(|turn| turn.saved);
     for (at, turn) in frame.turns.iter().enumerate() {
+        if first_saved == Some(at) {
+            push(&mut rows, Place::Saved, 0, Class::Notice, &mut prev);
+        }
         if folded(frame, at, opened) {
-            push(Place::Folded(at), 0, Class::Turn, &mut prev);
+            push(&mut rows, Place::Folded(at), 0, Class::Turn, &mut prev);
             continue;
         }
+        let start = rows.len();
         for (index, entry) in turn.blocks.iter().enumerate() {
             let block = &*entry.block;
             if hidden(block) {
@@ -95,12 +130,13 @@ pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
             }
             let class = class_of(index, block);
             let stamp = entry.stamp ^ openness(at, index, block, opened);
-            push(Place::Block(at, index), stamp, class, &mut prev);
+            push(&mut rows, Place::Block(at, index), stamp, class, &mut prev);
             if let Block::Steps { steps } = block {
                 if opened.folds.contains(&(at, index)) {
                     for (member, step) in steps.iter().enumerate() {
                         let stamp = super::frame::stamp(step) ^ openness(at, index, step, opened);
                         push(
+                            &mut rows,
                             Place::Member(at, index, member),
                             stamp,
                             Class::Step,
@@ -110,8 +146,26 @@ pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
                 }
             }
         }
+        // An earlier turn that was unfolded is drawn in a band, so that it
+        // reads apart from the last one, which is always open.
+        if foldable(frame, at) {
+            band(&mut rows[start..]);
+        }
     }
     rows
+}
+
+/// Mark `rows`, one turn's, as its band: top, middle and foot.
+fn band(rows: &mut [Row]) {
+    let last = rows.len().saturating_sub(1);
+    for (at, row) in rows.iter_mut().enumerate() {
+        row.band = Some(match (at == 0, at == last) {
+            (true, true) => Band::Only,
+            (true, false) => Band::First,
+            (false, true) => Band::Last,
+            (false, false) => Band::Middle,
+        });
+    }
 }
 
 /// What the list does not draw: an answer with nothing in it.
@@ -296,6 +350,65 @@ mod tests {
         assert!(
             rows.iter().any(|row| row.place == Place::Folded(1)),
             "the other stays folded"
+        );
+    }
+
+    #[test]
+    fn an_unfolded_earlier_turn_is_one_band_and_the_last_turn_is_in_none() {
+        let frame = three_turns();
+        let mut opened = Opened::default();
+        opened.turns.insert(0);
+        let rows = plan(&frame, 0, &opened);
+        let first: Vec<Option<Band>> = rows
+            .iter()
+            .filter(|row| matches!(row.place, Place::Block(0, _)))
+            .map(|row| row.band)
+            .collect();
+        assert!(first.len() >= 2, "the message and its answer: {first:?}");
+        assert_eq!(first[0], Some(Band::First));
+        assert_eq!(first[first.len() - 1], Some(Band::Last));
+        assert!(first[1..first.len() - 1]
+            .iter()
+            .all(|band| *band == Some(Band::Middle)));
+        assert!(
+            rows.iter()
+                .filter(|row| !matches!(row.place, Place::Block(0, _)))
+                .all(|row| row.band.is_none()),
+            "a folded turn and the last turn have no band"
+        );
+        let shut = plan(&frame, 0, &Opened::default());
+        assert!(shut.iter().all(|row| row.band.is_none()));
+    }
+
+    #[test]
+    fn a_saved_session_says_what_it_keeps_once_above_its_turns() {
+        let mut conversation = Conversation::default();
+        conversation.replay(crate::conversation::saved_turns(&[
+            agent::model::Message::user("first"),
+            agent::model::Message::assistant_text("One."),
+            agent::model::Message::user("second"),
+            agent::model::Message::assistant_text("Two."),
+        ]));
+        conversation.begin("now".to_string());
+        let mut frame = Frame::default();
+        frame.sync(&conversation.turns());
+        let rows = plan(&frame, 1, &Opened::default());
+        let places: Vec<Place> = rows.iter().map(|row| row.place).collect();
+        assert_eq!(
+            places[..4],
+            [
+                Place::Notice(0),
+                Place::Saved,
+                Place::Folded(0),
+                Place::Folded(1)
+            ]
+        );
+        assert_eq!(
+            places
+                .iter()
+                .filter(|place| **place == Place::Saved)
+                .count(),
+            1
         );
     }
 

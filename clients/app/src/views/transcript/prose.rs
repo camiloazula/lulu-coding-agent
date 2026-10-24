@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use agent::present::{self, Problem, Way};
 use agent::turn::{Block, Failure};
+use gpui_kit::base::text::CodeBlock;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -19,7 +20,7 @@ use gpui_kit::{
     TestSupportExt as _,
 };
 
-use super::button::{open_in_editor, openable};
+use super::button::{open_in_editor, openable, Copier};
 use super::Paint;
 use crate::icons::Glyph;
 use crate::theme::{self, Tokens};
@@ -41,28 +42,94 @@ pub(super) struct Linked {
 pub(super) fn answer(p: &Paint, ix: usize, turn: usize, at: usize, linked: &Linked) -> AnyElement {
     let workspace = p.workspace.clone();
     let paths = linked.paths.clone();
-    div()
+    let group: SharedString = format!("answer-{ix}").into();
+    // What the model wrote, not the text with the app's links in it.
+    let said = match &*p.frame.turns[turn].blocks[at].block {
+        Block::Text { text } => text.clone(),
+        _ => String::new(),
+    };
+    let copier = p.copier();
+    let corner = (copier.clone(), group.clone(), p.sans.clone());
+    h_flex()
         .id(("answer", ix))
         .test_support()
+        .group(group.clone())
+        .items_end()
+        .gap(px(8.))
         .text_size(px(theme::ANSWER_SIZE))
         .line_height(relative(theme::ANSWER_LINE))
         .text_color(p.t.text)
         .child(
-            TextView::markdown(
-                SharedString::from(format!("answer-{turn}-{at}")),
-                linked.text.clone(),
-            )
-            .style(p.text_style.clone())
-            .selectable(true)
-            .on_link_click(move |url, _, _, cx| {
-                if let Some(path) = url.strip_prefix(FILE) {
-                    if paths.contains(path) {
-                        open_in_editor(&workspace, path, cx);
+            div().flex_1().min_w_0().child(
+                TextView::markdown(
+                    SharedString::from(format!("answer-{turn}-{at}")),
+                    linked.text.clone(),
+                )
+                .style(p.text_style.clone())
+                .selectable(true)
+                .code_block_actions(move |code, _, _| {
+                    code_corner(&corner.0, &corner.1, &corner.2, turn, at, code)
+                })
+                .on_link_click(move |url, _, _, cx| {
+                    if let Some(path) = url.strip_prefix(FILE) {
+                        if paths.contains(path) {
+                            open_in_editor(&workspace, path, cx);
+                        }
+                    } else {
+                        open_url(url);
                     }
-                } else {
-                    open_url(url);
-                }
-            }),
+                }),
+            ),
+        )
+        // The answer alone, at its end (§15).
+        .child(div().flex_none().pb(px(1.)).child(copier.control(
+            group,
+            format!("copy-answer-{turn}-{at}").into(),
+            "Copy the answer",
+            said,
+        )))
+        .into_any_element()
+}
+
+/// The corner of a fenced code block: its language, which the library draws
+/// there unless something else takes the corner (quiet, in `sans`), and a
+/// copy of the code alone, there while the pointer is over the answer it is
+/// in. The copy sits just left of the language, out of the corner's width,
+/// so the corner hugs its language; hover changes only whether it shows,
+/// never the layout (a change of layout between prepaint and paint is
+/// GPUI's panic).
+fn code_corner(
+    copier: &Copier,
+    group: &SharedString,
+    sans: &SharedString,
+    turn: usize,
+    at: usize,
+    code: &CodeBlock,
+) -> AnyElement {
+    let source = code.code();
+    // Where the block starts in the answer: the same block, the same key.
+    let start = code.span.map_or(0, |span| span.start);
+    let key: SharedString = format!("copy-code-{turn}-{at}-{start}").into();
+    h_flex()
+        .relative()
+        .items_center()
+        .min_h(px(20.))
+        .font_family(sans.clone())
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .text_color(copier.t.muted)
+        .children(
+            code.lang()
+                .filter(|lang| !lang.is_empty())
+                .map(|lang| div().px(px(4.)).child(lang)),
+        )
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .right(relative(1.))
+                .mr(px(4.))
+                .child(copier.control(group.clone(), key, "Copy the code", source.to_string())),
         )
         .into_any_element()
 }

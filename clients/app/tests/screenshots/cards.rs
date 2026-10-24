@@ -1256,6 +1256,10 @@ fn way_base(cx: &mut HeadlessAppContext, agent: &Linked) -> Option<usize> {
 
 // -- the States board -------------------------------------------------------
 
+/// Past a scrollbar's fade-in (gpui-component's `SCROLLBAR_ENTER`, 300 ms),
+/// with room to spare.
+const SCROLLBAR_SHOWN: Duration = Duration::from_millis(1_000);
+
 /// The States board: notices, a turn that ended stopped early, one stopped by
 /// you, a server out of memory with its buttons, the shell and aside cards
 /// with theirs, two attachments in the composer, bypass in the tray.
@@ -1407,6 +1411,12 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         ],
     );
 
+    // The last press left the pointer over the list, so its scrollbar shows
+    // (the boards' scrollbars show under the pointer, `context()`), and it
+    // fades in on the wall clock, not the board's held one: wait the fade
+    // out, so the board never catches the thumb part of the way in.
+    std::thread::sleep(SCROLLBAR_SHOWN);
+    render(&mut cx, handle);
     capture(
         &mut cx,
         handle,

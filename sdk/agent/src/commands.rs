@@ -215,7 +215,7 @@ impl Builtin {
             Self::Clear => Entry::new("clear", "Clear the conversation history"),
             Self::Compact => Entry::new("compact", "Compact the conversation to free up context"),
             Self::Context => Entry::new("context", "Show context-window usage"),
-            Self::Copy => Entry::new("copy", "Copy last response to clipboard"),
+            Self::Copy => Entry::new("copy", "Copy last response to clipboard").usage("[n]"),
             Self::Effort => Entry::new(
                 "effort",
                 "This session's reasoning effort level (Effort tab)",

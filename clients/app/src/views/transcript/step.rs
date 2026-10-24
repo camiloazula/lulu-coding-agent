@@ -15,7 +15,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
 };
 
-use super::button::{copy_path, icon_button, open_in_editor};
+use super::button::{icon_button, open_in_editor};
 use super::diff::{self, EditInfo};
 use super::Paint;
 use crate::conversation::target_words;
@@ -139,36 +139,45 @@ fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
     }
 }
 
-/// Open in editor and copy, which a row shows under the pointer. Keys for
-/// both arrive with the keymap (#461); until then they are the pointer's.
-fn hover_actions(p: &Paint, ix: usize, group: &SharedString, path: &str) -> AnyElement {
+/// What a row shows under the pointer, after its target: open in editor for
+/// a path, and a copy of the target (the path, or a command, §15). Keys for
+/// them arrive with the keymap (#461); until then they are the pointer's.
+fn hover_actions(
+    p: &Paint,
+    ix: usize,
+    key: SharedString,
+    group: &SharedString,
+    target: &str,
+    path: bool,
+) -> AnyElement {
     let t = p.t;
-    let (workspace, open_path, copy) = (p.workspace.clone(), path.to_string(), path.to_string());
+    let (workspace, open_path) = (p.workspace.clone(), target.to_string());
     h_flex()
         .flex_none()
         .gap(px(2.))
         .ml(px(6.))
-        .invisible()
-        .group_hover(group.clone(), gpui_kit::Styled::visible)
-        .child(icon_button(
-            ("open", ix),
-            Chrome::OpenInEditor.icon(),
-            "Open in editor",
-            &t,
-            move |_, _, cx| {
-                cx.stop_propagation();
-                open_in_editor(&workspace, &open_path, cx);
-            },
-        ))
-        .child(icon_button(
-            ("copy", ix),
-            Chrome::Copy.icon(),
-            "Copy path",
-            &t,
-            move |_, _, cx| {
-                cx.stop_propagation();
-                copy_path(cx, &copy);
-            },
+        .when(path, |actions| {
+            actions.child(
+                div()
+                    .invisible()
+                    .group_hover(group.clone(), gpui_kit::Styled::visible)
+                    .child(icon_button(
+                        ("open", ix),
+                        Chrome::OpenInEditor.icon(),
+                        "Open in editor",
+                        &t,
+                        move |_, _, cx| {
+                            cx.stop_propagation();
+                            open_in_editor(&workspace, &open_path, cx);
+                        },
+                    )),
+            )
+        })
+        .child(p.copier().control(
+            group.clone(),
+            key,
+            if path { "Copy path" } else { "Copy" },
+            target.to_string(),
         ))
         .into_any_element()
 }
@@ -248,7 +257,9 @@ pub(super) fn step_row(
     let diff_open = edit.is_some() && p.opened.diffs.contains(&key);
     let verb = verb_of(name, label, edit.as_deref());
     let group: SharedString = format!("step-{ix}").into();
-    let path = matches!(label.target, LabelTarget::Path(_)).then(|| target_words(&label.target));
+    let path = matches!(label.target, LabelTarget::Path(_));
+    let words = target_words(&label.target);
+    let copy_key: SharedString = format!("copy-step-{turn}-{call_id}").into();
     let toggle = edit.is_some().then(|| {
         let id = call_id.clone();
         p.act(move |state| state.toggle_diff(turn, &id))
@@ -300,8 +311,8 @@ pub(super) fn step_row(
                 .min_w_0()
                 .text_color(t.muted)
                 .child(target(p, ix, block))
-                .when_some(path.as_deref(), |row, path| {
-                    row.child(hover_actions(p, ix, &group, path))
+                .when(!words.trim().is_empty(), |row| {
+                    row.child(hover_actions(p, ix, copy_key, &group, &words, path))
                 }),
         )
         .child(div().flex_none().child(if waits {
@@ -457,12 +468,14 @@ pub(super) fn thought_row(
     } else {
         &[]
     };
+    let group: SharedString = format!("thought-{ix}").into();
     v_flex()
         .gap(px(4.))
         .child(
             h_flex()
                 .id(("thought", ix))
                 .test_support()
+                .group(group.clone())
                 .aria_label(words.clone())
                 .aria_expanded(in_pane)
                 .cursor_pointer()
@@ -485,7 +498,15 @@ pub(super) fn thought_row(
                         .child(Glyph::Reasoning.icon(&t)),
                 )
                 .child(words)
-                .child(Glyph::Folded.icon(&t)),
+                .child(Glyph::Folded.icon(&t))
+                .when(!text.trim().is_empty(), |row| {
+                    row.child(p.copier().control(
+                        group.clone(),
+                        format!("copy-thought-{turn}-{at}").into(),
+                        "Copy the reasoning",
+                        text.to_string(),
+                    ))
+                }),
         )
         .when(!shown.is_empty(), |column| {
             column.child(

@@ -908,9 +908,9 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.1 | Input | The composer: `surface`, 10 px radius, full width. Attachments as thumbnails on a row above the text (an image shows itself, a long paste its name and size, each with a remove; a press on an image's card opens it whole in a lightbox, an overlay of §9.12, closed by `esc`, the scrim or `⌘W`, with its name, format, size and weight on its title row); then the text, one to eight rows, typed text in its colours, with the send button at its right (§5); then the tray (§7). Files and images drop onto it or paste into it. `enter` sends or queues; `⇧enter` a new line. Placeholder `Ask Lulu anything, or drop files here`; disabled under a question with `Answer the question above to continue` | `Editor` (gpui-component's input in editor mode, the only mode that colours ranges; see below) with the TUI's typed-text colouring; the tray's facts are own buttons |
 | 9.2 | Hint row | None (§6) | |
 | 9.3 | Status line | The tray (§7) | own row in the composer |
-| 9.4 | Your message, and the turn | A turn is the unit. Open: your message behind an `accent` bar, its steps grouped under it, the answer, the footer with `N files changed` linking to the Changes tab. A message that carried images shows a thumbnail each in a row under its words (§15); a click opens the image whole in the pane (§14). Done and not the last, it folds to one row: `▸`, your words cut to a third of the width behind the bar, the summary in muted, `N steps · +A −D · time` on the right (a turn replayed from a saved session has none of those: it reads `saved words only` there, and when open ends in the notice `A saved session shows your messages and its answers, not the steps behind them.`, §13); click unfolds. The last turn stays open; a turn with a problem stays open | `MessageScroller` (a virtual list that follows its tail) over own rows |
+| 9.4 | Your message, and the turn | A turn is the unit. Open: your message behind an `accent` bar, its steps grouped under it, the answer, the footer with `N files changed` linking to the Changes tab. A message that carried images shows a thumbnail each in a row under its words (§15); a click opens the image whole in the pane (§14). Done and not the last, it folds to one row: `▸`, your words cut to a third of the width behind the bar, the summary in muted, `N steps · +A −D · time` on the right (a turn replayed from a saved session has none of those and leaves the place empty; the notice `A saved session shows your messages and its answers, not the steps behind them.` is said once, above the saved turns, §13); click unfolds, and an earlier turn unfolded is drawn in a band, its rows under your words (§15). The last turn stays open; a turn with a problem stays open | `MessageScroller` (a virtual list that follows its tail) over own rows |
 | 9.5 | Reasoning | `◇ Thought for 3s ▸` in hint; live, `◇ Thinking…` and its last three rows; click opens it in the pane | own row |
-| 9.6 | Step | One row: glyph, verb bold, target muted, meta hint. A path in the target is a link to the editor; hover shows open-in-editor and copy; a running `Run` says `output in the pane`, where its command shows and the lines it has printed so far, then its result once it ends (§14); click opens the step in the pane; three reads fold | own row |
+| 9.6 | Step | One row: glyph, verb bold, target muted, meta hint. A path in the target is a link to the editor; hover shows open-in-editor for a path and a copy of the target on any row (§15); a running `Run` says `output in the pane`, where its command shows and the lines it has printed so far, then its result once it ends (§14); click opens the step in the pane; three reads fold | own row |
 | 9.7 | Edit and diff | A `surface` block with a 1 px `line` border: number, sign, code in syntax colours; row and word tints; hunk headers; folded after 12 rows with the whole in the pane | `SyntaxHighlighter` (tree-sitter) over the diff's lines |
 | 9.8 | Assistant text | Markdown in Inter 14 px at 1.6, in the app's own scale: headings h1 18 px, h2 16 px, h3 and below 14 px, semibold in `text`; a 10 px gap between blocks; inline code on `raised` in `text`, in mono at 0.875 of the body; fenced code in `surface` with a 1 px `line` border and syntax colours; links in `accent` (a path that exists is one: the same chip in `accent`, with the library's faint underline); lists, a block quote behind a 2 px `line` bar in `muted`, a rule and a table in `line` under a `hint` header (§15); the footer under it | `TextView::markdown`, styled in `theme::text_view_style` |
 | 9.9 | Notice | `→ ` and one line in muted | own row |
@@ -1434,7 +1434,12 @@ the menu bar and, for Skills, the sidebar's item:
   view was cleared, but the agent is unavailable.`.
 - **`/copy`** puts `Transcript::reply()` on the clipboard, scrubbed of what a
   terminal would obey (`sanitize_text`), and the tray says `Copied last
-  response to clipboard (N chars).`, or `Nothing to copy yet.`.
+  response to clipboard (N chars).`, or `Nothing to copy yet.`. `/copy N`
+  copies the answer N from the end (`Transcript::answer_back`: `/copy 2` is the
+  one before the last), `Copied response 2 from the end to clipboard (N
+  chars).`; the decision and its words are the SDK's
+  (`commands::plan::copy`), so the TUI reads them the same. It is the
+  keyboard's way to what the copy controls of §15 copy under the pointer.
 
 ## 11. Screens
 
@@ -1768,11 +1773,12 @@ Where several sessions and workspaces differ from the first design, and why:
   disk is replayed from what is saved: each turn as your message and the answer,
   never its steps (the transcript holds nothing else and the journal beside it
   is not drawn from, `sessions.md`, which says why), and it says so. A replayed turn is the reducer's (`Transcript::replay_saved`,
-  `TurnView::saved`): folded, its right-hand cell reads `saved words only`
-  instead of `3 steps · +4 −2 · 8.1s` (it has no steps, lines or time, and a
-  count of nothing would read as a turn that did nothing); open, it ends in the
-  notice `A saved session shows your messages and its answers, not the steps
-  behind them.` Its Changes still come from the io record.
+  `TurnView::saved`): folded, its right-hand cell is empty where a live one
+  reads `3 steps · +4 −2 · 8.1s` (it has no steps, lines or time, and a count
+  of nothing would read as a turn that did nothing). The notice `A saved
+  session shows your messages and its answers, not the steps behind them.` is
+  said once, as a row above the first saved turn (`Place::Saved`), not in each
+  turn. Its Changes still come from the io record.
 - **Notifications.** A question or a finished turn in a session that is not in
   front (or with the window behind) is announced: while the window is in front as
   a card at its top right, as the first design draws it; while it is behind as the
@@ -2171,7 +2177,37 @@ How the transcript differs from the first design, and what it adds:
   first sentence in muted, `N steps · +A −D · time`. A click unfolds it; its
   message then carries a `▾` before its bar, where the `▸` was, that
   folds it again. The last turn
-  and a turn with a problem never fold. Three or more settled reads or
+  and a turn with a problem never fold.
+- **The band.** An earlier turn that was unfolded is drawn in a band, so it
+  reads as a piece of the history and apart from the last turn, which is drawn
+  as before: `sunk` inside a 1 px `line` border, 8 px round at its top and its
+  foot, reaching 8 px past the column on each side so its rows stay where the
+  folded rows' are. Every row of it but your message starts where your words
+  do (`turn::WORDS_INSET`, 39 px), so the answer sits under the message it
+  answers. The list draws rows, not turns, so the band is drawn row by row
+  (`plan::Band`: the turn's first row is its top, its last its foot, the space
+  between two of its rows is painted in it); a row whose part of the band
+  changes is measured again. `sunk` is under `surface`, so fenced code and
+  diffs in the band keep their edge. There is no fold control at its foot: a
+  click on the message folds it, as before.
+- **Copy, part by part.** Every part of a turn you can see copies on its own,
+  from a 20 px copy icon at its end that shows while the pointer is over the
+  part (`button::Copier`, a GPUI group per part): your message (your words
+  alone, at the row's right end, bottom-aligned), each answer block (the
+  Markdown as the model wrote it, not the app's links, at its bottom right), a
+  fenced block of it (the code alone, in its top-right corner, the Markdown
+  library's place for it, beside the language it names there; it shows while
+  the pointer is over the answer), a step (its target, the path or the
+  command, after it, with open in editor for a path) and a thought (its text,
+  after `▸`). A folded turn has none: unfold it first. The copy is scrubbed of
+  what a terminal would obey, as `/copy`'s is. Once pressed it is `ok`'s
+  check, labelled `Copied`, for 1.5 s (a timer, not the window's tick), one
+  part at a time; its click goes no further, so copying a message does not
+  fold its turn. The icon's room is kept while it is hidden, so hovering never
+  moves a row, and it fits a 20 px line. Showing only under the pointer is
+  the one place a control is hover-only: the keyboard's way to the same text
+  is `/copy N` for an answer (§10), `↑` in the composer for your messages,
+  and the pane's `y` for a step's content. Three or more settled reads or
   searches in a row are one row, at the places `agent::turn::steps::fold_spans`
   gives (the one rule `fold_runs` also follows); the fold row is `✓ Read 3
   files ▸ 31ms` and a click opens the members one level in.
@@ -2182,8 +2218,8 @@ How the transcript differs from the first design, and what it adds:
   there says `Edit`, as the TUI's row does. A settled `Run` shows its time
   only, not the first design's `41 lines · 18.2s`: no size is defined for a run that
   worked. A failure's reasons sit under the row behind a 2 px `line` rule.
-  Hover shows open in editor and copy on a row whose target is a path; the
-  path itself is a link. A click on a step opens it in the pane (§14); an
+  Hover shows open in editor on a row whose target is a path, and a copy of
+  the target (a path or a command) on every row; the path itself is a link. A click on a step opens it in the pane (§14); an
   edit's chevron at the end of its row shows its diff under it, as the Light
   board does.
 - **Links open files, never programs.** A path comes from the model (a step's

@@ -747,8 +747,9 @@ pub(crate) fn an_image_shows_after_resume(mut cx: HeadlessAppContext) {
         .unwrap();
     cx.run_until_parked();
     render_twice(&mut cx, handle);
+    // Row 0 is the saved-session notice; the message is row 1.
     assert!(
-        has(&mut cx, handle, ("pictures", 0usize)),
+        has(&mut cx, handle, ("pictures", 1usize)),
         "a row of thumbnails"
     );
     assert_eq!(

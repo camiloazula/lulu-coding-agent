@@ -200,14 +200,15 @@ journal. So the steps of a past turn are not gone and the model can find them;
 the decision is only about what a frontend **draws** of a saved turn, and
 `present::SAVED_KEEPS` says "shows", never that a session keeps no more.
 
-Where it is said, in the same words (`present::SAVED_WORDS_ONLY`,
-`present::SAVED_KEEPS`):
+Where it is said, once in each frontend and in the same words
+(`present::SAVED_KEEPS`):
 
 - the app replays the turns through the reducer (`Transcript::replay_saved`:
-  `TurnView::saved` is set, the turn has no steps, lines or time); a folded
-  replayed turn says `saved words only` where a live one says `3 steps · 8.1s`,
-  and an open one ends in the notice `A saved session shows your messages and
-  its answers, not the steps behind them.` The Changes tab still lists the
+  `TurnView::saved` is set, the turn has no steps, lines or time, and holds no
+  notice of its own); a folded replayed turn leaves empty the place where a
+  live one says `3 steps · 8.1s`, and the notice `A saved session shows your
+  messages and its answers, not the steps behind them.` is one row above the
+  first saved turn. The Changes tab still lists the
   files of the io record (above), so what a past turn *wrote* is shown;
 - the TUI shows no earlier turns on `/resume` or `lulu --session <id>` (the
   agent has them as context; the TUI fills the input history with your

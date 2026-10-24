@@ -166,10 +166,10 @@ outside the session's tools, are not in the record, in any frontend.
 The transcript holds each turn as your message and the answer, and no frontend
 draws what a turn did from what else a session has on disk (its journal,
 spilled output; [sessions.md](sessions.md) says what is there and why it is not
-drawn from). The ones that open a session say so in the same words
-(`present::SAVED_KEEPS`; `SAVED_WORDS_ONLY` for a folded row): the app replays
-the turns through the reducer (`Transcript::replay_saved`, `TurnView::saved`)
-and marks each one; the TUI leaves the sentence in the notice a `/resume` load
+drawn from). The ones that open a session say so once, in the same words
+(`present::SAVED_KEEPS`): the app replays the turns through the reducer
+(`Transcript::replay_saved`, `TurnView::saved`), marks each one and says the
+sentence in one row above them; the TUI leaves the sentence in the notice a `/resume` load
 leaves and in one at startup for `--session`; ACP sends it as a message ahead
 of the replay on `session/load` and in the reply of `/resume load`; one-shot
 prints no turns of a session it continues. A change here is a change in the SDK

@@ -1278,7 +1278,7 @@ command naming one). An entry may name the key that does the same
 | `/aside <question>` | A side question on a card (§9.17); not saved |
 | `/keys` | Keys sheet, by context, then every command and skill; `?` on an empty input is its key; alias `/help` |
 | `/expand` | The detail view on the last step (§9.15), as `ctrl+o`; runs at once, even mid-turn. Terminal only: ACP never advertises it |
-| `/clear`, `/compact`, `/copy`, `/retry`, `/exit` (`/quit`) | Act, then a notice |
+| `/clear`, `/compact`, `/copy [n]`, `/retry`, `/exit` (`/quit`) | Act, then a notice (`/copy 2` copies the response before the last, `commands::plan::copy`) |
 
 The Effort tab holds two groups (golden `screens/effort.txt`): **Thinking**,
 `on` and `off`, one chosen, only where the engine has an independent switch

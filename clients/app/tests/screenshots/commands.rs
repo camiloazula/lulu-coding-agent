@@ -288,6 +288,99 @@ fn copy(mut cx: HeadlessAppContext) {
     assert_eq!(turns(&mut cx, &ws), 1, "no turn was started for it");
 }
 
+/// Every part of a turn copies on its own (`app.md` §15): your message, the
+/// answer and a fenced block of it each from its own control, which then
+/// says it copied; `/copy 2` reaches the answer before the last from the
+/// keyboard.
+fn copy_each_part(mut cx: HeadlessAppContext) {
+    let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu-coding-agent"));
+    let clipboard = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
+    };
+    let label = |cx: &mut HeadlessAppContext, id: &str| {
+        let id = ElementId::Name(SharedString::from(id.to_string()));
+        cx.update_window(handle.into(), |_, window, _| {
+            window
+                .try_find(id)
+                .and_then(|found| found.label().map(ToString::to_string))
+        })
+        .unwrap()
+    };
+    // A part's control shows while the pointer is over the part, as for a
+    // person: the pointer goes there first.
+    let hover = |cx: &mut HeadlessAppContext, id: ElementId| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.hover(id, cx);
+            window.render_frame(cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+    };
+    answered(&mut cx, &ws, &[text("The first answer.")]);
+    answered(
+        &mut cx,
+        &ws,
+        &[text(
+            "Run it:\n\n```sh\ncargo test\n```\n\nThen \u{1b}[2Jread.",
+        )],
+    );
+    frame(&mut cx, handle);
+
+    // The keyboard's way to an earlier answer.
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.set_composer_text("/copy 2", window, cx));
+    })
+    .unwrap();
+    press(&mut cx, handle, "enter");
+    assert_eq!(clipboard(&mut cx).as_deref(), Some("The first answer."));
+    assert_eq!(
+        saying(&mut cx, &ws),
+        Some(agent::present::copied_response_back(2, 17))
+    );
+
+    // The last turn is open (rows: the first turn folded, then this one's
+    // message and answer): its message, its answer (block 1), and the code
+    // in it, each alone.
+    assert_eq!(
+        label(&mut cx, "copy-message-1").as_deref(),
+        Some("Copy your message")
+    );
+    hover(&mut cx, ElementId::from(("user", 1usize)));
+    super::cards::click(&mut cx, handle, ElementId::Name("copy-message-1".into()));
+    assert_eq!(clipboard(&mut cx).as_deref(), Some("what is it?"));
+    assert_eq!(
+        label(&mut cx, "copy-message-1").as_deref(),
+        Some("Copied"),
+        "the control says it copied"
+    );
+    hover(&mut cx, ElementId::from(("answer", 2usize)));
+    super::cards::click(&mut cx, handle, ElementId::Name("copy-answer-1-1".into()));
+    assert_eq!(
+        clipboard(&mut cx).as_deref(),
+        Some("Run it:\n\n```sh\ncargo test\n```\n\nThen [2Jread."),
+        "the answer as the model wrote it, scrubbed"
+    );
+    assert_eq!(
+        label(&mut cx, "copy-message-1").as_deref(),
+        Some("Copy your message"),
+        "one part says it copied at a time"
+    );
+    // The code block's control is keyed by where the block starts in the
+    // answer.
+    let code = (0..40)
+        .map(|start| format!("copy-code-1-1-{start}"))
+        .find(|id| label(&mut cx, id).is_some())
+        .expect("the code block has its copy control");
+    super::cards::click(&mut cx, handle, ElementId::Name(code.into()));
+    assert_eq!(
+        clipboard(&mut cx)
+            .map(|code| code.trim_end().to_string())
+            .as_deref(),
+        Some("cargo test"),
+        "the code alone"
+    );
+}
+
 /// `/clear` starts a new conversation: the turns, the queue and the cards go,
 /// the next message is a new session's. A turn that runs makes it ask first,
 /// and `esc` keeps the conversation.
@@ -787,6 +880,7 @@ fn skills_say_it_when_the_agent_has_taken_the_config(mut cx: HeadlessAppContext)
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     status(context());
     copy(context());
+    copy_each_part(context());
     clear(context());
     clear_behind_a_turn(context());
     clear_with_the_agent_stopped(context());

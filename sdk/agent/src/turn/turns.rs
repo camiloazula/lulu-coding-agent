@@ -90,6 +90,55 @@ impl Transcript {
             })
             .collect()
     }
+
+    /// What `/copy N` copies: `back` 1 is the last answer ([`Self::reply`]),
+    /// 2 the answer before it, and so on over the turns that have one;
+    /// `None` when there are not that many, or for 0.
+    #[must_use]
+    pub fn answer_back(&self, back: usize) -> Option<String> {
+        match back {
+            0 => None,
+            1 => Some(self.reply().to_string()).filter(|reply| !reply.trim().is_empty()),
+            _ => self
+                .turns()
+                .iter()
+                .rev()
+                .map(TurnView::answer)
+                .filter(|answer| !answer.trim().is_empty())
+                .nth(back - 1),
+        }
+    }
+
+    /// How many answers `/copy N` can reach.
+    #[must_use]
+    pub fn answer_count(&self) -> usize {
+        self.turns()
+            .iter()
+            .filter(|turn| !turn.answer().trim().is_empty())
+            .count()
+    }
+}
+
+impl TurnView<'_> {
+    /// The turn's answer, as a copy takes it: what the model wrote after its
+    /// last step, each text block apart by a blank line, as `reply` keeps
+    /// the last one. Narration before a step is not the answer.
+    #[must_use]
+    pub fn answer(&self) -> String {
+        let after = self
+            .blocks
+            .iter()
+            .rposition(|block| matches!(block, Block::ToolCall { .. } | Block::Steps { .. }))
+            .map_or(0, |at| at + 1);
+        self.blocks[after..]
+            .iter()
+            .filter_map(|block| match block {
+                Block::Text { text } if !text.trim().is_empty() => Some(text.trim_end()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
 }
 
 fn elapsed_ms(began: Instant, ended: Instant) -> u64 {

@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use super::support::*;
 use crate::turn::{Block, UserMessage};
-use crate::{present, AgentErrorSource, AgentEvent};
+use crate::{AgentErrorSource, AgentEvent};
 
 fn said(text: &str) -> UserMessage {
     UserMessage {
@@ -295,12 +295,44 @@ fn the_first_sentence_ends_at_a_stop_that_ends_a_word() {
     assert_eq!(first_sentence(""), "");
 }
 
-/// A turn replayed from a saved session holds your message and its answer and
-/// says it is only that: no steps, no lines, no time to count, and a notice
-/// at its end for a frontend that shows the turn open. A turn run now is not
-/// marked, and a new conversation forgets the mark with the turns.
+/// A turn's answer is what the model wrote after its last step, not the
+/// narration before it; `/copy N` counts back over the turns that have one,
+/// `/copy 1` being the reducer's reply.
 #[test]
-fn a_replayed_turn_says_it_is_the_saved_words_only() {
+fn a_turns_answer_is_what_follows_its_last_step_and_copy_counts_back() {
+    let mut turn = idle();
+    turn.replay_saved("first?".to_string(), "One.".to_string());
+    ask(&mut turn, "edit it");
+    turn.apply(&text_delta("Let me look.\n\n"));
+    for event in edit("src/a.rs", "a\n", "b\n") {
+        turn.apply(&event);
+    }
+    turn.apply(&text_delta("Done: a is b."));
+    end(&mut turn);
+    ask(&mut turn, "only a step");
+    for event in edit("src/b.rs", "c\n", "d\n") {
+        turn.apply(&event);
+    }
+    end(&mut turn);
+
+    let turns = turn.turns();
+    assert_eq!(turns[0].answer(), "One.");
+    assert_eq!(turns[1].answer(), "Done: a is b.", "not the narration");
+    assert_eq!(turns[2].answer(), "", "a turn of steps alone has none");
+    assert_eq!(turn.answer_count(), 2);
+    assert_eq!(turn.answer_back(0), None);
+    assert_eq!(turn.answer_back(1).as_deref(), Some(turn.reply()));
+    assert_eq!(turn.answer_back(2).as_deref(), Some("One."));
+    assert_eq!(turn.answer_back(3), None);
+}
+
+/// A turn replayed from a saved session holds your message and its answer and
+/// says it is only that: no steps, no lines, no time to count. It holds no
+/// notice of its own: what a session keeps is said once, by the frontend that
+/// opens it. A turn run now is not marked, and a new conversation forgets the
+/// mark with the turns.
+#[test]
+fn a_replayed_turn_is_marked_as_the_saved_words_only() {
     let mut turn = idle();
     turn.replay_saved(
         "what does the bridge do?".to_string(),
@@ -320,11 +352,11 @@ fn a_replayed_turn_says_it_is_the_saved_words_only() {
         (turns[0].steps, turns[0].added, turns[0].removed),
         (0, 0, 0)
     );
-    assert!(matches!(
-        turns[0].blocks.last(),
-        Some(Block::System { text }) if text == present::SAVED_KEEPS
-    ));
-    // No answer was saved: the turn holds the message and the notice.
+    assert!(!turns[0]
+        .blocks
+        .iter()
+        .any(|block| matches!(block, Block::System { .. })));
+    // No answer was saved: the turn holds the message alone.
     assert!(!turns[1]
         .blocks
         .iter()

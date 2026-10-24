@@ -7,7 +7,6 @@ use tokio::sync::mpsc;
 use crate::app::App;
 use crate::events::pending_reply::{self, PendingReplySender};
 use crate::panels::{self, ActivePanel};
-use crate::sanitize::sanitize_text;
 
 use super::feedback::{error_msg, outcome, sys_msg};
 
@@ -127,23 +126,17 @@ async fn start_new_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) -> bool
     reset_sent
 }
 
-/// The last response as `/copy` hands it to the clipboard: model text with
-/// terminal controls, bidi overrides and zero-width characters stripped, so
-/// a paste into a shell cannot carry an escape sequence the TUI never showed.
-pub(crate) fn clipboard_text(app: &App) -> String {
-    sanitize_text(&app.conversation.transcript.last_response).into_owned()
-}
-
-pub(crate) fn copy(app: &mut App) {
-    if app.conversation.transcript.last_response.is_empty() {
-        sys_msg(app, agent::present::NOTHING_TO_COPY);
-    } else {
-        let text = clipboard_text(app);
-        let chars = text.chars().count();
-        match copy_to_clipboard(&text) {
-            Ok(()) => sys_msg(app, agent::present::copied_last_response(chars)),
+/// `/copy` and `/copy N` (§10): the answer `plan::copy` picks, with terminal
+/// controls, bidi overrides and zero-width characters stripped, so a paste
+/// into a shell cannot carry an escape sequence the TUI never showed.
+pub(crate) fn copy(app: &mut App, arg: &str) {
+    match plan::copy(arg, &app.conversation.transcript) {
+        plan::CopyAsk::Text { text, copied } => match copy_to_clipboard(&text) {
+            Ok(()) => sys_msg(app, copied),
             Err(e) => error_msg(app, agent::present::copy_failed(&e)),
-        }
+        },
+        plan::CopyAsk::Notice(words) => sys_msg(app, words),
+        plan::CopyAsk::Usage(words) => error_msg(app, words),
     }
 }
 

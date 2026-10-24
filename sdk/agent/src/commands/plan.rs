@@ -332,6 +332,46 @@ pub fn resume(arg: &str) -> Resume {
     }
 }
 
+/// What `/copy` asks: nothing typed is the last answer, `/copy 2` the one
+/// before it, and so on (`Transcript::answer_back`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CopyAsk {
+    /// Put `text`, scrubbed, on the clipboard and then say `copied`.
+    Text { text: String, copied: String },
+    /// Nothing to copy, and it is not an error: a notice says why.
+    Notice(String),
+    /// The words fit no form.
+    Usage(String),
+}
+
+/// Read what follows `/copy` against the answers `transcript` holds.
+#[must_use]
+pub fn copy(arg: &str, transcript: &crate::turn::Transcript) -> CopyAsk {
+    let arg = arg.trim();
+    let back = if arg.is_empty() {
+        1
+    } else {
+        match arg.parse::<usize>() {
+            Ok(back) if back > 0 => back,
+            _ => return CopyAsk::Usage(present::COPY_USAGE.to_string()),
+        }
+    };
+    match transcript.answer_back(back) {
+        Some(answer) => {
+            let text = capabilities_core::sanitize_text(&answer).into_owned();
+            let chars = text.chars().count();
+            let copied = if back == 1 {
+                present::copied_last_response(chars)
+            } else {
+                present::copied_response_back(back, chars)
+            };
+            CopyAsk::Text { text, copied }
+        }
+        None if back == 1 => CopyAsk::Notice(present::NOTHING_TO_COPY.to_string()),
+        None => CopyAsk::Notice(present::no_response_back(back, transcript.answer_count())),
+    }
+}
+
 /// Said for a verb that is no command.
 #[must_use]
 pub fn unknown_command(verb: &str) -> String {
