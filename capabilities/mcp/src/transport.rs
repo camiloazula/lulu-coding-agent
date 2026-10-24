@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,8 +28,22 @@ pub(super) async fn connect_client(
             env_from,
             ..
         } => {
+            let folder = handler.workspace_folder();
+            // A folder that is gone fails here, saying so; the spawn would
+            // only say `No such file or directory`, which reads as the command.
+            if let Some(folder) = &folder {
+                if !tokio::fs::metadata(folder)
+                    .await
+                    .is_ok_and(|found| found.is_dir())
+                {
+                    return Err(workspace_folder_gone(command, folder));
+                }
+            }
             let cmd = tokio::process::Command::new(command).configure(|cmd| {
                 cmd.args(args);
+                if let Some(folder) = &folder {
+                    cmd.current_dir(folder);
+                }
                 // Do not leak lulu's own environment (which holds provider API
                 // keys) to a possibly-untrusted MCP server. Start from a minimal
                 // safe base so the child can still locate executables, then layer
@@ -84,6 +99,14 @@ pub(super) async fn connect_client(
             handler.serve(transport).await.map_err(|e| e.to_string())
         }
     }
+}
+
+/// A stdio server was to start in the folder of its workspace, and it is gone.
+fn workspace_folder_gone(command: &str, folder: &Path) -> String {
+    format!(
+        "the folder of this workspace is gone ({}); MCP stdio server `{command}` was not started",
+        folder.display()
+    )
 }
 
 /// What a variable that is not set is said to be: its name when it is a

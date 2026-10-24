@@ -884,6 +884,16 @@ pub(super) struct LuluClientHandler {
 }
 
 impl LuluClientHandler {
+    /// The folder a stdio server starts in: the first folder the capability is
+    /// bound to, or none when it is bound to none (the process's folder then).
+    pub(super) fn workspace_folder(&self) -> Option<PathBuf> {
+        self.workspace_dirs
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .first()
+            .cloned()
+    }
+
     pub(super) fn roots(&self) -> Vec<Root> {
         self.workspace_dirs
             .read()

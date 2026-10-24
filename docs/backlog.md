@@ -31,12 +31,6 @@ on their own.
   `agent::shell::run`, with texts of its own (`Command exited with status 7…`)
   and its own timeout constant. *From:* the `!cmd` folder fix. *Done when:*
   the local run is `agent::shell::run` and the ACP texts follow its steps.
-- **An MCP server starts in the process's folder, not its workspace's.**
-  `capability-mcp`'s stdio transport spawns with no `current_dir`, so in the
-  app (one capability for each workspace) a server pointed at `.` acts on the
-  folder the app was started in (`/` from the Finder). *From:* the `!cmd`
-  folder fix. *Done when:* a server starts in the folder its capability was
-  bound to.
 
 ### `/model` and the settings sheets
 
