@@ -70,8 +70,21 @@ impl ServerHandler for FixtureServer {
             .and_then(|arguments| arguments.get("message"))
             .and_then(serde_json::Value::as_str)
             == Some("fail");
+        // `"cwd"` makes it answer the folder it was started in.
+        let asking_folder = request
+            .arguments
+            .as_ref()
+            .and_then(|arguments| arguments.get("message"))
+            .and_then(serde_json::Value::as_str)
+            == Some("cwd");
         let result = if failing {
             CallToolResult::error(vec![ContentBlock::text("fixture-failed")])
+        } else if asking_folder {
+            let folder = std::env::current_dir().unwrap();
+            CallToolResult::success(vec![ContentBlock::text(format!(
+                "cwd={}",
+                folder.display()
+            ))])
         } else {
             CallToolResult::success(vec![ContentBlock::text("fixture-ok")])
         };
@@ -587,6 +600,87 @@ async fn startup_discovery_is_non_blocking_and_initial_generic_tools_remain_live
 
     capability.shutdown().await;
     assert!(capability.manager.connection_snapshot().is_empty());
+}
+
+/// A folder of its own under the temp dir, in its canonical spelling (the one
+/// a child reports as its working directory).
+fn scratch_folder(name: &str) -> std::path::PathBuf {
+    let folder = std::env::temp_dir().join(format!("lulu-mcp-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    folder.canonicalize().unwrap()
+}
+
+/// A capability bound to `folder`, with the fixture server configured and
+/// its discovery done.
+async fn fixture_capability_in(folder: &Path) -> McpCapability {
+    let capability = McpCapability::default();
+    capability
+        .manager
+        .set_workspace_dirs(Arc::from([folder.to_path_buf()]));
+    configure_mcp_state(
+        &fixture_config(),
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    wait_for_refresh(&capability.state).await;
+    capability
+}
+
+/// A stdio server starts in the folder of the workspace its capability is
+/// bound to, whatever folder the process runs in: the app has one capability
+/// for each workspace and one process folder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stdio_server_starts_in_the_folder_its_capability_is_bound_to() {
+    let first = scratch_folder("first");
+    let second = scratch_folder("second");
+    let capabilities = [
+        fixture_capability_in(&first).await,
+        fixture_capability_in(&second).await,
+    ];
+
+    for (capability, folder) in capabilities.iter().zip([&first, &second]) {
+        assert_eq!(capability.server_statuses()[0].status, "ok");
+        let tools = capability.tools();
+        let call_tool = tools
+            .iter()
+            .find(|tool| tool.def.name == "mcp_call_tool")
+            .unwrap();
+        let called = (call_tool.handler)(
+            CapabilityContext::detached(),
+            json!({
+                "server": "fixture",
+                "tool": FIXTURE_TOOL,
+                "arguments": {"message": "cwd"}
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(
+            called.contains(&format!("cwd={}", folder.display())),
+            "the server started elsewhere: {called}"
+        );
+        capability.shutdown().await;
+    }
+}
+
+/// A workspace folder that is gone fails the start and says so, instead of
+/// starting the server somewhere else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stdio_server_does_not_start_when_the_workspace_folder_is_gone() {
+    let gone = std::env::temp_dir().join(format!("lulu-mcp-{}-gone", std::process::id()));
+    let capability = fixture_capability_in(&gone).await;
+
+    let statuses = capability.server_statuses();
+    assert!(!statuses[0].connected);
+    assert_eq!(
+        statuses[0].status,
+        format!(
+            "error: the folder of this workspace is gone ({}); MCP stdio server `{}` was not started",
+            gone.display(),
+            std::env::current_exe().unwrap().display()
+        )
+    );
 }
 
 #[test]

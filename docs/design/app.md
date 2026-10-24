@@ -1552,7 +1552,9 @@ Where several sessions and workspaces differ from the first design, and why:
   it was made from, `views/shell/trees.rs`), and an MCP capability of its own for each
   folder (a server has one list of roots, set by whichever agent bound the
   capability last, so one for all would hand a folder's servers another's
-  folder); the sessions of a folder share theirs, and the Settings sheet drives
+  folder; a stdio server also starts in the first of those folders, not in the
+  folder the process runs in, and a folder that is gone fails the start and
+  says so); the sessions of a folder share theirs, and the Settings sheet drives
   the first folder's (a change to the server list reaches another folder's
   capability when its agents rebuild). The browser is shared: its Chrome is the
   capability's, each session's page is kept in the session's own state, and a

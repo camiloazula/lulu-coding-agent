@@ -104,7 +104,11 @@ The seam to understand first is **agent -> capabilities**.
     (`changes.rs`; [sessions.md](sessions.md)), so a frontend can list, diff and
     revert them.
   - `code` (a thin repo_map/ast_search surface over `io`).
-  - `browser`, `web-fetch`, `vision`, `skills`, `mcp`, `tool-search`.
+  - `browser`, `web-fetch`, `vision`, `skills`, `mcp`, `tool-search`. An `mcp`
+    stdio server starts in the first workspace folder its capability is bound
+    to (`bind_resources`), the same folder it lists as its roots; a capability
+    bound to none starts it in the process's folder, and a bound folder that is
+    gone fails the start with a message that says so.
   - `web-search-*` (`Slot("web-search")`, picked in `/websearch`).
   - `compaction`.
   - `sanitizer` (tidies tool output and, last, answer prose; never file text,
