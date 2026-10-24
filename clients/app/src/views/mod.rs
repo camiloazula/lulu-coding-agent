@@ -82,11 +82,19 @@ pub struct Workspace {
     /// The review pane: Steps and Changes (`app.md` §14).
     pane: Pane,
     /// The window's tick, once every 80 ms while a turn runs (as the TUI's):
-    /// it turns the ring and moves the light, and draws the clock of a turn.
+    /// it turns the ring of the conversation and moves the light, and draws the
+    /// clock of a turn.
     /// Nothing animates on a frame callback of its own, which would draw the
     /// whole window at the display's rate.
     tick: u32,
     ticking: bool,
+    /// The tick the turn that runs began at: the sidebar's light starts at the
+    /// first letter of the title with each turn ([`Self::light`]).
+    light_from: u32,
+    /// A turn was running when the ticking was last looked at.
+    was_running: bool,
+    /// The tick a scripted window holds the sidebar's light at ([`Self::hold_light`]).
+    held_light: Option<u32>,
     pub facts: Facts,
     /// The session the conversation is saved as; `None` until the first
     /// message reserves one.
@@ -185,6 +193,9 @@ impl Workspace {
             pane: Pane::new(cx),
             tick: 0,
             ticking: false,
+            light_from: 0,
+            was_running: false,
+            held_light: None,
             facts,
             current: None,
             notices: Vec::new(),
@@ -334,6 +345,12 @@ impl Workspace {
     /// Tick every 80 ms while a turn runs, on a clock that moves (a held
     /// clock is a test's and never ticks).
     fn keep_ticking(&mut self, cx: &mut Context<Self>) {
+        // A turn that begins starts the sidebar's light over.
+        let running = self.conversation.running();
+        if running && !self.was_running {
+            self.light_from = self.tick;
+        }
+        self.was_running = running;
         if self.ticking || self.clock == Clock::Still || !self.conversation.running() {
             return;
         }
@@ -462,16 +479,31 @@ impl Workspace {
         }
     }
 
-    /// Where the ring beside the session stands: one of `icons::RING_TICKS`
-    /// turns of the window's tick while a turn runs, `0` otherwise. The
-    /// sidebar draws it, and learns of a new turn of it only through this.
+    /// The window's tick (80 ms, once for each step while a turn runs): what
+    /// turns the ring of the live line and of a running step, and moves both
+    /// lights, the live line's and the sidebar's (see [`Self::light`]).
     #[must_use]
-    pub fn ring(&self) -> u32 {
-        if self.conversation.running() {
-            self.tick % crate::icons::RING_TICKS
+    pub const fn tick(&self) -> u32 {
+        self.tick
+    }
+
+    /// The tick the light on this session's title in the sidebar stands at
+    /// (`app.md` §7), counted from the turn's first: each turn's light starts at
+    /// the first letter. On a held clock none, so a render reads the same on
+    /// every run, unless a scripted window holds one ([`Self::hold_light`]).
+    #[must_use]
+    pub fn light(&self) -> Option<u32> {
+        if self.clock == Clock::Still {
+            self.held_light
         } else {
-            0
+            Some(self.tick.wrapping_sub(self.light_from))
         }
+    }
+
+    /// Hold the sidebar's light at `tick` on a held clock, so a screenshot
+    /// shows it on some letters of the title; for a scripted window.
+    pub fn hold_light(&mut self, tick: u32) {
+        self.held_light = Some(tick);
     }
 
     /// When its agent last did something that is yours to see: a turn started,

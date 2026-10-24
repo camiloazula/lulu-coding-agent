@@ -420,7 +420,7 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
             .then(|| cards::problem::latest(&ws.transcript.frame))
             .flatten(),
         running,
-        tick: ws.tick,
+        tick: ws.tick(),
         linked: ws.transcript.linked.clone(),
         edits: ws.transcript.edits.clone(),
         highlight: theme::highlight_theme(cx),
@@ -439,7 +439,7 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
     .with_list_style(StyleRefinement::default().pt(px(24.)).pb(px(16.)))
     .with_row_style(StyleRefinement::default().px(px(COLUMN_MARGIN)).pb(px(0.)))
     .with_bottom_fade(t.bg);
-    let live = live::area(ws, &t, &mono, ws.tick, cx);
+    let live = live::area(ws, &t, &mono, ws.tick(), cx);
     v_flex()
         .id("transcript")
         .test_support()

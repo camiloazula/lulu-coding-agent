@@ -121,18 +121,6 @@ pub fn ago(secs: u64) -> String {
     }
 }
 
-/// [`ago`] without the words, for a column too narrow for them: `now`, `5m`,
-/// `2h`, `1d`, `20d`. Rounds down.
-#[must_use]
-pub fn ago_short(secs: u64) -> String {
-    match secs {
-        0..=59 => "now".to_string(),
-        60..=3_599 => format!("{}m", secs / 60),
-        3_600..=86_399 => format!("{}h", secs / 3_600),
-        _ => format!("{}d", secs / 86_400),
-    }
-}
-
 /// [`ago`] for an RFC 3339 `timestamp` (a saved session's) seen at `now`;
 /// `None` when it does not parse. A time ahead of `now` is `just now`.
 #[must_use]
@@ -1174,6 +1162,9 @@ pub fn title_failed(why: &str) -> String {
 
 /// A worktree was asked for and `git` is not installed.
 pub const WORKTREE_NO_GIT: &str = "A worktree needs git, and git was not found.";
+
+/// A read of a folder's git state ran past its time and was stopped.
+pub const GIT_TOO_SLOW: &str = "git took too long and was stopped.";
 
 /// A worktree was asked for in a folder that is not in a git repository.
 pub const WORKTREE_NOT_A_REPOSITORY: &str =

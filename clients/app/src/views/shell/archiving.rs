@@ -338,7 +338,17 @@ impl Shell {
     /// if it listed every one: `rows` with what is open in it.
     fn every_entry(&self, group: usize, rows: &[SessionRow], cx: &App) -> Vec<directory::Entry> {
         let opens = self.opens(cx);
-        directory::entries(rows, &self.opens_in(&opens, group), Some(self.front))
+        let folder = self
+            .groups
+            .get(group)
+            .map_or(Path::new(""), |found| found.path.as_path());
+        directory::entries(
+            folder,
+            &self.git,
+            rows,
+            &self.opens_in(&opens, group),
+            Some(self.front),
+        )
     }
 
     /// Archive all done, on the header of the workspace at `group`: asks once,

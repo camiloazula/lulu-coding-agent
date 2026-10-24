@@ -61,10 +61,11 @@ fn rows(cx: &mut HeadlessAppContext, rig: &Rig, count: usize) -> Vec<(String, St
     (0..count).map(|at| rig.row(cx, at)).collect()
 }
 
-/// A session that ran in a worktree is listed under its workspace with `⎇` and
-/// its branch before the time (state wins when it has one), not as a
-/// workspace of its own; the strip shows its branch while the workspace's
-/// header keeps the folder's.
+/// A session that ran in a worktree is listed under its workspace with the git
+/// icon of its own folder in its slot (a state that needs you wins the slot,
+/// a running one does not) and its whole branch after the state or the time in
+/// its tooltip, not as a workspace of its own; the strip shows its branch while
+/// the workspace's header keeps the folder's.
 pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessAppContext) {
     let lulu = super::boards::repo();
     let _ = folder("coco-mcp-inspector");
@@ -89,6 +90,15 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
     cx.update(|cx| {
         rig.shell.update(cx, |shell, _| {
             shell.set_saved(&lulu, list, Some("main".into()));
+            // The worktree is a clean checkout on its branch.
+            shell.set_git(
+                &tree,
+                Some(agent::worktree::Status {
+                    branch: Some("lulu/chips-wrap".to_string()),
+                    changed: 0,
+                    ahead: 0,
+                }),
+            );
         });
     });
     render(&mut cx, handle);
@@ -109,20 +119,27 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
         listed[1],
         (
             "Chips wrap under 760".to_string(),
-            "…ps-wrap · 2h".to_string()
+            "2h ago · lulu/chips-wrap".to_string()
         ),
         "{listed:?}"
     );
     assert_eq!(listed[0].1, "5m ago", "a session in the folder: the time");
     assert_eq!(listed[2].1, "yesterday");
-    // The branch in the meta is the code's own face and cut from the left.
+    // Its slot has the git icon of the worktree's folder, which the others
+    // (in the workspace's folder, not read) have not.
+    assert!(has(&mut cx, handle, ("session-git", 1_usize)));
+    assert!(!has(&mut cx, handle, ("session-git", 0_usize)));
+    // The whole branch is in the tooltip, however long.
     cx.update(|cx| {
         rig.shell.update(cx, |shell, cx| {
             shell.set_tree_branch(&tree, Some("lulu/a-long-branch-from-a-title".into()), cx);
         });
     });
     render(&mut cx, handle);
-    assert_eq!(rows(&mut cx, &rig, 2)[1].1, "…a-title · 2h");
+    assert_eq!(
+        rows(&mut cx, &rig, 2)[1].1,
+        "2h ago · lulu/a-long-branch-from-a-title"
+    );
 
     // The strip: the folder's branch for the session in the folder, the
     // worktree's own for the session in it; the header keeps the folder's.
@@ -152,10 +169,15 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
         Some("Reveal lulu-coding-agent")
     );
 
-    // A state wins over the branch, in the meta and the glyph.
+    // A turn that runs puts no ring in the slot: the git icon stays, and the
+    // tooltip says the state before the branch.
     rig.begin(&mut cx, 1, "wrap the chips");
-    assert_eq!(rig.row(&mut cx, 0).1, "running");
-    assert!(has(&mut cx, handle, ("session-state", 0_usize)));
+    assert_eq!(
+        rig.row(&mut cx, 0).1,
+        "running · lulu/a-long-branch-from-a-title"
+    );
+    assert!(has(&mut cx, handle, ("session-git", 0_usize)));
+    assert!(!has(&mut cx, handle, ("session-state", 0_usize)));
     // The menu of the workspace's header offers a session in a worktree.
     cx.update_window(handle.into(), |_, window, cx| {
         window.right_click(("group", 0_usize), cx);
@@ -356,13 +378,7 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
         label_of(cx, handle, "strip-branch").as_deref() == Some(branch.as_str())
     });
     wait_for(&mut cx, handle, "the branch on its row", |cx| {
-        (0..4).any(|at| {
-            rig.row(cx, at).1
-                == format!(
-                    "{} · now",
-                    lulu_app::directory::cut_left(&branch, lulu_app::directory::BRANCH_SHOWN)
-                )
-        })
+        (0..4).any(|at| rig.row(cx, at).1 == format!("now · {branch}"))
     });
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).groups()[0].branch.clone())
@@ -414,7 +430,7 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
     wait_for(&mut cx, handle, "the row says the new branch", |cx| {
         (0..5).any(|at| {
             let (title, meta) = rig.row(cx, at);
-            title == "Chips wrap under 760" && meta.contains("…")
+            title == "Chips wrap under 760" && meta.ends_with(&format!(" · {renamed}"))
         })
     });
     assert_eq!(

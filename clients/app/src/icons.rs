@@ -6,9 +6,10 @@
 //! (a meaning the TUI draws as a character), a [`Chrome`] icon (what an
 //! icon-only button does) or a [`Page`] icon (a section of the Settings or
 //! Help sheet), and a test fails when another module names one.
-//! The ring that turns, the meter's bar and the send/stop button are here
-//! too, since they are drawn from the same rules.
+//! The ring that turns, the git icon of a session's row, the meter's bar and the
+//! send/stop button are here too, since they are drawn from the same rules.
 
+use agent::worktree::Standing;
 use capability_permission::Mode;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _};
@@ -376,6 +377,27 @@ pub fn ring(t: &Tokens, tick: u32) -> AnyElement {
         .into_any_element()
 }
 
+/// The role a session's git icon is painted in (§5, §7): `hint` while the
+/// folder is clean, `warn` while something is changed and not committed, and
+/// `ahead` once it is clean with commits not yet pushed.
+#[must_use]
+pub const fn git_role(standing: Standing) -> Role {
+    match standing {
+        Standing::Clean => Role::Hint,
+        Standing::Dirty => Role::Warn,
+        Standing::Ahead => Role::Ahead,
+    }
+}
+
+/// The git icon of a session's row: the branch shape, painted by where the
+/// folder stands ([`git_role`]).
+#[must_use]
+pub fn git(standing: Standing, t: &Tokens) -> AnyElement {
+    Chrome::Branch
+        .painted(t.of(git_role(standing)))
+        .into_any_element()
+}
+
 /// The meter's bar (§5, `▰`): 56 × 6 px.
 pub const METER: (f32, f32) = (56., 6.);
 
@@ -461,6 +483,19 @@ mod tests {
                 assert_eq!(glyph.paint(&t), t.of(role), "{glyph:?} is painted by role");
             }
         }
+    }
+
+    /// §5: the git icon is the branch shape in `hint`, `warn` or `ahead`.
+    #[test]
+    fn the_git_icon_is_painted_by_where_the_folder_stands() {
+        for (standing, role) in [
+            (Standing::Clean, Role::Hint),
+            (Standing::Dirty, Role::Warn),
+            (Standing::Ahead, Role::Ahead),
+        ] {
+            assert_eq!(git_role(standing), role, "{standing:?}");
+        }
+        assert_eq!(Chrome::Branch.shape().path(), IconName::GitBranch.path());
     }
 
     /// One shape, one meaning: no two glyphs share a shape, and a control's

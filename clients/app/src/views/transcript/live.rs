@@ -13,6 +13,7 @@ use gpui_kit::{
 
 use super::button::icon_button;
 use super::turn::at_paths;
+use crate::glint as light;
 use crate::icons::{self, Chrome, Glyph};
 use crate::theme::{self, Tokens};
 use crate::views::Workspace;
@@ -80,26 +81,22 @@ pub(super) fn area(
 
 /// Milliseconds the light takes to move one letter (the window's tick).
 const GLINT_STEP_MS: u64 = 80;
-/// Letters the light is wide, and the blank run it sweeps before it comes
-/// round again.
-const GLINT_WIDTH: usize = 3;
+/// The steps of nothing lit before the light comes round again.
 const GLINT_GAP: usize = 6;
 
-/// The byte ranges of `word` the light covers `word_ms` after the word
-/// appeared: it enters from the left, crosses and leaves, so a new word
+/// The highlights of the line's word: where the light is `word_ms` after the
+/// word appeared. It enters from the left, crosses and leaves, so a new word
 /// always begins its own sweep. Nothing while a question waits.
-pub(super) fn glint(word: &str, word_ms: u64, waiting: bool) -> Vec<std::ops::Range<usize>> {
-    if waiting {
+fn sweep(line: &LiveLine, t: &Tokens) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+    if line.waiting {
         return Vec::new();
     }
-    let letters = word.chars().count();
-    let head = usize::try_from(word_ms / GLINT_STEP_MS).unwrap_or(usize::MAX)
-        % (letters + GLINT_WIDTH + GLINT_GAP);
-    word.char_indices()
-        .enumerate()
-        .filter(|(at, _)| *at <= head && head < *at + GLINT_WIDTH)
-        .map(|(_, (byte, c))| byte..byte + c.len_utf8())
-        .collect()
+    let head = light::head(
+        line.word_ms / GLINT_STEP_MS,
+        line.word.chars().count(),
+        GLINT_GAP,
+    );
+    light::marks(line.word, head, t)
 }
 
 fn live_line(
@@ -115,23 +112,7 @@ fn live_line(
     } else {
         icons::ring(&t, tick)
     };
-    let lit = if still {
-        Vec::new()
-    } else {
-        glint(line.word, line.word_ms, line.waiting)
-    };
-    let marks: Vec<_> = lit
-        .into_iter()
-        .map(|range| {
-            (
-                range,
-                HighlightStyle {
-                    color: Some(t.glint),
-                    ..HighlightStyle::default()
-                },
-            )
-        })
-        .collect();
+    let marks = if still { Vec::new() } else { sweep(line, &t) };
     let word = StyledText::new(line.word).with_highlights(marks);
     let mut facts = vec![present::whole_seconds(line.elapsed_ms / 1_000)];
     if line.tokens > 0 {
@@ -246,10 +227,17 @@ fn first_line(text: &str) -> String {
 mod tests {
     use super::*;
 
-    fn lit(word: &str, ms: u64, waiting: bool) -> Vec<String> {
-        glint(word, ms, waiting)
+    fn lit(word: &'static str, ms: u64, waiting: bool) -> Vec<String> {
+        let line = LiveLine {
+            word,
+            elapsed_ms: 0,
+            tokens: 0,
+            word_ms: ms,
+            waiting,
+        };
+        sweep(&line, &Tokens::dark())
             .into_iter()
-            .map(|range| word[range].to_string())
+            .map(|(range, _)| word[range].to_string())
             .collect()
     }
 
@@ -264,7 +252,7 @@ mod tests {
     fn the_light_leaves_the_word_and_comes_round_again() {
         // Past the last letter plus the light's width: nothing is lit.
         assert!(lit("Running", 10 * 80, false).is_empty());
-        let round = (7 + GLINT_WIDTH + GLINT_GAP) as u64 * GLINT_STEP_MS;
+        let round = (7 + light::WIDTH + GLINT_GAP) as u64 * GLINT_STEP_MS;
         assert_eq!(lit("Running", round, false), ["R"]);
     }
 

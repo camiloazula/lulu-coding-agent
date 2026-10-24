@@ -19,6 +19,7 @@ mod announce;
 mod archiving;
 mod arranging;
 mod closing;
+mod git;
 mod recent;
 mod rows;
 mod search;
@@ -67,6 +68,10 @@ use crate::window_state::WindowState;
 const SEARCH_PAUSE: Duration = Duration::from_millis(150);
 /// How often the sidebar reads each workspace's branch again.
 const BRANCH_EVERY: Duration = Duration::from_secs(5);
+/// The light on a running session's title moves a letter at each tick (80 ms);
+/// after it has crossed the title it rests this many ticks and one more (see
+/// `glint::head`), about three seconds, before it sweeps the title again.
+const GLINT_REST: usize = 40;
 /// How long a finished turn's card stays up.
 const FINISHED_FOR: Duration = Duration::from_secs(8);
 /// How long the window waits after a change before it keeps its state.
@@ -118,9 +123,11 @@ struct Slot {
     /// workspace's (`agent::worktree`), with the branch last read from it.
     tree: Option<Tree>,
     last: Glance,
-    /// Where its ring stood when the sidebar was last told (see
-    /// `Shell::changed`).
-    ring: u32,
+    /// Where the light stands on this session's title in the sidebar while its
+    /// turn runs: the head of the glint (`glint::head`), none at rest and when
+    /// no turn runs. The sidebar is drawn when it changes and for nothing else
+    /// of the session's ticks (see `glow_of`).
+    glow: Option<usize>,
     /// When it was opened: how new a session not saved yet is.
     opened: chrono::DateTime<chrono::Utc>,
     _watch: Subscription,
@@ -237,6 +244,14 @@ pub struct Shell {
     asking: Option<closing::Ask>,
     /// The listener for the ask's keys, up while the ask is.
     asking_keys: Option<Subscription>,
+    /// Where each folder the sidebar lists stands with git, as last read (see
+    /// [`git`]); a folder with no entry is unread or not a repository.
+    git: directory::GitMap,
+    /// The folders being read now, and those asked again meanwhile.
+    git_reading: HashSet<PathBuf>,
+    git_again: HashSet<PathBuf>,
+    /// Lets [`git::READS_AT_ONCE`] reads run together.
+    git_gate: Arc<tokio::sync::Semaphore>,
     kept: WindowState,
     /// The pane as the last launch left it, for the first session adopted.
     pane_to_restore: Option<(bool, Tab)>,
@@ -386,6 +401,10 @@ impl Shell {
             cycling: None,
             moving: HashSet::new(),
             fence: directory::Fence::default(),
+            git: directory::GitMap::new(),
+            git_reading: HashSet::new(),
+            git_again: HashSet::new(),
+            git_gate: Arc::new(tokio::sync::Semaphore::new(git::READS_AT_ONCE)),
             abandoning: Vec::new(),
             asking: None,
             asking_keys: None,
@@ -407,6 +426,7 @@ impl Shell {
             _subscriptions: subscriptions,
         };
         this.watch_branches(cx);
+        this.watch_git(cx);
         this.watch_reloads(cx);
         this
     }
@@ -574,7 +594,6 @@ impl Shell {
                     id: ws.current.clone(),
                     title: self.title_of_slot(slot, cx),
                     state: ws.state(),
-                    ring: ws.ring(),
                     // A session not saved yet is as new as it was opened;
                     // one opened from the list keeps its place until its
                     // agent does something.
@@ -625,7 +644,13 @@ impl Shell {
                 let here = self.opens_in(&opens, at);
                 (
                     at,
-                    directory::entries(&group.saved, &here, Some(self.front)),
+                    directory::entries(
+                        &group.path,
+                        &self.git,
+                        &group.saved,
+                        &here,
+                        Some(self.front),
+                    ),
                 )
             })
             .collect()
@@ -709,10 +734,18 @@ impl Shell {
         let opens = self.opens(cx);
         self.groups.iter().enumerate().find_map(|(at, group)| {
             let here = self.opens_in(&opens, at);
-            directory::entries(&group.saved, &here, Some(self.front))
-                .into_iter()
-                .find(|row| row.id.as_deref() == Some(id))
-                .map(|row| row.meta)
+            // Pick up says what the session is doing or when it was used, and
+            // its worktree's branch: not what is changed in its folder.
+            directory::entries(
+                &group.path,
+                &directory::GitMap::new(),
+                &group.saved,
+                &here,
+                Some(self.front),
+            )
+            .into_iter()
+            .find(|row| row.id.as_deref() == Some(id))
+            .map(|row| row.meta)
         })
     }
 
@@ -838,7 +871,7 @@ impl Shell {
             group,
             tree,
             last,
-            ring: 0,
+            glow: None,
             opened: self.clock.stamp(),
             _watch: watch,
         });
@@ -848,6 +881,7 @@ impl Shell {
             self.groups[group].collapsed = collapsed;
         }
         self.refresh_groups(cx);
+        self.refresh_git(cx);
         self.keep_soon(cx);
         at
     }
@@ -1448,6 +1482,9 @@ impl Shell {
                         } else {
                             shell.groups[at].saved = rows;
                         }
+                        // A worktree that came into the list is read now, not
+                        // at the next round.
+                        shell.read_unread_git(cx);
                         cx.notify();
                     }
                 });
@@ -1846,10 +1883,10 @@ impl Render for Shell {
                                     .min_h_0()
                                     .w_full()
                                     .child(match front {
-                                        // Cached: a notice to the shell (a ring turning
-                                        // in the sidebar) draws the sidebar, not the
-                                        // session in front again; the session draws
-                                        // itself when it is notified.
+                                        // Cached: a notice to the shell draws the
+                                        // sidebar, not the session in front again;
+                                        // the session draws itself when it is
+                                        // notified.
                                         Some(front) => front
                                             .cached(StyleRefinement::default().size_full())
                                             .into_any_element(),

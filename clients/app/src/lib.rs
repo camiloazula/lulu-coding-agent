@@ -20,6 +20,7 @@ pub mod conversation;
 pub mod directory;
 pub mod facts;
 pub mod fleet;
+pub mod glint;
 pub mod help;
 pub mod icons;
 pub mod inspector;

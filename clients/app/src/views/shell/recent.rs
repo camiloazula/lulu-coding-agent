@@ -23,7 +23,7 @@ use gpui_kit::{
 use super::Shell;
 use crate::theme::tokens;
 use crate::views::popover::{overlay, shell, Place};
-use crate::views::sidebar::state_icon;
+use crate::views::sidebar::{slot_icon, state_slot, workspace_label, TITLE_FLOOR};
 
 /// The chooser's width.
 const WIDTH: f32 = 420.;
@@ -149,11 +149,16 @@ impl Shell {
                 let at = self.slot_of_key(*key)?;
                 let slot = &self.open[at];
                 let ws = slot.ws.read(cx);
+                // The folder it works in: its worktree, else its workspace.
+                let folder = slot.tree.as_ref().map_or_else(
+                    || self.groups[slot.group].path.as_path(),
+                    |tree| tree.folder.as_path(),
+                );
                 Some(Chosen {
                     title: self.title_of_slot(at, cx),
                     workspace: self.groups[slot.group].name(),
                     state: ws.state(),
-                    ring: ws.ring(),
+                    git: self.git.get(folder).cloned(),
                 })
             })
             .collect();
@@ -161,12 +166,25 @@ impl Shell {
     }
 }
 
-/// One row of the chooser.
+/// One row of the chooser: what a sidebar row of the session draws.
 struct Chosen {
     title: String,
     workspace: String,
     state: crate::directory::State,
-    ring: u32,
+    /// Where the folder it works in stands with git, for the icon of its slot
+    /// when no state needs you.
+    git: Option<agent::worktree::Status>,
+}
+
+impl Chosen {
+    /// What the row says to a screen reader: the state's words and the
+    /// workspace after them, or the workspace alone while the session is idle.
+    fn words(&self) -> String {
+        match self.state.words() {
+            Some(state) => format!("{state} · {}", self.workspace),
+            None => self.workspace.clone(),
+        }
+    }
 }
 
 /// The chooser, while a cycle runs: the overlay shell of `app.md` §9.12,
@@ -187,7 +205,7 @@ pub(in crate::views) fn chooser(
             .id(("recent-row", at))
             .test_support()
             .aria_label(SharedString::from(row.title.clone()))
-            .aria_value(SharedString::from(row.workspace.clone()))
+            .aria_value(SharedString::from(row.words()))
             .aria_selected(on)
             .h(px(30.))
             .pr(px(8.))
@@ -201,28 +219,15 @@ pub(in crate::views) fn chooser(
             }))
             .child(
                 div()
-                    .w(px(14.))
-                    .flex_none()
-                    .children(state_icon(row.state, row.ring, &t)),
-            )
-            .child(
-                div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(TITLE_FLOOR))
                     .truncate()
                     .text_size(px(13.))
                     .text_color(if on { t.text } else { t.muted })
                     .child(SharedString::from(row.title.clone())),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .max_w(px(140.))
-                    .truncate()
-                    .text_size(px(11.))
-                    .text_color(t.hint)
-                    .child(SharedString::from(row.workspace.clone())),
-            )
+            .child(workspace_label("recent-workspace", at, &row.workspace, &t))
+            .child(state_slot(slot_icon(row.state, row.git.as_ref(), &t)))
     });
     let panel = shell("recent", WIDTH, &t)
         .test_support()

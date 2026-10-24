@@ -7,8 +7,9 @@ use gpui_kit::{App, Context, Window};
 
 use agent::question::Choice;
 
-use super::{Shell, Toast, FINISHED_FOR};
+use super::{Shell, Toast, FINISHED_FOR, GLINT_REST};
 use crate::directory::{self, State};
+use crate::glint;
 use crate::notify::{self, Action, Kind, Notice};
 
 impl Shell {
@@ -18,14 +19,14 @@ impl Shell {
         let Some(at) = self.slot_of_key(key) else {
             return;
         };
-        // The ring beside a running session turns with that session's tick
-        // (`Workspace::ring`). The sidebar is told only of a new turn of it,
-        // and only while it is drawn: a hidden sidebar costs no frame, and
-        // nothing else about the window changes with it.
-        let ring = self.open[at].ws.read(cx).ring();
-        if ring != self.open[at].ring {
-            self.open[at].ring = ring;
-            if !self.sidebar_hidden {
+        // The light on a running session's title in the sidebar moves with that
+        // session's tick. The sidebar is told only when the light is somewhere
+        // else (or gone), and only while it is drawn: a hidden sidebar and the
+        // rail cost no frame, and a resting light costs none either.
+        let glow = self.glow_of(at, cx);
+        if glow != self.open[at].glow {
+            self.open[at].glow = glow;
+            if !self.sidebar_hidden && !self.compact {
                 cx.notify();
             }
         }
@@ -42,6 +43,10 @@ impl Shell {
         }
         if now.id != before.id || now.title != before.title || now.saves != before.saves {
             self.refresh_groups(cx);
+        }
+        // A turn began or ended: the folder it works in may have changed.
+        if (now.state == State::Running) != (before.state == State::Running) {
+            self.refresh_git_of_slot(at, cx);
         }
         if now.id != before.id {
             // The agent's session, for a config handed to it from Settings.
@@ -72,6 +77,27 @@ impl Shell {
         }
         self.show_badge(cx);
         cx.notify();
+    }
+
+    /// Where the light stands on the title of the open session `at` in the
+    /// sidebar: the head of the glint while its turn runs and the light is on
+    /// its letters, none otherwise (no turn, a question waiting, the light at
+    /// rest, a held clock).
+    fn glow_of(&self, at: usize, cx: &App) -> Option<usize> {
+        let ws = self.open[at].ws.read(cx);
+        if ws.state() != State::Running {
+            return None;
+        }
+        let letters = self.title_of_slot(at, cx).chars().count();
+        let head = glint::head(u64::from(ws.light()?), letters, GLINT_REST);
+        glint::on_text(head, letters).then_some(head)
+    }
+
+    /// Where the light stands on the title of the open session `at`, as the
+    /// sidebar last heard of it.
+    #[must_use]
+    pub fn glow(&self, at: usize) -> Option<usize> {
+        self.open.get(at).and_then(|slot| slot.glow)
     }
 
     pub(super) fn show_badge(&mut self, cx: &App) {
@@ -305,6 +331,7 @@ impl Shell {
                 self.withdraw(key, cx);
             }
             self.refresh_branches(cx);
+            self.refresh_git(cx);
         } else {
             // A card in a window nobody sees is posted to the system.
             let cards: Vec<Notice> = self
