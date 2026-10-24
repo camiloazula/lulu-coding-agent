@@ -456,41 +456,50 @@ by default.
     workspace. The pin is the memory capability's (`SessionMeta::pinned`,
     `sessions.md`), so a pin is the same in every frontend, and a session
     pinned from the app is first in the TUI's `/resume` and in an editor's
-    `session/list`. It is built as Needs you is, a **mirror**: each pinned
-    session also stays in its workspace's list, in its place by activity,
-    with nothing added to that row (its one slot keeps the git or the
-    state's icon), so a pin never takes a session away from its workspace
-    (the Claude app detaches a pin from its project, and users ask for it
-    back: Sources, below). A pinned row is drawn as Needs you's rows are: its
-    title, its workspace's name in `hint` 11 px between the title and the slot
-    (the title keeps at least 120 px, the name at most 90 px, cut to `…`), the
-    slot, and no `accent` bar (that marks the session in front in its
-    workspace's row alone). The rows are **in pin order**, the order the pins
-    were made in, never by activity, so a pin keeps its place while the
-    session runs, waits or is used; a session that is in Needs you and pinned
-    is a row in each. A pin past the sidebar's fifty rows of its workspace is
-    read too (`SessionMemory::pinned_sessions`) and listed at the end of its
-    workspace, behind the fold, so the section holds every pin. The heading,
-    `PINNED` in `hint` 11 px semibold after a pin icon, is not drawn while
-    nothing is pinned. It **collapses** as a workspace's header does: a click
-    on it, or `⏎` or space with the keyboard on it, collapses the section to
-    its heading, which then says how many it holds at its right in `hint`
-    (`3`), or opens it; `←` collapses, `→` opens, and it has no menu. Whether
-    it is collapsed is kept between launches (`pinned_collapsed` in
-    `app-state.json`, written only when it is). **Pin** and **Unpin** are in a
-    saved session's row menu after Rename (on every row of the session: its
-    workspace's, Needs you's, Pinned's, By time's) and so in the strip's
-    menu, and in the palette for the session in front (`Sessions › Pin
-    session`, or `Sessions › Unpin session` when it is pinned; none before
-    anything is saved); there is no key. A pin is shown at once and the lists
-    are read again after; the notice is the SDK's (`agent::sessions::pin`:
-    `Pinned <title>`, `Unpinned <title>`). A session in use is pinned as any
-    other (a pin disturbs no turn). Archiving a session takes its pin off, and
-    deleting it takes the pin with it; Restore does not pin it again. The rail
-    (under 1180 px) does not draw Pinned: it lists the open sessions. The
+    `session/list`. **A pinned session moves there**: its row leaves its
+    workspace's list (and in By time its day group), and the row in Pinned is
+    its own, not a mirror. Pinning is a lasting choice of where a session
+    lives, and a pin is meant to hold a session still, which a second row
+    moving by activity in its workspace would undo (the first build mirrored
+    it, as Needs you does, and was changed on the day of use: Needs you stays
+    a mirror because what waits on you passes). The row still names its
+    workspace, which is what the Claude app loses when it detaches a pin from
+    its project (Sources, below). A pinned row is drawn as Needs you's rows
+    are: its title, its workspace's name in `hint` 11 px between the title and
+    the slot (the title keeps at least 120 px, the name at most 90 px, cut to
+    `…`), and the slot; being the session's own row, it carries the `accent`
+    bar when the session is in front, Rename is in its menu (and `F2`), and
+    `⌘1…9` counts it. The rows are **in pin order**, the order the pins were
+    made in, never by activity, so a pin keeps its place while the session
+    runs, waits or is used. A pinned session that waits is in Needs you too
+    (a mirror of its row in Pinned). A workspace whose sessions are all
+    pinned is its header alone, and its fold counts the others; Archive all
+    done still reaches its pinned sessions. Unpinning puts the session back in
+    its workspace's list in its place by activity. A pin past the sidebar's
+    fifty rows of its workspace is read too (`SessionMemory::pinned_sessions`),
+    so the section holds every pin. The heading, `PINNED` in `hint` 11 px
+    semibold after a pin icon, is not drawn while nothing is pinned. It
+    **collapses** as a workspace's header does: a click on it, or `⏎` or space
+    with the keyboard on it, collapses the section to its heading, which then
+    says how many it holds at its right in `hint` (`3`), or opens it; `←`
+    collapses, `→` opens, and it has no menu. Whether it is collapsed is kept
+    between launches (`pinned_collapsed` in `app-state.json`, written only when
+    it is); a pinned session that comes to the front opens it, except the
+    first session of a launch, as for a workspace. **Pin** and **Unpin** are in
+    a saved session's row menu after Rename (on the session's row and on its
+    mirror in Needs you) and so in the strip's menu, and in the palette for the
+    session in front (`Sessions › Pin session`, or `Sessions › Unpin session`
+    when it is pinned; none before anything is saved); there is no key. A pin
+    is shown at once and the lists are read again after; the notice is the
+    SDK's (`agent::sessions::pin`: `Pinned <title>`, `Unpinned <title>`). A
+    session in use is pinned as any other (a pin disturbs no turn). Archiving a
+    session takes its pin off, and deleting it takes the pin with it; Restore
+    does not pin it again. The rail (under 1180 px) has no Pinned section: it
+    lists the open sessions under their workspaces, pinned or not. The
     keyboard's order and a `⇧` range follow what is drawn: Needs you's
-    mirrors, Pinned's heading and its mirrors (none while it is collapsed),
-    then the workspaces; `⌘1…9` counts no mirror.
+    mirrors, Pinned's heading and its rows (none while it is collapsed), then
+    the workspaces; `⌘1…9` counts Pinned's rows and the workspaces', never a
+    mirror.
   - **One row.** An open or a saved session is drawn the same: a 3 px bar, its
     title (what it was named, else its first message) and, at the right end, one
     22 px **slot** that holds exactly one thing. It is the icon of a state that
@@ -598,8 +607,8 @@ by default.
   - **Select** (#549) several sessions and act on them together. `⌘`-click on a
     row adds it to the selection or takes it off; `⇧`-click selects from the row
     last clicked (plainly or with `⌘`: the row, not the session) to this one,
-    over the rows as drawn, Needs you's mirrors first, then Pinned's, a mirror
-    and its workspace's row each a place of their own. **A `⇧` range replaces the
+    over the rows as drawn, Needs you's mirrors first, then Pinned's rows, a
+    mirror and the session's own row each a place of their own. **A `⇧` range replaces the
     previous one** (Finder's rule): the selection is the rows toggled with `⌘`
     plus the range from the row it grows from to here, so `⇧`-click on A to E
     and then on C leaves A to C and whatever was toggled. A plain click opens
@@ -737,8 +746,8 @@ by default.
     stays a mirror: its rows are in their day group too. The fold is per day
     group: the newest six, then `▸ N more` (`▾ Show fewer`), not kept between
     launches; a session that comes to the front opens the group that hides it.
-    Pinned sits under Needs you here too, a mirror in pin order whose rows are
-    in their day group as well.
+    Pinned sits under Needs you here too, in pin order, and a pinned session
+    is in no day group: its row is in Pinned.
     By time has no headers, so it has nothing to collapse either; coming back
     to By workspace opens the workspace of the session in front, if it was
     collapsed, so its row is in sight.
@@ -1498,7 +1507,7 @@ Thirty-two boards, sixty-four references (each board is `app-<name>-dark.png` an
 | Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): NEEDS YOU with a session that ended and one that waits, each naming its workspace; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; each workspace's header with the open folder before its name; no row with a glyph column or a time; the git icon at the right end of every row whose folder is a repository, `warn` in the first workspace's (three files changed), `ahead` in the second's (two commits ahead), `hint` in a clean worktree and `ahead` in one with commits of its own (each with its branch in its tooltip), while the sessions that wait or ended show their state's icon in its place; the running session's title with the light on three of its letters; a row under the pointer with its `…` alone in the slot's place and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
 | Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, the first workspace collapsed to its header (the closed folder, its branch, no row) and the pointer on the second workspace's header, which is open (the open folder): its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Archive all done, Close workspace) (§7) |
 | Sidebar, selection | `app-sidebar-selection-dark.png`, `app-sidebar-selection-light.png` | 1440 × 900 | The Sidebar board's window with two open sessions selected (#549, §7): the one that ended and the one in front, `accent_soft` in their rows and the first also in Needs you, each workspace's header with its open folder, the pointer on one of them and the selection's menu open (Archive 2 sessions, Close 2 sessions, a separator, Delete 2 sessions… in `err`) |
-| Sidebar, pinned | `app-sidebar-pinned-dark.png`, `app-sidebar-pinned-light.png` | 1440 × 900 | The Sidebar board's window with three sessions pinned (#539, §7): PINNED with its pin icon under NEEDS YOU, its rows in pin order, not by activity (the waiting session, which is in Needs you too, then one from behind its workspace's fold, then a saved one), each naming its workspace in `hint` before its slot (the waiting one's state icon, the others' git icon) and none with the `accent` bar; the rows still in their workspaces, the fold still `▸ 38 more`; the pointer on the last pinned row, its `…` in the slot's place and its menu open (Unpin, Reveal folder, Copy session id, Archive, Delete…: no Rename on a mirror) |
+| Sidebar, pinned | `app-sidebar-pinned-dark.png`, `app-sidebar-pinned-light.png` | 1440 × 900 | The Sidebar board's window with three sessions pinned (#539, §7): PINNED with its pin icon under NEEDS YOU, its rows in pin order, not by activity (the waiting session, which is in Needs you too, then one from behind its workspace's fold, then the session in front, with the `accent` bar), each naming its workspace in `hint` before its slot (the waiting one's state icon, the others' git icon); the three gone from their workspaces' lists (the first workspace's fold says `▸ 36 more`, the second lists its one other session); the pointer on a pinned row, its `…` in the slot's place and its menu open (Rename, Unpin, Reveal folder, Copy session id, Archive, Delete…) |
 | Sidebar, archived | `app-sidebar-archived-dark.png`, `app-sidebar-archived-light.png` | 1440 × 900 | The Archived view (#536, §7), reached from the view menu at the search field: `← Back to sessions` on top, seven archived sessions of both workspaces by time under TODAY, YESTERDAY, LAST 7 DAYS and OLDER, each naming its workspace with an empty slot at the right (its time is the tooltip), Needs you not drawn though a session waits, and a row's menu open (Restore, Reveal folder, Copy session id, Delete…) |
 | Sidebar, by time | `app-sidebar-time-dark.png`, `app-sidebar-time-light.png` | 1440 × 900 | The By time view (#537, §7), reached from the view menu at the search field: Needs you on top with a session that ended and one that waits (a mirror: both are in their day group too), no workspace header, TODAY with its newest six of eight rows and `▸ 2 more` (a session running, one done and one waiting lead because their agents did something, then the saved ones by time), then YESTERDAY, LAST 7 DAYS and OLDER, each row naming its workspace (`lulu-coding-agent`, in what the title's 120 px leave, cut to `…`) before its slot, with no time or state in words (they and the branch and counts are the tooltip: `2h ago · lulu/link-files · 2 commits ahead`), the git icon at the right end of every row that does not need you, as on the Sidebar board (`warn` for the first workspace's three changed files, `ahead` for the second's two commits and for a worktree with commits of its own, `hint` for a clean worktree), the running session's title with the light on three letters, the session in front marked, the pointer on a row (its `…` alone in the slot's place, the workspace's name still there), and the `+` at the search row before the view button |
 | Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule: the session's title with its menu open (Rename, Pin, Reveal folder, Copy session id, Archive, Close, Delete…), the folder and the branch, and `3 files +184 −15` before the pane's toggle (§7) |
@@ -1573,8 +1582,9 @@ once:
 - A session can be put away (Archive, §7): the memory capability's mark, out of
   the lists, kept, found by search and brought back by Restore or by opening it.
 - A session can be pinned (Pin, §7): the memory capability's pin, kept in pin
-  order. The sidebar's Pinned section mirrors the pinned sessions under Needs
-  you, each still in its workspace's list; archiving a session unpins it.
+  order. A pinned session moves to the sidebar's Pinned section under Needs
+  you, naming its workspace, and leaves its workspace's list until it is
+  unpinned; archiving a session unpins it.
 - A session can run in a worktree of its own (§7): `⌥⌘N` makes
   `<workspace>/.lulu/worktrees/<name>` on `lulu/<name>` and starts the session
   there. It is listed under its workspace, with its branch on the row, and
@@ -2312,7 +2322,7 @@ gives one a worktree (the design proposal that listed it was folded into §7 and
 lost worktree threads from the project-grouped view for months (a thread in a
 worktree is a thread of its project, and is listed under it, §7); the Claude app
 detaches a pinned session from its project, and users ask for it back (so
-lulu's Pinned section is a mirror, and #539 decided pin: yes on that shape);
+a row in lulu's Pinned section names its workspace; #539 decided pin: yes);
 Zed's history was once cut loose from its projects.
 
 - Codex app: [overview](https://developers.openai.com/codex/app), [projects

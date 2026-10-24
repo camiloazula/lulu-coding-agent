@@ -1,7 +1,8 @@
 //! Pinned sessions in the sidebar (`app.md` §7), headless: the Pinned board,
-//! the section as a mirror in pin order that collapses and is kept so between
-//! launches, the keyboard over what is drawn, and Pin and Unpin from a row's
-//! menu and the palette over real memory.
+//! a pinned session moving out of its workspace into the section, in pin
+//! order, which collapses and is kept so between launches, the keyboard over
+//! what is drawn, and Pin and Unpin from a row's menu and the palette over
+//! real memory.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -69,10 +70,11 @@ fn row_titles(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> Vec<St
 }
 
 /// The Pinned board (`app.md` §11): the Sidebar board's window with three
-/// sessions pinned, one of them also in Needs you and one behind its
-/// workspace's fold: PINNED under NEEDS YOU in pin order, each row naming its
-/// workspace with its slot and no `accent` bar, the rows still in their
-/// workspaces, and a pinned row's menu open on Unpin.
+/// sessions pinned (the one in front, one that waits and is in Needs you too,
+/// and one from behind its workspace's fold): PINNED under NEEDS YOU in pin
+/// order, each row naming its workspace with its slot, the one in front with
+/// the `accent` bar; the pinned sessions gone from their workspaces' lists;
+/// and a pinned row's menu open on Unpin.
 pub(crate) fn pinned_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -82,11 +84,11 @@ pub(crate) fn pinned_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     cx.update(|cx| {
         rig.shell.update(cx, |shell, cx| {
-            // Pinned in this order: the waiting session and one behind the
-            // fold (a tie, by id), then a saved one.
+            // Pinned in this order: the waiting session and one from behind
+            // the fold (a tie, by id), then the session in front.
             shell.set_saved(
                 &lulu,
-                pinned(design_rows(), &["s-o20", "s-sidebar"]),
+                pinned(design_rows(), &["s-o20", "s-md"]),
                 Some("main".to_string()),
             );
             shell.set_saved(
@@ -112,7 +114,7 @@ pub(crate) fn pinned_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         [
             "Refactor the bridge",
             "An older session, number 20",
-            "Sidebar sessions design"
+            "Markdown in the app's own style"
         ],
         "in pin order, not by activity"
     );
@@ -126,14 +128,16 @@ pub(crate) fn pinned_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             "lulu-coding-agent"
         ]
     );
-    // A row in Needs you and in Pinned keeps its state in both, and the slot
-    // shows it.
+    // A pinned session that waits is in Needs you too, with its state in both.
     assert_eq!(
         pinned_row(&mut cx, handle, 0).1,
         "waiting on you · bridge-rewrite · 2 commits ahead"
     );
+    assert_eq!(rig.needs_row(&mut cx, 1).0, "Refactor the bridge");
     assert!(has(&mut cx, handle, ("pinned-state", 0_usize)));
     assert!(has(&mut cx, handle, ("pinned-git", 2_usize)));
+    // The session in front is pinned: its one row, in Pinned, has the bar.
+    assert!(selected(&mut cx, handle, ("pinned-session", 2_usize)));
     // The title keeps 120 px and is wider than the workspace's name.
     for at in 0..3_usize {
         let (title, label) = (
@@ -146,24 +150,33 @@ pub(crate) fn pinned_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             "row {at}: {title:?} {label:?}"
         );
     }
-    // A mirror: the workspaces list the same rows as before, and the one
-    // behind the fold is still behind it.
-    assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "38 more");
-    assert!(row_titles(&mut cx, handle).contains(&"Sidebar sessions design".to_string()));
-    assert!(!row_titles(&mut cx, handle).contains(&"An older session, number 20".to_string()));
+    // Moved: the workspaces list the others, and their folds count the others.
+    assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "36 more");
+    let rows = row_titles(&mut cx, handle);
+    for gone in [
+        "Markdown in the app's own style",
+        "An older session, number 20",
+        "Refactor the bridge",
+    ] {
+        assert!(
+            !rows.contains(&gone.to_string()),
+            "{gone} left its workspace"
+        );
+    }
+    assert!(rows.contains(&"What is this project about?".to_string()));
 
     // The pointer on a pinned row: its `…` in the slot's place and its menu
-    // open, with Unpin and no Rename (the title is edited in its workspace's
-    // row).
+    // open, Unpin after Rename (it is the session's own row).
     cx.update_window(handle.into(), |_, window, cx| {
-        window.hover(("pinned-session", 2_usize), cx);
+        window.hover(("pinned-session", 1_usize), cx);
     })
     .unwrap();
     render(&mut cx, handle);
-    click(&mut cx, handle, ("pinned-more", 2_usize));
+    click(&mut cx, handle, ("pinned-more", 1_usize));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menu_words()),
         [
+            "Rename",
             "Unpin",
             "Reveal folder",
             "Copy session id",
@@ -179,13 +192,30 @@ pub(crate) fn pinned_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
-/// The section with two pins: a session that runs and is used keeps its place
-/// in it while it moves in its workspace, the heading collapses the section
-/// (a click, `←` and `→`) and says how many it holds, `⌘1…9` counts no
-/// mirror, the keyboard goes over what is drawn, and with nothing pinned the
-/// heading goes.
+/// Whether the row `id` is the one in front (its `accent` bar).
+fn selected(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: (&'static str, usize),
+) -> bool {
+    cx.update_window(handle.into(), |_, window, _| {
+        window
+            .try_find(id)
+            .and_then(|found| found.selected())
+            .unwrap_or(false)
+    })
+    .unwrap()
+}
+
+/// The section with two pins: a pinned session leaves its workspace for
+/// Pinned and keeps its place there while it runs; it is its own row (the
+/// bar when in front, Rename, `⌘1…9`); the heading collapses the section (a
+/// click, `←` and `→`), says how many it holds and opens again for the
+/// session that comes to the front; the keyboard goes over what is drawn; By
+/// time leaves the pins out of its day groups; and an unpinned session goes
+/// back to its workspace.
 #[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
-pub(crate) fn pinned_mirrors_in_pin_order_and_collapses(mut cx: HeadlessAppContext) {
+pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessAppContext) {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
         vec![
@@ -217,7 +247,8 @@ pub(crate) fn pinned_mirrors_in_pin_order_and_collapses(mut cx: HeadlessAppConte
     });
     render(&mut cx, handle);
     assert_eq!(pinned_titles(&mut cx, handle), ["Older work"]);
-    // Pinned later goes after it, whatever its activity.
+    // Pinned later goes after it, whatever its activity, and leaves its
+    // workspace, which keeps its header.
     cx.update(|cx| {
         rig.shell
             .update(cx, |shell, cx| shell.pin_session("c-1", true, cx));
@@ -229,55 +260,36 @@ pub(crate) fn pinned_mirrors_in_pin_order_and_collapses(mut cx: HeadlessAppConte
     );
     assert_eq!(
         row_titles(&mut cx, handle),
-        [
-            "Plan the fold",
-            "Read the notes",
-            "Older work",
-            "Refactor the bridge"
-        ],
-        "every row stays in its workspace"
+        ["Plan the fold", "Read the notes"],
+        "the pins left their workspaces"
     );
-    // A turn in the pinned session puts it on top of its workspace; it keeps
-    // its place in Pinned. The row in front is marked in its workspace alone.
+    assert!(has(&mut cx, handle, ("group", 1_usize)), "the header stays");
+    // A turn in a pinned session moves nothing: it keeps its place.
     rig.begin(&mut cx, 1, "more work");
-    assert_eq!(
-        row_titles(&mut cx, handle)[0],
-        "Older work",
-        "on top of its workspace"
-    );
     assert_eq!(
         pinned_titles(&mut cx, handle),
         ["Older work", "Refactor the bridge"]
     );
     assert_eq!(pinned_row(&mut cx, handle, 0).1, "running");
+    assert_eq!(
+        row_titles(&mut cx, handle),
+        ["Plan the fold", "Read the notes"]
+    );
+    // In front, its row in Pinned has the bar.
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell
             .update(cx, |shell, cx| shell.switch_to(1, window, cx));
     })
     .unwrap();
     render(&mut cx, handle);
-    let selected = |cx: &mut HeadlessAppContext, id: (&'static str, usize)| {
-        cx.update_window(handle.into(), |_, window, _| {
-            window
-                .try_find(id)
-                .and_then(|found| found.selected())
-                .unwrap_or(false)
-        })
-        .unwrap()
-    };
-    assert!(
-        selected(&mut cx, ("session", 0_usize)),
-        "its workspace's row"
-    );
-    assert!(
-        !selected(&mut cx, ("pinned-session", 0_usize)),
-        "no accent bar"
-    );
+    assert!(selected(&mut cx, handle, ("pinned-session", 0_usize)));
+    assert!(!selected(&mut cx, handle, ("session", 0_usize)));
 
-    // `⌘1…9` counts the workspaces' rows, never a mirror: `⌘2` is Plan the
-    // fold, the second row under the workspace.
-    press(&mut cx, handle, "cmd-2");
+    // `⌘1…9` counts the rows as drawn: Pinned's first, then the workspaces'.
+    press(&mut cx, handle, "cmd-3");
     assert_eq!(rig.front(&mut cx), 0, "Plan the fold");
+    press(&mut cx, handle, "cmd-1");
+    assert_eq!(rig.front(&mut cx), 1, "Older work");
 
     // The keyboard goes over what is drawn: the view button, Pinned's
     // heading, its rows, then the workspace's header and rows.
@@ -287,9 +299,9 @@ pub(crate) fn pinned_mirrors_in_pin_order_and_collapses(mut cx: HeadlessAppConte
     press(&mut cx, handle, "down");
     press(&mut cx, handle, "cmd-.");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words())[0],
-        "Unpin",
-        "Pinned's first row, a mirror: no Rename"
+        cx.update(|cx| rig.shell.read(cx).menu_words())[..2],
+        ["Rename".to_string(), "Unpin".to_string()],
+        "Pinned's first row, the session's own: Rename, then Unpin"
     );
     press(&mut cx, handle, "escape");
     press(&mut cx, handle, "down");
@@ -298,8 +310,8 @@ pub(crate) fn pinned_mirrors_in_pin_order_and_collapses(mut cx: HeadlessAppConte
     press(&mut cx, handle, "cmd-.");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menu_words())[..2],
-        ["Rename".to_string(), "Unpin".to_string()],
-        "the workspace's first row, Older work, pinned"
+        ["Rename".to_string(), "Pin".to_string()],
+        "the workspace's first row, Plan the fold"
     );
     press(&mut cx, handle, "escape");
 
@@ -313,18 +325,14 @@ pub(crate) fn pinned_mirrors_in_pin_order_and_collapses(mut cx: HeadlessAppConte
     assert_eq!(value_of(&mut cx, handle, "pinned"), "collapsed");
     assert_eq!(label_of(&mut cx, handle, "pinned-count"), "2 pinned");
     assert!(!has(&mut cx, handle, ("pinned-session", 0_usize)));
-    assert_eq!(
-        row_titles(&mut cx, handle).len(),
-        4,
-        "the workspaces keep theirs"
-    );
+    assert_eq!(row_titles(&mut cx, handle).len(), 2);
     // Collapsed, the keyboard goes from the heading to the workspace's header.
     press(&mut cx, handle, "down");
     press(&mut cx, handle, "down");
     press(&mut cx, handle, "cmd-.");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menu_words())[..2],
-        ["Rename".to_string(), "Unpin".to_string()],
+        ["Rename".to_string(), "Pin".to_string()],
         "past the collapsed section, the workspace's first row"
     );
     press(&mut cx, handle, "escape");
@@ -332,13 +340,22 @@ pub(crate) fn pinned_mirrors_in_pin_order_and_collapses(mut cx: HeadlessAppConte
     press(&mut cx, handle, "up");
     press(&mut cx, handle, "right");
     assert!(!cx.update(|cx| rig.shell.read(cx).pinned_collapsed()));
-    // A click collapses and opens it too.
+    // A click collapses and opens it too; a pinned session that comes to the
+    // front opens it, so its row is in sight.
     click(&mut cx, handle, "pinned");
     assert!(cx.update(|cx| rig.shell.read(cx).pinned_collapsed()));
-    click(&mut cx, handle, "pinned");
+    for at in [0, 1] {
+        cx.update_window(handle.into(), |_, window, cx| {
+            rig.shell
+                .update(cx, |shell, cx| shell.switch_to(at, window, cx));
+        })
+        .unwrap();
+    }
+    render(&mut cx, handle);
+    assert!(!cx.update(|cx| rig.shell.read(cx).pinned_collapsed()));
     assert_eq!(pinned_titles(&mut cx, handle).len(), 2);
 
-    // By time: Pinned on top there too, its rows also in their day group.
+    // By time: Pinned on top there too, and the pins are in no day group.
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
             shell.show_view(lulu_app::directory::View::Time, window, cx);
@@ -350,7 +367,10 @@ pub(crate) fn pinned_mirrors_in_pin_order_and_collapses(mut cx: HeadlessAppConte
         pinned_titles(&mut cx, handle),
         ["Older work", "Refactor the bridge"]
     );
-    assert!(row_titles(&mut cx, handle).contains(&"Refactor the bridge".to_string()));
+    assert_eq!(
+        row_titles(&mut cx, handle),
+        ["Plan the fold", "Read the notes"]
+    );
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
             shell.show_view(lulu_app::directory::View::Workspaces, window, cx);
@@ -358,7 +378,8 @@ pub(crate) fn pinned_mirrors_in_pin_order_and_collapses(mut cx: HeadlessAppConte
     })
     .unwrap();
 
-    // With the pins taken off, the section and its heading go.
+    // With the pins taken off, the sessions go back to their workspaces, in
+    // their places by activity, and the section and its heading go.
     cx.update(|cx| {
         rig.shell.update(cx, |shell, cx| {
             shell.pin_session("l-3", false, cx);
@@ -368,6 +389,15 @@ pub(crate) fn pinned_mirrors_in_pin_order_and_collapses(mut cx: HeadlessAppConte
     render(&mut cx, handle);
     assert!(!has(&mut cx, handle, "pinned"));
     assert!(!has(&mut cx, handle, ("pinned-session", 0_usize)));
+    assert_eq!(
+        row_titles(&mut cx, handle),
+        [
+            "Older work",
+            "Plan the fold",
+            "Read the notes",
+            "Refactor the bridge"
+        ]
+    );
 }
 
 /// `⌘K`, the name of the row `label` typed, and `enter` once the palette has read the sessions
@@ -429,6 +459,10 @@ pub(crate) fn pinning_from_the_menu_and_the_palette(mut cx: HeadlessAppContext) 
         ["Plan the sidebar rail"],
         "shown at once"
     );
+    assert!(
+        !row_titles(&mut cx, handle).contains(&"Plan the sidebar rail".to_string()),
+        "it left its workspace"
+    );
     wait_for(&mut cx, handle, "the pin", |_| {
         stored_pin(&memory, "w-1") == Some(true)
     });
@@ -463,11 +497,10 @@ pub(crate) fn pinning_from_the_menu_and_the_palette(mut cx: HeadlessAppContext) 
             == Some("Unpinned Read the gitdir pointer")
     });
 
-    // A pinned row's own menu: Unpin, no Rename.
+    // A pinned row is the session's own: Rename, then Unpin.
     right_click(&mut cx, handle, ("pinned-session", 0_usize));
     let words = cx.update(|cx| rig.shell.read(cx).menu_words());
-    assert_eq!(words[0], "Unpin");
-    assert!(!words.contains(&"Rename".to_string()));
+    assert_eq!(words[..2], ["Rename".to_string(), "Unpin".to_string()]);
     press(&mut cx, handle, "escape");
 
     // Archiving the pinned session takes its pin off: the section goes.

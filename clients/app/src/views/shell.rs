@@ -883,8 +883,10 @@ impl Shell {
         // that come later start with it closed.
         let restore = self.pane_to_restore.take();
         // ...and a workspace collapsed at the last quit stays so, even when
-        // the session this launch opens in front is in it.
-        let launch_collapse = restore.is_some().then(|| self.groups[group].collapsed);
+        // the session this launch opens in front is in it, as does Pinned.
+        let launch_collapse = restore
+            .is_some()
+            .then(|| (self.groups[group].collapsed, self.pinned_collapsed));
         ws.update(cx, |ws, cx| {
             ws.shell = Some(weak);
             if let Some(width) = pane {
@@ -912,8 +914,9 @@ impl Shell {
         });
         let at = self.open.len() - 1;
         self.switch_to(at, window, cx);
-        if let Some(collapsed) = launch_collapse {
+        if let Some((collapsed, pinned)) = launch_collapse {
             self.groups[group].collapsed = collapsed;
+            self.pinned_collapsed = pinned;
         }
         self.refresh_groups(cx);
         self.refresh_git(cx);
@@ -945,11 +948,14 @@ impl Shell {
         }
         // The session in front always has its row in sight: a fold that hides
         // it opens (until it is folded again; it is not kept), and so does the
-        // collapse of its workspace, a session not saved yet included.
-        if let Some(id) = self.open[at].ws.read(cx).current.clone() {
-            self.unfold_for(&id, cx);
+        // collapse of its workspace, a session not saved yet included, or of
+        // Pinned for a pinned one, whose row is there.
+        let id = self.open[at].ws.read(cx).current.clone();
+        if let Some(id) = &id {
+            self.unfold_for(id, cx);
         }
-        if !self.time_shown() {
+        let pinned = id.is_some_and(|id| self.is_pinned(&id));
+        if !self.time_shown() && !pinned {
             self.reveal_group(self.open[at].group);
         }
         self.keep_soon(cx);

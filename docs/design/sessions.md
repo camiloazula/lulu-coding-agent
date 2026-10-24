@@ -127,9 +127,9 @@ off. `SessionMemory::set_pinned(id, bool)` pins it or takes the pin off
 (`MemoryError::NotFound` for an id with no transcript), and
 `SessionMemory::pinned_sessions()` lists the pinned sessions of every workspace
 in pin order, however long ago each was saved. The memory capability owns it as
-it owns the title and the archive mark. Decided on #539 (pin: yes), as a mirror
-in the app's sidebar so a pin never takes a session from its workspace
-(`app.md` §7).
+it owns the title and the archive mark. Decided on #539 (pin: yes); in the
+app's sidebar a pinned session moves to a Pinned section that names its
+workspace (`app.md` §7).
 
 - **Where it is kept.** The file backend writes `<id>.pinned` beside
   `<id>.title`, with the same owner-only mode, holding the pin's place: one
@@ -153,8 +153,8 @@ in the app's sidebar so a pin never takes a session from its workspace
   (`present::PIN_NOTHING_SAVED`, "send a message first", before anything is
   saved).
 - **Who sets it, who shows it.** The app's sidebar (a row's menu and the
-  strip's) and its palette pin and unpin; the sidebar's Pinned section mirrors
-  the pins (`app.md` §7). `agent::sessions::pinned_first(memory, limit)` lists
+  strip's) and its palette pin and unpin; a pinned session moves to the
+  sidebar's Pinned section (`app.md` §7). `agent::sessions::pinned_first(memory, limit)` lists
   the pinned first, in pin order, then the newest of the others: the TUI's
   `/resume` sheet marks them `pinned`, and ACP's `session/list` and `/resume
   list` keep them first. The terminal and an editor have no pin command yet.

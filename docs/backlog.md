@@ -776,8 +776,8 @@ badge and its notifications are written against the Metal path.
 ## Left by the sessions sidebar (epic #533)
 
 - **Pin, after #539.** Pin was decided yes on #539 and is built: the memory
-  capability keeps it, the app's sidebar mirrors it in a Pinned section under
-  Needs you (`app.md` §7), the TUI's `/resume` and ACP's lists put it first.
+  capability keeps it, a pinned session moves to the app sidebar's Pinned
+  section under Needs you (`app.md` §7), the TUI's `/resume` and ACP's lists put it first.
   Left out: a pin command in the terminal and for an editor (`/pin`, `/unpin`
   over `agent::sessions::pin_current`), `Pin N sessions` on a selection's menu,
   the rail (under 1180 px) drawing Pinned, and arranging pins by hand (they

@@ -436,7 +436,7 @@ mod macos {
 
     /// Pinned sessions: the section, its keys and collapse, and Pin and Unpin.
     fn pinned_flows() {
-        pinned::pinned_mirrors_in_pin_order_and_collapses(context());
+        pinned::a_pinned_session_moves_to_pinned_and_collapses(context());
         pinned::pinning_from_the_menu_and_the_palette(context());
         pinned::the_pinned_collapse_survives_a_relaunch(context());
     }

@@ -2,11 +2,11 @@
 //! strip's, and in the palette for the session in front.
 //!
 //! The pin is the memory capability's (`SessionMeta::pinned`) and what it says
-//! is `agent::sessions::pin`'s, the words every frontend gives. A pin moves no
-//! session between the lists: the row stays in its workspace in its place by
-//! activity, and the Pinned section mirrors it in pin order. The window marks
-//! the row at once, so the section changes with the click, and reads the lists
-//! again once the pin is made.
+//! is `agent::sessions::pin`'s, the words every frontend gives. A pinned
+//! session moves from its workspace's list to the Pinned section, in pin
+//! order, and back when its pin comes off. The window marks the row at once,
+//! so the row moves with the click, and reads the lists again once the pin is
+//! made.
 
 use std::sync::Arc;
 

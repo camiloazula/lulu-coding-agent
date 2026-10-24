@@ -355,6 +355,7 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
                 group: *at,
                 number,
                 mirror: Some(Mirror::NeedsYou),
+                pinned: false,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
         }
@@ -381,6 +382,7 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
                 group: at,
                 number,
                 mirror: None,
+                pinned: false,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
             number += 1;
@@ -418,8 +420,10 @@ fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
 }
 
 /// The Pinned section (`app.md` §7): its heading, then, unless it is
-/// collapsed, a mirror of each pinned session in pin order, drawn as Needs
-/// you's rows are (the workspace's name, the slot, no `accent` bar).
+/// collapsed, each pinned session's row in pin order. A pinned session moves
+/// here from its workspace, so this is its own row: it names its workspace,
+/// as a row of Needs you does, and carries the `accent` bar when it is in
+/// front.
 fn pinned_section(
     rows: &[(usize, Entry)],
     first: bool,
@@ -438,7 +442,8 @@ fn pinned_section(
         let place = Place {
             group: *at,
             number,
-            mirror: Some(Mirror::Pinned),
+            mirror: None,
+            pinned: true,
         };
         out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
     }
@@ -866,6 +871,7 @@ fn time_view(
                 group: *at,
                 number,
                 mirror: Some(Mirror::NeedsYou),
+                pinned: false,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
         }
@@ -882,6 +888,7 @@ fn time_view(
                 group: *group,
                 number,
                 mirror: None,
+                pinned: false,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
             number += 1;
@@ -1226,6 +1233,8 @@ struct Place {
     group: usize,
     number: usize,
     mirror: Option<Mirror>,
+    /// The row is in Pinned: a pinned session's own row.
+    pinned: bool,
 }
 
 /// The ids a row's parts are drawn under, by number: a mirrored row has names
@@ -1280,20 +1289,20 @@ const ARCHIVED: Ids = Ids {
 
 impl Place {
     const fn ids(self) -> &'static Ids {
-        match self.mirror {
-            None => &PLAIN,
-            Some(Mirror::NeedsYou) => &MIRROR,
-            Some(Mirror::Pinned) => &PINNED,
+        match (self.mirror, self.pinned) {
+            (Some(Mirror::NeedsYou), _) => &MIRROR,
+            (None, true) => &PINNED,
+            (None, false) => &PLAIN,
         }
     }
 
     /// The id of the row's slot while it holds the git icon: the state's id
     /// says a state's icon, or nothing.
     const fn git_id(self) -> &'static str {
-        match self.mirror {
-            None => "session-git",
-            Some(Mirror::NeedsYou) => "needs-git",
-            Some(Mirror::Pinned) => "pinned-git",
+        match (self.mirror, self.pinned) {
+            (Some(Mirror::NeedsYou), _) => "needs-git",
+            (None, true) => "pinned-git",
+            (None, false) => "session-git",
         }
     }
 
@@ -1371,6 +1380,7 @@ fn session(
         group,
         number,
         mirror,
+        ..
     } = place;
     let ids = place.ids();
     let (slot, id) = (entry.slot, entry.id.clone());
@@ -1611,6 +1621,7 @@ fn actions(
         group,
         number,
         mirror,
+        ..
     } = place;
     let ids = place.ids();
     let menu_entry = entry.clone();
@@ -1796,8 +1807,10 @@ fn rail(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement 
     for (at, listing) in sidebar.groups {
         let group = &shell.groups()[at];
         body.push(rail_group(at, group, t).into_any_element());
+        // A pinned session is listed with its workspace here: the rail has no
+        // Pinned section.
         for entry in listing
-            .entries
+            .by_activity()
             .into_iter()
             .filter(|entry| entry.slot.is_some())
         {
