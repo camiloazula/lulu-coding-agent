@@ -196,12 +196,14 @@ impl Entry {
     }
 
     /// How a tail row is found: `query` starts a word of the row's own name,
-    /// not of its section's, and is long enough not to list a section.
+    /// not of its section's, and is long enough not to list a section, unless
+    /// it is the row's whole name (a server called `gh` is found by `gh`).
     fn tail_match(&self, query: &str) -> Option<(u8, Vec<usize>)> {
-        if query.trim().chars().count() < TAIL_QUERY_LEAST {
+        let (section, name) = self.label.split_once(JOINT)?;
+        let whole = query.trim().to_lowercase() == name.trim().to_lowercase();
+        if query.trim().chars().count() < TAIL_QUERY_LEAST && !whole {
             return None;
         }
-        let (section, name) = self.label.split_once(JOINT)?;
         let found = fuzzy::word_start(name, query)?;
         let joint = section.chars().count() + LABEL_JOINT;
         Some((
@@ -296,7 +298,8 @@ const JOINT: &str = " › ";
 const LABEL_JOINT: usize = 3;
 
 /// The fewest characters a query has to find a row of the tail by its name:
-/// `e` and `pr` are the start of too many to be an answer.
+/// `e` and `pr` are the start of too many to be an answer. A query that is the
+/// row's whole name needs no more.
 pub const TAIL_QUERY_LEAST: usize = 3;
 
 /// A setting the Settings sheet's search found (`app.md` §10): the same
@@ -848,6 +851,50 @@ mod tests {
         assert!(labels(&rows, Group::Settings).contains(&"Providers › API key"));
         let (rows, _) = find("sd", Scope::Everything);
         assert!(!labels(&rows, Group::Settings).contains(&"Editor and notifications › Sound"));
+    }
+
+    #[test]
+    fn a_row_with_a_short_name_is_found_by_its_whole_name() {
+        let mut config = agent::Config::default();
+        config.capabilities.insert(
+            agent::mcp_config::MCP_CAPABILITY.to_string(),
+            agent::config::schema::CapabilityEntry {
+                enabled: true,
+                configurations: HashMap::from([(
+                    agent::mcp_config::CONFIG_SERVERS.to_string(),
+                    serde_json::json!({ "gh": { "transport": agent::mcp_config::STDIO } }),
+                )]),
+            },
+        );
+        let entries = entries(
+            &Catalog::default(),
+            &SettingValues::default(),
+            &index::settings(&config, &config, None, "~/.lulu"),
+            &[],
+        );
+        let found = |query: &str| {
+            let (rows, _) = matching(&entries, query, Scope::Everything, ago, &quotes());
+            rows.into_iter()
+                .filter(|row| matches!(row.target, Target::Setting(_)))
+                .map(|row| row.label)
+                .collect::<Vec<_>>()
+        };
+        assert!(
+            found("gh").iter().any(|label| label.ends_with("› gh")),
+            "{:?}",
+            found("gh")
+        );
+        assert!(found("GH ").iter().any(|label| label.ends_with("› gh")));
+        for query in ["e", "pr"] {
+            assert!(
+                found(query).iter().all(|label| !label.ends_with("› gh")),
+                "`{query}` lists a tail row"
+            );
+        }
+        assert!(
+            found("g").iter().all(|label| !label.ends_with("› gh")),
+            "a part of the name is still under the floor"
+        );
     }
 
     #[test]

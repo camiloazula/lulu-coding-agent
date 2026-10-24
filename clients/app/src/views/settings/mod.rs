@@ -371,6 +371,12 @@ impl SettingsSheet {
         self.aim.as_ref().and_then(kit::Aim::bounds)
     }
 
+    /// How far the page is scrolled down (zero at its top), for a test.
+    #[must_use]
+    pub fn scrolled(&self) -> gpui_kit::Pixels {
+        -self.scroll.offset().y
+    }
+
     /// The last words said, for a test.
     #[must_use]
     pub fn status(&self) -> Option<&(Tone, String)> {

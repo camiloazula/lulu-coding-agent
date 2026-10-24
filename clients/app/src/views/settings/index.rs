@@ -221,6 +221,20 @@ pub fn settings(
     all
 }
 
+/// Leave out of `settings` what landing could only reach by replacing a new
+/// provider's draft (`openai`: the protocol it has so far): a provider's own
+/// row, and a provider-form row the draft does not draw.
+pub fn over_draft(settings: &mut Vec<Setting>, openai: bool) {
+    settings.retain(|setting| match &setting.show.place {
+        Place::Provider(_) => false,
+        Place::Row(Spot {
+            needs: Needs::Provider { openai: needed },
+            ..
+        }) => openai || !needed,
+        _ => true,
+    });
+}
+
 /// The rows every page draws whatever the config holds (a form's, only when it
 /// is up), in the sections' order.
 #[must_use]
@@ -667,6 +681,31 @@ mod tests {
         let strict = rows_named(&all, "Strict tool calls");
         assert_eq!(strict.len(), 1);
         assert_eq!(strict[0].needs, Needs::Provider { openai: true });
+    }
+
+    #[test]
+    fn a_new_providers_draft_leaves_out_what_would_replace_it_or_it_does_not_draw() {
+        let mut config = Config::default();
+        config.add_provider(
+            ProviderName::new("local").unwrap(),
+            provider(BackendProtocol::OpenAi),
+        );
+        let held = |openai: bool| {
+            let mut all = settings(&config, &config, None, "~/.lulu");
+            over_draft(&mut all, openai);
+            all
+        };
+        for openai in [false, true] {
+            let all = held(openai);
+            assert!(
+                all.iter()
+                    .all(|setting| !matches!(setting.show.place, Place::Provider(_))),
+                "a provider's own row would replace the draft"
+            );
+            assert_eq!(rows_named(&all, "API key").len(), 1, "the draft draws it");
+        }
+        assert!(rows_named(&held(false), "Strict tool calls").is_empty());
+        assert_eq!(rows_named(&held(true), "Strict tool calls").len(), 1);
     }
 
     #[test]

@@ -654,6 +654,10 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     search_finds_every_setting_and_enter_goes_to_it(context());
     an_mcp_field_goes_to_a_server_of_its_transport(context());
     strict_tool_calls_goes_to_an_openai_providers_form(context());
+    landing_never_replaces_a_new_providers_draft(context());
+    landing_on_a_box_that_is_not_drawn_leaves_the_keyboard_in_the_search(context());
+    the_scroll_to_a_row_is_dropped_when_the_sheet_has_moved_on(context());
+    a_row_the_page_no_longer_draws_is_not_marked(context());
     the_results_list_follows_the_marked_row(context());
     the_index_and_the_pages_agree(context());
     commands_open_their_section(context());
@@ -2069,6 +2073,218 @@ pub(crate) fn strict_tool_calls_goes_to_an_openai_providers_form(mut cx: Headles
     assert!(
         rows.iter().all(|hit| hit.row != "Strict tool calls"),
         "{rows:?}"
+    );
+}
+
+/// A new provider's draft (Add provider, with a name typed in) is never
+/// replaced by landing: Strict tool calls lands in the draft when it speaks
+/// the `OpenAI` protocol and is not listed when it does not, and no provider's
+/// own row is listed over it.
+pub(crate) fn landing_never_replaces_a_new_providers_draft(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (sheet_backend, _) = backend(&board_config(), dir.path());
+    let (handle, settings) =
+        open_settings(&mut cx, sheet_backend, Show::section(Section::Providers));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("providers-add", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    type_into(&mut cx, handle, &settings, "p.name", "Work");
+    frame(&mut cx, handle);
+    let found = |cx: &mut HeadlessAppContext, query: &str| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            settings.update(cx, |settings, cx| settings.set_search(query, window, cx));
+        })
+        .unwrap();
+        frame(cx, handle);
+        cx.update(|cx| settings.read(cx).found())
+    };
+
+    // An OpenAI-protocol draft draws Strict tool calls: landing is in it.
+    let rows = found(&mut cx, "strict");
+    assert!(rows.iter().any(|hit| hit.row == "Strict tool calls"));
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "strict",
+        Section::Providers,
+        "Strict tool calls",
+    );
+    assert_eq!(value_of(&mut cx, &settings, "p.name"), "Work", "the draft");
+    assert!(landed_in(&mut cx, handle, &settings, "provider-form"));
+    // No provider's own row is listed over the draft, and a field is.
+    let rows = found(&mut cx, "groq");
+    assert!(rows.iter().all(|hit| hit.row != "Groq"), "{rows:?}");
+    assert!(found(&mut cx, "api key")
+        .iter()
+        .any(|hit| hit.row == "API key"));
+
+    // The same draft as an Anthropic one draws no such row: it is not listed,
+    // and nothing is there to replace the draft.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("provider-protocol", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("protocol-choice", BackendProtocol::Anthropic as usize), cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    let rows = found(&mut cx, "strict");
+    assert!(
+        rows.iter().all(|hit| hit.row != "Strict tool calls"),
+        "{rows:?}"
+    );
+    press(&mut cx, handle, "enter");
+    frame(&mut cx, handle);
+    assert_eq!(value_of(&mut cx, &settings, "p.name"), "Work", "the draft");
+}
+
+/// Landing on a row whose text box exists but is not on the page (a box made
+/// for the Providers page, a row of Defaults): the keyboard stays in the
+/// search field, not in a box nobody sees.
+pub(crate) fn landing_on_a_box_that_is_not_drawn_leaves_the_keyboard_in_the_search(
+    mut cx: HeadlessAppContext,
+) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (sheet_backend, _) = backend(&board_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, sheet_backend, Show::provider(name("Groq")));
+    frame(&mut cx, handle);
+    assert!(
+        cx.update(|cx| settings.read(cx).input_of("p.key"))
+            .is_some(),
+        "the Providers page made the box"
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.show(
+                &Show {
+                    section: Some(Section::Defaults),
+                    place: settings::Place::Row(settings::Spot {
+                        id: "defaults-model".into(),
+                        field: Some("p.key".to_string()),
+                        needs: settings::Needs::Nothing,
+                    }),
+                },
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    assert!(
+        !has_keyboard(&mut cx, handle, &settings, "p.key"),
+        "the box is not on the page"
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert!(settings.read(cx).search_focused(window, cx));
+    })
+    .unwrap();
+}
+
+/// The page scrolls to the row a search took the sheet to in the frame after
+/// the one that laid it out; a sheet taken to another section in between keeps
+/// that page at its top.
+pub(crate) fn the_scroll_to_a_row_is_dropped_when_the_sheet_has_moved_on(
+    mut cx: HeadlessAppContext,
+) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (sheet_backend, _) = with_sample_registry(&whole_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, sheet_backend, Show::section(Section::Logs));
+    frame(&mut cx, handle);
+    let land = |cx: &mut HeadlessAppContext| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            settings.update(cx, |settings, cx| {
+                settings.show(
+                    &Show {
+                        section: Some(Section::Logs),
+                        place: settings::Place::Row(settings::Spot {
+                            id: "telemetry-experiment".into(),
+                            field: None,
+                            needs: settings::Needs::Nothing,
+                        }),
+                    },
+                    window,
+                    cx,
+                );
+            });
+        })
+        .unwrap();
+        frame(cx, handle);
+    };
+    // The row is far down: arriving scrolls the page.
+    land(&mut cx);
+    arrive(&mut cx, handle);
+    assert!(cx.update(|cx| settings.read(cx).scrolled()) > px(0.));
+
+    // From the top of the page again, moved on to another page between the
+    // two frames: that page stays at its top.
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.show(&Show::section(Section::Capabilities), window, cx);
+        });
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    land(&mut cx);
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.show(&Show::section(Section::Capabilities), window, cx);
+        });
+    })
+    .unwrap();
+    arrive(&mut cx, handle);
+    cx.update(|cx| {
+        assert_eq!(settings.read(cx).section(), Section::Capabilities);
+        assert_eq!(settings.read(cx).scrolled(), px(0.));
+    });
+}
+
+/// A row the page being drawn does not draw is not marked, though the search
+/// aimed at it and an earlier frame drew it: the provider it was found in
+/// changes protocol (outside the window) with the row still aimed at.
+pub(crate) fn a_row_the_page_no_longer_draws_is_not_marked(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (sheet_backend, saver) = backend(&board_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, sheet_backend, Show::provider(name("Groq")));
+    frame(&mut cx, handle);
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "strict",
+        Section::Providers,
+        "Strict tool calls",
+    );
+    assert!(cx.update(|cx| settings.read(cx).marked()));
+    assert_eq!(value_of(&mut cx, &settings, "p.name"), "Groq");
+    saver.with_docs(|cfg, global, _| {
+        for config in [cfg, global] {
+            Arc::make_mut(config)
+                .providers
+                .get_mut(&name("Groq"))
+                .expect("Groq is configured")
+                .protocol = Some(BackendProtocol::Anthropic);
+        }
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |_, cx| cx.notify());
+        window.refresh();
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    assert!(
+        !cx.update(|cx| settings.read(cx).marked()),
+        "its form draws no Strict tool calls now"
     );
 }
 

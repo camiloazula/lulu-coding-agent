@@ -137,12 +137,15 @@ impl SettingsSheet {
             .integrations
             .as_ref()
             .map(|integrations| integrations.registry.clone());
-        let settings = index::settings(
+        let mut settings = index::settings(
             &self.backend.saver.config(),
             &self.backend.saver.global(),
             registry.as_deref(),
             &self.backend.home,
         );
+        if let Some(openai) = self.draft_speaks_openai() {
+            index::over_draft(&mut settings, openai);
+        }
         find_settings(&settings, &self.search.query)
     }
 
