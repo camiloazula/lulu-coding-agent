@@ -211,6 +211,80 @@ pub(crate) fn drawn_in_roles(
     }
 }
 
+/// How many pixels of the element `id` are drawn in the colour of `role`, give
+/// or take a few steps a channel: what tells a few letters in `glint` from the
+/// text around them, which `ink` (the most common colour) cannot.
+#[allow(
+    clippy::many_single_char_names,
+    reason = "x, y, w, h and px: a rectangle's corners and a pixel"
+)]
+pub(crate) fn shows_role(
+    cx: &mut HeadlessAppContext,
+    handle: gpui_kit::WindowHandle<gpui_kit::component::Root>,
+    id: gpui_kit::ElementId,
+    role: Role,
+) -> usize {
+    let tokens = cx.update(|cx| *theme::tokens(cx));
+    let image = cx
+        .capture_screenshot(handle.into())
+        .expect("Metal rendering");
+    let scale = cx
+        .update_window(handle.into(), |_, window, _| {
+            image.width() as f32 / window.viewport_size().width.as_f32()
+        })
+        .unwrap();
+    let bounds = cx
+        .update_window(handle.into(), |_, window, _| window.find(id).bounds())
+        .unwrap();
+    let (x, y) = (bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
+    let (w, h) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
+    let wanted = bytes(tokens.of(role));
+    let mut found = 0;
+    for py in (y * scale) as u32..((y + h) * scale) as u32 {
+        for px in (x * scale) as u32..((x + w) * scale) as u32 {
+            let p = image.get_pixel(px, py).0;
+            if wanted.iter().zip(p).all(|(a, b)| a.abs_diff(b) <= 10) {
+                found += 1;
+            }
+        }
+    }
+    found
+}
+
+/// Whether the element `id` draws nothing but its ground: every pixel of it is
+/// the colour of its first, give or take a step a channel.
+#[allow(
+    clippy::many_single_char_names,
+    reason = "x, y, w, h and px: a rectangle's corners and a pixel"
+)]
+pub(crate) fn is_blank(
+    cx: &mut HeadlessAppContext,
+    handle: gpui_kit::WindowHandle<gpui_kit::component::Root>,
+    id: gpui_kit::ElementId,
+) -> bool {
+    let image = cx
+        .capture_screenshot(handle.into())
+        .expect("Metal rendering");
+    let scale = cx
+        .update_window(handle.into(), |_, window, _| {
+            image.width() as f32 / window.viewport_size().width.as_f32()
+        })
+        .unwrap();
+    let bounds = cx
+        .update_window(handle.into(), |_, window, _| window.find(id).bounds())
+        .unwrap();
+    let (x, y) = (bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
+    let (w, h) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
+    let (left, top) = ((x * scale) as u32, (y * scale) as u32);
+    let ground = image.get_pixel(left, top).0;
+    (top..((y + h) * scale) as u32).all(|py| {
+        (left..((x + w) * scale) as u32).all(|px| {
+            let p = image.get_pixel(px, py).0;
+            ground.iter().zip(p).all(|(a, b)| a.abs_diff(b) <= 2)
+        })
+    })
+}
+
 /// A view that draws every icon in a row, each in an element of its own.
 struct Probe;
 

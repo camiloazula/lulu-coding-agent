@@ -1163,6 +1163,9 @@ pub fn title_failed(why: &str) -> String {
 /// A worktree was asked for and `git` is not installed.
 pub const WORKTREE_NO_GIT: &str = "A worktree needs git, and git was not found.";
 
+/// A read of a folder's git state ran past its time and was stopped.
+pub const GIT_TOO_SLOW: &str = "git took too long and was stopped.";
+
 /// A worktree was asked for in a folder that is not in a git repository.
 pub const WORKTREE_NOT_A_REPOSITORY: &str =
     "A worktree needs a git repository; this folder is not in one.";

@@ -17,11 +17,13 @@
 //!
 //! A row is a title, a workspace's name where the row is away from its
 //! workspace's header (Needs you, By time, Archived) and, at the right end, one
-//! 22 px slot: the state's icon, else `⎇` for a session in a worktree, else
-//! nothing. Under the pointer, or with the keyboard on the row, the slot's
-//! content gives way to `…` (its menu, which holds Rename; also on a right
-//! click). What the row would say in words, its state or when it was used and
-//! its whole branch, is its tooltip. Drag a workspace by its header to arrange
+//! 22 px slot: the icon of a state that needs you, else the git icon of the
+//! folder the session works in, else nothing. A running session shows a light
+//! that sweeps its title from time to time instead of a ring. Under the
+//! pointer, or with the keyboard on the row, the slot's content gives way to
+//! `…` (its menu, which holds Rename; also on a right click). What the row
+//! would say in words, its state or when it was used, its whole branch and what
+//! is changed or ahead, is its tooltip. Drag a workspace by its header to arrange
 //! the workspaces (kept between launches); nothing else is arranged by hand.
 //! Under 1180 px the window shows the open sessions as a rail of state icons
 //! ([`rail`]), Needs you's first; `⌘B` hides it as well.
@@ -42,11 +44,13 @@ use gpui_kit::{
 };
 
 use agent::commands::Builtin;
+use agent::worktree::Status;
 
 use super::keycap::keycap;
 use super::shell::{archived_key, Hit, Shell, BACK, NEW_BUTTON, VIEW_MENU};
 use crate::directory::{ArchivedRow, Day, Entry, Listing, State, View};
-use crate::icons::{Chrome, Glyph};
+use crate::glint;
+use crate::icons::{self, Chrome, Glyph};
 use crate::keymap::{self, Act, Do};
 use crate::sessions::Age;
 use crate::theme::{mono, tokens, Tokens};
@@ -995,8 +999,10 @@ fn archived_actions(
 }
 
 /// The icon of a session's state, painted in its token (§5); none for a
-/// session with nothing to say. The ring stands still here (`Glyph::Running`):
-/// the sidebar is not drawn for a background session's ticks.
+/// session with nothing to say. The rail draws it for every state, a running
+/// session's ring standing still (`Glyph::Running`) there because the rail has
+/// no title to light; a row's slot draws only the states that need you
+/// ([`slot_icon`]).
 fn state_icon(state: State, t: &Tokens) -> Option<AnyElement> {
     match state {
         State::Idle => None,
@@ -1007,11 +1013,21 @@ fn state_icon(state: State, t: &Tokens) -> Option<AnyElement> {
     }
 }
 
-/// What a row's slot holds: the state's icon, else, for a session in a
-/// worktree, `⎇` in `hint`, else nothing. A state wins the slot over `⎇`.
-pub(super) fn slot_icon(state: State, in_tree: bool, t: &Tokens) -> Option<AnyElement> {
-    state_icon(state, t)
-        .or_else(|| in_tree.then(|| Chrome::Branch.painted(t.hint).into_any_element()))
+/// What a row's slot holds: the icon of a state that needs you (waiting,
+/// stopped early, done), else the git icon of the folder the session works in
+/// (`hint`, `warn` or `ahead`), else nothing. A running or idle session has no
+/// state icon here: a running one is told by the light on its title.
+pub(super) fn slot_icon(state: State, git: Option<&Status>, t: &Tokens) -> Option<AnyElement> {
+    if state.needs_you() {
+        return state_icon(state, t);
+    }
+    git.map(|git| icons::git(git.standing(), t))
+}
+
+/// Whether [`slot_icon`] gives the git icon: no state needs you, and the folder
+/// is a repository.
+pub(super) fn slot_holds_git(state: State, git: Option<&Status>) -> bool {
+    !state.needs_you() && git.is_some()
 }
 
 /// The slot at a row's right end: 22 px square, the same box as the `…` that
@@ -1077,7 +1093,8 @@ struct Place {
 struct Ids {
     row: &'static str,
     title: &'static str,
-    /// The slot at the right end: the state's icon, or `⎇`, or nothing.
+    /// The slot at the right end when it holds a state's icon or nothing
+    /// ([`Place::git_id`] when it holds the git icon).
     state: &'static str,
     /// The workspace's name, on a row away from its workspace's header.
     workspace: &'static str,
@@ -1118,6 +1135,16 @@ impl Place {
             &MIRROR
         } else {
             &PLAIN
+        }
+    }
+
+    /// The id of the row's slot while it holds the git icon: the state's id
+    /// says a state's icon, or nothing.
+    const fn git_id(self) -> &'static str {
+        if self.mirror {
+            "needs-git"
+        } else {
+            "session-git"
         }
     }
 
@@ -1181,10 +1208,11 @@ fn select_key(
 
 /// One session's row, in the workspace at `place.group`: its title, its
 /// workspace's name where the row is away from the workspace's header, and at
-/// the right end the slot (the state's icon, else `⎇` in a worktree); under the
-/// pointer or with the keyboard on it the slot gives way to `…` (the row keeps
-/// its height). The row's tooltip is its meta, and while it is renamed the
-/// title is a field. A mirrored row (in Needs you) is not renamed: the title is
+/// the right end the slot (the icon of a state that needs you, else the git icon
+/// of its folder); under the pointer or with the keyboard on it the slot gives
+/// way to `…` (the row keeps its height). A running session's title carries the
+/// light where the shell last put it. The row's tooltip is its meta, and while
+/// it is renamed the title is a field. A mirrored row (in Needs you) is not renamed: the title is
 /// edited in the row of its workspace.
 fn session(
     place: Place,
@@ -1225,16 +1253,26 @@ fn session(
         None
     }
     .unwrap_or_else(|| {
-        div()
+        let name = div()
             .id((ids.title, number))
             .test_support()
             .flex_1()
             .min_w(px(TITLE_FLOOR))
             .truncate()
             .text_size(px(13.))
-            .text_color(if entry.current { t.text } else { t.muted })
-            .child(SharedString::from(entry.title.clone()))
-            .into_any_element()
+            .text_color(if entry.current { t.text } else { t.muted });
+        // The light on a running session's title, where the shell last put it.
+        match slot.and_then(|slot| shell.glow(slot)) {
+            Some(head) if entry.state == State::Running => name
+                .child(
+                    StyledText::new(SharedString::from(entry.title.clone()))
+                        .with_highlights(glint::marks(&entry.title, head, t)),
+                )
+                .into_any_element(),
+            _ => name
+                .child(SharedString::from(entry.title.clone()))
+                .into_any_element(),
+        }
     });
     let menu_entry = entry.clone();
     h_flex()
@@ -1345,8 +1383,14 @@ fn session(
         )
         // The slot, or in its place, in the same box, the `…`.
         .children((!renaming && !acts_shown).then(|| {
-            state_slot(slot_icon(entry.state, entry.tree.is_some(), t))
-                .id((ids.state, number))
+            let git = entry.git.as_ref();
+            let id = if slot_holds_git(entry.state, git) {
+                place.git_id()
+            } else {
+                ids.state
+            };
+            state_slot(slot_icon(entry.state, git, t))
+                .id((id, number))
                 .test_support()
         }))
         .children((acts_shown && !renaming).then(|| actions(place, &entry, menu_here, t, cx)))

@@ -56,6 +56,9 @@ pub struct Tokens {
     pub warn: Hsla,
     /// Failed.
     pub err: Hsla,
+    /// A folder that is clean with commits not yet pushed: the git icon in a
+    /// session's row.
+    pub ahead: Hsla,
     /// The `default` permission mode's icon and word.
     pub mode_default: Hsla,
     /// The `auto` permission mode's icon and word.
@@ -114,6 +117,7 @@ impl Tokens {
             ok,
             warn: rgb(0xe0b24a).into(),
             err,
+            ahead: rgb(0xa78bfa).into(),
             mode_default: rgb(0xb5d46a).into(),
             mode_auto: rgb(0x5b9cff).into(),
             mode_bypass: rgb(0xff5c5c).into(),
@@ -150,6 +154,7 @@ impl Tokens {
             ok,
             warn: rgb(0xa66f00).into(),
             err,
+            ahead: rgb(0x7c3aed).into(),
             mode_default: rgb(0x5e7f12).into(),
             mode_auto: rgb(0x2563eb).into(),
             mode_bypass: rgb(0xd92d20).into(),
@@ -202,6 +207,7 @@ pub enum Role {
     Ok,
     Warn,
     Err,
+    Ahead,
     ModeDefault,
     ModeAuto,
     ModeBypass,
@@ -212,7 +218,7 @@ pub enum Role {
 
 impl Role {
     /// Every role, in §4's order.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Bg,
         Self::Sunk,
         Self::Surface,
@@ -227,6 +233,7 @@ impl Role {
         Self::Ok,
         Self::Warn,
         Self::Err,
+        Self::Ahead,
         Self::ModeDefault,
         Self::ModeAuto,
         Self::ModeBypass,
@@ -255,6 +262,7 @@ impl Tokens {
             Role::Ok => self.ok,
             Role::Warn => self.warn,
             Role::Err => self.err,
+            Role::Ahead => self.ahead,
             Role::ModeDefault => self.mode_default,
             Role::ModeAuto => self.mode_auto,
             Role::ModeBypass => self.mode_bypass,
@@ -635,6 +643,8 @@ mod tests {
         assert_eq!(hex(light.accent_soft), "#b63c0a1f", "accent 12%");
         assert_eq!(hex(dark.diff_add), "#8fc26b1f", "ok 12%");
         assert_eq!(hex(light.sign_remove), "#d92d2047", "err 28%");
+        assert_eq!(hex(dark.ahead), "#a78bfa", "violet, ahead of the remote");
+        assert_eq!(hex(light.ahead), "#7c3aed");
         assert_eq!(hex(light.surface), "#ffffff");
         assert_eq!(hex(dark.scrim), "#00000059", "black 35%");
         assert_eq!(hex(light.scrim), "#00000033", "black 20%");
@@ -656,9 +666,9 @@ mod tests {
 
     /// `app.md` §4: a role is one thing in both sets. Each colour role keeps
     /// its hue (what it means: green is done, red failed, amber attention,
-    /// orange Lulu, blue auto), the text roles keep their order of contrast
-    /// with the ground, and the surfaces keep their order, so an element
-    /// painted by role reads the same in dark and light.
+    /// orange Lulu, blue auto, violet ahead), the text roles keep their order of
+    /// contrast with the ground, and the surfaces keep their order, so an
+    /// element painted by role reads the same in dark and light.
     #[test]
     fn each_role_means_the_same_in_both_sets() {
         for (role, from, to) in [
@@ -666,6 +676,7 @@ mod tests {
             (Role::Ok, 90., 120.),
             (Role::Warn, 35., 50.),
             (Role::Err, 348., 12.),
+            (Role::Ahead, 250., 275.),
             (Role::ModeDefault, 65., 90.),
             (Role::ModeAuto, 205., 230.),
             (Role::ModeBypass, 348., 12.),

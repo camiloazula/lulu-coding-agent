@@ -584,3 +584,100 @@ fn a_gone_folder_says_it_is_gone_and_not_that_git_is_missing() {
 fn gone_words(folder: &Path) -> String {
     present::worktree_folder_gone(&folder.to_string_lossy())
 }
+
+// -- where a folder stands with git ----------------------------------------------
+
+fn standing(repo: &Path, workspace: Option<&Path>) -> Status {
+    status(repo, workspace).unwrap().expect("a repository")
+}
+
+#[test]
+fn a_clean_repository_with_nothing_to_push_is_clean() {
+    let repo = repository();
+    let found = standing(repo.path(), None);
+    assert_eq!(found.branch.as_deref(), Some("main"));
+    assert_eq!((found.changed, found.ahead), (0, 0));
+    assert_eq!(found.standing(), Standing::Clean);
+}
+
+#[test]
+fn a_modified_file_and_an_untracked_one_each_make_it_dirty() {
+    let repo = repository();
+    std::fs::write(repo.path().join("a.txt"), "two\n").unwrap();
+    let modified = standing(repo.path(), None);
+    assert_eq!(modified.changed, 1);
+    assert_eq!(modified.standing(), Standing::Dirty);
+
+    sh(repo.path(), &["checkout", "-q", "--", "a.txt"]);
+    assert_eq!(standing(repo.path(), None).standing(), Standing::Clean);
+    std::fs::create_dir(repo.path().join("new")).unwrap();
+    std::fs::write(repo.path().join("new/one.txt"), "x\n").unwrap();
+    std::fs::write(repo.path().join("new/two.txt"), "y\n").unwrap();
+    let untracked = standing(repo.path(), None);
+    assert_eq!(untracked.changed, 2, "each untracked file counts");
+    assert_eq!(untracked.standing(), Standing::Dirty);
+}
+
+#[test]
+fn commits_not_pushed_make_a_clean_folder_ahead_and_a_dirty_one_stays_dirty() {
+    let remote = tempfile::tempdir().unwrap();
+    sh(remote.path(), &["init", "-q", "--bare", "-b", "main"]);
+    let repo = repository();
+    sh(
+        repo.path(),
+        &["remote", "add", "origin", &remote.path().to_string_lossy()],
+    );
+    sh(repo.path(), &["push", "-q", "-u", "origin", "main"]);
+    assert_eq!(standing(repo.path(), None).standing(), Standing::Clean);
+
+    std::fs::write(repo.path().join("b.txt"), "b\n").unwrap();
+    sh(repo.path(), &["add", "b.txt"]);
+    sh(repo.path(), &["commit", "-q", "-m", "two"]);
+    std::fs::write(repo.path().join("c.txt"), "c\n").unwrap();
+    sh(repo.path(), &["add", "c.txt"]);
+    sh(repo.path(), &["commit", "-q", "-m", "three"]);
+    let ahead = standing(repo.path(), None);
+    assert_eq!((ahead.changed, ahead.ahead), (0, 2));
+    assert_eq!(ahead.standing(), Standing::Ahead);
+
+    std::fs::write(repo.path().join("a.txt"), "edited\n").unwrap();
+    let both = standing(repo.path(), None);
+    assert_eq!((both.changed, both.ahead), (1, 2));
+    assert_eq!(
+        both.standing(),
+        Standing::Dirty,
+        "uncommitted outranks ahead"
+    );
+}
+
+#[test]
+fn a_worktree_branch_with_no_upstream_is_ahead_of_its_workspaces_branch() {
+    let repo = repository();
+    let made = add(repo.path(), "ab12cd34").unwrap();
+    let fresh = standing(&made.folder, Some(repo.path()));
+    assert_eq!(fresh.branch.as_deref(), Some("lulu/ab12cd34"));
+    assert_eq!(fresh.standing(), Standing::Clean, "nothing of its own yet");
+
+    std::fs::write(made.folder.join("w.txt"), "w\n").unwrap();
+    sh(&made.folder, &["add", "w.txt"]);
+    sh(&made.folder, &["commit", "-q", "-m", "work"]);
+    let shipped = standing(&made.folder, Some(repo.path()));
+    assert_eq!((shipped.changed, shipped.ahead), (0, 1));
+    assert_eq!(shipped.standing(), Standing::Ahead);
+
+    // The workspace's own branch with no upstream is ahead of nothing, and a
+    // worktree read without its workspace has nothing to measure against.
+    assert_eq!(standing(repo.path(), None).ahead, 0);
+    assert_eq!(standing(&made.folder, None).ahead, 0);
+}
+
+#[test]
+fn a_detached_head_has_no_branch_and_a_folder_outside_a_repository_has_no_status() {
+    let repo = repository();
+    sh(repo.path(), &["checkout", "-q", "--detach"]);
+    assert_eq!(standing(repo.path(), None).branch, None);
+
+    let plain = tempfile::tempdir().unwrap();
+    assert_eq!(status(plain.path(), None), Ok(None));
+    assert_eq!(status(&plain.path().join("gone"), None), Ok(None));
+}

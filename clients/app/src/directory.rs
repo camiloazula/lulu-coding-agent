@@ -5,7 +5,9 @@
 //!
 //! A session is the memory capability's; the rows here are its saved ones
 //! ([`SessionRow`]) joined with the sessions the app has open, each of which
-//! is an agent with a state of its own. A workspace lists its sessions in one
+//! is an agent with a state of its own. Each row also carries where its folder
+//! stands with git ([`GitMap`], read by the shell): the icon of its slot and
+//! the counts of its tooltip. A workspace lists its sessions in one
 //! list by last activity, open or only saved ([`entries`]), the newest few
 //! shown and the rest behind a fold ([`listing`]); [`needs_you`] mirrors, across
 //! every workspace, the rows that wait on you. The archived sessions are not
@@ -14,9 +16,10 @@
 //! workspace's rows together under the day groups of [`Age`], the choice
 //! between it and the workspaces being [`GroupBy`].
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use agent::worktree::{Standing, Status};
 use chrono::{DateTime, Utc};
 
 use crate::clock::Zone;
@@ -145,15 +148,21 @@ pub struct Open {
 pub struct Entry {
     /// The id it is saved under; `None` for a session not saved yet.
     pub id: Option<String>,
-    /// The worktree the session runs or ran in: its slot, when it has no state
-    /// to show, is `⎇`, and its meta names the branch (`app.md` §7).
+    /// The worktree the session runs or ran in, with the branch last read from
+    /// it: the branch its meta names, and the folder its `git` was read in.
     pub tree: Option<Tree>,
+    /// Where the folder the session works in stands with git (`app.md` §7):
+    /// its worktree's, else its workspace's, as last read; `None` until read,
+    /// and for a folder that is not a repository. The icon of the row's slot,
+    /// and the counts of its tooltip.
+    pub git: Option<Status>,
     /// Which open session it is, when it is open.
     pub slot: Option<usize>,
     pub title: String,
     /// The words of the row's tooltip: its state in words, else when it was
-    /// last used, then ` · ` and the whole branch for a session in a worktree
-    /// whose branch is known (`3h ago · lulu/chips-wrap`).
+    /// last used, then ` · ` and the whole branch when it is known, then how
+    /// many files are changed or how many commits are not pushed
+    /// (`3h ago · lulu/chips-wrap · 2 commits ahead`).
     pub meta: String,
     /// The workspace a row names beside its title: `None` in its own
     /// workspace's list, the workspace's name on a row of Needs you or of the
@@ -167,14 +176,41 @@ pub struct Entry {
     pub at: DateTime<Utc>,
 }
 
+/// Where each folder stands with git, by the folder as the sidebar lists it: a
+/// workspace's own path, or a worktree's folder.
+pub type GitMap = HashMap<PathBuf, Status>;
+
+/// Where the folder a session works in stands with git: its worktree's, else
+/// its workspace's `workspace`.
+fn git_of(git: &GitMap, workspace: &Path, tree: Option<&Tree>) -> Option<Status> {
+    git.get(tree.map_or(workspace, |tree| tree.folder.as_path()))
+        .cloned()
+}
+
 /// The words of a row's tooltip (`app.md` §7): `words`, the state or when it
-/// was last used, and the session's whole branch after them when it works in a
-/// worktree whose branch is known.
-fn with_branch(tree: Option<&Tree>, words: String) -> String {
-    match tree.and_then(|tree| tree.branch.as_deref()) {
-        Some(branch) => format!("{words} · {branch}"),
-        None => words,
+/// was last used, then the branch when it is known (a worktree's is the one
+/// read from it, else the folder's own), then `3 files changed` while
+/// something is changed and not committed, or `2 commits ahead` once it is
+/// clean with commits not pushed.
+fn tooltip_words(words: String, tree: Option<&Tree>, git: Option<&Status>) -> String {
+    let branch = tree
+        .and_then(|tree| tree.branch.as_deref())
+        .or_else(|| git.and_then(|git| git.branch.as_deref()));
+    let mut out = words;
+    if let Some(branch) = branch {
+        out.push_str(" · ");
+        out.push_str(branch);
     }
+    if let Some(git) = git {
+        let (count, what) = match git.standing() {
+            Standing::Clean => return out,
+            Standing::Dirty => (git.changed, ("file changed", "files changed")),
+            Standing::Ahead => (git.ahead, ("commit ahead", "commits ahead")),
+        };
+        let noun = if count == 1 { what.0 } else { what.1 };
+        out = format!("{out} · {count} {noun}");
+    }
+    out
 }
 
 /// A session's worktree from its saved row and from its agent's folder: the
@@ -191,13 +227,21 @@ fn merged(saved: Option<&Tree>, open: Option<&Tree>) -> Option<Tree> {
     }
 }
 
-/// The rows of one workspace in one list, newest activity first (`app.md` §7):
-/// its saved sessions, each with its agent's state when it is open, and the
-/// open sessions that are not saved yet, which are as new as they are. A
-/// session clicked open and not written in keeps its place; a tie keeps the
-/// order the memory capability lists them in, the unsaved first.
+/// The rows of the workspace in the folder `workspace` in one list, newest
+/// activity first (`app.md` §7): its saved sessions, each with its agent's state
+/// when it is open, and the open sessions that are not saved yet, which are as
+/// new as they are. Each row carries where the folder its session works in
+/// stands with git (`git`, by folder). A session clicked open and not written
+/// in keeps its place; a tie keeps the order the memory capability lists them
+/// in, the unsaved first.
 #[must_use]
-pub fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec<Entry> {
+pub fn entries(
+    workspace: &Path,
+    git: &GitMap,
+    saved: &[SessionRow],
+    open: &[Open],
+    front: Option<usize>,
+) -> Vec<Entry> {
     let is_open = |row: &SessionRow| {
         open.iter()
             .find(|open| open.id.as_deref() == Some(row.id.as_str()))
@@ -210,38 +254,46 @@ pub fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec
                 .as_deref()
                 .is_none_or(|id| !saved.iter().any(|row| row.id == id))
         })
-        .map(|open| Entry {
-            id: open.id.clone(),
-            slot: Some(open.slot),
-            title: open.title.clone(),
-            meta: with_branch(
-                open.tree.as_ref(),
-                open.state
-                    .words()
-                    .map_or_else(|| "now".to_string(), str::to_string),
-            ),
-            workspace: None,
-            tree: open.tree.clone(),
-            state: open.state,
-            current: front == Some(open.slot),
-            at: open.active.unwrap_or(DateTime::<Utc>::MAX_UTC),
+        .map(|open| {
+            let here = git_of(git, workspace, open.tree.as_ref());
+            Entry {
+                id: open.id.clone(),
+                slot: Some(open.slot),
+                title: open.title.clone(),
+                meta: tooltip_words(
+                    open.state
+                        .words()
+                        .map_or_else(|| "now".to_string(), str::to_string),
+                    open.tree.as_ref(),
+                    here.as_ref(),
+                ),
+                workspace: None,
+                tree: open.tree.clone(),
+                git: here,
+                state: open.state,
+                current: front == Some(open.slot),
+                at: open.active.unwrap_or(DateTime::<Utc>::MAX_UTC),
+            }
         });
     let listed = saved.iter().map(|row| {
         let open = is_open(row);
         let state = open.map_or(State::Idle, |open| open.state);
         let tree = merged(row.tree.as_ref(), open.and_then(|open| open.tree.as_ref()));
+        let here = git_of(git, workspace, tree.as_ref());
         Entry {
             id: Some(row.id.clone()),
             slot: open.map(|open| open.slot),
             title: row.title.clone(),
-            meta: with_branch(
-                tree.as_ref(),
+            meta: tooltip_words(
                 state
                     .words()
                     .map_or_else(|| row.when.clone(), str::to_string),
+                tree.as_ref(),
+                here.as_ref(),
             ),
             workspace: None,
             tree,
+            git: here,
             state,
             current: open.is_some_and(|open| front == Some(open.slot)),
             at: open
@@ -617,6 +669,20 @@ pub fn position(groups: &[Group], path: &Path) -> Option<usize> {
 mod tests {
     use super::*;
 
+    /// [`super::entries`] of a workspace whose folders have not been read.
+    fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec<Entry> {
+        super::entries(Path::new("/w"), &GitMap::new(), saved, open, front)
+    }
+
+    /// Where a folder stands with git, as the shell's read leaves it.
+    fn status(branch: &str, changed: usize, ahead: usize) -> Status {
+        Status {
+            branch: Some(branch.to_string()),
+            changed,
+            ahead,
+        }
+    }
+
     fn at(text: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(text).unwrap().to_utc()
     }
@@ -705,6 +771,83 @@ mod tests {
             entries(&[long], &[], None)[0].meta,
             "5d ago · lulu/a-very-long-branch-name"
         );
+    }
+
+    /// The tooltip says the state or the time, then the branch, then how many
+    /// files are changed (while any is) or how many commits are not pushed
+    /// (once the folder is clean), the singular for one. A session in a
+    /// worktree is read in the worktree's folder, any other in the workspace's.
+    #[test]
+    fn the_tooltip_adds_the_branch_and_the_counts_of_the_folder_the_session_works_in() {
+        let workspace = Path::new("/w");
+        let mut git = GitMap::new();
+        git.insert(workspace.to_path_buf(), status("main", 3, 0));
+        git.insert(tree(None).folder, status("lulu/chips-wrap", 0, 2));
+        let mut in_tree = saved_row("a", "chips", "3h ago");
+        in_tree.tree = Some(tree(None));
+        let plain = saved_row("b", "plain", "1h ago");
+        let rows = super::entries(workspace, &git, &[in_tree, plain], &[], None);
+        let by = |title: &str| rows.iter().find(|row| row.title == title).unwrap();
+        assert_eq!(by("plain").meta, "1h ago · main · 3 files changed");
+        assert_eq!(by("plain").git, Some(status("main", 3, 0)));
+        assert_eq!(
+            by("chips").meta,
+            "3h ago · lulu/chips-wrap · 2 commits ahead",
+            "the worktree's own folder, not the workspace's"
+        );
+        assert_eq!(by("chips").git, Some(status("lulu/chips-wrap", 0, 2)));
+
+        // The singular, the state in the place of the time, and dirty winning
+        // over ahead.
+        git.insert(workspace.to_path_buf(), status("main", 1, 4));
+        let running = open(0, Some("b"), "plain", State::Running);
+        let rows = super::entries(
+            workspace,
+            &git,
+            &[saved_row("b", "plain", "1h ago")],
+            &[running],
+            None,
+        );
+        assert_eq!(rows[0].meta, "running · main · 1 file changed");
+        git.insert(workspace.to_path_buf(), status("main", 0, 1));
+        let unsaved = [open(0, None, "New", State::Idle)];
+        assert_eq!(
+            super::entries(workspace, &git, &[], &unsaved, None)[0].meta,
+            "now · main · 1 commit ahead"
+        );
+        // Clean: the branch alone; unread, or not a repository: nothing added.
+        git.insert(workspace.to_path_buf(), status("main", 0, 0));
+        let old = [saved_row("c", "c", "5d ago")];
+        assert_eq!(
+            super::entries(workspace, &git, &old, &[], None)[0].meta,
+            "5d ago · main"
+        );
+        let unread = super::entries(workspace, &GitMap::new(), &old, &[], None);
+        assert_eq!((unread[0].meta.as_str(), &unread[0].git), ("5d ago", &None));
+    }
+
+    /// A mirror in Needs you and a row of the By time view are the same row
+    /// again: they carry the git state and the words of the row they mirror.
+    #[test]
+    fn needs_you_and_by_time_rows_carry_the_git_state() {
+        let workspace = Path::new("/w");
+        let mut git = GitMap::new();
+        git.insert(workspace.to_path_buf(), status("main", 2, 0));
+        let rows = super::entries(
+            workspace,
+            &git,
+            &[saved_row("a", "chips", "2h ago")],
+            &[open(0, Some("a"), "chips", State::Done)],
+            None,
+        );
+        let groups = [(0, "lulu", rows.as_slice())];
+        let needs = needs_you(groups);
+        assert_eq!(needs[0].1.git, Some(status("main", 2, 0)));
+        assert_eq!(needs[0].1.meta, "done · main · 2 files changed");
+        let days = by_time(groups, &HashSet::<Age>::new(), now(), Zone::Utc);
+        let (_, row) = &days[0].rows[0];
+        assert_eq!(row.git, Some(status("main", 2, 0)));
+        assert_eq!(row.meta, "done · main · 2 files changed");
     }
 
     /// Needs you names the workspace in the row's `workspace`, and keeps the

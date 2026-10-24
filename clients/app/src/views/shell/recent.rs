@@ -149,11 +149,16 @@ impl Shell {
                 let at = self.slot_of_key(*key)?;
                 let slot = &self.open[at];
                 let ws = slot.ws.read(cx);
+                // The folder it works in: its worktree, else its workspace.
+                let folder = slot.tree.as_ref().map_or_else(
+                    || self.groups[slot.group].path.as_path(),
+                    |tree| tree.folder.as_path(),
+                );
                 Some(Chosen {
                     title: self.title_of_slot(at, cx),
                     workspace: self.groups[slot.group].name(),
                     state: ws.state(),
-                    tree: slot.tree.clone(),
+                    git: self.git.get(folder).cloned(),
                 })
             })
             .collect();
@@ -166,8 +171,9 @@ struct Chosen {
     title: String,
     workspace: String,
     state: crate::directory::State,
-    /// The worktree it works in, for the `⎇` of its slot when it has no state.
-    tree: Option<crate::sessions::Tree>,
+    /// Where the folder it works in stands with git, for the icon of its slot
+    /// when no state needs you.
+    git: Option<agent::worktree::Status>,
 }
 
 impl Chosen {
@@ -221,7 +227,7 @@ pub(in crate::views) fn chooser(
                     .child(SharedString::from(row.title.clone())),
             )
             .child(workspace_label("recent-workspace", at, &row.workspace, &t))
-            .child(state_slot(slot_icon(row.state, row.tree.is_some(), &t)))
+            .child(state_slot(slot_icon(row.state, row.git.as_ref(), &t)))
     });
     let panel = shell("recent", WIDTH, &t)
         .test_support()

@@ -18,12 +18,14 @@ use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHand
 use lulu_app::bridge::Bridge;
 use lulu_app::facts::Facts;
 use lulu_app::settings::Saver;
+use lulu_app::theme::Role;
 use lulu_app::views::{Env, Shell, Workspace};
 use lulu_app::window_state::{self, WindowState};
 
 use super::boards::{capture, has, value_of};
 use super::cards::{click, cmd_click, press, render, shift_click, wait_for};
-use super::sessions::{bridge_question, folder, rig, saved, session, Rig};
+use super::sessions::{bridge_question, folder, folder_dir, rig, saved, session, Rig};
+use super::theme::Part;
 
 /// The text of the element `id`: its accessible label.
 fn label_of(
@@ -222,14 +224,50 @@ fn design_rows() -> Vec<lulu_app::sessions::SessionRow> {
         .map(|(id, title, when)| (id.as_str(), title.as_str(), when.as_str()))
         .collect();
     let mut rows = saved(&borrowed);
-    // One of them ran in a worktree of its own: `⎇` and its branch on the row.
-    if let Some(row) = rows.iter_mut().find(|row| row.id == "s-t3") {
-        row.tree = Some(lulu_app::sessions::Tree {
-            folder: super::boards::repo_dir().join(".lulu/worktrees/ab12cd34"),
-            branch: Some("lulu/syn-colours".to_string()),
-        });
+    // Two of them ran in a worktree of their own: the state of that folder,
+    // not the workspace's, and the branch in the tooltip.
+    for (id, name, branch) in [
+        ("s-t3", WORKTREE_CLEAN, "lulu/syn-colours"),
+        ("s-t1", WORKTREE_AHEAD, "lulu/link-files"),
+    ] {
+        if let Some(row) = rows.iter_mut().find(|row| row.id == id) {
+            row.tree = Some(lulu_app::sessions::Tree {
+                folder: super::boards::repo_dir().join(".lulu/worktrees").join(name),
+                branch: Some(branch.to_string()),
+            });
+        }
     }
     rows
+}
+
+/// Where the light on the running title stands on the board: the head of the
+/// glint, on `ain` of `Explain capabilities/`.
+const LIGHT_AT: u32 = 6;
+
+/// The board's two worktrees: one clean, one with commits not pushed.
+const WORKTREE_CLEAN: &str = "ab12cd34";
+const WORKTREE_AHEAD: &str = "ef56ab78";
+
+/// Where the board's folders stand with git: the lulu workspace has three
+/// files changed, the coco one two commits not pushed, one worktree is clean
+/// and the other has two commits of its own. Every state of a row's git icon is
+/// on the board.
+fn board_git(shell: &mut Shell, lulu: &Path, coco: &Path) {
+    let status = |branch: &str, changed: usize, ahead: usize| agent::worktree::Status {
+        branch: Some(branch.to_string()),
+        changed,
+        ahead,
+    };
+    shell.set_git(lulu, Some(status("main", 3, 0)));
+    shell.set_git(coco, Some(status("bridge-rewrite", 0, 2)));
+    shell.set_git(
+        &lulu.join(".lulu/worktrees").join(WORKTREE_CLEAN),
+        Some(status("lulu/syn-colours", 0, 0)),
+    );
+    shell.set_git(
+        &lulu.join(".lulu/worktrees").join(WORKTREE_AHEAD),
+        Some(status("lulu/link-files", 0, 2)),
+    );
 }
 
 /// The window of the Sidebar board: Needs you with a session that ended and
@@ -258,6 +296,7 @@ fn design_rig(cx: &mut HeadlessAppContext) -> Rig {
                 ]),
                 Some("bridge-rewrite".to_string()),
             );
+            board_git(shell, &lulu, &coco);
         });
     });
     rig.begin(cx, 1, "explain capabilities");
@@ -266,6 +305,13 @@ fn design_rig(cx: &mut HeadlessAppContext) -> Rig {
         1,
         vec![super::boards::read("c1", super::cards::SHELL_RS)],
     );
+    // The light on the running title is caught mid-sweep, on a few letters.
+    cx.update(|cx| {
+        rig.sessions[1].update(cx, |ws, cx| {
+            ws.hold_light(LIGHT_AT);
+            cx.notify();
+        });
+    });
     // The window is behind, as it is for the whole board: the system
     // announces the question (a recorded notification), and no card is over
     // the sidebar.
@@ -309,15 +355,24 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert_eq!(label_of(&mut cx, handle, "needs-count"), "2 need you");
     assert_eq!(
         rig.needs_row(&mut cx, 0),
-        ("Shell card says esc skip".to_string(), "done".to_string())
+        (
+            "Shell card says esc skip".to_string(),
+            "done · main · 3 files changed".to_string()
+        )
     );
     assert_eq!(
         rig.needs_row(&mut cx, 1),
         (
             "Refactor the bridge".to_string(),
-            "waiting on you".to_string()
+            "waiting on you · bridge-rewrite · 2 commits ahead".to_string()
         )
     );
+    // A session that needs you has its state's icon in the slot, not the git
+    // icon its folder would give it.
+    for at in 0..2_usize {
+        assert!(has(&mut cx, handle, ("needs-state", at)));
+        assert!(!has(&mut cx, handle, ("needs-git", at)));
+    }
     assert_eq!(rig.needs_workspace(&mut cx, 0), "lulu-coding-agent");
     assert_eq!(rig.needs_workspace(&mut cx, 1), "coco-mcp-inspector");
     assert!(!has(&mut cx, handle, ("needs-session", 2_usize)));
@@ -340,22 +395,99 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // the newest six and a fold for the rest, and no day heading anywhere.
     let rows: Vec<(String, String)> = (0..8).map(|at| rig.row(&mut cx, at)).collect();
     let words = |at: usize| (rows[at].0.as_str(), rows[at].1.as_str());
-    assert_eq!(words(0), ("Explain capabilities/", "running"));
-    assert_eq!(words(1), ("Shell card says esc skip", "done"));
-    assert_eq!(words(2), ("Markdown in the app's own style", "just now"));
-    assert_eq!(words(3), ("Sidebar sessions design", "3m ago"));
-    assert_eq!(words(4), ("What files did I just link?", "2h ago"));
+    assert_eq!(
+        words(0),
+        ("Explain capabilities/", "running · main · 3 files changed")
+    );
+    assert_eq!(
+        words(1),
+        ("Shell card says esc skip", "done · main · 3 files changed")
+    );
+    assert_eq!(
+        words(2),
+        (
+            "Markdown in the app's own style",
+            "just now · main · 3 files changed"
+        )
+    );
+    assert_eq!(
+        words(3),
+        ("Sidebar sessions design", "3m ago · main · 3 files changed")
+    );
+    assert_eq!(
+        words(4),
+        (
+            "What files did I just link?",
+            "2h ago · lulu/link-files · 2 commits ahead"
+        ),
+        "a worktree with commits of its own: its branch and its count, not the workspace's"
+    );
     assert_eq!(
         words(5),
         ("Chips take syn_* colours", "9h ago · lulu/syn-colours"),
-        "a session that ran in a worktree: the whole branch after the time, in its tooltip"
+        "a clean worktree: the whole branch after the time, in its tooltip"
     );
-    // Its slot, which holds `⎇` while the session has no state to show, is the
-    // row's own; a row in its own workspace's list names no workspace.
-    assert!(has(&mut cx, handle, ("session-state", 5_usize)));
+    assert_eq!(
+        words(6),
+        (
+            "Refactor the bridge",
+            "waiting on you · bridge-rewrite · 2 commits ahead"
+        )
+    );
+    assert_eq!(
+        words(7),
+        (
+            "What is this project about?",
+            "24 days ago · bridge-rewrite · 2 commits ahead"
+        )
+    );
+    // The slot at the right end: a state that needs you takes it over (done,
+    // waiting); every other row has the git icon of its folder, which is
+    // `warn`, `ahead` and `hint` as the folder is changed, ahead or clean, and
+    // a row in its own workspace's list names no workspace.
+    for (at, git) in [
+        (0_usize, true),
+        (1, false),
+        (2, true),
+        (4, true),
+        (5, true),
+        (6, false),
+        (7, true),
+    ] {
+        assert_eq!(
+            has(&mut cx, handle, ("session-git", at)),
+            git,
+            "row {at} holds the git icon: {git}"
+        );
+        assert_eq!(
+            has(&mut cx, handle, ("session-state", at)),
+            !git,
+            "row {at}"
+        );
+    }
     assert!(!has(&mut cx, handle, ("session-workspace", 5_usize)));
-    assert_eq!(words(6), ("Refactor the bridge", "waiting on you"));
-    assert_eq!(words(7), ("What is this project about?", "24 days ago"));
+    super::theme::drawn_in_roles(
+        &mut cx,
+        handle,
+        &[
+            (("session-git", 0_usize).into(), Part::Whole, Role::Warn),
+            (("session-git", 2_usize).into(), Part::Whole, Role::Warn),
+            (("session-git", 4_usize).into(), Part::Whole, Role::Ahead),
+            (("session-git", 5_usize).into(), Part::Whole, Role::Hint),
+            (("session-git", 7_usize).into(), Part::Whole, Role::Ahead),
+            (("session-state", 1_usize).into(), Part::Whole, Role::Ok),
+            (("session-state", 6_usize).into(), Part::Whole, Role::Warn),
+        ],
+    );
+    // The running title has the light on `ain`; no other title has any.
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).glow(1)), Some(6));
+    let lit = |cx: &mut HeadlessAppContext, at: usize| {
+        super::theme::shows_role(cx, handle, ("session-title", at).into(), Role::Glint)
+    };
+    assert!(lit(&mut cx, 0) > 0, "the light is on the running title");
+    for at in 1..6_usize {
+        assert_eq!(lit(&mut cx, at), 0, "row {at} has no light");
+    }
     for at in 0..8_usize {
         assert!(!has(&mut cx, handle, ("span", at)), "no day heading");
     }
@@ -510,11 +642,12 @@ fn ticking(
 }
 
 /// The running session's window tick steps once every 80 ms in the session's
-/// own workspace (the conversation's live line turns with it); the sidebar's
-/// ring stands still, so the shell is drawn for none of those steps, and
-/// neither is the session in front (counted by its own renders), nor is
-/// anything while no turn runs.
-pub(crate) fn the_ring_turns(mut cx: HeadlessAppContext) {
+/// own workspace; the shell, and with it the sidebar, is drawn only for the
+/// ticks that move the light on that session's title: one draw for each step of
+/// the sweep, none while the light rests, none while the sidebar is hidden,
+/// none while nothing runs. The session in front is drawn from its cache
+/// whatever the sidebar does (counted by its own renders).
+pub(crate) fn the_light_sweeps_a_running_title(mut cx: HeadlessAppContext) {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
         vec![
@@ -526,6 +659,7 @@ pub(crate) fn the_ring_turns(mut cx: HeadlessAppContext) {
     let seen = Rc::clone(&drawn);
     let _watch = cx.update(|cx| cx.observe(&rig.shell, move |_, _| seen.set(seen.get() + 1)));
     let ticks = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.sessions[1].read(cx).tick());
+    let glow = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).glow(1));
     // What the front session was drawn: a draw as the window makes one after
     // a notification, not the refreshing one a test's `render` makes.
     let front = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.sessions[0].read(cx).renders());
@@ -536,34 +670,44 @@ pub(crate) fn the_ring_turns(mut cx: HeadlessAppContext) {
         .unwrap();
     };
     let step = Duration::from_millis(80);
+    let advance = |cx: &mut HeadlessAppContext| {
+        cx.advance_clock(step);
+        cx.run_until_parked();
+        draw(cx);
+    };
 
-    // Nothing runs: nothing is drawn for a second.
+    // Nothing runs: nothing is drawn for a second, and there is no light.
     drawn.set(0);
     cx.advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     draw(&mut cx);
     assert_eq!(
-        (ticks(&mut cx), drawn.get()),
-        (0, 0),
+        (ticks(&mut cx), drawn.get(), glow(&mut cx)),
+        (0, 0, None),
         "an idle window is still"
     );
 
-    // The second session runs in the background: its tick is one further on
-    // at each step, the shell is not drawn for any of them (the
-    // row's ring stands still), and neither is the session in front.
+    // The second session runs in the background: the light enters at the first
+    // letter of "Refactor the bridge" (the one draw for that), then each tick
+    // moves it one letter and is one draw of the shell; the session in front
+    // is not drawn for any of them.
     rig.begin(&mut cx, 1, "refactor the bridge");
     draw(&mut cx);
+    assert_eq!(
+        glow(&mut cx),
+        Some(0),
+        "the light enters at the first letter"
+    );
     drawn.set(0);
     let before = front(&mut cx);
     for expected in 1..=3_u32 {
-        cx.advance_clock(step);
-        cx.run_until_parked();
-        draw(&mut cx);
+        advance(&mut cx);
         assert_eq!(ticks(&mut cx), expected, "one step at each tick");
+        assert_eq!(glow(&mut cx), Some(expected as usize), "the light moves on");
         assert_eq!(
             drawn.get(),
-            0,
-            "the shell, and with it the sidebar, is not drawn for a step"
+            expected as usize,
+            "the shell is drawn once for each step of the light"
         );
         assert_eq!(
             front(&mut cx),
@@ -571,29 +715,69 @@ pub(crate) fn the_ring_turns(mut cx: HeadlessAppContext) {
             "the session in front is drawn from its cache"
         );
     }
-    // The ring of its live line is round after eight steps.
-    for _ in 4..=8 {
-        cx.advance_clock(step);
-        cx.run_until_parked();
-        draw(&mut cx);
+
+    // With the sidebar hidden the light moves on and nothing is drawn for it;
+    // shown again, it is where it has got to.
+    press(&mut cx, rig.handle, "cmd-b");
+    drawn.set(0);
+    for _ in 0..5 {
+        advance(&mut cx);
     }
-    assert_eq!(ticks(&mut cx), 8, "eight steps are one turn of the ring");
-    // Over the 640 ms of eight ticks the composer's caret blinked once (its
-    // own 500 ms timer notifies the editor the session draws): a draw for
-    // that, not one for each tick.
-    assert!(
-        front(&mut cx) <= before + 1,
-        "the session in front was drawn {} times for eight ticks",
-        front(&mut cx) - before
+    assert_eq!(ticks(&mut cx), 8);
+    assert_eq!(glow(&mut cx), Some(8), "the light moves on, unseen");
+    assert_eq!(drawn.get(), 0, "no draw for a sidebar that is not there");
+    press(&mut cx, rig.handle, "cmd-b");
+    drawn.set(0);
+
+    // The rest of the sweep: a draw for each step, until the light has left
+    // the last letter; then it rests, and a resting light draws nothing for as
+    // long as it rests, then comes round again with one draw.
+    let mut resting = 0;
+    let mut longest = 0;
+    let mut sweeps = 0;
+    let front_before = front(&mut cx);
+    for _ in 0..130 {
+        let (then, tick) = (glow(&mut cx), ticks(&mut cx));
+        drawn.set(0);
+        advance(&mut cx);
+        let now = glow(&mut cx);
+        assert_eq!(ticks(&mut cx), tick + 1);
+        assert_eq!(
+            drawn.get(),
+            usize::from(now != then),
+            "tick {}: the light went from {then:?} to {now:?}",
+            tick + 1
+        );
+        if now.is_none() {
+            resting += 1;
+            longest = longest.max(resting);
+        } else {
+            resting = 0;
+            sweeps += usize::from(then.is_none());
+        }
+    }
+    assert_eq!(
+        longest, 41,
+        "the light rests for 41 ticks (about three seconds)"
     );
-    let before = front(&mut cx);
+    assert_eq!(sweeps, 2, "it came round again after each rest");
+    assert_eq!(ticks(&mut cx), 138, "the tick counts on");
+    // Over those 130 ticks (10.4 s) the session in front was drawn for its
+    // caret's blink (twice a second at most), never for a tick or a step of
+    // the light.
+    let drawn_in_front = front(&mut cx) - front_before;
+    assert!(
+        drawn_in_front <= 2 * 10_400 / 500,
+        "the session in front was drawn {drawn_in_front} times in 130 ticks"
+    );
 
     // The session in front is drawn again when it is itself notified.
+    let before = front(&mut cx);
     cx.update(|cx| rig.sessions[0].update(cx, |_, cx| cx.notify()));
     draw(&mut cx);
     assert_eq!(front(&mut cx), before + 1, "its own notification draws it");
 
-    // The turn ends: the tick stops, and with it everything.
+    // The turn ends: the light goes out, and with it everything.
     rig.play(
         &mut cx,
         1,
@@ -607,12 +791,276 @@ pub(crate) fn the_ring_turns(mut cx: HeadlessAppContext) {
         ],
     );
     draw(&mut cx);
+    assert_eq!(glow(&mut cx), None, "no turn, no light");
     drawn.set(0);
     let stopped = ticks(&mut cx);
     cx.advance_clock(Duration::from_secs(2));
     cx.run_until_parked();
     draw(&mut cx);
     assert_eq!((ticks(&mut cx), drawn.get()), (stopped, 0), "still again");
+
+    // The next turn starts the light over at the first letter, wherever the
+    // window's tick has got to.
+    rig.begin(&mut cx, 1, "refactor it again");
+    draw(&mut cx);
+    assert_eq!(
+        glow(&mut cx),
+        Some(0),
+        "each turn's light starts at the first letter"
+    );
+    advance(&mut cx);
+    assert_eq!(glow(&mut cx), Some(1));
+}
+
+/// A worktree that comes into a workspace's list (a saved list that lands after
+/// the window was open, a session restored from Archived) is a folder to read:
+/// it is among the folders with no state yet until it has one, and a folder
+/// already read is not.
+pub(crate) fn a_worktree_that_comes_into_the_list_is_a_folder_to_read(mut cx: HeadlessAppContext) {
+    let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![session(window, cx, &lulu, Some("s-1"), None)]
+    });
+    let unread =
+        |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).unread_git_folders());
+    let given = agent::worktree::Status {
+        branch: Some("main".to_string()),
+        changed: 0,
+        ahead: 0,
+    };
+    // Both workspaces are folders to read, until they are read.
+    assert_eq!(unread(&mut cx), [lulu.clone(), coco.clone()]);
+    cx.update(|cx| {
+        rig.shell.update(cx, |shell, _| {
+            shell.set_git(&lulu, Some(given.clone()));
+            shell.set_git(&coco, Some(given.clone()));
+        });
+    });
+    assert!(unread(&mut cx).is_empty(), "everything listed is read");
+
+    // The list lands with a session that ran in a worktree: its folder is the
+    // one to read, and only it.
+    let tree = lulu.join(".lulu/worktrees").join(WORKTREE_AHEAD);
+    let mut rows = design_rows();
+    rows.truncate(5);
+    cx.update(|cx| {
+        rig.shell.update(cx, |shell, _| {
+            shell.set_saved(&lulu, rows, Some("main".to_string()));
+        });
+    });
+    assert_eq!(unread(&mut cx), std::slice::from_ref(&tree));
+    cx.update(|cx| {
+        rig.shell.update(cx, |shell, _| {
+            shell.set_git(&tree, Some(given));
+        });
+    });
+    assert!(unread(&mut cx).is_empty());
+}
+
+/// The folder a session's row is read in is the sidebar's own spelling of it,
+/// whatever spelling the session's folder has: a workspace listed under its
+/// real path, a session opened through a symbolic link to it.
+pub(crate) fn a_session_through_a_link_is_read_in_the_workspaces_folder(
+    mut cx: HeadlessAppContext,
+) {
+    let lulu = super::boards::repo();
+    let link = super::golden::scratch().join("lulu-link");
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&lulu, &link).unwrap();
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![session(window, cx, &link, Some("s-1"), None)]
+    });
+    assert_eq!(
+        cx.update(|cx| rig
+            .shell
+            .read(cx)
+            .session(0)
+            .map(|ws| ws.read(cx).folder().to_path_buf())),
+        Some(link.clone()),
+        "the session was opened through the link"
+    );
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).git_folder_of(0)),
+        Some(lulu.clone()),
+        "its row is read in the folder the sidebar lists"
+    );
+    assert!(cx.update(|cx| rig.shell.read(cx).unread_git_folders().contains(&lulu)));
+    let _ = std::fs::remove_file(&link);
+}
+
+/// A running session's title that is longer than its row is cut with the
+/// light mid-sweep: where the light is on letters that are drawn, they are lit;
+/// where it is past the cut, nothing breaks and nothing is lit.
+pub(crate) fn a_long_running_title_is_cut_with_the_light_on_it(mut cx: HeadlessAppContext) {
+    const TITLE: &str = "Rework every one of the sidebar rows so that a title this long is cut where the row ends and nowhere else";
+    let lulu = super::boards::repo();
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![session(window, cx, &lulu, Some("s-long"), None)]
+    });
+    let handle = rig.handle;
+    cx.update(|cx| {
+        rig.shell.update(cx, |shell, _| {
+            shell.set_saved(
+                &lulu,
+                saved(&[("s-long", TITLE, "now")]),
+                Some("main".to_string()),
+            );
+        });
+    });
+    rig.begin(&mut cx, 0, "rework the sidebar rows");
+    let light = |cx: &mut HeadlessAppContext, head: u32| {
+        cx.update(|cx| {
+            rig.sessions[0].update(cx, |ws, cx| {
+                ws.hold_light(head);
+                cx.notify();
+            });
+        });
+        render(cx, handle);
+        (
+            cx.update(|cx| rig.shell.read(cx).glow(0)),
+            super::theme::shows_role(cx, handle, ("session-title", 0_usize).into(), Role::Glint),
+        )
+    };
+    // Mid-sweep over letters that are drawn.
+    let (head, lit) = light(&mut cx, 8);
+    assert_eq!(head, Some(8));
+    assert!(lit > 0, "the light is on the letters that fit");
+    // Past the cut: the title is wider than its row, the light is on letters
+    // that are not drawn, and the row is as wide as it was.
+    let width = bounds_of(&mut cx, handle, ("session-title", 0_usize))
+        .size
+        .width;
+    let (head, lit) = light(&mut cx, 90);
+    assert_eq!(head, Some(90));
+    assert_eq!(lit, 0, "letters that are cut are not drawn, lit or not");
+    assert_eq!(
+        bounds_of(&mut cx, handle, ("session-title", 0_usize))
+            .size
+            .width,
+        width,
+        "the light does not change the row"
+    );
+    // And the light that leaves the title's last letter is gone.
+    let letters = TITLE.chars().count() as u32;
+    let (head, lit) = light(&mut cx, letters + 5);
+    assert_eq!((head, lit), (None, 0));
+}
+
+/// The row number of the session titled `title` among the rows drawn.
+fn row_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, title: &str) -> usize {
+    (0..20_usize)
+        .find(|at| label_of(cx, handle, ("session", *at)) == title)
+        .expect("a row with that title")
+}
+
+/// A row's slot (`app.md` §7) holds the icon of a state that needs you, else
+/// the git icon of the folder the session works in, else nothing: a running
+/// session has no ring there (its title carries the light), an idle one in a
+/// folder that is not a repository has nothing, and a state that needs you
+/// wins over the git icon. Under the pointer the `…` is drawn in its place.
+pub(crate) fn the_slot_holds_a_needs_you_icon_else_the_git_icon(mut cx: HeadlessAppContext) {
+    let rig = states(&mut cx, 1440.);
+    let handle = rig.handle;
+    let (lulu, coco) = (super::boards::repo_dir(), folder_dir("coco-mcp-inspector"));
+    let state_of = |changed: usize, ahead: usize| agent::worktree::Status {
+        branch: Some("main".to_string()),
+        changed,
+        ahead,
+    };
+    let git = |cx: &mut HeadlessAppContext, lulu_at: Option<(usize, usize)>, coco_at| {
+        cx.update(|cx| {
+            rig.shell.update(cx, |shell, cx| {
+                shell.set_git(&lulu, lulu_at.map(|(c, a)| state_of(c, a)));
+                shell.set_git(&coco, coco_at);
+                cx.notify();
+            });
+        });
+        render(cx, handle);
+    };
+
+    // The lulu folder has changes, the coco folder is clean.
+    git(&mut cx, Some((2, 0)), Some(state_of(0, 0)));
+    let running = row_of(&mut cx, handle, "Shell card says esc skip");
+    let fresh = row_of(&mut cx, handle, "New session");
+    let stopped = row_of(&mut cx, handle, "Chips take syn_* colours");
+    let waiting = row_of(&mut cx, handle, "Refactor the bridge");
+    let done = row_of(&mut cx, handle, "Headless screenshot flows");
+    for at in [running, fresh] {
+        assert!(has(&mut cx, handle, ("session-git", at)), "row {at}");
+    }
+    for at in [stopped, waiting, done] {
+        assert!(has(&mut cx, handle, ("session-state", at)), "row {at}");
+        assert!(!has(&mut cx, handle, ("session-git", at)), "row {at}");
+    }
+    super::theme::drawn_in_roles(
+        &mut cx,
+        handle,
+        &[
+            // Running: the git icon, in `warn` for changed files, no ring.
+            (("session-git", running).into(), Part::Whole, Role::Warn),
+            (("session-git", fresh).into(), Part::Whole, Role::Warn),
+            // The states that need you, in their own colours.
+            (("session-state", stopped).into(), Part::Whole, Role::Warn),
+            (("session-state", waiting).into(), Part::Whole, Role::Warn),
+            (("session-state", done).into(), Part::Whole, Role::Ok),
+        ],
+    );
+
+    // Clean is `hint`; ahead is `ahead` (a violet), also under a session that
+    // is running.
+    git(&mut cx, Some((0, 0)), Some(state_of(0, 3)));
+    super::theme::drawn_in_roles(
+        &mut cx,
+        handle,
+        &[
+            (("session-git", running).into(), Part::Whole, Role::Hint),
+            (("session-git", fresh).into(), Part::Whole, Role::Hint),
+        ],
+    );
+    // Changed files outrank commits not pushed.
+    git(&mut cx, Some((1, 5)), Some(state_of(0, 3)));
+    super::theme::drawn_in_roles(
+        &mut cx,
+        handle,
+        &[(("session-git", running).into(), Part::Whole, Role::Warn)],
+    );
+    git(&mut cx, Some((0, 4)), Some(state_of(0, 3)));
+    super::theme::drawn_in_roles(
+        &mut cx,
+        handle,
+        &[(("session-git", running).into(), Part::Whole, Role::Ahead)],
+    );
+
+    // Not a repository (or not read yet): nothing in the slot of a running or
+    // an idle session, and the states that need you still show.
+    git(&mut cx, None, None);
+    for at in [running, fresh, stopped, waiting, done] {
+        assert!(!has(&mut cx, handle, ("session-git", at)), "row {at}");
+        assert!(has(&mut cx, handle, ("session-state", at)), "row {at}");
+    }
+    for at in [running, fresh] {
+        assert!(
+            super::theme::is_blank(&mut cx, handle, ("session-state", at).into()),
+            "row {at}: a session that runs has no ring in the slot, and an idle one in a non-repository nothing"
+        );
+    }
+    for at in [stopped, done] {
+        assert!(
+            !super::theme::is_blank(&mut cx, handle, ("session-state", at).into()),
+            "row {at}"
+        );
+    }
+
+    // Under the pointer the `…` is drawn where the slot was: the icon is gone.
+    git(&mut cx, Some((2, 0)), Some(state_of(0, 0)));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.hover(("session", running), cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert!(has(&mut cx, handle, ("session-more", running)));
+    assert!(!has(&mut cx, handle, ("session-git", running)), "replaced");
+    assert!(!has(&mut cx, handle, ("session-state", running)));
 }
 
 /// What the rail takes off the centre column: the session in front is told the
@@ -2073,6 +2521,7 @@ pub(crate) fn workspace_board(mut cx: HeadlessAppContext, out: &Path, dark: bool
                 ]),
                 Some("bridge-rewrite".to_string()),
             );
+            board_git(shell, &lulu, &coco);
         });
     });
     let handle = rig.handle;
@@ -2263,6 +2712,7 @@ pub(crate) fn strip_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update(|cx| {
         rig.shell.update(cx, |shell, _| {
             shell.set_saved(&lulu, design_rows(), Some("main".to_string()));
+            board_git(shell, &lulu, &folder("coco-mcp-inspector"));
         });
     });
     let handle = rig.handle;
@@ -3159,21 +3609,31 @@ fn time_rig(cx: &mut HeadlessAppContext) -> Rig {
     });
     cx.update(|cx| {
         rig.shell.update(cx, |shell, _| {
-            shell.set_saved(
-                &lulu,
-                saved(&[
-                    ("s-md", "Markdown in the app's own style", "now"),
-                    ("s-explain", "Explain capabilities/", "1m ago"),
-                    ("s-sidebar", "Sidebar sessions design", "3m ago"),
-                    ("s-t1", "What files did I just link?", "2h ago"),
-                    ("s-t2", "Shell card says esc skip", "4h ago"),
-                    ("s-t3", "Chips take syn_* colours", "9h ago"),
-                    ("s-y1", "Long paste as a chip", "yesterday"),
-                    ("s-w1", "Explain this project in ten lines", "3d ago"),
-                    ("s-o1", "Capabilities with Groq", "20d ago"),
-                ]),
-                Some("main".to_string()),
-            );
+            let mut rows = saved(&[
+                ("s-md", "Markdown in the app's own style", "now"),
+                ("s-explain", "Explain capabilities/", "1m ago"),
+                ("s-sidebar", "Sidebar sessions design", "3m ago"),
+                ("s-t1", "What files did I just link?", "2h ago"),
+                ("s-t2", "Shell card says esc skip", "4h ago"),
+                ("s-t3", "Chips take syn_* colours", "9h ago"),
+                ("s-y1", "Long paste as a chip", "yesterday"),
+                ("s-w1", "Explain this project in ten lines", "3d ago"),
+                ("s-o1", "Capabilities with Groq", "20d ago"),
+            ]);
+            // Two of them ran in worktrees, as on the Sidebar board: one with
+            // commits of its own, one clean.
+            for (id, name, branch) in [
+                ("s-t1", WORKTREE_AHEAD, "lulu/link-files"),
+                ("s-y1", WORKTREE_CLEAN, "lulu/syn-colours"),
+            ] {
+                if let Some(row) = rows.iter_mut().find(|row| row.id == id) {
+                    row.tree = Some(lulu_app::sessions::Tree {
+                        folder: super::boards::repo_dir().join(".lulu/worktrees").join(name),
+                        branch: Some(branch.to_string()),
+                    });
+                }
+            }
+            shell.set_saved(&lulu, rows, Some("main".to_string()));
             shell.set_saved(
                 &coco,
                 saved(&[
@@ -3185,6 +3645,7 @@ fn time_rig(cx: &mut HeadlessAppContext) -> Rig {
                 ]),
                 Some("bridge-rewrite".to_string()),
             );
+            board_git(shell, &lulu, &coco);
         });
     });
     // The window is behind, as it is for the whole board: the system
@@ -3199,6 +3660,13 @@ fn time_rig(cx: &mut HeadlessAppContext) -> Rig {
         1,
         vec![super::boards::read("c1", super::cards::SHELL_RS)],
     );
+    // The light on the running title is caught mid-sweep, as on the Sidebar board.
+    cx.update(|cx| {
+        rig.sessions[1].update(cx, |ws, cx| {
+            ws.hold_light(LIGHT_AT);
+            cx.notify();
+        });
+    });
     rig.begin(cx, 2, "refactor the bridge");
     rig.play(cx, 2, bridge_question(3));
     finish_turn(&rig, cx, 3, "say skip, not leave out");
@@ -3264,13 +3732,16 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert_eq!(value_of(&mut cx, handle, "needs-you"), "2");
     assert_eq!(
         rig.needs_row(&mut cx, 0),
-        ("Shell card says esc skip".to_string(), "done".to_string())
+        (
+            "Shell card says esc skip".to_string(),
+            "done · main · 3 files changed".to_string()
+        )
     );
     assert_eq!(
         rig.needs_row(&mut cx, 1),
         (
             "Refactor the bridge".to_string(),
-            "waiting on you".to_string()
+            "waiting on you · bridge-rewrite · 2 commits ahead".to_string()
         )
     );
     assert_eq!(rig.needs_workspace(&mut cx, 0), "lulu-coding-agent");
@@ -3286,25 +3757,77 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // something), then the saved ones by time; each row's tooltip says the
     // state or the time, and the row names its workspace.
     let rows = time_rows(&mut cx, handle, 13);
-    let words = |at: usize| (rows[at].0.as_str(), rows[at].1.as_str());
-    assert_eq!(words(0), ("Explain capabilities/", "running"), "{rows:?}");
-    assert_eq!(words(1), ("Shell card says esc skip", "done"));
-    assert_eq!(words(2), ("Refactor the bridge", "waiting on you"));
-    assert_eq!(words(3), ("Markdown in the app's own style", "just now"));
-    assert_eq!(words(4), ("Sidebar sessions design", "3m ago"));
-    assert_eq!(words(5), ("What files did I just link?", "2h ago"));
+    let dirty = " · main · 3 files changed";
+    let ahead = " · bridge-rewrite · 2 commits ahead";
+    let said = |at: usize, title: &str, when: &str| {
+        assert_eq!(
+            (rows[at].0.as_str(), rows[at].1.as_str()),
+            (title, when),
+            "{rows:?}"
+        );
+    };
+    said(0, "Explain capabilities/", &format!("running{dirty}"));
+    said(1, "Shell card says esc skip", &format!("done{dirty}"));
+    said(2, "Refactor the bridge", &format!("waiting on you{ahead}"));
+    said(
+        3,
+        "Markdown in the app's own style",
+        &format!("just now{dirty}"),
+    );
+    said(4, "Sidebar sessions design", &format!("3m ago{dirty}"));
+    said(
+        5,
+        "What files did I just link?",
+        "2h ago · lulu/link-files · 2 commits ahead",
+    );
     assert_eq!(label_of(&mut cx, handle, ("day-fold", 0_usize)), "2 more");
     assert!(!has(&mut cx, handle, ("day-fold", 1_usize)), "two are few");
     // Then Yesterday, Last 7 days and Older, across both workspaces.
-    assert_eq!(words(6), ("Long paste as a chip", "yesterday"));
-    assert_eq!(words(7), ("Headless screenshot flows", "yesterday"));
-    assert_eq!(
-        words(8),
-        ("Explain this project in ten lines", "3 days ago")
+    said(6, "Long paste as a chip", "yesterday · lulu/syn-colours");
+    said(7, "Headless screenshot flows", &format!("yesterday{ahead}"));
+    said(
+        8,
+        "Explain this project in ten lines",
+        &format!("3 days ago{dirty}"),
     );
-    assert_eq!(words(9), ("Revert told to the model", "6 days ago"));
-    assert_eq!(words(10), ("Capabilities with Groq", "20 days ago"));
-    assert_eq!(words(11), ("The first try at the bridge", "24 days ago"));
+    said(9, "Revert told to the model", &format!("6 days ago{ahead}"));
+    said(10, "Capabilities with Groq", &format!("20 days ago{dirty}"));
+    said(
+        11,
+        "The first try at the bridge",
+        &format!("24 days ago{ahead}"),
+    );
+    // The slot holds the git icon, but for the rows that need you: the clean
+    // worktree, the dirty workspace and the folder with commits ahead, in
+    // their colours, and the light is on the running title.
+    for (at, git) in [
+        (0_usize, true),
+        (1, false),
+        (2, false),
+        (3, true),
+        (5, true),
+    ] {
+        assert_eq!(has(&mut cx, handle, ("session-git", at)), git, "row {at}");
+    }
+    super::theme::drawn_in_roles(
+        &mut cx,
+        handle,
+        &[
+            (("session-git", 0_usize).into(), Part::Whole, Role::Warn),
+            (("session-git", 5_usize).into(), Part::Whole, Role::Ahead),
+            (("session-git", 6_usize).into(), Part::Whole, Role::Hint),
+            (("session-git", 7_usize).into(), Part::Whole, Role::Ahead),
+        ],
+    );
+    assert!(
+        super::theme::shows_role(
+            &mut cx,
+            handle,
+            ("session-title", 0_usize).into(),
+            Role::Glint
+        ) > 0,
+        "the light is on the running title"
+    );
     assert!(!has(&mut cx, handle, ("session", 12_usize)), "no more rows");
     // Each row names its workspace, no wider than 90 px and cut to `…` before
     // the title is: the title, which says which session it is, keeps 120 px.
@@ -3355,14 +3878,14 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // The pointer is on a row of the second workspace: the slot gives way to
     // `…`, as in the workspaces' list, and the workspace's name stays. The
     // button is drawn in the slot's own box.
-    let slot = bounds_of(&mut cx, handle, ("session-state", 7_usize));
+    let slot = bounds_of(&mut cx, handle, ("session-git", 7_usize));
     cx.update_window(handle.into(), |_, window, cx| {
         window.hover(("session", 7_usize), cx);
     })
     .unwrap();
     render(&mut cx, handle);
     assert!(has(&mut cx, handle, ("session-more", 7_usize)));
-    assert!(!has(&mut cx, handle, ("session-state", 7_usize)));
+    assert!(!has(&mut cx, handle, ("session-git", 7_usize)));
     assert!(has(&mut cx, handle, ("session-workspace", 7_usize)));
     assert_eq!(
         bounds_of(&mut cx, handle, ("session-more", 7_usize)),

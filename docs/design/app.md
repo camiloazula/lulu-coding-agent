@@ -103,8 +103,9 @@ the TUI).
 | `hint` | `#5f626a` | `#9a9ca3` | Meta on the right, placeholders, group headings; the border of the one box that has the keyboard |
 | `accent` | `#ff7033` | `#b63c0a` | Lulu orange: `❯`, `▌`, `›`, `⠋`, `⊙`, the active tab, the meter, the primary button, the current session's bar; a link in an answer |
 | `accent_soft` | accent 16% | accent 12% | Search matches, the Needs you count |
-| `glint` | `#ffc6a8` | `#f2905e` | The light that crosses the live line's word |
-| `ok` / `warn` / `err` | `#8fc26b` / `#e0b24a` / `#ff5c5c` | `#3f8f2f` / `#a66f00` / `#d92d20` | Done, needs attention, failed; `warn` is also a session waiting on you |
+| `glint` | `#ffc6a8` | `#f2905e` | The light that crosses the live line's word, and a running session's title in the sidebar |
+| `ok` / `warn` / `err` | `#8fc26b` / `#e0b24a` / `#ff5c5c` | `#3f8f2f` / `#a66f00` / `#d92d20` | Done, needs attention, failed; `warn` is also a session waiting on you, and a session whose folder has changes not committed (its git icon) |
+| `ahead` | `#a78bfa` | `#7c3aed` | The git icon of a session whose folder is clean with commits not yet pushed (§7) |
 | `mode_default` / `mode_auto` / `mode_bypass` | `#b5d46a` / `#5b9cff` / `#ff5c5c` | `#5e7f12` / `#2563eb` / `#d92d20` | The permission mode's icon and word |
 | `tag_path` / `chip_image` / `chip_paste` | `#86aaf5` / `#f2c4a2` / `#7fcfc8` | `#1e4ed0` / `#7a3514` / `#146e68` | Typed text's colours (tui.md §9.1); the context inspector's segments reuse them |
 | `diff_*`, `sign_*` | from `ok` and `err` at 12% and 32% | the same at 10% and 28% | Row and word tints and the sign cell |
@@ -127,7 +128,7 @@ the TUI).
   notification; 8 px on a diff block; 16 px on a starter chip; 6 px on buttons; 4 px
   on rows and inputs; 3 px on keys and thumbnails. Shadow only under a
   popover, the palette and a notification. Buttons are 30 px tall.
-- **Theme**: `ui.theme: auto | dark | light`. `auto` follows the system: it is read at start and again whenever the system's appearance changes while the app runs (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Choosing one in Settings › Appearance applies at once to every window. Both sets are complete: the table's Light column is `Tokens::light()`. Every element has the same role in both: a token is a role, never a colour, so a view names the token and the theme picks the value. Three tests hold it. `theme.rs` names each token as a `Role` (so `mode_bypass` and `err`, both red, stay two roles) and asserts that each colour role keeps its hue in both sets (green done, red failed, amber attention, orange Lulu, blue auto), that text, muted, hint and line fade towards the ground in the same order, and that `sunk`, `bg` and `surface` rise in both. `tests/screenshots/theme.rs` reads the pixels the boards draw: the sidebar, transcript, composer and send button are `sunk`, `bg`, `surface` and `accent`, and the Working and States boards check, in each theme, that a done step is `ok`, the running ring `accent`, the thought and the queued row `hint`, the bypass mode, a failed problem and a failed run `mode_bypass` and `err`, so the one table is read in dark and in light. And every board of §11 is a reference in both. The system's change reaches the window through `theme::watch_system` (the window's appearance observer, then `follow_system` and a redraw); gpui offers no way to raise that platform event in a headless window, so the test calls `follow_system` and `choose` directly and the observer itself is untested.
+- **Theme**: `ui.theme: auto | dark | light`. `auto` follows the system: it is read at start and again whenever the system's appearance changes while the app runs (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Choosing one in Settings › Appearance applies at once to every window. Both sets are complete: the table's Light column is `Tokens::light()`. Every element has the same role in both: a token is a role, never a colour, so a view names the token and the theme picks the value. Three tests hold it. `theme.rs` names each token as a `Role` (so `mode_bypass` and `err`, both red, stay two roles) and asserts that each colour role keeps its hue in both sets (green done, red failed, amber attention, orange Lulu, blue auto, violet ahead), that text, muted, hint and line fade towards the ground in the same order, and that `sunk`, `bg` and `surface` rise in both. `tests/screenshots/theme.rs` reads the pixels the boards draw: the sidebar, transcript, composer and send button are `sunk`, `bg`, `surface` and `accent`, and the Working and States boards check, in each theme, that a done step is `ok`, the running ring `accent`, the thought and the queued row `hint`, the bypass mode, a failed problem and a failed run `mode_bypass` and `err`, and the Sidebar board that a session's git icon is `hint`, `warn` or `ahead` as its folder is clean, changed or ahead and that the light on a running title is `glint`, so the one table is read in dark and in light. And every board of §11 is a reference in both. The system's change reaches the window through `theme::watch_system` (the window's appearance observer, then `follow_system` and a redraw); gpui offers no way to raise that platform event in a headless window, so the test calls `follow_system` and `choose` directly and the observer itself is untested.
 - **Cursor**: the caret in the composer and in a field being edited is a
   7 × 15 block in `accent`, blinking; the one thing that blinks.
 
@@ -156,7 +157,7 @@ window, that each icon is 14 px wide and high.
 | `▌` | a 3 px `accent` bar | your message |
 | `◇` | sparkles, `hint` | reasoning |
 | `✓` | check in a circle, `ok` | done |
-| `⠋` | a ring arc turning, `accent` | the live line; a running session, whose ring in the sidebar stands still |
+| `⠋` | a ring arc turning, `accent` | the live line; a running session in the rail, where it stands still because the rail has no text to light (a running session's row in the sidebar has no ring: the light crosses its title, §7) |
 | `⊙` | the same ring, `accent` | a step running |
 | `✗` | x in a circle, `err` | failed |
 | `⊘` | a question mark in a circle, `warn` | waiting on you |
@@ -176,17 +177,27 @@ window, that each icon is 14 px wide and high.
 | none | a trash can (`trash`), `err` in the menu | Delete a session (§7) |
 | none | a folder (`folder`), the button's colour | Reveal a session's folder (§7) |
 | none | a folder, closed (`folder`) or open (`folder-open`), `muted` | a workspace's header, collapsed or open (§7) |
-| none | a git branch (`git-branch`), `hint` | the branch in the strip (§7); what a session in a worktree shows in its row's slot when it has no state to show, `⎇` (§7) |
+| none | a git branch (`git-branch`), `hint` | the branch in the strip (§7) |
+| none | the same branch, `hint`, `warn` or `ahead` | a session's git status at the right end of its row (§7): clean, changed and not committed, or clean with commits not pushed; a state that needs you takes the slot instead |
 
 - **The ring turns with the window's tick**, not with an animation of its
   own: one turn in eight ticks of 80 ms (`Workspace::tick`, as the TUI's
   spinner), only while a turn runs, because a library animation asks for a
   frame at the display's rate and draws the whole window each time. On a held
   clock or in a card that is only drawn, it stands still. A session's row in
-  the sidebar does not turn: its ring stands still, so the tick of a session
-  that runs in the background draws nothing in the sidebar and tells the shell
-  nothing (the tick, `Workspace::tick`, is read by the conversation's lines
-  and steps alone, §13).
+  the sidebar has no ring: the same tick moves a light across its title (`glint`,
+  below and §7), and the shell draws the sidebar only for a step of that light
+  (§13).
+- **The light** (`glint`) is a window of three letters in the `glint` colour
+  that moves from the first letter of a text to past the last, then comes round
+  again (`glint::head`, `glint::lit`: one pure rule for both users). On the live
+  line's word it starts when the word changes and rests seven steps; on a running
+  session's title in the sidebar it starts at the first letter with each turn,
+  moves a letter at each 80 ms tick and, once it has crossed the title, rests
+  forty-one ticks (about three seconds). It shows nowhere else: not on a session
+  that waits, a title being renamed, a held clock, the `⌃⇥` chooser (which, like
+  the rail, has no title to light: a running session has the git icon there, and
+  in the rail its ring, standing still).
 - **The meter** is `icons::meter`: its fill is `accent` and `warn` past the
   mark, and the figure beside it is `warn` past the mark too.
 - **The send button** is `icons::send_look`: 30 px round; Send an up arrow in
@@ -310,7 +321,7 @@ by default.
 │ NEEDS YOU  1  │ ▸ why does esc say leave out?   summary  │ ───────────────  │
 │ ⊘ waiting·coco│ ▌ your message                           │ M tui/shell.rs   │
 │ LULU… main  + │   ◇ Thought for 3s ▸                     │ M tui/tests.rs   │
-│ ⠋ current     │   ✓ Read 3 files ▸               31ms    │ ───────────────  │
+│ current     ⎇ │   ✓ Read 3 files ▸               31ms    │ ───────────────  │
 │   yesterday   │   ✓ Edit shell.rs  +1 −1         12ms    │ the diff         │
 │ COCO… bridge  │   ⊙ Run cargo test …        running 14s  │                  │
 │ ⊘ waiting     │ live: ⠋ Running 14s · 3.1k · [Stop]      │ Open · Revert    │
@@ -439,20 +450,43 @@ by default.
     or the collapse opens if it hides it); the dock badge is unchanged.
   - **One row.** An open or a saved session is drawn the same: a 3 px bar, its
     title (what it was named, else its first message) and, at the right end, one
-    22 px **slot** that holds exactly one thing. It is the state's icon (§5: the
-    ring, standing still, for a session that runs; the question mark while it
-    waits on you; the triangle after it stopped early; the check for `done`, a
-    turn that ended while you were not looking: the session in front is never
-    `done`), else the branch icon, `⎇` in `hint`, for a session in a worktree
-    (below), else nothing. A state wins the slot over `⎇`. The current session
-    carries the `accent` bar, and the bar is clear on the others. No row says a
-    time or a state in words. They are the row's **tooltip**, on the whole row,
-    and its value for a screen reader: the state's words (`running`, `waiting on
-    you`, `stopped early`, `done`), else when it was last used as the memory
-    capability gives it (`3h ago`, and `now` for a session not saved yet), and,
-    for a session in a worktree whose branch is known, ` · ` and the whole
-    branch after that (`3h ago · lulu/chips-wrap`, `running · lulu/chips-wrap`).
-    A row that is away from its workspace's header, one of Needs you or of By
+    22 px **slot** that holds exactly one thing. It is the icon of a state that
+    needs you (§5: the question mark while it waits on you; the triangle after
+    it stopped early; the check for `done`, a turn that ended while you were not
+    looking: the session in front is never `done`), else the **git icon** of the
+    folder the session works in, else nothing. A running session has no icon of
+    its own state here: the **light** crosses its title instead (below). A state
+    that needs you wins the slot over the git icon, which comes back when the
+    state clears. The current session carries the `accent` bar, and the bar is
+    clear on the others. No row says a time or a state in words. They are the
+    row's **tooltip**, on the whole row, and its value for a screen reader: the
+    state's words (`running`, `waiting on you`, `stopped early`, `done`), else
+    when it was last used as the memory capability gives it (`3h ago`, and `now`
+    for a session not saved yet); then, when the branch of its folder is known,
+    ` · ` and the whole branch (a worktree session's is the one read from its
+    worktree); then ` · 3 files changed` (`1 file changed`) while something is
+    changed and not committed, or ` · 2 commits ahead` (`1 commit ahead`) once
+    the folder is clean with commits not pushed: `3h ago · lulu/chips-wrap · 2
+    commits ahead`, `running · main · 3 files changed`.
+    **The git icon** is the branch icon (§5) in one of three colours by where the
+    folder the session works in stands with git. That folder is the session's
+    worktree, else its workspace's, so sessions that share a folder share the
+    state. `hint` is clean: nothing changed and nothing ahead. `warn` is any
+    file changed and not committed (an untracked file counts). `ahead`, a
+    violet, is clean with commits not pushed: commits ahead of the branch's
+    upstream, or, for a branch with no upstream, the commits a worktree's
+    branch has that its workspace's branch does not (a worktree's branch is its
+    work to ship); the workspace's own branch with no upstream is ahead of
+    nothing. A folder that is not a repository, is gone or is not read yet has
+    no icon. It is read offline with the `git` CLI, never on the window's
+    thread nor while drawing, and kept fresh as §13 says.
+    **The light** is how a running session shows in the sidebar: its title is
+    drawn with a window of three letters in `glint` (§5) that moves a letter
+    at each 80 ms tick from the first letter to past the last, then rests about
+    three seconds and comes round again. A session that waits on you, a title
+    being renamed, a held clock and the rail show none, and neither does
+    a session that is not running; its slot holds the git icon like any other
+    row's. A row that is away from its workspace's header, one of Needs you or of By
     time, also names its workspace, in `hint` and 11 px between the title and the
     slot. The title, which says which session it is, keeps at least 120 px, and
     the workspace's name takes what is left, at most 90 px, cut to `…` (a name
@@ -583,7 +617,8 @@ by default.
     repository's root (`docs/backlog.md`). The session is **listed under its
     workspace**, never as a workspace of its own (`sessions::same_directory`
     folds a `cwd` under `<workspace>/.lulu/worktrees/`; `⌘O` stays a folder you
-    chose), with `⎇` in its slot and its branch in its tooltip (above); the strip's
+    chose), with the git icon of its own folder in its slot and its branch in
+    its tooltip (above); the strip's
     branch is the session's (`Shell::front_branch`) and the workspace header's
     stays the folder's. The branch of an open session and of each saved row is
     read from its worktree off the window's thread every few seconds and after
@@ -709,8 +744,8 @@ by default.
     heading and one 30 px row for each open session in that order, the shape
     of a sidebar row (the title, which keeps at least 120 px, the workspace's
     name in `hint` in what is left, and at the right end the slot, with the
-    state's icon standing still, or `⎇` for a session in a worktree that has no
-    state), the one reached `raised` with the `accent` bar. A row's value for a
+    icon of a state that needs you, else the git icon of its folder), the one
+    reached `raised` with the `accent` bar. A row's value for a
     screen reader is the state's words and the workspace after them (`running ·
     coco-mcp`), or the workspace alone while the session is idle. Each press after it, `⌃` still held, goes one further
     along the list as it was when the cycle began (`⌃⇧⇥` the other way, and a
@@ -1409,11 +1444,11 @@ Thirty-one boards, sixty-two references (each board is `app-<name>-dark.png` and
 | Help sheet | `app-help-dark.png`, `app-help-light.png` | 1280 × 820 | The sheet, with the search field over the sections, Keys by context with the key first on each row |
 | Help sheet, search | `app-help-search-dark.png`, `app-help-search-light.png` | 1280 × 820 | `file` typed in the search field: the rows Keys, Commands and What each tool does kept, each under its section's heading |
 | File dialog | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the dialog centred in the window shaped like the palette, its filter first with `clients/cli/src/` as a muted prefix before `tu`, the names that start with it first, a folder among them, the matched letters in `accent` bold and their folder muted, `folder · 3 files` or a size on the right, two rows checked, and the workspace with `2 selected` on the footer's left and the keys on its right |
-| Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): NEEDS YOU with a session that ended and one that waits, each naming its workspace; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; each workspace's header with the open folder before its name; no row with a glyph column or a time (a worktree session shows `⎇` in its slot); a row under the pointer with its `…` alone in the slot's place and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
+| Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): NEEDS YOU with a session that ended and one that waits, each naming its workspace; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; each workspace's header with the open folder before its name; no row with a glyph column or a time; the git icon at the right end of every row whose folder is a repository, `warn` in the first workspace's (three files changed), `ahead` in the second's (two commits ahead), `hint` in a clean worktree and `ahead` in one with commits of its own (each with its branch in its tooltip), while the sessions that wait or ended show their state's icon in its place; the running session's title with the light on three of its letters; a row under the pointer with its `…` alone in the slot's place and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
 | Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, the first workspace collapsed to its header (the closed folder, its branch, no row) and the pointer on the second workspace's header, which is open (the open folder): its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Archive all done, Close workspace) (§7) |
 | Sidebar, selection | `app-sidebar-selection-dark.png`, `app-sidebar-selection-light.png` | 1440 × 900 | The Sidebar board's window with two open sessions selected (#549, §7): the one that ended and the one in front, `accent_soft` in their rows and the first also in Needs you, each workspace's header with its open folder, the pointer on one of them and the selection's menu open (Archive 2 sessions, Close 2 sessions, a separator, Delete 2 sessions… in `err`) |
 | Sidebar, archived | `app-sidebar-archived-dark.png`, `app-sidebar-archived-light.png` | 1440 × 900 | The Archived view (#536, §7), reached from the view menu at the search field: `← Back to sessions` on top, seven archived sessions of both workspaces by time under TODAY, YESTERDAY, LAST 7 DAYS and OLDER, each naming its workspace with an empty slot at the right (its time is the tooltip), Needs you not drawn though a session waits, and a row's menu open (Restore, Reveal folder, Copy session id, Delete…) |
-| Sidebar, by time | `app-sidebar-time-dark.png`, `app-sidebar-time-light.png` | 1440 × 900 | The By time view (#537, §7), reached from the view menu at the search field: Needs you on top with a session that ended and one that waits (a mirror: both are in their day group too), no workspace header, TODAY with its newest six of eight rows and `▸ 2 more` (a session running, one done and one waiting lead because their agents did something, then the saved ones by time), then YESTERDAY, LAST 7 DAYS and OLDER, each row naming its workspace (`lulu-coding-agent`, in what the title's 120 px leave, cut to `…`) before its slot, with no time or state in words, the session in front marked, the pointer on a row (its `…` alone in the slot's place, the workspace's name still there), and the `+` at the search row before the view button |
+| Sidebar, by time | `app-sidebar-time-dark.png`, `app-sidebar-time-light.png` | 1440 × 900 | The By time view (#537, §7), reached from the view menu at the search field: Needs you on top with a session that ended and one that waits (a mirror: both are in their day group too), no workspace header, TODAY with its newest six of eight rows and `▸ 2 more` (a session running, one done and one waiting lead because their agents did something, then the saved ones by time), then YESTERDAY, LAST 7 DAYS and OLDER, each row naming its workspace (`lulu-coding-agent`, in what the title's 120 px leave, cut to `…`) before its slot, with no time or state in words (they and the branch and counts are the tooltip: `2h ago · lulu/link-files · 2 commits ahead`), the git icon at the right end of every row that does not need you, as on the Sidebar board (`warn` for the first workspace's three changed files, `ahead` for the second's two commits and for a worktree with commits of its own, `hint` for a clean worktree), the running session's title with the light on three letters, the session in front marked, the pointer on a row (its `…` alone in the slot's place, the workspace's name still there), and the `+` at the search row before the view button |
 | Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule: the session's title with its menu open (Rename, Reveal folder, Copy session id, Archive, Close, Delete…), the folder and the branch, and `3 files +184 −15` before the pane's toggle (§7) |
 | Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, Needs you's four rows first with a rule under them, then the workspaces as their initials with their open sessions, a dot for a session with nothing to say (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
@@ -1472,11 +1507,11 @@ once:
   it and loses nothing.
 - A workspace is a folder; the sidebar groups sessions by it; `⌘O` opens
   another. The session in front sets the folder its tools, shell and branch use.
-- A session's state in the sidebar is the agent's: `⠋` while a turn runs,
-  `⊘` while an approval or a question waits, `▲` after a turn stopped
-  early, `✓` for a turn finished since you last looked, else nothing (`⎇`
-  in a worktree); the state's words, or when it was last used, are the
-  row's tooltip.
+- A session's state in the sidebar is the agent's: a light across its title
+  while a turn runs, `⊘` while an approval or a question waits, `▲` after a
+  turn stopped early, `✓` for a turn finished since you last looked, else (and
+  while a turn runs) the git icon of its folder; the state's words, or when it
+  was last used, with the branch and what is changed, are the row's tooltip.
 - A question in a session that is not in front posts a notification
   (§6) whose Allow once and Deny answer it there, through the permission
   capability, and whose Open session switches to it. Nothing is answered
@@ -1593,11 +1628,13 @@ Where several sessions and workspaces differ from the first design, and why:
   handed to every agent with the renames, each for its own folder (the user's
   file with that folder's project config over it, never the first folder's) and
   session, and the tray of a session follows its agent's answer.
-- **State beside a session's name** is the agent's: `⠋` and `running` while a
-  turn runs; `⊘` and `waiting on you` while a question waits; `▲` and `stopped
+- **State beside a session's name** is the agent's: `running` (the light on its
+  title, §7) while a turn runs; `⊘` and `waiting on you` while a question waits; `▲` and `stopped
   early` while the last turn ended in a problem (until the next turn); `✓` and
   `done` for a turn that ended while you were not looking (until you look: the
-  session in front with the window in front); else when it was last used. A
+  session in front with the window in front); else when it was last used. The
+  three that need you take the row's slot; any other state leaves it to the git
+  icon of the session's folder (`Shell::git`, below). A
   session not saved yet is as new as it was opened, so it is first in its
   workspace, named by its first message. A workspace lists its sessions by last
   activity (`directory::entries`): the newer of the save time (`SessionRow::at`)
@@ -1726,19 +1763,55 @@ Where several sessions and workspaces differ from the first design, and why:
   only), then each workspace's list (`directory::entries` and `listing`: one
   list by last activity, the newest six unless `Group::show_all`); it has the
   row's menu, rename and delete (§13) and the panel toggles, names a
-  worktree's branch, compacts to a rail under 1180 px (`Shell::compact`, read
-  from the window each time it is drawn) and marks a search's words (§7).
+  worktree's branch, shows each folder's git state, compacts to a rail under
+  1180 px (`Shell::compact`, read from the window each time it is drawn) and
+  marks a search's words (§7).
   `views/shell/arranging.rs` holds the workspace moves (`move_workspace` moves
   the open sessions' places with it; an agent on its way is named by its folder
   and how many times it was closed, never its place). A session's tick
-  (`Workspace::tick`) is read by its own transcript and pane alone: the
-  sidebar's ring stands still, so `changed` tells the shell nothing of a step
-  and a background session's tick draws nothing outside its own window. The session in front
+  (`Workspace::tick`) is read by its own transcript and pane, and by `Shell::changed`
+  for the light on a running title (`glint`): the shell keeps for each open
+  session the head of the light (`Slot::glow`, `None` at rest and while no turn
+  runs, a question waits, the clock is held or the title is empty) and draws
+  the sidebar only when that changes, and only while the sidebar is drawn (not
+  hidden, not the rail). A sweep over a nineteen-letter title is a draw for each
+  of about twenty steps, then none for the forty ticks of rest, so a background
+  session's tick draws nothing else outside its own window and nothing at all
+  while it rests. `Workspace::light` is the tick the sidebar reads: none on a
+  held clock, unless a scripted window holds one (`hold_light`, for the board).
+  The session in front
   is drawn from a cache (`Entity::cached`), so that a notice to the shell draws
   the sidebar and not the transcript, the composer and the pane again; the
   shell tells the session when what it hands it changes (Pick up's words, the width of what sits left of it:
   `Workspace::sidebar_width`, 260, 72 or 0, which the composer's rows, the
   tray's compact widths and the pane's drag limit all subtract).
+- **The git state of a row** (`views/shell/git.rs`, `agent::worktree::status`).
+  A row shows the state of the folder its session works in: its worktree's, else
+  its workspace's (`directory::entries` looks it up in `Shell::git`, a map from
+  folder to `Status`, and puts it on `Entry::git`; Needs you's and By time's
+  mirrors are clones of the row, so they carry it). The read is in the SDK, where
+  `git` is already run for worktrees: one `git status --porcelain=v2 --branch`
+  gives the branch, the changed files (untracked ones too) and, when the branch has
+  an upstream, `branch.ab`; a branch with none costs one `git branch
+  --show-current` in the workspace and one `git rev-list --count
+  refs/heads/<workspace's branch>..HEAD`, and is measured against the workspace's
+  own branch, and the workspace's own branch with no upstream is 0. It runs
+  offline, takes no repository lock (`GIT_OPTIONAL_LOCKS=0`), and is a blocking
+  call the shell makes with `spawn_blocking` on the bridge's runtime, never on the
+  window's thread and never while drawing. Each `git` is stopped after five
+  seconds (`agent::worktree::status` says an error for that, and `None` for a
+  folder that is gone or not a repository): a read that did not answer keeps the
+  folder's last state, one that said no repository removes it. A folder is never
+  read twice at once (a read asked for while one runs is run again when it
+  lands), and no more than three are read together. The shell is notified only
+  when a folder's state is not what it was, and a folder the sidebar no longer
+  lists is not given one. A folder is read when a session opens (launch
+  included), when the window comes to the front, when a turn starts or ends in a
+  session of it, after a commit from the review pane (found by which session
+  committed, not by its folder's spelling), when a list of saved sessions lands
+  (or comes back from Archived) with a worktree not read yet, and every 20 s
+  while the window is in front. A scripted window reads nothing: a test gives a folder its
+  state with `Shell::set_git`.
 - Tests: `tests/screenshots/sessions.rs` draws the two boards and walks the
   states, `⌘1…9`, the cards and the system notices with a stand-in agent, and, in
   the live test, runs two sessions in two workspaces at once on real agents
@@ -1782,9 +1855,12 @@ Where several sessions and workspaces differ from the first design, and why:
   that is not, Archive N, Close N and Delete N… on real memory with a session
   in use left out and counted, the Archived view's Restore N and Delete N…, and
   the worktrees left as Archive all done leaves them) and walks the rail (rows,
-  a click, `⌘B`, the search that opens the palette), the ring (stepped by the headless
-  clock in its workspace, with no draw of the shell for a step and none of the
-  session in front, none at all while idle), Needs you (nothing, a session that
+  a click, `⌘B`, the search that opens the palette), the light on a running title (stepped by the headless
+  clock in its workspace: a draw of the shell for each step of the sweep and
+  none while the light rests or the sidebar is hidden, none of the session in
+  front, none at all while idle), the slot (a state that needs you wins it,
+  the git icon in `warn`, `ahead` and `hint` otherwise, `…` in its place under
+  the pointer), Needs you (nothing, a session that
   ended in each workspace, a click that clears the row, the section gone
   when empty, `⌘1…9` never counting it, a waiting row the fold or a collapse hides), that
   a click moves no row and a turn started puts a session on top,

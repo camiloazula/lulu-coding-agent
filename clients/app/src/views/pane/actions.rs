@@ -710,6 +710,15 @@ impl Workspace {
                 ws.pane.busy = false;
                 ws.apply_events(vec![review::shell_ended(&call_id, outcome)], cx);
             });
+            // The commit moved the folder's state (files committed, a commit
+            // not pushed): the sidebar reads it again. Told once the session is
+            // no longer being updated, which the shell reads; it finds the
+            // folder by which session this is.
+            let told = this.read_with(cx, |ws, _| ws.shell());
+            if let Ok(Some(shell)) = told {
+                let session = this.entity_id();
+                shell.update(cx, |shell, cx| shell.refresh_git_of_session(session, cx));
+            }
         })
         .detach();
         cx.notify();

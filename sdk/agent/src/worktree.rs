@@ -14,11 +14,16 @@
 //! from a blocking thread.
 
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use capabilities_core::SessionMemory;
 
 use crate::present;
+
+mod status;
+
+pub use status::{status, Standing, Status};
 
 /// The folders under a workspace that hold its worktrees, in order.
 const FOLDERS: [&str; 2] = [".lulu", "worktrees"];
@@ -296,28 +301,98 @@ fn git_ok(dir: &Path, args: &[&str]) -> Result<bool, Refusal> {
     Ok(run(dir, args)?.status.success())
 }
 
-fn run(dir: &Path, args: &[&str]) -> Result<std::process::Output, Refusal> {
-    // `current_dir` on a folder that is gone fails like a missing program does.
-    if !dir.is_dir() {
-        return Err(Refusal::Failed(present::worktree_folder_gone(
-            &dir.to_string_lossy(),
-        )));
-    }
-    Command::new("git")
+/// `git args` to run in `dir`.
+fn command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command
         .current_dir(dir)
-        .args(args)
+        // A read that refreshes the index (`git status`) does not take the
+        // repository's lock, so it never makes the person's own git wait.
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args(args);
+    command
+}
+
+/// `current_dir` on a folder that is gone fails like a missing program does.
+fn require_folder(dir: &Path) -> Result<(), Refusal> {
+    if dir.is_dir() {
+        Ok(())
+    } else {
+        Err(Refusal::Failed(present::worktree_folder_gone(
+            &dir.to_string_lossy(),
+        )))
+    }
+}
+
+fn spawn_refusal(error: &std::io::Error) -> Refusal {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        Refusal::NoGit
+    } else {
+        Refusal::Failed(error.to_string())
+    }
+}
+
+fn run(dir: &Path, args: &[&str]) -> Result<Output, Refusal> {
+    require_folder(dir)?;
+    command(dir, args)
         .output()
-        .map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                Refusal::NoGit
-            } else {
-                Refusal::Failed(error.to_string())
+        .map_err(|error| spawn_refusal(&error))
+}
+
+/// [`run`] that is stopped after `limit`: for what a frontend asks while the
+/// person works, over a repository that may be slow or stuck (a network volume,
+/// a hung filter). A run past the limit is killed and refused.
+fn run_within(dir: &Path, args: &[&str], limit: Duration) -> Result<Output, Refusal> {
+    require_folder(dir)?;
+    match output_within(command(dir, args), limit) {
+        Ok(Some(output)) => Ok(output),
+        Ok(None) => Err(Refusal::Failed(present::GIT_TOO_SLOW.to_string())),
+        Err(error) => Err(spawn_refusal(&error)),
+    }
+}
+
+/// What `command` printed, or none when it had not ended after `limit` (it is
+/// killed and waited for). The pipes are read on threads of their own, so a
+/// command that prints more than a pipe holds does not wait for a reader that
+/// is not there.
+fn output_within(mut command: Command, limit: Duration) -> std::io::Result<Option<Output>> {
+    fn drain(
+        pipe: Option<impl std::io::Read + Send + 'static>,
+    ) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
             }
+            bytes
         })
+    }
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let (stdout, stderr) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(Output {
+                status,
+                stdout: stdout.join().unwrap_or_default(),
+                stderr: stderr.join().unwrap_or_default(),
+            }));
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// The first line git complained with.
-fn reason(output: &std::process::Output) -> String {
+fn reason(output: &Output) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let line = stderr
         .lines()
