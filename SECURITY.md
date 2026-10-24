@@ -18,11 +18,21 @@ web pages, drives a browser, calls MCP servers and sends what it gathers to
 the model endpoint you configure. A report is in scope when a file in the
 workspace, a web page, an MCP server, a skill, or the model's own output
 can make the program do something the user did not ask for: run a command
-the permission gate did not show, read or write outside the workspace,
+the permission gate did not show in the mode the user chose, read or write
+outside the workspace with a file tool such as `read`, `write` or `edit`,
 reach an address the fetch gate blocks, leak a key or a token, write
 escape sequences to the terminal, or hang or exhaust the machine on
 crafted input. The README section "What to know before pointing it at a
 workspace" lists what is by design.
+
+A shell command is not confined to the workspace. It runs as you, starts
+in the workspace, and can reach any file you can by its absolute path;
+nothing isolates it. The permission gate is what stands between the model
+and that shell: in the default mode every command is shown before it runs,
+auto mode asks a classifier and falls back to asking you, and bypass runs
+it. So a command you approved, or one your mode let run, that reads or
+writes outside the workspace is by design and not a vulnerability. A way
+past the gate, or past the file tools' confinement, is.
 
 The built-in redaction pass scrubs common credential patterns before a
 request is serialised and on selected tool-data paths. It is pattern based
