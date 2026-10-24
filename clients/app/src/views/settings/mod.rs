@@ -1,6 +1,7 @@
 //! The Settings sheet (`app.md` §10): twelve sections on the left in four
 //! groups and the section's content on the right, drawn inside the sheet the
-//! window hosts (`views::shell`'s `sheet`). Every field saves as you leave it,
+//! window hosts (`views::shell`'s `sheet`), with a search field over the
+//! section list (`search`). Every field saves as you leave it,
 //! through the SDK's operations (`agent::provider_ops`,
 //! `agent::provider_form`, `agent::capability_rows`, `agent::mcp_config`, the
 //! config writer), the way the terminal UI's sheets do, with the same rules
@@ -8,27 +9,30 @@
 //! the session's.
 
 mod app_prefs;
+pub mod index;
 mod integrations;
 pub mod jobs;
 pub mod kit;
 mod model_pages;
 mod providers;
+mod search;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use agent::capabilities_core::Registry;
 use agent::{AgentOp, ProviderName};
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState, MoveDown, MoveUp};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
+    div, point, px, AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
     FontWeight, Global, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
-    Window,
+    ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
+    WeakEntity, Window,
 };
 
+pub use self::index::{Needs, Place, Spot};
 use self::kit::Tone;
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use super::{Link, Workspace};
@@ -209,12 +213,12 @@ fn remembered(cx: &App) -> Remembered {
 }
 
 /// What opens the sheet on a section: `None` is the one last shown
-/// (`/settings`, `⌘,`), and `provider` is the one to show in Providers (the
-/// model popover's link).
-#[derive(Debug, Clone, Default)]
+/// (`/settings`, `⌘,`), and `place` is where in it: a provider's form (the
+/// model popover's link), a server's, or a row a search found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Show {
     pub section: Option<Section>,
-    pub provider: Option<ProviderName>,
+    pub place: Place,
 }
 
 impl Show {
@@ -222,7 +226,7 @@ impl Show {
     pub fn section(section: Section) -> Self {
         Self {
             section: Some(section),
-            provider: None,
+            place: Place::Top,
         }
     }
 
@@ -230,7 +234,7 @@ impl Show {
     pub fn provider(provider: ProviderName) -> Self {
         Self {
             section: Some(Section::Providers),
-            provider: Some(provider),
+            place: Place::Provider(provider),
         }
     }
 }
@@ -273,6 +277,16 @@ pub struct SettingsSheet {
     /// Fields to show the config's value in at the next draw, whatever they
     /// hold (a refusal puts the saved value back; a key typed is cleared).
     force: HashSet<String>,
+    /// The search field at the head of the section list.
+    search: search::State,
+    /// The page's scroll: a search moves it to bring a setting into view.
+    scroll: ScrollHandle,
+    /// The row a search took the sheet to, marked until something else is
+    /// pressed or another section shows.
+    aim: Option<kit::Aim>,
+    /// The sheet has just been taken to a row: the next draw gives its text
+    /// box the keyboard and has the page bring the row into view.
+    arrival: Option<Spot>,
     providers: providers::State,
     models: model_pages::State,
     integrations: integrations::State,
@@ -292,6 +306,10 @@ impl SettingsSheet {
             fields: HashMap::new(),
             drawn: HashSet::new(),
             force: HashSet::new(),
+            search: search::State::new(window, cx),
+            scroll: ScrollHandle::new(),
+            aim: None,
+            arrival: None,
             providers: providers::State::default(),
             models: model_pages::State::default(),
             integrations: integrations::State::default(),
@@ -299,25 +317,64 @@ impl SettingsSheet {
             focus: cx.focus_handle(),
         };
         this.show(show, window, cx);
-        // The sheet has the keyboard from the start, so `esc` is its own
-        // before any field is.
-        window.focus(&this.focus, cx);
+        // The search field has the keyboard from the start, as Help's has: a
+        // letter typed finds a setting, and `esc` is the sheet's.
+        this.focus_search(window, cx);
         this
     }
 
-    /// Show `show.section`, or the one last shown.
+    /// Show `show.section`, or the one last shown, at `show.place`.
     pub fn show(&mut self, show: &Show, window: &mut Window, cx: &mut Context<Self>) {
         let section = show.section.unwrap_or(self.section);
         self.go(section, window, cx);
-        if let Some(provider) = &show.provider {
-            self.select_provider(provider.clone(), cx);
+        match &show.place {
+            Place::Top => {}
+            Place::Provider(provider) => self.select_provider(provider.clone(), cx),
+            Place::Server(id) => self.open_mcp(id.clone(), cx),
+            Place::Row(spot) => self.aim_at(spot.clone(), cx),
         }
+    }
+
+    /// Take the sheet to the row `spot` of the page on show: what the page must
+    /// show to draw it is brought about (a form of the kind the row belongs to,
+    /// a capability's settings), it is marked, and the next draw brings it into
+    /// view and gives its text box the keyboard.
+    fn aim_at(&mut self, spot: Spot, cx: &mut Context<Self>) {
+        match &spot.needs {
+            Needs::Nothing | Needs::Reasoning => {}
+            Needs::Provider { openai } => self.open_provider_of_kind(*openai, cx),
+            Needs::Server(transport) => self.open_server_of_kind(*transport, cx),
+            Needs::Expanded(id) => self.expand_capability(id.clone()),
+        }
+        self.aim = Some(kit::Aim::new(spot.id.clone()));
+        self.arrival = Some(spot);
+        cx.notify();
     }
 
     /// The section on show, for a test.
     #[must_use]
     pub fn section(&self) -> Section {
         self.section
+    }
+
+    /// Whether a search marked a row of the page: the page drew the element
+    /// the search aimed at, in the last frame, for a test.
+    #[must_use]
+    pub fn marked(&self) -> bool {
+        self.aim.as_ref().is_some_and(|aim| aim.bounds().is_some())
+    }
+
+    /// Where the page laid out the element a search aimed at, in the last
+    /// frame, for a test.
+    #[must_use]
+    pub fn marked_bounds(&self) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
+        self.aim.as_ref().and_then(kit::Aim::bounds)
+    }
+
+    /// How far the page is scrolled down (zero at its top), for a test.
+    #[must_use]
+    pub fn scrolled(&self) -> gpui_kit::Pixels {
+        -self.scroll.offset().y
     }
 
     /// The last words said, for a test.
@@ -334,10 +391,15 @@ impl SettingsSheet {
 
     fn go(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         // A field of the page being left may have the keyboard; it is not drawn
-        // on the next page, and `esc` must still be the sheet's.
-        window.focus(&self.focus, cx);
+        // on the next page, and `esc` must still be the sheet's. The keyboard
+        // goes to the search field, as Help's stays in its own: a section
+        // chosen, by a click or by a row found, leaves letters searching.
+        self.focus_search(window, cx);
+        self.aim = None;
+        self.arrival = None;
         if self.section != section {
             self.status = None;
+            self.scroll.set_offset(point(px(0.), px(0.)));
         }
         self.section = section;
         let mut now = remembered(cx);
@@ -582,20 +644,60 @@ impl SettingsSheet {
 
     // -- drawing --------------------------------------------------------
 
+    /// The left column: the search field over the section list, which gives
+    /// way to the rows the search found while the field holds text.
     fn nav(&self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
-        let current = self.section;
+        let list = if self.searching() {
+            self.found_list(t, cx)
+        } else {
+            self.section_list(t, cx)
+        };
         v_flex()
             .id("settings-sections")
             .test_support()
             .w(px(SECTIONS_WIDTH))
             .flex_none()
             .h_full()
-            .py(px(10.))
             .bg(t.sunk)
             .border_r_1()
             .border_color(t.line)
-            .overflow_y_scroll()
-            .children(Group::ALL.into_iter().map(|group| {
+            // `↑ ↓` walk the rows found; a single-line field has no use for
+            // them.
+            .capture_action(cx.listener(|settings, _: &MoveUp, _, cx| {
+                if settings.move_found(-1, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|settings, _: &MoveDown, _, cx| {
+                if settings.move_found(1, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .child(shell::search_field(
+                "settings-search",
+                &self.search.input,
+                t,
+            ))
+            .child(
+                v_flex()
+                    .id("settings-section-list")
+                    .test_support()
+                    .flex_1()
+                    .min_h_0()
+                    .py(px(10.))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.search.scroll)
+                    .children(list),
+            )
+            .into_any_element()
+    }
+
+    /// The sections in their four groups.
+    fn section_list(&self, t: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let current = self.section;
+        Group::ALL
+            .into_iter()
+            .map(|group| {
                 v_flex()
                     .child(
                         div()
@@ -625,8 +727,9 @@ impl SettingsSheet {
                                 settings.go(section, window, cx);
                             }))
                     }))
-            }))
-            .into_any_element()
+                    .into_any_element()
+            })
+            .collect()
     }
 
     /// The words under the content: the last thing said.
@@ -653,7 +756,13 @@ impl Render for SettingsSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
         self.drawn.clear();
-        let content = match self.section {
+        let aim = self.aim.clone();
+        // Where the element was is only what this frame says: a page that
+        // does not draw it leaves it unplaced.
+        if let Some(aim) = &aim {
+            aim.forget();
+        }
+        let content = kit::aiming(aim.as_ref(), || match self.section {
             Section::Providers => self.providers_page(&t, window, cx),
             Section::Defaults => self.defaults_page(&t, window, cx),
             Section::Effort => self.effort_page(&t, cx),
@@ -666,8 +775,9 @@ impl Render for SettingsSheet {
             Section::Editor => self.editor_page(&t, window, cx),
             Section::Appearance => self.appearance_page(&t, cx),
             Section::Logs => self.logs_page(&t, window, cx),
-        };
+        });
         self.release_gone_fields(window, cx);
+        self.arrive(window, cx);
         let nav = self.nav(&t, cx);
         let status = self.status_line(&t);
         // The sheet around it keeps the key context and the keys that close
@@ -755,14 +865,21 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The row a search marked is marked until something is pressed.
+        if self.aim.take().is_some() {
+            cx.notify();
+        }
         self.leave_dirty(Some(at), window, cx);
     }
 
-    /// `esc`, the sheet's ladder (§6): an open list, then an open delete
-    /// question, then a field that has the keyboard (left, and saved as any
-    /// leaving saves it), then the sheet. A widget with an `esc` of its own
-    /// has taken it before this.
+    /// `esc`, the sheet's ladder (§6): the search, then an open list, then an
+    /// open delete question, then a field that has the keyboard (left, and
+    /// saved as any leaving saves it), then the sheet. A widget with an `esc`
+    /// of its own has taken it before this.
     pub(in crate::views) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.clear_search(window, cx) {
+            return;
+        }
         // The Protocol and Engine lists and the delete questions are drawn
         // by the sheet, with no keyboard of their own: they go first.
         if self.providers.menu.take().is_some() {
@@ -778,6 +895,34 @@ impl SettingsSheet {
         } else {
             self.close(window, cx);
         }
+    }
+
+    /// The row a search took the sheet to has been drawn: its text box takes
+    /// the keyboard if the page drew it (a box made for another page is not
+    /// drawn, and the keyboard stays with the search field), and once the frame
+    /// has laid it out the page scrolls to bring it into view (and draws again)
+    /// unless the sheet has been taken somewhere else by then.
+    fn arrive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(spot) = self.arrival.take() else {
+            return;
+        };
+        let drawn = spot.field.filter(|key| self.drawn.contains(key));
+        if let Some(field) = drawn.and_then(|key| self.fields.get(&key)) {
+            field.state.update(cx, |state, cx| state.focus(window, cx));
+        }
+        let Some(aim) = self.aim.clone() else {
+            return;
+        };
+        let sheet = cx.entity().downgrade();
+        window.on_next_frame(move |_, cx| {
+            let _ = sheet.update(cx, |settings, cx| {
+                // Another aim, or none, is another page's offset to keep.
+                if settings.aim.as_ref().is_some_and(|now| now.same(&aim)) {
+                    aim.reveal(&settings.scroll);
+                    cx.notify();
+                }
+            });
+        });
     }
 
     /// A field that has the keyboard and was not drawn this time (its page

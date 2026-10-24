@@ -907,7 +907,8 @@ impl Workspace {
                 settings::open(
                     settings::Show {
                         section: Some(crate::sections::Section::Providers),
-                        provider: popovers::provider_of(&id),
+                        place: popovers::provider_of(&id)
+                            .map_or(settings::Place::Top, settings::Place::Provider),
                     },
                     cx,
                 );

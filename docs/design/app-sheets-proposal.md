@@ -7,8 +7,9 @@ adopted it moves into `app.md` and this file loses that part.
 
 **Decided 2026-10-23** (Camilo): Settings and Help leave their own windows and
 become sheets over the main window, in the style of the Claude app's settings.
-The sheet itself (the old §3) is built and lives in `app.md` §9.12 and §10; the
-rest (§4 and §6) is a recommendation until he says otherwise.
+The sheet itself (the old §3) and the search (the old §4) are built and live in
+`app.md` §9.12 and §10; the rest (§6) is a recommendation until he says
+otherwise.
 
 ## 1. What is wrong today
 
@@ -43,19 +44,6 @@ sections in groups (`Settings`, `This computer`) with an icon each; on the
 right the section's page: a heading, then rows of a name over its description
 on the left and the control (a switch) on the right, a rule between rows.
 
-## 4. Search
-
-A field at the top of the section list, `Search` in `hint` with the search
-icon (the palette's filter at 13 px). In Settings it matches the palette's
-`Section › Row` index (`agent::commands::fuzzy`, the palette's rules): the
-section list gives way to the matching rows, grouped by section; `↑ ↓`,
-`enter` or a click opens the section with that row in view and its control
-focused, and the field clears. In Help it narrows Keys, Commands and What each
-tool does together, grouped by section, so `⌘O` finds its binding and
-`/settings` its command from the same field; About is not searched. `esc`
-clears the field before it closes the sheet. The filters Keys and Commands
-have today on the page go: the one field replaces them.
-
 ## 6. Icons on the sections
 
 Recommended only if §5 "Icons" has a fitting 16 px icon for each of the
@@ -69,7 +57,10 @@ otherwise none, and the groups' headings carry the list as they do today.
    window, the windows' code and Settings' kept size are gone. `app.md` §9.12
    and §10 say so; the Settings and Help boards are drawn on the main window.
 2. ~~**Rows**~~ (done): switch rows and text fields as `app.md` §9 "The Settings sheet" says, the Settings boards blessed again.
-3. **Search** (§4), in both sheets.
+3. ~~**Search**~~ (done): a field over the section list in both sheets;
+   Settings' matches the palette's `Section › Row` index, Help's narrows Keys,
+   Commands and What each tool does together, and `esc` clears it first.
+   `app.md` §10 says so; Help's own filters are gone.
 4. **Icons** (§6), if they pass.
 
 Each is one pull request on green `just verify`. 1 comes first; 2 and 3 touch

@@ -197,7 +197,7 @@ impl SettingsSheet {
                 }
             }
         }
-        kit::page("defaults", "Defaults", body)
+        kit::page(&self.scroll, "defaults", "Defaults", body)
     }
 
     pub(super) fn effort_page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
@@ -216,7 +216,7 @@ impl SettingsSheet {
                 Tone::Hint,
                 t,
             ));
-            return kit::page("effort", "Effort and thinking", body);
+            return kit::page(&self.scroll, "effort", "Effort and thinking", body);
         };
         body.push(kit::note(
             "effort-for",
@@ -261,7 +261,7 @@ impl SettingsSheet {
                 ));
             }
         }
-        kit::page("effort", "Effort and thinking", body)
+        kit::page(&self.scroll, "effort", "Effort and thinking", body)
     }
 
     /// An effort level or the thinking switch chosen as the default for
@@ -311,7 +311,7 @@ impl SettingsSheet {
                 }),
             ));
         }
-        kit::page("permissions", "Permissions", body)
+        kit::page(&self.scroll, "permissions", "Permissions", body)
     }
 
     pub(super) fn profiles_page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
@@ -339,6 +339,6 @@ impl SettingsSheet {
                 }),
             ));
         }
-        kit::page("profiles", "Profiles", body)
+        kit::page(&self.scroll, "profiles", "Profiles", body)
     }
 }

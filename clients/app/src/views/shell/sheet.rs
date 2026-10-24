@@ -13,7 +13,8 @@
 //! are. A turn goes on underneath.
 
 use agent::commands::Builtin;
-use gpui_kit::component::input::Escape;
+use gpui_kit::component::h_flex;
+use gpui_kit::component::input::{Escape, Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, Global,
@@ -25,7 +26,7 @@ use super::Shell;
 use crate::help::Section as HelpSection;
 use crate::icons::Chrome;
 use crate::keymap::{self, Act, Do};
-use crate::theme::tokens;
+use crate::theme::{tokens, Tokens};
 use crate::views::help::HelpSheet;
 use crate::views::popover::{drop_shadow, overlay, Place};
 use crate::views::settings::{Backend, SettingsSheet, Show};
@@ -43,6 +44,36 @@ const FILLS_BELOW: f32 = 760.;
 pub(in crate::views) const SECTIONS_WIDTH: f32 = 220.;
 /// Where the close `×` sits, from the sheet's top and right edges.
 const CLOSE_INSET: f32 = 12.;
+
+/// The height of the search field at the head of the section list.
+const SEARCH_HEIGHT: f32 = 38.;
+
+/// The search field at the head of a sheet's section list (`app.md` §10),
+/// Settings' and Help's alike: the palette's filter, a search icon in `hint`
+/// and the text at 13 px over a `line` rule. `Search` is its placeholder.
+pub(in crate::views) fn search_field(
+    id: &'static str,
+    input: &Entity<InputState>,
+    t: &Tokens,
+) -> AnyElement {
+    h_flex()
+        .id(id)
+        .test_support()
+        .flex_none()
+        .h(px(SEARCH_HEIGHT))
+        .px(px(16.))
+        .border_b_1()
+        .border_color(t.line)
+        .child(
+            Input::new(input)
+                .prefix(Chrome::Search.painted(t.hint))
+                .appearance(false)
+                .bordered(false)
+                .p_0()
+                .text_size(px(13.)),
+        )
+        .into_any_element()
+}
 
 /// A sheet asked its window to take it away: `esc` with nothing left to leave,
 /// `⌘W`, the `×` and a press on the scrim all end here.
@@ -289,15 +320,17 @@ impl Shell {
     }
 
     /// The sheet answered that it is closed: it goes, and the session in front
-    /// has the keyboard back.
+    /// has the keyboard back. With none in front the shell's own keeps it: the
+    /// sheet's search field had it, and a closed field must not.
     fn sheet_closed<T: 'static>(
         &mut self,
         _: &Entity<T>,
         _: &Close,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.sheet = None;
+        window.focus(&self.keys, cx);
         self.refocus = true;
         cx.notify();
     }

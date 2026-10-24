@@ -1,20 +1,22 @@
-//! The Help sheet (`app.md` §10): four sections on the left and the
-//! section's list on the right, drawn inside the sheet the window hosts
-//! (`views::shell`'s `sheet`). Keys
-//! (every binding by context, the key first on each row) and Commands
-//! (every slash command with its key, alias and description) take a filter;
-//! What each tool does lists each tool's label and description from its own
-//! metadata; About shows the mark, the version and the tagline.
+//! The Help sheet (`app.md` §10): four sections on the left under a search
+//! field and the section's list on the right, drawn inside the sheet the
+//! window hosts (`views::shell`'s `sheet`). Keys (every binding by context,
+//! the key first on each row), Commands (every slash command with its key,
+//! alias and description) and What each tool does (each tool's label and
+//! description from its own metadata) are what the search narrows, together:
+//! with text in the field the list is the rows all three keep, grouped by
+//! section. About shows the mark, the version and the tagline, and is not
+//! searched.
 //!
 //! What it lists is `crate::help`'s, read from the keymap, the command enum
 //! and the started agent's tools; this draws it.
 
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
-    FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    div, px, AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
 };
 
@@ -46,11 +48,8 @@ pub fn current(cx: &App) -> Option<Entity<HelpSheet>> {
 /// The Help page, drawn inside the sheet.
 pub struct HelpSheet {
     section: Section,
-    filter: Entity<InputState>,
+    search: Entity<InputState>,
     query: String,
-    /// Where the keyboard rests on a section with no filter (About): the
-    /// sheet's keys are its own wherever it is.
-    rest: FocusHandle,
     _subscription: Subscription,
 }
 
@@ -58,20 +57,18 @@ impl EventEmitter<Close> for HelpSheet {}
 
 impl HelpSheet {
     pub fn new(section: Section, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let filter =
-            cx.new(|cx| InputState::new(window, cx).placeholder("type to narrow the list"));
-        let subscription = cx.observe(&filter, |this, filter, cx| {
-            this.query = filter.read(cx).value().to_string();
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let subscription = cx.observe(&search, |this, search, cx| {
+            this.query = search.read(cx).value().to_string();
             cx.notify();
         });
         let this = Self {
             section,
-            filter,
+            search,
             query: String::new(),
-            rest: cx.focus_handle(),
             _subscription: subscription,
         };
-        // Letters filter from the first key (§6).
+        // Letters narrow the lists from the first key (§6).
         let taking = cx.entity().downgrade();
         window.defer(cx, move |window, cx| {
             if let Some(help) = taking.upgrade() {
@@ -81,34 +78,31 @@ impl HelpSheet {
         this
     }
 
-    /// The keyboard goes to the filter, or rests on the page where there is
-    /// none, so `esc` and `⌘W` are the sheet's whichever section is on show.
+    /// The keyboard goes to the search field, whichever section is on show
+    /// (About included), so letters narrow at once and `esc` and `⌘W` are the
+    /// sheet's.
     fn take_keyboard(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.section.filterable() {
-            self.filter
-                .update(cx, |filter, cx| filter.focus(window, cx));
-        } else {
-            window.focus(&self.rest, cx);
-        }
+        self.search
+            .update(cx, |search, cx| search.focus(window, cx));
     }
 
-    /// Show `section`, with its filter cleared. The filter keeps the keyboard
+    /// Show `section`, with the search cleared. The search keeps the keyboard
     /// it took when the sheet opened: clicking a section does not move it.
     pub fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         self.section = section;
         if !self.query.is_empty() {
-            self.set_filter("", window, cx);
+            self.set_search("", window, cx);
         }
         self.take_keyboard(window, cx);
         cx.notify();
     }
 
-    /// `esc`: clear the filter, then close the sheet (§6.2).
+    /// `esc`: clear the search, then close the sheet (§6.2).
     pub(in crate::views) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.query.is_empty() {
             self.close(cx);
         } else {
-            self.set_filter("", window, cx);
+            self.set_search("", window, cx);
         }
     }
 
@@ -118,16 +112,16 @@ impl HelpSheet {
         cx.emit(Close);
     }
 
-    /// The filter's text, for a test.
+    /// The search field's text, for a test.
     #[must_use]
     pub fn query(&self) -> &str {
         &self.query
     }
 
-    /// Whether the filter has the keyboard, for a test.
+    /// Whether the search field has the keyboard, for a test.
     #[must_use]
-    pub fn filter_focused(&self, window: &Window, cx: &App) -> bool {
-        gpui_kit::Focusable::focus_handle(&self.filter, cx).is_focused(window)
+    pub fn search_focused(&self, window: &Window, cx: &App) -> bool {
+        gpui_kit::Focusable::focus_handle(&self.search, cx).is_focused(window)
     }
 
     /// The section on show, for a test.
@@ -136,11 +130,11 @@ impl HelpSheet {
         self.section
     }
 
-    /// Narrow the list to `query`, as typing in the filter does.
-    pub fn set_filter(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// Narrow the lists to `query`, as typing in the search field does.
+    pub fn set_search(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.query = query.to_string();
-        self.filter
-            .update(cx, |filter, cx| filter.set_value(query, window, cx));
+        self.search
+            .update(cx, |search, cx| search.set_value(query, window, cx));
         cx.notify();
     }
 }
@@ -372,17 +366,78 @@ fn notices(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
         .into_any_element()
 }
 
+/// A section's heading over the rows a search found in it.
+fn found_heading(text: &str, t: &Tokens) -> AnyElement {
+    div()
+        .mt(px(14.))
+        .pb(px(5.))
+        .border_b_1()
+        .border_color(t.line)
+        .text_size(px(12.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text.to_string())
+        .into_any_element()
+}
+
+/// What a search found, Keys, Commands and What each tool does together, each
+/// under its section's heading and only if it kept a row; nothing, as a line
+/// saying so. About is not searched.
+fn found_rows(
+    catalog: &Catalog,
+    query: &str,
+    t: &Tokens,
+    family: &gpui_kit::SharedString,
+) -> Vec<AnyElement> {
+    let mut rows = Vec::new();
+    for (section, found) in [
+        (Section::Keys, key_rows(query, t)),
+        (Section::Commands, command_rows(query, t)),
+        (Section::Tools, tool_rows(catalog, query, t, family.clone())),
+    ] {
+        if !found.is_empty() {
+            rows.push(found_heading(section.name(), t));
+            rows.extend(found);
+        }
+    }
+    if rows.is_empty() {
+        rows.push(
+            div()
+                .id("help-nothing")
+                .test_support()
+                .pt(px(14.))
+                .px(px(12.))
+                .text_color(t.hint)
+                .child("No key, command or tool matches")
+                .into_any_element(),
+        );
+    }
+    rows
+}
+
 impl Render for HelpSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
         let family = mono(cx);
         let section = self.section;
-        let foot = section.foot();
-        let list = match section {
-            Section::Keys => key_rows(&self.query, &t),
-            Section::Commands => command_rows(&self.query, &t),
-            Section::Tools => tool_rows(cx.global::<Catalog>(), &self.query, &t, family.clone()),
-            Section::About => vec![about(&t, family.clone())],
+        let searching = !self.query.trim().is_empty();
+        // A search leaves the section on show for the rows it found, so
+        // neither the foot nor a current section is drawn then.
+        let foot = if searching {
+            String::new()
+        } else {
+            section.foot()
+        };
+        // A sheet opened where no agent has started lists no tools.
+        let catalog = cx.try_global::<Catalog>().cloned().unwrap_or_default();
+        let list = if searching {
+            found_rows(&catalog, &self.query, &t, &family)
+        } else {
+            match section {
+                Section::Keys => key_rows("", &t),
+                Section::Commands => command_rows("", &t),
+                Section::Tools => tool_rows(&catalog, "", &t, family),
+                Section::About => vec![about(&t, family)],
+            }
         };
         let sections = v_flex()
             .id("help-sections")
@@ -390,52 +445,37 @@ impl Render for HelpSheet {
             .w(px(SECTIONS_WIDTH))
             .flex_none()
             .h_full()
-            .py(px(10.))
             .bg(t.sunk)
             .border_r_1()
             .border_color(t.line)
-            .children(Section::ALL.into_iter().enumerate().map(|(at, item)| {
-                let current = item == section;
-                h_flex()
-                    .id(("help-section", at))
-                    .test_support()
-                    .px(px(20.))
-                    .py(px(7.))
-                    .cursor_pointer()
-                    .text_color(if current { t.text } else { t.muted })
-                    .border_l_2()
-                    .border_color(if current { t.accent } else { t.clear() })
-                    .when(current, |item| item.bg(t.raised))
-                    .child(item.name())
-                    .on_click(cx.listener(move |help, _, window, cx| help.show(item, window, cx)))
-            }));
+            .child(shell::search_field("help-search", &self.search, &t))
+            .child(
+                v_flex()
+                    .py(px(10.))
+                    .children(Section::ALL.into_iter().enumerate().map(|(at, item)| {
+                        let current = item == section && !searching;
+                        h_flex()
+                            .id(("help-section", at))
+                            .test_support()
+                            .px(px(20.))
+                            .py(px(7.))
+                            .cursor_pointer()
+                            .text_color(if current { t.text } else { t.muted })
+                            .border_l_2()
+                            .border_color(if current { t.accent } else { t.clear() })
+                            .when(current, |item| item.bg(t.raised))
+                            .child(item.name())
+                            .on_click(
+                                cx.listener(move |help, _, window, cx| help.show(item, window, cx)),
+                            )
+                    })),
+            );
         let panel = v_flex()
             .id("help-panel")
             .test_support()
-            .when(!section.filterable(), |panel| panel.track_focus(&self.rest))
             .flex_1()
             .min_w_0()
             .h_full()
-            .when(section.filterable(), |panel| {
-                panel.child(
-                    h_flex()
-                        .id("help-filter")
-                        .test_support()
-                        .items_center()
-                        .gap(px(10.))
-                        .px(px(28.))
-                        .pt(px(16.))
-                        .pb(px(12.))
-                        .font_family(family)
-                        .text_size(px(12.5))
-                        .child(div().text_color(t.hint).child("filter"))
-                        .child(
-                            div()
-                                .flex_1()
-                                .child(Input::new(&self.filter).appearance(false).bordered(false)),
-                        ),
-                )
-            })
             .child(
                 div()
                     .id("help-list")
@@ -444,6 +484,7 @@ impl Render for HelpSheet {
                     .min_h_0()
                     .overflow_y_scroll()
                     .px(px(28.))
+                    .pt(px(8.))
                     .pb(px(16.))
                     .children(list),
             )

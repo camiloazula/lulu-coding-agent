@@ -645,8 +645,21 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     the_macos_row_follows_what_macos_says(context());
     for dark in [true, false] {
         the_other_sections(context(), out, dark);
+        search_drawn(context(), out, dark);
+        search_landing(context(), out, dark);
     }
     esc_leaves_a_field_then_closes_the_sheet(context());
+    esc_clears_the_search_before_anything_else(context());
+    search_finds_a_setting_and_opens_its_section(context());
+    search_finds_every_setting_and_enter_goes_to_it(context());
+    an_mcp_field_goes_to_a_server_of_its_transport(context());
+    strict_tool_calls_goes_to_an_openai_providers_form(context());
+    landing_never_replaces_a_new_providers_draft(context());
+    landing_on_a_box_that_is_not_drawn_leaves_the_keyboard_in_the_search(context());
+    the_scroll_to_a_row_is_dropped_when_the_sheet_has_moved_on(context());
+    a_row_the_page_no_longer_draws_is_not_marked(context());
+    the_results_list_follows_the_marked_row(context());
+    the_index_and_the_pages_agree(context());
     commands_open_their_section(context());
     an_http_servers_bearer_token_is_masked_and_saved(context());
     a_servers_failure_is_said_in_its_list_and_form(context(), out);
@@ -821,27 +834,86 @@ pub(crate) fn pressing_create_saves_the_field_being_typed(mut cx: HeadlessAppCon
     assert!(entry.is_ok());
 }
 
-pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
-    if !dark {
-        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
-    }
+/// [`backend`] with the agent's registry behind it, the way the app starts it,
+/// so the capabilities, Web search and Browser pages have what they list.
+fn with_registry(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
     use agent::capabilities_core::Capability;
-    use agent::model_ops::{ModelList, ModelListState};
-    use agent::present::Frontend;
-    let dir = tempfile::tempdir().unwrap();
-    let storage = agent::StorageDirs::at(dir.path());
+    let storage = agent::StorageDirs::at(dir);
     let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
     let (mcp, browser) = (capability_mcp::register(), capability_browser::register());
     let shared: [Arc<dyn Capability>; 3] = [memory, mcp.clone(), browser.clone()];
-    let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
-    let mut cfg = board_config();
-    cfg.model = Some("Local Ollama:qwen3-coder".parse().unwrap());
-    let (mut backend, saver) = backend(&cfg, dir.path());
+    registry_backend(
+        cfg,
+        dir,
+        lulu_sdk::capabilities::registry(shared),
+        mcp,
+        browser,
+    )
+}
+
+/// A capability that has settings and is not a slot's, which none of the real
+/// ones is: a switch and a text box, to open under its row on Capabilities.
+struct Sample;
+
+const SAMPLE_SETTINGS: &[agent::capabilities_core::CapabilitySetting] = &[
+    agent::capabilities_core::CapabilitySetting::boolean("fast", "Fast mode", false),
+    agent::capabilities_core::CapabilitySetting::text("folder", "Sample folder", "auto", false),
+];
+
+impl agent::capabilities_core::Capability for Sample {
+    fn name(&self) -> &'static str {
+        "sample"
+    }
+
+    fn settings(&self) -> &'static [agent::capabilities_core::CapabilitySetting] {
+        SAMPLE_SETTINGS
+    }
+}
+
+/// [`with_registry`] with [`Sample`] among the capabilities.
+fn with_sample_registry(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
+    use agent::capabilities_core::Capability;
+    let storage = agent::StorageDirs::at(dir);
+    let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
+    let (mcp, browser) = (capability_mcp::register(), capability_browser::register());
+    let shared: [Arc<dyn Capability>; 3] = [memory, mcp.clone(), browser.clone()];
+    let registry = lulu_sdk::capabilities::registry(shared);
+    registry.register(|_| Arc::new(Sample));
+    registry_backend(cfg, dir, registry, mcp, browser)
+}
+
+fn registry_backend(
+    cfg: &Config,
+    dir: &Path,
+    registry: agent::capabilities_core::Registry,
+    mcp: Arc<capability_mcp::McpCapability>,
+    browser: Arc<capability_browser::BrowserCapability>,
+) -> (Backend, Arc<Saver>) {
+    let registry = Arc::new(registry);
+    let (mut backend, saver) = backend(cfg, dir);
     backend.integrations = Some(settings::Integrations {
         registry,
         mcp,
         browser,
     });
+    (backend, saver)
+}
+
+/// The board's config with a model chosen, which draws every page whole.
+fn whole_config() -> Config {
+    let mut cfg = board_config();
+    cfg.model = Some("Local Ollama:qwen3-coder".parse().unwrap());
+    cfg
+}
+
+pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    use agent::model_ops::{ModelList, ModelListState};
+    use agent::present::Frontend;
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = with_registry(&whole_config(), dir.path());
     saver.with_docs(|cfg, global, writer| {
         agent::mcp_config::add_server(cfg, global, writer, agent::mcp_config::STDIO);
         agent::mcp_config::add_server(cfg, global, writer, agent::mcp_config::HTTP);
@@ -1097,6 +1169,245 @@ pub(crate) fn esc_leaves_a_field_then_closes_the_sheet(mut cx: HeadlessAppContex
     );
 }
 
+/// The sheet's search (`app.md` §10): the field has the keyboard when the
+/// sheet opens, the section list gives way to the settings it finds grouped
+/// by section, `↑ ↓` move over them, `enter` or a click opens the section and
+/// the field clears, and nothing typed in it is saved as a setting.
+pub(crate) fn search_finds_a_setting_and_opens_its_section(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = backend(&board_config(), dir.path());
+    let before = saver.config().providers.len();
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Providers));
+    frame(&mut cx, handle);
+    let found = |cx: &mut HeadlessAppContext, id: (&'static str, usize)| {
+        cx.update_window(handle.into(), |_, window, _| window.try_find(id).is_some())
+            .unwrap()
+    };
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert!(window.try_find("settings-search").is_some(), "the field");
+        let settings = settings.read(cx);
+        assert!(settings.search_focused(window, cx), "letters search");
+        assert!(!settings.editing(window, cx), "it is not a page's field");
+    })
+    .unwrap();
+
+    // Typing lists the rows found, in the place of the sections.
+    cx.update_window(handle.into(), |_, window, cx| window.input("mode", cx))
+        .unwrap();
+    frame(&mut cx, handle);
+    let rows = cx.update(|cx| settings.read(cx).found());
+    let at = |section: Section, row: &str| {
+        rows.iter()
+            .position(|hit| hit.section == section && hit.row == row)
+            .unwrap_or_else(|| panic!("{section:?} {row} is found by `mode`"))
+    };
+    let (model, mode) = (
+        at(Section::Defaults, "Model"),
+        at(Section::Permissions, "Mode"),
+    );
+    assert!(
+        model < mode,
+        "the sections in the order their best row came"
+    );
+    cx.update(|cx| assert_eq!(settings.read(cx).query(), "mode"));
+    assert!(found(&mut cx, ("settings-found", 0)));
+    assert!(found(&mut cx, ("settings-found", rows.len() - 1)));
+    assert!(!found(&mut cx, ("settings-found", rows.len())));
+    assert!(
+        !found(&mut cx, ("settings-section", Section::Providers as usize)),
+        "the section list gave way"
+    );
+
+    // `↓` and `↑` move over the rows; `enter` opens the one they are on.
+    press(&mut cx, handle, "down");
+    cx.update(|cx| assert_eq!(settings.read(cx).found_at(), 1));
+    press(&mut cx, handle, "up");
+    cx.update(|cx| assert_eq!(settings.read(cx).found_at(), 0));
+    press(&mut cx, handle, "up");
+    cx.update(|cx| assert_eq!(settings.read(cx).found_at(), 0, "the first row"));
+    for _ in 0..mode {
+        press(&mut cx, handle, "down");
+    }
+    cx.update(|cx| assert_eq!(settings.read(cx).found_at(), mode));
+    press(&mut cx, handle, "enter");
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        let settings = settings.read(cx);
+        assert_eq!(settings.section(), Section::Permissions, "its section");
+        assert_eq!(settings.query(), "", "the field cleared");
+        assert!(
+            settings.search_focused(window, cx),
+            "and keeps the keyboard"
+        );
+        assert!(window.try_find("permissions").is_some(), "the page is up");
+    })
+    .unwrap();
+    assert!(
+        found(&mut cx, ("settings-section", Section::Providers as usize)),
+        "the section list is back"
+    );
+
+    // A click opens a row's section too.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.input("pro", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    let rows = cx.update(|cx| settings.read(cx).found());
+    assert!(rows.len() >= 2, "{rows:?}");
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("settings-found", 1usize), cx);
+        let settings = settings.read(cx);
+        assert_eq!(settings.section(), rows[1].section);
+        assert_eq!(settings.query(), "");
+    })
+    .unwrap();
+
+    // No match: a line says so, and `enter` opens nothing. (The row clicked
+    // may have a box of its own, which has the keyboard now.)
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("settings-search", cx);
+        window.input("zzzz", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert_eq!(settings.read(cx).query(), "zzzz", "typed");
+        assert!(
+            settings.read(cx).search_focused(window, cx),
+            "the field has the keyboard"
+        );
+        assert!(window.try_find("settings-nothing").is_some());
+        let section = settings.read(cx).section();
+        window.press("enter", cx);
+        assert_eq!(settings.read(cx).section(), section);
+        assert_eq!(settings.read(cx).query(), "zzzz", "nothing opened");
+    })
+    .unwrap();
+
+    // Choosing a section from the list does not take the keyboard from it.
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| settings.set_search("", window, cx));
+        window.render_frame(cx);
+        window.click(("settings-section", Section::Appearance as usize), cx);
+        assert!(settings.read(cx).search_focused(window, cx));
+    })
+    .unwrap();
+    assert_eq!(saver.config().providers.len(), before, "nothing was saved");
+}
+
+/// `esc` in Settings (§6): the search is cleared first, then what is open in
+/// the page (a list, a question), then the sheet closes. The search has the
+/// keyboard when the sheet opens on a provider's form from a link, too: the
+/// form never had it.
+pub(crate) fn esc_clears_the_search_before_anything_else(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, _) = backend(&board_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::provider(name("openai")));
+    let open = |cx: &mut HeadlessAppContext| cx.update(|cx| settings::current(cx).is_some());
+    let found = |cx: &mut HeadlessAppContext, id: (&'static str, usize)| {
+        cx.update_window(handle.into(), |_, window, _| window.try_find(id).is_some())
+            .unwrap()
+    };
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert!(settings.read(cx).search_focused(window, cx));
+        window.click("provider-protocol", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    assert!(found(&mut cx, ("protocol-choice", 0)), "the list is open");
+    // (A press on the Protocol button took the keyboard, as any button does;
+    // the text is set, not typed.)
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| settings.set_search("mode", window, cx));
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    press(&mut cx, handle, "escape");
+    frame(&mut cx, handle);
+    cx.update(|cx| assert_eq!(settings.read(cx).query(), "", "the search went first"));
+    assert!(open(&mut cx));
+    assert!(
+        found(&mut cx, ("protocol-choice", 0)),
+        "the list is still open"
+    );
+    press(&mut cx, handle, "escape");
+    frame(&mut cx, handle);
+    assert!(open(&mut cx));
+    assert!(!found(&mut cx, ("protocol-choice", 0)), "then the list");
+    press(&mut cx, handle, "escape");
+    assert!(!open(&mut cx), "then the sheet");
+}
+
+/// The search drawn: the rows found in the place of the sections, the one
+/// `enter` opens marked. Not a board with a reference: the page beside it is
+/// Settings' own and has its board.
+pub(crate) fn search_drawn(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, _) = backend(&board_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Appearance));
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| settings.set_search("e", window, cx));
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    press(&mut cx, handle, "down");
+    save(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-settings-search", dark),
+    );
+}
+
+/// A setting found and gone to, drawn: `sound` takes the sheet to its switch,
+/// which is marked, and `experiment` to a box far down a long page, which the
+/// page has scrolled to and which has the keyboard. Not boards with a
+/// reference either.
+pub(crate) fn search_landing(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, _) = with_registry(&whole_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Appearance));
+    frame(&mut cx, handle);
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "sound",
+        Section::Editor,
+        "Sound",
+    );
+    save(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-settings-landing-sound", dark),
+    );
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "experiment",
+        Section::Logs,
+        "Experiment ID",
+    );
+    save(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-settings-landing-box", dark),
+    );
+}
+
 /// The value of the box `id`, as the window shows it now.
 fn value_of(cx: &mut HeadlessAppContext, settings: &Entity<SettingsSheet>, id: &str) -> String {
     cx.update(|cx| {
@@ -1144,8 +1455,8 @@ pub(crate) fn an_http_servers_bearer_token_is_masked_and_saved(mut cx: HeadlessA
     assert_eq!(value_of(&mut cx, &settings, "i.mcp.token"), REDACTED_VALUE);
     cx.update_window(handle.into(), |_, window, _| {
         assert!(
-            window.try_find(("mcp-field", 4usize)).is_some(),
-            "the token is the fifth field, before the variable"
+            window.try_find("mcp.token").is_some(),
+            "the token's row has an id of its own, whichever transport"
         );
     })
     .unwrap();
@@ -1256,4 +1567,922 @@ pub(crate) fn a_servers_failure_is_said_in_its_list_and_form(
     .unwrap();
     save(&mut cx, handle, out, "app-settings-mcp-failed-dark");
     std::fs::remove_file(home.join("config.yaml")).ok();
+}
+
+/// A frame, the next-frame callbacks the sheet asked for (the page scrolling
+/// to the row it was taken to), and the frame they ask for.
+fn arrive(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+    frame(cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.simulate_next_frame(cx);
+    })
+    .unwrap();
+    frame(cx, handle);
+}
+
+/// Whether the element `id` lies whole inside the page `page`'s box.
+fn in_view(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+    page: &'static str,
+) -> bool {
+    let id = id.into();
+    cx.update_window(handle.into(), |_, window, _| {
+        let (row, page) = (window.find(id).bounds(), window.find(page).bounds());
+        page.top() <= row.top() && row.bottom() <= page.bottom()
+    })
+    .unwrap()
+}
+
+/// Whether the element the search aimed at was drawn, and lies whole inside
+/// the page `page`'s box: found on the page, marked, and in view.
+fn landed_in(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsSheet>,
+    page: &'static str,
+) -> bool {
+    assert!(
+        cx.update(|cx| settings.read(cx).marked()),
+        "the element was found on the page and marked"
+    );
+    let aimed = cx
+        .update(|cx| settings.read(cx).marked_bounds())
+        .expect("the page laid the element out");
+    cx.update_window(handle.into(), |_, window, _| {
+        let page = window.find(page).bounds();
+        page.top() <= aimed.top() && aimed.bottom() <= page.bottom()
+    })
+    .unwrap()
+}
+
+/// Whether the text box `key` has the keyboard.
+fn has_keyboard(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsSheet>,
+    key: &str,
+) -> bool {
+    let input = cx.update(|cx| settings.read(cx).input_of(key)).unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        gpui_kit::Focusable::focus_handle(&input, cx).is_focused(window)
+    })
+    .unwrap()
+}
+
+/// Type `query` in the search and take the sheet to the row `section › name`
+/// with the keys: `↓` to it, `enter`. Where it goes.
+fn go_to(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsSheet>,
+    query: &str,
+    section: Section,
+    name: &str,
+) -> Show {
+    // The person clicks the field (`esc` may have left it), and types.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("settings-search", cx);
+        settings.update(cx, |settings, cx| settings.set_search(query, window, cx));
+    })
+    .unwrap();
+    frame(cx, handle);
+    let rows = cx.update(|cx| settings.read(cx).found());
+    let at = rows
+        .iter()
+        .position(|hit| hit.section == section && hit.row == name)
+        .unwrap_or_else(|| panic!("`{query}` finds {section:?} › {name}: {rows:?}"));
+    let show = rows[at].show.clone();
+    for _ in 0..at {
+        press(cx, handle, "down");
+    }
+    press(cx, handle, "enter");
+    arrive(cx, handle);
+    cx.update(|cx| {
+        assert_eq!(settings.read(cx).section(), section, "`{query}`");
+        assert_eq!(settings.read(cx).query(), "", "the field cleared");
+        if matches!(show.place, settings::Place::Row(_)) {
+            assert!(
+                settings.read(cx).marked(),
+                "`{query}`: the page drew the row it was taken to"
+            );
+        }
+    });
+    show
+}
+
+/// The search finds every row a page draws (`app.md` §10), and `enter` takes
+/// the sheet to it: a switch row scrolled into view and marked, a text box
+/// given the keyboard, a provider's form, a capability and its settings.
+pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = whole_config();
+    cfg.set_effort(&name("Local Ollama"), "high");
+    let (backend, saver) = with_sample_registry(&cfg, dir.path());
+    saver.with_docs(|cfg, global, writer| {
+        agent::mcp_config::add_server(cfg, global, writer, agent::mcp_config::HTTP);
+    });
+    let registry = backend.integrations.as_ref().unwrap().registry.clone();
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Providers));
+    frame(&mut cx, handle);
+
+    // A switch row of a page that fits: `sound` finds it under its section
+    // and `enter` opens the page with the row marked and in view.
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "sound",
+        Section::Editor,
+        "Sound",
+    );
+    assert!(in_view(&mut cx, handle, "editor-sound", "editor"));
+    assert!(landed_in(&mut cx, handle, &settings, "editor"));
+
+    // A text box far down a long page: the page scrolls to it and the box
+    // has the keyboard.
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "experiment",
+        Section::Logs,
+        "Experiment ID",
+    );
+    assert!(in_view(&mut cx, handle, "telemetry-experiment", "logs"));
+    assert!(landed_in(&mut cx, handle, &settings, "logs"));
+    assert!(
+        has_keyboard(&mut cx, handle, &settings, "a.experiment"),
+        "the box has the keyboard"
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert!(settings.read(cx).editing(window, cx));
+    })
+    .unwrap();
+    press(&mut cx, handle, "escape");
+    cx.update(|cx| assert!(settings::current(cx).is_some(), "esc left the box"));
+
+    // The provider form's field: `api key` finds it, and the box takes the
+    // keyboard.
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "api key",
+        Section::Providers,
+        "API key",
+    );
+    assert!(has_keyboard(&mut cx, handle, &settings, "p.key"));
+    assert!(in_view(&mut cx, handle, "provider-key", "provider-form"));
+    assert!(landed_in(&mut cx, handle, &settings, "provider-form"));
+
+    // A provider is found by its name and opens its form.
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "groq",
+        Section::Providers,
+        "Groq",
+    );
+    assert_eq!(value_of(&mut cx, &settings, "p.name"), "Groq");
+
+    // The Effort page's groups, drawn for the default model.
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "thinking",
+        Section::Effort,
+        "Thinking",
+    );
+    assert!(landed_in(&mut cx, handle, &settings, "effort"));
+
+    // An MCP server by its name, and a field of its form: the form opens.
+    let id = agent::mcp_config::server_ids(&saver.global()).remove(0);
+    go_to(&mut cx, handle, &settings, &id, Section::Mcp, &id);
+    assert!(cx
+        .update_window(handle.into(), |_, window, _| {
+            window.try_find("mcp.primary").is_some()
+        })
+        .unwrap());
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "bearer token",
+        Section::Mcp,
+        "Bearer token",
+    );
+    assert!(has_keyboard(&mut cx, handle, &settings, "i.mcp.token"));
+    assert!(landed_in(&mut cx, handle, &settings, "mcp-form"));
+
+    // A capability by its name, and a Web search member by its name: each is
+    // marked on its page and in view.
+    let config = saver.config();
+    let nodes = agent::capability_rows::build_rows(&config, &registry);
+    let capability = nodes
+        .iter()
+        .find_map(|node| match node {
+            agent::capability_rows::Row::Capability { level: 0, cap } => Some(cap.name.clone()),
+            _ => None,
+        })
+        .expect("the registry lists a capability");
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        &capability,
+        Section::Capabilities,
+        &capability,
+    );
+    assert!(landed_in(&mut cx, handle, &settings, "capabilities"));
+    let (members, _) = agent::capability_rows::slot_members(
+        &config,
+        &registry,
+        agent::capability_rows::WEB_SEARCH,
+    );
+    let member = members
+        .first()
+        .expect("web search has members")
+        .name
+        .clone();
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        &member,
+        Section::WebSearch,
+        &member,
+    );
+    assert!(landed_in(&mut cx, handle, &settings, "web-search"));
+
+    // A setting of a Web search member: `api key` is found under Web search
+    // for each member that has one, and landing on it puts its box in view,
+    // with the keyboard.
+    let show = go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "api key",
+        Section::WebSearch,
+        "API key",
+    );
+    assert!(landed_in(&mut cx, handle, &settings, "web-search"));
+    let settings::Place::Row(spot) = show.place else {
+        panic!("a row");
+    };
+    let key = spot.field.expect("the key has a box");
+    assert!(
+        key.starts_with("i.set:web-search-"),
+        "a member's own setting: {key}"
+    );
+    assert!(has_keyboard(&mut cx, handle, &settings, &key));
+    // Each member's setting has an id of its own.
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.set_search("api key", window, cx);
+        });
+    })
+    .unwrap();
+    let rows = cx.update(|cx| settings.read(cx).found());
+    let ids: Vec<_> = rows
+        .iter()
+        .filter(|hit| hit.section == Section::WebSearch && hit.row == "API key")
+        .filter_map(|hit| match &hit.show.place {
+            settings::Place::Row(spot) => Some(spot.id.clone()),
+            settings::Place::Top | settings::Place::Provider(_) | settings::Place::Server(_) => {
+                None
+            }
+        })
+        .collect();
+    assert!(ids.len() >= 2, "several members have a key: {ids:?}");
+    assert!(
+        ids.iter()
+            .enumerate()
+            .all(|(at, id)| ids[at + 1..].iter().all(|other| other != id)),
+        "each has an id of its own: {ids:?}"
+    );
+
+    // A setting of a capability that is not a slot's: landing on it opens the
+    // capability's settings under its row (closed until now) and puts its box
+    // in view, with the keyboard; a switch of them is marked and in view.
+    let show = go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "sample folder",
+        Section::Capabilities,
+        "Sample folder",
+    );
+    let settings::Place::Row(spot) = show.place else {
+        panic!("a row");
+    };
+    assert!(
+        matches!(spot.needs, settings::Needs::Expanded(_)),
+        "landing expands it"
+    );
+    assert!(landed_in(&mut cx, handle, &settings, "capabilities"));
+    assert!(has_keyboard(
+        &mut cx,
+        handle,
+        &settings,
+        "i.set:sample/folder"
+    ));
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "fast mode",
+        Section::Capabilities,
+        "Fast mode",
+    );
+    assert!(landed_in(&mut cx, handle, &settings, "capabilities"));
+
+    // The sheet holds no value: `none` is what the palette shows for an empty
+    // effort, and the effort is set here, so Reasoning is not a row it finds.
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| settings.set_search("none", window, cx));
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    let rows = cx.update(|cx| settings.read(cx).found());
+    assert!(
+        rows.iter()
+            .all(|hit| !(hit.section == Section::Effort && hit.row == "Reasoning")),
+        "{rows:?}"
+    );
+}
+
+/// A server's fields are tied to its transport: `headers` is an HTTP server's,
+/// so it opens the HTTP server, whichever is open, and gives Headers the
+/// keyboard; with only a stdio server it is not listed.
+pub(crate) fn an_mcp_field_goes_to_a_server_of_its_transport(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let servers = |servers: serde_json::Value| {
+        let mut cfg = board_config();
+        cfg.capabilities.insert(
+            agent::mcp_config::MCP_CAPABILITY.to_string(),
+            agent::config::schema::CapabilityEntry {
+                enabled: true,
+                configurations: std::collections::HashMap::from([(
+                    agent::mcp_config::CONFIG_SERVERS.to_string(),
+                    servers,
+                )]),
+            },
+        );
+        cfg
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (sheet_backend, _) = backend(
+        &servers(serde_json::json!({
+            "local": { "transport": "stdio", "command": "x", "env": { "KEPT": "in-env" } },
+            "web": { "transport": "http", "url": "http://127.0.0.1:1/mcp",
+                     "headers": { "X-Kept": "in-headers" } },
+        })),
+        dir.path(),
+    );
+    // The stdio server is the first and the one open.
+    let (handle, settings) = open_settings(
+        &mut cx,
+        sheet_backend,
+        Show {
+            section: Some(Section::Mcp),
+            place: settings::Place::Server("local".to_string()),
+        },
+    );
+    frame(&mut cx, handle);
+    assert_eq!(value_of(&mut cx, &settings, "i.mcp.map"), "KEPT=in-env");
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "headers",
+        Section::Mcp,
+        "Headers",
+    );
+    assert_eq!(
+        value_of(&mut cx, &settings, "i.mcp.map"),
+        "X-Kept=in-headers",
+        "the HTTP server's form is open, not the stdio one's Env"
+    );
+    assert!(has_keyboard(&mut cx, handle, &settings, "i.mcp.map"));
+    assert!(landed_in(&mut cx, handle, &settings, "mcp-form"));
+    // `env` is the stdio server's: the form goes back to it.
+    go_to(&mut cx, handle, &settings, "env", Section::Mcp, "Env");
+    assert_eq!(value_of(&mut cx, &settings, "i.mcp.map"), "KEPT=in-env");
+    assert!(has_keyboard(&mut cx, handle, &settings, "i.mcp.map"));
+    // A field both transports have is the open server's, whichever it is.
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "trusted",
+        Section::Mcp,
+        "Trusted",
+    );
+    assert_eq!(value_of(&mut cx, &settings, "i.mcp.map"), "KEPT=in-env");
+
+    // With only a stdio server, Headers is not a row the sheet can show.
+    let dir = tempfile::tempdir().unwrap();
+    let (sheet_backend, _) = backend(
+        &servers(serde_json::json!({ "local": { "transport": "stdio", "command": "x" } })),
+        dir.path(),
+    );
+    let (handle, settings) = open_settings(&mut cx, sheet_backend, Show::section(Section::Mcp));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.set_search("headers", window, cx);
+        });
+    })
+    .unwrap();
+    let rows = cx.update(|cx| settings.read(cx).found());
+    assert!(
+        rows.iter()
+            .all(|hit| hit.row != "Headers" && hit.row != "Headers from"),
+        "{rows:?}"
+    );
+}
+
+/// Strict tool calls is an OpenAI-protocol provider's: landing on it opens
+/// one, though an Anthropic provider's form is up; with none in the config the
+/// row is not listed.
+pub(crate) fn strict_tool_calls_goes_to_an_openai_providers_form(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (sheet_backend, saver) = backend(&board_config(), dir.path());
+    let (handle, settings) =
+        open_settings(&mut cx, sheet_backend, Show::provider(name("anthropic")));
+    frame(&mut cx, handle);
+    assert_eq!(value_of(&mut cx, &settings, "p.name"), "anthropic");
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "strict",
+        Section::Providers,
+        "Strict tool calls",
+    );
+    let open = value_of(&mut cx, &settings, "p.name");
+    assert_ne!(open, "anthropic");
+    assert_eq!(
+        saver.config().protocol_of(&name(&open)),
+        Some(BackendProtocol::OpenAi),
+        "{open}'s form is up"
+    );
+    assert!(landed_in(&mut cx, handle, &settings, "provider-form"));
+    // An OpenAI provider's form already up stays.
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.show(&Show::provider(name("Groq")), window, cx);
+        });
+    })
+    .unwrap();
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "strict",
+        Section::Providers,
+        "Strict tool calls",
+    );
+    assert_eq!(value_of(&mut cx, &settings, "p.name"), "Groq");
+
+    // Only an Anthropic provider: the row is not listed.
+    let mut only = Config::default();
+    only.add_provider(
+        name("anthropic"),
+        ProviderConfig {
+            protocol: Some(BackendProtocol::Anthropic),
+            ..Default::default()
+        },
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let (sheet_backend, _) = backend(&only, dir.path());
+    let (handle, settings) =
+        open_settings(&mut cx, sheet_backend, Show::section(Section::Providers));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| settings.set_search("strict", window, cx));
+    })
+    .unwrap();
+    let rows = cx.update(|cx| settings.read(cx).found());
+    assert!(
+        rows.iter().all(|hit| hit.row != "Strict tool calls"),
+        "{rows:?}"
+    );
+}
+
+/// A new provider's draft (Add provider, with a name typed in) is never
+/// replaced by landing: Strict tool calls lands in the draft when it speaks
+/// the `OpenAI` protocol and is not listed when it does not, and no provider's
+/// own row is listed over it.
+pub(crate) fn landing_never_replaces_a_new_providers_draft(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (sheet_backend, _) = backend(&board_config(), dir.path());
+    let (handle, settings) =
+        open_settings(&mut cx, sheet_backend, Show::section(Section::Providers));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("providers-add", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    type_into(&mut cx, handle, &settings, "p.name", "Work");
+    frame(&mut cx, handle);
+    let found = |cx: &mut HeadlessAppContext, query: &str| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            settings.update(cx, |settings, cx| settings.set_search(query, window, cx));
+        })
+        .unwrap();
+        frame(cx, handle);
+        cx.update(|cx| settings.read(cx).found())
+    };
+
+    // An OpenAI-protocol draft draws Strict tool calls: landing is in it.
+    let rows = found(&mut cx, "strict");
+    assert!(rows.iter().any(|hit| hit.row == "Strict tool calls"));
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "strict",
+        Section::Providers,
+        "Strict tool calls",
+    );
+    assert_eq!(value_of(&mut cx, &settings, "p.name"), "Work", "the draft");
+    assert!(landed_in(&mut cx, handle, &settings, "provider-form"));
+    // No provider's own row is listed over the draft, and a field is.
+    let rows = found(&mut cx, "groq");
+    assert!(rows.iter().all(|hit| hit.row != "Groq"), "{rows:?}");
+    assert!(found(&mut cx, "api key")
+        .iter()
+        .any(|hit| hit.row == "API key"));
+
+    // The same draft as an Anthropic one draws no such row: it is not listed,
+    // and nothing is there to replace the draft.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("provider-protocol", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("protocol-choice", BackendProtocol::Anthropic as usize), cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    let rows = found(&mut cx, "strict");
+    assert!(
+        rows.iter().all(|hit| hit.row != "Strict tool calls"),
+        "{rows:?}"
+    );
+    press(&mut cx, handle, "enter");
+    frame(&mut cx, handle);
+    assert_eq!(value_of(&mut cx, &settings, "p.name"), "Work", "the draft");
+}
+
+/// Landing on a row whose text box exists but is not on the page (a box made
+/// for the Providers page, a row of Defaults): the keyboard stays in the
+/// search field, not in a box nobody sees.
+pub(crate) fn landing_on_a_box_that_is_not_drawn_leaves_the_keyboard_in_the_search(
+    mut cx: HeadlessAppContext,
+) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (sheet_backend, _) = backend(&board_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, sheet_backend, Show::provider(name("Groq")));
+    frame(&mut cx, handle);
+    assert!(
+        cx.update(|cx| settings.read(cx).input_of("p.key"))
+            .is_some(),
+        "the Providers page made the box"
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.show(
+                &Show {
+                    section: Some(Section::Defaults),
+                    place: settings::Place::Row(settings::Spot {
+                        id: "defaults-model".into(),
+                        field: Some("p.key".to_string()),
+                        needs: settings::Needs::Nothing,
+                    }),
+                },
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    assert!(
+        !has_keyboard(&mut cx, handle, &settings, "p.key"),
+        "the box is not on the page"
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert!(settings.read(cx).search_focused(window, cx));
+    })
+    .unwrap();
+}
+
+/// The page scrolls to the row a search took the sheet to in the frame after
+/// the one that laid it out; a sheet taken to another section in between keeps
+/// that page at its top.
+pub(crate) fn the_scroll_to_a_row_is_dropped_when_the_sheet_has_moved_on(
+    mut cx: HeadlessAppContext,
+) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (sheet_backend, _) = with_sample_registry(&whole_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, sheet_backend, Show::section(Section::Logs));
+    frame(&mut cx, handle);
+    let land = |cx: &mut HeadlessAppContext| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            settings.update(cx, |settings, cx| {
+                settings.show(
+                    &Show {
+                        section: Some(Section::Logs),
+                        place: settings::Place::Row(settings::Spot {
+                            id: "telemetry-experiment".into(),
+                            field: None,
+                            needs: settings::Needs::Nothing,
+                        }),
+                    },
+                    window,
+                    cx,
+                );
+            });
+        })
+        .unwrap();
+        frame(cx, handle);
+    };
+    // The row is far down: arriving scrolls the page.
+    land(&mut cx);
+    arrive(&mut cx, handle);
+    assert!(cx.update(|cx| settings.read(cx).scrolled()) > px(0.));
+
+    // From the top of the page again, moved on to another page between the
+    // two frames: that page stays at its top.
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.show(&Show::section(Section::Capabilities), window, cx);
+        });
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    land(&mut cx);
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| {
+            settings.show(&Show::section(Section::Capabilities), window, cx);
+        });
+    })
+    .unwrap();
+    arrive(&mut cx, handle);
+    cx.update(|cx| {
+        assert_eq!(settings.read(cx).section(), Section::Capabilities);
+        assert_eq!(settings.read(cx).scrolled(), px(0.));
+    });
+}
+
+/// A row the page being drawn does not draw is not marked, though the search
+/// aimed at it and an earlier frame drew it: the provider it was found in
+/// changes protocol (outside the window) with the row still aimed at.
+pub(crate) fn a_row_the_page_no_longer_draws_is_not_marked(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (sheet_backend, saver) = backend(&board_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, sheet_backend, Show::provider(name("Groq")));
+    frame(&mut cx, handle);
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "strict",
+        Section::Providers,
+        "Strict tool calls",
+    );
+    assert!(cx.update(|cx| settings.read(cx).marked()));
+    assert_eq!(value_of(&mut cx, &settings, "p.name"), "Groq");
+    saver.with_docs(|cfg, global, _| {
+        for config in [cfg, global] {
+            Arc::make_mut(config)
+                .providers
+                .get_mut(&name("Groq"))
+                .expect("Groq is configured")
+                .protocol = Some(BackendProtocol::Anthropic);
+        }
+    });
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |_, cx| cx.notify());
+        window.refresh();
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    assert!(
+        !cx.update(|cx| settings.read(cx).marked()),
+        "its form draws no Strict tool calls now"
+    );
+}
+
+/// `↑ ↓` over the results scroll the list to the marked row, down and back
+/// up, as the file dialog's list follows its focus (§9.14).
+pub(crate) fn the_results_list_follows_the_marked_row(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, _) = with_registry(&whole_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Providers));
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |settings, cx| settings.set_search("e", window, cx));
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    let rows = cx.update(|cx| settings.read(cx).found()).len();
+    assert!(rows > 40, "`e` finds a list taller than the sheet: {rows}");
+    let visible = |cx: &mut HeadlessAppContext, at: usize| {
+        cx.update_window(handle.into(), |_, window, _| {
+            let list = window.find("settings-section-list").bounds();
+            let row = window.find(("settings-found", at)).bounds();
+            list.top() <= row.top() && row.bottom() <= list.bottom()
+        })
+        .unwrap()
+    };
+    assert!(visible(&mut cx, 0));
+    assert!(!visible(&mut cx, 30), "row 30 is below the fold");
+    for _ in 0..30 {
+        press(&mut cx, handle, "down");
+    }
+    frame(&mut cx, handle);
+    cx.update(|cx| assert_eq!(settings.read(cx).found_at(), 30));
+    assert!(visible(&mut cx, 30), "the marked row scrolled into view");
+    assert!(!visible(&mut cx, 0), "the list moved");
+    for _ in 0..30 {
+        press(&mut cx, handle, "up");
+    }
+    frame(&mut cx, handle);
+    assert!(visible(&mut cx, 0), "and back up to the first row");
+}
+
+/// The family of a choice list's id: `permission` for `("permission", 2)`.
+fn family(id: &gpui_kit::ElementId) -> Option<String> {
+    match id {
+        gpui_kit::ElementId::Name(name) | gpui_kit::ElementId::NamedInteger(name, _) => {
+            Some(name.to_string())
+        }
+        _ => None,
+    }
+}
+
+/// The index and the pages are kept in step (`settings::index`): every page is
+/// drawn, with a config that shows it whole, and what it drew is compared with
+/// the index. Whatever a page draws that the search can take you to (a row or a
+/// field, a heading, a list of choices) must be in the index, a row or field
+/// under the label it shows; every row the index names must be drawn, and a
+/// row with a text box must have that box. What is left out on purpose is
+/// named here, with why.
+pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
+    use agent::capabilities_core::CapabilityGroup;
+    use lulu_app::views::settings::index::{self, Place};
+    use lulu_app::views::settings::kit::{self, Part};
+
+    // Choice lists the index holds no row of their own for: the models of each
+    // provider are that provider's data, found by the Model field; the effort
+    // levels, the themes and the log levels by their group's heading; the
+    // Protocol and Engine lists are the open menus of the fields the index
+    // names.
+    const NOT_INDEXED_CHOICES: [&str; 6] = [
+        "default-model",
+        "effort-row",
+        "theme",
+        "log-level",
+        "protocol-choice",
+        "engine-choice",
+    ];
+
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = with_sample_registry(&whole_config(), dir.path());
+    saver.with_docs(|cfg, global, writer| {
+        agent::mcp_config::add_server(cfg, global, writer, agent::mcp_config::STDIO);
+        agent::mcp_config::add_server(cfg, global, writer, agent::mcp_config::HTTP);
+    });
+    let registry = backend.integrations.as_ref().unwrap().registry.clone();
+    let all = index::settings(&saver.config(), &saver.global(), Some(&registry), "~/.lulu");
+    let providers: Vec<String> = saver
+        .config()
+        .provider_names()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let (handle, settings) = open_settings(&mut cx, backend, Show::default());
+    for section in Section::ALL {
+        let rows: Vec<_> = all
+            .iter()
+            .filter(|setting| setting.section == section)
+            .filter_map(|setting| match &setting.show.place {
+                Place::Row(spot) => Some((setting, spot)),
+                _ => None,
+            })
+            .collect();
+        // What each form needs to show every field: an OpenAI-protocol
+        // provider has the strict switch; the two transports differ; a
+        // capability's settings are open under it one at a time.
+        let mut shows = vec![Show::section(section)];
+        match section {
+            Section::Providers => shows = vec![Show::provider(name("openai"))],
+            Section::Mcp => {
+                shows = agent::mcp_config::server_ids(&saver.global())
+                    .into_iter()
+                    .map(|id| Show {
+                        section: Some(section),
+                        place: Place::Server(id),
+                    })
+                    .collect();
+            }
+            Section::Capabilities => {
+                shows.extend(
+                    rows.iter()
+                        .filter(|(_, spot)| matches!(spot.needs, index::Needs::Expanded(_)))
+                        .map(|(setting, _)| Show {
+                            section: Some(section),
+                            place: setting.show.place.clone(),
+                        }),
+                );
+            }
+            _ => {}
+        }
+        let mut drawn = Vec::new();
+        for show in shows {
+            cx.update_window(handle.into(), |_, window, cx| {
+                settings.update(cx, |settings, cx| settings.show(&show, window, cx));
+            })
+            .unwrap();
+            frame(&mut cx, handle);
+            drawn.extend(kit::recording(|| frame(&mut cx, handle)).1);
+        }
+        assert!(!drawn.is_empty(), "{section:?} drew nothing");
+        // Everything drawn that a search can take you to is in the index.
+        for part in &drawn {
+            let named = |setting: &index::Setting, spot: &index::Spot| {
+                spot.id == part.id && setting.name == part.label
+            };
+            let covered = match part.part {
+                Part::Row | Part::Field => rows.iter().any(|(setting, spot)| named(setting, spot)),
+                Part::Heading => {
+                    rows.iter().any(|(_, spot)| spot.id == part.id)
+                        // The Defaults page names each provider over its models,
+                        // and Capabilities its groups: data and sorting, not
+                        // settings.
+                        || providers.contains(&part.label)
+                        || CapabilityGroup::ALL
+                            .iter()
+                            .any(|group| group.as_str().eq_ignore_ascii_case(&part.label))
+                }
+                Part::Choice => {
+                    let list = family(&part.id);
+                    list.as_ref().is_some_and(|list| {
+                        NOT_INDEXED_CHOICES.contains(&list.as_str())
+                            || rows
+                                .iter()
+                                .any(|(_, spot)| family(&spot.id).as_ref() == Some(list))
+                    })
+                }
+            };
+            assert!(
+                covered,
+                "{section:?} draws {:?} ({}, {:?}) that the index does not name",
+                part.id, part.label, part.part
+            );
+        }
+        // Every row the index names for this page is drawn, under the label the
+        // index gives it where it is a row, a field or a heading (the first
+        // row of a list of choices is named for the list, not by its label).
+        for (setting, spot) in &rows {
+            let here: Vec<_> = drawn.iter().filter(|part| part.id == spot.id).collect();
+            assert!(
+                !here.is_empty(),
+                "{section:?}: the index names {:?} ({}), which no page draws",
+                spot.id,
+                setting.name
+            );
+            assert!(
+                here.iter()
+                    .any(|part| part.part == Part::Choice || part.label == setting.name),
+                "{section:?}: {:?} is drawn under {:?}, not {}",
+                spot.id,
+                here.iter().map(|part| &part.label).collect::<Vec<_>>(),
+                setting.name
+            );
+            if let Some(key) = &spot.field {
+                assert!(
+                    cx.update(|cx| settings.read(cx).input_of(key)).is_some(),
+                    "{section:?}: {:?} names the text box {key}, which is not drawn",
+                    spot.id
+                );
+            }
+        }
+    }
 }

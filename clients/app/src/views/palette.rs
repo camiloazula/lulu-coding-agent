@@ -255,7 +255,7 @@ impl Palette {
 
 /// `text` with the characters at `hits` (indices of characters) in `accent`
 /// and bold.
-fn marked(text: &str, hits: &[usize], t: &Tokens) -> StyledText {
+pub(in crate::views) fn marked(text: &str, hits: &[usize], t: &Tokens) -> StyledText {
     let starts: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
     let mut ranges: Vec<Range<usize>> = Vec::new();
     for hit in hits {
