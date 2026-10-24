@@ -15,11 +15,16 @@
 //!   whether it succeeded, and its output cut to the window's tool-output
 //!   budget with the head and the tail kept ([`Runs::take_parts`]);
 //! - nothing is appended to the conversation by itself, and `@` mentions in
-//!   the output are never expanded.
+//!   the output are never expanded;
+//! - the command runs in the session's own folder, the one its tools and its
+//!   `bash` run in, never in the folder the program happens to have been
+//!   started in (a window with several workspaces has one folder for each,
+//!   and the Finder starts an app in `/`).
 //!
 //! The run is a [`Block`] like a tool's step, named [`LOCAL_RUN`], so every
 //! frontend draws it with the step it already has.
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use model::{LabelTarget, Part, ToolLabel};
@@ -96,17 +101,32 @@ pub fn local_tool_block(
     }
 }
 
-/// Run `command` with `sh -c` and give the step it ended as. The child is
+/// Run `command` with `sh -c` in `folder`, the folder the session works in,
+/// and give the step it ended as. A folder that is gone ends as a failed step
+/// that says so: the command is not run somewhere else instead. The child is
 /// killed when this future is dropped or `timeout` passes, so a cancelled
 /// run or a runaway one never outlives the caller. Its output is read with a
 /// cap (the reader the `bash` tool uses): a `!yes` or an uncapped build log
 /// must not grow memory for two minutes.
-pub async fn run(command: String, timeout: Duration) -> Block {
+pub async fn run(command: String, folder: PathBuf, timeout: Duration) -> Block {
     let started = Instant::now();
+    if !tokio::fs::metadata(&folder)
+        .await
+        .is_ok_and(|found| found.is_dir())
+    {
+        return local_tool_block(
+            LOCAL_RUN,
+            json!({ "value": command }),
+            ToolStatus::Error,
+            crate::present::shell_folder_gone(&folder.to_string_lossy()),
+            Some(0),
+        );
+    }
     let mut process = tokio::process::Command::new("sh");
     process
         .arg("-c")
         .arg(&command)
+        .current_dir(&folder)
         // Dropping the run at a timeout or a cancellation must terminate the
         // child instead of detaching it.
         .kill_on_drop(true);

@@ -324,12 +324,15 @@ impl Workspace {
     // -- `!cmd` ---------------------------------------------------------
 
     /// Run `command` as your own shell command (`!cmd`): no approval, it is
-    /// your action. Its card asks, when it ends, whether to save the output
-    /// into the conversation.
+    /// your action. It runs in the folder this session works in, which is
+    /// not the folder the app was started in (a window has a folder for each
+    /// workspace, and the Finder starts an app in `/`). Its card asks, when it
+    /// ends, whether to save the output into the conversation.
     pub fn run_shell(&mut self, command: String, cx: &mut Context<Self>) {
         let Some(link) = self.link.clone() else {
             return;
         };
+        let folder = self.folder().to_path_buf();
         let (cancel, cancelled) = oneshot::channel::<()>();
         let running = &mut self.transcript.cards.running;
         running.retain(|run| !run.is_canceled());
@@ -340,7 +343,7 @@ impl Workspace {
                 // The sender went away: the conversation was left or the
                 // window closed, and the command goes with it.
                 _ = cancelled => None,
-                block = agent::shell::run(command, agent::shell::TIMEOUT) => Some(block),
+                block = agent::shell::run(command, folder, agent::shell::TIMEOUT) => Some(block),
             }
         });
         cx.spawn(async move |this, cx| {

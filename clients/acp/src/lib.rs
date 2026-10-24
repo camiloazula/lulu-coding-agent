@@ -146,6 +146,10 @@ struct AcpState {
     /// be advertised. The agent event router owns no protocol handler, so it
     /// uses this cloneable connection to publish updates directly.
     active_session: Arc<StdMutex<Option<ActiveSession>>>,
+    /// The folder each thread was opened in, by thread id: what its own `!cmd`
+    /// runs in. The active session is only the last one opened, so it cannot
+    /// say where another thread's command runs.
+    thread_folders: StdMutex<BTreeMap<String, std::path::PathBuf>>,
     /// The active selection — mutated when the client picks a different model
     /// via `session/set_config_option`. Drives the model + reasoning-effort
     /// config-option dropdowns. Typed: the ACP wire carries a string, but it is
@@ -236,6 +240,7 @@ impl AcpState {
                 client_terminal: AtomicBool::new(false),
                 commands,
                 active_session,
+                thread_folders: StdMutex::new(BTreeMap::new()),
                 model: StdMutex::new(model),
                 live_models: StdMutex::new(BTreeMap::new()),
                 startup_notices: StdMutex::new(Vec::new()),

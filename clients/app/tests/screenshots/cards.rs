@@ -1472,9 +1472,50 @@ fn way_base_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> Optio
     .unwrap()
 }
 
+/// What a `!cmd` printed, from the step that ended it.
+fn shell_output(block: &Block) -> String {
+    let Block::ToolCall {
+        result: Some(result),
+        ..
+    } = block
+    else {
+        unreachable!("a run ends as a step with a result: {block:?}");
+    };
+    serde_json::from_str::<serde_json::Value>(result).unwrap()["summary"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// A `!cmd` runs in the folder of the session it was typed in: the window has
+/// a folder for each workspace, so two sessions print two folders, and neither
+/// is the one the app was started in (the Finder starts an app in `/`).
+fn a_shell_command_runs_in_the_sessions_own_folder(mut cx: HeadlessAppContext) {
+    let started_in = std::env::current_dir().unwrap().canonicalize().unwrap();
+    for _ in 0..2 {
+        let dir = tempfile::tempdir().unwrap();
+        let agent = linked(&mut cx, dir.path().to_path_buf());
+        let ws = &agent.ws;
+        cx.update_window(agent.handle.into(), |_, window, cx| {
+            window.input("!pwd", cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        press(&mut cx, agent.handle, "enter");
+        wait_for(&mut cx, agent.handle, "the run's card", |cx| {
+            cx.update(|cx| ws.read(cx).shell_runs().is_asking())
+        });
+        let block = cx.update(|cx| ws.read(cx).shell_runs().asking()[0].block.clone());
+        let printed = PathBuf::from(shell_output(&block));
+        assert_eq!(printed, dir.path().canonicalize().unwrap());
+        assert_ne!(printed, started_in, "not the folder the app started in");
+    }
+}
+
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     answers_reach_the_agent(context());
     shell_runs_go_with_the_next_message(context());
+    a_shell_command_runs_in_the_sessions_own_folder(context());
     the_aside_is_kept_or_dismissed(context());
     esc_walks_the_ladder(context());
     the_keyboard_is_never_the_questions_while_something_is_open(context());

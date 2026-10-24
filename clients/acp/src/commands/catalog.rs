@@ -148,6 +148,9 @@ impl AcpState {
         cwd: std::path::PathBuf,
         client: ConnectionTo<Client>,
     ) {
+        if let Ok(mut folders) = self.thread_folders.lock() {
+            folders.insert(id.0.to_string(), cwd.clone());
+        }
         if let Ok(mut active) = self.active_session.lock() {
             let conversation = id.0.to_string();
             *active = Some(ActiveSession {
@@ -157,6 +160,15 @@ impl AcpState {
                 cwd,
             });
         }
+    }
+
+    /// The folder thread `sid` was opened in, as the editor named it: where
+    /// its own `!cmd` runs, whichever thread was opened last.
+    pub(crate) fn cwd_for(&self, sid: &SessionId) -> Option<std::path::PathBuf> {
+        self.thread_folders
+            .lock()
+            .ok()
+            .and_then(|folders| folders.get(sid.0.as_ref()).cloned())
     }
 
     /// The directory the active thread was opened in.

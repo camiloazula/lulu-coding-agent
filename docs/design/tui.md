@@ -1190,8 +1190,11 @@ printed into scrollback, so it leaves nothing behind when it closes.
 
 ### 9.18 Shell card
 
-`!cmd` runs your own shell command (`events/submit.rs`). Each run ends with a
-choice, made with its output in front of you: `enter` saves it into the
+`!cmd` runs your own shell command (`events/submit.rs`) in the session's
+folder, where its `bash` starts (`agent::shell::run` takes it, so a frontend
+with several sessions never runs it in the folder its process happens to have
+been started in). Each run
+ends with a choice, made with its output in front of you: `enter` saves it into the
 conversation, `esc` skips it. Save is the default (`app/shell.rs`,
 `tui/shell.rs`).
 

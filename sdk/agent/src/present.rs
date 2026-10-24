@@ -1251,6 +1251,12 @@ pub fn worktree_failed(why: &str) -> String {
     format!("Worktree failed: {why}")
 }
 
+/// A `!cmd` was typed in a session whose folder is gone: nothing ran.
+#[must_use]
+pub fn shell_folder_gone(folder: &str) -> String {
+    format!("The folder of this session is gone ({folder}); the command was not run.")
+}
+
 /// A saved session ran in a worktree whose folder is gone: it runs in the
 /// workspace's folder now.
 #[must_use]
