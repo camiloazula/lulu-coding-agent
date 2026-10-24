@@ -217,7 +217,7 @@ fn a_run_says_how_much_it_printed() {
 
 #[tokio::test]
 async fn a_command_ends_as_a_step_with_its_output_or_its_exit() {
-    let done = run("echo hi".to_string(), TIMEOUT).await;
+    let done = run("echo hi".to_string(), std::env::temp_dir(), TIMEOUT).await;
     let finished = Run {
         block: done,
         during_turn: false,
@@ -228,7 +228,12 @@ async fn a_command_ends_as_a_step_with_its_output_or_its_exit() {
     assert_eq!(finished.output(), "hi");
 
     let failed = Run {
-        block: run("echo no >&2; exit 3".to_string(), TIMEOUT).await,
+        block: run(
+            "echo no >&2; exit 3".to_string(),
+            std::env::temp_dir(),
+            TIMEOUT,
+        )
+        .await,
         during_turn: false,
         printed: true,
     };
@@ -236,17 +241,80 @@ async fn a_command_ends_as_a_step_with_its_output_or_its_exit() {
     assert_eq!(failed.output(), "exit 3: no");
 
     let quiet = Run {
-        block: run("true".to_string(), TIMEOUT).await,
+        block: run("true".to_string(), std::env::temp_dir(), TIMEOUT).await,
         during_turn: false,
         printed: true,
     };
     assert_eq!(quiet.output(), "exit 0");
 }
 
+/// A `!cmd` runs in the folder of the session it was typed in, never in the
+/// folder the program was started in: a window with two workspaces runs each
+/// one's commands in its own.
+#[tokio::test]
+async fn a_command_runs_in_the_folder_it_is_given() {
+    let started_in = std::env::current_dir().unwrap();
+    for _ in 0..2 {
+        let folder = tempfile::tempdir().unwrap();
+        let ran = Run {
+            block: run("pwd".to_string(), folder.path().to_path_buf(), TIMEOUT).await,
+            during_turn: false,
+            printed: true,
+        };
+        assert!(!ran.failed(), "{}", ran.output());
+        // `pwd` prints the folder as the file system names it.
+        let wanted = folder.path().canonicalize().unwrap();
+        assert_eq!(ran.output(), wanted.to_string_lossy());
+        assert_ne!(
+            std::path::Path::new(&ran.output()),
+            started_in.canonicalize().unwrap(),
+            "not the folder the test was started in"
+        );
+    }
+}
+
+/// A command the shell remembers nothing of: a relative path in it is the
+/// folder's, so `!ls` lists the session's files.
+#[tokio::test]
+async fn a_relative_path_is_the_session_folders() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("only-here.txt"), "x").unwrap();
+    let ran = Run {
+        block: run("ls".to_string(), folder.path().to_path_buf(), TIMEOUT).await,
+        during_turn: false,
+        printed: true,
+    };
+    assert_eq!(ran.output(), "only-here.txt");
+}
+
+/// A folder that is gone is said, and the command is not run anywhere else.
+#[tokio::test]
+async fn a_command_in_a_folder_that_is_gone_is_not_run() {
+    let parent = tempfile::tempdir().unwrap();
+    let gone = parent.path().join("gone");
+    let marker = parent.path().join("ran");
+    let ran = Run {
+        block: run(format!("touch {}", marker.display()), gone.clone(), TIMEOUT).await,
+        during_turn: false,
+        printed: true,
+    };
+    assert!(ran.failed());
+    assert_eq!(
+        ran.output(),
+        crate::present::shell_folder_gone(&gone.to_string_lossy())
+    );
+    assert!(!marker.exists(), "nothing ran");
+}
+
 #[tokio::test]
 async fn a_command_that_runs_too_long_is_killed() {
     let timed_out = Run {
-        block: run("sleep 30".to_string(), Duration::from_millis(50)).await,
+        block: run(
+            "sleep 30".to_string(),
+            std::env::temp_dir(),
+            Duration::from_millis(50),
+        )
+        .await,
         during_turn: false,
         printed: true,
     };

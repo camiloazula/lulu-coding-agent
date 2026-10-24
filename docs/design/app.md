@@ -1197,7 +1197,12 @@ card, and how they differ from the first design:
   `/compact` through the command dispatcher, like the menu and the palette (the notice is the reducer's `Compacted`). The States screen shows two problems
   with buttons; an older problem has been answered by what came after it, so
   the app draws the buttons on the last one only.
-- **`!cmd`** runs at once with no approval, in a turn or between turns; its
+- **`!cmd`** runs at once with no approval, in a turn or between turns. It runs
+  in the folder of the session it was typed in (`Workspace::folder`, where the
+  session's `bash` starts). A window has one folder for each workspace, so the
+  same `!pwd` prints two folders, and never the one the app was started in,
+  which is `/` when the Finder starts it. A session whose folder is gone ends
+  the run as a failed step that says so and runs nothing. Its
   card sits above the queue with the run's row, its size and `open in the
   pane` (a link to the pane once the run's row is in the conversation), the tail of the output (the
   last rows after `… N more lines`), Save into the conversation (primary) and

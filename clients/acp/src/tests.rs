@@ -1155,14 +1155,32 @@ fn a_rejected_draft_notice_belongs_to_the_turn() {
 
 #[tokio::test]
 async fn local_shell_executes_directly() {
-    let output = run_local_shell("printf acp-bang").await;
+    let output = run_local_shell("printf acp-bang", None).await;
     assert_eq!(output.text, "acp-bang");
     assert!(output.success);
 }
 
+/// A `!cmd` runs in the folder the session was opened in, not in the one the
+/// server was started in: two sessions of one server have a folder each.
+#[tokio::test]
+async fn local_shell_runs_in_the_sessions_folder() {
+    for which in 0..2 {
+        let folder = std::env::temp_dir().join(format!(
+            "lulu-acp-shell-folder-{}-{which}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&folder).unwrap();
+        let output = run_local_shell("pwd", Some(&folder)).await;
+        let wanted = folder.canonicalize().unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(output.success, "{}", output.text);
+        assert_eq!(output.text.trim_end(), wanted.to_string_lossy());
+    }
+}
+
 #[tokio::test]
 async fn local_shell_marks_nonzero_as_failed() {
-    let output = run_local_shell("exit 7").await;
+    let output = run_local_shell("exit 7", None).await;
     assert_eq!(
         output.text,
         "Command exited with status 7 and produced no output."

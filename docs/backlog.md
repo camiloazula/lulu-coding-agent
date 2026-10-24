@@ -22,6 +22,21 @@ on their own.
   rewritten on every save), so `lulu acp`'s `session/list` folder filter and a
   load's path base follow the process, not the editor's folder. *From:* #305.
   *Done when:* a decision is recorded (the thread's folder, or the process's).
+- **`lulu acp`'s tools work in the folder the server started in, not the
+  editor's.** A thread's `!cmd` now runs in the folder the editor opened it in,
+  but the bundle's io root is the process's, so a `bash pwd` of the model and
+  the user's `!pwd` differ when the two folders do. *From:* the `!cmd` folder
+  fix. *Done when:* the io root follows the thread's folder.
+- **`lulu acp` keeps its own copy of the `!cmd` run** (`terminal.rs`) beside
+  `agent::shell::run`, with texts of its own (`Command exited with status 7…`)
+  and its own timeout constant. *From:* the `!cmd` folder fix. *Done when:*
+  the local run is `agent::shell::run` and the ACP texts follow its steps.
+- **An MCP server starts in the process's folder, not its workspace's.**
+  `capability-mcp`'s stdio transport spawns with no `current_dir`, so in the
+  app (one capability for each workspace) a server pointed at `.` acts on the
+  folder the app was started in (`/` from the Finder). *From:* the `!cmd`
+  folder fix. *Done when:* a server starts in the folder its capability was
+  bound to.
 
 ### `/model` and the settings sheets
 

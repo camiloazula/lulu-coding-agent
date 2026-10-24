@@ -92,9 +92,11 @@ from its saved name and arguments; a replay has no timings, so its title
 carries the size alone (`Read src/main.rs · 112 lines`). An end whose start
 ACP never saw keeps its title and carries the summary.
 
-`!cmd` runs the user's own command (`terminal.rs`): in the editor's
-terminal when it offers one, else locally, reported as a tool call titled
-`$ <command>` with its whole output.
+`!cmd` runs the user's own command (`terminal.rs`) in the folder the editor
+opened that thread in: in the editor's terminal when it offers one, else
+locally, reported as a tool call titled `$ <command>` with its whole output.
+The server's own tools still work in the folder it was started in, so the two
+differ when the editor opens a thread elsewhere (`backlog.md`).
 
 ## §9.7 Edit and diff
 

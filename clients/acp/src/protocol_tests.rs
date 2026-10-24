@@ -1416,6 +1416,45 @@ fn update_kinds(updates: &[SessionUpdate]) -> Vec<&'static str> {
         .collect()
 }
 
+/// A `!cmd` runs in the folder of its own thread: with two threads open, the
+/// one opened last does not take the other's commands.
+#[tokio::test]
+async fn a_bang_command_runs_in_the_folder_of_its_own_thread() {
+    let (wanted, harness) = run("allow", Some("openai:alpha"), async |cx, _| {
+        let (first_dir, second_dir) = (TempDir::new(), TempDir::new());
+        let first = initialize_and_open(&cx, &first_dir.0).await?;
+        cx.send_request(NewSessionRequest::new(second_dir.0.clone()))
+            .block_task()
+            .await?;
+        cx.send_request(PromptRequest::new(
+            first,
+            vec![ContentBlock::Text(TextContent::new("!pwd".to_string()))],
+        ))
+        .block_task()
+        .await?;
+        Ok(first_dir.0.canonicalize().unwrap())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let shown: Vec<String> = client
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::ToolCall(call) => {
+                call.content.iter().find_map(|content| match content {
+                    ToolCallContent::Content(content) => match &content.content {
+                        ContentBlock::Text(text) => Some(text.text.trim_end().to_string()),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shown, [wanted.to_string_lossy().into_owned()]);
+}
+
 #[tokio::test]
 async fn a_new_session_carries_a_persistent_id_and_the_pickers() {
     let (session, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {

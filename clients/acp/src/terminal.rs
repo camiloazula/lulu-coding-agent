@@ -26,7 +26,7 @@ impl AcpState {
             }
         }
 
-        let output = run_local_shell(cmd).await;
+        let output = run_local_shell(cmd, self.cwd_for(sid).as_deref()).await;
         self.emit_tool_text(
             cx,
             sid,
@@ -51,10 +51,15 @@ impl AcpState {
         let mut create = CreateTerminalRequest::new(sid.clone(), "sh")
             .args(vec!["-c".to_string(), cmd.to_string()])
             .output_byte_limit(1_048_576_u64);
-        if let Ok(cwd) = std::env::current_dir() {
-            if cwd.is_absolute() {
-                create = create.cwd(cwd);
-            }
+        // The folder this thread was opened in, which the editor named. Only a
+        // thread the server has no record of falls back to the folder the
+        // server runs in, which is where its tools work.
+        let cwd = self
+            .cwd_for(sid)
+            .or_else(|| std::env::current_dir().ok())
+            .filter(|cwd| cwd.is_absolute());
+        if let Some(cwd) = cwd {
+            create = create.cwd(cwd);
         }
 
         let created = cx.send_request(create).block_task().await?;
@@ -139,8 +144,13 @@ pub(super) struct LocalShellOutput {
     pub(super) success: bool,
 }
 
-pub(super) async fn run_local_shell(cmd: &str) -> LocalShellOutput {
+/// Run `cmd` with `sh -c` in `cwd`, the folder the session was opened in; with
+/// none known it runs where the server runs.
+pub(super) async fn run_local_shell(cmd: &str, cwd: Option<&std::path::Path>) -> LocalShellOutput {
     let mut command = tokio::process::Command::new("sh");
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
     command
         .arg("-c")
         .arg(cmd)

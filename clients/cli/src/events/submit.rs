@@ -1,5 +1,6 @@
 //! Submit handler — slash dispatch, !shell-bang, normal chat kick-off.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use agent::AgentOp;
@@ -22,9 +23,13 @@ const LOCAL_SHELL_TIMEOUT: Duration = agent::shell::TIMEOUT;
 /// delivered back as a local tool-style block over `local_tx`, which the run
 /// loop drains and pushes into scrollback. Running it on a task (rather than
 /// awaiting inline) keeps the UI responsive while the command runs.
-pub(crate) fn spawn_local_shell(cmd: String, local_tx: &mpsc::UnboundedSender<TurnBlock>) {
+pub(crate) fn spawn_local_shell(
+    cmd: String,
+    folder: PathBuf,
+    local_tx: &mpsc::UnboundedSender<TurnBlock>,
+) {
     let local_tx = local_tx.clone();
-    tokio::spawn(run_local_shell(cmd, local_tx, LOCAL_SHELL_TIMEOUT));
+    tokio::spawn(run_local_shell(cmd, folder, local_tx, LOCAL_SHELL_TIMEOUT));
 }
 
 /// The run itself is `agent::shell::run`, the same in every frontend; what is
@@ -33,13 +38,14 @@ pub(crate) fn spawn_local_shell(cmd: String, local_tx: &mpsc::UnboundedSender<Tu
 /// shell escape is cancelled with it (the child is killed on drop).
 async fn run_local_shell(
     cmd: String,
+    folder: PathBuf,
     local_tx: mpsc::UnboundedSender<TurnBlock>,
     timeout: Duration,
 ) {
     let block = tokio::select! {
         biased;
         () = local_tx.closed() => return,
-        block = agent::shell::run(cmd, timeout) => block,
+        block = agent::shell::run(cmd, folder, timeout) => block,
     };
     // Receiver gone only if the loop is shutting down — nothing to do.
     let _ = local_tx.send(block);
@@ -94,7 +100,16 @@ pub(crate) async fn handle_submit(
             .strip_prefix('!')
             .unwrap_or_default()
             .to_string();
-        spawn_local_shell(cmd, local_tx);
+        // The session's folder, where its `bash` starts: the bundle's first
+        // workspace root, which is the process's folder here. The process's
+        // folder is only the fallback for a bundle with no root.
+        let folder = app
+            .settings
+            .workspace_dirs
+            .first()
+            .cloned()
+            .unwrap_or_else(|| PathBuf::from("."));
+        spawn_local_shell(cmd, folder, local_tx);
         return SlashAction::Continue;
     }
 
@@ -435,6 +450,42 @@ mod tests {
         ));
     }
 
+    /// `!cmd` runs in the folder of the session's workspace, which the app
+    /// holds as its own, not in whatever folder the process was started in.
+    #[tokio::test]
+    async fn shell_command_runs_in_the_sessions_workspace_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut app = test_app();
+        app.settings.workspace_dirs = Arc::from(vec![folder.path().to_path_buf()]);
+        let (op_tx, _op_rx) = mpsc::channel(1);
+        let (local_tx, mut local_rx) = mpsc::unbounded_channel();
+        let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+        handle_submit(
+            &mut app,
+            &op_tx,
+            &local_tx,
+            &pending_tx,
+            "!pwd".to_string(),
+            Vec::new(),
+        )
+        .await;
+
+        let block = tokio::time::timeout(Duration::from_secs(2), local_rx.recv())
+            .await
+            .expect("local shell result timed out")
+            .expect("local shell result channel closed");
+        let wanted = folder.path().canonicalize().unwrap();
+        assert!(
+            matches!(
+                &block,
+                TurnBlock::ToolCall { result: Some(result), .. }
+                    if result.contains(&wanted.to_string_lossy().into_owned())
+            ),
+            "{block:?}"
+        );
+    }
+
     #[tokio::test]
     async fn shell_is_killed_when_the_tui_receiver_closes() {
         let dir = tempfile::tempdir().unwrap();
@@ -443,6 +494,7 @@ mod tests {
         let (local_tx, local_rx) = mpsc::unbounded_channel();
         let task = tokio::spawn(run_local_shell(
             delayed_marker_command(&ready, &completed),
+            dir.path().to_path_buf(),
             local_tx,
             Duration::from_secs(10),
         ));
@@ -466,6 +518,7 @@ mod tests {
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         let task = tokio::spawn(run_local_shell(
             delayed_marker_command(&ready, &completed),
+            dir.path().to_path_buf(),
             local_tx,
             Duration::from_secs(10),
         ));
@@ -489,6 +542,7 @@ mod tests {
         let (local_tx, mut local_rx) = mpsc::unbounded_channel();
         run_local_shell(
             delayed_marker_command(&ready, &completed),
+            dir.path().to_path_buf(),
             local_tx,
             Duration::from_millis(50),
         )
